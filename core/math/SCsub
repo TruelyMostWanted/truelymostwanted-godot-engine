@@ -3,4 +3,9 @@ from misc.utility.scons_hints import *
 
 Import("env")
 
-env.add_source_files(env.core_sources, "*.cpp")
+env_math = env.Clone()
+
+if env["tests"]:
+    env_math.Append(CPPDEFINES=["TESTS_ENABLED"])
+
+env_math.add_source_files(env.core_sources, "*.cpp")

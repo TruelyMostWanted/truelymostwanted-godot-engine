@@ -190,6 +190,7 @@ public:
 
 	virtual DateTime get_datetime(bool p_utc) const override;
 	virtual TimeZoneInfo get_time_zone_info() const override;
+	virtual int get_utc_offset_minutes(int64_t p_unix_time, bool p_time_is_local) const override;
 	virtual double get_unix_time() const override;
 
 	virtual Error set_cwd(const String &p_cwd) override;

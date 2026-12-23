@@ -92,6 +92,7 @@ MAKE_PTRCONSTRUCT(PackedVector3Array);
 MAKE_PTRCONSTRUCT(PackedColorArray);
 MAKE_PTRCONSTRUCT(PackedVector4Array);
 MAKE_PTRCONSTRUCT(TimeSpan);
+MAKE_PTRCONSTRUCT(DateTime);
 MAKE_PTRCONSTRUCT(Variant);
 
 template <typename T, typename... P>
@@ -142,6 +143,63 @@ public:
 
 	static Variant::Type get_base_type() {
 		return GetTypeInfo<T>::VARIANT_TYPE;
+	}
+};
+
+// `DateTime` has no C++ constructor for a text or for numbers, its static functions create it.
+template <typename... P>
+class VariantConstructorDateTime {
+	template <typename... A>
+	static _FORCE_INLINE_ DateTime create(const A &...p_args) {
+		if constexpr (sizeof...(P) == 1) {
+			return DateTime::from_text(p_args...);
+		} else {
+			return DateTime::from_parts(p_args...);
+		}
+	}
+
+	template <size_t... Is>
+	static _FORCE_INLINE_ DateTime construct_helper(const Variant **p_args, Callable::CallError &r_error, IndexSequence<Is...>) {
+#ifdef DEBUG_ENABLED
+		return create(VariantCasterAndValidate<P>::cast(p_args, Is, r_error)...);
+#else
+		return create(VariantCaster<P>::cast(*p_args[Is])...);
+#endif // DEBUG_ENABLED
+	}
+
+	template <size_t... Is>
+	static _FORCE_INLINE_ DateTime validated_construct_helper(const Variant **p_args, IndexSequence<Is...>) {
+		return create(VariantInternalAccessor<P>::get(p_args[Is])...);
+	}
+
+	template <size_t... Is>
+	static _FORCE_INLINE_ DateTime ptr_construct_helper(const void **p_args, IndexSequence<Is...>) {
+		return create(PtrToArg<P>::convert(p_args[Is])...);
+	}
+
+public:
+	static void construct(Variant &r_ret, const Variant **p_args, Callable::CallError &r_error) {
+		r_error.error = Callable::CallError::CALL_OK;
+		r_ret = construct_helper(p_args, r_error, BuildIndexSequence<sizeof...(P)>{});
+	}
+
+	static inline void validated_construct(Variant *r_ret, const Variant **p_args) {
+		*r_ret = validated_construct_helper(p_args, BuildIndexSequence<sizeof...(P)>{});
+	}
+	static void ptr_construct(void *p_base, const void **p_args) {
+		PtrConstruct<DateTime>::construct(ptr_construct_helper(p_args, BuildIndexSequence<sizeof...(P)>{}), p_base);
+	}
+
+	static int get_argument_count() {
+		return sizeof...(P);
+	}
+
+	static Variant::Type get_argument_type(int p_arg) {
+		return call_get_argument_type<P...>(p_arg);
+	}
+
+	static Variant::Type get_base_type() {
+		return Variant::DATE_TIME;
 	}
 };
 

@@ -992,6 +992,15 @@ Variant JSON::_from_native(const Variant &p_variant, bool p_full_objects, int p_
 			RETURN_ARGS;
 		} break;
 
+		case Variant::DATE_TIME: {
+			const DateTime date = p_variant;
+			Array args;
+			if (!date.is_empty()) {
+				args.push_back(date.to_text(DateTime::UTC));
+			}
+			RETURN_ARGS;
+		} break;
+
 		case Variant::VARIANT_MAX: {
 			// Nothing to do.
 		} break;
@@ -1447,6 +1456,13 @@ Variant JSON::_to_native(const Variant &p_json, bool p_allow_objects, int p_dept
 					LOAD_ARGS_CHECK_SIZE(5);
 
 					return TimeSpan(args[0], args[1], args[2], args[3], args[4]);
+				} break;
+
+				case Variant::DATE_TIME: {
+					LOAD_ARGS();
+					ERR_FAIL_COND_V(args.size() > 1, Variant());
+
+					return args.is_empty() ? DateTime() : DateTime::from_text(args[0]);
 				} break;
 
 				case Variant::VARIANT_MAX: {

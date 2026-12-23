@@ -132,6 +132,9 @@ public partial class VariantUtils
         if (typeof(T) == typeof(TimeSpan))
             return CreateFromTimeSpan(UnsafeAs<TimeSpan>(from));
 
+        if (typeof(T) == typeof(DateTime))
+            return CreateFromDateTime(UnsafeAs<DateTime>(from));
+
         if (typeof(T) == typeof(string))
             return CreateFromString(UnsafeAs<string>(from));
 
@@ -335,6 +338,9 @@ public partial class VariantUtils
 
         if (typeof(T) == typeof(TimeSpan))
             return UnsafeAsT(ConvertToTimeSpan(variant));
+
+        if (typeof(T) == typeof(DateTime))
+            return UnsafeAsT(ConvertToDateTime(variant));
 
         if (typeof(T) == typeof(string))
             return UnsafeAsT(ConvertToString(variant));

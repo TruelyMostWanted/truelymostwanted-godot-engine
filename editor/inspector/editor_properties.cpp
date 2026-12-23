@@ -37,6 +37,7 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/string/translation_server.h"
+#include "editor/doc/editor_help.h"
 #include "editor/docks/editor_dock_manager.h"
 #include "editor/docks/inspector_dock.h"
 #include "editor/docks/scene_tree_dock.h"
@@ -60,7 +61,10 @@
 #include "scene/3d/fog_volume.h"
 #include "scene/3d/gpu_particles_3d.h"
 #include "scene/gui/color_picker.h"
+#include "scene/gui/date_time_picker.h"
+#include "scene/gui/date_time_picker_button.h"
 #include "scene/gui/grid_container.h"
+#include "scene/gui/popup.h"
 #include "scene/gui/text_edit.h"
 #include "scene/gui/texture_button.h"
 #include "scene/main/scene_tree.h"
@@ -2227,10 +2231,28 @@ EditorPropertyRect2i::EditorPropertyRect2i(bool p_force_wide) {
 
 ///////////////////// TIME SPAN /////////////////////////
 
+// In one row, all fields are equally wide as long as each number has enough room. The desired size gives the wider numbers more.
+class EditorPropertyTimeSpanField : public EditorSpinSlider {
+	int needed_width = 0;
+
+public:
+	void set_needed_width(int p_width) {
+		if (needed_width != p_width) {
+			needed_width = p_width;
+			update_desired_size();
+		}
+	}
+
+	virtual Size2 get_desired_size() const override {
+		return get_minimum_size().max(Size2(needed_width, 0));
+	}
+};
+
 void EditorPropertyTimeSpan::_set_read_only(bool p_read_only) {
 	for (EditorSpinSlider *part : spin) {
 		part->set_read_only(p_read_only);
 	}
+	_update_arrangement();
 }
 
 void EditorPropertyTimeSpan::_show_value(const TimeSpan &p_value, bool p_update_text) {
@@ -2259,6 +2281,14 @@ void EditorPropertyTimeSpan::_show_value(const TimeSpan &p_value, bool p_update_
 				text_field->select_all();
 			}
 		}
+	}
+
+	const int new_day_digits = itos(Math::abs(p_value.get_days())).length();
+	const bool new_negative = p_value < TimeSpan();
+	if (new_day_digits != day_digits || new_negative != negative) {
+		day_digits = new_day_digits;
+		negative = new_negative;
+		_update_arrangement();
 	}
 }
 
@@ -2300,6 +2330,99 @@ void EditorPropertyTimeSpan::_update_text_field_color(int p_part) {
 		text_field->add_theme_color_override(SceneStringName(font_color), spin[p_part]->get_theme_color(SceneStringName(font_color)));
 	} else {
 		text_field->remove_theme_color_override(SceneStringName(font_color));
+	}
+}
+
+void EditorPropertyTimeSpan::_update_text_field_margins() {
+	// The margin of the theme fits a label with one narrow letter, not "m" or "ms".
+	const Ref<Font> font = get_theme_font(SceneStringName(font), SNAME("LineEdit"));
+	const int font_size = get_theme_font_size(SceneStringName(font_size), SNAME("LineEdit"));
+	const float label_margin = get_theme_stylebox(CoreStringName(normal), SNAME("LineEdit"))->get_offset().x;
+	for (EditorSpinSlider *part : spin) {
+		const int label_width = font->get_string_size(part->get_label(), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).width;
+		const int box_width = MAX(part->get_label_box_min_width(), int(label_margin * 2 + label_width));
+		part->add_theme_constant_override("line_edit_margin", box_width + part->get_label_box_inset() / 2 + 4 * EDSCALE);
+	}
+}
+
+void EditorPropertyTimeSpan::_update_digit_width() {
+	const Ref<Font> font = get_theme_font(SceneStringName(font), SNAME("LineEdit"));
+	const int font_size = get_theme_font_size(SceneStringName(font_size), SNAME("LineEdit"));
+	digit_width = 0;
+	for (int i = 0; i < 10; i++) {
+		const String digit = TranslationServer::get_singleton()->format_number(itos(i), _get_locale());
+		digit_width = MAX(digit_width, font->get_string_size(digit, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).width);
+	}
+}
+
+// The width with which the spin slider shows its number whole and beside the arrows. It counts all digits a number can
+// have, only the days count as they are. So a running time does not change the arrangement.
+int EditorPropertyTimeSpan::_get_needed_width(int p_part, bool p_below_each_other) const {
+	const EditorSpinSlider *part = spin[p_part];
+	const Ref<Font> font = get_theme_font(SceneStringName(font), SNAME("LineEdit"));
+	const int font_size = get_theme_font_size(SceneStringName(font_size), SNAME("LineEdit"));
+	const Ref<StyleBox> field = get_theme_stylebox(part->is_read_only() ? SNAME("read_only") : CoreStringName(normal), SNAME("LineEdit"));
+
+	const int digits = p_part == 0 ? day_digits : (p_part == PART_COUNT - 1 ? 6 : 2);
+	float number_width = digits * digit_width;
+	if (p_part == PART_COUNT - 1) {
+		const String point = TranslationServer::get_singleton()->format_number(".", _get_locale());
+		number_width += font->get_string_size(point, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).width;
+	}
+	// The spin slider ends each number with a thin space.
+	number_width += font->get_string_size(negative ? U"-\u2009" : U"\u2009", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).width;
+
+	const int inset = part->get_label_box_inset();
+	float label_width = font->get_string_size(part->get_label(), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).width;
+	if (p_below_each_other) {
+		label_width = MAX(label_width, 36 * EDSCALE + inset - field->get_offset().x * 2);
+	}
+
+	// The same distances as in EditorSpinSlider::_draw_spin_slider().
+	float width = field->get_minimum_size().width + label_width + inset / 2 + 4 * EDSCALE + field->get_offset().x + number_width;
+	if (part->get_control_state() != EditorSpinSlider::CONTROL_STATE_HIDE) {
+		width += get_theme_icon(SNAME("updown"), SNAME("EditorSpinSlider"))->get_width() + 2 * EDSCALE;
+	}
+	return Math::ceil(width) + 1; // The spin slider rounds the start of the number.
+}
+
+void EditorPropertyTimeSpan::_set_below_each_other(bool p_below_each_other) {
+	below_each_other = p_below_each_other;
+	if (below_each_other) {
+		fields->add_theme_constant_override("separation", 0);
+	} else {
+		fields->remove_theme_constant_override("separation");
+	}
+	fields->set_vertical(below_each_other);
+	set_bottom_editor(below_each_other ? nullptr : fields);
+	set_label_reference(below_each_other ? spin[0] : nullptr); // Show text and buttons around this.
+	update_minimum_size();
+	queue_sort();
+}
+
+// The width of this row does not depend on the arrangement, except for a scroll bar that makes the taller one narrower.
+// So the arrangement cannot switch back and forth.
+void EditorPropertyTimeSpan::_update_arrangement() {
+	if (!is_inside_tree() || get_size().width <= 0) {
+		return; // Without a layout, there is no width to decide with.
+	}
+
+	int row_width = get_theme_constant(SNAME("separation"), SNAME("BoxContainer")) * (PART_COUNT - 1);
+	for (int i = 0; i < PART_COUNT; i++) {
+		const int needed_width = _get_needed_width(i, false);
+		static_cast<EditorPropertyTimeSpanField *>(spin[i])->set_needed_width(needed_width);
+		row_width += needed_width;
+	}
+
+	const bool new_below_each_other = always_below_each_other || get_size().width < row_width;
+	if (new_below_each_other != below_each_other) {
+		_set_below_each_other(new_below_each_other);
+		_update_colors();
+		_update_text_field_margins();
+	}
+	for (int i = 0; i < PART_COUNT; i++) {
+		// Below each other, the name of the property gives way to the numbers. In one row, a minimum would keep the row from getting narrower.
+		spin[i]->set_custom_minimum_size(Size2(below_each_other ? _get_needed_width(i, true) : 0, 0));
 	}
 }
 
@@ -2361,19 +2484,22 @@ void EditorPropertyTimeSpan::_notification(int p_what) {
 					_update_text_field_color(i);
 				}
 			}
-			// The margin of the theme fits a label with one narrow letter, not "m" or "ms".
-			const Ref<Font> font = get_theme_font(SceneStringName(font), SNAME("LineEdit"));
-			const int font_size = get_theme_font_size(SceneStringName(font_size), SNAME("LineEdit"));
-			const float label_margin = get_theme_stylebox(CoreStringName(normal), SNAME("LineEdit"))->get_offset().x;
-			for (EditorSpinSlider *part : spin) {
-				const int label_width = font->get_string_size(part->get_label(), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).width;
-				const int box_width = MAX(part->get_label_box_min_width(), int(label_margin * 2 + label_width));
-				part->add_theme_constant_override("line_edit_margin", box_width + part->get_label_box_inset() / 2 + 4 * EDSCALE);
-			}
+			_update_text_field_margins();
+			_update_digit_width();
+			_update_arrangement();
+		} break;
+
+		case NOTIFICATION_TRANSLATION_CHANGED: {
+			_update_digit_width();
+			_update_arrangement();
 		} break;
 
 		case NOTIFICATION_LAYOUT_DIRECTION_CHANGED: {
 			_update_colors();
+		} break;
+
+		case NOTIFICATION_RESIZED: {
+			_update_arrangement();
 		} break;
 
 		case NOTIFICATION_SORT_CHILDREN: {
@@ -2388,25 +2514,14 @@ void EditorPropertyTimeSpan::_notification(int p_what) {
 }
 
 EditorPropertyTimeSpan::EditorPropertyTimeSpan() {
-	const bool horizontal = EDITOR_GET("interface/inspector/horizontal_vector_types_editing");
-	BoxContainer *bc;
-	if (horizontal) {
-		bc = memnew(HBoxContainer);
-	} else {
-		bc = memnew(VBoxContainer);
-		bc->add_theme_constant_override("separation", 0);
-	}
-	add_child(bc);
-	if (horizontal) {
-		set_bottom_editor(bc);
-	}
-
-	below_each_other = !horizontal;
+	always_below_each_other = !bool(EDITOR_GET("interface/inspector/horizontal_vector_types_editing"));
+	fields = memnew(BoxContainer);
+	add_child(fields);
 
 	static const char *labels[PART_COUNT] = { "d", "h", "m", "s", "ms" };
 	static const char *accessibility_names[PART_COUNT] = { TTRC("Days"), TTRC("Hours"), TTRC("Minutes"), TTRC("Seconds"), TTRC("Milliseconds") };
 	for (int i = 0; i < PART_COUNT; i++) {
-		spin[i] = memnew(EditorSpinSlider);
+		spin[i] = memnew(EditorPropertyTimeSpanField);
 		spin[i]->set_flat(true);
 		spin[i]->set_label(labels[i]);
 		spin[i]->set_accessibility_name(accessibility_names[i]);
@@ -2422,18 +2537,220 @@ EditorPropertyTimeSpan::EditorPropertyTimeSpan() {
 		}
 		// While dragging, each step beyond 59 minutes would add one more hour.
 		spin[i]->set_deferred_drag_mode_enabled(true);
-		if (horizontal) {
-			spin[i]->set_h_size_flags(SIZE_EXPAND_FILL);
-		}
-		bc->add_child(spin[i]);
+		spin[i]->set_h_size_flags(SIZE_EXPAND_FILL);
+		fields->add_child(spin[i]);
 		add_focusable(spin[i]);
 		spin[i]->connect(SceneStringName(value_changed), callable_mp(this, &EditorPropertyTimeSpan::_value_changed).bind(i));
 		spin[i]->connect("value_focus_entered", callable_mp(this, &EditorPropertyTimeSpan::_text_field_opened).bind(i));
 	}
 
-	if (!horizontal) {
-		set_label_reference(spin[0]); // Show text and buttons around this.
+	_set_below_each_other(always_below_each_other);
+}
+
+///////////////////// DATE TIME /////////////////////////
+
+// The first line is "name: type", with a bold name.
+static Control *_editor_property_date_time_make_tooltip(const Control *p_owner, const String &p_text) {
+	MarginContainer *margin = memnew(MarginContainer);
+	margin->add_theme_constant_override("margin_left", 10 * EDSCALE);
+	margin->add_theme_constant_override("margin_top", 8 * EDSCALE);
+	margin->add_theme_constant_override("margin_right", 10 * EDSCALE);
+	margin->add_theme_constant_override("margin_bottom", 8 * EDSCALE);
+	VBoxContainer *lines = memnew(VBoxContainer);
+	lines->add_theme_constant_override("separation", 4 * EDSCALE);
+	margin->add_child(lines);
+	HBoxContainer *first_line = memnew(HBoxContainer);
+	first_line->add_theme_constant_override("separation", 0);
+	lines->add_child(first_line);
+
+	const String title = p_text.get_slicec('\n', 0);
+	const int name_length = title.rfind(": ");
+	Label *name_label = memnew(Label(title.left(name_length)));
+	name_label->add_theme_font_override(SceneStringName(font), p_owner->get_theme_font(SNAME("bold"), EditorStringName(EditorFonts)));
+	first_line->add_child(name_label);
+	Label *type_label = memnew(Label(title.substr(name_length)));
+	first_line->add_child(type_label);
+	// Without the margins between them, else there is a gap before the colon.
+	const Ref<StyleBox> name_style = p_owner->get_theme_stylebox(CoreStringName(normal), SNAME("Label"))->duplicate();
+	const Ref<StyleBox> type_style = name_style->duplicate();
+	name_style->set_content_margin(SIDE_RIGHT, 0);
+	type_style->set_content_margin(SIDE_LEFT, 0);
+	name_label->add_theme_style_override(CoreStringName(normal), name_style);
+	type_label->add_theme_style_override(CoreStringName(normal), type_style);
+	LocalVector<Label *> labels = { name_label, type_label };
+	for (int i = 1; i < p_text.get_slice_count("\n"); i++) {
+		labels.push_back(memnew(Label(p_text.get_slicec('\n', i))));
+		lines->add_child(labels[i + 1]);
 	}
+	for (Label *label : labels) {
+		label->set_theme_type_variation(SNAME("TooltipLabel"));
+		label->set_auto_translate_mode(Node::AUTO_TRANSLATE_MODE_DISABLED);
+		if (EditorThemeManager::is_dark_theme()) {
+			label->add_theme_color_override(SceneStringName(font_color), Color::hex(0xc9c9c9ff));
+		}
+	}
+	return margin;
+}
+
+class EditorPropertyDateTimeButton : public DateTimePickerButton {
+	GDCLASS(EditorPropertyDateTimeButton, DateTimePickerButton);
+
+protected:
+	void _notification(int p_what) {
+		switch (p_what) {
+			case NOTIFICATION_DRAW: {
+				// The focus frame also shows after a mouse click, as long as the popup is open.
+				if (is_pressed() && !has_focus(true)) {
+					draw_style_box(get_theme_stylebox(SNAME("focus")), Rect2(Point2(), get_size()));
+				}
+			} break;
+
+			case NOTIFICATION_RESIZED:
+			case NOTIFICATION_THEME_CHANGED: {
+				fit_text();
+			} break;
+		}
+	}
+
+public:
+	// Has to follow each new date, the text of another month may be longer.
+	void fit_text() {
+		if (!is_inside_tree() || get_value().is_empty()) {
+			return;
+		}
+		// Without the text, a clipped button needs only its margins and its icon.
+		const float width = get_size().width - get_minimum_size_for_text_and_icon(String(), get_theme_icon(SNAME("icon"))).width;
+		const String format = EditorPropertyDateTime::get_fitting_format(get_value(), get_theme_font(SceneStringName(font)), get_theme_font_size(SceneStringName(font_size)), width, get_offset_minutes());
+		if (format != get_text_format()) {
+			set_text_format(format);
+		}
+	}
+
+	virtual Control *make_custom_tooltip(const String &p_text) const override {
+		return _editor_property_date_time_make_tooltip(this, p_text);
+	}
+};
+
+String EditorPropertyDateTime::get_fitting_format(const DateTime &p_date, const Ref<Font> &p_font, int p_font_size, float p_width, int64_t p_offset_minutes) {
+	for (const char *format : { "d MMMM yyyy, HH:mm", "yyyy-MM-dd HH:mm" }) { // The seconds are in the popup and the tooltip.
+		if (p_font->get_string_size(p_date.format(format, p_offset_minutes), HORIZONTAL_ALIGNMENT_LEFT, -1, p_font_size).width <= p_width) {
+			return format;
+		}
+	}
+	return "yyyy-MM-dd";
+}
+
+void EditorPropertyDateTime::_value_changed() {
+	static_cast<EditorPropertyDateTimeButton *>(button)->fit_text();
+}
+
+void EditorPropertyDateTime::_set_read_only(bool p_read_only) {
+	button->set_disabled(p_read_only);
+}
+
+// The only place that changes the property, so each popup is one undo step, also for several nodes and a running game.
+void EditorPropertyDateTime::_popup_closed() {
+	if (button->get_popup()->is_visible()) {
+		button->set_value(shown);
+		return; // The inspector removes this row. The property may be gone already.
+	}
+	const DateTime picked = button->get_value();
+	if (picked != shown) {
+		emit_changed(get_edited_property(), picked);
+	} else {
+		update_property(); // The property may have changed in the meantime.
+	}
+}
+
+void EditorPropertyDateTime::update_property() {
+	if (button->is_pressed()) {
+		return; // A refresh must not take back what is being picked.
+	}
+	shown = get_edited_property_value();
+	button->set_value(shown);
+	static_cast<EditorPropertyDateTimeButton *>(button)->fit_text();
+
+	String tooltip = String(get_edited_property()) + ": " + Variant::get_type_name(Variant::DATE_TIME);
+	if (!shown.is_empty()) {
+		tooltip += "\n" + vformat(TTR("Local time: %s"), shown.to_text());
+		tooltip += "\n" + vformat(TTR("Saved as: %s"), shown.to_text(DateTime::UTC));
+	}
+	button->set_tooltip_text(tooltip);
+}
+
+Control *EditorPropertyDateTime::make_custom_tooltip(const String &p_text) const {
+	// On the name, a warning or a description is more important than the date.
+	bool has_help = !get_property_warning(const_cast<EditorPropertyDateTime *>(this)->get_edited_object(), get_edited_property()).is_empty();
+	const EditorInspector *inspector = get_parent_inspector();
+	has_help = has_help || (inspector && !inspector->get_custom_property_description(p_text).is_empty());
+	if (!has_help && p_text.begins_with("property|")) {
+		const DocData::ClassDoc *class_doc = EditorHelp::get_doc(p_text.get_slicec('|', 1));
+		if (class_doc) {
+			const String property_name = p_text.get_slicec('|', 2);
+			for (const DocData::PropertyDoc &property_doc : class_doc->properties) {
+				if (property_doc.name == property_name) {
+					has_help = property_doc.is_deprecated || property_doc.is_experimental || !property_doc.description.strip_edges().is_empty();
+					break;
+				}
+			}
+		}
+	}
+	if (has_help) {
+		return EditorProperty::make_custom_tooltip(p_text);
+	}
+	return _editor_property_date_time_make_tooltip(this, button->get_tooltip_text());
+}
+
+void EditorPropertyDateTime::_update_colors() {
+	static const char *text_colors[] = { "font_color", "font_focus_color", "font_pressed_color", "font_hover_pressed_color" };
+	static const char *icon_colors[] = { "icon_normal_color", "icon_focus_color", "icon_pressed_color", "icon_hover_pressed_color" };
+
+	Ref<StyleBoxFlat> field = theme_cache.child_background;
+	if (!EditorThemeManager::is_dark_theme() || field.is_null()) {
+		for (const char *color : text_colors) {
+			button->remove_theme_color_override(color);
+		}
+		for (const char *color : icon_colors) {
+			button->remove_theme_color_override(color);
+		}
+		button->remove_theme_color_override("font_disabled_color");
+		button->remove_theme_color_override("icon_disabled_color");
+		return;
+	}
+
+	field = field->duplicate(); // All other rows share the original.
+	field->set_bg_color(Color::hex(0x1d1d1dff));
+	theme_cache.child_background = field;
+	for (const char *color : text_colors) {
+		button->add_theme_color_override(color, Color::hex(0xc9c9c9ff));
+	}
+	for (const char *color : icon_colors) {
+		button->add_theme_color_override(color, Color(1, 1, 1)); // The icon is #e0e0e0.
+	}
+	button->add_theme_color_override("font_disabled_color", Color::hex(0x6a6a6aff));
+	button->add_theme_color_override("icon_disabled_color", Color(1, 1, 1, 0.35)); // The icon becomes #616161 on the field.
+}
+
+void EditorPropertyDateTime::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_THEME_CHANGED: {
+			_update_colors();
+			button->add_theme_icon_override("icon", get_editor_theme_icon(SNAME("GuiOptionArrow")));
+		} break;
+	}
+}
+
+EditorPropertyDateTime::EditorPropertyDateTime() {
+	button = memnew(EditorPropertyDateTimeButton);
+	button->set_flat(true);
+	button->set_theme_type_variation(SNAME("EditorInspectorButton"));
+	button->set_clip_text(true);
+	button->set_seconds_visible(true);
+	button->set_clear_button_visible(true);
+	add_child(button);
+	add_focusable(button);
+	button->connect(SceneStringName(value_changed), callable_mp(this, &EditorPropertyDateTime::_value_changed).unbind(1));
+	button->connect("popup_closed", callable_mp(this, &EditorPropertyDateTime::_popup_closed));
 }
 
 ///////////////////// PLANE /////////////////////////
@@ -4459,6 +4776,9 @@ EditorProperty *EditorInspectorDefaultPlugin::get_editor_for_property(Object *p_
 		} break;
 		case Variant::TIME_SPAN: {
 			return memnew(EditorPropertyTimeSpan);
+		} break;
+		case Variant::DATE_TIME: {
+			return memnew(EditorPropertyDateTime);
 		} break;
 		case Variant::TRANSFORM2D: {
 			EditorPropertyTransform2D *editor = memnew(EditorPropertyTransform2D);

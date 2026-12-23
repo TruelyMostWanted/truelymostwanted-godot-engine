@@ -216,6 +216,7 @@ void (*type_init_function_table[])(Variant *) = {
 	&VariantInitializer<PackedColorArray>::init, // PACKED_COLOR_ARRAY.
 	&VariantInitializer<PackedVector4Array>::init, // PACKED_VECTOR4_ARRAY.
 	&VariantInitializer<TimeSpan>::init, // TIME_SPAN.
+	&VariantInitializer<DateTime>::init, // DATE_TIME.
 };
 
 static_assert(std_size(type_init_function_table) == Variant::VARIANT_MAX, "Amount of type initializers does not match the amount of Variant types.");
@@ -378,6 +379,7 @@ static_assert(std_size(type_init_function_table) == Variant::VARIANT_MAX, "Amoun
 		&&OPCODE_TYPE_ADJUST_PACKED_COLOR_ARRAY, \
 		&&OPCODE_TYPE_ADJUST_PACKED_VECTOR4_ARRAY, \
 		&&OPCODE_TYPE_ADJUST_TIME_SPAN, \
+		&&OPCODE_TYPE_ADJUST_DATE_TIME, \
 		&&OPCODE_ASSERT, \
 		&&OPCODE_BREAKPOINT, \
 		&&OPCODE_LINE, \
@@ -3874,6 +3876,7 @@ Variant GDScriptFunction::call(GDScriptInstance *p_instance, const Variant **p_a
 			OPCODE_TYPE_ADJUST(PACKED_COLOR_ARRAY, PackedColorArray);
 			OPCODE_TYPE_ADJUST(PACKED_VECTOR4_ARRAY, PackedVector4Array);
 			OPCODE_TYPE_ADJUST(TIME_SPAN, TimeSpan);
+			OPCODE_TYPE_ADJUST(DATE_TIME, DateTime);
 
 			OPCODE(OPCODE_ASSERT) {
 				CHECK_SPACE(3);

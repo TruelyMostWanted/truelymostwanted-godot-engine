@@ -95,8 +95,17 @@
 		</signal>
 	</signals>
 	<theme_items>
-		<theme_item name="buttons_height" data_type="constant" type="int" default="32">
+		<theme_item name="sign_pressed_font_color" data_type="color" type="Color" default="Color(0.1, 0.1, 0.1, 1)">
+			The color of the minus sign while the duration is negative.
+		</theme_item>
+		<theme_item name="buttons_height" data_type="constant" type="int" default="24">
 			The minimum height of the arrow buttons in pixels. Use 44 for touch. A negative number counts as 0, the buttons are then as high as their icon needs.
+		</theme_item>
+		<theme_item name="unit_font_size" data_type="font_size" type="int">
+			The font size of the names below the numbers.
+		</theme_item>
+		<theme_item name="sign_pressed" data_type="style" type="StyleBox">
+			The background of the minus button while the duration is negative.
 		</theme_item>
 	</theme_items>
 </class>

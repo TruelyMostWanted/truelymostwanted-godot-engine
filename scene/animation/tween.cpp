@@ -30,11 +30,15 @@
 
 #include "tween.h"
 
+#include "core/config/engine.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/animation/easing_equations.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
+#include "scene/main/transition_screen.h"
 #include "scene/resources/animation.h"
+#include "scene/resources/packed_scene.h"
 
 #define CHECK_VALID() \
 	ERR_FAIL_COND_V_MSG(!valid, nullptr, "Tween invalid. Either finished or created outside scene tree."); \
@@ -175,6 +179,14 @@ RequiredResult<AwaitTweener> Tween::tween_await(const Signal &p_signal) {
 	CHECK_VALID();
 
 	Ref<AwaitTweener> tweener = memnew(AwaitTweener(p_signal));
+	append(tweener);
+	return tweener;
+}
+
+RequiredResult<TransitionScreenTweener> Tween::tween_transition_screen(const String &p_path, const Ref<PackedScene> &p_transition_scene) {
+	CHECK_VALID();
+
+	Ref<TransitionScreenTweener> tweener = memnew(TransitionScreenTweener(p_path, p_transition_scene));
 	append(tweener);
 	return tweener;
 }
@@ -489,6 +501,7 @@ void Tween::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("tween_method", "method", "from", "to", "duration"), &Tween::tween_method);
 	ClassDB::bind_method(D_METHOD("tween_subtween", "subtween"), &Tween::tween_subtween);
 	ClassDB::bind_method(D_METHOD("tween_await", "signal"), &Tween::tween_await);
+	ClassDB::bind_method(D_METHOD("tween_transition_screen", "path", "transition_scene"), &Tween::tween_transition_screen, DEFVAL(String()), DEFVAL(Ref<PackedScene>()));
 
 	ClassDB::bind_method(D_METHOD("custom_step", "delta"), &Tween::custom_step);
 	ClassDB::bind_method(D_METHOD("stop"), &Tween::stop);
@@ -1003,4 +1016,91 @@ void AwaitTweener::_bind_methods() {
 
 void AwaitTweener::_signal_received(const Variant **p_args, int p_argcount, Callable::CallError &r_error) {
 	received = true;
+}
+
+RequiredResult<TransitionScreenTweener> TransitionScreenTweener::set_covered_callback(const Callable &p_callback) {
+	covered_callback = p_callback;
+	ref_copy = Ref<RefCounted>(Object::cast_to<RefCounted>(p_callback.get_object()));
+	return this;
+}
+
+Error TransitionScreenTweener::get_error() const {
+	return error;
+}
+
+void TransitionScreenTweener::start() {
+	Tweener::start();
+	screen_id = ObjectID();
+	screen_finished = false;
+
+	error = ERR_UNAVAILABLE;
+	ERR_FAIL_COND_MSG(Engine::get_singleton()->is_editor_hint(), "A transition screen does not run in the editor. This step is skipped.");
+	error = ERR_UNCONFIGURED;
+	const Ref<Tween> tween = _get_tween();
+	ERR_FAIL_COND(tween.is_null());
+
+	TransitionScreen *screen = TransitionScreen::start_transition(tween->parent_tree, path, transition_scene, covered_callback, true, error);
+	if (!screen) {
+		return; // Reported there; `step()` ends the step.
+	}
+	screen_id = screen->get_instance_id();
+	screen->connect(SceneStringName(finished), callable_mp(this, &TransitionScreenTweener::_screen_finished).bind(screen_id));
+	if (!path.is_empty()) {
+		_warn_about_lost_steps(tween);
+	}
+}
+
+void TransitionScreenTweener::_warn_about_lost_steps(const Ref<Tween> &p_tween) const {
+	const bool last_step = p_tween->current_step + 1 >= (int)p_tween->tweeners.size();
+	const bool last_loop = p_tween->loops > 0 && p_tween->loops_done + 1 >= p_tween->loops;
+	if (last_step && last_loop) {
+		return;
+	}
+	const Node *node = p_tween->get_bound_node();
+	const Node *current_scene = p_tween->parent_tree->get_current_scene();
+	if (node && current_scene && (node == current_scene || current_scene->is_ancestor_of(node))) {
+		WARN_PRINT(vformat("The tween is bound to \"%s\", which is part of the scene that is left. Its later steps will not run. Create the tween with get_tree().create_tween().", node->get_name()));
+	}
+}
+
+void TransitionScreenTweener::_screen_finished(ObjectID p_screen_id) {
+	if (p_screen_id != screen_id) {
+		return; // The screen of an earlier run, after `Tween::stop()`.
+	}
+	const TransitionScreen *screen = ObjectDB::get_instance<TransitionScreen>(p_screen_id);
+	error = screen ? screen->get_load_error() : ERR_SKIP;
+	screen_finished = true;
+}
+
+bool TransitionScreenTweener::step(double &r_delta) {
+	if (finished) {
+		return false;
+	}
+
+	r_delta = 0; // "Consume" all remaining time to prevent infinite loops, also when every round is skipped.
+	if (error == OK && !screen_finished) {
+		if (ObjectDB::get_instance(screen_id)) {
+			return true;
+		}
+		error = ERR_SKIP; // A script freed the screen.
+	}
+	_finish();
+	return false;
+}
+
+TransitionScreenTweener::TransitionScreenTweener(const String &p_path, const Ref<PackedScene> &p_transition_scene) {
+	path = p_path;
+	transition_scene = p_transition_scene;
+}
+
+TransitionScreenTweener::TransitionScreenTweener() {
+	ERR_FAIL_MSG("TransitionScreenTweener can't be created directly. Use the tween_transition_screen() method in Tween.");
+}
+
+TransitionScreenTweener::~TransitionScreenTweener() {
+}
+
+void TransitionScreenTweener::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_covered_callback", "callback"), &TransitionScreenTweener::set_covered_callback);
+	ClassDB::bind_method(D_METHOD("get_error"), &TransitionScreenTweener::get_error);
 }
