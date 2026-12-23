@@ -110,6 +110,9 @@ protected:
 	static void _bind_methods();
 
 public:
+	// The styles of a Button. The editor themes have all of them and give each button the margins of the largest one.
+	static constexpr const char *BUTTON_STATES[10] = { "normal", "hover", "pressed", "hover_pressed", "disabled", "normal_mirrored", "hover_mirrored", "pressed_mirrored", "hover_pressed_mirrored", "disabled_mirrored" };
+
 	// All four are translation keys. The full name is the tooltip of a shortened unit and read by screen readers, the
 	// other two are the tooltips of the arrows.
 	void set_unit(const String &p_name, const String &p_full_name, const String &p_more_text, const String &p_less_text);

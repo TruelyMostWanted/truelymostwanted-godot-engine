@@ -38,6 +38,7 @@
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/option_button.h"
+#include "scene/gui/picker_number_field.h"
 #include "scene/gui/spin_box.h"
 #include "scene/resources/style_box_flat.h"
 
@@ -143,6 +144,7 @@ void PickerCalendar::_update_header() {
 
 	updating = true;
 	year->set_editable(editable);
+	year->set_self_modulate(Color(1, 1, 1, editable ? 1.0 : 0.5)); // Only its arrows. SpinBox never draws them in its own colors for this.
 	year->set_min(first_page / 12);
 	year->set_max(last_page / 12);
 	year->set_value(page / 12);
@@ -152,7 +154,7 @@ void PickerCalendar::_update_header() {
 		control->set_focus_mode(editable ? FOCUS_ALL : FOCUS_NONE);
 	}
 	for (Label *weekday : weekdays) {
-		weekday->set_self_modulate(Color(1, 1, 1, editable ? 1.0 : 0.5)); // Label has no color for this.
+		weekday->set_self_modulate(Color(1, 1, 1, editable ? 0.8 : 0.4)); // Weaker than the days.
 	}
 	for (int i = 0; i < COLUMNS; i++) {
 		const String names[COLUMNS] = { ETR("Su"), ETR("Mo"), ETR("Tu"), ETR("We"), ETR("Th"), ETR("Fr"), ETR("Sa") };
@@ -175,65 +177,62 @@ void PickerCalendar::_update_cell(int p_cell, int64_t p_day, int p_look) {
 	cell->set_accessibility_name(date.format("dddd, d MMMM yyyy", DateTime::UTC));
 }
 
-// The theme has no items for the days, so they come from the ones of Button, Label and the selected item of ItemList.
+// Every day is flat, with a box only under the mouse. The picked day is filled, today has a frame.
 void PickerCalendar::_update_look(int p_cell, int p_look) {
-	if (looks[p_cell] == p_look) {
+	if (looks[p_cell] == p_look || picked_style.is_null() || today_style.is_null()) {
 		return;
 	}
 	looks[p_cell] = p_look;
 	Button *cell = cells[p_cell];
-	const Color label_color = get_theme_color(SceneStringName(font_color), SNAME("Label"));
-	const Color picked_color = get_theme_color(SNAME("font_selected_color"), SNAME("ItemList"));
+	const bool is_picked = (p_look & LOOK_PICKED) != 0;
+	PickerNumberField::add_flat_styles(cell, this);
 
 	cell->begin_bulk_theme_override();
-	for (const char *state : { "normal", "hover", "pressed", "disabled" }) {
-		cell->remove_theme_style_override(state);
-		const bool is_disabled = String(state) == "disabled";
-		const bool is_plain = is_disabled || String(state) == "normal";
-		const Ref<StyleBox> button_style = get_theme_stylebox(state, SNAME("Button"));
-		Ref<StyleBox> style = button_style;
-		if (p_look & LOOK_PICKED) {
-			style = get_theme_stylebox(String(state) == "hover" ? SNAME("hovered_selected") : SNAME("selected"), SNAME("ItemList"));
-		} else if ((p_look & LOOK_OTHER_MONTH) && is_plain) {
-			style = Ref<StyleBox>(memnew(StyleBoxEmpty));
+	for (const String state : PickerNumberField::BUTTON_STATES) {
+		if (!(p_look & (LOOK_PICKED | LOOK_TODAY)) || !cell->has_theme_stylebox_override(state)) {
+			continue;
 		}
-		if (style == button_style && !(p_look & LOOK_TODAY)) {
+		const Ref<StyleBox> cell_style = cell->get_theme_stylebox(state);
+		const bool is_disabled = state.begins_with("disabled");
+		if (!is_picked && !is_disabled && !state.begins_with("normal")) {
+			// The box under the mouse keeps the frame of today.
+			const Ref<StyleBoxFlat> box = cell_style;
+			const Ref<StyleBoxFlat> frame = today_style;
+			if (box.is_valid() && frame.is_valid()) {
+				for (const Side side : { SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM }) {
+					box->set_border_width(side, frame->get_border_width(side));
+				}
+				box->set_border_color(frame->get_border_color());
+			}
 			continue;
 		}
 
-		style = style->duplicate();
-		Ref<StyleBoxFlat> flat = style;
-		if ((p_look & LOOK_PICKED) && is_disabled && flat.is_valid()) {
+		const Ref<StyleBox> style = (is_picked ? picked_style : today_style)->duplicate();
+		const Ref<StyleBoxFlat> flat = style;
+		if (is_picked && is_disabled && flat.is_valid()) {
 			flat->set_bg_color(flat->get_bg_color() * Color(1, 1, 1, 0.5));
 		}
-		if (p_look & LOOK_TODAY) {
-			if (flat.is_null()) {
-				flat.instantiate();
-				flat->set_draw_center(false);
-				flat->set_corner_radius_all(Math::round(3 * get_theme_default_base_scale()));
-				style = flat;
-			}
-			flat->set_border_width_all(MAX(1, Math::round(get_theme_default_base_scale())));
-			flat->set_border_color(label_color * Color(1, 1, 1, 0.5));
-		}
-		for (const Side side : { SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM }) {
-			style->set_content_margin(side, button_style->get_margin(side));
-		}
+		// As low as the other days.
+		style->set_content_margin_individual(cell_style->get_margin(SIDE_LEFT), 0, cell_style->get_margin(SIDE_RIGHT), 0);
 		cell->add_theme_style_override(state, style);
 	}
 
 	for (const char *color : { "font_color", "font_focus_color", "font_hover_color", "font_pressed_color", "font_disabled_color" }) {
 		cell->remove_theme_color_override(color);
 	}
-	if (p_look & LOOK_PICKED) {
+	const Color label_color = get_theme_color(SceneStringName(font_color), SNAME("Label"));
+	if (is_picked) {
 		for (const char *color : { "font_color", "font_focus_color", "font_hover_color", "font_pressed_color" }) {
-			cell->add_theme_color_override(color, picked_color);
+			cell->add_theme_color_override(color, picked_font_color);
 		}
-		cell->add_theme_color_override("font_disabled_color", picked_color * Color(1, 1, 1, 0.54));
-	} else if (p_look & LOOK_OTHER_MONTH) {
-		cell->add_theme_color_override(SceneStringName(font_color), label_color * Color(1, 1, 1, 0.5));
-		cell->add_theme_color_override("font_focus_color", label_color * Color(1, 1, 1, 0.5));
-		cell->add_theme_color_override("font_disabled_color", label_color * Color(1, 1, 1, 0.28));
+		cell->add_theme_color_override("font_disabled_color", picked_font_color * Color(1, 1, 1, 0.54));
+	} else {
+		const Color day_color = label_color * Color(1, 1, 1, p_look & LOOK_OTHER_MONTH ? 0.5 : 1.0);
+		cell->add_theme_color_override(SceneStringName(font_color), day_color);
+		cell->add_theme_color_override("font_focus_color", day_color);
+		if (p_look & LOOK_OTHER_MONTH) {
+			cell->add_theme_color_override("font_disabled_color", label_color * Color(1, 1, 1, 0.28));
+		}
 	}
 	cell->end_bulk_theme_override();
 }
@@ -243,22 +242,15 @@ void PickerCalendar::_update_theme() {
 	days->add_theme_constant_override("h_separation", Math::round(2 * scale));
 	days->add_theme_constant_override("v_separation", Math::round(2 * scale));
 
-	// As wide as a PickerNumberField.
+	// As wide as four digits need.
 	LineEdit *line_edit = year->get_line_edit();
-	const int font_size = get_theme_font_size(SceneStringName(font_size), SNAME("LineEdit"));
-	line_edit->set_custom_minimum_size(Size2(Math::round(font_size * 4.25f), 0));
-
-	// The arrows of the year are as light as the ones of the number fields.
-	const Color icon_color = get_theme_color(SNAME("icon_normal_color"), SNAME("Button"));
-	for (const char *color : { "up_icon_modulate", "up_hover_icon_modulate", "up_pressed_icon_modulate", "down_icon_modulate", "down_hover_icon_modulate", "down_pressed_icon_modulate" }) {
-		year->add_theme_color_override(color, icon_color);
-	}
-	for (const char *color : { "up_disabled_icon_modulate", "down_disabled_icon_modulate" }) {
-		year->add_theme_color_override(color, icon_color * Color(1, 1, 1, 0.5));
-	}
+	const float text_width = get_theme_font(SceneStringName(font), SNAME("LineEdit"))->get_string_size("8888", HORIZONTAL_ALIGNMENT_LEFT, -1, get_theme_font_size(SceneStringName(font_size), SNAME("LineEdit"))).width;
+	const float margins = MAX(get_theme_stylebox(CoreStringName(normal), SNAME("LineEdit"))->get_minimum_size().width, get_theme_stylebox(SNAME("read_only"), SNAME("LineEdit"))->get_minimum_size().width);
+	line_edit->set_custom_minimum_size(Size2(Math::ceil(text_width + margins + get_theme_constant(SNAME("caret_width"), SNAME("LineEdit"))), 0));
 
 	// The icons are made for the folded items of a Tree, more than half transparent.
 	for (Button *button : { previous, next }) {
+		PickerNumberField::add_flat_styles(button, this);
 		for (const char *color : { "icon_normal_color", "icon_focus_color", "icon_hover_color", "icon_pressed_color", "icon_disabled_color" }) {
 			button->add_theme_color_override(color, get_theme_color(color, SNAME("Button")) * Color(1, 1, 1, 2.1));
 		}
@@ -452,6 +444,19 @@ void PickerCalendar::set_buttons_height(int p_height) {
 	}
 }
 
+void PickerCalendar::set_look(const Ref<StyleBox> &p_day_picked, const Color &p_day_picked_font_color, const Ref<StyleBox> &p_day_today, int p_weekday_font_size) {
+	picked_style = p_day_picked;
+	picked_font_color = p_day_picked_font_color;
+	today_style = p_day_today;
+	for (Label *weekday : weekdays) {
+		weekday->add_theme_font_size_override(SceneStringName(font_size), p_weekday_font_size);
+	}
+	for (int &look : looks) {
+		look = -1;
+	}
+	_update();
+}
+
 void PickerCalendar::show_month_of(const DateTime &p_date) {
 	_show_page(_get_page_of(_to_day(p_date.is_empty() ? DateTime::now() : p_date)));
 }
@@ -535,6 +540,6 @@ PickerCalendar::PickerCalendar() {
 		days->add_child(cells[i]);
 	}
 
-	set_buttons_height(32);
+	set_buttons_height(24);
 	show_month_of(DateTime());
 }

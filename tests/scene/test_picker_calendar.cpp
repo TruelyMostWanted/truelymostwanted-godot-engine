@@ -48,6 +48,7 @@ TEST_FORCE_LINK(test_picker_calendar)
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/resources/style_box_flat.h"
+#include "scene/resources/theme.h"
 #include "tests/display_server_mock.h"
 #include "tests/test_tools.h"
 
@@ -75,6 +76,8 @@ struct TestCalendar {
 		calendar->show_month_of(calendar->get_day());
 		calendar->connect("day_picked", callable_mp_static(&_picked));
 		SceneTree::get_singleton()->get_root()->add_child(calendar);
+		const StringName picker = "DateTimePicker"; // It hands its theme to the calendar.
+		calendar->set_look(calendar->get_theme_stylebox("day_picked", picker), calendar->get_theme_color("day_picked_font_color", picker), calendar->get_theme_stylebox("day_today", picker), calendar->get_theme_font_size("weekday_font_size", picker));
 		static constexpr const char *ACTIONS[5] = { "ui_accept", "ui_up", "ui_down", "ui_left", "ui_right" };
 		static constexpr JoyButton BUTTONS[5] = { JoyButton::A, JoyButton::DPAD_UP, JoyButton::DPAD_DOWN, JoyButton::DPAD_LEFT, JoyButton::DPAD_RIGHT };
 		for (int i = 0; i < 5; i++) { // By default these actions have only keys.
@@ -148,25 +151,43 @@ static Color _get_background(const Button *p_cell, const StringName &p_state) {
 
 TEST_CASE("[SceneTree][PickerCalendar] Sizes and places as in the mockup") {
 	TestCalendar test;
-	CHECK(test.calendar->get_combined_minimum_size() == Size2(287, 263));
-	CHECK(Rect2(test.previous->get_position(), test.previous->get_size()) == Rect2(0, 0, 32, 32));
-	CHECK(Rect2(test.month->get_position(), test.month->get_size()) == Rect2(36, 0, 125, 32));
-	CHECK(Rect2(test.year->get_position(), test.year->get_size()) == Rect2(165, 0, 86, 32));
-	CHECK(test.year->get_line_edit()->get_size() == Size2(68, 32));
-	CHECK(Rect2(test.next->get_position(), test.next->get_size()) == Rect2(255, 0, 32, 32));
-	CHECK(test.days->get_position().y == 36);
-	CHECK(test.cell(0)->get_position().y == 25);
-	CHECK(test.cell(7)->get_position().y == 59);
+	CHECK(test.calendar->get_combined_minimum_size() == Size2(249, 209));
+	CHECK(Rect2(test.previous->get_position(), test.previous->get_size()) == Rect2(0, 0, 24, 31));
+	CHECK(Rect2(test.month->get_position(), test.month->get_size()) == Rect2(28, 0, 125, 31));
+	CHECK(Rect2(test.year->get_position(), test.year->get_size()) == Rect2(157, 0, 64, 31));
+	CHECK(test.year->get_line_edit()->get_size() == Size2(46, 31));
+	CHECK(Rect2(test.next->get_position(), test.next->get_size()) == Rect2(225, 0, 24, 31));
+	CHECK(test.days->get_position().y == 35);
+	CHECK(test.cell(0)->get_position().y == 20);
+	CHECK(test.cell(7)->get_position().y == 46);
+
+	CHECK(test.cell(8)->get_size().height == 24);
+	CHECK(test.weekday(0)->get_size().height == 18);
 
 	test.calendar->set_buttons_height(44);
 	test.update();
-	CHECK(test.calendar->get_combined_minimum_size() == Size2(320, 347));
-	CHECK(test.cell(8)->get_position() == Point2(46, 71));
+	CHECK(test.calendar->get_combined_minimum_size() == Size2(320, 342));
+	CHECK(test.cell(8)->get_position() == Point2(46, 66));
 	CHECK(test.cell(8)->get_size() == Size2(44, 44));
-	CHECK(test.month->get_size() == Size2(134, 44));
+	CHECK(test.month->get_size() == Size2(156, 44));
 	test.calendar->set_buttons_height(-5);
 	test.update();
 	CHECK(test.cell(8)->get_size().height == test.cell(8)->get_minimum_size().height);
+}
+
+TEST_CASE("[SceneTree][PickerCalendar] The year is as wide as four digits") {
+	TestCalendar test;
+	const LineEdit *line_edit = test.year->get_line_edit();
+	for (const int font_size : { 16, 32 }) {
+		CAPTURE(font_size);
+		Ref<Theme> theme;
+		theme.instantiate();
+		theme->set_font_size("font_size", "LineEdit", font_size);
+		test.calendar->set_theme(theme);
+		test.update();
+		const float text_width = line_edit->get_theme_font("font")->get_string_size("8888", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).width;
+		CHECK(line_edit->get_size().width == Math::ceil(text_width + line_edit->get_theme_stylebox("normal")->get_minimum_size().width + 1)); // 1: the caret.
+	}
 }
 
 TEST_CASE("[SceneTree][PickerCalendar] Days and looks") {
@@ -180,17 +201,30 @@ TEST_CASE("[SceneTree][PickerCalendar] Days and looks") {
 	CHECK(test.cell(41)->get_text() == "10");
 	CHECK(test.cell(24)->get_accessibility_name() == "Thursday, 24 December 2026");
 
-	CHECK(_get_background(test.cell(24), "normal").is_equal_approx(Color(1, 1, 1, 0.3)));
-	CHECK(_get_background(test.cell(24), "disabled").is_equal_approx(Color(1, 1, 1, 0.15)));
-	CHECK(test.cell(24)->get_theme_color("font_color") == Color(1, 1, 1));
-	CHECK(_get_background(test.cell(1), "normal").is_equal_approx(Color(0.1, 0.1, 0.1, 0.6)));
+	for (const char *state : { "normal", "hover", "pressed" }) {
+		CAPTURE(state);
+		CHECK(_get_background(test.cell(24), state).is_equal_approx(Color(0.875, 0.875, 0.875)));
+	}
+	CHECK(_get_background(test.cell(24), "disabled").is_equal_approx(Color(0.875, 0.875, 0.875, 0.5)));
+	CHECK(test.cell(24)->get_theme_color("font_color") == Color(0.1, 0.1, 0.1));
+	CHECK(test.cell(24)->get_theme_color("font_focus_color") == Color(0.1, 0.1, 0.1));
+	CHECK(test.cell(24)->get_theme_color("font_disabled_color").is_equal_approx(Color(0.1, 0.1, 0.1, 0.54)));
+	CHECK(Ref<StyleBoxEmpty>(test.cell(1)->get_theme_stylebox("normal")).is_valid()); // A box only under the mouse.
+	CHECK(Ref<StyleBoxEmpty>(test.cell(1)->get_theme_stylebox("disabled")).is_valid());
+	CHECK(_get_background(test.cell(1), "hover").is_equal_approx(Color(0.225, 0.225, 0.225, 0.6)));
+	CHECK(test.cell(1)->get_theme_color("font_color") == Color(1, 1, 1));
+	for (const Button *arrow : { test.previous, test.next }) {
+		CHECK(Ref<StyleBoxEmpty>(arrow->get_theme_stylebox("normal")).is_valid());
+		CHECK(_get_background(arrow, "hover").is_equal_approx(Color(0.225, 0.225, 0.225, 0.6)));
+	}
 	CHECK(Ref<StyleBoxEmpty>(test.cell(0)->get_theme_stylebox("normal")).is_valid());
 	CHECK(test.cell(0)->get_theme_color("font_color") == Color(1, 1, 1, 0.5));
 
 	test.calendar->set_day(DateTime());
 	CHECK(test.page() == "December 2026"); // Only show_month_of() turns the page.
 	CHECK(test.picked() == "-");
-	CHECK(_get_background(test.cell(24), "normal").is_equal_approx(Color(0.1, 0.1, 0.1, 0.6)));
+	CHECK(Ref<StyleBoxEmpty>(test.cell(24)->get_theme_stylebox("normal")).is_valid());
+	CHECK(test.cell(24)->get_theme_color("font_color") == Color(1, 1, 1));
 
 	test.calendar->show_month_of(DateTime());
 	const String today = DateTime::now().format("dddd, d MMMM yyyy", UTC);
@@ -201,6 +235,12 @@ TEST_CASE("[SceneTree][PickerCalendar] Days and looks") {
 			frames++;
 			CHECK(test.cell(i)->get_accessibility_name() == today);
 			CHECK(style->get_border_color() == Color(1, 1, 1, 0.5));
+			CHECK_FALSE(style->is_draw_center_enabled());
+			const Ref<StyleBoxFlat> hover = test.cell(i)->get_theme_stylebox("hover"); // The box under the mouse keeps the frame.
+			REQUIRE(hover.is_valid());
+			CHECK(hover->is_draw_center_enabled());
+			CHECK(hover->get_border_width(SIDE_LEFT) == 1);
+			CHECK(hover->get_border_color() == Color(1, 1, 1, 0.5));
 		}
 	}
 	CHECK(frames == 1);
@@ -327,7 +367,12 @@ TEST_CASE("[SceneTree][PickerCalendar] Limits and not editable") {
 	CHECK(test.calendar->get_viewport()->gui_get_focus_owner() == nullptr);
 	CHECK(test.month->is_disabled());
 	CHECK_FALSE(test.year->is_editable());
-	CHECK(test.weekday(0)->get_self_modulate().a == 0.5);
+	CHECK(test.weekday(0)->get_self_modulate().is_equal_approx(Color(1, 1, 1, 0.4)));
+	CHECK(test.year->get_self_modulate() == Color(1, 1, 1, 0.5)); // Its arrows are gray too.
+	test.calendar->set_editable(true);
+	CHECK(test.weekday(0)->get_self_modulate().is_equal_approx(Color(1, 1, 1, 0.8)));
+	CHECK(test.year->get_self_modulate() == Color(1, 1, 1));
+	test.calendar->set_editable(false);
 	test.click(test.next);
 	test.click(test.cell(1));
 	test.calendar->focus_day();

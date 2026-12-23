@@ -356,8 +356,7 @@ void PickerNumberField::_update_widths() {
 void PickerNumberField::add_flat_styles(Button *p_button, const Control *p_theme_owner) {
 	const float side_margin = Math::round(2 * p_theme_owner->get_theme_default_base_scale());
 	p_button->begin_bulk_theme_override();
-	// The editor themes have all of them and give each button the margins of the largest one.
-	for (const String state : { "normal", "hover", "pressed", "hover_pressed", "disabled", "normal_mirrored", "hover_mirrored", "pressed_mirrored", "hover_pressed_mirrored", "disabled_mirrored" }) {
+	for (const String state : BUTTON_STATES) {
 		p_button->remove_theme_style_override(state);
 		if (!p_theme_owner->has_theme_stylebox(state, SNAME("Button"))) {
 			continue;

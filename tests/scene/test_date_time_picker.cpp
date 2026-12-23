@@ -50,6 +50,7 @@ TEST_FORCE_LINK(test_date_time_picker)
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/resources/packed_scene.h"
+#include "scene/resources/style_box_flat.h"
 #include "tests/display_server_mock.h"
 #include "tests/test_tools.h"
 
@@ -186,68 +187,112 @@ struct TestPicker {
 
 TEST_CASE("[SceneTree][DateTimePicker] Sizes and places as in the mockup") {
 	TestPicker test;
-	CHECK(test.picker->get_size() == Size2(287, 397));
-	CHECK(test.get_place(test.get_calendar()) == Rect2(0, 0, 287, 263));
-	CHECK(test.get_place(test.get_field(0)) == Rect2(0, 267, 68, 130));
-	CHECK(test.get_place(test.get_field(1)) == Rect2(80, 267, 68, 130));
-	CHECK(test.get_place(test.get_now()) == Rect2(231, 303, 56, 31));
+	CHECK(test.picker->get_size() == Size2(249, 296));
+	CHECK(test.get_place(test.get_calendar()) == Rect2(0, 0, 249, 209));
+	CHECK(test.get_place(test.get_field(0)) == Rect2(0, 217, 48, 79));
+	CHECK(test.get_place(test.get_field(1)) == Rect2(60, 217, 48, 79));
+	CHECK(test.get_place(test.get_now()) == Rect2(193, 241, 56, 31));
 
 	SUBCASE("With a Clear button") {
 		test.picker->set_clear_button_visible(true);
 		test.update();
-		CHECK(test.get_place(test.get_now()) == Rect2(231, 285, 56, 31));
-		CHECK(test.get_place(test.get_clear()) == Rect2(231, 320, 56, 31));
+		CHECK(test.get_place(test.get_now()) == Rect2(193, 223, 56, 31));
+		CHECK(test.get_place(test.get_clear()) == Rect2(193, 258, 56, 31));
 	}
 	SUBCASE("12 hours") {
 		test.picker->set_twelve_hour_clock(true);
 		test.update();
-		CHECK(test.get_place(test.get_am_pm()) == Rect2(152, 303, 44, 31));
-		CHECK(test.get_place(test.get_now()) == Rect2(231, 303, 56, 31));
+		CHECK(test.get_place(test.get_am_pm()) == Rect2(112, 241, 44, 31));
+		CHECK(test.get_place(test.get_now()) == Rect2(193, 241, 56, 31));
 	}
 	SUBCASE("Only a date") {
 		test.picker->set_time_visible(false);
 		test.picker->set_clear_button_visible(true);
 		test.update();
-		CHECK(test.picker->get_size() == Size2(287, 298));
-		CHECK(test.get_place(test.get_clear()) == Rect2(231, 267, 56, 31));
-		CHECK(test.get_place(test.get_now()).get_end().x == 227);
+		CHECK(test.picker->get_size() == Size2(249, 248));
+		CHECK(test.get_place(test.get_clear()) == Rect2(193, 217, 56, 31));
+		CHECK(test.get_place(test.get_now()).get_end().x == 189);
 		CHECK(test.get_now()->get_text() == "Today");
 	}
 	SUBCASE("Only a time") {
 		test.picker->set_date_visible(false);
 		test.update();
-		CHECK(test.picker->get_size() == Size2(216, 130));
-		CHECK(test.get_place(test.get_now()) == Rect2(160, 36, 56, 31));
+		CHECK(test.picker->get_size() == Size2(172, 79));
+		CHECK(test.get_place(test.get_now()) == Rect2(116, 24, 56, 31));
 		test.picker->set_seconds_visible(true);
 		test.update();
-		CHECK(test.picker->get_size() == Size2(296, 130));
-		CHECK(test.get_place(test.get_field(2)) == Rect2(160, 0, 68, 130));
+		CHECK(test.picker->get_size() == Size2(232, 79));
+		CHECK(test.get_place(test.get_field(2)) == Rect2(120, 0, 48, 79));
 	}
 	SUBCASE("Touch, upright and lying") {
 		test.picker->add_theme_constant_override("buttons_height", 44);
 		test.update();
-		CHECK(test.picker->get_size() == Size2(320, 505));
+		CHECK(test.picker->get_size() == Size2(320, 469));
 		CHECK(test.get_place(test.get_now()).size == Size2(56, 44));
 		CHECK(test.get_place(test.get_now()).get_end().x == 320);
-		test.picker->set_size(Size2(548, 347));
+		test.picker->set_size(Size2(548, 342));
 		SceneTree::get_singleton()->process(0);
-		CHECK(test.get_place(test.get_field(0)) == Rect2(340, 0, 68, 154));
+		CHECK(test.get_place(test.get_field(0)) == Rect2(340, 0, 48, 119));
 		CHECK(test.get_place(test.get_now()).position.x == 492);
 	}
 	SUBCASE("The line with the limit") {
 		test.picker->set_min_value(_utc(24, 18, 0));
 		CHECK(test.play("h 17 Enter") == "2026-12-24|18:00:00");
-		CHECK(test.picker->get_size() == Size2(287, 424));
+		const Label *line = Object::cast_to<Label>(test.picker->get_child(1, true));
+		CHECK(test.get_place(line).position == Point2(0, 304));
+		CHECK(test.picker->get_size() == Size2(MAX(249, line->get_combined_minimum_size().width), 327)); // The line is a little wider.
 	}
 }
 
 TEST_CASE("[SceneTree][DateTimePicker] Theme: height of the buttons") {
 	TestPicker test;
-	CHECK(test.picker->get_theme_constant("buttons_height") == 32);
+	CHECK(test.picker->get_theme_constant("buttons_height") == 24);
 	test.picker->add_theme_constant_override("buttons_height", -1);
 	test.update();
-	CHECK(test.get_arrow(0, true)->get_size().height == 16);
+	CHECK(test.get_arrow(0, true)->get_size().height == 8);
 	CHECK(test.get_now()->get_size().height == 31);
+}
+
+TEST_CASE("[SceneTree][DateTimePicker] Theme: weekdays, the picked day and today") {
+	TestPicker test;
+	const Label *weekday = Object::cast_to<Label>(test.get_calendar()->get_child(1)->get_child(0));
+	const Button *picked = test.get_cell(24);
+	const Ref<StyleBoxFlat> theme_style = test.picker->get_theme_stylebox("day_picked");
+	const Ref<StyleBoxFlat> today_style = test.picker->get_theme_stylebox("day_today");
+	REQUIRE(theme_style.is_valid());
+	REQUIRE(today_style.is_valid());
+	CHECK(test.picker->get_theme_font_size("weekday_font_size") == 13);
+	CHECK(weekday->get_theme_font_size("font_size") == 13);
+	CHECK(theme_style->get_bg_color() == Color(0.875, 0.875, 0.875));
+	CHECK(test.picker->get_theme_color("day_picked_font_color") == Color(0.1, 0.1, 0.1));
+	CHECK(today_style->get_border_width(SIDE_TOP) == 1);
+	CHECK(today_style->get_border_color() == Color(1, 1, 1, 0.5));
+
+	Ref<StyleBoxFlat> own_style;
+	own_style.instantiate();
+	own_style->set_bg_color(Color(1, 0, 0));
+	test.picker->add_theme_style_override("day_picked", own_style);
+	test.picker->add_theme_color_override("day_picked_font_color", Color(0, 0, 1));
+	test.picker->add_theme_font_size_override("weekday_font_size", 20);
+	test.update();
+	const Ref<StyleBoxFlat> style = picked->get_theme_stylebox("normal");
+	REQUIRE(style.is_valid());
+	CHECK(style->get_bg_color() == Color(1, 0, 0));
+	CHECK(picked->get_theme_color("font_color") == Color(0, 0, 1));
+	CHECK(weekday->get_theme_font_size("font_size") == 20);
+
+	Ref<StyleBoxFlat> own_today_style;
+	own_today_style.instantiate();
+	own_today_style->set_bg_color(Color(0, 1, 0));
+	test.picker->add_theme_style_override("day_today", own_today_style);
+	test.picker->set_value(DateTime());
+	test.update();
+	int filled = 0;
+	for (int i = 0; i < 42; i++) {
+		const Ref<StyleBoxFlat> cell_style = test.get_cell(i)->get_theme_stylebox("normal");
+		filled += cell_style.is_valid() && cell_style->get_bg_color() == Color(0, 1, 0) ? 1 : 0;
+	}
+	CHECK(filled == 1);
 }
 
 TEST_CASE("[SceneTree][DateTimePicker] REQ-22: pick a day and a time") {
@@ -622,21 +667,27 @@ TEST_CASE("[SceneTree][DateTimePicker] REQ-29: German and right to left") {
 	CHECK(unit->atr(unit->get_text()) == "Stunde");
 	CHECK(weekday->can_auto_translate());
 	CHECK(weekday->atr(weekday->get_text()) == "Do");
-	CHECK(test.get_place(test.get_now()) == Rect2(231, 303, 56, 31));
+	CHECK(test.get_place(test.get_now()) == Rect2(193, 241, 56, 31));
 
 	translation_server->set_locale("ar");
 	test.update();
 	CHECK(test.picker->is_layout_rtl());
 	CHECK(test.get_calendar()->is_layout_rtl());
 	CHECK(test.get_place(test.get_field(0)).position.x == 0); // 18:30 stays 18:30.
-	CHECK(test.get_place(test.get_field(1)).position.x == 80);
-	CHECK(test.get_place(test.get_now()).get_end().x == 287);
+	CHECK(test.get_place(test.get_field(1)).position.x == 60);
+	CHECK(test.get_place(test.get_now()).get_end().x == 249);
 	translation_server->set_locale(old_locale);
 	translation_server->remove_translation(german);
 }
 
 TEST_CASE("[SceneTree][DateTimePicker] Words and tooltips") {
 	TestPicker test;
+	const char *names[3] = { "Hour", "Minute", "Second" };
+	for (int i = 0; i < 3; i++) { // Not below the numbers, only in the tooltip and for screen readers.
+		const Label *unit = Object::cast_to<Label>(test.get_field(i)->get_node(NodePath("Unit")));
+		CHECK_FALSE(unit->is_visible());
+		CHECK(test.get_line_edit(i)->get_tooltip_text() == names[i]);
+	}
 	CHECK(test.get_arrow(1, true)->get_tooltip_text() == "One minute more");
 	CHECK(test.get_arrow(1, false)->get_tooltip_text() == "One minute less");
 	CHECK(test.get_now()->get_text() == "Now");

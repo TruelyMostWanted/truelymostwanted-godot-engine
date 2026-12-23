@@ -177,20 +177,20 @@ TEST_CASE("[SceneTree][DateTimeDialog] Sizes and places as in the mockup") {
 	CHECK(test.dialog->get_title() == "Pick a Date and Time");
 	test.dialog->set_max_value(_utc(24, 20, 0));
 	test.open();
-	CHECK(test.get_rect() == Rect2i(248, 72, 303, 456));
+	CHECK(test.get_rect() == Rect2i(267, 122, 265, 355));
 	CHECK(test.picker->get_global_position() == Point2(8, 10));
-	CHECK(test.picker->get_size() == Size2(287, 397));
+	CHECK(test.picker->get_size() == Size2(249, 296));
 	CHECK(test.get_cell(24)->has_focus());
 	CHECK_FALSE(test.get_scroll()->is_clipping_contents());
 	const Button *ok = test.dialog->get_ok_button();
 	const Button *cancel = test.dialog->get_cancel_button();
 	CHECK(ok->get_size() == Size2(72, 31));
 	CHECK(cancel->get_size() == Size2(72, 31));
-	CHECK(ok->get_global_position().y == 417);
-	CHECK(cancel->get_global_position().y == 417);
-	// The same room beside and between them, 143 px in three parts. Their order follows the system.
-	CHECK(MIN(ok->get_global_position().x, cancel->get_global_position().x) == 55);
-	CHECK(MAX(ok->get_global_position().x, cancel->get_global_position().x) == 175);
+	CHECK(ok->get_global_position().y == 316);
+	CHECK(cancel->get_global_position().y == 316);
+	// The same room beside and between them, 105 px in three parts. Their order follows the system.
+	CHECK(MIN(ok->get_global_position().x, cancel->get_global_position().x) == 43);
+	CHECK(MAX(ok->get_global_position().x, cancel->get_global_position().x) == 150);
 
 	const Ref<StyleBoxFlat> frame = test.dialog->get_theme_stylebox("embedded_border");
 	REQUIRE(frame.is_valid());
@@ -198,17 +198,17 @@ TEST_CASE("[SceneTree][DateTimeDialog] Sizes and places as in the mockup") {
 
 	CHECK(test.play("h 23 Enter") == "");
 	CHECK(test.picker->is_limit_shown());
-	CHECK(test.get_rect() == Rect2i(248, 72, 303, 483)); // With the line.
+	CHECK(test.get_rect() == Rect2i(267, 122, 265, 386)); // With the line.
 	CHECK(test.play("d23") == "");
 	CHECK_FALSE(test.picker->is_limit_shown());
-	CHECK(test.get_rect() == Rect2i(248, 72, 303, 456));
+	CHECK(test.get_rect() == Rect2i(267, 122, 265, 355));
 }
 
 TEST_CASE("[SceneTree][DateTimeDialog] A low window, a small window and a size of a script") {
 	TestDialog test;
-	test.root->set_size(Size2i(640, 360)); // The time beside the calendar.
+	test.root->set_size(Size2i(640, 330)); // The time beside the calendar.
 	test.open();
-	CHECK(test.get_rect() == Rect2i(54, 36, 531, 322)); // The title bar above it stays visible.
+	CHECK(test.get_rect() == Rect2i(93, 36, 453, 268)); // The title bar above it stays visible.
 	CHECK(test.get_field(0)->get_global_position().y == test.get_content()->get_global_position().y);
 	CHECK_FALSE(test.get_scroll()->is_clipping_contents());
 	CHECK(test.play("Escape") == "");
@@ -223,7 +223,7 @@ TEST_CASE("[SceneTree][DateTimeDialog] A low window, a small window and a size o
 
 	test.root->set_size(Size2i(800, 600)); // Large again.
 	test.open();
-	CHECK(test.get_rect() == Rect2i(248, 72, 303, 456));
+	CHECK(test.get_rect() == Rect2i(267, 122, 265, 355));
 	CHECK_FALSE(test.get_scroll()->is_clipping_contents());
 	CHECK(test.play("Escape") == "");
 
@@ -241,8 +241,8 @@ TEST_CASE("[SceneTree][DateTimeDialog] Sizes for touch") {
 	test.open();
 	CHECK(test.dialog->get_ok_button()->get_size() == Size2(72, 44));
 	CHECK(test.dialog->get_cancel_button()->get_size() == Size2(72, 44));
-	CHECK(test.picker->get_size() == Size2(320, 505));
-	CHECK(test.dialog->get_size() == Size2i(336, 577));
+	CHECK(test.picker->get_size() == Size2(320, 469));
+	CHECK(test.dialog->get_size() == Size2i(336, 541));
 }
 
 TEST_CASE("[SceneTree][DateTimeDialog] REQ-26: only OK and Enter report the date") {
@@ -390,7 +390,7 @@ TEST_CASE("[SceneTree][DateTimeDialog] Only a date or only a time, and the title
 	test.dialog->set_time_visible(false);
 	CHECK(test.dialog->get_title() == "Pick a Date");
 	test.open();
-	CHECK(test.dialog->get_size() == Size2i(303, 357));
+	CHECK(test.dialog->get_size() == Size2i(265, 307));
 	CHECK(test.play("d25") == ""); // Unlike in a popup, a click does not end it.
 	CHECK(test.dialog->is_visible());
 	CHECK(test.play("Right Enter") == "");
@@ -405,7 +405,7 @@ TEST_CASE("[SceneTree][DateTimeDialog] Only a date or only a time, and the title
 	test.dialog->set_date_visible(false);
 	CHECK(test.dialog->get_title() == "Pick a Time");
 	test.open();
-	CHECK(test.dialog->get_size() == Size2i(232, 189));
+	CHECK(test.dialog->get_size() == Size2i(188, 138));
 	CHECK(test.get_line_edit(0)->has_focus());
 	CHECK(test.play("19 Enter") == "24|19:00");
 

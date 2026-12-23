@@ -63,6 +63,10 @@ class DateTimePicker : public VBoxContainer {
 
 	struct ThemeCache {
 		int buttons_height = 0;
+		int weekday_font_size = 0;
+		Ref<StyleBox> day_picked;
+		Ref<StyleBox> day_today;
+		Color day_picked_font_color;
 	} theme_cache;
 
 	FlexContainer *content = nullptr;
