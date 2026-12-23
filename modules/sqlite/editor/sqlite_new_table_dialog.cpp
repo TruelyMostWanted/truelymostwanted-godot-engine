@@ -76,22 +76,27 @@ String SQLiteNewTableDialog::get_problem() const {
 	return table_editor->get_problem();
 }
 
+// Tries to write beside a new database, so not on every change of the table: checking a statement touches no file (REQ-15).
+void SQLiteNewTableDialog::_check_path() {
+	const String path = _get_database_path();
+	if (path.is_empty()) {
+		path_problem = TTR("Enter the path of the database.");
+	} else if (!SQLiteDatabaseDockSchema::is_database_file(path)) {
+		path_problem = TTR("The database file must end in .db, .sqlite, .sqlite3 or .db3.");
+	} else {
+		path_problem = DataSaveInSQLiteDatabaseDialog::check_write_access(path);
+	}
+}
+
 // What is wrong with the fields above the table.
 String SQLiteNewTableDialog::_get_form_problem() const {
 	if (!source_problem.is_empty()) {
 		return source_problem;
 	}
+	if (!path_problem.is_empty()) {
+		return path_problem;
+	}
 	const String path = _get_database_path();
-	if (path.is_empty()) {
-		return TTR("Enter the path of the database.");
-	}
-	if (!SQLiteDatabaseDockSchema::is_database_file(path)) {
-		return TTR("The database file must end in .db, .sqlite, .sqlite3 or .db3.");
-	}
-	const String write_problem = DataSaveInSQLiteDatabaseDialog::check_write_access(path);
-	if (!write_problem.is_empty()) {
-		return write_problem;
-	}
 	const String name = table_edit->get_text().strip_edges();
 	if (name.is_empty()) {
 		return TTR("Enter a table name.");
@@ -128,11 +133,13 @@ void SQLiteNewTableDialog::_update_fields() {
 
 void SQLiteNewTableDialog::_database_edited() {
 	table_editor->set_database_path(_get_database_path());
+	_check_path();
 	_update_problem();
 }
 
 void SQLiteNewTableDialog::_table_name_edited(const String &p_name) {
 	table_editor->set_table_name(p_name);
+	_check_path(); // The file may be writable again.
 	_update_problem();
 }
 
@@ -162,6 +169,7 @@ Vector<SQLiteDatabaseDockSchema::ColumnSpec> SQLiteNewTableDialog::columns_from_
 		spec.name = layout_column->get_name();
 		spec.type = get_declared_type(layout_column->get_value_type());
 		spec.key = spec.name == "id" ? SQLiteDatabaseDockSchema::Key::PRIMARY : SQLiteDatabaseDockSchema::Key::NONE; // Preselected; the user can still pick another key.
+		spec.key_order = spec.is_primary() ? 1 : 0;
 		spec.not_null = spec.is_primary();
 		result.push_back(spec);
 	}
@@ -188,6 +196,7 @@ void SQLiteNewTableDialog::_from_selected(int p_index) {
 			column.name = "id";
 			column.type = "TEXT";
 			column.key = SQLiteDatabaseDockSchema::Key::PRIMARY;
+			column.key_order = 1;
 			column.not_null = true;
 			source_problem = String();
 			_take_columns(p_index, { column });
@@ -274,13 +283,15 @@ void SQLiteNewTableDialog::popup_for(const String &p_database_path, const String
 	class_path = String();
 	inherited_check->set_pressed_no_signal(true);
 	table_editor->set_database_path(_get_database_path());
+	_check_path();
 	_from_selected(COLUMNS_FROM_EMPTY);
 	DataTransferStyle::popup_in_editor(this, Size2(740, 464) * EDSCALE);
 	table_edit->grab_focus();
 }
 
 void SQLiteNewTableDialog::_confirmed() {
-	_update_problem(); // The database may have changed since the last edit.
+	_check_path(); // The database may have changed since the last edit.
+	_update_problem();
 	if (!get_problem().is_empty()) {
 		return;
 	}

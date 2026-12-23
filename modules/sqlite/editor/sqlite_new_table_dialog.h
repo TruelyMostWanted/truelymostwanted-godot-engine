@@ -61,6 +61,7 @@ private:
 	int source = COLUMNS_FROM_EMPTY; // Where the shown columns come from.
 	int pending_from = COLUMNS_FROM_EMPTY;
 	String class_path;
+	String path_problem; // Why the database cannot be used.
 	String source_problem; // Why the chosen file gave no columns; a change of the table clears it.
 
 	LineEdit *database_edit = nullptr;
@@ -72,6 +73,7 @@ private:
 	EditorFileDialog *file_dialog = nullptr;
 
 	void _apply_style();
+	void _check_path();
 	void _update_problem();
 	void _update_fields();
 	void _database_edited();

@@ -1041,8 +1041,7 @@ void SQLiteDatabaseDock::_column_cell_clicked(int p_row, int p_column, const Vec
 	}
 	String reason;
 	if (p_column == 2) {
-		specs.write[p_row].key = specs[p_row].is_primary() ? SQLiteDatabaseDockSchema::Key::NONE : SQLiteDatabaseDockSchema::Key::PRIMARY;
-		specs.write[p_row].key_order = 0; // Last in the key.
+		SQLiteDatabaseDockSchema::set_key(specs, p_row, specs[p_row].is_primary() ? SQLiteDatabaseDockSchema::Key::NONE : SQLiteDatabaseDockSchema::Key::PRIMARY);
 		reason = specs[p_row].is_primary() ? vformat(TTR("%s becomes part of the key."), specs[p_row].name) : vformat(TTR("%s leaves the key."), specs[p_row].name);
 	} else if (p_column == 3) {
 		specs.write[p_row].not_null = !specs[p_row].not_null;

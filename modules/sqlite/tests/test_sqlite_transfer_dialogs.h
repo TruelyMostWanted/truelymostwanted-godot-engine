@@ -196,6 +196,27 @@ TEST_CASE("[Editor][DataCreateTableDialog] A table written as SQL keeps its rule
 	DirAccess::remove_absolute(path);
 }
 
+TEST_CASE("[Editor][DataCreateTableDialog] Entries fill the columns SQLite means, whatever the case of the name (#2840)") {
+	const String path = _fresh_path("transfer_case.db");
+	SQLiteDatabaseDockSchema::TableSpec table;
+	String message;
+	REQUIRE_MESSAGE(SQLiteDatabaseDockSchema::read_create_sql("CREATE TABLE swords (Id INTEGER PRIMARY KEY, Name TEXT, price REAL);", table, message) == OK, message);
+	Array rows;
+	rows.push_back(_row({ { "id", 7 }, { "name", "Dawn" }, { "Price", 1.5 }, { "price", 2.5 } }));
+	Ref<SQLiteDatabase> db = _open(path, SQLiteDatabase::OPEN_MODE_CREATE);
+	int inserted = -1;
+	CHECK_MESSAGE(DataCreateTableDialog::create_and_insert(db, table, { "id", "name", "Price", "price" }, rows, inserted, message) == OK, message);
+	CHECK(inserted == 1);
+	const TypedArray<Dictionary> stored = db->query("SELECT Id, Name, price FROM swords;");
+	REQUIRE(stored.size() == 1);
+	CHECK(int64_t(Dictionary(stored[0]).get("Id", -1)) == 7);
+	CHECK(Dictionary(stored[0]).get("Name", "") == Variant("Dawn"));
+	CHECK(double(Dictionary(stored[0]).get("price", -1)) == 2.5); // The same name first.
+	db->close();
+	db.unref();
+	DirAccess::remove_absolute(path);
+}
+
 TEST_CASE("[Editor][DataInsertIntoTableDialog] Tables without all entry columns give the missing ones (#869 Q3)") {
 	const PackedStringArray entries = { "id", "name", "mail" };
 	const PackedStringArray lacking = { "id", "name" };

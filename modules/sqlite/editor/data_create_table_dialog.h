@@ -59,6 +59,7 @@ class DataCreateTableDialog : public DataSaveInSQLiteDatabaseDialog {
 
 	int source = SOURCE_ENTRIES; // Where the shown columns come from.
 	String class_type;
+	String path_problem; // Why the database cannot be used.
 	String source_problem; // Why the class gave no columns; a change of the table clears it.
 
 	EditorFileDialog *layout_dialog = nullptr;
@@ -80,6 +81,7 @@ class DataCreateTableDialog : public DataSaveInSQLiteDatabaseDialog {
 	void _table_changed();
 	void _advanced_toggled(bool p_open);
 	void _update_fields();
+	void _check_path();
 	void _update_problem();
 	void _confirmed();
 

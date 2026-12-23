@@ -1017,6 +1017,14 @@ TEST_CASE("[SQLiteDatabaseDock] New Table: checking a statement changes no datab
 	CHECK(FileAccess::get_md5(path) == before);
 	CHECK(DirAccess::get_files_at(folder).size() == 1);
 	CHECK_FALSE(FileAccess::exists(":memory:"));
+	// Windows has no file of that name in any case: SQLite itself says that the database of the check has no file.
+	Ref<SQLiteDatabase> memory;
+	memory.instantiate();
+	REQUIRE(memory->open(":memory:") == OK);
+	const TypedArray<Dictionary> files = memory->query("SELECT coalesce(file, '') AS file FROM pragma_database_list WHERE name = 'main';");
+	REQUIRE(files.size() == 1);
+	CHECK(String(Dictionary(files[0])["file"]).is_empty());
+	memory->close();
 	DirAccess::remove_absolute(path);
 	DirAccess::remove_absolute(folder);
 }
@@ -1134,10 +1142,20 @@ TEST_CASE("[SQLiteDatabaseDock] New Table: a statement the list cannot rebuild l
 		"CREATE TABLE main.\"select\" (\"a\"\"b\" TEXT, `true` TEXT DEFAULT NULL NOT NULL, [c d] TEXT CHECK ([c d] IN ('(', '''', ',')));",
 		("CREATE TABLE t (größe REAL CHECK (größe > 0), \"PRIMARY\" TEXT);"),
 	};
+	// Written by hand from the statements above: a rule that gets lost shows here.
+	const char *rebuilt[] = {
+		"CREATE TABLE t (\n    a INTEGER PRIMARY KEY AUTOINCREMENT\n);",
+		"CREATE TABLE t (\n    a INTEGER PRIMARY KEY DESC ON CONFLICT REPLACE,\n    b TEXT NULL UNIQUE ON CONFLICT IGNORE\n);",
+		"CREATE TABLE t (\n    a,\n    b,\n    CONSTRAINT pk PRIMARY KEY (a, b) ON CONFLICT REPLACE,\n    UNIQUE (b) CHECK (a <> b)\n);",
+		"CREATE TABLE \"select\" (\n    \"a\"\"b\" TEXT,\n    \"true\" TEXT NOT NULL DEFAULT NULL,\n    \"c d\" TEXT CHECK ([c d] IN ('(', '''', ','))\n);",
+		("CREATE TABLE t (\n    größe REAL CHECK (größe > 0),\n    \"PRIMARY\" TEXT\n);"),
+	};
+	int at = 0;
 	for (const char *sql : open) {
 		const SQLiteDatabaseDockSchema::TableSpec table = _read_table(String::utf8(sql));
 		CHECK_FALSE_MESSAGE(table.list_locked, String::utf8(sql));
 		const String anew = _build_anew(table);
+		CHECK(anew == String::utf8(rebuilt[at++]));
 		CHECK(_build_anew(_read_table(anew)) == anew);
 	}
 }
@@ -1449,6 +1467,169 @@ TEST_CASE("[SceneTree][SQLiteDatabaseDock] New Table: the trash button refuses a
 	CHECK_FALSE(editor->remove_column(1)); // The table rule still names `cost`.
 	CHECK(editor->get_table().extra_sql.size() == 1);
 	CHECK(editor->get_table().columns.size() == 3);
+	memdelete(editor);
+}
+
+// ---- The findings of the second look (#2840) ----
+
+// The columns SQLite makes from the statement of the table, as `id, kind`.
+static String _get_made_columns(const SQLiteDatabaseDockSchema::TableSpec &p_table) {
+	Ref<SQLiteDatabase> database;
+	database.instantiate();
+	REQUIRE(database->open(":memory:") == OK);
+	REQUIRE(database->execute(SQLiteDatabaseDockSchema::build_create_sql(p_table)) == OK);
+	PackedStringArray names;
+	for (const SQLiteDatabaseDockSchema::ColumnSpec &column : SQLiteDatabaseDockSchema::get_columns(database, p_table.name)) {
+		names.push_back(column.name);
+	}
+	database->close();
+	return String(", ").join(names);
+}
+
+static bool _shows_label(const Node *p_root, const String &p_text) {
+	const TypedArray<Node> labels = p_root->find_children("*", "Label", true, false);
+	for (int i = 0; i < labels.size(); i++) {
+		const Label *label = Object::cast_to<Label>(labels[i]);
+		if (label && label->get_text().contains(p_text)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+TEST_CASE("[SQLiteDatabaseDock] New Table: a default value is one text or one closed pair of brackets, else plain text (REQ-10, #2840)") {
+	const char *kept[] = { "'blade'", "'it''s'", "''", "''''", "(1 + 2)", "((1) + (2))", "(')')", "('a' || 'b')" };
+	for (const char *text : kept) {
+		CHECK(SQLiteDatabaseDockSchema::default_text_to_sql(text) == text);
+	}
+	const char *quoted[][2] = {
+		{ "'blade', 'axe'", "'''blade'', ''axe'''" },
+		{ "'a' CHECK (kind <> 'b')", "'''a'' CHECK (kind <> ''b'')'" },
+		{ "(1), stock INTEGER DEFAULT (2)", "'(1), stock INTEGER DEFAULT (2)'" },
+		{ "(1) -- )", "'(1) -- )'" },
+		{ "'a''", "'''a'''''" },
+		{ "'", "''''" },
+		{ "(1", "'(1'" },
+	};
+	for (const char *const(&entry)[2] : quoted) {
+		CHECK(SQLiteDatabaseDockSchema::default_text_to_sql(entry[0]) == entry[1]);
+	}
+}
+
+TEST_CASE("[SceneTree][SQLiteDatabaseDock] New Table: the SQL makes exactly the columns of the list (REQ-10, #2840)") {
+	SQLiteTableEditor *editor = memnew(SQLiteTableEditor);
+	editor->set_table(_read_table("CREATE TABLE swords (id INTEGER PRIMARY KEY, kind TEXT, price REAL);"));
+	for (const char *text : { "'blade', 'axe'", "(1), stock INTEGER DEFAULT (2)" }) {
+		CHECK(editor->set_column_default(1, text));
+		CHECK(editor->get_problem().is_empty());
+		CHECK(_get_made_columns(editor->get_table()) == "id, kind, price");
+	}
+
+	// A table whose SQL has other columns than its list cannot be created, wherever the text comes from.
+	SQLiteDatabaseDockSchema::TableSpec hidden = _read_table("CREATE TABLE swords (id INTEGER PRIMARY KEY, kind TEXT, price REAL);");
+	hidden.typed_sql = String();
+	hidden.columns.write[1].default_sql = "'blade', axe TEXT";
+	editor->set_table(hidden);
+	CHECK(editor->get_problem() == "The SQL has other columns than the list.");
+	memdelete(editor);
+}
+
+TEST_CASE("[SQLiteDatabaseDock] New Table: what SQLite reads behind the statement is refused before it runs (REQ-14, #2840)") {
+	// The end of `/*`, a no-break space and a vertical tab are no comment and no white space for SQLite.
+	const String refused[] = { "CREATE TABLE a (id); /*", String("CREATE TABLE a (id);") + String::chr(0xa0), "CREATE TABLE a (id);\v" };
+	for (const String &sql : refused) {
+		SQLiteDatabaseDockSchema::TableSpec table;
+		String message;
+		CHECK_MESSAGE(SQLiteDatabaseDockSchema::read_create_sql(sql, table, message) != OK, sql);
+		CHECK_MESSAGE(message.begins_with("Only one CREATE TABLE statement is allowed here."), message);
+	}
+	// What is accepted runs as a whole, as Create Table does it.
+	for (const char *sql : { "CREATE TABLE a (id); /* x", "CREATE TABLE a (id); /**/", "CREATE TABLE a (id);\f\r\n--" }) {
+		CHECK(_get_made_columns(_read_table(sql)) == "id");
+	}
+}
+
+TEST_CASE("[SQLiteDatabaseDock] New Table: a key behind another rule without a comma locks the list (REQ-11, #2840)") {
+	const char *locked[] = {
+		"CREATE TABLE t (a, b, UNIQUE (a) PRIMARY KEY (b));",
+		"CREATE TABLE t (a, b, UNIQUE (a) CONSTRAINT pk PRIMARY KEY (b));",
+		"CREATE TABLE t (a, c, CHECK (a > 0) FOREIGN KEY (c) REFERENCES x(id));",
+		"CREATE TABLE t (a, b, FOREIGN KEY (a, b) REFERENCES x(c, d) PRIMARY KEY (a));",
+	};
+	for (const char *sql : locked) {
+		const SQLiteDatabaseDockSchema::TableSpec table = _read_table(sql);
+		CHECK_MESSAGE(table.list_locked, sql);
+		CHECK(SQLiteDatabaseDockSchema::build_create_sql(table) == sql);
+	}
+	CHECK_FALSE(_read_table("CREATE TABLE t (a, b, UNIQUE (a) CHECK (b > 0));").list_locked);
+}
+
+TEST_CASE("[SceneTree][SQLiteDatabaseDock] New Table: the name and ON CONFLICT of a key outlive its first column (REQ-17, #2840)") {
+	using Key = SQLiteDatabaseDockSchema::Key;
+	const char *sql = "CREATE TABLE t (a INTEGER, b TEXT, c TEXT, CONSTRAINT pk PRIMARY KEY (b, a, c) ON CONFLICT REPLACE);";
+	SQLiteTableEditor *editor = memnew(SQLiteTableEditor);
+	editor->set_table(_read_table(sql));
+	CHECK(editor->set_column_key(1, Key::NONE));
+	CHECK(_build_anew(editor->get_table()).contains("CONSTRAINT pk PRIMARY KEY (a, c) ON CONFLICT REPLACE"));
+	CHECK(editor->remove_column(0));
+	CHECK(_build_anew(editor->get_table()).contains("c TEXT CONSTRAINT pk PRIMARY KEY ON CONFLICT REPLACE"));
+
+	editor->set_table(_read_table(sql));
+	CHECK(editor->remove_column(1));
+	CHECK(_build_anew(editor->get_table()).contains("CONSTRAINT pk PRIMARY KEY (a, c) ON CONFLICT REPLACE"));
+
+	// AUTOINCREMENT belongs to its column: the other one is a TEXT.
+	editor->set_table(_read_table("CREATE TABLE t (id INTEGER CONSTRAINT pk PRIMARY KEY AUTOINCREMENT, part TEXT);"));
+	CHECK(editor->set_column_key(1, Key::PRIMARY));
+	CHECK(editor->set_column_key(0, Key::NONE));
+	CHECK(_build_anew(editor->get_table()).contains("part TEXT CONSTRAINT pk PRIMARY KEY NOT NULL"));
+	memdelete(editor);
+}
+
+TEST_CASE("[SQLiteDatabaseDock] New Table: the mark names only rules of the statement (REQ-18, #2840)") {
+	using Key = SQLiteDatabaseDockSchema::Key;
+	SQLiteDatabaseDockSchema::TableSpec table = _read_table("CREATE TABLE t (id INTEGER CONSTRAINT pk PRIMARY KEY AUTOINCREMENT CHECK (id > 0), part INTEGER, shop INTEGER REFERENCES shops(id) ON DELETE CASCADE);");
+	CHECK(SQLiteDatabaseDockSchema::get_hidden_rules(table, 0) == PackedStringArray({ "CONSTRAINT pk AUTOINCREMENT", "CHECK (id > 0)" }));
+	CHECK(SQLiteDatabaseDockSchema::get_hidden_rules(table, 1).is_empty());
+	CHECK(SQLiteDatabaseDockSchema::get_hidden_rules(table, 2) == PackedStringArray({ "ON DELETE CASCADE" }));
+	SQLiteDatabaseDockSchema::set_key(table.columns, 1, Key::PRIMARY);
+	CHECK_FALSE(_build_anew(table).contains("AUTOINCREMENT"));
+	CHECK(SQLiteDatabaseDockSchema::get_hidden_rules(table, 0) == PackedStringArray({ "CONSTRAINT pk", "CHECK (id > 0)" }));
+}
+
+TEST_CASE("[SQLiteDatabaseDock] New Table: key_order is the place in the key, 0 is not in it (DATAMODEL #1623, #2840)") {
+	using Key = SQLiteDatabaseDockSchema::Key;
+	Vector<SQLiteDatabaseDockSchema::ColumnSpec> columns = _read_table("CREATE TABLE t (a, b, c, PRIMARY KEY (b, a));").columns;
+	SQLiteDatabaseDockSchema::set_key(columns, 2, Key::PRIMARY_FOREIGN);
+	CHECK(columns[0].key_order == 2);
+	CHECK(columns[1].key_order == 1);
+	CHECK(columns[2].key_order == 3);
+	SQLiteDatabaseDockSchema::set_key(columns, 2, Key::PRIMARY); // Still in the key, at its place.
+	CHECK(columns[2].key_order == 3);
+	SQLiteDatabaseDockSchema::set_key(columns, 1, Key::FOREIGN);
+	CHECK(columns[0].key_order == 1);
+	CHECK(columns[1].key_order == 0);
+	CHECK(columns[2].key_order == 2);
+
+	Ref<DataLayout> layout = DataLayout::create_from_record(Dictionary({ { "id", 1 }, { "name", "Dawn" } }));
+	columns = SQLiteNewTableDialog::columns_from_layout(layout);
+	REQUIRE(columns.size() == 2);
+	CHECK(columns[0].key_order == 1);
+	CHECK(columns[1].key_order == 0);
+}
+
+TEST_CASE("[SceneTree][SQLiteDatabaseDock] New Table: a statement that replaces the table of a class takes its hint away (REQ-8, #2840)") {
+	SQLiteTableEditor *editor = memnew(SQLiteTableEditor);
+	editor->set_table(_read_table("CREATE TABLE swords (id INTEGER PRIMARY KEY);"));
+	editor->set_left_out_names({ "name" }, "Sword");
+	CHECK(_shows_label(editor, "Left out: name."));
+	REQUIRE(editor->set_advanced_open(true));
+	CHECK(editor->set_advanced_open(false));
+	CHECK(_shows_label(editor, "Left out: name.")); // Nothing typed: still the table of the class.
+	REQUIRE(editor->set_advanced_open(true));
+	editor->set_sql("CREATE TABLE shops (code TEXT);");
+	CHECK(editor->set_advanced_open(false));
+	CHECK_FALSE(_shows_label(editor, "Left out"));
 	memdelete(editor);
 }
 
