@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PaintCanvas" inherits="Control" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A control that shows a picture and lets the player paint on it.
+	</brief_description>
+	<description>
+		Shows a [PaintPicture] at any zoom, with checks behind transparent pixels. Enlarged pixels stay sharp. A new picture is first shown as a whole. The canvas knows the tool, the brush and the color, but it has no buttons for them.
+		Use it only on the main thread, like every control in the scene tree.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_picture_position" qualifiers="const">
+			<return type="Vector2i" />
+			<param index="0" name="canvas_position" type="Vector2" />
+			<description>
+				Returns the pixel of the picture under a position of this control, for example under the mouse. Without a picture, it returns [code](-1, -1)[/code]. A position next to the picture gives a pixel outside it.
+			</description>
+		</method>
+		<method name="show_whole_picture">
+			<return type="void" />
+			<description>
+				Zooms and moves so that the whole picture is visible in the middle. Without a picture, nothing happens.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="active_layer" type="int" setter="set_active_layer" getter="get_active_layer" default="0">
+			The layer that is painted on, 0 is the lowest. If layers disappear, it goes to the nearest one left. A layer that does not exist gives an error in the console and changes nothing.
+		</member>
+		<member name="brush" type="PaintBrush" setter="set_brush" getter="get_brush">
+			The brush for strokes, outlines and the eraser. Each canvas starts with its own. [code]null[/code] gives a new standard brush.
+		</member>
+		<member name="clip_contents" type="bool" setter="set_clip_contents" getter="is_clipping_contents" overrides="Control" default="true" />
+		<member name="color" type="Color" setter="set_color" getter="get_color" default="Color(0, 0, 0, 1)">
+			The color that is painted with. Values above 1 are cut when painting.
+		</member>
+		<member name="editable" type="bool" setter="set_editable" getter="is_editable" default="true">
+			If [code]false[/code], the player can zoom and move but not paint. A script can still paint.
+		</member>
+		<member name="fill_tolerance" type="float" setter="set_fill_tolerance" getter="get_fill_tolerance" default="0.0">
+			How different a color may be and still be filled, from 0 to 1. A number outside, or [constant @GDScript.NAN], gives an error in the console and changes nothing.
+		</member>
+		<member name="focus_mode" type="int" setter="set_focus_mode" getter="get_focus_mode" overrides="Control" enum="Control.FocusMode" default="2" />
+		<member name="picture" type="PaintPicture" setter="set_picture" getter="get_picture">
+			The picture that is shown and painted on. [code]null[/code] shows an empty area and ignores input. A picture without a layer counts as [code]null[/code], with an error in the console.
+		</member>
+		<member name="shapes_filled" type="bool" setter="set_shapes_filled" getter="are_shapes_filled" default="false">
+			If [code]true[/code], rectangle and ellipse are filled, otherwise the brush draws their outline.
+		</member>
+		<member name="tool" type="int" setter="set_tool" getter="get_tool" enum="PaintCanvas.Tool" default="0">
+			What the player does with a click or a drag. A number that is no tool gives an error in the console and changes nothing.
+		</member>
+		<member name="zoom" type="float" setter="set_zoom" getter="get_zoom" default="1.0">
+			With 1, a pixel of the picture is a pixel of the control. From 0.05 to 64. A number outside takes the nearest allowed one, [constant @GDScript.NAN] gives an error in the console and changes nothing.
+			[b]Note:[/b] It is saved in a scene only after the view was changed. A picture that is shown as a whole is fitted again when the scene is loaded.
+		</member>
+	</members>
+	<signals>
+		<signal name="settings_changed">
+			<description>
+				Emitted when picture, tool, brush, color, active layer or another property changed, by the player or by a script. Buttons use it to show the right state.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="TOOL_BRUSH" value="0" enum="Tool">
+			Paints with the brush.
+		</constant>
+		<constant name="TOOL_ERASER" value="1" enum="Tool">
+			Makes pixels transparent with the brush.
+		</constant>
+		<constant name="TOOL_LINE" value="2" enum="Tool">
+			Draws a straight line.
+		</constant>
+		<constant name="TOOL_RECTANGLE" value="3" enum="Tool">
+			Draws a rectangle, see [member shapes_filled].
+		</constant>
+		<constant name="TOOL_ELLIPSE" value="4" enum="Tool">
+			Draws an ellipse, see [member shapes_filled].
+		</constant>
+		<constant name="TOOL_FILL" value="5" enum="Tool">
+			Fills a connected area, see [member fill_tolerance].
+		</constant>
+		<constant name="TOOL_PICK_COLOR" value="6" enum="Tool">
+			Takes the visible color of a pixel as [member color]. A transparent pixel changes nothing.
+		</constant>
+		<constant name="TOOL_MAX" value="7" enum="Tool">
+			Number of tools.
+		</constant>
+	</constants>
+	<theme_items>
+		<theme_item name="checker_dark_color" data_type="color" type="Color" default="Color(0.54, 0.54, 0.54, 1)">
+			The dark squares behind transparent pixels.
+		</theme_item>
+		<theme_item name="checker_light_color" data_type="color" type="Color" default="Color(0.7, 0.7, 0.7, 1)">
+			The light squares behind transparent pixels.
+		</theme_item>
+		<theme_item name="outline_color" data_type="color" type="Color" default="Color(1, 1, 1, 1)">
+			The inner line of the ring that shows the brush, the crosshair and the text of the messages.
+		</theme_item>
+		<theme_item name="outline_shadow_color" data_type="color" type="Color" default="Color(0, 0, 0, 1)">
+			The line around the ring and the crosshair, and the box behind the messages.
+		</theme_item>
+		<theme_item name="font" data_type="font" type="Font">
+			The [Font] of the messages.
+		</theme_item>
+		<theme_item name="font_size" data_type="font_size" type="int">
+			The size of the messages.
+		</theme_item>
+		<theme_item name="focus" data_type="style" type="StyleBox">
+			The frame when the canvas has the focus. It is drawn above the picture.
+		</theme_item>
+		<theme_item name="panel" data_type="style" type="StyleBox">
+			The background around the picture. Its content margins stay free when the whole picture is shown.
+		</theme_item>
+	</theme_items>
+</class>
