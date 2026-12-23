@@ -105,6 +105,7 @@
 #include "scene/gui/nine_patch_rect.h"
 #include "scene/gui/option_button.h"
 #include "scene/gui/paint_canvas.h"
+#include "scene/gui/paint_layer_panel.h"
 #include "scene/gui/paint_toolbar.h"
 #include "scene/gui/panel.h"
 #include "scene/gui/panel_container.h"
@@ -756,6 +757,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(PaintCanvas); // Fork: shows a PaintPicture and lets the player paint on it (#940).
 	GDREGISTER_INTERNAL_CLASS(PaintSlider); // Fork: slider with name and value, a part of PaintToolbar (#940).
 	GDREGISTER_CLASS(PaintToolbar); // Fork: tools, color and brush of a PaintCanvas (#940).
+	GDREGISTER_CLASS(PaintLayerPanel); // Fork: the layers of the picture of a PaintCanvas (#940).
 	GDREGISTER_INTERNAL_CLASS(PickerCalendar); // Fork: one month of days, a part of DateTimePicker (#2428).
 	GDREGISTER_CLASS(DateTimePicker); // Fork: a date and a time with a calendar and number fields (#2430).
 	GDREGISTER_CLASS(DateTimePickerButton); // Fork: a button that opens the DateTimePicker in a popup (#2431).

@@ -1123,6 +1123,12 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_icon("fill", "PaintToolbar", icons["paint_fill"]);
 	theme->set_icon("pick_color", "PaintToolbar", icons["color_picker_pipette"]);
 
+	// PaintLayerPanel (fork, #2121).
+
+	theme->set_constant("row_height", "PaintLayerPanel", Math::round(40 * scale));
+	theme->set_icon("visible", "PaintLayerPanel", icons["visibility_visible"]);
+	theme->set_icon("hidden", "PaintLayerPanel", icons["visibility_hidden"]);
+
 	// DateTimeDialog (fork, #2432). Looks like TimeSpanDialog.
 
 	theme->set_stylebox("embedded_border", "DateTimeDialog", sb_expand(make_flat_stylebox(style_popup_color, 10, 28, 10, 8), 8, 36, 8, 6));
