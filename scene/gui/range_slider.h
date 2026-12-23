@@ -118,6 +118,7 @@ class RangeSlider : public Interval {
 	void _drag_both(double p_along);
 	void _end_drag();
 	double _get_arrow_target(double p_value, bool p_up) const;
+	double _get_arrow_distance(double p_value) const;
 	void _set_handle(bool p_upper, double p_value, bool p_play_sound = true);
 	void _move_handle(bool p_upper, bool p_up, bool p_play_sound = true);
 	void _shift_both(double p_lower, double p_upper, double p_shift);
@@ -159,6 +160,7 @@ public:
 	Slider::TickPosition get_ticks_position() const;
 
 	bool is_dragging() const;
+	Ref<AudioStream> get_focus_sound() const;
 
 	RangeSlider(Orientation p_orientation = VERTICAL);
 };

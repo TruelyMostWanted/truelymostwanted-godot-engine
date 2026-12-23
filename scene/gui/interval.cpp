@@ -189,6 +189,14 @@ void Interval::_values_changed(double p_lower, double p_upper) {
 	GDVIRTUAL_CALL(_values_changed, p_lower, p_upper);
 }
 
+// How far a value can go towards the other one. That one and the minimum distance, in whole steps, are the limit.
+double Interval::_get_inner_limit(bool p_upper) const {
+	double lower = p_upper ? lower_value : max_value;
+	double upper = p_upper ? min_value : upper_value;
+	_fit(lower, upper, !p_upper);
+	return p_upper ? upper : lower;
+}
+
 void Interval::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
@@ -246,6 +254,7 @@ void Interval::set_exp_edit(bool p_enabled) {
 	}
 	exp_edit = p_enabled;
 	update_configuration_warnings();
+	queue_accessibility_update();
 	queue_redraw();
 }
 
@@ -382,6 +391,15 @@ void Interval::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "min_distance"), "set_min_distance", "get_min_distance");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "lower_value"), "set_lower_value", "get_lower_value");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "upper_value"), "set_upper_value", "get_upper_value");
+
+	// This class cannot be instantiated, so the documentation and the editor cannot find the defaults themselves.
+	ADD_PROPERTY_DEFAULT("min_value", 0.0);
+	ADD_PROPERTY_DEFAULT("max_value", 100.0);
+	ADD_PROPERTY_DEFAULT("step", 1.0);
+	ADD_PROPERTY_DEFAULT("exp_edit", false);
+	ADD_PROPERTY_DEFAULT("min_distance", 0.0);
+	ADD_PROPERTY_DEFAULT("lower_value", 0.0);
+	ADD_PROPERTY_DEFAULT("upper_value", 100.0);
 
 	GDVIRTUAL_BIND(_values_changed, "lower", "upper");
 }

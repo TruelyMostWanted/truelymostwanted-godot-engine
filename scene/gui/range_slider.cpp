@@ -289,6 +289,11 @@ double RangeSlider::_get_arrow_target(double p_value, bool p_up) const {
 	return (end - target) * sign < range * 1e-9 ? end : target;
 }
 
+// How far one key press goes. At an end only one direction counts.
+double RangeSlider::_get_arrow_distance(double p_value) const {
+	return MAX(_get_arrow_target(p_value, true) - p_value, p_value - _get_arrow_target(p_value, false));
+}
+
 void RangeSlider::_set_handle(bool p_upper, double p_value, bool p_play_sound) {
 	const double before = p_upper ? get_upper_value() : get_lower_value();
 	if (p_upper) {
@@ -442,11 +447,11 @@ void RangeSlider::_update_accessibility() {
 		server->update_set_num_value(handle, value);
 		// The other handle is a limit too.
 		if (upper) {
-			server->update_set_num_range(handle, MIN(get_lower_value() + get_min_distance(), value), get_max_value());
+			server->update_set_num_range(handle, MIN(_get_inner_limit(true), value), get_max_value());
 		} else {
-			server->update_set_num_range(handle, get_min_value(), MAX(get_upper_value() - get_min_distance(), value));
+			server->update_set_num_range(handle, get_min_value(), MAX(_get_inner_limit(false), value));
 		}
-		server->update_set_num_step(handle, get_step() > 0.0 ? get_step() : 1.0);
+		server->update_set_num_step(handle, _get_arrow_distance(value));
 		server->update_set_flag(handle, AccessibilityServerEnums::AccessibilityFlags::FLAG_READONLY, !editable);
 
 		if (_is_focusable()) {
@@ -705,6 +710,7 @@ RID RangeSlider::get_focused_accessibility_element() const {
 
 void RangeSlider::set_custom_arrow_step(double p_step) {
 	custom_arrow_step = p_step > 0.0 ? p_step : 0.0;
+	queue_accessibility_update();
 }
 
 double RangeSlider::get_custom_arrow_step() const {
@@ -774,6 +780,11 @@ Slider::TickPosition RangeSlider::get_ticks_position() const {
 
 bool RangeSlider::is_dragging() const {
 	return drag.active;
+}
+
+// For the viewport, which plays it when the focus comes from another control. It does not know the theme of the normal slider.
+Ref<AudioStream> RangeSlider::get_focus_sound() const {
+	return theme_cache.focus_sound;
 }
 
 #define BIND_SLIDER_THEME_ITEM(m_data_type, m_item) \
