@@ -35,12 +35,262 @@
 #include "core/object/message_queue.h"
 #include "core/os/thread.h"
 #include "scene/resources/font.h"
-#include "scene/resources/style_box.h"
+#include "scene/resources/style_box_flat.h"
+#include "scene/resources/style_box_line.h"
 #include "scene/theme/theme_db.h"
 #include "servers/color_tokens/color_token_server.h"
 
 // The color properties of StyleBoxFlat, StyleBoxLine and StyleBoxTexture.
 static const char *const STYLE_PROPERTIES[] = { "bg_color", "border_color", "shadow_color", "color", "modulate_color" };
+
+// The rules for the links of the engine, by the name of a theme item. The first one that fits counts.
+namespace {
+
+// Items that no rule by name fits. Without a type: for every type.
+struct ColorException {
+	const char *type;
+	const char *item;
+	const char *token; // nullptr: keeps its color.
+};
+
+constexpr ColorException COLOR_EXCEPTIONS[] = {
+	{ "Chart", "font_color", "text_muted" },
+	{ "BarChart", "marker_color", "surface" },
+	{ "PieChart", "marker_color", "surface" },
+	{ "PieChart", "empty_color", "border" },
+	{ "LineChartEdit", "selected_color", "accent_border" },
+	{ "AudioWaveform", "waveform_color", "text_muted" },
+	{ "AudioWaveform", "played_color", "accent" },
+	{ "AudioWaveform", "playhead_color", "text" },
+	{ "GraphEdit", "activity", "accent" },
+	{ "GraphEdit", "selection_stroke", "accent_border" },
+	{ "GraphEdit", "grid_major", "border" },
+	{ "GraphEdit", "grid_minor", "surface_hover" },
+	// Their icons have two colors and stay. The box behind the check mark takes this one.
+	{ "CheckBox", "checkbox_checked_color", "ok" },
+	{ "CheckButton", "button_checked_color", "ok" },
+	{ nullptr, "axis_color", "text_muted" },
+	{ nullptr, "brace_mismatch_color", "problem" },
+	{ nullptr, "caret_background_color", "background" },
+	{ nullptr, "caret_color", "field_text" },
+	{ nullptr, "code_folding_color", "text_muted" },
+	{ nullptr, "collapsed_font_color", "text" },
+	{ nullptr, "command_color", "info" },
+	{ nullptr, "completion_background_color", "surface" },
+	{ nullptr, "completion_scroll_color", "border" },
+	{ nullptr, "completion_scroll_hovered_color", "text_muted" },
+	{ nullptr, "completion_selected_color", "selection" },
+	{ nullptr, "current_line_color", "surface_hover" },
+	{ nullptr, "custom_button_font_highlight", "text" },
+	{ nullptr, "day_picked_font_color", "accent_text" },
+	{ nullptr, "default_color", "text" },
+	{ nullptr, "description_color", "text_muted" },
+	{ nullptr, "drop_on_item_color", "accent" },
+	{ nullptr, "drop_position_color", "accent" },
+	{ nullptr, "error_color", "problem" },
+	{ nullptr, "executing_line_color", nullptr },
+	{ nullptr, "file_disabled_color", "text_muted" },
+	{ nullptr, "grid_color", "border" },
+	{ nullptr, "hover_font_color", "text" },
+	{ nullptr, "info_color", "info" },
+	{ nullptr, "line_number_color", "text_muted" },
+	{ nullptr, "row_header_duplicate_color", "problem" },
+	{ nullptr, "search_result_border_color", "border" },
+	{ nullptr, "search_result_color", "selection" },
+	{ nullptr, "selection_color", "selection" },
+	{ nullptr, "sign_pressed_font_color", "accent_text" },
+	{ nullptr, "success_color", "ok" },
+	{ nullptr, "title_button_color", "text" },
+	{ nullptr, "title_color", "text" },
+	{ nullptr, "title_invalid_color", "problem" },
+	{ nullptr, "title_type_color", "text_muted" },
+	{ nullptr, "warning_color", "caution" },
+};
+
+struct StyleException {
+	const char *type;
+	const char *item;
+	const char *background; // Both nullptr: keeps its colors.
+	const char *border;
+};
+
+constexpr StyleException STYLE_EXCEPTIONS[] = {
+	{ "ColorPresetButton", "preset_fg", nullptr, nullptr }, // Shows a color of the user.
+	{ "GraphEditMinimap", "camera", nullptr, nullptr },
+	{ "GraphEditMinimap", "node", nullptr, nullptr },
+	{ "VirtualJoystick", nullptr, nullptr, nullptr }, // Lies over the game, not on a panel.
+	// The text of the title does not change with these boxes.
+	{ "GraphNode", "panel_selected", "surface", "accent_border" },
+	{ "GraphNode", "titlebar", "surface_hover", "border" },
+	{ "GraphNode", "titlebar_selected", "surface_hover", "accent_border" },
+	{ "GraphFrame", "panel_selected", "surface", "accent_border" },
+	{ "Tree", "title_button_pressed", "surface_hover", "border" },
+	{ "Tree", "custom_button_pressed", "surface_hover", "border" },
+	// The text lies on the filled and on the empty part.
+	{ "ProgressBar", "fill", "selection", "accent_border" },
+	{ "HScrollBar", "grabber", "border", "border" },
+	{ "HScrollBar", "grabber_highlight", "text_muted", "border" },
+	{ "VScrollBar", "grabber", "border", "border" },
+	{ "VScrollBar", "grabber_highlight", "text_muted", "border" },
+	{ nullptr, "embedded_unfocused_border", "surface_hover", "border" },
+	{ nullptr, "title_type_chip", "surface_hover", "border" },
+};
+
+struct StyleTokens {
+	const char *background = nullptr;
+	const char *border = nullptr;
+};
+
+StyleTokens find_style_tokens(const String &p_type, const String &p_item) {
+	const String item = p_item.trim_suffix("_mirrored");
+	for (const StyleException &exception : STYLE_EXCEPTIONS) {
+		if ((!exception.type || p_type == exception.type) && (!exception.item || item == exception.item)) {
+			return { exception.background, exception.border };
+		}
+	}
+	const bool is_selected = item.contains("selected") && !item.contains("unselected");
+	if (is_selected || item.contains("pressed") || item.contains("picked") || item == "fill" || item.begins_with("grabber_area")) {
+		return { "accent", "accent_border" };
+	}
+	if (item.contains("focus") || item.begins_with("cursor")) {
+		return { nullptr, "focus" };
+	}
+	if (item.contains("hover") || item.contains("highlight")) {
+		return { "surface_hover", "border" };
+	}
+	const bool is_field = p_type == "LineEdit" || p_type == "TextEdit" || p_type == "CodeEdit";
+	if ((is_field && (item == "normal" || item == "read_only")) || item == "background" || item == "slider" || item == "scroll") {
+		return { "background", "border" };
+	}
+	return { "surface", "border" };
+}
+
+// Boxes that stand on a panel of the same color need a line around them. Most of the default theme have none.
+bool needs_border(const String &p_type, const String &p_item) {
+	static const char *const ITEMS[] = { "normal", "hover", "pressed", "hover_pressed", "disabled", "read_only", "background", "completion", "embedded_border", "embedded_unfocused_border" };
+	const String item = p_item.trim_suffix("_mirrored");
+	if (item == "panel") {
+		return true;
+	}
+	if (p_type == "PopupMenu") {
+		return false; // Its boxes are rows.
+	}
+	for (const char *name : ITEMS) {
+		if (item == name) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool has_border(const Ref<StyleBoxFlat> &p_style) {
+	for (int i = 0; i < 4; i++) {
+		if (p_style->get_border_width(Side(i)) > 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// The box behind a text or an icon with this state, such as "hover_pressed".
+Ref<StyleBox> find_state_style(const Ref<Theme> &p_theme, const Vector<StringName> &p_types, const String &p_state, String &r_type, String &r_item) {
+	Vector<String> items = { p_state, "tab_" + p_state };
+	if (p_state == "hover_pressed") {
+		items.push_back("pressed");
+	}
+	for (const StringName &type : p_types) {
+		for (const String &item : items) {
+			if (p_theme->has_stylebox(item, type)) {
+				r_type = type;
+				r_item = item;
+				return p_theme->get_stylebox(item, type);
+			}
+		}
+	}
+	return Ref<StyleBox>();
+}
+
+StringName find_color_token(const Ref<Theme> &p_theme, const Vector<StringName> &p_types, const String &p_item) {
+	const String type = p_types[0];
+	for (const ColorException &exception : COLOR_EXCEPTIONS) {
+		if ((!exception.type || type == exception.type) && p_item == exception.item) {
+			return exception.token ? StringName(exception.token) : StringName();
+		}
+	}
+	if (!p_item.ends_with("_color") || p_item.contains("outline") || p_item.contains("shadow")) {
+		return StringName();
+	}
+	if (p_item.begins_with("series_")) {
+		return p_item.trim_suffix("_color"); // Of a chart, "series_1" to "series_8".
+	}
+	if (p_item.ends_with("guide_color") || p_item.ends_with("guideline_color") || p_item.ends_with("_line_color")) {
+		return SNAME("border");
+	}
+	if (!p_item.begins_with("font_") && !p_item.begins_with("icon_")) {
+		return StringName();
+	}
+	static const char *const MUTED[] = { "disabled", "uneditable", "readonly", "placeholder", "accelerator", "separator" };
+	for (const char *word : MUTED) {
+		if (p_item.contains(word)) {
+			return SNAME("text_muted");
+		}
+	}
+	String style_type;
+	String style_item;
+	const Ref<StyleBoxFlat> style = find_state_style(p_theme, p_types, p_item.substr(5).trim_suffix("_color"), style_type, style_item);
+	if (style.is_valid()) {
+		const char *background = find_style_tokens(style_type, style_item).background;
+		if (background && String(background) == "accent") {
+			return SNAME("accent_text");
+		}
+	}
+	const bool is_field = p_types.has("LineEdit") || p_types.has("TextEdit");
+	return is_field ? SNAME("field_text") : SNAME("text");
+}
+
+// The colors in the source of an icon, if it has only one: grays of the same shape count as one.
+Dictionary find_icon_colors(const Ref<DPITexture> &p_icon) {
+	const String source = p_icon->get_source();
+	Dictionary colors;
+	for (const char *property : { "fill=\"", "stroke=\"", "stop-color=\"" }) {
+		const String prefix = property;
+		int position = source.find(prefix);
+		while (position >= 0) {
+			position += prefix.length();
+			const String code = source.substr(position, source.find_char('"', position) - position);
+			if (code != "none" && !code.begins_with("url(")) {
+				colors[Color(code)] = true;
+			}
+			position = source.find(prefix, position);
+		}
+	}
+	if (colors.size() < 2) {
+		return colors;
+	}
+	for (const KeyValue<Variant, Variant> &kv : colors) {
+		const Color color = kv.key;
+		if (color.get_s() > 0.05 || color.get_v() < 0.65) {
+			return Dictionary();
+		}
+	}
+	return colors;
+}
+
+// Icons that already get a color of their own when they are drawn, or that lie on a color of the user.
+bool has_own_icon_color(const String &p_type, const String &p_item) {
+	if (p_type == "ToastView") {
+		return true;
+	}
+	if (p_type == "ColorPicker") {
+		return p_item.begins_with("picker_cursor") || p_item == "overbright_indicator" || p_item == "bar_arrow" || p_item == "color_hue";
+	}
+	if (p_type == "CodeEdit") {
+		return p_item == "breakpoint" || p_item == "bookmark" || p_item == "executing_line";
+	}
+	return p_type == "GraphNode" && p_item == "port";
+}
+
+} // namespace
 
 bool ColorTokenTheme::_parse_path(const String &p_path, Link &r_link) {
 	const Vector<String> parts = p_path.split("/");
@@ -92,9 +342,13 @@ Vector<StringName> ColorTokenTheme::_get_type_chain(const StringName &p_type) co
 	return types;
 }
 
-Ref<StyleBox> ColorTokenTheme::_find_style(const Link &p_link) const {
+Ref<StyleBox> ColorTokenTheme::_find_style(const Link &p_link, const HashMap<String, Ref<StyleBox>> &p_own_styles) const {
 	const Ref<Theme> default_theme = ThemeDB::get_singleton()->get_default_theme();
 	for (const StringName &type : _get_type_chain(p_link.type)) {
+		const Ref<StyleBox> *own_style = p_own_styles.getptr(String(type) + "/" + String(p_link.item));
+		if (own_style) {
+			return *own_style;
+		}
 		if (source.is_valid() && source->has_stylebox(p_link.item, type)) {
 			return source->get_stylebox(p_link.item, type);
 		}
@@ -116,6 +370,135 @@ bool ColorTokenTheme::_is_known_color(const Link &p_link) const {
 		}
 	}
 	return false;
+}
+
+const HashMap<String, ColorTokenTheme::EngineLink> &ColorTokenTheme::_get_engine_links() const {
+	const Ref<Theme> default_theme = ThemeDB::get_singleton()->get_default_theme();
+	const ObjectID theme_id = default_theme.is_valid() ? default_theme->get_instance_id() : ObjectID();
+	if (engine_links_theme == theme_id) {
+		return engine_links;
+	}
+	engine_links_theme = theme_id;
+	engine_links.clear();
+	if (default_theme.is_null()) {
+		return engine_links;
+	}
+
+	List<StringName> types;
+	default_theme->get_type_list(&types);
+	types.sort_custom<StringName::AlphCompare>();
+	for (const StringName &type : types) {
+		const Vector<StringName> type_chain = _get_type_chain(type);
+		List<StringName> items;
+		default_theme->get_color_list(type, &items);
+		for (const StringName &item : items) {
+			if (default_theme->get_color(item, type).a == 0.0) {
+				continue; // Switched off.
+			}
+			const StringName token = find_color_token(default_theme, type_chain, item);
+			if (!token.is_empty()) {
+				engine_links.insert(vformat("%s/colors/%s", type, item), { { type, item, StringName() }, token });
+			}
+		}
+
+		items.clear();
+		default_theme->get_stylebox_list(type, &items);
+		for (const StringName &item : items) {
+			const Ref<StyleBox> style = default_theme->get_stylebox(item, type);
+			const StyleTokens tokens = find_style_tokens(type, item);
+			const String path = vformat("%s/styles/%s:", type, item);
+			const Ref<StyleBoxLine> line = style;
+			if (line.is_valid() && tokens.border) {
+				engine_links.insert(path + "color", { { type, item, "color" }, tokens.border });
+			}
+			const Ref<StyleBoxFlat> flat = style;
+			if (flat.is_null()) {
+				continue;
+			}
+			if (tokens.background && flat->is_draw_center_enabled() && flat->get_bg_color().a > 0.0) {
+				engine_links.insert(path + "bg_color", { { type, item, "bg_color" }, tokens.background });
+			}
+			if (tokens.border && (has_border(flat) || needs_border(type, item))) {
+				engine_links.insert(path + "border_color", { { type, item, "border_color" }, tokens.border });
+			}
+		}
+	}
+	return engine_links;
+}
+
+bool ColorTokenTheme::_is_set_in_source(DataType p_data_type, const StringName &p_item, const Vector<StringName> &p_types) const {
+	if (source.is_null()) {
+		return false;
+	}
+	for (const StringName &type : p_types) {
+		if (source->has_theme_item(p_data_type, p_item, type)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool ColorTokenTheme::_is_set_in_source(const Link &p_link, const Vector<StringName> &p_types) const {
+	return _is_set_in_source(p_link.property.is_empty() ? DATA_TYPE_COLOR : DATA_TYPE_STYLEBOX, p_link.item, p_types);
+}
+
+void ColorTokenTheme::_add_engine_links(HashMap<String, Ref<StyleBox>> &r_own_styles) {
+	const Ref<Theme> default_theme = ThemeDB::get_singleton()->get_default_theme();
+	if (default_theme.is_null()) {
+		return;
+	}
+	const int line_width = MAX(1, int(Math::round(default_theme->get_default_base_scale())));
+	Vector<StringName> type_chain;
+	for (const KeyValue<String, EngineLink> &kv : _get_engine_links()) {
+		const Link &link = kv.value.link;
+		if (type_chain.is_empty() || type_chain[0] != link.type) {
+			type_chain = _get_type_chain(link.type); // The links are in the order of the types.
+		}
+		if (_is_set_in_source(link, type_chain)) {
+			continue;
+		}
+		if (link.property.is_empty()) {
+			color_targets.push_back({ link.type, link.item, kv.value.token });
+			continue;
+		}
+		const Ref<StyleBoxFlat> flat = _add_style_target(link, default_theme->get_stylebox(link.item, link.type), kv.value.token, r_own_styles);
+		if (flat.is_valid() && link.property == SNAME("border_color") && needs_border(link.type, link.item) && !has_border(flat)) {
+			flat->set_border_width_all(line_width);
+		}
+	}
+
+	List<StringName> types;
+	default_theme->get_icon_type_list(&types);
+	for (const StringName &type : types) {
+		type_chain = _get_type_chain(type);
+		List<StringName> items;
+		default_theme->get_icon_list(type, &items);
+		for (const StringName &item : items) {
+			const Ref<DPITexture> icon = default_theme->get_icon(item, type);
+			if (icon.is_valid() && !_is_set_in_source(DATA_TYPE_ICON, item, type_chain) && !has_own_icon_color(type, item) && !find_icon_colors(icon).is_empty()) {
+				icon_targets.push_back({ type, item, icon });
+			}
+		}
+	}
+}
+
+Ref<DPITexture> ColorTokenTheme::_get_colored_icon(const Ref<DPITexture> &p_icon, const Color &p_color) {
+	constexpr int MAX_COLORS = 4; // Light, dark and both high contrast looks.
+	if (!colored_icons.has(p_color) && colored_icons.size() >= MAX_COLORS) {
+		colored_icons.clear();
+	}
+	HashMap<Ref<DPITexture>, Ref<DPITexture>> &icons = colored_icons[p_color];
+	const Ref<DPITexture> *existing = icons.getptr(p_icon);
+	if (existing) {
+		return *existing;
+	}
+	Dictionary new_colors;
+	for (const KeyValue<Variant, Variant> &kv : find_icon_colors(p_icon)) {
+		new_colors[kv.key] = p_color;
+	}
+	const Ref<DPITexture> icon = DPITexture::create_from_string(p_icon->get_source(), p_icon->get_base_scale(), p_icon->get_saturation(), new_colors);
+	icons.insert(p_icon, icon);
+	return icon;
 }
 
 void ColorTokenTheme::_queue_change() {
@@ -160,9 +543,14 @@ void ColorTokenTheme::_build() {
 	set_default_font_size(-1);
 	color_targets.clear();
 	style_targets.clear();
+	icon_targets.clear();
 	merge_with(source);
 
 	HashMap<String, Ref<StyleBox>> own_styles;
+	if (built_in_links) {
+		_add_engine_links(own_styles);
+	}
+	// After those of the engine: the last color of an item counts.
 	for (const KeyValue<Variant, Variant> &kv : color_links) {
 		_add_link(kv.key, kv.value, own_styles);
 	}
@@ -186,9 +574,7 @@ void ColorTokenTheme::_add_link(const String &p_path, const StringName &p_token,
 		return;
 	}
 
-	const String style_key = String(link.type) + "/" + String(link.item);
-	Ref<StyleBox> *own_style = r_own_styles.getptr(style_key);
-	const Ref<StyleBox> style = own_style ? *own_style : _find_style(link);
+	const Ref<StyleBox> style = _find_style(link, r_own_styles);
 	if (style.is_null()) {
 		if (can_report) {
 			reported_links.insert(p_path);
@@ -205,14 +591,33 @@ void ColorTokenTheme::_add_link(const String &p_path, const StringName &p_token,
 		}
 		return;
 	}
-	if (own_style) {
-		style_targets.push_back({ style, link.property, p_token });
+	const uint32_t target_count = style_targets.size();
+	const Ref<StyleBox> own_style = _add_style_target(link, style, p_token, r_own_styles);
+	if (own_style == style) {
 		return;
 	}
-	const Ref<StyleBox> copy = style->duplicate();
-	set_stylebox(link.item, link.type, copy);
-	r_own_styles.insert(style_key, copy);
-	style_targets.push_back({ copy, link.property, p_token });
+	// A type variation of a linked box: its other colors follow the same tokens, and the own link comes last.
+	for (uint32_t i = 0; i < target_count; i++) {
+		const StyleTarget target = style_targets[i];
+		if (target.style == style && target.property != link.property) {
+			style_targets.push_back({ own_style, target.property, target.token });
+		}
+	}
+}
+
+Ref<StyleBox> ColorTokenTheme::_add_style_target(const Link &p_link, const Ref<StyleBox> &p_style, const StringName &p_token, HashMap<String, Ref<StyleBox>> &r_own_styles) {
+	const String style_key = String(p_link.type) + "/" + String(p_link.item);
+	Ref<StyleBox> style;
+	const Ref<StyleBox> *own_style = r_own_styles.getptr(style_key);
+	if (own_style) {
+		style = *own_style;
+	} else {
+		style = p_style->duplicate();
+		set_stylebox(p_link.item, p_link.type, style);
+		r_own_styles.insert(style_key, style);
+	}
+	style_targets.push_back({ style, p_link.property, p_token });
+	return style;
 }
 
 void ColorTokenTheme::_set_target_colors() {
@@ -225,6 +630,12 @@ void ColorTokenTheme::_set_target_colors() {
 	}
 	for (const StyleTarget &target : style_targets) {
 		target.style->set(target.property, server->get_color(target.token));
+	}
+	if (!icon_targets.is_empty()) {
+		const Color text_color = server->get_color(SNAME("text"));
+		for (const IconTarget &target : icon_targets) {
+			set_icon(target.item, target.type, _get_colored_icon(target.icon, text_color));
+		}
 	}
 }
 
@@ -319,7 +730,11 @@ void ColorTokenTheme::clear_color_link(const String &p_path) {
 
 StringName ColorTokenTheme::get_color_link(const String &p_path) const {
 	const Variant *token = color_links.getptr(p_path);
-	return token ? StringName(*token) : StringName();
+	if (token) {
+		return *token;
+	}
+	const EngineLink *engine_link = built_in_links ? _get_engine_links().getptr(p_path) : nullptr;
+	return engine_link && !_is_set_in_source(engine_link->link, _get_type_chain(engine_link->link.type)) ? engine_link->token : StringName();
 }
 
 void ColorTokenTheme::_get_property_list(List<PropertyInfo> *p_list) const {

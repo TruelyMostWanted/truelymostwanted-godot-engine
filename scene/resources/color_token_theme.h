@@ -34,6 +34,7 @@
 #include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
 #include "core/variant/typed_dictionary.h"
+#include "scene/resources/dpi_texture.h"
 #include "scene/resources/theme.h"
 
 // A theme that takes its colors from ColorTokenServer (#938). It has the items of `source` and puts the color of a
@@ -46,6 +47,18 @@ class ColorTokenTheme : public Theme {
 		StringName type;
 		StringName item;
 		StringName property; // Of the style box. Empty for a color item.
+	};
+
+	// A link of the engine, for an item of the default theme.
+	struct EngineLink {
+		Link link;
+		StringName token;
+	};
+
+	struct IconTarget {
+		StringName type;
+		StringName item;
+		Ref<DPITexture> icon; // Of the default theme.
 	};
 
 	struct ColorTarget {
@@ -69,18 +82,33 @@ class ColorTokenTheme : public Theme {
 	// What the links color. Another look only sets these colors, the items stay.
 	LocalVector<ColorTarget> color_targets;
 	LocalVector<StyleTarget> style_targets;
+	LocalVector<IconTarget> icon_targets;
+	HashMap<Color, HashMap<Ref<DPITexture>, Ref<DPITexture>>> colored_icons; // By color, so each look draws its icons once.
 	HashSet<String> reported_links; // Each wrong link is reported once.
+
+	// By path, made once for a default theme.
+	mutable HashMap<String, EngineLink> engine_links;
+	mutable ObjectID engine_links_theme;
+
+	const HashMap<String, EngineLink> &_get_engine_links() const;
+	// Also for a parent class: a control would take that item before one of the default theme.
+	bool _is_set_in_source(DataType p_data_type, const StringName &p_item, const Vector<StringName> &p_types) const;
+	bool _is_set_in_source(const Link &p_link, const Vector<StringName> &p_types) const;
+	void _add_engine_links(HashMap<String, Ref<StyleBox>> &r_own_styles);
+	Ref<DPITexture> _get_colored_icon(const Ref<DPITexture> &p_icon, const Color &p_color);
 
 	static bool _parse_path(const String &p_path, Link &r_link);
 	// The type, its bases as a type variation, and the classes above it.
 	Vector<StringName> _get_type_chain(const StringName &p_type) const;
-	Ref<StyleBox> _find_style(const Link &p_link) const;
+	Ref<StyleBox> _find_style(const Link &p_link, const HashMap<String, Ref<StyleBox>> &p_own_styles) const;
 	bool _is_known_color(const Link &p_link) const;
 
 	void _queue_change();
 	void _update_deferred();
 	void _build();
 	void _add_link(const String &p_path, const StringName &p_token, HashMap<String, Ref<StyleBox>> &r_own_styles);
+	// Copies the style box if this theme has no own one yet.
+	Ref<StyleBox> _add_style_target(const Link &p_link, const Ref<StyleBox> &p_style, const StringName &p_token, HashMap<String, Ref<StyleBox>> &r_own_styles);
 	void _set_target_colors();
 	void _on_source_changed();
 	void _on_colors_changed();

@@ -41,6 +41,7 @@ TEST_FORCE_LINK(test_color_token_theme)
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/resources/color_token_theme.h"
+#include "scene/resources/dpi_texture.h"
 #include "scene/resources/style_box_flat.h"
 #include "scene/resources/style_box_line.h"
 #include "scene/theme/theme_db.h"
@@ -485,6 +486,311 @@ TEST_CASE("[SceneTree][ColorTokenTheme] A freed theme no longer listens") {
 	colors->set_mode(ColorTokenServer::MODE_DARK);
 	colors.end_frame();
 	CHECK(messages.errors.is_empty());
+}
+
+TEST_CASE("[SceneTree][ColorTokenTheme] An own link wins, then the source, then the link of the engine (REQ-9, REQ-10)") {
+	ColorsScope colors;
+	const Color text = colors->get_color("text");
+	const Color surface = colors->get_color("surface");
+	const Ref<Theme> my_theme = create_my_theme(); // Sets "Label/colors/font_color" and "Button/styles/normal".
+	const Ref<ColorTokenTheme> theme = create_token_theme(my_theme);
+	theme->set_built_in_links(true);
+	theme->set_color_link("LineEdit/colors/font_color", "ink");
+	theme->set_color_link("CheckBox/colors/font_color", "ink");
+	my_theme->set_color("font_color", "CheckBox", fixed);
+	MessageRecorder messages;
+	colors.end_frame();
+
+	CHECK(theme->get_color("font_color", "LineEdit") == ink_light);
+	CHECK(theme->get_color_link("LineEdit/colors/font_color") == StringName("ink"));
+	CHECK(theme->get_color("font_color", "CheckBox") == ink_light);
+	CHECK(theme->get_color("font_color", "Label") == fixed);
+	CHECK(theme->get_color_link("Label/colors/font_color").is_empty());
+	CHECK(theme->get_stylebox("normal", "Button") == my_theme->get_stylebox("normal", "Button"));
+	CHECK(theme->get_color("font_color", "Button") == text);
+	CHECK(theme->get_color_link("Button/colors/font_color") == StringName("text"));
+	CHECK(get_flat_color(theme, "Button", "hover", "bg_color") == colors->get_color("surface_hover"));
+	CHECK(get_flat_color(theme, "PanelContainer", "panel", "bg_color") == surface);
+
+	// An OptionButton is a Button and takes its box from the source, as in every theme.
+	CHECK_FALSE(theme->has_stylebox("normal", "OptionButton"));
+	CHECK(theme->get_color_link("OptionButton/styles/normal:bg_color").is_empty());
+	CHECK(theme->get_color_link("OptionButton/styles/hover:bg_color") == StringName("surface_hover"));
+
+	theme->set_built_in_links(false);
+	colors.end_frame();
+	CHECK_FALSE(theme->has_color("font_color", "Button"));
+	CHECK_FALSE(theme->has_stylebox("hover", "Button"));
+	CHECK_FALSE(theme->has_icon("arrow", "OptionButton"));
+	CHECK(theme->get_color_link("Button/colors/font_color").is_empty());
+	CHECK(theme->get_color("font_color", "LineEdit") == ink_light);
+	CHECK(messages.errors.is_empty());
+	CHECK(messages.warnings.is_empty());
+}
+
+TEST_CASE("[SceneTree][ColorTokenTheme] A type variation keeps the links of the engine for its other colors (REQ-9)") {
+	ColorsScope colors;
+	const Ref<Theme> my_theme = memnew(Theme);
+	my_theme->set_type_variation("DangerButton", "Button");
+	const Ref<ColorTokenTheme> theme = create_token_theme(my_theme);
+	theme->set_built_in_links(true);
+	theme->set_color_link("DangerButton/styles/normal:bg_color", "problem");
+	colors.end_frame();
+	CHECK(get_flat_color(theme, "DangerButton", "normal", "bg_color") == problem_light);
+	CHECK(get_flat_color(theme, "DangerButton", "normal", "border_color") == colors->get_color("border"));
+
+	colors->set_mode(ColorTokenServer::MODE_DARK);
+	colors.end_frame();
+	CHECK(get_flat_color(theme, "DangerButton", "normal", "bg_color") == problem_dark);
+	CHECK(get_flat_color(theme, "DangerButton", "normal", "border_color") == colors->get_color("border"));
+	CHECK(get_flat_color(theme, "Button", "normal", "bg_color") == colors->get_color("surface"));
+}
+
+TEST_CASE("[SceneTree][ColorTokenTheme] Another look keeps shapes, margins and a larger font (REQ-9)") {
+	ColorsScope colors;
+	const Ref<Theme> default_theme = ThemeDB::get_singleton()->get_default_theme();
+	const Ref<Theme> my_theme = memnew(Theme);
+	const Ref<ColorTokenTheme> theme = create_token_theme(my_theme);
+	theme->set_built_in_links(true);
+	my_theme->set_default_font_size(31);
+	my_theme->set_font_size("font_size", "Button", 40);
+	colors.end_frame();
+	colors->set_mode(ColorTokenServer::MODE_DARK);
+	colors.end_frame();
+	CHECK(theme->get_default_font_size() == 31);
+	CHECK(theme->get_font_size("font_size", "Button") == 40);
+
+	const Ref<StyleBoxFlat> style = theme->get_stylebox("normal", "Button");
+	const Ref<StyleBoxFlat> default_style = default_theme->get_stylebox("normal", "Button");
+	REQUIRE(style.is_valid());
+	REQUIRE(default_style.is_valid());
+	CHECK(style->get_minimum_size() == default_style->get_minimum_size());
+	CHECK(style->get_corner_radius(CORNER_TOP_LEFT) == default_style->get_corner_radius(CORNER_TOP_LEFT));
+	// A panel and a button on it have the same color, the line shows where the button is.
+	CHECK(style->get_border_width_min() > 0);
+}
+
+TEST_CASE("[SceneTree][ColorTokenTheme] Icons with one color follow the text, all others stay (REQ-9)") {
+	ColorsScope colors;
+	const Ref<Theme> default_theme = ThemeDB::get_singleton()->get_default_theme();
+	const Ref<ColorTokenTheme> theme = create_token_theme(Ref<Theme>());
+	theme->set_built_in_links(true);
+	colors.end_frame();
+	const Ref<DPITexture> default_icon = default_theme->get_icon("arrow", "OptionButton");
+	const Ref<DPITexture> light_icon = theme->get_icon("arrow", "OptionButton");
+	REQUIRE(default_icon.is_valid());
+	REQUIRE(light_icon.is_valid());
+	CHECK(light_icon != default_icon);
+	CHECK(default_icon->get_color_map().is_empty());
+	CHECK(light_icon->get_size() == default_icon->get_size());
+	const Array light_colors = light_icon->get_color_map().values();
+	REQUIRE(light_colors.size() == 1);
+	CHECK(light_colors[0] == Variant(colors->get_color("text")));
+
+	colors->set_mode(ColorTokenServer::MODE_DARK);
+	colors.end_frame();
+	const Ref<DPITexture> dark_icon = theme->get_icon("arrow", "OptionButton");
+	REQUIRE(dark_icon.is_valid());
+	const Array dark_colors = dark_icon->get_color_map().values();
+	REQUIRE(dark_colors.size() == 1);
+	CHECK(dark_colors[0] == Variant(colors->get_color("text")));
+
+	// Drawn once for each look.
+	colors->set_mode(ColorTokenServer::MODE_LIGHT);
+	colors.end_frame();
+	CHECK(theme->get_icon("arrow", "OptionButton") == light_icon);
+
+	// The box and its check mark, and what shows a color of the user.
+	CHECK_FALSE(theme->has_icon("checked", "CheckBox"));
+	CHECK(theme->has_icon("unchecked", "CheckBox"));
+	CHECK_FALSE(theme->has_icon("sample_bg", "ColorPicker"));
+	CHECK_FALSE(theme->has_icon("picker_cursor", "ColorPicker"));
+}
+
+TEST_CASE("[SceneTree][ColorTokenTheme] Only these items of the default theme have no link (REQ-9)") {
+	const Ref<Theme> default_theme = ThemeDB::get_singleton()->get_default_theme();
+	Ref<ColorTokenTheme> theme;
+	theme.instantiate();
+	static const char *kept_items[] = {
+		"AchievementItem/icon_locked_modulate",
+		"CheckBox/checkbox_unchecked_color",
+		"CheckButton/button_unchecked_color",
+		"CodeEdit/bookmark_color",
+		"CodeEdit/breakpoint_color",
+		"CodeEdit/completion_existing_color",
+		"CodeEdit/executing_line_color",
+		"CodeEdit/folded_code_region_color",
+		"CodeEdit/word_highlighted_color",
+		"ColorPicker/focused_not_editing_cursor_color",
+		"FileDialog/file_icon_color",
+		"FileDialog/folder_icon_color",
+		"GraphEdit/connection_hover_tint_color",
+		"GraphEdit/connection_rim_color",
+		"GraphEdit/connection_valid_target_tint_color",
+		"GraphEdit/selection_fill",
+		"GraphEditMinimap/resizer_color",
+		"GraphFrame/resizer_color",
+		"GraphNode/resizer_color",
+		"ItemList/scroll_hint_color",
+		"JSONEdit/mark_color",
+		"LineEdit/clear_button_color",
+		"LineEdit/clear_button_color_pressed",
+		"ScrollContainer/scroll_hint_horizontal_color",
+		"ScrollContainer/scroll_hint_vertical_color",
+		"SpinBox/down_disabled_icon_modulate",
+		"SpinBox/down_hover_icon_modulate",
+		"SpinBox/down_icon_modulate",
+		"SpinBox/down_pressed_icon_modulate",
+		"SpinBox/up_disabled_icon_modulate",
+		"SpinBox/up_hover_icon_modulate",
+		"SpinBox/up_icon_modulate",
+		"SpinBox/up_pressed_icon_modulate",
+		"SplitContainer/touch_dragger_color",
+		"SplitContainer/touch_dragger_hover_color",
+		"SplitContainer/touch_dragger_pressed_color",
+		"TabBar/drop_mark_color",
+		"TabContainer/drop_mark_color",
+		"TextEdit/word_highlighted_color",
+		"Tree/scroll_hint_color",
+	};
+	HashSet<String> expected;
+	for (const char *item : kept_items) {
+		expected.insert(item);
+	}
+	List<StringName> types;
+	default_theme->get_color_type_list(&types);
+	for (const StringName &type : types) {
+		List<StringName> items;
+		default_theme->get_color_list(type, &items);
+		for (const StringName &item : items) {
+			const String name = item;
+			const String path = vformat("%s/colors/%s", type, item);
+			const bool is_linked = !theme->get_color_link(path).is_empty();
+			if (name.contains("outline") || name.contains("shadow") || default_theme->get_color(item, type).a == 0.0) {
+				CHECK_FALSE_MESSAGE(is_linked, path);
+				continue;
+			}
+			const String short_path = vformat("%s/%s", type, item);
+			CHECK_MESSAGE(is_linked != expected.has(short_path), path);
+			expected.erase(short_path);
+		}
+	}
+	for (const String &path : expected) {
+		FAIL_CHECK("The default theme has no item " << path);
+	}
+}
+
+static float get_contrast(const Color &p_a, const Color &p_b) {
+	const float a = p_a.srgb_to_linear().get_luminance();
+	const float b = p_b.srgb_to_linear().get_luminance();
+	return (MAX(a, b) + 0.05f) / (MIN(a, b) + 0.05f);
+}
+
+// The filled box that a control of this type draws for one of the items, the first one it finds.
+static bool find_box_color(const Ref<Theme> &p_theme, const Vector<StringName> &p_types, const Vector<String> &p_items, Color &r_color) {
+	for (const String &item : p_items) {
+		for (const StringName &type : p_types) {
+			if (!p_theme->has_stylebox(item, type)) {
+				continue;
+			}
+			const Ref<StyleBoxFlat> style = p_theme->get_stylebox(item, type);
+			if (style.is_valid() && style->is_draw_center_enabled() && style->get_bg_color().a > 0.0) {
+				r_color = style->get_bg_color();
+				return true;
+			}
+			break;
+		}
+	}
+	return false;
+}
+
+TEST_CASE("[SceneTree][ColorTokenTheme] Every text of the built-in controls can be read, light and dark (REQ-9)") {
+	// Text whose box has another name than its state.
+	struct TextOnBox {
+		const char *type;
+		const char *item;
+		const char *box_type;
+		const char *box;
+	};
+	static const TextOnBox texts[] = {
+		{ "ProgressBar", "font_color", "ProgressBar", "background" },
+		{ "ProgressBar", "font_color", "ProgressBar", "fill" },
+		{ "Window", "title_color", "Window", "embedded_border" },
+		{ "Window", "title_color", "Window", "embedded_unfocused_border" },
+		{ "Tree", "title_button_color", "Tree", "title_button_normal" },
+		{ "Tree", "title_button_color", "Tree", "title_button_hover" },
+		{ "Tree", "title_button_color", "Tree", "title_button_pressed" },
+		{ "Tree", "font_color", "Tree", "custom_button" },
+		{ "Tree", "custom_button_font_highlight", "Tree", "custom_button_hover" },
+		{ "Tree", "font_color", "Tree", "custom_button_pressed" },
+		{ "DataTableGrid", "title_button_color", "DataTableGrid", "title_button_normal" },
+		{ "DataTableGrid", "title_invalid_color", "DataTableGrid", "title_button_normal" },
+		{ "DataTableGrid", "title_type_color", "DataTableGrid", "title_type_chip" },
+		{ "GraphNodeTitleLabel", "font_color", "GraphNode", "titlebar" },
+		{ "GraphNodeTitleLabel", "font_color", "GraphNode", "titlebar_selected" },
+		{ "FoldableContainer", "font_color", "FoldableContainer", "title_panel" },
+		{ "FoldableContainer", "hover_font_color", "FoldableContainer", "title_hover_panel" },
+		{ "FoldableContainer", "hover_font_color", "FoldableContainer", "title_collapsed_hover_panel" },
+		{ "FoldableContainer", "collapsed_font_color", "FoldableContainer", "title_collapsed_panel" },
+		{ "TimeSpanPicker", "sign_pressed_font_color", "TimeSpanPicker", "sign_pressed" },
+		{ "DateTimePicker", "day_picked_font_color", "DateTimePicker", "day_picked" },
+		{ "CommandConsole", "warning_color", "CommandConsole", "panel" },
+		{ "CommandConsole", "error_color", "CommandConsole", "panel" },
+		{ "CommandConsole", "command_color", "CommandConsole", "panel" },
+		{ "AchievementItem", "description_color", "AchievementItem", "panel" },
+	};
+
+	ColorsScope colors;
+	colors->set_tokens(Ref<ColorTokens>()); // The colors of the engine.
+	const Ref<Theme> default_theme = ThemeDB::get_singleton()->get_default_theme();
+	const Ref<ColorTokenTheme> theme = create_token_theme(Ref<Theme>());
+	theme->set_built_in_links(true);
+
+	for (const ColorTokenServer::Mode mode : { ColorTokenServer::MODE_LIGHT, ColorTokenServer::MODE_DARK }) {
+		colors->set_mode(mode);
+		colors.end_frame();
+		const char *look = mode == ColorTokenServer::MODE_LIGHT ? " (light)" : " (dark)";
+
+		for (const TextOnBox &text : texts) {
+			const String path = vformat("%s/%s on %s/%s", text.type, text.item, text.box_type, text.box) + look;
+			Color box;
+			const bool has_box = find_box_color(theme, { text.box_type }, { text.box }, box);
+			CHECK_MESSAGE(has_box, path);
+			if (has_box) {
+				CHECK_MESSAGE(get_contrast(theme->get_color(text.item, text.type), box) >= 4.5f, path);
+			}
+		}
+
+		int text_count = 0;
+		List<StringName> types;
+		default_theme->get_color_type_list(&types);
+		for (const StringName &type : types) {
+			Vector<StringName> type_chain = { type };
+			const StringName base = default_theme->get_type_variation_base(type);
+			ThemeDB::get_singleton()->get_native_type_dependencies(base.is_empty() ? type : base, type_chain);
+			List<StringName> items;
+			default_theme->get_color_list(type, &items);
+			for (const StringName &item : items) {
+				const String name = item;
+				if (!name.begins_with("font_") || name.contains("outline") || name.contains("shadow") || default_theme->get_color(item, type).a == 0.0) {
+					continue;
+				}
+				const String state = name.trim_prefix("font_").trim_suffix("_color");
+				Color box = colors->get_color("surface"); // Without an own box it stands on a panel.
+				if (name == "font_selected_color" && theme->has_color("selection_color", type)) {
+					box = theme->get_color("selection_color", type);
+				} else if (state == "hover_pressed") {
+					find_box_color(theme, type_chain, { state, "pressed", "normal" }, box);
+				} else {
+					find_box_color(theme, type_chain, { state, "tab_" + state, "normal", "panel" }, box);
+				}
+				const String path = vformat("%s/%s", type, item) + look;
+				CHECK_MESSAGE(get_contrast(theme->get_color(item, type), box) >= 4.5f, path);
+				text_count++;
+			}
+		}
+		CHECK(text_count > 60); // The loop found the texts.
+	}
 }
 
 } // namespace TestColorTokenTheme
