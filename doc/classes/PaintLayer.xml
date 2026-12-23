@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="PaintLayer" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
-		The pixels of one layer of a painted picture.
+		One layer of a picture: its pixels, its opacity and whether it is shown.
 	</brief_description>
 	<description>
 		Keeps the pixels of one layer, how much it covers those below, and whether it is shown. The name of the layer is [member Resource.resource_name].

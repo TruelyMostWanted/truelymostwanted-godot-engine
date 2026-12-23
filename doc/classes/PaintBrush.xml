@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="PaintBrush" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
-		How a brush looks: size, hardness, opacity and shape.
+		The settings of a brush: size, hardness, opacity and shape.
 	</brief_description>
 	<description>
 		A brush is only data. Create it once and use it for many strokes, or save it as a [code].tres[/code] file and offer several brushes in a game. The color is not part of the brush.
