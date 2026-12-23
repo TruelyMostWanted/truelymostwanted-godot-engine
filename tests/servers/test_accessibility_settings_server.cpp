@@ -306,6 +306,63 @@ TEST_CASE("[SceneTree][AccessibilitySettingsServer] Speaking focused controls co
 	memdelete(server);
 }
 
+TEST_CASE("[AccessibilitySettingsServer] speak_toasts: default, signal, apply and save") {
+	TestSetup setup;
+	const String path = temp_file("accessibility_toasts.ini");
+	AccessibilitySettingsServer *server = memnew(AccessibilitySettingsServer);
+	server->set_file_path(path);
+	CHECK(server->is_setting_bound("speak_toasts"));
+	CHECK_FALSE(server->is_speaking_toasts());
+
+	server->set_apply_mode(SettingsServer::APPLY_MODE_MANUAL);
+	SIGNAL_WATCH(server, "speak_toasts_changed");
+	server->set_speak_toasts(true);
+	CHECK(server->is_speaking_toasts());
+	SIGNAL_CHECK_FALSE("speak_toasts_changed");
+	CHECK(server->apply() == OK);
+	const Array args = { { true } };
+	SIGNAL_CHECK("speak_toasts_changed", args);
+	SIGNAL_UNWATCH(server, "speak_toasts_changed");
+	CHECK(server->save() == OK);
+	memdelete(server);
+
+	server = memnew(AccessibilitySettingsServer);
+	server->set_file_path(path);
+	server->startup();
+	CHECK(server->is_speaking_toasts());
+	memdelete(server);
+}
+
+TEST_CASE("[SceneTree][AccessibilitySettingsServer] REQ-22: high contrast sets the colors and the background of ToastView") {
+	TestSetup setup;
+	AccessibilitySettingsServer *server = memnew(AccessibilitySettingsServer);
+	server->set_file_path(temp_file("accessibility_toast_colors.ini"));
+	server->startup();
+	server->set_color_scheme(AccessibilitySettingsServer::COLOR_SCHEME_HIGH_CONTRAST_LIGHT);
+	const Ref<Theme> overlay = server->get_overlay_theme();
+	const Ref<AccessibilityColorScheme> scheme = server->get_active_color_scheme();
+	REQUIRE(overlay.is_valid());
+	REQUIRE(scheme.is_valid());
+	CHECK(overlay->get_color("info_color", "ToastView") == scheme->get_text_color());
+	CHECK(overlay->get_color("success_color", "ToastView") == scheme->get_ok_color());
+	CHECK(overlay->get_color("warning_color", "ToastView") == scheme->get_caution_color());
+	CHECK(overlay->get_color("error_color", "ToastView") == scheme->get_problem_color());
+	CHECK(overlay->get_color("title_color", "ToastView") == scheme->get_text_color());
+	CHECK(overlay->get_color("font_color", "ToastView") == scheme->get_text_color());
+
+	const Ref<StyleBoxFlat> panel = overlay->get_stylebox("panel", "ToastView");
+	REQUIRE(panel.is_valid());
+	CHECK(panel->get_bg_color() == scheme->get_surface_color());
+	CHECK(panel->get_border_color() == scheme->get_border_color());
+	CHECK(panel->get_border_width(SIDE_TOP) == 2);
+	const Ref<StyleBox> normal_panel = ThemeDB::get_singleton()->get_default_theme()->get_stylebox("panel", "ToastView");
+	CHECK(panel->get_margin(SIDE_TOP) == normal_panel->get_margin(SIDE_TOP) + 2); // The border does not cover the text.
+
+	server->reset_to_defaults();
+	server->apply();
+	memdelete(server);
+}
+
 TEST_CASE("[AccessibilitySettingsServer] Typed signals fire once per applied change") {
 	TestSetup setup;
 	AccessibilitySettingsServer *server = memnew(AccessibilitySettingsServer);

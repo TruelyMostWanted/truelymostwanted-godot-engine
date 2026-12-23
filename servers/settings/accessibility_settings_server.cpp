@@ -169,6 +169,14 @@ bool AccessibilitySettingsServer::_pull_speak_focused_controls() {
 	return pushed_speak_focused_controls;
 }
 
+void AccessibilitySettingsServer::_push_speak_toasts(bool p_enabled) {
+	pushed_speak_toasts = p_enabled;
+}
+
+bool AccessibilitySettingsServer::_pull_speak_toasts() {
+	return pushed_speak_toasts;
+}
+
 void AccessibilitySettingsServer::_push_speech_persona(const String &p_persona) {
 	pushed_speech_persona = p_persona;
 }
@@ -246,6 +254,7 @@ void AccessibilitySettingsServer::_fill_overlay_theme(const Ref<Theme> &p_theme)
 		for (const StringName &type : types) {
 			const String type_name = type;
 			const bool field = type_name == "LineEdit" || type_name == "TextEdit" || type_name == "CodeEdit";
+			const bool toast = type_name == "ToastView";
 			const Color text = field ? scheme->get_field_text_color() : scheme->get_text_color();
 
 			List<StringName> colors;
@@ -258,6 +267,9 @@ void AccessibilitySettingsServer::_fill_overlay_theme(const Ref<Theme> &p_theme)
 					p_theme->set_color(color_name, type, Color(text, text.a * 0.6f));
 				} else if (item == "caret_color" || (item.begins_with("font_") && item.ends_with("_color") && item != "font_outline_color" && item != "font_shadow_color")) {
 					p_theme->set_color(color_name, type, text);
+				} else if (toast) {
+					const Color color = item == "success_color" ? scheme->get_ok_color() : (item == "warning_color" ? scheme->get_caution_color() : (item == "error_color" ? scheme->get_problem_color() : text));
+					p_theme->set_color(color_name, type, color);
 				}
 			}
 
@@ -283,6 +295,12 @@ void AccessibilitySettingsServer::_fill_overlay_theme(const Ref<Theme> &p_theme)
 				}
 				box->set_border_color(border);
 				box->set_border_width_all(border_width);
+				if (toast) {
+					// Its content margins do not count the border.
+					for (int i = 0; i < 4; i++) {
+						box->set_content_margin(Side(i), flat->get_margin(Side(i)) + border_width);
+					}
+				}
 				p_theme->set_stylebox(style_name, type, box);
 			}
 		}
@@ -446,6 +464,14 @@ bool AccessibilitySettingsServer::is_speaking_focused_controls() const {
 	return get_value(SNAME("speak_focused_controls"));
 }
 
+void AccessibilitySettingsServer::set_speak_toasts(bool p_enabled) {
+	set_value(SNAME("speak_toasts"), p_enabled);
+}
+
+bool AccessibilitySettingsServer::is_speaking_toasts() const {
+	return get_value(SNAME("speak_toasts"));
+}
+
 void AccessibilitySettingsServer::set_speech_persona(const String &p_persona) {
 	set_value(SNAME("speech_persona"), p_persona);
 }
@@ -562,19 +588,38 @@ String AccessibilitySettingsServer::get_control_speech_text(Control *p_control) 
 	return p_control->get_tooltip_text().strip_edges();
 }
 
+Ref<TTSPersona> AccessibilitySettingsServer::_get_speech_persona() const {
+	const TTSServer *tts_server = TTSServer::get_singleton();
+	if (!pushed_speech_persona.is_empty() && tts_server->has_persona(pushed_speech_persona)) {
+		return tts_server->get_persona(pushed_speech_persona);
+	}
+	return tts_server->get_default_persona();
+}
+
 int64_t AccessibilitySettingsServer::speak_control(Control *p_control) {
 	const String text = get_control_speech_text(p_control);
 	TTSServer *tts_server = TTSServer::get_singleton();
 	if (text.is_empty() || tts_server == nullptr || !tts_server->is_available()) {
 		return -1;
 	}
-	Ref<TTSPersona> persona;
-	if (!pushed_speech_persona.is_empty() && tts_server->has_persona(pushed_speech_persona)) {
-		persona = tts_server->get_persona(pushed_speech_persona);
-	}
 	// The newly focused control replaces what is still spoken.
 	tts_server->stop();
-	return tts_server->speak(text, persona);
+	return tts_server->speak(text, _get_speech_persona());
+}
+
+void AccessibilitySettingsServer::speak_toast(const String &p_text) {
+	TTSServer *tts_server = TTSServer::get_singleton();
+	// A screen reader reads the toast itself.
+	if (!pushed_speak_toasts || p_text.is_empty() || is_screen_reader_active() || tts_server == nullptr || !tts_server->is_available()) {
+		return;
+	}
+	Ref<TTSPersona> persona = _get_speech_persona();
+	if (persona->is_interrupt()) {
+		// A toast waits until other speech is over.
+		persona = persona->duplicate();
+		persona->set_interrupt(false);
+	}
+	tts_server->speak(p_text, persona);
 }
 
 void AccessibilitySettingsServer::_notify_value_applied(const StringName &p_name, const Variant &p_value) {
@@ -585,6 +630,7 @@ void AccessibilitySettingsServer::_notify_value_applied(const StringName &p_name
 		"font_size_factor",
 		"focus_outline_width",
 		"speak_focused_controls",
+		"speak_toasts",
 		"reduce_motion",
 		"reduce_transparency",
 		"colorblind_mode",
@@ -605,6 +651,7 @@ void AccessibilitySettingsServer::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("font_size_factor_changed", PropertyInfo(Variant::FLOAT, "factor")));
 	ADD_SIGNAL(MethodInfo("focus_outline_width_changed", PropertyInfo(Variant::INT, "width")));
 	ADD_SIGNAL(MethodInfo("speak_focused_controls_changed", PropertyInfo(Variant::BOOL, "enabled")));
+	ADD_SIGNAL(MethodInfo("speak_toasts_changed", PropertyInfo(Variant::BOOL, "enabled")));
 	ADD_SIGNAL(MethodInfo("reduce_motion_changed", PropertyInfo(Variant::BOOL, "enabled")));
 	ADD_SIGNAL(MethodInfo("reduce_transparency_changed", PropertyInfo(Variant::BOOL, "enabled")));
 	ADD_SIGNAL(MethodInfo("colorblind_mode_changed", PropertyInfo(Variant::INT, "mode", PROPERTY_HINT_NONE, String(), PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_CLASS_IS_ENUM, "AccessibilitySettingsServer.ColorblindMode")));
@@ -624,6 +671,8 @@ void AccessibilitySettingsServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_focus_outline_width"), &AccessibilitySettingsServer::get_focus_outline_width);
 	ClassDB::bind_method(D_METHOD("set_speak_focused_controls", "enabled"), &AccessibilitySettingsServer::set_speak_focused_controls);
 	ClassDB::bind_method(D_METHOD("is_speaking_focused_controls"), &AccessibilitySettingsServer::is_speaking_focused_controls);
+	ClassDB::bind_method(D_METHOD("set_speak_toasts", "enabled"), &AccessibilitySettingsServer::set_speak_toasts);
+	ClassDB::bind_method(D_METHOD("is_speaking_toasts"), &AccessibilitySettingsServer::is_speaking_toasts);
 	ClassDB::bind_method(D_METHOD("set_speech_persona", "persona"), &AccessibilitySettingsServer::set_speech_persona);
 	ClassDB::bind_method(D_METHOD("get_speech_persona"), &AccessibilitySettingsServer::get_speech_persona);
 
@@ -677,6 +726,7 @@ AccessibilitySettingsServer::AccessibilitySettingsServer() {
 	bind_setting_callbacks(SNAME("custom_color_scheme_path"), callable_mp(this, &AccessibilitySettingsServer::_push_custom_color_scheme_path), callable_mp(this, &AccessibilitySettingsServer::_pull_custom_color_scheme_path));
 	bind_setting_callbacks(SNAME("focus_outline_width"), callable_mp(this, &AccessibilitySettingsServer::_push_focus_outline_width), callable_mp(this, &AccessibilitySettingsServer::_pull_focus_outline_width));
 	bind_setting_callbacks(SNAME("speak_focused_controls"), callable_mp(this, &AccessibilitySettingsServer::_push_speak_focused_controls), callable_mp(this, &AccessibilitySettingsServer::_pull_speak_focused_controls));
+	bind_setting_callbacks(SNAME("speak_toasts"), callable_mp(this, &AccessibilitySettingsServer::_push_speak_toasts), callable_mp(this, &AccessibilitySettingsServer::_pull_speak_toasts));
 	bind_setting_callbacks(SNAME("speech_persona"), callable_mp(this, &AccessibilitySettingsServer::_push_speech_persona), callable_mp(this, &AccessibilitySettingsServer::_pull_speech_persona));
 
 	// Game-side values: stored, validated and signaled, never pushed to the engine.

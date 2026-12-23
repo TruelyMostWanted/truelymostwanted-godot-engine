@@ -48,6 +48,8 @@ TEST_FORCE_LINK(test_toast_view)
 #include "scene/resources/image_texture.h"
 #include "scene/resources/style_box_flat.h"
 #include "servers/settings/accessibility_settings_server.h"
+#include "servers/tts/tts_persona.h"
+#include "servers/tts/tts_server.h"
 #include "tests/display_server_mock.h"
 #include "tests/test_tools.h"
 
@@ -485,6 +487,81 @@ TEST_CASE("[SceneTree][ToastView] REQ-17: the look follows the theme") {
 	style->set_content_margin_all(50);
 	view->add_theme_style_override("panel", style);
 	CHECK(toasts[0]->get_size().y > 140);
+}
+
+TEST_CASE("[SceneTree][ToastView] REQ-21: a new toast is read aloud once, without cutting off other speech") {
+	Stage stage;
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	const Variant before = settings->get_setting("audio/general/text_to_speech");
+	settings->set_setting("audio/general/text_to_speech", true);
+	DisplayServerMock *display = static_cast<DisplayServerMock *>(DisplayServer::get_singleton());
+	display->set_text_to_speech(true);
+	TTSServer *tts = TTSServer::get_singleton();
+	Ref<TTSPersona> persona;
+	persona.instantiate();
+	persona->set_persona_name("toast_test");
+	persona->set_interrupt(true);
+	tts->add_persona(persona);
+	stage.accessibility->set_speech_persona("toast_test");
+	ToastView *view = stage.add_view();
+	view->set_max_visible_count(1);
+
+	// Off by default.
+	stage.push("Not read");
+	stage.settle();
+	CHECK(display->get_spoken_texts().is_empty());
+	stage.server->close_all_toasts();
+	stage.settle();
+
+	stage.accessibility->set_speak_toasts(true);
+	Ref<ToastMessage> toast;
+	toast.instantiate();
+	toast->set_title("Storage almost full");
+	toast->set_text("Only 8 places are free.");
+	stage.server->push_toast(toast);
+	stage.settle();
+	PackedStringArray expected = { "Storage almost full\nOnly 8 places are free." };
+	CHECK(display->get_spoken_texts() == expected);
+
+	// Not again: repeated, with a new text, or on another view.
+	stage.server->push_toast(toast);
+	stage.settle();
+	toast->set_text("Only 7 places are free.");
+	stage.settle();
+	stage.add_view()->set_max_visible_count(1);
+	stage.settle();
+	CHECK(display->get_spoken_texts() == expected);
+
+	// Nor when it comes back from the queue.
+	Ref<ToastMessage> urgent;
+	urgent.instantiate();
+	urgent->set_text("Connection lost");
+	urgent->set_priority(ToastMessage::PRIORITY_HIGH);
+	stage.server->push_toast(urgent);
+	stage.settle();
+	stage.server->close_toast(urgent);
+	stage.settle();
+	CHECK(stage.server->get_shown_toasts().has(toast));
+	expected.push_back("Connection lost");
+	CHECK(display->get_spoken_texts() == expected);
+
+	// Sent again after it was closed, it is new.
+	stage.server->close_toast(urgent);
+	stage.server->close_toast(toast);
+	stage.settle();
+	stage.server->push_toast(urgent);
+	stage.settle();
+	expected.push_back("Connection lost");
+	CHECK(display->get_spoken_texts() == expected);
+	CHECK_FALSE(display->is_speech_interrupted());
+	CHECK(persona->is_interrupt());
+
+	stage.accessibility->set_speak_toasts(false);
+	stage.accessibility->set_speech_persona("");
+	tts->remove_persona("toast_test");
+	tts->stop();
+	display->set_text_to_speech(false);
+	settings->set_setting("audio/general/text_to_speech", before);
 }
 
 #ifdef TOOLS_ENABLED
