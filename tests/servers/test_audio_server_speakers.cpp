@@ -45,53 +45,15 @@ TEST_FORCE_LINK(test_audio_server_speakers)
 #include "scene/resources/audio/audio_stream_polyphonic.h"
 #include "scene/resources/audio/audio_stream_wav.h"
 #include "servers/audio/audio_bus_layout.h"
-#include "servers/audio/audio_driver_dummy.h"
 #include "servers/audio/audio_server.h"
 #include "servers/audio/effects/audio_effect_amplify.h"
+#include "tests/audio_speaker_mixer.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_tools.h"
 
 namespace TestAudioServerSpeakers {
 
-constexpr int BLOCK = 512; // Frames of one mix step.
-constexpr float LOUDNESS = 0.5f;
-
-// Plays the same value forever, so every change of the output comes from the mixer.
-class ConstantPlayback : public AudioStreamPlayback {
-	GDCLASS(ConstantPlayback, AudioStreamPlayback);
-
-public:
-	virtual void start(double p_from_pos = 0.0) override {}
-	virtual void stop() override {}
-	virtual bool is_playing() const override { return true; }
-	virtual void tag_used_streams() override {}
-	virtual int mix(AudioFrame *p_buffer, float p_rate_scale, int p_frames) override {
-		for (int i = 0; i < p_frames; i++) {
-			p_buffer[i] = AudioFrame(LOUDNESS, LOUDNESS);
-		}
-		return p_frames;
-	}
-};
-
-// A saw that never repeats within one block, so sound that comes too late is seen.
-class SawPlayback : public AudioStreamPlayback {
-	GDCLASS(SawPlayback, AudioStreamPlayback);
-
-	int position = 0;
-
-public:
-	virtual void start(double p_from_pos = 0.0) override {}
-	virtual void stop() override {}
-	virtual bool is_playing() const override { return true; }
-	virtual void tag_used_streams() override {}
-	virtual int mix(AudioFrame *p_buffer, float p_rate_scale, int p_frames) override {
-		for (int i = 0; i < p_frames; i++) {
-			const float value = (position++ % 1000) / 1000.0f;
-			p_buffer[i] = AudioFrame(value, value);
-		}
-		return p_frames;
-	}
-};
+using namespace TestAudioSpeakerMixer;
 
 // Volumes for the first pair of channels.
 AudioServer::SpeakerVolumes get_speaker_volumes(float p_left, float p_right) {
@@ -99,112 +61,6 @@ AudioServer::SpeakerVolumes get_speaker_volumes(float p_left, float p_right) {
 	volumes.volume[0] = AudioFrame(p_left, p_right);
 	return volumes;
 }
-
-Vector<AudioFrame> get_player_volumes(const AudioFrame &p_volume) {
-	Vector<AudioFrame> volumes;
-	volumes.resize(AuSC::MAX_CHANNELS_PER_BUS);
-	volumes.fill(p_volume);
-	return volumes;
-}
-
-// Mixes on the test thread: the dummy driver of [Audio] tests starts with a thread of its own.
-struct SpeakerMixer {
-	AudioDriverDummy *driver = AudioDriverDummy::get_dummy_singleton();
-	int dj = 1;
-
-	SpeakerMixer() {
-		driver->finish();
-		driver->set_use_threads(false);
-		driver->init();
-		driver->start();
-
-		AudioServer *audio = AudioServer::get_singleton();
-		audio->set_bus_count(2);
-		audio->set_bus_name(dj, "DJ");
-	}
-
-	~SpeakerMixer() {
-		set_speaker_mode(AudioDriver::SPEAKER_MODE_STEREO);
-		driver->set_use_threads(true);
-	}
-
-	void set_speaker_mode(AudioDriver::SpeakerMode p_mode) {
-		driver->finish();
-		driver->set_speaker_mode(p_mode);
-		driver->init();
-		driver->start();
-	}
-
-	void play(const StringName &p_bus) {
-		play(p_bus, get_player_volumes(AudioFrame(1, 1)));
-	}
-
-	void play(const StringName &p_bus, const Vector<AudioFrame> &p_volumes) {
-		play(memnew(ConstantPlayback), p_bus, p_volumes);
-	}
-
-	void play(const Ref<AudioStreamPlayback> &p_playback, const StringName &p_bus, const Vector<AudioFrame> &p_volumes) {
-		AudioServer::get_singleton()->start_playback_stream(p_playback, p_bus, p_volumes);
-		// The first block starts with the silent lookahead.
-		mix_block();
-	}
-
-	// All outputs of one block as the device gets them, one after the other for each frame, from -1 to 1.
-	Vector<float> mix_all_outputs() {
-		Vector<int32_t> samples;
-		samples.resize(BLOCK * driver->get_channels());
-		driver->mix_audio(BLOCK, samples.ptrw());
-		Vector<float> outputs;
-		for (int i = 0; i < BLOCK * AudioServer::get_singleton()->get_channel_count() * 2; i++) {
-			outputs.push_back(samples[i] / 2147481600.0f); // ((1 << 20) - 1) << 11 is full level.
-		}
-		return outputs;
-	}
-
-	// One output of one block, 0 is the left side.
-	Vector<float> mix_block(int p_output = 0) {
-		const Vector<float> outputs = mix_all_outputs();
-		const int output_count = outputs.size() / BLOCK;
-		Vector<float> block;
-		for (int i = 0; i < BLOCK; i++) {
-			block.push_back(outputs[i * output_count + p_output]);
-		}
-		return block;
-	}
-
-	// Left and right play the same, and it is not silence.
-	bool are_sides_equal() {
-		const Vector<float> outputs = mix_all_outputs();
-		float peak = 0;
-		for (int i = 0; i < BLOCK; i++) {
-			if (Math::abs(outputs[i * 2] - outputs[i * 2 + 1]) > 0.0001f) {
-				return false;
-			}
-			peak = MAX(peak, Math::abs(outputs[i * 2]));
-		}
-		return peak > 0.1f;
-	}
-
-	bool is_block_constant(float p_value, int p_output = 0) {
-		for (const float value : mix_block(p_output)) {
-			if (Math::abs(value - p_value) > 0.0001f) {
-				return false;
-			}
-		}
-		return true;
-	}
-
-	// One straight line over the whole block.
-	bool is_block_ramp(float p_from, float p_to) {
-		const Vector<float> block = mix_block();
-		for (int i = 0; i < BLOCK; i++) {
-			if (Math::abs(block[i] - (p_from + (p_to - p_from) * i / BLOCK)) > 0.0001f) {
-				return false;
-			}
-		}
-		return true;
-	}
-};
 
 Vector<String> get_bus_properties(const Ref<AudioBusLayout> &p_layout) {
 	List<PropertyInfo> properties;
