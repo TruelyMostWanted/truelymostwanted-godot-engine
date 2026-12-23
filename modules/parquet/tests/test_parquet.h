@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "../parquet_deserializer.h"
 #include "../parquet_encoding.h"
 #include "../parquet_format.h"
 #include "../parquet_options.h"
@@ -3823,6 +3824,288 @@ TEST_CASE("[Parquet][Serializer] In the background: a request that fails (REQ-17
 	CHECK(FileAccess::get_file_as_string(path) == "old");
 	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
 	DirAccess::remove_absolute(path);
+}
+#endif // THREADS_ENABLED
+
+static Array read_back(const PackedByteArray &p_bytes, const Variant &p_type = Variant(), const Ref<ParquetOptions> &p_options = Ref<ParquetOptions>()) {
+	const Ref<DataResult> result = ParquetDeserializer::try_deserialize(p_bytes, p_type, p_options);
+	INFO(result->get_error_message());
+	REQUIRE(result->is_ok());
+	return result->get_value();
+}
+
+static String get_deserialize_error(const PackedByteArray &p_bytes, const Variant &p_type, Error p_error, const Ref<ParquetOptions> &p_options = Ref<ParquetOptions>()) {
+	const Ref<DataResult> result = ParquetDeserializer::try_deserialize(p_bytes, p_type, p_options);
+	CHECK(result->get_error() == p_error);
+	CHECK(result->get_value() == Variant());
+	return result->get_error_message();
+}
+
+TEST_CASE("[Parquet][Deserializer] A list of objects: every kind of value (REQ-6, REQ-9)") {
+	const Ref<ParquetTestDrop> sword = make_test_drop("Sword", 2);
+	sword->set_tags({ "sharp", "a, b" });
+	sword->set_icon({ 1, 2, 255 });
+	sword->set_reward(make_reward(5));
+	const Ref<ParquetTestDrop> bow = make_test_drop("Bow", 7);
+	bow->set_tint(Color(2, 0, 0.5, 1));
+	bow->set_place(Vector2(0.25, 3));
+	for (const ParquetOptions::CompressionKind compression : COMPRESSIONS) {
+		TypedArray<ParquetTestDrop> drops;
+		drops.push_back(make_test_drop("Old", 0));
+		REQUIRE(ParquetDeserializer::deserialize_into(ParquetSerializer::serialize(Array{ sword, bow }, make_writer_options(1, compression)), drops) == OK);
+		REQUIRE(drops.size() == 2);
+		const Ref<ParquetTestDrop> first = drops[0];
+		CHECK(first->get_item_name() == "Sword");
+		CHECK(first->get_rarity() == 2);
+		CHECK(first->get_tint() == Color(1, 0, 0, 1));
+		CHECK(first->get_place() == Vector2(1.5, -2));
+		CHECK(first->get_tags() == PackedStringArray({ "sharp", "a, b" }));
+		CHECK(first->get_icon() == PackedByteArray({ 1, 2, 255 }));
+		REQUIRE(first->get_reward().is_valid());
+		CHECK(first->get_reward()->get_gold() == 5);
+		const Ref<ParquetTestDrop> second = drops[1];
+		CHECK(second->get_rarity() == 7);
+		CHECK(second->get_tint() == Color(2, 0, 0.5, 1));
+		CHECK(second->get_place() == Vector2(0.25, 3));
+		CHECK(second->get_reward().is_null());
+	}
+}
+
+TEST_CASE("[Parquet][Deserializer] Records: missing values, objects inside and escaped names (REQ-6, REQ-12)") {
+	const Array source = { Dictionary{ { "level", 3 }, { "a.b", true } },
+		Dictionary{ { "level", 4 }, { "reward", Dictionary{ { "gold", 1 }, { "title", "" } } } },
+		Dictionary{ { "reward", Dictionary{ { "title", "" } } } } };
+	const PackedByteArray bytes = ParquetSerializer::serialize(source, make_writer_options(1));
+	CHECK(read_back(bytes) == source); // Missing stays missing, an empty text stays a text.
+	CHECK(read_back(bytes, Variant::ARRAY) == source);
+	Array target = { "old" };
+	CHECK(ParquetDeserializer::deserialize_into(bytes, target) == OK);
+	CHECK(target == source);
+	CHECK(read_back(ParquetSerializer::serialize(make_drops())) == make_drops());
+	CHECK(read_back(ParquetSerializer::serialize(Array())).is_empty());
+
+	// An object keeps the default of its class; names fit in any case, a column without a variable is skipped.
+	register_test_classes();
+	const Array records = { Dictionary{ { "itemName", "Axe" }, { "Tint", Variant() }, { "other", 1 } } };
+	const Array drops = read_back(ParquetSerializer::serialize(records), TypedArray<ParquetTestDrop>());
+	REQUIRE(drops.size() == 1);
+	const Ref<ParquetTestDrop> axe = drops[0];
+	CHECK(axe->get_item_name() == "Axe");
+	CHECK(axe->get_tint() == Color(1, 0, 0, 1));
+	CHECK(axe->get_place() == Vector2(1.5, -2));
+}
+
+TEST_CASE("[Parquet][Deserializer] The columns of the options (REQ-11)") {
+	const PackedByteArray bytes = ParquetSerializer::serialize(Array{ make_test_drop("Sword", 2) });
+	const Array records = read_back(bytes, Variant(), make_reader_options({ "rarity" }));
+	CHECK(records == Array{ Dictionary{ { "rarity", "epic" } } });
+	const Array drops = read_back(bytes, TypedArray<ParquetTestDrop>(), make_reader_options({ "rarity" }));
+	const Ref<ParquetTestDrop> drop = drops[0];
+	CHECK(drop->get_rarity() == 2);
+	CHECK(drop->get_item_name().is_empty());
+	CHECK(get_deserialize_error(bytes, Variant(), ERR_DOES_NOT_EXIST, make_reader_options({ "nothing" })).contains("\"nothing\""));
+}
+
+TEST_CASE("[Parquet][Deserializer] A Dictionary of records and its key (REQ-6)") {
+	const Dictionary source = { { "sword", Dictionary{ { "level", 3 } } }, { "bow", Dictionary{ { "level", 7 } } } };
+	const PackedByteArray bytes = ParquetSerializer::serialize(source);
+	CHECK(ParquetDeserializer::deserialize(bytes, Variant::DICTIONARY) == Variant(source));
+	Dictionary target = { { "old", 1 } };
+	CHECK(ParquetDeserializer::deserialize_into(bytes, target) == OK);
+	CHECK(target == source);
+
+	const Dictionary numbers = { { 4, make_test_drop("Sword", 1) }, { 9, make_test_drop("Bow", 0) } };
+	TypedDictionary<int, ParquetTestDrop> drops;
+	REQUIRE(ParquetDeserializer::deserialize_into(ParquetSerializer::serialize(numbers), drops) == OK);
+	REQUIRE(drops.has(4));
+	CHECK(Ref<ParquetTestDrop>(drops[4])->get_rarity() == 1);
+	// A key the records hold themselves.
+	const Dictionary by_name = ParquetDeserializer::deserialize(ParquetSerializer::serialize(numbers.values()), Variant::DICTIONARY, make_key_options("item_name"));
+	REQUIRE(by_name.has("Bow"));
+	CHECK(Dictionary(by_name["Bow"])["item_name"] == Variant("Bow"));
+
+	// A Dictionary of simple values is one record.
+	const Dictionary settings = { { "volume", 0.5 }, { "name", "x" } };
+	CHECK(ParquetDeserializer::deserialize(ParquetSerializer::serialize(settings), Variant::DICTIONARY) == Variant(settings));
+
+	const PackedByteArray twice = ParquetSerializer::serialize(Array{ Dictionary{ { "key", "a" } }, Dictionary{ { "key", "a" } } });
+	CHECK(get_deserialize_error(twice, Variant::DICTIONARY, ERR_DUPLICATE_SYMBOL).contains("again in record 2"));
+	const PackedByteArray half = ParquetSerializer::serialize(Array{ Dictionary{ { "key", "a" } }, Dictionary{ { "level", 1 } } });
+	CHECK(get_deserialize_error(half, Variant::DICTIONARY, ERR_INVALID_DATA).contains("record 2 has no key"));
+	const PackedByteArray no_key = ParquetSerializer::serialize(make_drops());
+	CHECK(get_deserialize_error(no_key, Variant::DICTIONARY, ERR_INVALID_DATA).contains("ParquetOptions.key"));
+	CHECK(get_deserialize_error(no_key, Variant::DICTIONARY, ERR_INVALID_PARAMETER, make_key_options("id")).contains("\"id\""));
+}
+
+TEST_CASE("[Parquet][Deserializer] Simple values and one object (REQ-6, REQ-15)") {
+	TypedArray<int> numbers = { 1, 2 };
+	CHECK(read_back(ParquetSerializer::serialize(numbers), TypedArray<int>()) == numbers);
+	TypedArray<Vector2> places = { Vector2(1, 2), Vector2(0.5, -3) };
+	CHECK(read_back(ParquetSerializer::serialize(places), TypedArray<Vector2>()) == places);
+	CHECK(get_deserialize_error(ParquetSerializer::serialize(make_drops()), TypedArray<int>(), ERR_INVALID_DATA).contains("\"value\""));
+
+	const Ref<ParquetTestDrop> sword = make_test_drop("Sword", 2);
+	const PackedByteArray bytes = ParquetSerializer::serialize(sword);
+	const Ref<ParquetTestDrop> built = ParquetDeserializer::deserialize(bytes, "ParquetTestDrop");
+	REQUIRE(built.is_valid());
+	CHECK(built->get_item_name() == "Sword");
+	const Ref<ParquetTestDrop> filled = make_test_drop("Old", 0);
+	CHECK(ParquetDeserializer::deserialize_into(bytes, filled) == OK);
+	CHECK(filled->get_item_name() == "Sword");
+	CHECK(get_deserialize_error(ParquetSerializer::serialize(make_drops()), "ParquetTestDrop", ERR_INVALID_DATA).contains("the file has 3 records"));
+
+	// After an error the object is as before, also the variables in front of the wrong one.
+	const PackedByteArray wrong = ParquetSerializer::serialize(Array{ Dictionary{ { "item_name", "New" }, { "place", "no place" } } });
+	const Ref<DataResult> result = ParquetDeserializer::try_deserialize_into(wrong, filled);
+	CHECK(result->get_error() == ERR_INVALID_DATA);
+	CHECK(result->get_error_variable() == "place");
+	CHECK(result->get_error_line() == 1);
+	CHECK(filled->get_item_name() == "Sword");
+}
+
+TEST_CASE("[Parquet][Deserializer] A DataTable: columns, types and absent cells (REQ-6, REQ-12, REQ-15)") {
+	Ref<DataTable> source;
+	source.instantiate();
+	source->add_column("pos.x", Variant::FLOAT);
+	source->add_column("level", Variant::INT);
+	source->add_column("tint", Variant::COLOR);
+	source->add_row(Dictionary{ { "pos.x", 1.0 }, { "tint", Color(0, 1, 0) } });
+	source->add_row(Dictionary{ { "level", 4 } });
+	const PackedByteArray bytes = ParquetSerializer::serialize(source);
+	const Ref<DataTable> built = ParquetDeserializer::deserialize(bytes, "DataTable");
+	REQUIRE(built.is_valid());
+	CHECK(built->get_column_types() == Dictionary{ { "pos.x", Variant::FLOAT }, { "level", Variant::INT }, { "tint", Variant::STRING } });
+	REQUIRE(built->get_row_count() == 2);
+	CHECK_FALSE(built->has_cell(0, 1));
+	CHECK(built->get_cell(1, 1) == Variant(4));
+
+	// A column of the target keeps its type. The layout it shares with others does not change.
+	Ref<DataTable> target;
+	target.instantiate();
+	target->add_column("tint", Variant::COLOR);
+	target->add_column("old", Variant::INT);
+	target->add_row(Dictionary{ { "old", 1 } });
+	const Ref<DataLayout> layout = target->get_layout();
+	CHECK(ParquetDeserializer::deserialize_into(bytes, target) == OK);
+	CHECK(target->get_column_types() == source->get_column_types());
+	CHECK(target->get_rows() == source->get_rows());
+	CHECK(layout->get_columns().size() == 2);
+
+	const PackedByteArray wrong = ParquetSerializer::serialize(Array{ Dictionary{ { "level", 1 } }, Dictionary{ { "tint", "no color" } } });
+	const Ref<DataResult> result = ParquetDeserializer::try_deserialize_into(wrong, target);
+	CHECK(result->get_error() == ERR_INVALID_DATA);
+	CHECK(result->get_error_variable() == "tint");
+	CHECK(result->get_error_line() == 2);
+	CHECK(target->get_rows() == source->get_rows());
+}
+
+TEST_CASE("[Parquet][Deserializer] The error table: the target stays as it was (REQ-15, REQ-16)") {
+	register_test_classes();
+	const String path = TestUtils::get_temp_path("parquet_deserializer.parquet");
+	DirAccess::remove_absolute(path);
+	const Ref<ParquetTestDrop> old_drop = make_test_drop("Old", 0);
+	TypedArray<ParquetTestDrop> drops;
+	drops.push_back(old_drop);
+	const auto check_same = [&]() {
+		CHECK(drops.size() == 1);
+		CHECK(Ref<ParquetTestDrop>(drops[0]) == old_drop);
+	};
+	ErrorTexts errors;
+	CHECK(ParquetDeserializer::deserialize_from_file_into(path, drops) == ERR_FILE_NOT_FOUND);
+	CHECK(errors.texts.size() == 1);
+	CHECK(ParquetDeserializer::deserialize_from_file(path) == Variant());
+	CHECK(errors.texts.size() == 2);
+	check_same();
+	errors.texts.clear();
+
+	write_text_file(path, "This is a text and no Parquet file.");
+	CHECK(ParquetDeserializer::try_deserialize_from_file_into(path, drops)->get_error() == ERR_FILE_UNRECOGNIZED);
+	const PackedByteArray good = ParquetSerializer::serialize(make_drops());
+	CHECK_FALSE(ParquetDeserializer::try_deserialize_into(good.slice(0, good.size() - 9), drops)->is_ok()); // Cut.
+	PackedByteArray broken = good;
+	for (int i = 4; i < 12; i++) {
+		broken.write[i] = 0xff;
+	}
+	CHECK(ParquetDeserializer::try_deserialize_into(broken, drops)->get_error() == ERR_FILE_CORRUPT);
+	check_same();
+
+	// A column that cannot be read; the others can.
+	const PackedByteArray unreadable = make_unreadable_file({ "tags", true, 1, 0, 0, "" });
+	const Ref<DataResult> result = ParquetDeserializer::try_deserialize(unreadable);
+	CHECK(result->get_error() == ERR_UNAVAILABLE);
+	CHECK(result->get_error_variable() == "tags");
+	CHECK(result->get_error_message().contains("ParquetOptions.columns"));
+	CHECK(read_back(unreadable, Variant(), make_reader_options({ "level" })) == Array{ Dictionary{ { "level", 3 } }, Dictionary{ { "level", 7 } } });
+
+	// A value that does not fit names record and column.
+	const Array records = { Dictionary{ { "place", "1.0 2.0" } }, Dictionary{ { "place", "far" } } };
+	CHECK(ParquetSerializer::serialize_to_file(path, records) == OK);
+	const Ref<DataResult> misfit = ParquetDeserializer::try_deserialize_from_file_into(path, drops);
+	CHECK(misfit->get_error() == ERR_INVALID_DATA);
+	CHECK(misfit->get_error_message().begins_with(vformat("Reading \"%s\": \"place\" in record 2: ", path)));
+	CHECK(misfit->get_error_variable() == "place");
+	CHECK(misfit->get_error_line() == 2);
+	check_same();
+
+	// Types and targets that do not work.
+	CHECK(ParquetDeserializer::try_deserialize_into(good, Variant())->get_error() == ERR_INVALID_PARAMETER);
+	CHECK(ParquetDeserializer::try_deserialize_into(good, 5)->get_error() == ERR_INVALID_PARAMETER);
+	CHECK(ParquetDeserializer::try_deserialize(good, Variant::INT)->get_error() == ERR_INVALID_PARAMETER);
+	Array fixed = { 1 };
+	fixed.make_read_only();
+	CHECK(ParquetDeserializer::try_deserialize_into(good, fixed)->get_error() == ERR_INVALID_PARAMETER);
+	CHECK(errors.texts.is_empty());
+	DirAccess::remove_absolute(path);
+}
+
+#ifdef THREADS_ENABLED
+TEST_CASE("[Parquet][Deserializer] In the background: progress, cancel and errors (REQ-14, REQ-15)") {
+	register_test_classes();
+	const String path = TestUtils::get_temp_path("parquet_deserializer_request.parquet");
+	REQUIRE(ParquetSerializer::serialize_to_file(path, make_many_drops(20000)) == OK);
+	for (const bool on_worker : { false, true }) {
+		const Ref<ParquetOptions> options = make_reader_options({ "item_name" });
+		options->set_build_on_worker(on_worker);
+		TypedArray<ParquetTestDrop> drops;
+		drops.push_back(make_test_drop("Old", 0));
+		const Ref<LoadRequest> request = ParquetDeserializer::request_deserialize_from_file_into(path, drops, options);
+		REQUIRE(request.is_valid());
+		CHECK(request->is_running());
+		CHECK(drops.size() == 1); // Filled in the last step.
+		options->set_columns({ "nothing" }); // Too late: the options are copied.
+		run_request(path, request, false);
+		CHECK(request->get_state() == LoadRequest::STATE_FINISHED);
+		CHECK(request->get_total_count() == 3);
+		CHECK(request->get_ratio() == 1.0f);
+		REQUIRE(drops.size() == 20000);
+		CHECK(Ref<ParquetTestDrop>(drops[19999])->get_item_name() == "Sword 19999");
+	}
+
+	Array target = { "old" };
+	Ref<LoadRequest> request = ParquetDeserializer::request_deserialize_from_file_into(path, target);
+	request->cancel();
+	run_request(path, request, false);
+	CHECK(request->get_state() == LoadRequest::STATE_CANCELED);
+	CHECK_FALSE(ParquetRequest::is_busy(path));
+	CHECK(target == Array{ "old" });
+
+	// A save and a load of the same file run one after the other.
+	const Ref<LoadRequest> save = ParquetSerializer::request_serialize_to_file(path, make_drops());
+	request = ParquetDeserializer::request_deserialize_from_file_into(path, target);
+	run_request(path, request, false);
+	CHECK(save->get_state() == LoadRequest::STATE_FINISHED);
+	CHECK(target == make_drops());
+
+	DirAccess::remove_absolute(path);
+	request = ParquetDeserializer::request_deserialize_from_file_into(path, target);
+	run_request(path, request, false);
+	CHECK(request->get_state() == LoadRequest::STATE_FAILED);
+	CHECK(request->get_error() == ERR_FILE_NOT_FOUND);
+	CHECK(request->get_result()->get_error_message().contains("does not exist"));
+	CHECK(target == make_drops());
+	request = ParquetDeserializer::request_deserialize_from_file_into(path, Variant());
+	MessageQueue::get_singleton()->flush();
+	CHECK(request->get_error() == ERR_INVALID_PARAMETER);
 }
 #endif // THREADS_ENABLED
 
