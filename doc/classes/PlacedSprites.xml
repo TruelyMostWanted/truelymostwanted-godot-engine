@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="PlacedSprites" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
-		The list of what stands where, for one or more [code]SpriteLayer[/code] nodes.
+		The list of what stands where, for one or more [SpriteLayer] nodes.
 	</brief_description>
 	<description>
 		Every sprite has a number, which [method add_sprite] returns. Keep it to move, change or remove the sprite later. A number is never given to a second sprite of the same list.

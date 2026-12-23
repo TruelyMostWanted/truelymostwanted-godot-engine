@@ -90,6 +90,7 @@ void PlacedSprites::_record_all_changed() {
 }
 
 void PlacedSprites::_queue_changed() {
+	version++;
 	if (OS::get_singleton()->get_main_loop() == nullptr) {
 		_flush_changes(); // Nothing would call it later.
 		return;

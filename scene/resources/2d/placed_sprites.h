@@ -78,6 +78,7 @@ private:
 	// Only filled while a layer is registered, so a list without one can be filled in a thread.
 	LocalVector<int32_t> changed_sprites;
 	bool all_changed = false;
+	uint64_t version = 0;
 	SafeFlag change_queued;
 
 	Sprite *_find(int p_sprite);
@@ -134,6 +135,8 @@ public:
 	bool are_all_changed() const { return all_changed; }
 	const LocalVector<int32_t> &get_changed_sprites() const { return changed_sprites; }
 	const LocalVector<Sprite> &get_sprites() const { return sprites; }
+	// Grows with every change, so a layer sees at once that it is up to date.
+	uint64_t get_version() const { return version; }
 	const Sprite *find_sprite(int p_sprite) const;
 	StringName get_animation_name(uint16_t p_index) const;
 

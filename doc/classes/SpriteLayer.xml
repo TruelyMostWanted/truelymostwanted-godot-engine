@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SpriteLayer" inherits="Node2D" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Draws thousands of sprites at free positions, each sorted by Y with tiles and other nodes.
+	</brief_description>
+	<description>
+		It is the counterpart of [TileMapLayer] for figures without a grid. Use it for forests, stones, crowds and units. A figure that needs a script, a collision or child nodes stays a node of its own, and both are sorted together.
+		[b]Order:[/b] The parent needs [member CanvasItem.y_sort_enabled] too, as with a [TileMapLayer]. Sprites whose feet are in the same row of pixels are drawn together. So the order towards other nodes is exact to 1 pixel, and exact on whole pixels. In a layer that is turned, the order follows its own Y axis.
+		[b]Speed:[/b] Sprites that stand still cost almost nothing. When one moves, its rows are filled again. So put trees into one layer and soldiers into another, under the same parent. Use one image file for as many entries as possible, because each change of the image costs a draw call.
+		If [member ProjectSettings.rendering/2d/snap/snap_2d_transforms_to_pixel] is on, every sprite is drawn on whole pixels.
+		It works on all platforms and on the web, without threads. Use the node on the main thread only.
+		[codeblocks]
+		[gdscript]
+		extends SpriteLayer
+
+		func _ready() -&gt; void:
+			var oak := sprite_set.find_entry("oak")
+			for i in 5000:
+				placed_sprites.add_sprite(Vector2(randf() * 4000.0, randf() * 4000.0), oak)
+		[/gdscript]
+		[csharp]
+		using Godot;
+
+		public partial class Trees : SpriteLayer
+		{
+			public override void _Ready()
+			{
+				int oak = SpriteSet.FindEntry("oak");
+				for (int i = 0; i &lt; 5000; i++)
+				{
+					PlacedSprites.AddSprite(new Vector2(GD.Randf() * 4000.0f, GD.Randf() * 4000.0f), oak);
+				}
+			}
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+		<link title="Free Sprites">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Free-Sprites</link>
+	</tutorials>
+	<members>
+		<member name="placed_sprites" type="PlacedSprites" setter="set_placed_sprites" getter="get_placed_sprites">
+			What stands where. A new node gets an empty list of its own. Two layers with the same list show the same sprites. [code]null[/code] draws nothing.
+		</member>
+		<member name="sprite_set" type="SpriteSet" setter="set_sprite_set" getter="get_sprite_set">
+			What can be drawn. Without it the layer draws nothing, and the Scene dock shows a warning.
+		</member>
+		<member name="y_sort_enabled" type="bool" setter="set_y_sort_enabled" getter="is_y_sort_enabled" overrides="CanvasItem" default="true" />
+	</members>
+</class>
