@@ -37,6 +37,7 @@
 #include "scene/3d/audio_listener_3d.h"
 #include "scene/3d/camera_3d.h"
 #include "scene/3d/velocity_tracker_3d.h"
+#include "scene/audio/audio_speaker_internal.h"
 #include "scene/audio/audio_stream_player_internal.h"
 #include "scene/main/viewport.h"
 #include "scene/resources/audio/audio_stream.h"
@@ -47,121 +48,6 @@
 #include "scene/3d/physics/area_3d.h"
 #include "servers/physics_3d/physics_server_3d.h"
 #endif // PHYSICS_3D_DISABLED
-
-// Based on "A Novel Multichannel Panning Method for Standard and Arbitrary Loudspeaker Configurations" by Ramy Sadek and Chris Kyriakakis (2004)
-// Speaker-Placement Correction Amplitude Panning (SPCAP)
-class Spcap {
-private:
-	struct Speaker {
-		Vector3 direction;
-		real_t effective_number_of_speakers = 0; // precalculated
-		mutable real_t squared_gain = 0; // temporary
-	};
-
-	Vector<Speaker> speakers;
-
-public:
-	Spcap(unsigned int speaker_count, const Vector3 *speaker_directions) {
-		speakers.resize(speaker_count);
-		Speaker *w = speakers.ptrw();
-		for (unsigned int speaker_num = 0; speaker_num < speaker_count; speaker_num++) {
-			w[speaker_num].direction = speaker_directions[speaker_num];
-			w[speaker_num].squared_gain = 0.0;
-			w[speaker_num].effective_number_of_speakers = 0.0;
-		}
-		for (unsigned int speaker_num = 0; speaker_num < speaker_count; speaker_num++) {
-			for (unsigned int other_speaker_num = 0; other_speaker_num < speaker_count; other_speaker_num++) {
-				w[speaker_num].effective_number_of_speakers += 0.5 * (1.0 + w[speaker_num].direction.dot(w[other_speaker_num].direction));
-			}
-		}
-	}
-
-	unsigned int get_speaker_count() const {
-		return (unsigned int)speakers.size();
-	}
-
-	Vector3 get_speaker_direction(unsigned int index) const {
-		return speakers.ptr()[index].direction;
-	}
-
-	void calculate(const Vector3 &source_direction, real_t tightness, unsigned int volume_count, real_t *volumes) const {
-		const Speaker *r = speakers.ptr();
-		real_t sum_squared_gains = 0.0;
-		for (unsigned int speaker_num = 0; speaker_num < (unsigned int)speakers.size(); speaker_num++) {
-			real_t initial_gain = 0.5 * std::pow(1.0 + r[speaker_num].direction.dot(source_direction), tightness) / r[speaker_num].effective_number_of_speakers;
-			r[speaker_num].squared_gain = initial_gain * initial_gain;
-			sum_squared_gains += r[speaker_num].squared_gain;
-		}
-
-		for (unsigned int speaker_num = 0; speaker_num < MIN(volume_count, (unsigned int)speakers.size()); speaker_num++) {
-			volumes[speaker_num] = std::sqrt(r[speaker_num].squared_gain / sum_squared_gains);
-		}
-	}
-};
-
-//TODO: hardcoded main speaker directions for 2, 3.1, 5.1 and 7.1 setups - these are simplified and could also be made configurable
-static const Vector3 speaker_directions[7] = {
-	Vector3(-1.0, 0.0, -1.0).normalized(), // front-left
-	Vector3(1.0, 0.0, -1.0).normalized(), // front-right
-	Vector3(0.0, 0.0, -1.0).normalized(), // center
-	Vector3(-1.0, 0.0, 1.0).normalized(), // rear-left
-	Vector3(1.0, 0.0, 1.0).normalized(), // rear-right
-	Vector3(-1.0, 0.0, 0.0).normalized(), // side-left
-	Vector3(1.0, 0.0, 0.0).normalized(), // side-right
-};
-
-void AudioStreamPlayer3D::_calc_output_vol(const Vector3 &source_dir, real_t tightness, FixedVector<AudioFrame, VOLUME_VECTOR_SIZE> &output) {
-	unsigned int speaker_count = 0; // only main speakers (no LFE)
-	switch (AudioServer::get_singleton()->get_speaker_mode()) {
-		case AuSE::SPEAKER_MODE_STEREO:
-			speaker_count = 2;
-			break;
-		case AuSE::SPEAKER_SURROUND_31:
-			speaker_count = 3;
-			break;
-		case AuSE::SPEAKER_SURROUND_51:
-			speaker_count = 5;
-			break;
-		case AuSE::SPEAKER_SURROUND_71:
-			speaker_count = 7;
-			break;
-	}
-
-	Spcap spcap(speaker_count, speaker_directions); //TODO: should only be created/recreated once the speaker mode / speaker positions changes
-	real_t volumes[7] = {};
-	spcap.calculate(source_dir, tightness, speaker_count, volumes);
-
-	switch (AudioServer::get_singleton()->get_speaker_mode()) {
-		case AuSE::SPEAKER_SURROUND_71:
-			output[3].left = volumes[5]; // side-left
-			output[3].right = volumes[6]; // side-right
-			[[fallthrough]];
-		case AuSE::SPEAKER_SURROUND_51:
-			output[2].left = volumes[3]; // rear-left
-			output[2].right = volumes[4]; // rear-right
-			[[fallthrough]];
-		case AuSE::SPEAKER_SURROUND_31:
-			output[1].right = 1.0; // LFE - always full power
-			output[1].left = volumes[2]; // center
-			[[fallthrough]];
-		case AuSE::SPEAKER_MODE_STEREO:
-			output[0].right = volumes[1]; // front-right
-			output[0].left = volumes[0]; // front-left
-			break;
-	}
-}
-
-// Set the volume to cosine of half horizontal the angle from the source to the left/right speaker direction ignoring elevation.
-// Then scale `cosx` so that greatest ratio of the speaker volumes is `1-panning_strength`.
-// See https://github.com/godotengine/godot/issues/103989 for evidence that this is the most standard implementation.
-AudioFrame AudioStreamPlayer3D::_calc_output_vol_stereo(const Vector3 &source_dir, real_t panning_strength) {
-	double flatrad = sqrt(source_dir.x * source_dir.x + source_dir.z * source_dir.z);
-	double g = CLAMP((1.0 - panning_strength) * (1.0 - panning_strength), 0.0, 1.0);
-	double f = (1.0 - g) / (1.0 + g);
-	double cosx = CLAMP(source_dir.x / (flatrad == 0.0 ? 1.0 : flatrad), -1.0, 1.0);
-	double fcosx = cosx * f;
-	return AudioFrame(sqrt((-fcosx + 1.0) / 2.0), sqrt((fcosx + 1.0) / 2.0));
-}
 
 #ifndef PHYSICS_3D_DISABLED
 void AudioStreamPlayer3D::_calc_reverb_vol(Area3D *area, Vector3 listener_area_pos, const FixedVector<AudioFrame, VOLUME_VECTOR_SIZE> &direct_path_vol, FixedVector<AudioFrame, VOLUME_VECTOR_SIZE> &reverb_vol) {
@@ -175,7 +61,7 @@ void AudioStreamPlayer3D::_calc_reverb_vol(Area3D *area, Vector3 listener_area_p
 
 	if (uniformity > 0.0) {
 		float distance = listener_area_pos.length();
-		float attenuation = Math::db_to_linear(_get_attenuation_db(distance));
+		float attenuation = Math::db_to_linear(AudioSpeakerInternal::get_attenuation_db(_get_place(), distance));
 
 		// Determine the fraction of sound that would come from each speaker if they were all driven uniformly.
 		float center_val[3] = { 0.5f, 0.25f, 0.16666f };
@@ -233,34 +119,20 @@ void AudioStreamPlayer3D::_calc_reverb_vol(Area3D *area, Vector3 listener_area_p
 }
 #endif // PHYSICS_3D_DISABLED
 
-float AudioStreamPlayer3D::_get_attenuation_db(float p_distance) const {
-	float att = 0;
-	switch (attenuation_model) {
-		case ATTENUATION_INVERSE_DISTANCE: {
-			att = Math::linear_to_db(1.0 / ((p_distance / unit_size) + CMP_EPSILON));
-		} break;
-		case ATTENUATION_INVERSE_SQUARE_DISTANCE: {
-			float d = (p_distance / unit_size);
-			d *= d;
-			att = Math::linear_to_db(1.0 / (d + CMP_EPSILON));
-		} break;
-		case ATTENUATION_LOGARITHMIC: {
-			att = -20 * Math::log(p_distance / unit_size + CMP_EPSILON);
-		} break;
-		case ATTENUATION_DISABLED:
-			break;
-		default: {
-			ERR_PRINT("Unknown attenuation type");
-			break;
-		}
-	}
-
-	att += internal->volume_db;
-	if (att > max_db) {
-		att = max_db;
-	}
-
-	return att;
+AudioPlace3D AudioStreamPlayer3D::_get_place() const {
+	AudioPlace3D place;
+	place.transform = get_global_transform();
+	place.volume_db = internal->volume_db;
+	place.unit_size = unit_size;
+	place.max_db = max_db;
+	place.max_distance = max_distance;
+	place.panning_strength = cached_global_panning_strength * panning_strength;
+	place.attenuation_model = attenuation_model;
+	place.attenuation_filter_db = attenuation_filter_db;
+	place.emission_angle_enabled = emission_angle_enabled;
+	place.emission_angle = emission_angle;
+	place.emission_angle_filter_attenuation_db = emission_angle_filter_attenuation_db;
+	return place;
 }
 
 void AudioStreamPlayer3D::_notification(int p_what) {
@@ -362,17 +234,6 @@ StringName AudioStreamPlayer3D::_get_actual_bus() {
 	return internal->bus;
 }
 
-static void _apply_max_volume_from_vector(Vector<AudioFrame> &r_tgt_volume_vector, const FixedVector<AudioFrame, AuSC::MAX_CHANNELS_PER_BUS> &p_src_volume_vector) {
-	// note: indexed loops with Vector are slow, so we use raw pointers on purpose here
-	AudioFrame *tgt_ptr = r_tgt_volume_vector.ptrw();
-	const AudioFrame *src_ptr = p_src_volume_vector.ptr();
-
-	for (int64_t i = 0; i < r_tgt_volume_vector.size(); i++) {
-		tgt_ptr[i].left = MAX(src_ptr[i].left, tgt_ptr[i].left);
-		tgt_ptr[i].right = MAX(src_ptr[i].right, tgt_ptr[i].right);
-	}
-}
-
 static float _get_max_volume(const FixedVector<AudioFrame, AuSC::MAX_CHANNELS_PER_BUS> &p_src_volume_vector) {
 	float max_vol = 0.0;
 	for (const AudioFrame &frame : p_src_volume_vector) {
@@ -398,7 +259,8 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
 		linear_velocity = velocity_tracker->get_tracked_linear_velocity();
 	}
 
-	Vector3 global_pos = get_global_transform().origin;
+	const AudioPlace3D place = _get_place();
+	const Vector3 global_pos = place.transform.origin;
 
 	Ref<World3D> world_3d = get_world_3d();
 	ERR_FAIL_COND_V(world_3d.is_null(), output_volume_vector);
@@ -426,22 +288,9 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
 	bool has_any_listener_in_range = false;
 	linear_attenuation = 0;
 	for (Camera3D *camera : cameras) {
-		if (!camera) {
+		Node3D *listener_node = AudioSpeakerInternal::get_listener_3d(camera);
+		if (!listener_node) {
 			continue;
-		}
-		Viewport *vp = camera->get_viewport();
-		if (!vp) {
-			continue;
-		}
-		if (!vp->is_audio_listener_3d()) {
-			continue;
-		}
-
-		Node3D *listener_node = camera;
-
-		AudioListener3D *listener = vp->get_audio_listener_3d();
-		if (listener) {
-			listener_node = listener;
 		}
 
 		Vector3 local_pos = listener_node->get_global_transform().orthonormalized().affine_inverse().xform(global_pos);
@@ -472,57 +321,24 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
 		}
 		has_any_listener_in_range = true;
 
-		float multiplier = Math::db_to_linear(_get_attenuation_db(dist));
-		if (max_distance > 0) {
-			multiplier *= MAX(0, 1.0 - (dist / max_distance));
-		}
+		AudioSpeakerInternal::ListenerVolumes listener_volume_vector;
+		linear_attenuation = MAX(linear_attenuation, AudioSpeakerInternal::calculate_volumes_3d(place, listener_node->get_global_transform().origin, local_pos, listener_volume_vector));
 
-		float db_att = (1.0 - MIN(1.0, multiplier)) * attenuation_filter_db;
-
-		if (emission_angle_enabled) {
-			Vector3 listenertopos = global_pos - listener_node->get_global_transform().origin;
-			float c = listenertopos.normalized().dot(get_global_transform().basis.get_column(2).normalized()); //it's z negative
-			float angle = Math::rad_to_deg(Math::acos(c));
-			if (angle > emission_angle) {
-				db_att -= -emission_angle_filter_attenuation_db;
-			}
-		}
-
-		linear_attenuation = MAX(linear_attenuation, Math::db_to_linear(db_att));
-
-		FixedVector<AudioFrame, VOLUME_VECTOR_SIZE> listener_volume_vector;
-		listener_volume_vector.resize_uninitialized(VOLUME_VECTOR_SIZE);
-		for (AudioFrame &frame : listener_volume_vector) {
-			frame = AudioFrame(0, 0);
-		}
-
-		if (AudioServer::get_singleton()->get_speaker_mode() == AuSE::SPEAKER_MODE_STEREO) {
-			listener_volume_vector[0] = _calc_output_vol_stereo(local_pos, cached_global_panning_strength * panning_strength);
-		} else {
-			// Bake in a constant factor here to allow the project setting defaults for 2d and 3d to be normalized to 1.0.
-			float tightness = cached_global_panning_strength * 2.0f;
-			tightness *= panning_strength;
-			_calc_output_vol(local_pos.normalized(), tightness, listener_volume_vector);
-		}
-
-		for (AudioFrame &frame : listener_volume_vector) {
-			frame *= multiplier;
-		}
-
-		_apply_max_volume_from_vector(output_volume_vector, listener_volume_vector);
+		AudioSpeakerInternal::apply_max_volumes(output_volume_vector, listener_volume_vector);
 
 #ifndef PHYSICS_3D_DISABLED
 
 		if (area && area->is_using_reverb_bus()) {
 			FixedVector<AudioFrame, VOLUME_VECTOR_SIZE> listener_reverb_vector;
 			_calc_reverb_vol(area, listener_area_pos, listener_volume_vector, listener_reverb_vector);
-			_apply_max_volume_from_vector(output_reverb_vector, listener_reverb_vector);
+			AudioSpeakerInternal::apply_max_volumes(output_reverb_vector, listener_reverb_vector);
 		}
 #endif
 
 		if (doppler_tracking != DOPPLER_TRACKING_DISABLED) {
 			Vector3 listener_velocity;
 
+			AudioListener3D *listener = Object::cast_to<AudioListener3D>(listener_node);
 			if (listener) {
 				listener_velocity = listener->get_doppler_tracked_velocity();
 			} else {
