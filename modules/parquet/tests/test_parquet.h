@@ -34,17 +34,23 @@
 #include "../parquet_format.h"
 #include "../parquet_options.h"
 #include "../parquet_reader.h"
+#include "../parquet_request.h"
+#include "../parquet_serializer.h"
 #include "../parquet_writer.h"
 
 #include "core/config/project_settings.h"
 #include "core/error/error_macros.h"
 #include "core/io/compression.h"
+#include "core/io/data_mapper.h"
+#include "core/io/data_table.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access_memory.h"
 #include "core/io/marshalls.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
+#include "core/object/message_queue.h"
+#include "core/os/os.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_macros.h"
 #include "tests/test_tools.h"
@@ -3390,5 +3396,434 @@ TEST_CASE("[Parquet][Reader] Huge numbers in a small file reserve nothing (REQ-1
 	CHECK(reader->get_result()->get_error_message() == "Reading Parquet: column \"level\": the page at 4 takes more than 64 MiB.");
 	CHECK(errors.texts.is_empty());
 }
+
+// An object with every kind of value of the class page of `ParquetSerializer`.
+class ParquetTestReward : public Resource {
+	GDCLASS(ParquetTestReward, Resource);
+
+	int gold = 0;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_gold", "value"), &ParquetTestReward::set_gold);
+		ClassDB::bind_method(D_METHOD("get_gold"), &ParquetTestReward::get_gold);
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "gold"), "set_gold", "get_gold");
+	}
+
+public:
+	void set_gold(int p_value) { gold = p_value; }
+	int get_gold() const { return gold; }
+};
+
+class ParquetTestDrop : public Resource {
+	GDCLASS(ParquetTestDrop, Resource);
+
+	String item_name;
+	int rarity = 0;
+	Color tint = Color(1, 0, 0, 1);
+	Vector2 place = Vector2(1.5, -2);
+	PackedStringArray tags;
+	PackedByteArray icon;
+	Ref<ParquetTestReward> reward;
+	Array effects;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_item_name", "value"), &ParquetTestDrop::set_item_name);
+		ClassDB::bind_method(D_METHOD("get_item_name"), &ParquetTestDrop::get_item_name);
+		ClassDB::bind_method(D_METHOD("set_rarity", "value"), &ParquetTestDrop::set_rarity);
+		ClassDB::bind_method(D_METHOD("get_rarity"), &ParquetTestDrop::get_rarity);
+		ClassDB::bind_method(D_METHOD("set_tint", "value"), &ParquetTestDrop::set_tint);
+		ClassDB::bind_method(D_METHOD("get_tint"), &ParquetTestDrop::get_tint);
+		ClassDB::bind_method(D_METHOD("set_place", "value"), &ParquetTestDrop::set_place);
+		ClassDB::bind_method(D_METHOD("get_place"), &ParquetTestDrop::get_place);
+		ClassDB::bind_method(D_METHOD("set_tags", "value"), &ParquetTestDrop::set_tags);
+		ClassDB::bind_method(D_METHOD("get_tags"), &ParquetTestDrop::get_tags);
+		ClassDB::bind_method(D_METHOD("set_icon", "value"), &ParquetTestDrop::set_icon);
+		ClassDB::bind_method(D_METHOD("get_icon"), &ParquetTestDrop::get_icon);
+		ClassDB::bind_method(D_METHOD("set_reward", "value"), &ParquetTestDrop::set_reward);
+		ClassDB::bind_method(D_METHOD("get_reward"), &ParquetTestDrop::get_reward);
+		ClassDB::bind_method(D_METHOD("set_effects", "value"), &ParquetTestDrop::set_effects);
+		ClassDB::bind_method(D_METHOD("get_effects"), &ParquetTestDrop::get_effects);
+		ADD_PROPERTY(PropertyInfo(Variant::STRING, "item_name"), "set_item_name", "get_item_name");
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "rarity", PROPERTY_HINT_ENUM, "Common,Rare,Epic"), "set_rarity", "get_rarity");
+		ADD_PROPERTY(PropertyInfo(Variant::COLOR, "tint"), "set_tint", "get_tint");
+		ADD_PROPERTY(PropertyInfo(Variant::VECTOR2, "place"), "set_place", "get_place");
+		ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "tags"), "set_tags", "get_tags");
+		ADD_PROPERTY(PropertyInfo(Variant::PACKED_BYTE_ARRAY, "icon"), "set_icon", "get_icon");
+		ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "reward", PROPERTY_HINT_RESOURCE_TYPE, "ParquetTestReward"), "set_reward", "get_reward");
+		ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "effects"), "set_effects", "get_effects");
+	}
+
+public:
+	void set_item_name(const String &p_value) { item_name = p_value; }
+	String get_item_name() const { return item_name; }
+	void set_rarity(int p_value) { rarity = p_value; }
+	int get_rarity() const { return rarity; }
+	void set_tint(const Color &p_value) { tint = p_value; }
+	Color get_tint() const { return tint; }
+	void set_place(const Vector2 &p_value) { place = p_value; }
+	Vector2 get_place() const { return place; }
+	void set_tags(const PackedStringArray &p_value) { tags = p_value; }
+	PackedStringArray get_tags() const { return tags; }
+	void set_icon(const PackedByteArray &p_value) { icon = p_value; }
+	PackedByteArray get_icon() const { return icon; }
+	void set_reward(const Ref<ParquetTestReward> &p_value) { reward = p_value; }
+	Ref<ParquetTestReward> get_reward() const { return reward; }
+	void set_effects(const Array &p_value) { effects = p_value; }
+	Array get_effects() const { return effects; }
+};
+
+static void register_test_classes() {
+	static bool registered = false;
+	if (!registered) {
+		registered = true;
+		GDREGISTER_CLASS(ParquetTestReward);
+		GDREGISTER_CLASS(ParquetTestDrop);
+	}
+}
+
+static Ref<ParquetTestReward> make_reward(int p_gold) {
+	Ref<ParquetTestReward> reward;
+	reward.instantiate();
+	reward->set_gold(p_gold);
+	return reward;
+}
+
+static Ref<ParquetTestDrop> make_test_drop(const String &p_name, int p_rarity) {
+	register_test_classes();
+	Ref<ParquetTestDrop> drop;
+	drop.instantiate();
+	drop->set_item_name(p_name);
+	drop->set_rarity(p_rarity);
+	return drop;
+}
+
+static PackedStringArray get_column_names(const Ref<ParquetReader> &p_reader) {
+	PackedStringArray names;
+	const TypedArray<DataLayoutColumn> columns = p_reader->get_columns();
+	for (int i = 0; i < columns.size(); i++) {
+		names.push_back(Ref<DataLayoutColumn>(columns[i])->get_name());
+	}
+	return names;
+}
+
+static Dictionary get_column_types(const PackedByteArray &p_bytes) {
+	const Ref<ParquetReader> reader = ParquetReader::open_bytes(p_bytes);
+	REQUIRE(reader->is_open());
+	Dictionary types;
+	const TypedArray<DataLayoutColumn> columns = reader->get_columns();
+	for (int i = 0; i < columns.size(); i++) {
+		const Ref<DataLayoutColumn> column = columns[i];
+		types[String(column->get_name())] = column->get_value_type();
+	}
+	return types;
+}
+
+// Writes the value and reads the plain table back.
+static Array serialize_and_read(const Variant &p_value, PackedStringArray &r_columns, const Ref<ParquetOptions> &p_options = Ref<ParquetOptions>()) {
+	const Ref<DataResult> result = ParquetSerializer::try_serialize(p_value, p_options);
+	INFO(result->get_error_message());
+	REQUIRE(result->is_ok());
+	const Ref<ParquetReader> reader = ParquetReader::open_bytes(result->get_value());
+	REQUIRE(reader->is_open());
+	r_columns = get_column_names(reader);
+	return reader->read_records(INT64_MAX);
+}
+
+static String get_serialize_error(const Variant &p_value, Error p_error, const Ref<ParquetOptions> &p_options = Ref<ParquetOptions>()) {
+	const Ref<DataResult> result = ParquetSerializer::try_serialize(p_value, p_options);
+	CHECK(result->get_error() == p_error);
+	return result->get_error_message();
+}
+
+static Ref<ParquetOptions> make_key_options(const String &p_key) {
+	Ref<ParquetOptions> options;
+	options.instantiate();
+	options->set_key(p_key);
+	return options;
+}
+
+TEST_CASE("[Parquet][Serializer] A list of objects: every kind of value (REQ-6)") {
+	const Ref<ParquetTestDrop> sword = make_test_drop("Sword", 2);
+	sword->set_tags({ "sharp", "a, b" });
+	sword->set_icon({ 1, 2, 255 });
+	sword->set_reward(make_reward(5));
+	const Ref<ParquetTestDrop> bow = make_test_drop("Bow", 7); // No name for this number.
+	bow->set_tint(Color(2, 0, 0.5, 1));
+	PackedStringArray columns;
+	const Array records = serialize_and_read(Array{ sword, bow }, columns);
+	CHECK(columns == PackedStringArray({ "item_name", "rarity", "tint", "place", "tags", "icon", "effects", "reward.gold" }));
+	REQUIRE(records.size() == 2);
+	const Dictionary first = records[0];
+	CHECK(first["item_name"] == Variant("Sword"));
+	CHECK(first["rarity"] == Variant("epic"));
+	CHECK(first["tint"] == Variant("#ff0000ff"));
+	CHECK(first["place"] == Variant("1.5 -2.0"));
+	CHECK(first["tags"] == Variant("sharp,\"a, b\""));
+	CHECK(first["icon"] == Variant(PackedByteArray({ 1, 2, 255 })));
+	CHECK(first["reward.gold"] == Variant(5));
+	const Dictionary second = records[1];
+	CHECK(second["rarity"] == Variant("7"));
+	CHECK(second["tint"] == Variant("2.0 0.0 0.5 1.0"));
+	CHECK_FALSE(second.has("reward.gold")); // Missing, not 0.
+
+	// The texts are the ones the mapper reads.
+	const DataMapper *mapper = DataMapper::get_singleton();
+	CHECK(mapper->from_values(first["place"], Variant::VECTOR2) == Variant(Vector2(1.5, -2)));
+	CHECK(mapper->from_values(second["tint"], Variant::COLOR) == Variant(Color(2, 0, 0.5, 1)));
+}
+
+TEST_CASE("[Parquet][Serializer] The mapping of the options (REQ-6)") {
+	const Ref<ParquetTestDrop> sword = make_test_drop("Sword", 2);
+	Ref<DataMapperOptions> mapping;
+	mapping.instantiate();
+	mapping->set_enum_form(DataMapperOptions::ENUM_FORM_NUMBER);
+	mapping->set_name_case(DataMapperOptions::NAME_CASE_PASCAL);
+	Ref<PropertySelection> selection;
+	selection.instantiate();
+	selection->set_properties({ "item_name", "rarity" });
+	mapping->set_selection(selection);
+	const Ref<ParquetOptions> options = make_writer_options(10);
+	options->set_mapping(mapping);
+	PackedStringArray columns;
+	const Array records = serialize_and_read(sword, columns, options); // One object is one record.
+	CHECK(columns == PackedStringArray({ "ItemName", "Rarity" }));
+	REQUIRE(records.size() == 1);
+	CHECK(Dictionary(records[0])["Rarity"] == Variant(2));
+}
+
+TEST_CASE("[Parquet][Serializer] Records: missing values, late columns and numbers (REQ-6)") {
+	PackedStringArray columns;
+	const Array source = { Dictionary{ { "level", 3 }, { "reward", Variant() } }, Dictionary{ { "level", Variant() }, { "a.b", true } },
+		Dictionary{ { "level", 2.5 }, { "reward", Dictionary{ { "gold", 1 } } }, { "late", "x" } } };
+	// One record per group: the first group shows neither all columns nor the type.
+	const Array records = serialize_and_read(source, columns, make_writer_options(1));
+	CHECK(columns == PackedStringArray({ "level", "a\\.b", "reward.gold", "late" }));
+	REQUIRE(records.size() == 3);
+	CHECK(records[0] == Variant(Dictionary{ { "level", 3.0 } }));
+	CHECK(records[1] == Variant(Dictionary{ { "a\\.b", true } }));
+	CHECK(records[2] == Variant(Dictionary{ { "level", 2.5 }, { "reward.gold", 1 }, { "late", "x" } }));
+}
+
+TEST_CASE("[Parquet][Serializer] A Dictionary of records and its key (REQ-6)") {
+	PackedStringArray columns;
+	const Dictionary source = { { "sword", Dictionary{ { "level", 3 } } }, { "bow", Dictionary{ { "level", 7 } } } };
+	Array records = serialize_and_read(source, columns);
+	CHECK(columns == PackedStringArray({ "key", "level" }));
+	REQUIRE(records.size() == 2);
+	CHECK(records[1] == Variant(Dictionary{ { "key", "bow" }, { "level", 7 } }));
+
+	const Dictionary numbers = { { 4, make_test_drop("Sword", 0) } };
+	records = serialize_and_read(numbers, columns, make_key_options("item_name"));
+	CHECK(columns[0] == "item_name");
+	CHECK(Dictionary(records[0])["item_name"] == Variant("Sword")); // The record holds its key itself.
+	records = serialize_and_read(numbers, columns, make_key_options("id"));
+	CHECK(Dictionary(records[0])["id"] == Variant(4));
+
+	const Dictionary taken = { { "a", Dictionary{ { "key", 1 } } } };
+	CHECK(get_serialize_error(taken, ERR_DUPLICATE_SYMBOL).contains("ParquetOptions.key"));
+	CHECK(get_serialize_error(make_drops(), ERR_INVALID_PARAMETER, make_key_options("id")) == "Writing Parquet: the key \"id\" is no column.");
+	serialize_and_read(make_drops(), columns, make_key_options("level"));
+	CHECK(columns == PackedStringArray({ "item_name", "level", "price" }));
+}
+
+TEST_CASE("[Parquet][Serializer] A list of simple values") {
+	PackedStringArray columns;
+	Array records = serialize_and_read(Array{ 1, Variant(), 3 }, columns);
+	CHECK(columns == PackedStringArray({ "value" }));
+	REQUIRE(records.size() == 3);
+	CHECK(records[0] == Variant(Dictionary{ { "value", 1 } }));
+	CHECK(records[1] == Variant(Dictionary()));
+	records = serialize_and_read(PackedVector2Array({ Vector2(1, 2) }), columns);
+	CHECK(records[0] == Variant(Dictionary{ { "value", "1.0 2.0" } }));
+	CHECK(get_column_types(ParquetSerializer::serialize(TypedArray<int>())) == Dictionary{ { "value", Variant::INT } });
+}
+
+TEST_CASE("[Parquet][Serializer] Lists without records keep the columns of the type (REQ-6)") {
+	register_test_classes();
+	PackedStringArray columns;
+	CHECK(serialize_and_read(TypedArray<ParquetTestReward>(), columns).is_empty());
+	CHECK(columns == PackedStringArray({ "gold" }));
+	const Dictionary types = get_column_types(ParquetSerializer::serialize(TypedArray<ParquetTestDrop>()));
+	CHECK(types["rarity"] == Variant(Variant::STRING));
+	CHECK(types["place"] == Variant(Variant::STRING));
+	CHECK(types["icon"] == Variant(Variant::PACKED_BYTE_ARRAY));
+	CHECK(serialize_and_read(Array(), columns).is_empty());
+	CHECK(columns.is_empty());
+}
+
+TEST_CASE("[Parquet][Serializer] A DataTable: its columns and types, also empty ones (REQ-6)") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("pos.x", Variant::FLOAT);
+	table->add_column("level", Variant::INT);
+	table->add_column("rare", Variant::BOOL);
+	table->add_column("tint", Variant::COLOR);
+	const PackedByteArray empty = ParquetSerializer::serialize(table);
+	const Dictionary types = { { "pos.x", Variant::FLOAT }, { "level", Variant::INT }, { "rare", Variant::BOOL }, { "tint", Variant::STRING } };
+	CHECK(get_column_types(empty) == types);
+
+	table->add_row(Dictionary{ { "pos.x", 1.0 }, { "tint", Color(0, 1, 0) } });
+	table->add_row(Dictionary{ { "level", 4 } });
+	PackedStringArray columns;
+	const Array records = serialize_and_read(table, columns);
+	REQUIRE(records.size() == 2);
+	CHECK(records[0] == Variant(Dictionary{ { "pos.x", 1.0 }, { "tint", "#00ff00ff" } }));
+	CHECK(records[1] == Variant(Dictionary{ { "level", 4 } }));
+	CHECK(get_column_types(ParquetSerializer::serialize(table)) == types);
+}
+
+TEST_CASE("[Parquet][Serializer] A value that does not fit names the variable (REQ-17)") {
+	const Ref<ParquetTestDrop> sword = make_test_drop("Sword", 0);
+	const Ref<ParquetTestDrop> bow = make_test_drop("Bow", 0);
+	bow->set_effects(Array{ make_reward(1) });
+	const Array drops = { sword, bow };
+	const String path = TestUtils::get_temp_path("parquet_serializer_nested.parquet");
+	write_text_file(path, "old");
+	ErrorTexts errors;
+	CHECK(ParquetSerializer::serialize_to_file(path, drops) == ERR_INVALID_DATA);
+	const String message = vformat("Writing \"%s\": \"effects\" in record 2 is a list of objects. Parquet holds one flat table: leave it out, or use JSON or SQLite.", path);
+	CHECK(errors.texts.size() == 1);
+	errors.texts.clear();
+	const Ref<DataResult> result = ParquetSerializer::try_serialize_to_file(path, drops);
+	CHECK(errors.texts.is_empty());
+	CHECK(result->get_error_message() == message);
+	CHECK(result->get_error_variable() == "effects");
+	CHECK(result->get_error_line() == 2);
+	CHECK(FileAccess::get_file_as_string(path) == "old");
+	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+	DirAccess::remove_absolute(path);
+	CHECK(ParquetSerializer::serialize(drops).is_empty());
+	CHECK(errors.texts.size() == 1);
+
+	const Array mixed = { Dictionary{ { "level", 3 } }, Dictionary{ { "level", "high" } } };
+	CHECK(get_serialize_error(mixed, ERR_INVALID_DATA).begins_with("Writing Parquet: \"level\" in record 2 has the type String"));
+	CHECK(get_serialize_error(Array{ Dictionary{ { "a", 1 } }, 5 }, ERR_INVALID_DATA).contains("record 2"));
+	CHECK(get_serialize_error(Array{ Variant(), Dictionary{ { "a", 1 } } }, ERR_INVALID_DATA).contains("record 1 is null"));
+	const Array half = { Dictionary{ { "reward", "x" } }, Dictionary{ { "reward", Dictionary{ { "gold", 1 } } } } };
+	CHECK(get_serialize_error(half, ERR_INVALID_DATA).contains("\"reward\" is an object in some records"));
+	CHECK(get_serialize_error(Variant(), ERR_INVALID_PARAMETER) == "Writing Parquet: a file holds a list, a Dictionary of records, a DataTable or one object.");
+	CHECK(get_serialize_error(5, ERR_INVALID_PARAMETER) != "");
+}
+
+TEST_CASE("[Parquet][Serializer] Files, compression and the layout of the options (REQ-9, REQ-18)") {
+	const String path = TestUtils::get_temp_path("parquet_serializer.parquet");
+	for (const ParquetOptions::CompressionKind compression : COMPRESSIONS) {
+		CHECK(ParquetSerializer::serialize_to_file(path, make_drops(), make_writer_options(2, compression)) == OK);
+		const Ref<ParquetReader> reader = ParquetReader::open(path);
+		CHECK(reader->read_records(INT64_MAX) == make_drops());
+		reader->close();
+	}
+	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+
+	const Ref<ParquetOptions> options = make_writer_options(2);
+	options->set_layout(make_layout({ { "price", Variant::FLOAT }, { "note", Variant::STRING } }));
+	const Ref<DataResult> result = ParquetSerializer::try_serialize_to_file(path, make_drops(), options);
+	CHECK(result->is_ok());
+	CHECK(result->get_warnings().size() == 1); // The other variables were left out.
+	CHECK(get_column_names(ParquetReader::open(path)) == PackedStringArray({ "price", "note" }));
+	DirAccess::remove_absolute(path);
+
+	CHECK(ParquetSerializer::try_serialize_to_file(path.get_base_dir().path_join("no_such_folder/drops.parquet"), make_drops())->get_error() == ERR_FILE_CANT_WRITE);
+	CHECK(ParquetSerializer::try_serialize_to_file("", make_drops())->get_error() == ERR_FILE_CANT_WRITE);
+}
+
+// Runs the messages until no request works on the file. Cancels after the first piece if wanted.
+static bool run_request(const String &p_path, const Ref<LoadRequest> &p_request, bool p_cancel) {
+	bool partial = false;
+	const uint64_t start = OS::get_singleton()->get_ticks_msec();
+	while (ParquetRequest::is_busy(p_path) && OS::get_singleton()->get_ticks_msec() - start < 20000) {
+		MessageQueue::get_singleton()->flush();
+		const int done = p_request->get_completed_count();
+		if (done > 0 && done < p_request->get_total_count()) {
+			partial = true;
+			if (p_cancel) {
+				p_request->cancel();
+			}
+		}
+		OS::get_singleton()->delay_usec(100);
+	}
+	MessageQueue::get_singleton()->flush();
+	return partial;
+}
+
+static Array make_many_drops(int p_count) {
+	Array records;
+	for (int i = 0; i < p_count; i++) {
+		records.push_back(Dictionary{ { "level", i }, { "item_name", "Sword " + itos(i) } });
+	}
+	return records;
+}
+
+#ifdef THREADS_ENABLED
+TEST_CASE("[Parquet][Serializer] In the background: copied values, progress and cancel (REQ-14, REQ-18)") {
+	const String path = TestUtils::get_temp_path("parquet_serializer_request.parquet");
+	const Ref<ParquetOptions> options = make_writer_options(100);
+	Array records = make_many_drops(2000);
+	Ref<LoadRequest> request = ParquetSerializer::request_serialize_to_file(path, records, options);
+	REQUIRE(request.is_valid());
+	CHECK(request->is_running());
+	Dictionary last_record = records[1999];
+	last_record["level"] = -1; // Too late: the values are copied.
+	options->set_records_per_group(1);
+	CHECK(ParquetSerializer::try_serialize_to_file(path, records)->get_error() == ERR_BUSY);
+	run_request(path, request, false);
+	CHECK(request->get_state() == LoadRequest::STATE_FINISHED);
+	CHECK(request->get_total_count() == 20);
+	CHECK(request->get_ratio() == 1.0f);
+	REQUIRE(request->get_result().is_valid());
+	CHECK(request->get_result()->is_ok());
+	Ref<ParquetReader> reader = ParquetReader::open(path);
+	CHECK(reader->get_record_count() == 2000);
+	CHECK(reader->seek_record(1999) == OK);
+	CHECK(Dictionary(reader->read_record())["level"] == Variant(1999));
+	reader->close();
+
+	// Canceled before the end: the old file stays.
+	const PackedByteArray old = FileAccess::get_file_as_bytes(path);
+	request = ParquetSerializer::request_serialize_to_file(path, make_many_drops(2000), make_writer_options(1));
+	CHECK(run_request(path, request, true));
+	CHECK(request->get_state() == LoadRequest::STATE_CANCELED);
+	CHECK_FALSE(ParquetRequest::is_busy(path));
+	CHECK(FileAccess::get_file_as_bytes(path) == old);
+	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+
+	// Two saves of one file run one after the other: the last one stays.
+	const Ref<LoadRequest> first = ParquetSerializer::request_serialize_to_file(path, make_many_drops(500), make_writer_options(50));
+	const Ref<LoadRequest> second = ParquetSerializer::request_serialize_to_file(path, make_many_drops(30), make_writer_options(50));
+	run_request(path, second, false);
+	CHECK(first->get_state() == LoadRequest::STATE_FINISHED);
+	CHECK(second->get_state() == LoadRequest::STATE_FINISHED);
+	reader = ParquetReader::open(path);
+	CHECK(reader->get_record_count() == 30);
+	reader->close();
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[Parquet][Serializer] In the background: a request that fails (REQ-17, REQ-18)") {
+	const String path = TestUtils::get_temp_path("parquet_serializer_fail.parquet");
+	write_text_file(path, "old");
+	const Array nested = { Dictionary{ { "effects", Array{ Dictionary() } } } };
+	Ref<LoadRequest> request = ParquetSerializer::request_serialize_to_file(path, nested);
+	REQUIRE(request.is_valid());
+	MessageQueue::get_singleton()->flush();
+	CHECK(request->get_state() == LoadRequest::STATE_FAILED);
+	CHECK(request->get_error() == ERR_INVALID_DATA);
+	CHECK(request->get_result()->get_error_message().contains("\"effects\" in record 1 is a list of objects."));
+
+	// Found by the worker, in the last group.
+	Array records = make_many_drops(20);
+	Dictionary last_record = records[19];
+	last_record["level"] = "high";
+	request = ParquetSerializer::request_serialize_to_file(path, records, make_writer_options(5));
+	run_request(path, request, false);
+	CHECK(request->get_state() == LoadRequest::STATE_FAILED);
+	CHECK(request->get_result()->get_error_line() == 20);
+	CHECK(FileAccess::get_file_as_string(path) == "old");
+	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+	DirAccess::remove_absolute(path);
+}
+#endif // THREADS_ENABLED
 
 } // namespace TestParquet
