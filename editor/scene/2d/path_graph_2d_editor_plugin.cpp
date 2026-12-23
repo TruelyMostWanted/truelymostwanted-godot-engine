@@ -39,6 +39,11 @@
 #include "editor/themes/editor_scale.h"
 #include "scene/2d/path_graph_style.h"
 #include "scene/gui/button.h"
+#include "scene/gui/check_box.h"
+#include "scene/gui/dialogs.h"
+#include "scene/gui/label.h"
+#include "scene/gui/separator.h"
+#include "scene/gui/spin_box.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
 
@@ -50,6 +55,9 @@ void PathGraph2DEditor::_notification(int p_what) {
 		case NOTIFICATION_THEME_CHANGED: {
 			mode_buttons[MODE_SELECT]->set_button_icon(get_editor_theme_icon(SNAME("CurveEdit")));
 			mode_buttons[MODE_ADD]->set_button_icon(get_editor_theme_icon(SNAME("CurveCreate")));
+			mode_buttons[MODE_DELETE]->set_button_icon(get_editor_theme_icon(SNAME("CurveDelete")));
+			mode_buttons[MODE_DIRECTION]->set_button_icon(get_editor_theme_icon(SNAME("MirrorX")));
+			clear_button->set_button_icon(get_editor_theme_icon(SNAME("Clear")));
 			create_graph_button->set_button_icon(get_editor_theme_icon(SNAME("PathGraph2D")));
 		} break;
 
@@ -98,10 +106,54 @@ void PathGraph2DEditor::_create_graph() {
 	undo_redo->commit_action();
 }
 
+void PathGraph2DEditor::_ask_to_clear() {
+	if (!node || node->get_graph().is_null() || node->get_graph()->get_point_count() == 0) {
+		return;
+	}
+	clear_dialog->reset_size();
+	clear_dialog->popup_centered();
+}
+
+void PathGraph2DEditor::_clear_graph() {
+	if (!node || node->get_graph().is_null()) {
+		return;
+	}
+	const Dictionary before = node->get_graph()->get("_data");
+	node->get_graph()->clear();
+	_commit_change(TTR("Clear Path Graph"), before);
+}
+
+void PathGraph2DEditor::_weight_changed(double p_weight) {
+	if (!node || node->get_graph().is_null() || !node->get_graph()->has_point(selected_id)) {
+		return;
+	}
+	const Dictionary before = node->get_graph()->get("_data");
+	node->get_graph()->set_point_weight_scale(selected_id, p_weight);
+	// Holding an arrow of the field is one step.
+	_commit_change(TTR("Change Path Graph Point"), before, UndoRedo::MERGE_ENDS);
+}
+
+void PathGraph2DEditor::_disabled_toggled(bool p_disabled) {
+	if (!node || node->get_graph().is_null() || !node->get_graph()->has_point(selected_id)) {
+		return;
+	}
+	const Dictionary before = node->get_graph()->get("_data");
+	node->get_graph()->set_point_disabled(selected_id, p_disabled);
+	_commit_change(TTR("Change Path Graph Point"), before);
+}
+
 void PathGraph2DEditor::_update_toolbar() {
 	const bool has_graph = node && node->get_graph().is_valid();
 	toolbar->set_visible(has_graph);
 	create_graph_button->set_visible(node && !has_graph);
+
+	const bool has_point = has_graph && node->get_graph()->has_point(selected_id);
+	point_box->set_visible(has_point);
+	if (has_point) {
+		point_label->set_text(vformat(TTR("Point %d"), selected_id));
+		weight_spin->set_value_no_signal(node->get_graph()->get_point_weight_scale(selected_id));
+		disabled_check->set_pressed_no_signal(node->get_graph()->is_point_disabled(selected_id));
+	}
 }
 
 void PathGraph2DEditor::_node_changed(Node *p_node) {
@@ -319,16 +371,59 @@ void PathGraph2DEditor::_add_at(const Vector2 &p_screen_position) {
 	_select_point(new_id);
 }
 
+// False if there is nothing to delete.
+bool PathGraph2DEditor::_delete_at(const Vector2 &p_screen_position) {
+	const Ref<WaypointGraph2D> graph = node->get_graph();
+	const Dictionary before = graph->get("_data");
+	const int64_t id = _find_point_at(p_screen_position);
+	if (id != 0) {
+		graph->remove_point(id);
+		_commit_change(TTR("Delete Path Graph Point"), before);
+		return true;
+	}
+	Place place;
+	if (_find_connection_at(p_screen_position, place)) {
+		graph->disconnect_points(place.from_id, place.to_id);
+		_commit_change(TTR("Delete Path Graph Connection"), before);
+		return true;
+	}
+	return false;
+}
+
+// Both ways, one way, the other way, then both ways again.
+void PathGraph2DEditor::_change_direction_at(const Vector2 &p_screen_position) {
+	Place place;
+	// At a point several connections meet, so none is meant.
+	if (_find_point_at(p_screen_position) != 0 || !_find_connection_at(p_screen_position, place)) {
+		return;
+	}
+	const Ref<WaypointGraph2D> graph = node->get_graph();
+	const Dictionary before = graph->get("_data");
+	const int64_t low_id = MIN(place.from_id, place.to_id);
+	const int64_t high_id = MAX(place.from_id, place.to_id);
+	const bool forward = graph->are_points_connected(low_id, high_id, false);
+	const bool backward = graph->are_points_connected(high_id, low_id, false);
+	if (forward && backward) {
+		graph->disconnect_points(high_id, low_id, false);
+	} else if (forward) {
+		graph->disconnect_points(low_id, high_id);
+		graph->connect_points(high_id, low_id, false);
+	} else {
+		graph->connect_points(low_id, high_id);
+	}
+	_commit_change(TTR("Change Path Graph Direction"), before);
+}
+
 // One undo step for what already happened to the graph. The whole graph comes back, so a deleted point has its number
 // and its connections again.
-void PathGraph2DEditor::_commit_change(const String &p_name, const Dictionary &p_before) {
+void PathGraph2DEditor::_commit_change(const String &p_name, const Dictionary &p_before, UndoRedo::MergeMode p_merge_mode) {
 	const Ref<WaypointGraph2D> graph = node->get_graph();
 	const Dictionary after = graph->get("_data");
 	if (after == p_before) {
 		return;
 	}
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
-	undo_redo->create_action(p_name);
+	undo_redo->create_action(p_name, p_merge_mode);
 	undo_redo->add_do_property(graph.ptr(), "_data", after);
 	undo_redo->add_undo_property(graph.ptr(), "_data", p_before);
 	// Sets the same data again. That marks a graph with its own file as changed, so that it is saved with the scene.
@@ -361,12 +456,27 @@ bool PathGraph2DEditor::forward_gui_input(const Ref<InputEvent> &p_event) {
 	}
 
 	const Ref<InputEventMouseButton> mb = p_event;
-	if (mb.is_null() || !mb->is_pressed() || mb->get_button_index() != MouseButton::LEFT) {
+	if (mb.is_null() || !mb->is_pressed()) {
+		return false;
+	}
+	if (mb->get_button_index() == MouseButton::RIGHT) {
+		return _delete_at(mb->get_position());
+	}
+	if (mb->get_button_index() != MouseButton::LEFT) {
 		return false;
 	}
 
 	if (mode == MODE_ADD || mb->is_command_or_control_pressed()) {
 		_add_at(mb->get_position());
+		return true;
+	}
+	// A click beside the graph is taken too, else the 2D view would select another node.
+	if (mode == MODE_DELETE) {
+		_delete_at(mb->get_position());
+		return true;
+	}
+	if (mode == MODE_DIRECTION) {
+		_change_direction_at(mb->get_position());
 		return true;
 	}
 
@@ -455,6 +565,51 @@ PathGraph2DEditor::PathGraph2DEditor() {
 	add_child(toolbar);
 	_add_mode_button(MODE_SELECT, TTRC("Select Points"));
 	_add_mode_button(MODE_ADD, TTRC("Add Points"));
+	_add_mode_button(MODE_DELETE, TTRC("Delete Points and Connections"));
+	_add_mode_button(MODE_DIRECTION, TTRC("Change Direction"));
+	toolbar->add_child(memnew(VSeparator));
+
+	clear_button = memnew(Button);
+	clear_button->set_theme_type_variation(SceneStringName(FlatButton));
+	clear_button->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
+	clear_button->set_tooltip_text(TTRC("Clear Graph"));
+	clear_button->set_accessibility_name(TTRC("Clear Graph"));
+	clear_button->connect(SceneStringName(pressed), callable_mp(this, &PathGraph2DEditor::_ask_to_clear));
+	toolbar->add_child(clear_button);
+
+	clear_dialog = memnew(ConfirmationDialog);
+	clear_dialog->set_flag(Window::FLAG_RESIZE_DISABLED, true);
+	clear_dialog->set_title(TTRC("Please Confirm..."));
+	clear_dialog->set_text(TTRC("Remove all points and connections?"));
+	clear_dialog->connect(SceneStringName(confirmed), callable_mp(this, &PathGraph2DEditor::_clear_graph));
+	add_child(clear_dialog);
+
+	point_box = memnew(HBoxContainer);
+	point_box->hide();
+	toolbar->add_child(point_box);
+	point_box->add_child(memnew(VSeparator));
+
+	point_label = memnew(Label);
+	point_label->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
+	point_box->add_child(point_label);
+
+	Label *weight_label = memnew(Label);
+	weight_label->set_text(TTRC("Weight"));
+	point_box->add_child(weight_label);
+
+	weight_spin = memnew(SpinBox);
+	weight_spin->set_min(0);
+	weight_spin->set_max(100);
+	weight_spin->set_step(0.1);
+	weight_spin->set_allow_greater(true);
+	weight_spin->set_accessibility_name(TTRC("Weight"));
+	weight_spin->connect(SceneStringName(value_changed), callable_mp(this, &PathGraph2DEditor::_weight_changed));
+	point_box->add_child(weight_spin);
+
+	disabled_check = memnew(CheckBox);
+	disabled_check->set_text(TTRC("Disabled"));
+	disabled_check->connect(SceneStringName(toggled), callable_mp(this, &PathGraph2DEditor::_disabled_toggled));
+	point_box->add_child(disabled_check);
 
 	create_graph_button = memnew(Button);
 	create_graph_button->set_text(TTRC("Create Graph"));
