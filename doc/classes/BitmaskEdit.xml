@@ -194,7 +194,7 @@
 			Background of a number cell that is off or mixed, if [member editable] is [code]false[/code].
 		</theme_item>
 		<theme_item name="focus" data_type="style" type="StyleBox">
-			Frame of the current cell, in both looks.
+			Frame of the current cell, in both looks. A number cell that is on also gets a thin line inside of the frame, in [theme_item font_on_color], so the frame stays visible on it. A [StyleBoxEmpty] removes both.
 		</theme_item>
 		<theme_item name="hover" data_type="style" type="StyleBox">
 			Background of a number cell that is off and under the mouse.

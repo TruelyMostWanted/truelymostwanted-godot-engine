@@ -37,6 +37,7 @@
 #include "core/object/class_db.h"
 #include "scene/resources/font.h"
 #include "scene/resources/style_box.h"
+#include "scene/resources/style_box_flat.h"
 #include "scene/resources/text_line.h"
 #include "scene/theme/theme_db.h"
 #include "servers/display/accessibility_server.h"
@@ -507,7 +508,12 @@ void BitmaskEdit::_notification(int p_what) {
 			// The frame reaches over the neighbors, so it comes last.
 			const int current_cell = _get_current_cell(grid);
 			if (current_cell >= 0 && has_focus(true)) {
-				theme_cache.focus_style->draw(get_canvas_item(), _get_cell_rect(current_cell, grid));
+				const Rect2 rect = _get_cell_rect(current_cell, grid);
+				const Ref<StyleBoxFlat> line_style = get_focus_line_style(grid.bits[current_cell], rect.size.height);
+				if (line_style.is_valid()) {
+					line_style->draw(get_canvas_item(), rect);
+				}
+				theme_cache.focus_style->draw(get_canvas_item(), rect);
 			}
 			queue_accessibility_update(); // The screen reader reads what is drawn.
 		} break;
@@ -706,6 +712,41 @@ Rect2 BitmaskEdit::get_cell_rect(int p_bit_number) const {
 float BitmaskEdit::get_text_baseline(float p_cell_height) const {
 	const float text_top = (p_cell_height - theme_cache.font->get_height(theme_cache.font_size)) / 2;
 	return Math::floor(text_top + theme_cache.font->get_ascent(theme_cache.font_size));
+}
+
+Ref<StyleBoxFlat> BitmaskEdit::get_focus_line_style(int p_bit_number, float p_cell_height) const {
+	const Ref<StyleBoxEmpty> no_frame = theme_cache.focus_style;
+	if (names_visible || no_frame.is_valid() || !get_bit_value(p_bit_number)) {
+		return Ref<StyleBoxFlat>();
+	}
+
+	// The frame can have the color of a cell that is on. The digits never have it, so the line takes their color.
+	Ref<StyleBoxFlat> line_style;
+	line_style.instantiate();
+	line_style->set_draw_center(false);
+	line_style->set_border_color(theme_cache.font_on_color);
+	// 2 px in a game, 1 px in the small cells of the inspector, where three digits need the room.
+	line_style->set_border_width_all(MAX(1, int(Math::round(p_cell_height / 20))));
+
+	// The part of the frame that covers the cell moves the line further inside.
+	const Ref<StyleBoxFlat> frame = theme_cache.focus_style;
+	float covered = 0;
+	if (frame.is_valid()) {
+		for (int i = 0; i < 4; i++) {
+			const Side side = Side(i);
+			const float side_covered = MAX(0.0f, frame->get_border_width(side) - frame->get_expand_margin(side));
+			line_style->set_expand_margin(side, -side_covered);
+			covered = MAX(covered, side_covered);
+		}
+	}
+	const Ref<StyleBoxFlat> cell_style = theme_cache.on_style;
+	if (cell_style.is_valid()) {
+		for (int i = 0; i < 4; i++) {
+			const Corner corner = Corner(i);
+			line_style->set_corner_radius(corner, MAX(0, cell_style->get_corner_radius(corner) - int(covered)));
+		}
+	}
+	return line_style;
 }
 
 Rect2 BitmaskEdit::get_icon_rect(const Rect2 &p_cell_rect) const {

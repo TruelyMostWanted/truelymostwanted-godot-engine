@@ -33,6 +33,8 @@
 #include "scene/gui/control.h"
 #include "scene/resources/texture.h"
 
+class StyleBoxFlat;
+
 // Holds up to 128 bit flags for the player to switch (#946).
 // Bits are numbered from 1, as in set_collision_layer_value().
 class BitmaskEdit : public Control {
@@ -172,6 +174,8 @@ public:
 	int get_current_bit() const;
 	// Not bound. Where the text stands, from the top of a cell.
 	float get_text_baseline(float p_cell_height) const;
+	// Not bound. The line inside the frame of a number cell that is on. Null if the cell needs none.
+	Ref<StyleBoxFlat> get_focus_line_style(int p_bit_number, float p_cell_height) const;
 	// Not bound. The parts of a name cell, from its rectangle.
 	Rect2 get_icon_rect(const Rect2 &p_cell_rect) const;
 	Rect2 get_name_rect(const Rect2 &p_cell_rect) const;

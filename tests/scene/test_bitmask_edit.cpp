@@ -52,6 +52,7 @@ TEST_FORCE_LINK(test_bitmask_edit)
 #include "scene/main/window.h"
 #include "scene/resources/font.h"
 #include "scene/resources/packed_scene.h"
+#include "scene/resources/style_box_flat.h"
 #include "tests/display_server_mock.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_tools.h"
@@ -59,6 +60,11 @@ TEST_FORCE_LINK(test_bitmask_edit)
 
 #ifdef TOOLS_ENABLED
 #include "editor/inspector/bitmask_edit_editor_plugin.h"
+#include "editor/themes/bitmask_edit_styles.h"
+#include "editor/themes/editor_theme.h"
+#include "editor/themes/theme_classic.h"
+#include "editor/themes/theme_modern.h"
+#include "editor/themes/theme_truely.h"
 #endif
 
 namespace TestBitmaskEdit {
@@ -1396,6 +1402,71 @@ TEST_CASE("[SceneTree][BitmaskEdit] REQ-9: keyboard and gamepad reach every bit 
 	memdelete(page);
 }
 
+// As in the guidelines for web content (WCAG): 1 is the same color, a frame needs 3.
+static constexpr float MIN_FRAME_CONTRAST = 3.0f;
+
+static float get_contrast(const Color &p_a, const Color &p_b) {
+	const float a = p_a.srgb_to_linear().get_luminance() + 0.05f;
+	const float b = p_b.srgb_to_linear().get_luminance() + 0.05f;
+	return MAX(a, b) / MIN(a, b);
+}
+
+TEST_CASE("[SceneTree][BitmaskEdit] REQ-9: the frame can be seen on a cell that is on") {
+	BitmaskEdit *edit = add_edit(8);
+	edit->set_value(1);
+	const float cell_height = edit->get_cell_rect(1).size.height;
+
+	SUBCASE("The colors of the default theme") {
+		const Color background = Color(0.3, 0.3, 0.3); // The default clear color.
+		const Ref<StyleBoxFlat> on_style = edit->get_theme_stylebox("on");
+		const Ref<StyleBoxFlat> off_style = edit->get_theme_stylebox("off");
+		const Ref<StyleBoxFlat> frame = edit->get_theme_stylebox("focus");
+		REQUIRE(on_style.is_valid());
+		REQUIRE(off_style.is_valid());
+		REQUIRE(frame.is_valid());
+		const Color on_color = background.blend(on_style->get_bg_color());
+		const Color frame_color = background.blend(frame->get_border_color());
+		CHECK(get_contrast(frame_color, background.blend(off_style->get_bg_color())) >= MIN_FRAME_CONTRAST);
+
+		const Ref<StyleBoxFlat> line = edit->get_focus_line_style(1, cell_height);
+		REQUIRE(line.is_valid());
+		CHECK(get_contrast(line->get_border_color(), on_color) >= MIN_FRAME_CONTRAST);
+		CHECK(get_contrast(line->get_border_color(), frame_color) >= MIN_FRAME_CONTRAST);
+		CHECK_FALSE(line->is_draw_center_enabled());
+		CHECK(line->get_border_width(SIDE_LEFT) == 2);
+		// This frame is around the cell, so the line starts at the edge of the cell.
+		CHECK(line->get_expand_margin(SIDE_LEFT) == 0);
+	}
+
+	SUBCASE("The line is inside of a frame that covers the cell") {
+		Ref<StyleBoxFlat> frame;
+		frame.instantiate();
+		frame->set_border_width_all(3);
+		frame->set_expand_margin(SIDE_TOP, 1);
+		edit->add_theme_style_override("focus", frame);
+		const Ref<StyleBoxFlat> line = edit->get_focus_line_style(1, cell_height);
+		REQUIRE(line.is_valid());
+		CHECK(line->get_expand_margin(SIDE_LEFT) == -3);
+		CHECK(line->get_expand_margin(SIDE_TOP) == -2);
+	}
+
+	SUBCASE("Only a number cell that is on has the line") {
+		CHECK(edit->get_focus_line_style(2, cell_height).is_null());
+		edit->set_bit_mixed(3, true);
+		CHECK(edit->get_focus_line_style(3, cell_height).is_null());
+		edit->set_names_visible(true);
+		CHECK(edit->get_focus_line_style(1, cell_height).is_null());
+	}
+
+	SUBCASE("A game without a frame gets no line") {
+		Ref<StyleBoxEmpty> empty;
+		empty.instantiate();
+		edit->add_theme_style_override("focus", empty);
+		CHECK(edit->get_focus_line_style(1, cell_height).is_null());
+	}
+	memdelete(edit);
+}
+
 TEST_CASE("[SceneTree][BitmaskEdit] REQ-10: read-only takes no focus and no input") {
 	BitmaskEdit *edit = add_edit(8);
 	edit->set_value(5);
@@ -1637,6 +1708,69 @@ TEST_CASE("[Editor][BitmaskEdit] REQ-19: 16 cells in a row, 8 in a narrow inspec
 	CHECK(edit->get_columns() == 16);
 	memdelete(row);
 	memdelete(edited);
+}
+
+TEST_CASE("[Editor][BitmaskEdit] REQ-19: the frame can be seen in every editor theme, dark and light") {
+	struct Preset {
+		const char *name;
+		Color base;
+		Color accent;
+		bool dark;
+	};
+	// The colors of EditorThemeManager.
+	const Preset presets[] = {
+		{ "Default", Color(0.161, 0.161, 0.161), Color(0.337, 0.62, 1.0), true },
+		{ "Black (OLED)", Color(0, 0, 0), Color(0.45, 0.75, 1.0), true },
+		{ "Breeze Dark", Color(0.1255, 0.1373, 0.149), Color(0.239, 0.682, 0.914), true },
+		{ "Godot 2", Color(0.24, 0.23, 0.27), Color(0.53, 0.67, 0.89), true },
+		{ "Godot 3", Color(0.21, 0.24, 0.29), Color(0.44, 0.73, 0.98), true },
+		{ "Gray", Color(0.24, 0.24, 0.24), Color(0.44, 0.73, 0.98), true },
+		{ "Light", Color(0.9, 0.9, 0.9), Color(0.18, 0.50, 1.00), false },
+		{ "Solarized (Dark)", Color(0.03, 0.21, 0.26), Color(0.15, 0.55, 0.82), true },
+		{ "Solarized (Light)", Color(0.89, 0.86, 0.79), Color(0.15, 0.55, 0.82), false },
+	};
+	for (const char *style : { "Classic", "Modern", "Truely" }) {
+		for (const Preset &preset : presets) {
+			const bool truely = String(style) == ThemeTruely::STYLE_NAME;
+			if (truely && &preset != presets) {
+				break; // One look for every preset.
+			}
+			EditorThemeManager::ThemeConfiguration config;
+			config.style = style;
+			config.base_color = preset.base;
+			config.accent_color = preset.accent;
+			config.contrast = preset.dark ? 0.3 : -0.06;
+			config.dark_theme = preset.dark;
+			config.dark_icon_and_font = preset.dark;
+			Ref<EditorTheme> theme;
+			theme.instantiate();
+			if (String(style) == "Classic") {
+				ThemeClassic::populate_shared_styles(theme, config);
+				BitmaskEditStyles::populate(theme, config, config.button_style_focus);
+			} else {
+				if (truely) {
+					ThemeTruely::configure(config);
+				}
+				ThemeModern::populate_shared_styles(theme, config);
+				BitmaskEditStyles::populate(theme, config, config.focus_style);
+			}
+
+			const Ref<StyleBoxFlat> on_style = theme->get_stylebox("on", "BitmaskEdit");
+			const Ref<StyleBoxFlat> off_style = theme->get_stylebox("off", "BitmaskEdit");
+			const Ref<StyleBoxFlat> frame = theme->get_stylebox("focus", "BitmaskEdit");
+			REQUIRE(on_style.is_valid());
+			REQUIRE(off_style.is_valid());
+			REQUIRE(frame.is_valid());
+			const Color on_color = config.base_color.blend(on_style->get_bg_color());
+			const Color off_color = config.base_color.blend(off_style->get_bg_color());
+			const float frame_contrast = get_contrast(off_color.blend(frame->get_border_color()), off_color);
+			// The line inside of the frame has the color of the digits.
+			const float line_contrast = get_contrast(theme->get_color("font_on_color", "BitmaskEdit"), on_color);
+			const String text = vformat("%s, %s: frame %.2f, line %.2f", style, preset.name, frame_contrast, line_contrast);
+			CHECK_MESSAGE(frame_contrast >= MIN_FRAME_CONTRAST, text);
+			CHECK_MESSAGE(line_contrast >= MIN_FRAME_CONTRAST, text);
+		}
+	}
 }
 
 TEST_CASE("[Editor][BitmaskEdit] REQ-22: the inspector plugin takes only a BitmaskEdit") {
