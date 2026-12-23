@@ -1713,7 +1713,7 @@ Error LocalizationCatalog::_write_binary(const Ref<FileAccess> &p_file) {
 	p_file->seek(table_position);
 	store_table();
 	p_file->seek(end);
-	return p_file->get_error() == OK || p_file->get_error() == ERR_FILE_EOF ? OK : ERR_CANT_CREATE;
+	return p_file->get_write_error(ERR_CANT_CREATE);
 }
 
 Error LocalizationCatalog::load_from_file(const String &p_path) {
@@ -1753,7 +1753,7 @@ Error LocalizationCatalog::save_to_file(const String &p_path) {
 		return _write_binary(file);
 	}
 	file->store_string(text);
-	return file->get_error() == OK || file->get_error() == ERR_FILE_EOF ? OK : ERR_CANT_CREATE;
+	return file->get_write_error(ERR_CANT_CREATE);
 }
 
 bool LocalizationCatalog::_get(const StringName &p_name, Variant &r_ret) const {

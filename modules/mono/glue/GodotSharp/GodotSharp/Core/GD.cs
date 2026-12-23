@@ -61,6 +61,34 @@ namespace Godot
         }
 
         /// <summary>
+        /// Returns the general error of <paramref name="error"/>. A general error returns itself.
+        /// It tells what kind of error it is, not what a function returned before.
+        /// A number that is no error returns <see cref="Error.Failed"/>.
+        /// </summary>
+        /// <example>
+        /// <code>
+        /// GD.Print(GD.ErrorBase(Error.FileDiskFull) == Error.FileCantWrite); // Prints True
+        /// </code>
+        /// </example>
+        /// <param name="error">The error to look up.</param>
+        /// <returns>The general error.</returns>
+        public static Error ErrorBase(Error error)
+        {
+            long code = (long)error;
+            long last = (long)Error.PrinterOnFire;
+            if (code >= 0 && code <= last)
+            {
+                return error;
+            }
+            long general = code & 255;
+            if (code > 255 && code <= int.MaxValue && general > 0 && general <= last)
+            {
+                return (Error)general;
+            }
+            return Error.Failed;
+        }
+
+        /// <summary>
         /// Returns the integer hash of the passed <paramref name="var"/>.
         /// </summary>
         /// <example>
@@ -347,8 +375,8 @@ namespace Godot
             if (stackFrame != null)
             {
                 string fileName = stackFrame.GetFileName();
-				if (fileName is not null)
-					callerFilePath = ProjectSettings.LocalizePath(fileName);
+                if (fileName is not null)
+                    callerFilePath = ProjectSettings.LocalizePath(fileName);
                 DebuggingUtils.GetStackFrameMethodDecl(stackFrame, out callerName);
                 callerLineNumber = stackFrame.GetFileLineNumber();
             }
