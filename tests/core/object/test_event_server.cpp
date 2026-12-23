@@ -51,15 +51,25 @@ TEST_FORCE_LINK(test_event_server)
 
 namespace TestEventServer {
 
-static void _on_event(Object *p_sender, const StringName &p_event, const Variant &p_payload) {}
-static void _on_other_event(Object *p_sender, const StringName &p_event, const Variant &p_payload) {}
+// The linker folds identical functions into one (/OPT:ICF), then their callables are equal: each one counts for itself.
+static SafeNumeric<uint32_t> event_calls;
+static SafeNumeric<uint32_t> other_event_calls;
+static void _on_event(Object *p_sender, const StringName &p_event, const Variant &p_payload) {
+	event_calls.increment();
+}
+static void _on_other_event(Object *p_sender, const StringName &p_event, const Variant &p_payload) {
+	other_event_calls.increment();
+}
 
 class Listener : public Object {
 	GDSOFTCLASS(Listener, Object);
 
 public:
-	void on_event(Object *p_sender, const StringName &p_event, const Variant &p_payload) {}
-	void on_other(Object *p_sender, const StringName &p_event, const Variant &p_payload) {}
+	int calls = 0;
+	int other_calls = 0;
+
+	void on_event(Object *p_sender, const StringName &p_event, const Variant &p_payload) { calls++; }
+	void on_other(Object *p_sender, const StringName &p_event, const Variant &p_payload) { other_calls++; }
 };
 
 TEST_CASE("[EventServer] REQ-8: The same listener twice is an error and changes nothing") {
@@ -1040,8 +1050,14 @@ TEST_CASE("[EventServer] REQ-13: Two listeners that both send again are stopped 
 	memdelete(second);
 }
 
-static void _on_text(Object *p_sender, const StringName &p_event, const String &p_payload) {}
-static void _on_two_values(Object *p_sender, const StringName &p_event) {}
+static SafeNumeric<uint32_t> text_calls;
+static SafeNumeric<uint32_t> two_value_calls;
+static void _on_text(Object *p_sender, const StringName &p_event, const String &p_payload) {
+	text_calls.increment();
+}
+static void _on_two_values(Object *p_sender, const StringName &p_event) {
+	two_value_calls.increment();
+}
 
 TEST_CASE("[EventServer] REQ-14: A listener that does not fit gives an error, the others still hear the event") {
 	EventServer *server = EventServer::get_singleton();
