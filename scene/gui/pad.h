@@ -87,6 +87,7 @@ protected:
 	void _validate_property(PropertyInfo &p_property) const;
 	virtual void input(const Ref<InputEvent> &p_event) override;
 	virtual void _press_begins() override;
+	virtual bool _takes_shortcut_if_disabled() const override { return false; } // Another page of pads can have the same key.
 	virtual String _get_translated_text(const String &p_text) const override;
 	virtual Ref<Texture2D> _get_used_icon() const override;
 	virtual Ref<Shortcut> _get_used_shortcut() const override;

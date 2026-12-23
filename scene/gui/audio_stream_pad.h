@@ -40,15 +40,23 @@ class AudioStreamPlayer;
 class AudioStreamPad : public Pad {
 	GDCLASS(AudioStreamPad, Pad);
 
-	// One sound of one hit. The player is an internal child and is used again.
+	// A name of `sound_names`, ready for the press.
+	struct PadSound {
+		StringName name; // In the bank.
+		StringName player_name; // The same without characters that no node can have.
+	};
+
+	// One sound of one hit. The player is an internal child and is used again. The voice ends when the player leaves the pad.
 	struct PadVoice {
 		AudioStreamPlayer *player = nullptr;
+		StringName player_name; // Without a number, players of the same name overlap.
 		uint32_t hit = 0; // Number of the press, 0 if the voice is free.
 		float strength_db = 0.0f; // Fixed per hit, added to `volume_db`.
 	};
 
 	Ref<SoundBank> sound_bank;
 	PackedStringArray sound_names;
+	Vector<PadSound> pad_sounds; // One for each of `sound_names`.
 	String offered_names; // The list of the inspector for `sound_names`, from the bank.
 	StringName bus = "Master";
 	LocalVector<PadVoice> voices;
@@ -59,8 +67,11 @@ class AudioStreamPad : public Pad {
 
 	String _get_offered_names() const;
 	void _sound_bank_changed();
-	uint32_t _get_free_voice(const String &p_name);
+	AudioStreamPlayer *_get_free_player(const StringName &p_player_name);
+	PadVoice *_find_voice(const Node *p_player);
+	void _start_hit();
 	void _play_sounds();
+	void _go_out_if_silent();
 	void _stop_hit(uint32_t p_hit);
 	void _stop_oldest_hits();
 	void _stop_voices();
@@ -70,6 +81,7 @@ protected:
 	static void _bind_methods();
 	void _notification(int p_what);
 	void _validate_property(PropertyInfo &p_property) const;
+	virtual void remove_child_notify(Node *p_child) override;
 	virtual void pressed() override;
 	virtual void toggled(bool p_pressed) override;
 	virtual void _pressed_cleared() override;

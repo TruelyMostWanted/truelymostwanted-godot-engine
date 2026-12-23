@@ -37,6 +37,7 @@ TEST_FORCE_LINK(test_audio_stream_pad)
 #include "core/input/input_event.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/object/message_queue.h"
 #include "scene/audio/audio_stream_player.h"
 #include "scene/gui/audio_stream_pad.h"
 #include "scene/main/scene_tree.h"
@@ -100,6 +101,14 @@ static AudioStreamPad *make_pad(const Ref<SoundBank> &p_bank, const PackedString
 	hits.clear();
 	return pad;
 }
+
+// A stream that is no WAV and tells its loop by `has_loop()`, as OGG and MP3 do.
+class LoopStream : public AudioStream {
+	GDSOFTCLASS(LoopStream, AudioStream);
+
+public:
+	virtual bool has_loop() const override { return true; }
+};
 
 // The players below the pad that have something to play, in the order they were made.
 static Vector<AudioStreamPlayer *> get_players(const AudioStreamPad *p_pad) {
@@ -215,6 +224,22 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPad] REQ-12, REQ-23: All names play bef
 	pad->set_bus("Drums");
 	CHECK(pad->get_bus() == StringName("Drums"));
 	CHECK(players[0]->get_bus() == StringName("Master")); // There is no such bus.
+	AudioServer *audio_server = AudioServer::get_singleton();
+	const int bus = audio_server->get_bus_count();
+	audio_server->add_bus();
+	audio_server->set_bus_name(bus, "Drums");
+	CHECK(players[0]->get_bus() == StringName("Drums"));
+	CHECK(players[1]->get_bus() == StringName("Drums"));
+	pad->press(); // Other players, made after the bus was set.
+	REQUIRE(get_players(pad).size() == 4);
+	CHECK(get_players(pad)[2]->get_bus() == StringName("Drums"));
+	pad->set_bus("Master");
+	CHECK(players[0]->get_bus() == StringName("Master"));
+	pad->stop();
+	pad->set_bus("Drums"); // Players that are used again.
+	pad->press();
+	CHECK(get_players(pad)[0]->get_bus() == StringName("Drums"));
+	audio_server->remove_bus(bus);
 	pad->set_sound_names({ "rain" });
 	CHECK(get_players(pad).size() == 2); // Counts from the next press on.
 	pad->press();
@@ -259,8 +284,7 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPad] REQ-12: No player gets the name of
 TEST_CASE("[SceneTree][Audio][AudioStreamPad] REQ-13: A soft hit is quieter and does not change a loud one") {
 	AudioStreamPad *pad = make_pad(make_bank(), { "drum_1" });
 	pad->set_midi_note(36);
-	const double soft_db = Math::linear_to_db(64.0 / 127.0); // Half the strength, about 6 dB less.
-	CHECK(soft_db == doctest::Approx(-6.0).epsilon(0.02));
+	const double soft_db = -5.9525; // Half the strength (64 of 127), about 6 dB less.
 
 	send_midi(36, 127);
 	send_midi(36, 64);
@@ -310,6 +334,12 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPad] REQ-14: Hits overlap up to the lim
 	pad->press();
 	CHECK(get_players(pad).size() == 2);
 	CHECK_FALSE(AudioServer::get_singleton()->is_playback_active(second));
+
+	// With `toggle_mode` the limit has no effect, the hit from before rings on.
+	pad->set_toggle_mode(true);
+	pad->press();
+	CHECK(pad->is_pressed());
+	CHECK(get_players(pad).size() == 4);
 	memdelete(pad);
 }
 
@@ -380,6 +410,89 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPad] REQ-15: The pad goes out with the 
 		CHECK_FALSE(pad->is_pressed());
 		CHECK(hits.is_empty());
 	}
+	memdelete(pad);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPad] REQ-15: A pad that has nothing to play does not stay lit") {
+	AudioStreamPad *pad = make_pad(make_bank(), { "wrong", "crash" }, true);
+	ErrorRecorder errors;
+	int expected_errors = 2;
+
+	SUBCASE("press()") {
+		pad->press();
+		MessageQueue::get_singleton()->flush();
+		REQUIRE(hits.size() == 3);
+		CHECK(hits[0].signal == "on");
+		CHECK(hits[1].signal == "pressed");
+		CHECK(hits[2].signal == "off"); // The last word, so a light of the game goes out too.
+	}
+	SUBCASE("Switched on by a script") {
+		pad->set_pressed(true);
+		MessageQueue::get_singleton()->flush();
+		CHECK(hits.size() == 2);
+	}
+	SUBCASE("Lit in the scene") {
+		SceneTree::get_singleton()->get_root()->remove_child(pad);
+		pad->set_pressed(true);
+		MessageQueue::get_singleton()->flush();
+		CHECK(pad->is_pressed()); // Outside of the tree it only waits.
+		SceneTree::get_singleton()->get_root()->add_child(pad);
+		MessageQueue::get_singleton()->flush();
+	}
+	SUBCASE("Without a bank") {
+		pad->set_sound_bank(Ref<SoundBank>());
+		pad->press();
+		MessageQueue::get_singleton()->flush();
+		expected_errors = 0;
+	}
+	CHECK_FALSE(pad->is_pressed());
+	CHECK(errors.messages.size() == expected_errors);
+
+	// One name with a sound is enough.
+	pad->set_sound_bank(make_bank());
+	pad->set_sound_names({ "wrong", "rain" });
+	pad->press();
+	MessageQueue::get_singleton()->flush();
+	CHECK(pad->is_pressed());
+	CHECK(pad->is_playing());
+	memdelete(pad);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPad] A script can free or take the player of a sound") {
+	AudioStreamPad *pad = make_pad(make_bank(), { "drum_1", "drum_2" }, true);
+	pad->press();
+	hits.clear();
+	const Vector<AudioStreamPlayer *> players = get_players(pad);
+	REQUIRE(players.size() == 2);
+
+	memdelete(players[0]);
+	MessageQueue::get_singleton()->flush();
+	CHECK(pad->is_playing());
+	CHECK(pad->is_pressed());
+
+	Window *root = SceneTree::get_singleton()->get_root();
+	pad->remove_child(players[1]);
+	root->add_child(players[1]);
+	MessageQueue::get_singleton()->flush();
+	CHECK_FALSE(pad->is_playing());
+	CHECK_FALSE(pad->is_pressed()); // Goes out with its last sound.
+	REQUIRE(hits.size() == 1);
+	CHECK(hits[0].signal == "off");
+
+	// The pad does not touch the player that it lost.
+	pad->set_volume_db(-10.0f);
+	pad->stop();
+	CHECK(players[1]->has_stream_playback());
+	CHECK(players[1]->get_volume_db() == doctest::Approx(0.0));
+
+	// It makes new ones with the same names.
+	pad->press();
+	REQUIRE(get_players(pad).size() == 2);
+	CHECK(get_players(pad)[0]->get_name() == StringName("drum_1"));
+	CHECK(get_players(pad)[1]->get_name() == StringName("drum_2"));
+	players[1]->stop();
+	CHECK(pad->is_pressed());
+	memdelete(players[1]);
 	memdelete(pad);
 }
 
@@ -719,6 +832,17 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPad] REQ-19: The editor warns about pad
 		CHECK(pad->get_configuration_warnings() == PackedStringArray({ "The sound \"rain\" loops and cannot be stopped with this pad. Turn on Toggle Mode." }));
 		pad->set_toggle_mode(true);
 		CHECK(pad->get_configuration_warnings().is_empty());
+
+		// Not only a WAV.
+		Ref<LoopStream> wind;
+		wind.instantiate();
+		TypedDictionary<StringName, AudioStream> sounds;
+		sounds.set(StringName("wind"), wind);
+		bank->set_sounds(sounds);
+		pad->set_sound_names(PackedStringArray({ "wind" }));
+		CHECK(pad->get_configuration_warnings().is_empty());
+		pad->set_toggle_mode(false);
+		CHECK(pad->get_configuration_warnings() == PackedStringArray({ "The sound \"wind\" loops and cannot be stopped with this pad. Turn on Toggle Mode." }));
 	}
 	memdelete(pad);
 }

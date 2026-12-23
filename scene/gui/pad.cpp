@@ -203,14 +203,9 @@ void Pad::_update_theme_item_cache() {
 	Button::_update_theme_item_cache();
 
 	// `Control` also finds what a theme sets for `Button`. That is for normal buttons, so the pad looks up its own types only.
-	ThemeOwner owner(this);
-	owner.set_owner_node(get_theme_owner_node());
-	ThemeContext *context = is_inside_tree() ? ThemeDB::get_singleton()->get_nearest_theme_context(this) : nullptr;
-	if (context) {
-		owner.set_owner_context(context, false);
-	}
+	ThemeOwner *owner = _get_theme_owner();
 	Vector<StringName> all_types;
-	owner.get_theme_type_dependencies(this, StringName(), all_types);
+	owner->get_theme_type_dependencies(this, StringName(), all_types);
 	Vector<StringName> types;
 	for (const StringName &type : all_types) {
 		if (type == get_class_static() || !ClassDB::is_parent_class(get_class_static(), type)) {
@@ -222,8 +217,8 @@ void Pad::_update_theme_item_cache() {
 		if (has_theme_stylebox_override(p_name)) {
 			return get_theme_stylebox(p_name);
 		}
-		if (owner.has_theme_item_in_types(Theme::DATA_TYPE_STYLEBOX, p_name, types)) {
-			return owner.get_theme_item_in_types(Theme::DATA_TYPE_STYLEBOX, p_name, types);
+		if (owner->has_theme_item_in_types(Theme::DATA_TYPE_STYLEBOX, p_name, types)) {
+			return owner->get_theme_item_in_types(Theme::DATA_TYPE_STYLEBOX, p_name, types);
 		}
 		return Ref<StyleBox>();
 	};
@@ -231,8 +226,8 @@ void Pad::_update_theme_item_cache() {
 		r_look.has_color[p_which] = true;
 		if (has_theme_color_override(p_name)) {
 			r_look.colors[p_which] = get_theme_color(p_name);
-		} else if (owner.has_theme_item_in_types(Theme::DATA_TYPE_COLOR, p_name, types)) {
-			r_look.colors[p_which] = owner.get_theme_item_in_types(Theme::DATA_TYPE_COLOR, p_name, types);
+		} else if (owner->has_theme_item_in_types(Theme::DATA_TYPE_COLOR, p_name, types)) {
+			r_look.colors[p_which] = owner->get_theme_item_in_types(Theme::DATA_TYPE_COLOR, p_name, types);
 		} else {
 			r_look.has_color[p_which] = false;
 		}

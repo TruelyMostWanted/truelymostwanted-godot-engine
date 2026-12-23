@@ -83,6 +83,7 @@ private:
 	void _toggled(bool p_pressed, bool p_repeated = false);
 
 	Timer *shortcut_feedback_timer = nullptr;
+	uint64_t shortcut_feedback_end = 0; // In microseconds, only set if the button was pressed again while it is lit.
 	bool in_shortcut_feedback = false;
 	void _shortcut_feedback_timeout();
 
@@ -105,6 +106,8 @@ protected:
 	virtual void _pressed_cleared() {}
 	// Fork: false leaves out `pressed_sound` and `pressed_disabled_sound` of the theme (#929).
 	virtual bool _has_press_sound() const { return true; }
+	// Fork: false leaves the event of the shortcut to other nodes while the button is disabled (#929).
+	virtual bool _takes_shortcut_if_disabled() const { return true; }
 
 	void on_action_event(Ref<InputEvent> p_event);
 	bool _was_pressed_by_mouse() const;
