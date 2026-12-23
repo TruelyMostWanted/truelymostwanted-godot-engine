@@ -7,6 +7,7 @@
 		It is the counterpart of [TileMapLayer] for figures without a grid. Use it for forests, stones, crowds and units. A figure that needs a script, a collision or child nodes stays a node of its own, and both are sorted together.
 		[b]Order:[/b] The parent needs [member CanvasItem.y_sort_enabled] too, as with a [TileMapLayer]. Sprites whose feet are in the same row of pixels are drawn together. So the order towards other nodes is exact to 1 pixel, and exact on whole pixels. In a layer that is turned, the order follows its own Y axis.
 		[b]Speed:[/b] Sprites that stand still cost almost nothing. When one moves, its rows are filled again. So put trees into one layer and soldiers into another, under the same parent. Use one image file for as many entries as possible, because each change of the image costs a draw call.
+		[b]Quadrants:[/b] The map is divided into rectangles of the size of [member first_quadrant]. A quadrant that is off is not drawn. A sprite belongs to the quadrant where it stands and is hidden as a whole. Its animation goes on.
 		If [member ProjectSettings.rendering/2d/snap/snap_2d_transforms_to_pixel] is on, every sprite is drawn on whole pixels.
 		It works on all platforms and on the web, without threads. Use the node on the main thread only.
 		[codeblocks]
@@ -17,6 +18,12 @@
 			var oak := sprite_set.find_entry("oak")
 			for i in 5000:
 				placed_sprites.add_sprite(Vector2(randf() * 4000.0, randf() * 4000.0), oak)
+
+		func _unhandled_input(event: InputEvent) -&gt; void:
+			if event.is_action_pressed(&amp;"chop"):
+				var tree := get_sprite_at(get_local_mouse_position())
+				if tree != -1:
+					placed_sprites.remove_sprite(tree)
 		[/gdscript]
 		[csharp]
 		using Godot;
@@ -31,6 +38,18 @@
 					PlacedSprites.AddSprite(new Vector2(GD.Randf() * 4000.0f, GD.Randf() * 4000.0f), oak);
 				}
 			}
+
+			public override void _UnhandledInput(InputEvent @event)
+			{
+				if (@event.IsActionPressed("chop"))
+				{
+					int tree = GetSpriteAt(GetLocalMousePosition());
+					if (tree != -1)
+					{
+						PlacedSprites.RemoveSprite(tree);
+					}
+				}
+			}
 		}
 		[/csharp]
 		[/codeblocks]
@@ -39,12 +58,70 @@
 		<link title="Free Sprites">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Free-Sprites</link>
 	</tutorials>
 	<methods>
+		<method name="get_quadrant_at" qualifiers="const">
+			<return type="Vector2i" />
+			<param index="0" name="position" type="Vector2" />
+			<description>
+				Returns the quadrant of a position in the layer. With [code]Rect2(0, 0, 400, 250)[/code], the position [code](450, 100)[/code] is in [code](1, 0)[/code]. [constant @GDScript.NAN] or infinity returns [code](0, 0)[/code], with an error.
+			</description>
+		</method>
+		<method name="get_quadrant_rect" qualifiers="const">
+			<return type="Rect2" />
+			<param index="0" name="quadrant" type="Vector2i" />
+			<description>
+				Returns place and size of a quadrant, in pixels of the layer.
+			</description>
+		</method>
+		<method name="get_sprite_at" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="position" type="Vector2" />
+			<description>
+				Returns the sprite under a position in the layer, the front one if there are several, or [code]-1[/code]. It looks at the rectangle of the image, also where the image is transparent. Sprites that are not drawn are not found, for example in a hidden layer. [constant @GDScript.NAN] or infinity returns [code]-1[/code], with an error.
+			</description>
+		</method>
+		<method name="get_sprite_rect" qualifiers="const">
+			<return type="Rect2" />
+			<param index="0" name="sprite" type="int" />
+			<description>
+				Returns the rectangle of the image, in pixels of the layer. An unknown sprite or one without an entry returns an empty [Rect2], with an error.
+			</description>
+		</method>
+		<method name="get_sprites_in_rect" qualifiers="const">
+			<return type="PackedInt32Array" />
+			<param index="0" name="rect" type="Rect2" />
+			<description>
+				Returns all sprites whose image touches the rectangle, the ones at the back first. Sprites that are not drawn are not found. A rectangle with a negative size is turned around. [constant @GDScript.NAN] or infinity returns an empty array, with an error.
+			</description>
+		</method>
+		<method name="is_quadrant_enabled" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="quadrant" type="Vector2i" />
+			<description>
+				Returns [code]true[/code] if the quadrant is on. All are on at first.
+			</description>
+		</method>
 		<method name="play_sprite">
 			<return type="void" />
 			<param index="0" name="sprite" type="int" />
 			<param index="1" name="animation" type="StringName" />
 			<description>
 				Starts an animation from its first frame now, on the clock of this layer. The speed of the sprite stays as it is. If several layers share the sprites, all show it. An unknown sprite or an animation that its entry does not have changes nothing, with an error.
+			</description>
+		</method>
+		<method name="set_quadrant_enabled">
+			<return type="void" />
+			<param index="0" name="quadrant" type="Vector2i" />
+			<param index="1" name="enabled" type="bool" />
+			<description>
+				Turns one quadrant on or off.
+			</description>
+		</method>
+		<method name="set_quadrants_enabled">
+			<return type="void" />
+			<param index="0" name="quadrants" type="Rect2i" />
+			<param index="1" name="enabled" type="bool" />
+			<description>
+				Turns a block of quadrants on or off. [code]Rect2i(0, 0, 4, 4)[/code] are 16 quadrants. A block without a size changes nothing. A negative size changes nothing, with an error.
 			</description>
 		</method>
 		<method name="set_sprite_animation_speed">
@@ -62,8 +139,23 @@
 		<member name="animation_time" type="float" setter="set_animation_time" getter="get_animation_time">
 			The clock of all animations in this layer, in seconds. It starts at 0 when the layer enters the scene tree and stands still while the node is paused. It is not saved. For a save game with running animations, keep it next to the sprites and set it again. [constant @GDScript.NAN] or infinity changes nothing, with an error.
 		</member>
+		<member name="disabled_quadrants" type="Vector2i[]" setter="set_disabled_quadrants" getter="get_disabled_quadrants" default="[]">
+			The quadrants that are off. The getter returns a sorted copy, so assign the array again after a change. Double entries are kept once.
+		</member>
+		<member name="first_quadrant" type="Rect2" setter="set_first_quadrant" getter="get_first_quadrant" default="Rect2(0, 0, 1024, 1024)">
+			Place and size of the quadrant [code](0, 0)[/code], in pixels of the layer. All others follow from it in every direction. A change clears [member disabled_quadrants] with one warning, because the numbers mean other places now. A size of 0 or less, [constant @GDScript.NAN] or infinity changes nothing, with an error.
+		</member>
 		<member name="placed_sprites" type="PlacedSprites" setter="set_placed_sprites" getter="get_placed_sprites">
 			What stands where. A new node gets an empty list of its own. Two layers with the same list show the same sprites. [code]null[/code] draws nothing.
+		</member>
+		<member name="quadrant_flip_x" type="bool" setter="set_quadrant_flip_x" getter="is_quadrant_flip_x" default="false">
+			If [code]true[/code], the X numbers of the quadrants run the other way. Works like [member TileSet.flip_x]. A change clears [member disabled_quadrants], as for [member first_quadrant].
+		</member>
+		<member name="quadrant_flip_y" type="bool" setter="set_quadrant_flip_y" getter="is_quadrant_flip_y" default="false">
+			If [code]true[/code], the Y numbers of the quadrants run the other way. Works like [member TileSet.flip_y]. A change clears [member disabled_quadrants], as for [member first_quadrant].
+		</member>
+		<member name="quadrant_swap_x_and_y_axis" type="bool" setter="set_quadrant_swap_x_and_y_axis" getter="is_quadrant_swap_x_and_y_axis" default="false">
+			If [code]true[/code], X counts downwards and Y to the right. Works like [member TileSet.swap_x_and_y_axis]. A change clears [member disabled_quadrants], as for [member first_quadrant].
 		</member>
 		<member name="sprite_set" type="SpriteSet" setter="set_sprite_set" getter="get_sprite_set">
 			What can be drawn. Without it the layer draws nothing, and the Scene dock shows a warning.
