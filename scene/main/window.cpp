@@ -850,6 +850,11 @@ void Window::_clear_window() {
 	DisplayServer::get_singleton()->delete_sub_window(window_id);
 	window_id = DisplayServerEnums::INVALID_WINDOW_ID;
 
+	// Not every display server reports the exit of a window that is closed while it still reports the enter.
+	if (is_inside_tree() && get_tree()->get_root()->gui.windowmanager_window_over == this) {
+		_event_callback(DisplayServerEnums::WINDOW_EVENT_MOUSE_EXIT);
+	}
+
 	// If closing window was focused and has a parent, return focus.
 	if (had_focus && transient_parent) {
 		transient_parent->grab_focus();
@@ -916,12 +921,12 @@ void Window::_event_callback(DisplayServerEnums::WindowEvent p_event) {
 #endif // DEV_ENABLED
 				root->gui.windowmanager_window_over->_event_callback(DisplayServerEnums::WINDOW_EVENT_MOUSE_EXIT);
 			}
-			_propagate_window_notification(this, NOTIFICATION_WM_MOUSE_ENTER);
 			root->gui.windowmanager_window_over = this;
 			mouse_in_window = true;
 			if (DisplayServer::get_singleton()->has_feature(DisplayServerEnums::FEATURE_CURSOR_SHAPE)) {
 				DisplayServer::get_singleton()->cursor_set_shape(DisplayServerEnums::CURSOR_ARROW); //restore cursor shape
 			}
+			_propagate_window_notification(this, NOTIFICATION_WM_MOUSE_ENTER); // Last, because a receiver can close the window.
 		} break;
 		case DisplayServerEnums::WINDOW_EVENT_MOUSE_EXIT: {
 			if (!is_inside_tree()) {

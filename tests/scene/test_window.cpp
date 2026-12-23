@@ -94,6 +94,28 @@ public:
 	bool is_empty() const { return names.is_empty(); }
 };
 
+// Can close its window as soon as the mouse enters it, and counts `mouse_entered` of the window.
+class MouseEnterCloser : public Control {
+	GDCLASS(MouseEnterCloser, Control);
+
+protected:
+	void _notification(int p_what) {
+		if (p_what == NOTIFICATION_WM_MOUSE_ENTER) {
+			notifications++;
+			if (closes_window) {
+				get_window()->hide();
+			}
+		}
+	}
+
+public:
+	bool closes_window = false;
+	int notifications = 0;
+	int signals = 0;
+
+	void on_mouse_entered() { signals++; }
+};
+
 TEST_CASE("[SceneTree][Window]") {
 	Window *root = SceneTree::get_singleton()->get_root();
 
@@ -246,6 +268,42 @@ TEST_CASE("[SceneTree][Window] No mode signals when a window opens or hides") {
 	w->hide();
 	CHECK(recorder.take() == "");
 
+	memdelete(w);
+}
+
+TEST_CASE("[SceneTree][Window] A window closed in NOTIFICATION_WM_MOUSE_ENTER is not the hovered window") {
+	Window *root = SceneTree::get_singleton()->get_root();
+	root->set_embedding_subwindows(false);
+
+	Window *w = memnew(Window);
+	w->set_size(Size2i(200, 200));
+	MouseEnterCloser *closer = memnew(MouseEnterCloser);
+	w->add_child(closer);
+	w->connect("mouse_entered", callable_mp(closer, &MouseEnterCloser::on_mouse_entered));
+	root->add_child(w);
+	REQUIRE_FALSE(w->is_embedded());
+
+	int expected_signals = 0;
+	SUBCASE("The window stays open") {
+		expected_signals = 1;
+	}
+	SUBCASE("The window is closed") {
+		closer->closes_window = true;
+	}
+
+	SEND_GUI_MOUSE_MOTION_EVENT(Point2i(10, 10), MouseButtonMask::NONE, Key::NONE);
+	CHECK(closer->notifications == 1);
+	CHECK(w->is_visible() != closer->closes_window);
+	CHECK(closer->signals == expected_signals);
+
+	// The root window passes the motion on to the hovered window.
+	Ref<InputEventMouseMotion> motion;
+	motion.instantiate();
+	motion->set_position(Point2i(20, 20));
+	root->push_input(motion);
+	CHECK(closer->signals == expected_signals);
+
+	w->hide(); // The mock display server gives every window the ID of the main window, which is not closed when it is freed.
 	memdelete(w);
 }
 
