@@ -890,6 +890,23 @@ TEST_CASE("[VideoStreamPlayer] The whole video is in the middle of a target text
 	CHECK(VideoStreamPlayer::get_fitted_rect(Size2i(16383, 1), Size2i(64, 64)) == Rect2i(0, 31, 64, 1)); // At least 1 pixel.
 }
 
+// The player leaves out the clear when the video covers the whole target texture. The pixels are checked in the test project.
+TEST_CASE("[VideoStreamPlayer] The video covers the whole target texture only without bars") {
+	const Size2i target_size = Size2i(1280, 720);
+	const Rect2i whole_target = Rect2i(Point2i(), target_size);
+
+	CHECK(VideoStreamPlayer::get_fitted_rect(Size2i(1280, 720), target_size) == whole_target);
+	CHECK(VideoStreamPlayer::get_fitted_rect(Size2i(320, 180), target_size) == whole_target); // Enlarged.
+	CHECK(VideoStreamPlayer::get_fitted_rect(Size2i(3840, 2160), target_size) == whole_target); // Reduced.
+	CHECK(VideoStreamPlayer::get_fitted_rect(Size2i(1921, 1080), target_size) == whole_target); // 719.6 rows are rounded to 720.
+
+	CHECK(VideoStreamPlayer::get_fitted_rect(Size2i(640, 480), target_size) == Rect2i(160, 0, 960, 720)); // Left and right.
+	CHECK(VideoStreamPlayer::get_fitted_rect(Size2i(1280, 640), target_size) == Rect2i(0, 40, 1280, 640)); // Above and below.
+	CHECK(VideoStreamPlayer::get_fitted_rect(Size2i(854, 480), target_size) == Rect2i(0, 0, 1280, 719)); // 719.4 rows are rounded to 719.
+	CHECK(VideoStreamPlayer::get_fitted_rect(Size2i(1280, 719), target_size) == Rect2i(0, 0, 1280, 719)); // One row.
+	CHECK(VideoStreamPlayer::get_fitted_rect(Size2i(1279, 720), target_size) == Rect2i(0, 0, 1279, 720)); // One column.
+}
+
 TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] A warning tells that nobody sees the film") {
 	VideoStreamPlayer *player = add_player(create_film(Size2i(320, 180)));
 	player->set_output_mode(VideoStreamPlayer::OUTPUT_MODE_DIRECT_AND_TEXTURE);

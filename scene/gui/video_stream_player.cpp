@@ -820,15 +820,19 @@ void VideoStreamPlayer::_write_target(bool p_setup) {
 		copy_material = target_material->get_rid();
 	}
 
-	const Size2i target_size = target->get_size();
+	const Rect2i target_rect = Rect2i(Point2i(), target->get_size());
+	const Rect2i video_rect = get_fitted_rect(video_size, target_rect.size);
 
 	// Not `blit_rect()`: it rebuilds the inspector for every picture.
 	RenderingServer *rs = RenderingServer::get_singleton();
 	const TypedArray<RID> targets = { target->get_rid() };
-	const TypedArray<RID> white = { RID() }; // The renderer takes white for an empty source.
+	// The video replaces every pixel below it, also with half transparent colors. Only bars next to it need the clear.
+	if (video_rect != target_rect) {
+		const TypedArray<RID> white = { RID() }; // The renderer takes white for an empty source.
+		rs->texture_drawable_blit_rect(targets, target_rect, copy_material, Color(0, 0, 0, 0), white);
+	}
 	const TypedArray<RID> video = { texture->get_rid() };
-	rs->texture_drawable_blit_rect(targets, Rect2i(Point2i(), target_size), copy_material, Color(0, 0, 0, 0), white);
-	rs->texture_drawable_blit_rect(targets, get_fitted_rect(video_size, target_size), copy_material, Color(1, 1, 1, 1), video);
+	rs->texture_drawable_blit_rect(targets, video_rect, copy_material, Color(1, 1, 1, 1), video);
 	if (target->get_use_mipmaps()) {
 		target->generate_mipmaps();
 	}
