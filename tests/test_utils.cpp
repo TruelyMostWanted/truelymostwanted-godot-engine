@@ -56,3 +56,7 @@ String &TestProjectSettingsInternalsAccessor::resource_path() {
 bool &TestProjectSettingsInternalsAccessor::using_datapack() {
 	return ProjectSettings::get_singleton()->using_datapack;
 }
+
+String &TestProjectSettingsInternalsAccessor::project_data_dir_name() {
+	return ProjectSettings::get_singleton()->project_data_dir_name;
+}

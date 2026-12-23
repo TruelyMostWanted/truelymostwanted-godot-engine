@@ -531,7 +531,8 @@ void PackedSourceDirectory::add_directory(const String &p_path, bool p_replace_f
 	for (const String &file_name : da->get_files()) {
 		String file_path = p_path.path_join(file_name);
 		uint8_t md5[16] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
-		PackedData::get_singleton()->add_path(p_path, file_path, 0, 0, md5, this, p_replace_files, false, false, false);
+		// The pack is always "res://", also for files in subfolders: `get_pack_of()` compares it with the path of the mounted pack.
+		PackedData::get_singleton()->add_path("res://", file_path, 0, 0, md5, this, p_replace_files, false, false, false);
 	}
 
 	for (const String &sub_dir_name : da->get_directories()) {
