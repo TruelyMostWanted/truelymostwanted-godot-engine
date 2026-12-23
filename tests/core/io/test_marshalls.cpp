@@ -32,8 +32,15 @@
 
 TEST_FORCE_LINK(test_marshalls)
 
+#include "core/io/file_access.h"
 #include "core/io/marshalls.h"
+#include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
 #include "core/object/script_language.h"
+#include "core/variant/typed_array.h"
+#include "core/variant/variant_utility.h"
+#include "scene/main/multiplayer_api.h"
+#include "tests/test_utils.h"
 
 namespace TestMarshalls {
 
@@ -488,6 +495,115 @@ TEST_CASE("[Marshalls] Typed dictionary decoding") {
 	CHECK(dictionary.size() == 1);
 	CHECK(dictionary.has(Variant(uint64_t(0x0f123456789abcdef))));
 	CHECK(dictionary[Variant(uint64_t(0x0f123456789abcdef))] == Variant(uint64_t(0x0f123456789abcdef)));
+}
+
+// The number of `DateTime` in saved data, it never changes.
+static constexpr uint32_t STORED_TYPE_DATE_TIME = 129;
+
+struct SavedDate {
+	DateTime date;
+	int64_t stored;
+};
+
+static const SavedDate saved_dates[] = {
+	{ DateTime(), INT64_MIN }, // No date.
+	{ DateTime::from_unix_microseconds(0), 0 },
+	{ DateTime::from_unix_microseconds(-1), -1 },
+	{ DateTime::from_unix_microseconds(1798133400002400), 1798133400002400 },
+	{ DateTime::from_unix_microseconds(DateTime::MIN_UNIX_MICROSECONDS), DateTime::MIN_UNIX_MICROSECONDS },
+	{ DateTime::from_unix_microseconds(DateTime::MAX_UNIX_MICROSECONDS), DateTime::MAX_UNIX_MICROSECONDS },
+};
+
+static TypedArray<DateTime> all_saved_dates() {
+	TypedArray<DateTime> dates;
+	for (const SavedDate &saved : saved_dates) {
+		dates.push_back(saved.date);
+	}
+	return dates;
+}
+
+TEST_CASE("[Marshalls] REQ-18: DateTime is stored as the number 129 and 8 bytes") {
+	for (const SavedDate &saved : saved_dates) {
+		INFO(saved.stored);
+		const PackedByteArray bytes = VariantUtilityFunctions::var_to_bytes(saved.date);
+		REQUIRE(bytes.size() == 12);
+		CHECK(decode_uint32(bytes.ptr()) == STORED_TYPE_DATE_TIME);
+		CHECK(int64_t(decode_uint64(bytes.ptr() + 4)) == saved.stored);
+		CHECK(VariantUtilityFunctions::bytes_to_var(bytes) == Variant(saved.date));
+	}
+
+	PackedByteArray array_bytes = VariantUtilityFunctions::var_to_bytes(all_saved_dates());
+	CHECK(decode_uint32(array_bytes.ptr() + 4) == STORED_TYPE_DATE_TIME);
+	const Array loaded = VariantUtilityFunctions::bytes_to_var(array_bytes);
+	CHECK(loaded == Array(all_saved_dates()));
+	CHECK(loaded.get_typed_builtin() == Variant::DATE_TIME);
+
+	// Numbers no date can have stay at the limit.
+	PackedByteArray bytes = VariantUtilityFunctions::var_to_bytes(DateTime::from_unix_microseconds(0));
+	encode_uint64(uint64_t(INT64_MIN + 1), bytes.ptrw() + 4);
+	CHECK(VariantUtilityFunctions::bytes_to_var(bytes) == Variant(DateTime::from_unix_microseconds(DateTime::MIN_UNIX_MICROSECONDS)));
+	encode_uint64(uint64_t(INT64_MAX), bytes.ptrw() + 4);
+	CHECK(VariantUtilityFunctions::bytes_to_var(bytes) == Variant(DateTime::from_unix_microseconds(DateTime::MAX_UNIX_MICROSECONDS)));
+
+	// The number inside the engine can change, so it is refused, as every unknown number.
+	Variant result;
+	ERR_PRINT_OFF;
+	CHECK(decode_variant(result, bytes.ptr(), bytes.size() - 1) == ERR_INVALID_DATA);
+	for (uint32_t number : { uint32_t(Variant::DATE_TIME), uint32_t(Variant::VARIANT_MAX), STORED_TYPE_DATE_TIME + 1 }) {
+		INFO(number);
+		encode_uint32(number, bytes.ptrw());
+		CHECK(decode_variant(result, bytes.ptr(), bytes.size()) == ERR_INVALID_DATA);
+		encode_uint32(number, array_bytes.ptrw() + 4);
+		CHECK(decode_variant(result, array_bytes.ptr(), array_bytes.size()) == ERR_INVALID_DATA);
+	}
+	ERR_PRINT_ON;
+}
+
+TEST_CASE("[Marshalls] REQ-18: DateTime in saved resources is the same moment after loading") {
+	Ref<Resource> chest;
+	chest.instantiate();
+	chest->set_meta("opens_at", saved_dates[3].date);
+	chest->set_meta("birthday", DateTime());
+	chest->set_meta("dates", all_saved_dates());
+
+	const String binary_path = TestUtils::get_temp_path("date_time_2438.res");
+	for (const String &path : { TestUtils::get_temp_path("date_time_2438.tres"), binary_path }) {
+		INFO(path);
+		REQUIRE(ResourceSaver::save(chest, path) == OK);
+		const Ref<Resource> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		REQUIRE(loaded.is_valid());
+		CHECK(loaded->get_meta("opens_at") == Variant(saved_dates[3].date));
+		CHECK(loaded->get_meta("birthday") == Variant(DateTime()));
+		CHECK(loaded->get_meta("dates") == Variant(all_saved_dates()));
+	}
+
+	// The number 129, then the microseconds.
+	const PackedByteArray expected = VariantUtilityFunctions::var_to_bytes(saved_dates[3].date);
+	const PackedByteArray file = FileAccess::get_file_as_bytes(binary_path);
+	bool found = false;
+	for (int64_t i = 0; i + expected.size() <= file.size() && !found; i++) {
+		found = memcmp(file.ptr() + i, expected.ptr(), expected.size()) == 0;
+	}
+	CHECK(found);
+}
+
+TEST_CASE("[Marshalls] REQ-18: a remote call sends a DateTime as one byte for the type and 8 bytes") {
+	for (const SavedDate &saved : saved_dates) {
+		INFO(saved.stored);
+		int length = 0;
+		REQUIRE(MultiplayerAPI::encode_and_compress_variant(saved.date, nullptr, length, false) == OK);
+		REQUIRE(length == 9);
+		uint8_t bytes[9] = {};
+		REQUIRE(MultiplayerAPI::encode_and_compress_variant(saved.date, bytes, length, false) == OK);
+		Variant result;
+		int read = 0;
+		CHECK(MultiplayerAPI::decode_and_decompress_variant(result, bytes, length, &read, false) == OK);
+		CHECK(read == 9);
+		CHECK(result == Variant(saved.date));
+		ERR_PRINT_OFF;
+		CHECK(MultiplayerAPI::decode_and_decompress_variant(result, bytes, 8, &read, false) == ERR_INVALID_DATA);
+		ERR_PRINT_ON;
+	}
 }
 
 } // namespace TestMarshalls

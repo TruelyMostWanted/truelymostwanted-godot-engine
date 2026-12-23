@@ -372,3 +372,21 @@ func test():
 	prints(x and true)
 	prints(x or false)
 	prints(x or true)
+
+	# TYPE_DATE_TIME, the start of 1970 is a date too.
+	x = DateTime("1970-01-01T00:00:00Z")
+	prints("TYPE_DATE_TIME")
+	prints(not x)
+	prints(x and false)
+	prints(x and true)
+	prints(x or false)
+	prints(x or true)
+
+	# TYPE_DATE_TIME, no date counts as false.
+	x = DateTime()
+	prints("TYPE_DATE_TIME empty")
+	prints(not x)
+	prints(x and false)
+	prints(x and true)
+	prints(x or false)
+	prints(x or true)

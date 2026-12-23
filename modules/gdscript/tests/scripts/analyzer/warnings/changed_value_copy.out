@@ -12,3 +12,11 @@ GDTEST_OK
 ~~ WARNING at line 39: (CHANGED_VALUE_COPY) "add_days()" changes only a copy of "waits_by_name". Use "+=" or "-=" instead.
 ~~ WARNING at line 40: (CHANGED_VALUE_COPY) "add_microseconds()" changes only a copy of "shared_time". Use "+=" or "-=" instead.
 ~~ WARNING at line 55: (CHANGED_VALUE_COPY) "add_minutes()" changes only a copy of "waits". Use "+=" or "-=" instead.
+~~ WARNING at line 66: (CHANGED_VALUE_COPY) "add_hours()" changes only a copy of "dates". Use "+=" or "-=" instead.
+~~ WARNING at line 69: (CHANGED_VALUE_COPY) "add_days()" changes only a copy of "opens_at". Change a variable and assign it back instead.
+~~ WARNING at line 70: (CHANGED_VALUE_COPY) "subtract_days()" changes only a copy of "opens_at". Change a variable and assign it back instead.
+~~ WARNING at line 71: (CHANGED_VALUE_COPY) "add_months()" changes only a copy of "opens_at". Change a variable and assign it back instead.
+~~ WARNING at line 72: (CHANGED_VALUE_COPY) "subtract_years()" changes only a copy of "opens_at". Change a variable and assign it back instead.
+~~ WARNING at line 73: (CHANGED_VALUE_COPY) "change_date()" changes only a copy of "opens_at". Change a variable and assign it back instead.
+~~ WARNING at line 74: (CHANGED_VALUE_COPY) "subtract_minutes()" changes only a copy of "opens_at". Use "+=" or "-=" instead.
+~~ WARNING at line 75: (CHANGED_VALUE_COPY) "add_seconds()" changes only a copy of "dates". Use "+=" or "-=" instead.

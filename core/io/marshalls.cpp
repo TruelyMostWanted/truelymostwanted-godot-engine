@@ -89,10 +89,14 @@ enum ContainerTypeKind {
 #define GET_CONTAINER_TYPE_KIND(m_header, m_field) \
 	((ContainerTypeKind)(((m_header) & HEADER_DATA_FIELD_##m_field##_MASK) >> HEADER_DATA_FIELD_##m_field##_SHIFT))
 
-// `TimeSpan` has a fixed number in saved data. `Variant::TIME_SPAN` itself moves up when Godot adds a type.
+// `TimeSpan` and `DateTime` have fixed numbers in saved data. Their numbers in `Variant` move up when Godot adds a type.
 static constexpr uint32_t STORED_TYPE_TIME_SPAN = 128;
+static constexpr uint32_t STORED_TYPE_DATE_TIME = 129;
 
 static uint32_t _marshalls_type_to_stored(Variant::Type p_type) {
+	if (p_type == Variant::DATE_TIME) {
+		return STORED_TYPE_DATE_TIME;
+	}
 	return p_type == Variant::TIME_SPAN ? STORED_TYPE_TIME_SPAN : uint32_t(p_type);
 }
 
@@ -100,6 +104,9 @@ static uint32_t _marshalls_type_to_stored(Variant::Type p_type) {
 static Variant::Type _marshalls_stored_to_type(uint32_t p_stored) {
 	if (p_stored == STORED_TYPE_TIME_SPAN) {
 		return Variant::TIME_SPAN;
+	}
+	if (p_stored == STORED_TYPE_DATE_TIME) {
+		return Variant::DATE_TIME;
 	}
 	return p_stored < uint32_t(Variant::TIME_SPAN) ? Variant::Type(p_stored) : Variant::VARIANT_MAX;
 }
@@ -1279,6 +1286,14 @@ Error decode_variant(Variant &r_variant, const uint8_t *p_buffer, int p_len, int
 				(*r_len) += 8;
 			}
 		} break;
+		case Variant::DATE_TIME: {
+			ERR_FAIL_COND_V(len < 8, ERR_INVALID_DATA);
+			const int64_t stored = int64_t(decode_uint64(buf));
+			r_variant = stored == INT64_MIN ? DateTime() : DateTime::from_unix_microseconds(stored); // The smallest number is no date.
+			if (r_len) {
+				(*r_len) += 8;
+			}
+		} break;
 		default: {
 			ERR_FAIL_V(ERR_BUG);
 		}
@@ -2105,6 +2120,15 @@ Error encode_variant(const Variant &p_variant, uint8_t *p_buffer, int &r_len, bo
 		case Variant::TIME_SPAN: {
 			if (buf) {
 				encode_uint64(uint64_t(p_variant.operator TimeSpan().total_microseconds), buf);
+			}
+
+			r_len += 8;
+
+		} break;
+		case Variant::DATE_TIME: {
+			if (buf) {
+				const DateTime date = p_variant;
+				encode_uint64(uint64_t(date.is_empty() ? INT64_MIN : date.unix_microseconds), buf);
 			}
 
 			r_len += 8;

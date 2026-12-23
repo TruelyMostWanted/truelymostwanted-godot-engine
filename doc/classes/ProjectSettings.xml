@@ -663,7 +663,7 @@
 			When set to [b]Warn[/b] or [b]Error[/b], produces a warning or an error respectively when an [code]assert[/code] call always evaluates to [code]true[/code].
 		</member>
 		<member name="debug/gdscript/warnings/changed_value_copy" type="int" setter="" getter="" default="1">
-			When set to [b]Warn[/b] or [b]Error[/b], produces a warning or an error respectively when a method that changes a [TimeSpan], such as [method TimeSpan.add_minutes], is called on a property or an element that gives only a copy. The property or the element keeps its value. Use the [code]+=[/code] or [code]-=[/code] operator instead.
+			When set to [b]Warn[/b] or [b]Error[/b], produces a warning or an error respectively when a method that changes a [TimeSpan] or a [DateTime], such as [method TimeSpan.add_minutes] or [method DateTime.add_days], is called on a property or an element that gives only a copy. The property or the element keeps its value. Use the [code]+=[/code] or [code]-=[/code] operator instead. For years, months and days of a [DateTime], change a variable and assign it back.
 		</member>
 		<member name="debug/gdscript/warnings/confusable_capture_reassignment" type="int" setter="" getter="" default="1">
 			When set to [b]Warn[/b] or [b]Error[/b], produces a warning or an error respectively when a local variable captured by a lambda is reassigned, since this does not modify the outer local variable.
