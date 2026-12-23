@@ -983,7 +983,8 @@ TEST_CASE("[TileMapCells][Editor] The preview of a pattern whose cells have no t
 	tile_set.instantiate();
 	Ref<TileMapPattern> pattern;
 	pattern.instantiate();
-	pattern->set_cell(Vector2i(0, 0), 0, Vector2i(0, 0)); // The default alternative tile is -1: no tile.
+	// No tile. Scripts get this alternative tile by default, in C++ the default is 0.
+	pattern->set_cell(Vector2i(0, 0), 0, Vector2i(0, 0), TileSetSource::INVALID_TILE_ALTERNATIVE);
 	REQUIRE_FALSE(pattern->is_empty());
 
 	// The preview thread crashed here. It gives the pattern back when it is done.
