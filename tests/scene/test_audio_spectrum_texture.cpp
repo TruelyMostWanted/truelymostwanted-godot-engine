@@ -37,8 +37,15 @@ TEST_FORCE_LINK(test_audio_spectrum_texture)
 #include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
+#include "scene/2d/audio_stream_player_2d.h"
+#include "scene/audio/audio_stream_player.h"
+#include "scene/gui/texture_rect.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
 #include "scene/resources/audio/audio_spectrum_texture.h"
 #include "scene/resources/audio/audio_stream.h"
+#include "scene/resources/audio/audio_stream_wav.h"
+#include "scene/resources/packed_scene.h"
 #include "servers/audio/audio_driver_dummy.h"
 #include "servers/audio/audio_server.h"
 #include "servers/audio/audio_tap.h"
@@ -47,6 +54,10 @@ TEST_FORCE_LINK(test_audio_spectrum_texture)
 #include "tests/signal_watcher.h"
 #include "tests/test_tools.h"
 #include "tests/test_utils.h"
+
+#ifndef _3D_DISABLED
+#include "scene/3d/audio_stream_player_3d.h"
+#endif // _3D_DISABLED
 
 // Draws a frame with a chosen length, so that a test does not depend on the speed of the machine.
 class TestAudioSpectrumTextureAccessor {
@@ -625,6 +636,9 @@ TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] Defaults of the class page")
 	Ref<AudioSpectrumTexture> texture;
 	texture.instantiate();
 	CHECK(texture->get_bus() == StringName("Master"));
+	CHECK(texture->get_player_path() == NodePath());
+	CHECK(texture->get_player() == nullptr);
+	CHECK_FALSE(texture->is_local_to_scene());
 	CHECK(texture->get_mode() == AudioSpectrumTexture::MODE_SPECTRUM);
 	CHECK(texture->get_width() == 64);
 	CHECK(texture->get_height() == 1);
@@ -645,6 +659,7 @@ TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] A new setting is kept and em
 	};
 	const Setting settings[] = {
 		{ "bus", StringName("Music") },
+		{ "player_path", NodePath("Radio") },
 		{ "mode", AudioSpectrumTexture::MODE_WAVEFORM },
 		{ "width", 32 },
 		{ "fft_size", AudioEffectSpectrumAnalyzer::FFT_SIZE_4096 },
@@ -768,8 +783,8 @@ TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] A wrong number is an error a
 TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] The inspector lists the settings of the chosen mode") {
 	Ref<AudioSpectrumTexture> texture;
 	texture.instantiate();
-	const Vector<String> spectrum = { "mode", "bus", "width", "fft_size", "min_frequency", "max_frequency", "min_db", "max_db", "rise_time", "fall_time" };
-	const Vector<String> waveform = { "mode", "bus", "width", "waveform_length" };
+	const Vector<String> spectrum = { "mode", "bus", "player_path", "width", "fft_size", "min_frequency", "max_frequency", "min_db", "max_db", "rise_time", "fall_time" };
+	const Vector<String> waveform = { "mode", "bus", "player_path", "width", "waveform_length" };
 	CHECK(get_listed_settings(texture) == spectrum);
 
 	SIGNAL_WATCH(texture.ptr(), "property_list_changed");
@@ -1319,5 +1334,520 @@ TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] Without new samples the pict
 	CHECK(is_picture(waveform, 64, WAVEFORM_SILENCE));
 	CHECK_FALSE(detector.has_error);
 }
+
+// Collects the messages, and keeps them out of the console.
+struct MessageLog {
+	Vector<String> messages;
+	ErrorHandlerList handler;
+
+	MessageLog() {
+		handler.errfunc = _add;
+		handler.userdata = this;
+		add_error_handler(&handler);
+		ERR_PRINT_OFF;
+	}
+	~MessageLog() {
+		ERR_PRINT_ON;
+		remove_error_handler(&handler);
+	}
+
+	// The messages of the texture only: the driver of the tests warns about samples too.
+	Vector<String> take() {
+		Vector<String> own;
+		for (const String &message : messages) {
+			if (message.contains("AudioSpectrumTexture: ")) {
+				own.push_back(message);
+			}
+		}
+		messages.clear();
+		return own;
+	}
+
+	static void _add(void *p_self, const char *p_func, const char *p_file, int p_line, const char *p_error, const char *p_message, bool p_editor_notify, ErrorHandlerType p_type) {
+		static_cast<MessageLog *>(p_self)->messages.push_back(String(p_type == ERR_HANDLER_WARNING ? "W " : "E ") + String::utf8(p_error) + String::utf8(p_message));
+	}
+};
+
+// An endless sound with a constant level.
+Ref<AudioStreamWAV> make_stream(float p_left, float p_right) {
+	Vector<uint8_t> data;
+	data.resize(4096 * 4);
+	int16_t *samples = reinterpret_cast<int16_t *>(data.ptrw());
+	for (int i = 0; i < 4096; i++) {
+		samples[i * 2] = int16_t(p_left * 32768.0f);
+		samples[i * 2 + 1] = int16_t(p_right * 32768.0f);
+	}
+	Ref<AudioStreamWAV> stream;
+	stream.instantiate();
+	stream->set_format(AudioStreamWAV::FORMAT_16_BITS);
+	stream->set_stereo(true);
+	stream->set_mix_rate(int(AudioServer::get_singleton()->get_mix_rate()));
+	stream->set_data(data);
+	stream->set_loop_mode(AudioStreamWAV::LOOP_FORWARD);
+	stream->set_loop_begin(0);
+	stream->set_loop_end(4096);
+	return stream;
+}
+
+template <typename T>
+T *add_player(const Ref<AudioStream> &p_stream, const String &p_name = "Radio") {
+	T *player = memnew(T);
+	player->set_name(p_name);
+	player->set_stream(p_stream);
+	SceneTree::get_singleton()->get_root()->add_child(player);
+	return player;
+}
+
+// The waveform of this player. The first frame makes its playbacks known to the mixer.
+void show(const Ref<AudioSpectrumTexture> &p_texture, Mixer &p_mixer) {
+	Frame::draw_frame(p_texture, 0.01);
+	p_mixer.mix(4);
+	Frame::draw_frame(p_texture, 0.01);
+}
+
+template <typename T>
+void check_player(T *p_player) {
+	Mixer mixer;
+	play(make_playback(0.25f, 0.25f), "Master"); // Another sound at the same time.
+	const Ref<AudioSpectrumTexture> texture = make_texture(AudioSpectrumTexture::MODE_WAVEFORM);
+	texture->set_player(p_player);
+	CHECK(texture->get_player() == p_player);
+	show(texture, mixer);
+	CHECK(is_picture(texture, 64, WAVEFORM_SILENCE));
+
+	p_player->set_volume_db(-40.0f); // Its volume does not count (REQ-11).
+	p_player->play();
+	SceneTree::get_singleton()->physics_process(0.01);
+	show(texture, mixer);
+	CHECK(is_row(get_row(texture, LEFT), 0.75f));
+	CHECK(is_row(get_row(texture, RIGHT), 0.625f));
+
+	p_player->stop();
+	SceneTree::get_singleton()->physics_process(0.01);
+	show(texture, mixer);
+	CHECK(is_picture(texture, 64, WAVEFORM_SILENCE));
+	memdelete(p_player);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] The picture follows only the chosen player, also in 2D and 3D (REQ-2, REQ-11)") {
+	SUBCASE("AudioStreamPlayer") {
+		check_player(add_player<AudioStreamPlayer>(make_stream(0.5f, 0.25f)));
+	}
+	SUBCASE("AudioStreamPlayer2D, far away") {
+		AudioStreamPlayer2D *player = add_player<AudioStreamPlayer2D>(make_stream(0.5f, 0.25f));
+		player->set_area_mask(0);
+		player->set_position(Vector2(100000, 0));
+		check_player(player);
+	}
+#ifndef _3D_DISABLED
+	SUBCASE("AudioStreamPlayer3D, far away") {
+		AudioStreamPlayer3D *player = add_player<AudioStreamPlayer3D>(make_stream(0.5f, 0.25f));
+		player->set_area_mask(0);
+		player->set_position(Vector3(100000, 0, 0));
+		check_player(player);
+	}
+#endif // _3D_DISABLED
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] All sounds of a player are shown together (REQ-2)") {
+	Mixer mixer;
+	AudioStreamPlayer *player = add_player<AudioStreamPlayer>(make_stream(0.25f, 0.25f));
+	const Ref<AudioSpectrumTexture> texture = make_texture(AudioSpectrumTexture::MODE_WAVEFORM);
+	texture->set_player(player);
+	player->play();
+	show(texture, mixer);
+	CHECK(is_row(get_row(texture), 0.625f));
+
+	SUBCASE("Two at once") {
+		player->set_max_polyphony(2);
+		player->play();
+		show(texture, mixer);
+		CHECK(is_row(get_row(texture), 0.75f));
+	}
+	SUBCASE("The old and the new sound of a crossfade") {
+		player->crossfade_to(make_stream(0.5f, 0.5f), 10.0f);
+		show(texture, mixer);
+		CHECK(is_row(get_row(texture), 0.875f));
+	}
+	memdelete(player);
+}
+
+// A scene "Root" with the player "Radio", the node "Table" and a picture with this path.
+Ref<PackedScene> make_scene(const NodePath &p_player_path) {
+	Ref<AudioSpectrumTexture> texture;
+	texture.instantiate();
+	texture->set_mode(AudioSpectrumTexture::MODE_WAVEFORM);
+	texture->set_player_path(p_player_path);
+
+	Node *root = memnew(Node);
+	root->set_name("Root");
+	AudioStreamPlayer *radio = memnew(AudioStreamPlayer);
+	radio->set_name("Radio");
+	radio->set_stream(make_stream(0.5f, 0.5f));
+	Node *table = memnew(Node);
+	table->set_name("Table");
+	TextureRect *picture = memnew(TextureRect);
+	picture->set_name("Picture");
+	picture->set_texture(texture);
+	for (Node *node : { (Node *)radio, table, (Node *)picture }) {
+		root->add_child(node);
+		node->set_owner(root);
+	}
+	Ref<PackedScene> scene;
+	scene.instantiate();
+	scene->pack(root);
+	memdelete(root);
+	return scene;
+}
+
+Ref<AudioSpectrumTexture> get_scene_texture(const Node *p_root) {
+	return Object::cast_to<TextureRect>(p_root->get_node(NodePath("Picture")))->get_texture();
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] Every copy of a scene shows its own player (REQ-2)") {
+	Mixer mixer;
+	ErrorDetector detector;
+	const Ref<PackedScene> scene = make_scene(NodePath("Radio"));
+	Node *first = scene->instantiate();
+	Node *second = scene->instantiate();
+	const Ref<AudioSpectrumTexture> first_texture = get_scene_texture(first);
+	const Ref<AudioSpectrumTexture> second_texture = get_scene_texture(second);
+	CHECK(first_texture != second_texture);
+	CHECK(first_texture->is_local_to_scene());
+	CHECK(first_texture->get_player() == nullptr); // The scene is not ready.
+	Frame::draw_frame(first_texture);
+
+	SceneTree::get_singleton()->get_root()->add_child(first);
+	SceneTree::get_singleton()->get_root()->add_child(second);
+	Node *first_radio = first->get_node(NodePath("Radio"));
+	Node *second_radio = second->get_node(NodePath("Radio"));
+	CHECK(first_texture->get_player() == first_radio);
+	CHECK(second_texture->get_player() == second_radio);
+
+	Object::cast_to<AudioStreamPlayer>(first_radio)->play();
+	show(first_texture, mixer);
+	show(second_texture, mixer);
+	CHECK(is_row(get_row(first_texture), 0.75f));
+	CHECK(is_picture(second_texture, 64, WAVEFORM_SILENCE));
+
+	// A new path in a scene that runs.
+	first_texture->set_player_path(NodePath("../" + String(second->get_name()) + "/Radio"));
+	CHECK(first_texture->get_player() == second_radio);
+	first_texture->set_player_path(NodePath());
+	CHECK(first_texture->get_player() == nullptr);
+	CHECK_FALSE(detector.has_error);
+	memdelete(first);
+	memdelete(second);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] A player from code wins over the path, null goes back to it (REQ-2)") {
+	const Ref<PackedScene> scene = make_scene(NodePath("Radio"));
+	Node *root = scene->instantiate();
+	const Ref<AudioSpectrumTexture> texture = get_scene_texture(root);
+	AudioStreamPlayer *other = add_player<AudioStreamPlayer>(make_stream(0.5f, 0.5f), "Other");
+	texture->set_player(other); // Before the scene is ready.
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	CHECK(texture->get_player() == other);
+	CHECK(texture->get_player_path() == NodePath("Radio"));
+
+	SIGNAL_WATCH(texture.ptr(), "changed");
+	texture->set_player(other);
+	SIGNAL_CHECK_FALSE("changed");
+	texture->set_player(nullptr);
+	CHECK(texture->get_player() == root->get_node(NodePath("Radio")));
+	SIGNAL_CHECK("changed", { {} });
+	texture->set_player(nullptr);
+	SIGNAL_CHECK_FALSE("changed");
+	SIGNAL_UNWATCH(texture.ptr(), "changed");
+	memdelete(root);
+	memdelete(other);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] A bus that does not exist: silence, one warning, and it starts when the bus appears (REQ-15)") {
+	Mixer mixer;
+	const Ref<AudioSpectrumTexture> texture = make_texture(AudioSpectrumTexture::MODE_WAVEFORM);
+	play(make_playback(0.5f, 0.5f), "Music");
+	MessageLog log;
+	texture->set_bus("Musik");
+	for (int i = 0; i < 3; i++) {
+		show(texture, mixer);
+	}
+	const Vector<String> expected = { "W AudioSpectrumTexture: There is no audio bus with the name \"Musik\". The texture stays silent until the bus exists." };
+	CHECK(log.take() == expected);
+	CHECK(texture->get_source_state() == AudioSpectrumTexture::SOURCE_UNKNOWN_BUS);
+	CHECK(is_picture(texture, 64, WAVEFORM_SILENCE));
+
+	AudioServer::get_singleton()->set_bus_name(2, "Musik");
+	play(make_playback(0.5f, 0.5f), "Musik");
+	show(texture, mixer);
+	CHECK(is_row(get_row(texture), 0.75f));
+	CHECK(texture->get_source_state() == AudioSpectrumTexture::SOURCE_LIVE);
+	CHECK(log.take().is_empty());
+
+	// Another wrong setting is another warning.
+	texture->set_bus("Radio");
+	show(texture, mixer);
+	CHECK(log.take().size() == 1);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] A path to a wrong node: silence and one error that names it (REQ-15)") {
+	Mixer mixer;
+	play(make_playback(0.5f, 0.5f), "Master"); // The bus is not shown instead.
+	struct WrongPath {
+		const char *path;
+		const char *message;
+	};
+	const WrongPath wrong_paths[] = {
+		{ "Table", "E AudioSpectrumTexture: The node at the path \"Table\" is not an AudioStreamPlayer, AudioStreamPlayer2D or AudioStreamPlayer3D." },
+		{ "Nobody", "E AudioSpectrumTexture: There is no node at the path \"Nobody\"." },
+	};
+	for (const WrongPath &wrong : wrong_paths) {
+		CAPTURE(wrong.path);
+		Node *root = make_scene(NodePath(wrong.path))->instantiate();
+		const Ref<AudioSpectrumTexture> texture = get_scene_texture(root);
+		MessageLog log;
+		SceneTree::get_singleton()->get_root()->add_child(root);
+		show(texture, mixer);
+		show(texture, mixer);
+		texture->setup_local_to_scene();
+		const Vector<String> expected = { wrong.message };
+		CHECK(log.take() == expected);
+		CHECK(texture->get_player() == nullptr);
+		CHECK(texture->get_source_state() == AudioSpectrumTexture::SOURCE_WRONG_NODE);
+		CHECK(is_picture(texture, 64, WAVEFORM_SILENCE));
+
+		// The right path works at once.
+		texture->set_player_path(NodePath("Radio"));
+		CHECK(texture->get_player() == root->get_node(NodePath("Radio")));
+		CHECK(texture->get_source_state() == AudioSpectrumTexture::SOURCE_EXAMPLE);
+		CHECK(log.take().is_empty());
+		memdelete(root);
+	}
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] A node that is no player is refused, nothing changes (REQ-16)") {
+	Ref<AudioSpectrumTexture> texture;
+	texture.instantiate();
+	AudioStreamPlayer *player = add_player<AudioStreamPlayer>(make_stream(0.5f, 0.5f));
+	Node *node = memnew(Node);
+	texture->set_player(player);
+	SIGNAL_WATCH(texture.ptr(), "changed");
+	ErrorDetector detector;
+	ERR_PRINT_OFF;
+	texture->set_player(node);
+	ERR_PRINT_ON;
+	CHECK(detector.has_error);
+	CHECK(texture->get_player() == player);
+	SIGNAL_CHECK_FALSE("changed");
+	SIGNAL_UNWATCH(texture.ptr(), "changed");
+	memdelete(node);
+	memdelete(player);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] A paused or deleted player gives silence without a message (REQ-14)") {
+	Mixer mixer;
+	play(make_playback(0.25f, 0.25f), "Master"); // The bus is not shown instead.
+	AudioStreamPlayer *player = add_player<AudioStreamPlayer>(make_stream(0.5f, 0.5f));
+	Ref<AudioSpectrumTexture> texture = make_texture(AudioSpectrumTexture::MODE_WAVEFORM);
+	texture->set_bus("Master");
+	texture->set_player(player);
+	player->play();
+	show(texture, mixer);
+	CHECK(is_row(get_row(texture), 0.75f));
+
+	ErrorDetector detector;
+	player->set_stream_paused(true);
+	show(texture, mixer);
+	CHECK(is_picture(texture, 64, WAVEFORM_SILENCE));
+	player->set_stream_paused(false);
+	show(texture, mixer);
+	CHECK(is_row(get_row(texture), 0.75f));
+
+	memdelete(player);
+	show(texture, mixer);
+	CHECK(is_picture(texture, 64, WAVEFORM_SILENCE));
+	CHECK(texture->get_player() == nullptr);
+	CHECK_FALSE(detector.has_error);
+
+	// Back to the bus only when I say so.
+	texture->set_player(nullptr);
+	show(texture, mixer);
+	CHECK(is_row(get_row(texture), 0.625f));
+	CHECK_FALSE(detector.has_error);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] A sound that is played as a sample: silence and one warning with the way out (REQ-17)") {
+	Mixer mixer;
+	AudioServer::get_singleton()->set_bus_send(2, "Music");
+	AudioStreamPlayer *player = add_player<AudioStreamPlayer>(make_stream(0.5f, 0.5f));
+	player->set_playback_type(AuSE::PLAYBACK_TYPE_SAMPLE);
+	const Ref<AudioSpectrumTexture> texture = make_texture(AudioSpectrumTexture::MODE_WAVEFORM);
+	String source;
+	MessageLog log;
+
+	SUBCASE("The player") {
+		source = "\"Radio\"";
+		texture->set_player(player);
+	}
+	SUBCASE("Its bus") {
+		source = "the bus \"Music\"";
+		player->set_bus("Music");
+	}
+	SUBCASE("A bus that its bus sends to") {
+		source = "the bus \"Music\"";
+		player->set_bus("Effects");
+	}
+
+	player->play();
+	for (int i = 0; i < 3; i++) {
+		show(texture, mixer);
+	}
+	const Vector<String> expected = { "W AudioSpectrumTexture: The sound of " + source + " is played as a sample and gives no data. Set playback_type of the player to Stream." };
+	CHECK(log.take() == expected);
+	CHECK(is_picture(texture, 64, WAVEFORM_SILENCE));
+
+	// The way out.
+	player->stop();
+	player->set_playback_type(AuSE::PLAYBACK_TYPE_STREAM);
+	player->play();
+	show(texture, mixer);
+	CHECK(is_row(get_row(texture), 0.75f));
+	CHECK(log.take().is_empty());
+	memdelete(player);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] A sample on another bus is no warning (REQ-17)") {
+	Mixer mixer;
+	AudioStreamPlayer *player = add_player<AudioStreamPlayer>(make_stream(0.5f, 0.5f));
+	player->set_playback_type(AuSE::PLAYBACK_TYPE_SAMPLE);
+	player->set_bus("Effects");
+	const Ref<AudioSpectrumTexture> texture = make_texture();
+	MessageLog log;
+	player->play();
+	show(texture, mixer);
+	CHECK(log.take().is_empty());
+	memdelete(player);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] The path is saved and loading brings it back without a message (REQ-21)") {
+	Ref<AudioSpectrumTexture> texture;
+	texture.instantiate();
+	texture->set_player_path(NodePath("Radio"));
+	AudioStreamPlayer *player = add_player<AudioStreamPlayer>(make_stream(0.5f, 0.5f), "Other");
+	texture->set_player(player); // Not saved.
+	const String path = TestUtils::get_temp_path("audio_spectrum_texture_player.tres");
+	REQUIRE(ResourceSaver::save(texture, path) == OK);
+	const String settings = FileAccess::get_file_as_string(path).get_slice("[resource]", 1).strip_edges();
+	CHECK(settings == "resource_local_to_scene = true\nplayer_path = NodePath(\"Radio\")");
+
+	ErrorDetector detector;
+	const Ref<AudioSpectrumTexture> loaded = ResourceLoader::load(path, "", ResourceLoader::CACHE_MODE_IGNORE);
+	REQUIRE(loaded.is_valid());
+	CHECK(loaded->get_player_path() == NodePath("Radio"));
+	CHECK(loaded->is_local_to_scene());
+	CHECK(loaded->get_player() == nullptr);
+	CHECK_FALSE(detector.has_error);
+	memdelete(player);
+}
+
+#ifdef TOOLS_ENABLED
+// The editor around a test, with this scene as the open one.
+struct EditorHint {
+	static inline Node *open_scene = nullptr;
+	static Node *get_open_scene() { return open_scene; }
+
+	EditorHint(Node *p_open_scene = nullptr) {
+		open_scene = p_open_scene;
+		Resource::_get_local_scene_func = get_open_scene;
+		Engine::get_singleton()->set_editor_hint(true);
+	}
+	~EditorHint() {
+		Engine::get_singleton()->set_editor_hint(false);
+		Resource::_get_local_scene_func = nullptr;
+	}
+};
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] The editor shows an example while nothing plays, never for a wrong source (REQ-18)") {
+	Mixer mixer;
+	for (AudioSpectrumTexture::DataMode mode : { AudioSpectrumTexture::MODE_SPECTRUM, AudioSpectrumTexture::MODE_WAVEFORM }) {
+		CAPTURE(int(mode));
+		const Color silence = mode == AudioSpectrumTexture::MODE_SPECTRUM ? SPECTRUM_SILENCE : WAVEFORM_SILENCE;
+		const Ref<AudioSpectrumTexture> texture = make_texture(mode);
+		CHECK(is_picture(texture, 64, silence)); // A game.
+
+		EditorHint editor;
+		Frame::draw_frame(texture, 0.01);
+		CHECK(texture->get_source_state() == AudioSpectrumTexture::SOURCE_EXAMPLE);
+		const Vector<float> example = get_row(texture);
+		CHECK_FALSE(is_row(example, silence.r, 0.05f));
+		for (float level : example) {
+			CHECK(level > 0.0f);
+			CHECK(level < 1.0f);
+		}
+		Frame::draw_frame(texture, 0.01);
+		CHECK(get_row(texture) == example); // It stands still.
+
+		MessageLog log;
+		texture->set_bus("Musik");
+		Frame::draw_frame(texture, 0.01);
+		CHECK(is_picture(texture, 64, silence));
+		CHECK(log.take().size() == 1);
+
+		texture->set_bus("Music");
+		const Ref<LevelPlayback> playback = make_playback(0.5f, 0.5f);
+		play(playback, "Music");
+		mixer.mix(1); // The bus becomes active.
+		show(texture, mixer);
+		CHECK(texture->get_source_state() == AudioSpectrumTexture::SOURCE_LIVE);
+		CHECK(get_row(texture) != example);
+		if (mode == AudioSpectrumTexture::MODE_WAVEFORM) {
+			CHECK(is_row(get_row(texture), 0.75f));
+		}
+
+		// The mixer switches a silent bus off after `audio/buses/channel_disable_time`, 2 s.
+		AudioServer::get_singleton()->stop_playback_stream(playback);
+		mixer.mix(int(3 * AudioServer::get_singleton()->get_mix_rate()) / STEP);
+		Frame::draw_frame(texture, 0.01);
+		CHECK(get_row(texture) == example);
+	}
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] In the editor a new texture starts at the open scene (REQ-2, REQ-15, REQ-18)") {
+	Mixer mixer;
+	Node *root = make_scene(NodePath("Radio"))->instantiate();
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	EditorHint editor(root);
+	MessageLog log;
+	Ref<AudioSpectrumTexture> texture;
+	texture.instantiate();
+	texture->set_mode(AudioSpectrumTexture::MODE_WAVEFORM);
+	texture->set_player_path(NodePath("Radio"));
+	AudioStreamPlayer *radio = Object::cast_to<AudioStreamPlayer>(root->get_node(NodePath("Radio")));
+	CHECK(texture->get_player() == radio);
+	CHECK(texture->get_source_state() == AudioSpectrumTexture::SOURCE_EXAMPLE);
+	radio->play();
+	CHECK(texture->get_source_state() == AudioSpectrumTexture::SOURCE_LIVE);
+	show(texture, mixer);
+	CHECK(is_row(get_row(texture), 0.75f));
+	CHECK(log.take().is_empty());
+
+	texture->set_player_path(NodePath("Table"));
+	Frame::draw_frame(texture, 0.01);
+	CHECK(texture->get_source_state() == AudioSpectrumTexture::SOURCE_WRONG_NODE);
+	CHECK(is_picture(texture, 64, WAVEFORM_SILENCE));
+	CHECK(log.take().size() == 1);
+
+	// A file that belongs to another scene is not searched in the open one.
+	const String path = TestUtils::get_temp_path("audio_spectrum_texture_editor.tres");
+	texture->set_player_path(NodePath("Elsewhere"));
+	REQUIRE(ResourceSaver::save(texture, path) == OK);
+	log.take();
+	const Ref<AudioSpectrumTexture> loaded = ResourceLoader::load(path, "", ResourceLoader::CACHE_MODE_IGNORE);
+	REQUIRE(loaded.is_valid());
+	CHECK(loaded->get_player_path() == NodePath("Elsewhere"));
+	CHECK(log.take().is_empty());
+	memdelete(root);
+}
+#endif // TOOLS_ENABLED
 
 } // namespace TestAudioSpectrumTexture

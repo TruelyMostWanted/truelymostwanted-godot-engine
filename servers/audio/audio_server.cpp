@@ -1633,41 +1633,43 @@ AudioServer::TapSource *AudioServer::_find_tap_source(const AudioTap *p_tap) {
 
 void AudioServer::add_tap(AudioTap *p_tap) {
 	ERR_FAIL_NULL(p_tap);
-	ERR_FAIL_COND_MSG(_find_tap_source(p_tap), "The buffer for live samples is already added.");
 	ERR_FAIL_COND_MSG(!Math::is_power_of_2(p_tap->samples.size()) || p_tap->samples.size() < buffer_size, vformat("The size of a buffer for live samples must be a power of two and at least %d.", buffer_size));
 
 	TapSource source;
 	source.tap = p_tap;
 
 	lock();
-	tap_sources.push_back(std::move(source));
+	const bool added = _find_tap_source(p_tap) != nullptr;
+	if (!added) {
+		tap_sources.push_back(std::move(source));
+	}
 	unlock();
+	ERR_FAIL_COND_MSG(added, "The buffer for live samples is already added.");
 }
 
 void AudioServer::remove_tap(AudioTap *p_tap) {
-	TapSource *source = _find_tap_source(p_tap);
-	ERR_FAIL_NULL(source);
-
 	lock();
-	tap_sources.remove_at_unordered(source - tap_sources.ptr());
+	TapSource *source = _find_tap_source(p_tap);
+	if (source) {
+		tap_sources.remove_at_unordered(source - tap_sources.ptr());
+	}
 	unlock();
+	ERR_FAIL_COND_MSG(!source, "The buffer for live samples was never added.");
 }
 
 void AudioServer::set_tap_bus(AudioTap *p_tap, const StringName &p_bus) {
-	TapSource *source = _find_tap_source(p_tap);
-	ERR_FAIL_NULL(source);
-
 	lock();
-	source->from_bus = true;
-	source->bus = p_bus;
-	source->playbacks.clear();
+	TapSource *source = _find_tap_source(p_tap);
+	if (source) {
+		source->from_bus = true;
+		source->bus = p_bus;
+		source->playbacks.clear();
+	}
 	unlock();
+	ERR_FAIL_COND_MSG(!source, "The buffer for live samples was never added.");
 }
 
 void AudioServer::set_tap_playbacks(AudioTap *p_tap, const Vector<Ref<AudioStreamPlayback>> &p_playbacks) {
-	TapSource *source = _find_tap_source(p_tap);
-	ERR_FAIL_NULL(source);
-
 	LocalVector<ObjectID> playbacks;
 	for (const Ref<AudioStreamPlayback> &playback : p_playbacks) {
 		if (playback.is_valid()) {
@@ -1676,9 +1678,45 @@ void AudioServer::set_tap_playbacks(AudioTap *p_tap, const Vector<Ref<AudioStrea
 	}
 
 	lock();
-	source->from_bus = false;
-	source->playbacks = std::move(playbacks);
+	TapSource *source = _find_tap_source(p_tap);
+	if (source) {
+		source->from_bus = false;
+		source->playbacks = std::move(playbacks);
+	}
 	unlock();
+	ERR_FAIL_COND_MSG(!source, "The buffer for live samples was never added.");
+}
+
+bool AudioServer::is_source_sampled(const AudioTap *p_tap) {
+	if (sample_playback_list.is_empty()) {
+		return false;
+	}
+
+	lock();
+	const TapSource *known = _find_tap_source(p_tap);
+	const TapSource source = known ? *known : TapSource();
+	unlock();
+	ERR_FAIL_COND_V_MSG(!known, false, "The buffer for live samples was never added.");
+
+	for (const Ref<AudioSamplePlayback> &sample_playback : sample_playback_list) {
+		if (!source.from_bus) {
+			if (sample_playback->stream_playback.is_valid() && source.playbacks.has(sample_playback->stream_playback->get_instance_id())) {
+				return true;
+			}
+			continue;
+		}
+
+		// From bus to bus as in `_mix_step()`: an unknown bus is Master, a wrong send goes to Master.
+		int bus = MAX(0, get_bus_index(sample_playback->bus));
+		while (bus > 0 && buses[bus]->name != source.bus) {
+			const int send = get_bus_index(buses[bus]->send);
+			bus = send < bus ? MAX(0, send) : 0;
+		}
+		if (buses[bus]->name == source.bus) {
+			return true;
+		}
+	}
+	return false;
 }
 
 void AudioServer::set_bus_layout(const Ref<AudioBusLayout> &p_bus_layout) {
