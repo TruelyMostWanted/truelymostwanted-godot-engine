@@ -35,13 +35,55 @@
 #include "core/object/class_db.h"
 #include "scene/gui/audio_bus_slider.h"
 #include "scene/main/scene_tree.h"
+#include "scene/resources/dpi_texture.h"
+#include "scene/resources/font.h"
+#include "scene/resources/style_box.h"
 #include "scene/theme/theme_db.h"
 #include "servers/audio/audio_server.h"
+
+const Ref<Texture2D> &AudioBusMuteButton::_get_state_icon() const {
+	return icon_muted ? theme_cache.muted : theme_cache.unmuted;
+}
+
+// How much larger than the theme icon Button draws it with `expand_icon`. Only an SVG can be drawn again.
+float AudioBusMuteButton::_get_icon_scale() const {
+	const Ref<DPITexture> svg_icon = _get_state_icon();
+	if (!is_expand_icon() || svg_icon.is_null()) {
+		return 1.0;
+	}
+	const Size2 icon_size = svg_icon->get_size();
+	if (icon_size.width <= 0.0 || icon_size.height <= 0.0) {
+		return 1.0;
+	}
+	// The same room as in the drawing code of Button.
+	const Size2 style_size = get_theme_constant(SNAME("align_to_largest_stylebox")) ? _get_largest_stylebox_size() : _get_current_stylebox()->get_minimum_size();
+	Size2 room = get_size() - style_size;
+	const float text_width = get_minimum_size_for_text_and_icon(String(), Ref<Texture2D>()).width - style_size.width;
+	if (get_icon_alignment() != HORIZONTAL_ALIGNMENT_CENTER && text_width > 0.0) {
+		room.width -= text_width + MAX(0, get_theme_constant(SNAME("h_separation")));
+	}
+	if (get_vertical_icon_alignment() != VERTICAL_ALIGNMENT_CENTER && !get_text().is_empty()) {
+		room.height -= get_theme_font(SceneStringName(font))->get_height(get_theme_font_size(SceneStringName(font_size)));
+	}
+	const Size2 shown = _fit_icon_size(icon_size * MIN(room.width / icon_size.width, room.height / icon_size.height)).round();
+	return shown.width > 0.0 ? shown.width / icon_size.width : 1.0;
+}
 
 void AudioBusMuteButton::_update_icon() {
 	// Without toggle_mode, is_pressed() is the finger on the button, not a state.
 	icon_muted = is_toggle_mode() && is_pressed();
-	set_button_icon(icon_muted ? theme_cache.muted : theme_cache.unmuted);
+	icon_scale = _get_icon_scale();
+	const Ref<DPITexture> svg_icon = _get_state_icon();
+	if (icon_scale == 1.0f || svg_icon.is_null()) {
+		set_button_icon(_get_state_icon());
+		return;
+	}
+	// Stretching the small picture would be blurry. This one has more pixels, but counts as large as the theme icon.
+	Ref<DPITexture> sharp_icon = DPITexture::create_from_string(svg_icon->get_source(), svg_icon->get_base_scale() * icon_scale, svg_icon->get_saturation(), svg_icon->get_color_map());
+	sharp_icon->set_fix_alpha_border(svg_icon->get_fix_alpha_border());
+	sharp_icon->set_premult_alpha(svg_icon->get_premult_alpha());
+	sharp_icon->set_size_override(svg_icon->get_size());
+	set_button_icon(sharp_icon);
 }
 
 void AudioBusMuteButton::_refresh() {
@@ -57,6 +99,19 @@ void AudioBusMuteButton::_refresh() {
 	}
 	if (icon_muted != (is_toggle_mode() && is_pressed())) {
 		_update_icon();
+	}
+}
+
+void AudioBusMuteButton::gui_input(const Ref<InputEvent> &p_event) {
+	Button::gui_input(p_event);
+
+	const Ref<InputEventJoypadButton> joypad_button = p_event;
+	if (joypad_button.is_valid() && joypad_button->get_button_index() == JoyButton::A) {
+		// By default, `ui_accept` has no button of a gamepad. With A in it, BaseButton has already handled the event.
+		if (!p_event->is_action(SNAME("ui_accept"), true)) {
+			on_action_event(p_event);
+		}
+		accept_event(); // A `shortcut` on A must not switch again.
 	}
 }
 
@@ -107,6 +162,13 @@ void AudioBusMuteButton::_notification(int p_what) {
 
 		case NOTIFICATION_THEME_CHANGED: {
 			_update_icon();
+		} break;
+
+		case NOTIFICATION_DRAW: {
+			// Everything that changes the size of the picture draws the button. A new icon while drawing would not be drawn.
+			if (!Math::is_equal_approx(icon_scale, _get_icon_scale())) {
+				callable_mp(this, &AudioBusMuteButton::_update_icon).call_deferred();
+			}
 		} break;
 	}
 }

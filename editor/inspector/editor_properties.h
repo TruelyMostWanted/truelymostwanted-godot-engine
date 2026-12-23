@@ -538,6 +538,8 @@ public:
 	EditorPropertyRect2i(bool p_force_wide = false);
 };
 
+class BoxContainer;
+
 class EditorPropertyTimeSpan : public EditorProperty {
 	GDCLASS(EditorPropertyTimeSpan, EditorProperty);
 
@@ -546,13 +548,23 @@ class EditorPropertyTimeSpan : public EditorProperty {
 	bool has_text_field[PART_COUNT] = {}; // Asking the spin slider for its text field would create one.
 	TimeSpan shown;
 	bool own_change = false;
+	BoxContainer *fields = nullptr;
+	bool always_below_each_other = false; // The editor setting. Otherwise, the width of the row decides.
 	bool below_each_other = false;
+	int day_digits = 1;
+	bool negative = false;
+	float digit_width = 0; // Of the widest digit.
 
 	void _show_value(const TimeSpan &p_value, bool p_update_text);
 	void _value_changed(double p_val, int p_part);
 	void _text_field_opened(int p_part);
 	void _update_text_field_color(int p_part);
+	void _update_text_field_margins();
 	void _update_colors(); // In dark themes, this row has its own colors.
+	void _update_digit_width();
+	int _get_needed_width(int p_part, bool p_below_each_other) const;
+	void _set_below_each_other(bool p_below_each_other);
+	void _update_arrangement();
 
 protected:
 	virtual void _set_read_only(bool p_read_only) override;

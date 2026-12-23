@@ -83,6 +83,28 @@ ADVANCED_GUI_GUARDS = re.compile(r"\bADVANCED_GUI_DISABLED\b|\bTOOLS_ENABLED\b")
 STATIC_TEST_HELPER = re.compile(
     r"^[ \t]*static\s+(?:inline\s+)?(?:const\s+)?[\w:<>,\s\*&]+?\b(\w+)\s*\([^;{]*\)\s*(?:const\s*)?\{", re.MULTILINE
 )
+# P35: a std name without its own include; on Windows (MSVC, MinGW) other headers bring many along, on Linux they do not.
+STD_RANGE_ACCESS = re.compile(r"\bstd::(size|ssize|data|empty|c?r?begin|c?r?end)\s*\(")
+STD_INCLUDES = {
+    "algorithm": "sort|stable_sort|min|max|minmax|clamp|find|find_if|fill|copy|count|reverse|lower_bound|upper_bound"
+    "|all_of|any_of|none_of|unique|remove_if|min_element|max_element|transform",
+    "array": "array",
+    "chrono": "chrono",
+    "functional": "function|hash|less|greater|invoke|bind|ref|cref",
+    "limits": "numeric_limits",
+    "memory": "unique_ptr|shared_ptr|weak_ptr|make_unique|make_shared|addressof",
+    "mutex": "mutex|lock_guard|unique_lock|scoped_lock|once_flag|call_once",
+    "numeric": "accumulate|iota|gcd|lcm",
+    "optional": "optional|nullopt|make_optional",
+    "string": "string|wstring|u16string|u32string|to_string|stoi|stol|stod",
+    "string_view": "string_view",
+    "thread": "thread|this_thread",
+    "tuple": "tuple|make_tuple|tie",
+    "vector": "vector",
+}
+STD_HEADERS = {name: header for header, names in STD_INCLUDES.items() for name in names.split("|")}
+STD_NAME = re.compile(rf"\bstd::({'|'.join(sorted(STD_HEADERS, key=len, reverse=True))})\b")
+SYSTEM_INCLUDE = re.compile(r"^\s*#\s*include\s*<([^>]+)>", re.MULTILINE)
 THREADS_MACRO = re.compile(r"\bTHREADS_ENABLED\b")
 BLOCK_TOKEN = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|[{}]')
 RAW_STRING = re.compile(r'R"([^(\s]*)\((.*?)\)\1"', re.DOTALL)
@@ -458,6 +480,33 @@ def _shadow_findings(path: Path, raw: str) -> list[str]:
     return findings
 
 
+def _std_include_findings(path: Path, code: str) -> list[str]:
+    """P35: std names whose header neither the file nor its own header includes. `std::size()` and its family count in
+    the whole file, the other names only in lines this change adds (older code built before)."""
+    includes = set(SYSTEM_INCLUDE.findall(code))
+    header = path.with_suffix(".h")
+    if path.suffix == ".cpp" and header.is_file():
+        includes |= set(SYSTEM_INCLUDE.findall(_strip_comments(header.read_text(encoding="utf-8", errors="replace"))))
+    added = {line.strip() for line in _strip_comments(_added_text(path)).split("\n") if line.strip()}
+    findings = []
+    for number, line in enumerate(code.split("\n"), 1):
+        if "iterator" not in includes:
+            for m in STD_RANGE_ACCESS.finditer(line):
+                findings.append(
+                    f"{path}:{number}: P35 `std::{m.group(1)}()` without `#include <iterator>` (only Windows builds get it from other headers);"
+                    " the size of an array is `std_size()` of core/typedefs.h"
+                )
+        if line.strip() not in added:
+            continue
+        for m in STD_NAME.finditer(line):
+            if STD_HEADERS[m.group(1)] not in includes:
+                findings.append(
+                    f"{path}:{number}: P35 `std::{m.group(1)}` without `#include <{STD_HEADERS[m.group(1)]}>` in the file"
+                    " or its own header (only Windows builds may get it from others); use the engine's own type or add the include"
+                )
+    return findings
+
+
 def check(paths: list[Path]) -> list[str]:
     findings = []
     for path in paths:
@@ -467,6 +516,7 @@ def check(paths: list[Path]) -> list[str]:
         for number in _open_string_lines(raw):
             findings.append(f"{path}:{number}: P1 string literal with a real line break; write \\n")
         code = _strip_comments(raw)
+        findings.extend(_std_include_findings(path, code))
         for m in RANGE_FOR_TEMPORARIES.finditer(code):
             line = code.count("\n", 0, m.start()) + 1
             findings.append(
