@@ -458,12 +458,136 @@ PackedStringArray ApplicationParameterServer::get_values(const String &p_name, B
 	return result;
 }
 
+String ApplicationParameterServer::quote_word(const String &p_word) {
+#ifdef WINDOWS_ENABLED
+	const String safe_characters = "_-./:=@%+\\";
+#else
+	const String safe_characters = "_-./:=@%+";
+#endif
+	bool is_safe = !p_word.is_empty() && p_word[0] != '='; // The shell of macOS looks for a program after a `=` in front.
+	for (int i = 0; i < p_word.length() && is_safe; i++) {
+		const char32_t character = p_word[i];
+		is_safe = character > 127 || is_ascii_alphanumeric_char(character) || safe_characters.contains_char(character);
+	}
+	if (is_safe) {
+		return p_word;
+	}
+
+#ifdef WINDOWS_ENABLED
+	// The rules of `CommandLineToArgvW()`: a backslash is only special in front of a double quote, there it is doubled.
+	String result = "\"";
+	int backslashes = 0;
+	for (int i = 0; i < p_word.length(); i++) {
+		const char32_t character = p_word[i];
+		if (character == '\\') {
+			backslashes++;
+		} else {
+			if (character == '"') {
+				result += String("\\").repeat(backslashes + 1);
+			}
+			backslashes = 0;
+		}
+		result += character;
+	}
+	return result + String("\\").repeat(backslashes) + "\"";
+#else
+	return "'" + p_word.replace("'", "'\\''") + "'";
+#endif
+}
+
+bool ApplicationParameterServer::_is_hidden(const Ref<ApplicationParameter> &p_parameter, const PackedStringArray &p_hidden_names) {
+	// By name only: a secret also stays one with a `=`, which the engine does not know.
+	const EngineParameter *known = _find_engine_parameter("--" + p_parameter->name);
+	if (known && known->secret) {
+		return true;
+	}
+	for (const String &name : p_hidden_names) {
+		if (_has_name(p_parameter, name)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+PackedStringArray ApplicationParameterServer::_format(const LocalVector<Ref<ApplicationParameter>> &p_parameters, BitField<ApplicationParameter::ParameterKind> p_kinds, const String &p_start_folder, bool p_is_line, const PackedStringArray &p_hidden_names) {
+	LocalVector<Ref<ApplicationParameter>> chosen;
+	for (uint32_t i = 0; i < p_parameters.size(); i++) {
+		const Ref<ApplicationParameter> &parameter = p_parameters[i];
+		if (!p_kinds.has_flag(parameter->kind)) {
+			continue;
+		}
+		uint32_t position = chosen.size();
+		if (position > 0 && parameter->name.is_empty() && !parameter->after_separator && chosen[position - 1] != p_parameters[i - 1]) {
+			// What stood in between is left out. In front of the switches, the word does not become the value of one.
+			while (position > 0 && !chosen[position - 1]->has_value()) {
+				position--;
+			}
+		}
+		chosen.insert(position, parameter);
+	}
+
+	PackedStringArray words;
+	String folder = p_start_folder;
+	bool is_after_separator = false;
+	for (const Ref<ApplicationParameter> &parameter : chosen) {
+		if (parameter->after_separator && !is_after_separator) {
+			is_after_separator = true;
+			words.push_back("--");
+		}
+
+		String value = parameter->value;
+		if (parameter->kind == ApplicationParameter::KIND_ENGINE && parameter->name == "path" && !value.is_empty() && !folder.is_empty()) {
+			if (value.is_relative_path()) {
+				value = folder.path_join(value).simplify_path();
+			}
+			folder = value; // The engine goes there at once, a second `--path` starts from it.
+		}
+
+		const bool is_hidden = p_is_line && parameter->has_value() && _is_hidden(parameter, p_hidden_names);
+		String prefix = parameter->typed_name;
+		if (parameter->value_form == ApplicationParameter::VALUE_FORM_EQUALS) {
+			prefix += "=";
+			if (is_hidden) {
+				words.push_back(quote_word(prefix) + "***");
+			} else {
+				words.push_back(p_is_line ? quote_word(prefix + value) : prefix + value);
+			}
+			continue;
+		}
+		if (!prefix.is_empty()) {
+			words.push_back(p_is_line ? quote_word(prefix) : prefix);
+		}
+		if (parameter->has_value()) {
+			words.push_back(is_hidden ? String("***") : (p_is_line ? quote_word(value) : value));
+		}
+	}
+	return words;
+}
+
+PackedStringArray ApplicationParameterServer::format_arguments(const LocalVector<Ref<ApplicationParameter>> &p_parameters, BitField<ApplicationParameter::ParameterKind> p_kinds, const String &p_start_folder) {
+	return _format(p_parameters, p_kinds, p_start_folder, false, PackedStringArray());
+}
+
+String ApplicationParameterServer::format_command_line(const LocalVector<Ref<ApplicationParameter>> &p_parameters, BitField<ApplicationParameter::ParameterKind> p_kinds, const PackedStringArray &p_hidden_names, const String &p_start_folder) {
+	return String(" ").join(_format(p_parameters, p_kinds, p_start_folder, true, p_hidden_names));
+}
+
+PackedStringArray ApplicationParameterServer::to_arguments(BitField<ApplicationParameter::ParameterKind> p_kinds) const {
+	return format_arguments(parameters, p_kinds, start_folder);
+}
+
+String ApplicationParameterServer::to_command_line(BitField<ApplicationParameter::ParameterKind> p_kinds, const PackedStringArray &p_hidden_names) const {
+	return format_command_line(parameters, p_kinds, p_hidden_names, start_folder);
+}
+
 void ApplicationParameterServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_parameter", "name", "kinds"), &ApplicationParameterServer::get_parameter, DEFVAL(ApplicationParameter::KIND_ALL));
 	ClassDB::bind_method(D_METHOD("get_parameters", "kinds"), &ApplicationParameterServer::get_parameters, DEFVAL(ApplicationParameter::KIND_ALL));
 	ClassDB::bind_method(D_METHOD("has_parameter", "name", "kinds"), &ApplicationParameterServer::has_parameter, DEFVAL(ApplicationParameter::KIND_ALL));
 	ClassDB::bind_method(D_METHOD("get_value", "name", "default_value", "kinds"), &ApplicationParameterServer::get_value, DEFVAL(Variant()), DEFVAL(ApplicationParameter::KIND_ALL));
 	ClassDB::bind_method(D_METHOD("get_values", "name", "kinds"), &ApplicationParameterServer::get_values, DEFVAL(ApplicationParameter::KIND_ALL));
+	ClassDB::bind_method(D_METHOD("to_arguments", "kinds"), &ApplicationParameterServer::to_arguments, DEFVAL(ApplicationParameter::KIND_GAME | ApplicationParameter::KIND_ENGINE));
+	ClassDB::bind_method(D_METHOD("to_command_line", "kinds", "hidden_names"), &ApplicationParameterServer::to_command_line, DEFVAL(ApplicationParameter::KIND_GAME | ApplicationParameter::KIND_ENGINE), DEFVAL(PackedStringArray()));
 }
 
 ApplicationParameterServer::ApplicationParameterServer() {

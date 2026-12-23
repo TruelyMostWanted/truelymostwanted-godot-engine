@@ -75,5 +75,35 @@
 				Returns [code]true[/code] if the parameter was passed at this start, with or without a value. It does not say whether the engine knows such a parameter.
 			</description>
 		</method>
+		<method name="to_arguments" qualifiers="const">
+			<return type="PackedStringArray" />
+			<param index="0" name="kinds" type="int" enum="ApplicationParameter.ParameterKind" is_bitfield="true" default="3" />
+			<description>
+				Returns the parameters as a list for [method OS.create_instance] and [method OS.set_restart_on_exit]. The new game gets the same parameters. [code]--[/code] is added where it is needed. A filter that matches nothing gives an empty list.
+				A relative [code]--path[/code] becomes the full path, because the game already stands in that folder. The connection to the editor is left out, unless [param kinds] contains [constant ApplicationParameter.KIND_EDITOR]. Otherwise the second game would also connect to the debugger and the Game tab.
+				[codeblocks]
+				[gdscript]
+				OS.set_restart_on_exit(true, ApplicationParameterServer.to_arguments())
+				get_tree().quit()
+				[/gdscript]
+				[csharp]
+				OS.SetRestartOnExit(restart: true, arguments: ApplicationParameterServer.ToArguments());
+				GetTree().Quit();
+				[/csharp]
+				[/codeblocks]
+				[b]Note:[/b] The list contains all values, also secret ones.
+				[b]Note:[/b] On Windows, [method OS.create_process] and [method OS.execute] lose a [code]"[/code], an empty value and a [code]\[/code] at the end. The two methods above keep them.
+			</description>
+		</method>
+		<method name="to_command_line" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="kinds" type="int" enum="ApplicationParameter.ParameterKind" is_bitfield="true" default="3" />
+			<param index="1" name="hidden_names" type="PackedStringArray" default="PackedStringArray()" />
+			<description>
+				Returns the same list as [method to_arguments] as one line of text, without the program. The quotes fit the current system: double ones for the command prompt of Windows, single ones for the shell of Linux, macOS and the others.
+				The value of every parameter in [param hidden_names] is shown as [code]***[/code]. A name that was not passed is ignored. The password of [code]--remote-fs-password[/code] is always hidden.
+				[b]Note:[/b] The line is for people, such as in a bug report. To start a game, use [method to_arguments].
+			</description>
+		</method>
 	</methods>
 </class>

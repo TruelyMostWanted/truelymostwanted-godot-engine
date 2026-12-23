@@ -39,6 +39,13 @@ TEST_FORCE_LINK(test_application_parameter_server)
 
 #include <initializer_list>
 
+#ifdef WINDOWS_ENABLED
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
+#include <shellapi.h>
+#endif
+
 namespace TestApplicationParameterServer {
 
 typedef ApplicationParameter Parameter;
@@ -54,6 +61,15 @@ struct Start {
 		}
 		server = memnew(ApplicationParameterServer);
 		server->set_start(words, "/games");
+	}
+	// The next start, with the words that this one got.
+	explicit Start(const PackedStringArray &p_words) {
+		List<String> words;
+		for (const String &word : p_words) {
+			words.push_back(word);
+		}
+		server = memnew(ApplicationParameterServer);
+		server->set_start(words, "/other");
 	}
 	~Start() { memdelete(server); }
 	ApplicationParameterServer *operator->() const { return server; }
@@ -90,6 +106,50 @@ struct MessageRecorder {
 		remove_error_handler(&handler);
 	}
 };
+
+// Splits a line into words, as the system does it before a program starts.
+PackedStringArray split_line(const String &p_line) {
+	PackedStringArray words;
+#ifdef WINDOWS_ENABLED
+	int count = 0;
+	// The first word is the program, it has other rules.
+	LPWSTR *system_words = CommandLineToArgvW((LPCWSTR)("game " + p_line).utf16().get_data(), &count);
+	REQUIRE(system_words);
+	for (int i = 1; i < count; i++) {
+		words.push_back(String::utf16((const char16_t *)system_words[i]));
+	}
+	LocalFree(system_words);
+#else
+	String word;
+	bool is_word = false;
+	bool is_quoted = false;
+	for (int i = 0; i < p_line.length(); i++) {
+		const char32_t character = p_line[i];
+		if (character == '\'') {
+			is_quoted = !is_quoted;
+			is_word = true;
+		} else if (is_quoted) {
+			word += character;
+		} else if (character == ' ') {
+			if (is_word) {
+				words.push_back(word);
+			}
+			word = String();
+			is_word = false;
+		} else {
+			if (character == '\\') {
+				i++;
+			}
+			word += p_line[i];
+			is_word = true;
+		}
+	}
+	if (is_word) {
+		words.push_back(word);
+	}
+#endif
+	return words;
+}
 
 TEST_CASE("[ApplicationParameterServer] REQ-1: Every parameter is there in its order") {
 	const Start start = { "--verbose", "--max-fps", "30", "--", "--level=2", "--name", "Red Fox", "hero.png" };
@@ -288,6 +348,71 @@ TEST_CASE("[ApplicationParameterServer] REQ-11: The filter gives game, engine an
 	CHECK(start->get_values("level", Parameter::KIND_ENGINE).is_empty());
 }
 
+TEST_CASE("[ApplicationParameterServer] REQ-5, REQ-12: The formatted list gives the same parameters") {
+	const Start start = { "-v", "--max-fps", "30", "--custom", "main.tscn", "--early= x ", "++", "--level=2", "--name", "Red Fox", "--a=x = \"y\" 'z'",
+		"--empty=", "--next", "", "--folder=C:\\my games\\", "--quote", "\\\"", "--offset", "-5", "--hardcore", "--", "hero.png" };
+	const PackedStringArray arguments = start->to_arguments();
+	CHECK(arguments == PackedStringArray({ "-v", "--max-fps", "30", "--custom", "main.tscn", "--early= x ", "--", "--level=2", "--name", "Red Fox", "--a=x = \"y\" 'z'", "--empty=", "--next", "", "--folder=C:\\my games\\", "--quote", "\\\"", "--offset", "-5", "--hardcore", "--", "hero.png" }));
+
+	const Start again(arguments);
+	CHECK(again.describe() == start.describe());
+	CHECK(again->to_arguments() == arguments);
+
+	const Start empty = {};
+	CHECK(empty->to_arguments().is_empty());
+	CHECK(start->to_arguments(Parameter::ParameterKind(0)).is_empty());
+	CHECK(start->to_arguments(Parameter::KIND_ENGINE) == PackedStringArray({ "-v", "--max-fps", "30", "main.tscn" }));
+}
+
+TEST_CASE("[ApplicationParameterServer] REQ-12: A relative path becomes a full one") {
+	const Start relative = { "--path", "../dungeon", "--", "--path", "own" };
+	CHECK(relative->to_arguments() == PackedStringArray({ "--path", "/dungeon", "--", "--path", "own" }));
+	const Start full = { "--path", "/home/me/dungeon" };
+	CHECK(full->to_arguments() == PackedStringArray({ "--path", "/home/me/dungeon" }));
+	const Start twice = { "--path", "a", "--path", "b" };
+	CHECK(twice->to_arguments() == PackedStringArray({ "--path", "/games/a", "--path", "/games/a/b" }));
+}
+
+TEST_CASE("[ApplicationParameterServer] REQ-13: The line gives the same words") {
+	const Start start = { "--max-fps", "30", "--", "--level=2", "--name", "Red Fox", "--hardcore" };
+#ifdef WINDOWS_ENABLED
+	CHECK(start->to_command_line() == "--max-fps 30 -- --level=2 --name \"Red Fox\" --hardcore");
+	CHECK(ApplicationParameterServer::quote_word("a\"b") == "\"a\\\"b\"");
+	CHECK(ApplicationParameterServer::quote_word("C:\\my games\\") == "\"C:\\my games\\\\\"");
+	CHECK(ApplicationParameterServer::quote_word("C:\\games\\") == "C:\\games\\");
+	CHECK(ApplicationParameterServer::quote_word("") == "\"\"");
+#else
+	CHECK(start->to_command_line() == "--max-fps 30 -- --level=2 --name 'Red Fox' --hardcore");
+	CHECK(ApplicationParameterServer::quote_word("it's") == "'it'\\''s'");
+	CHECK(ApplicationParameterServer::quote_word("a\\b") == "'a\\b'");
+	CHECK(ApplicationParameterServer::quote_word("") == "''");
+#endif
+	CHECK(split_line(start->to_command_line()) == start->to_arguments());
+
+	const Start special = { "--log-file", "a b.txt", "--", "--a=x = \"y\" 'z'", "--b", "", "--c=", "--d=C:\\my games\\", "--e", "\\\"", "--f", "\\\\\" \\\\",
+		"--g=$HOME & | < > * ? ; ! ( ) ` ~ #", "--h", "tab\there", "=i", "\"" };
+	CHECK(split_line(special->to_command_line()) == special->to_arguments());
+
+	const Start empty = {};
+	CHECK(empty->to_command_line() == "");
+}
+
+TEST_CASE("[ApplicationParameterServer] REQ-14: The connection to the editor is left out") {
+	const Start start = { "--remote-debug", "tcp://127.0.0.1:6007", "--headless", "--wid", "34", "--embedded", "--", "--level=2" };
+	CHECK(start->to_arguments() == PackedStringArray({ "--headless", "--", "--level=2" }));
+	CHECK(start->to_command_line() == "--headless -- --level=2");
+	CHECK(start->to_arguments(Parameter::KIND_ALL) == PackedStringArray({ "--remote-debug", "tcp://127.0.0.1:6007", "--headless", "--wid", "34", "--embedded", "--", "--level=2" }));
+	CHECK(start->to_command_line(Parameter::KIND_ALL) == "--remote-debug tcp://127.0.0.1:6007 --headless --wid 34 --embedded -- --level=2");
+	CHECK(start->to_command_line(Parameter::KIND_EDITOR) == "--remote-debug tcp://127.0.0.1:6007 --wid 34 --embedded");
+
+	// Without the words in between, a file must not become the value of the switch.
+	const Start between = { "--hardcore", "--wid", "34", "a.png", "b.png" };
+	const Start again(between->to_arguments());
+	CHECK(again->to_arguments() == PackedStringArray({ "a.png", "b.png", "--hardcore" }));
+	CHECK(again->get_values("") == between->get_values(""));
+	CHECK_FALSE(again->get_parameter("hardcore")->has_value());
+}
+
 TEST_CASE("[ApplicationParameterServer] REQ-15: A script cannot change anything") {
 	const Start start = { "--", "--level=2", "--name=Fox" };
 	const String before = start.describe();
@@ -332,6 +457,17 @@ TEST_CASE("[ApplicationParameterServer] REQ-16: No message shows a value") {
 		CHECK(message.contains("token"));
 		CHECK_FALSE(message.contains("secret"));
 	}
+}
+
+TEST_CASE("[ApplicationParameterServer] REQ-16: Values can be hidden in the line") {
+	const Start start = { "-l", "de", "--", "--name", "Red Fox", "--token=secret", "--name=Wolf", "--hardcore", "hero.png" };
+	CHECK(start->to_command_line(Parameter::KIND_ALL, { "name", "--token", "hardcore", "missing" }) == "-l de -- --name *** --token=*** --name=*** --hardcore hero.png");
+	CHECK(start->to_command_line(Parameter::KIND_ENGINE, { "language" }) == "-l ***");
+	CHECK(start->to_command_line(Parameter::KIND_ENGINE, { "name" }) == "-l de");
+
+	const Start password = { "--remote-fs-password", "secret", "--remote-fs-password=secret", "--", "--remote-fs-password", "secret" };
+	CHECK(password->to_command_line() == "--remote-fs-password *** --remote-fs-password=*** -- --remote-fs-password ***");
+	CHECK_MESSAGE(password->to_arguments().has("secret"), "The next start needs the real value.");
 }
 
 TEST_CASE("[ApplicationParameterServer] REQ-24: The two lists of OS stay the same") {
