@@ -120,6 +120,19 @@ static void _register_transfer_classes() {
 	}
 }
 
+// A table with these columns; without types they have none.
+static SQLiteDatabaseDockSchema::TableSpec _make_table(const String &p_name, const PackedStringArray &p_columns, const PackedStringArray &p_types = PackedStringArray()) {
+	SQLiteDatabaseDockSchema::TableSpec table;
+	table.name = p_name;
+	for (int i = 0; i < p_columns.size(); i++) {
+		SQLiteDatabaseDockSchema::ColumnSpec column;
+		column.name = p_columns[i];
+		column.type = i < p_types.size() ? p_types[i] : String();
+		table.columns.push_back(column);
+	}
+	return table;
+}
+
 // Collects `p_value`, creates the table `p_table` with the collected columns (no declared types) and inserts the rows.
 static Ref<SQLiteDatabase> _create_from(const String &p_path, const String &p_table, const Variant &p_value, PackedStringArray &r_columns) {
 	String key;
@@ -127,13 +140,10 @@ static Ref<SQLiteDatabase> _create_from(const String &p_path, const String &p_ta
 	String message;
 	REQUIRE_MESSAGE(DataSaveInSQLiteDatabaseDialog::collect_rows(p_value, key, rows, r_columns, message), message);
 	REQUIRE(rows.size() == 1);
-	PackedStringArray definitions;
-	for (const String &name : r_columns) {
-		definitions.push_back("\"" + name + "\"");
-	}
+	const SQLiteDatabaseDockSchema::TableSpec table = _make_table(p_table, r_columns);
 	Ref<SQLiteDatabase> db = _open(p_path, SQLiteDatabase::OPEN_MODE_CREATE);
 	int inserted = -1;
-	CHECK_MESSAGE(DataCreateTableDialog::create_and_insert(db, p_table, definitions, r_columns, r_columns, rows, inserted, message) == OK, message);
+	CHECK_MESSAGE(DataCreateTableDialog::create_and_insert(db, table, r_columns, rows, inserted, message) == OK, message);
 	CHECK(inserted == 1);
 	return db;
 }
@@ -145,15 +155,42 @@ TEST_CASE("[Editor][DataCreateTableDialog] Create and Insert into an existing ta
 	REQUIRE(db->execute("INSERT INTO t (id) VALUES (1), (2);") == OK);
 	Array rows;
 	rows.push_back(_row({ { "id", 5 } }));
-	const PackedStringArray definitions = { "\"id\" INTEGER" };
-	const PackedStringArray names = { "id" };
 	const PackedStringArray entries = { "id" };
 	int inserted = -1;
 	String message;
-	CHECK(DataCreateTableDialog::create_and_insert(db, "t", definitions, names, entries, rows, inserted, message) == ERR_ALREADY_EXISTS);
+	CHECK(DataCreateTableDialog::create_and_insert(db, _make_table("t", entries, { "INTEGER" }), entries, rows, inserted, message) == ERR_ALREADY_EXISTS);
 	CHECK(inserted == 0);
 	CHECK(message.contains("exists already"));
 	CHECK(_count(db, "t") == 2);
+	db->close();
+	db.unref();
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[Editor][DataCreateTableDialog] A table written as SQL keeps its rules and takes the rows, all or none (#2800)") {
+	const String path = _fresh_path("transfer_2800.db");
+	SQLiteDatabaseDockSchema::TableSpec table;
+	String message;
+	const String sql = "CREATE TABLE swords (id INTEGER PRIMARY KEY AUTOINCREMENT, price DECIMAL(10, 2) CHECK (price >= 0), note TEXT DEFAULT 'none');";
+	REQUIRE_MESSAGE(SQLiteDatabaseDockSchema::read_create_sql(sql, table, message) == OK, message);
+	const PackedStringArray entries = { "id", "price", "unknown" };
+	Array rows;
+	rows.push_back(_row({ { "id", 1 }, { "price", 5 }, { "unknown", 7 } }));
+	rows.push_back(_row({ { "id", 2 }, { "price", -1 }, { "unknown", 7 } }));
+	Ref<SQLiteDatabase> db = _open(path, SQLiteDatabase::OPEN_MODE_CREATE);
+	int inserted = -1;
+
+	// The second row breaks the CHECK: neither the table nor the first row stays.
+	CHECK(DataCreateTableDialog::create_and_insert(db, table, entries, rows, inserted, message) != OK);
+	CHECK(inserted == 0);
+	CHECK_MESSAGE(message.contains("CHECK"), message);
+	CHECK_FALSE(db->has_table("swords"));
+
+	rows.remove_at(1);
+	CHECK_MESSAGE(DataCreateTableDialog::create_and_insert(db, table, entries, rows, inserted, message) == OK, message);
+	CHECK(inserted == 1);
+	CHECK(String(Dictionary(db->query("SELECT note FROM swords")[0]).get("note", "")) == "none");
+	CHECK(db->execute("INSERT INTO swords (price) VALUES (-1);") != OK);
 	db->close();
 	db.unref();
 	DirAccess::remove_absolute(path);
@@ -217,9 +254,8 @@ TEST_CASE("[Editor][DataCreateTableDialog] A Dictionary becomes columns and rows
 
 	const String path = _fresh_path("transfer_q6_dict.db");
 	Ref<SQLiteDatabase> db = _open(path, SQLiteDatabase::OPEN_MODE_CREATE);
-	const PackedStringArray definitions = { "\"a\" INTEGER", "\"b\" TEXT" };
 	int inserted = -1;
-	CHECK(DataCreateTableDialog::create_and_insert(db, "d", definitions, columns, columns, rows, inserted, message) == OK);
+	CHECK(DataCreateTableDialog::create_and_insert(db, _make_table("d", columns, { "INTEGER", "TEXT" }), columns, rows, inserted, message) == OK);
 	CHECK(inserted == 1);
 	CHECK(_count(db, "d") == 1);
 	CHECK(String(Dictionary(db->query("SELECT b FROM d")[0]).get("b", "")) == "x");
@@ -325,7 +361,7 @@ TEST_CASE("[Editor][DataInsertIntoTableDialog] A database held by a data request
 	CHECK(inserted == 0);
 	CHECK_FALSE(message.is_empty());
 	const PackedStringArray names = { "id", "v" };
-	CHECK(DataCreateTableDialog::create_and_insert(db, "u", { "\"id\" INTEGER", "\"v\" TEXT" }, names, names, rows, inserted, message) == ERR_BUSY);
+	CHECK(DataCreateTableDialog::create_and_insert(db, _make_table("u", names, { "INTEGER", "TEXT" }), names, rows, inserted, message) == ERR_BUSY);
 	CHECK(inserted == 0);
 	CHECK_FALSE(message.is_empty());
 	db->set_held_by(ObjectID());

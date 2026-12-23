@@ -49,6 +49,7 @@
 #include "core/object/script_language.h"
 #include "core/os/os.h"
 #include "scene/gui/data_table_grid.h"
+#include "scene/gui/label.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "tests/test_macros.h"
@@ -1402,9 +1403,9 @@ TEST_CASE("[SceneTree][SQLiteDatabaseDock] New Table: the list refuses what SQLi
 	CHECK(editor->get_table().columns[1].name == "price");
 	CHECK(editor->get_problem().is_empty());
 
-	CHECK_FALSE(editor->can_remove_column(2)); // The rule of `price` names it.
-	CHECK(editor->can_remove_column(1)); // Only its own rule names it.
-	CHECK(editor->can_remove_column(3));
+	CHECK(editor->get_rules_naming(2) == PackedStringArray({ "CHECK (price > cost)" })); // The rule of `price`, not the text in the rule of `name`.
+	CHECK(editor->get_rules_naming(1).is_empty()); // Only its own rule names it.
+	CHECK(editor->get_rules_naming(3).is_empty());
 	CHECK(editor->rename_column(2, "worth"));
 	CHECK(editor->get_table().columns[1].extra_sql == "CHECK (price > worth)");
 	CHECK(editor->set_column_key(0, Key::NONE)); // AUTOINCREMENT goes with the key.
@@ -1415,6 +1416,39 @@ TEST_CASE("[SceneTree][SQLiteDatabaseDock] New Table: the list refuses what SQLi
 	CHECK(editor->rename_column(2, "cost"));
 	CHECK(editor->get_table().name.is_empty());
 	CHECK(editor->get_problem().is_empty());
+	memdelete(editor);
+}
+
+TEST_CASE("[SceneTree][SQLiteDatabaseDock] New Table: the trash button refuses a column a rule still names and shows the rule (REQ-17, #2800)") {
+	SQLiteTableEditor *editor = memnew(SQLiteTableEditor);
+	auto shows = [editor](const String &p_text) {
+		const TypedArray<Node> labels = editor->find_children("*", "Label", true, false);
+		for (int i = 0; i < labels.size(); i++) {
+			const Label *label = Object::cast_to<Label>(labels[i]);
+			if (label && label->get_text().contains(p_text)) {
+				return true;
+			}
+		}
+		return false;
+	};
+	editor->set_table(_read_table("CREATE TABLE swords (id INTEGER PRIMARY KEY, price REAL CHECK (price > cost), cost REAL, shop_id INTEGER, note TEXT, UNIQUE (cost, shop_id));"));
+	CHECK_FALSE(editor->remove_column(2));
+	CHECK(editor->get_table().columns.size() == 5);
+	CHECK(shows("CHECK (price > cost)"));
+	CHECK(shows("UNIQUE (cost, shop_id)"));
+	CHECK(editor->get_problem().is_empty()); // The table itself is still fine.
+
+	CHECK_FALSE(editor->remove_column(3));
+	CHECK_FALSE(shows("CHECK (price > cost)"));
+	CHECK(shows("UNIQUE (cost, shop_id)"));
+
+	// A column no other rule names goes, and the message with it.
+	CHECK(editor->remove_column(4));
+	CHECK_FALSE(shows("UNIQUE (cost, shop_id). Change"));
+	CHECK(editor->remove_column(1));
+	CHECK_FALSE(editor->remove_column(1)); // The table rule still names `cost`.
+	CHECK(editor->get_table().extra_sql.size() == 1);
+	CHECK(editor->get_table().columns.size() == 3);
 	memdelete(editor);
 }
 
