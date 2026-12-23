@@ -33,6 +33,7 @@
 		[b]Note:[/b] Headers are saved as they came from the server. [code]Set-Cookie[/code] and others can hold a secret. Remove them with [method remove_header] before the file goes into a repository or to somebody else.
 		[b]Note:[/b] A [code].tres[/code] or [code].res[/code] file can contain a script. Load only files that your game or your project wrote.
 		[b]Note:[/b] Use one response in one thread at a time.
+		[b]Note:[/b] On the web, [code]user://[/code] is kept by the browser until the player deletes the data of the page.
 	</description>
 	<tutorials>
 	</tutorials>
@@ -49,12 +50,6 @@
 			<return type="Variant" />
 			<description>
 				Parses the [member body] as JSON and returns the result, or [code]null[/code] if the body is empty or not valid JSON. No error is printed for a body that is not JSON.
-			</description>
-		</method>
-		<method name="get_text" qualifiers="const">
-			<return type="String" />
-			<description>
-				Returns the [member body] decoded as UTF-8 text.
 			</description>
 		</method>
 		<method name="is_success" qualifiers="const">
@@ -92,7 +87,7 @@
 		</method>
 	</methods>
 	<members>
-		<member name="body" type="PackedByteArray" setter="set_body" getter="get_body" default="PackedByteArray()">
+		<member name="body" type="PackedByteArray" setter="set_body" getter="get_body">
 			The body as bytes. It is already decompressed if the server sent it compressed. It is empty if [member HTTPRequest.download_file] was set. [member text] shows the same body as text.
 			It is saved and shown in the inspector only when the body cannot be saved as [member text].
 		</member>
@@ -118,7 +113,7 @@
 			It is never saved and never copied by [method Resource.duplicate], because it can hold keys and passwords. After loading it is [code]null[/code].
 		</member>
 		<member name="text" type="String" setter="set_text" getter="get_text" default="&quot;&quot;">
-			The body as UTF-8 text. Setting it replaces [member body]. Bytes that are no UTF-8 are shown with replacement characters, [member body] keeps them unchanged.
+			The [member body] decoded as UTF-8 text. Setting it replaces [member body]. Bytes that are no UTF-8 are shown with replacement characters, [member body] keeps them unchanged.
 			It is saved instead of [member body] if the text gives exactly the same bytes back, has no carriage return and at most 64 KiB. So a JSON answer is readable in the [code].tres[/code] file.
 		</member>
 	</members>

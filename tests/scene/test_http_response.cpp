@@ -331,10 +331,16 @@ TEST_CASE("[HTTPResponse] Headers stay the same in both lists") {
 	response->set_header("", "a");
 	response->set_header("A:B", "a");
 	response->set_header("A\nB", "a");
+	response->set_header("A\n", "x");
+	response->set_header("\r\nA", "x");
+	response->set_header(" ", "a");
 	response->set_header("Content-Type", "x\r\ny");
 	ERR_PRINT_ON;
 	CHECK(response->get_raw_headers() == with_json);
 	CHECK(response->get_headers().size() == 1);
+
+	response->set_header(" X-Space ", "1");
+	CHECK(response->get_raw_headers()[2] == "X-Space: 1");
 
 	// The dictionary is a copy.
 	response->get_headers().erase("content-type");
@@ -360,6 +366,8 @@ TEST_CASE("[HTTPResponse] set_headers writes the lines anew") {
 	mixed[""] = "a";
 	mixed["A:B"] = "b";
 	mixed["C\nD"] = "c";
+	mixed["F\n"] = "f";
+	mixed["\r\nG"] = "g";
 	mixed["E"] = "x\ny";
 	mixed["Ok"] = "1";
 	ERR_PRINT_OFF;
@@ -435,6 +443,130 @@ TEST_CASE("[HTTPResponse] Only one body row is shown and saved") {
 	CHECK(http_response_property(response, "body").usage == PROPERTY_USAGE_DEFAULT);
 
 	SIGNAL_UNWATCH(*response, "property_list_changed");
+}
+
+TEST_CASE("[HTTPResponse] Loading again with CACHE_MODE_REPLACE gives exactly the values of the file") {
+	for (const String extension : { "tres", "res" }) {
+		CAPTURE(extension);
+		const String path = TestUtils::get_temp_path("http_response_replace." + extension);
+
+		Ref<HTTPResponse> old_answer;
+		old_answer.instantiate();
+		old_answer->set_result(HTTPRequest::RESULT_TIMEOUT);
+		old_answer->set_status_code(404);
+		old_answer->set_raw_headers({ "X-Old: 1" });
+		old_answer->set_body(http_response_bytes({ 137, 80, 78, 71 }));
+		REQUIRE(ResourceSaver::save(old_answer, path) == OK);
+		Ref<HTTPResponse> cached = ResourceLoader::load(path);
+		REQUIRE(cached.is_valid());
+		REQUIRE(cached->get_status_code() == 404);
+
+		Ref<HTTPResponse> new_answer;
+		new_answer.instantiate();
+		REQUIRE(ResourceSaver::save(new_answer, path) == OK);
+		Ref<HTTPResponse> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_REPLACE);
+		REQUIRE(loaded.is_valid());
+		CHECK(loaded == cached);
+		CHECK(loaded->get_result() == HTTPRequest::RESULT_SUCCESS);
+		CHECK(loaded->get_status_code() == 200);
+		CHECK(loaded->get_raw_headers().is_empty());
+		CHECK(loaded->get_headers().is_empty());
+		CHECK(loaded->get_body().is_empty());
+		CHECK(http_response_property(loaded, "text").usage == PROPERTY_USAGE_DEFAULT);
+		CHECK(http_response_property(loaded, "body").usage == PROPERTY_USAGE_NONE);
+	}
+}
+
+TEST_CASE("[HTTPResponse] reset_state() also removes the request") {
+	Ref<HTTPRequestTarget> request;
+	request.instantiate();
+	Ref<HTTPResponse> response = HTTPResponse::create(HTTPRequest::RESULT_SUCCESS, 404, { "X-A: 1" }, String("x").to_utf8_buffer(), request);
+	response->reset_state();
+	CHECK(response->get_target().is_null());
+	CHECK(response->get_status_code() == 200);
+	CHECK(response->get_headers().is_empty());
+	CHECK(response->get_text() == "");
+}
+
+TEST_CASE("[HTTPResponse] Saving a request stays as it is") {
+	Ref<HTTPRequestTarget> request;
+	request.instantiate();
+	request->set_url("https://example.com/api");
+	request->set_method(HTTPClient::METHOD_POST);
+	Dictionary request_headers;
+	request_headers["X-Game"] = "demo";
+	request->set_headers(request_headers);
+	request->set_body_type(HTTPRequestTarget::BODY_TYPE_TEXT);
+	request->set_body_text("hello");
+	Ref<HTTPResponse> response = HTTPResponse::create(HTTPRequest::RESULT_SUCCESS, 200, PackedStringArray(), String("ok").to_utf8_buffer(), request);
+
+	for (const String extension : { "tres", "res" }) {
+		CAPTURE(extension);
+		CHECK(http_response_reload(response, extension)->get_text() == "ok");
+
+		const String path = TestUtils::get_temp_path("http_response_request." + extension);
+		REQUIRE(ResourceSaver::save(request, path) == OK);
+		Ref<HTTPRequestTarget> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		REQUIRE(loaded.is_valid());
+		CHECK(loaded->get_url() == "https://example.com/api");
+		CHECK(loaded->get_method() == HTTPClient::METHOD_POST);
+		CHECK(loaded->get_headers() == request_headers);
+		CHECK(loaded->get_body_type() == HTTPRequestTarget::BODY_TYPE_TEXT);
+		CHECK(loaded->get_body_text() == "hello");
+	}
+}
+
+TEST_CASE("[HTTPResponse] changed is sent once for each new value") {
+	Ref<HTTPResponse> response;
+	response.instantiate();
+	Array one_emission;
+	one_emission.push_back(Array());
+	Dictionary headers;
+	headers["X-A"] = "1";
+	const PackedByteArray bytes = http_response_bytes({ 137, 80, 78, 71 });
+	SIGNAL_WATCH(*response, "changed");
+
+	response->set_result(HTTPRequest::RESULT_TIMEOUT);
+	SIGNAL_CHECK("changed", one_emission);
+	response->set_result(HTTPRequest::RESULT_TIMEOUT);
+	SIGNAL_CHECK_FALSE("changed");
+
+	response->set_status_code(404);
+	SIGNAL_CHECK("changed", one_emission);
+	response->set_status_code(404);
+	SIGNAL_CHECK_FALSE("changed");
+
+	response->set_headers(headers);
+	SIGNAL_CHECK("changed", one_emission);
+	response->set_headers(headers);
+	SIGNAL_CHECK_FALSE("changed");
+
+	response->set_raw_headers({ "X-B: 2" });
+	SIGNAL_CHECK("changed", one_emission);
+	response->set_raw_headers({ "X-B: 2" });
+	SIGNAL_CHECK_FALSE("changed");
+
+	response->set_header("X-C", "3");
+	SIGNAL_CHECK("changed", one_emission);
+	response->set_header("X-C", "3");
+	SIGNAL_CHECK_FALSE("changed");
+
+	response->remove_header("X-Missing");
+	SIGNAL_CHECK_FALSE("changed");
+	response->remove_header("x-c");
+	SIGNAL_CHECK("changed", one_emission);
+
+	response->set_body(bytes);
+	SIGNAL_CHECK("changed", one_emission);
+	response->set_body(bytes);
+	SIGNAL_CHECK_FALSE("changed");
+
+	response->set_text("ok");
+	SIGNAL_CHECK("changed", one_emission);
+	response->set_text("ok");
+	SIGNAL_CHECK_FALSE("changed");
+
+	SIGNAL_UNWATCH(*response, "changed");
 }
 
 } // namespace TestHTTPResponse
