@@ -34,6 +34,7 @@ TEST_FORCE_LINK(test_sprite_set)
 
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
+#include "core/object/class_db.h"
 #include "scene/resources/2d/sprite_set.h"
 #include "scene/resources/atlas_texture.h"
 #include "scene/resources/canvas_item_material.h"
@@ -95,6 +96,18 @@ TEST_CASE("[SceneTree][SpriteSet] An entry has its own size, standing point, sor
 	const Ref<Texture2D> texture = make_texture(Size2(33, 48));
 	CHECK(tree->get_texture_rect(texture) == Rect2(-17, -48, 33, 48));
 	CHECK(mouse->get_texture_rect(texture) == Rect2(0, -2, 8, 4));
+}
+
+TEST_CASE("[SceneTree][SpriteSet] The Inspector lists the properties of an entry in the planned order") {
+	List<PropertyInfo> properties;
+	ClassDB::get_property_list(SpriteSetEntry::get_class_static(), &properties, true);
+	Vector<String> names;
+	for (const PropertyInfo &property : properties) {
+		if (property.usage & PROPERTY_USAGE_EDITOR) {
+			names.push_back(property.name);
+		}
+	}
+	CHECK(String(", ").join(names) == "texture, sprite_frames, animation, size, origin_ratio, y_sort_origin, material");
 }
 
 TEST_CASE("[SceneTree][SpriteSet] An unknown animation falls back to the one of the entry, then to the first one") {
