@@ -32,11 +32,16 @@
 
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
-#include "core/templates/hash_set.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
 #include "scene/scene_string_names.h"
 #include "servers/rendering/rendering_server.h"
+
+// Far outside of what a float can place exactly, all is one row or quadrant.
+static int32_t floor_to_int(real_t p_value) {
+	constexpr real_t LIMIT = 1 << 30;
+	return (int32_t)CLAMP(Math::floor(p_value), -LIMIT, LIMIT);
+}
 
 /////////////////////////////// Following the lists //////////////////////////////
 
@@ -137,6 +142,7 @@ void SpriteLayer::_follow_set() {
 	}
 	seen_set_version = sprite_set->get_version();
 	looks.clear();
+	image_reach = -1;
 	if (rebuild || placed_sprites.is_null()) {
 		return;
 	}
@@ -188,6 +194,7 @@ void SpriteLayer::_clear_rows() {
 void SpriteLayer::_place_all() {
 	_clear_rows();
 	looks.clear();
+	image_reach = -1;
 	rebuild = false;
 	seen_set_version = sprite_set.is_valid() ? sprite_set->get_version() : 0;
 	seen_sprites_version = placed_sprites.is_valid() ? placed_sprites->get_version() : 0;
@@ -203,16 +210,13 @@ void SpriteLayer::_place_all() {
 
 void SpriteLayer::_place(const PlacedSprites::Sprite &p_sprite) {
 	const Look *look = _find_look(p_sprite.entry);
-	if (!look) {
-		_take_out(p_sprite.id); // It stays in the list and comes back with its entry.
+	if (!look || (!disabled_quadrants.is_empty() && disabled_quadrants.has(_get_quadrant_at(p_sprite.position)))) {
+		_take_out(p_sprite.id); // It stays in the list and comes back with its entry or its quadrant.
 		return;
 	}
 
-	int32_t row = 0; // Without sorting, all sprites are in one row.
-	if (is_y_sort_enabled()) {
-		constexpr real_t LIMIT = 1 << 30;
-		row = (int32_t)CLAMP(Math::floor(_get_sort_y(p_sprite, *look)), -LIMIT, LIMIT);
-	}
+	// Without sorting, all sprites are in one row.
+	const int32_t row = is_y_sort_enabled() ? floor_to_int(_get_sort_y(p_sprite, *look)) : 0;
 	int32_t *old_row = sprite_rows.getptr(p_sprite.id);
 	if (!old_row) {
 		sprite_rows.insert(p_sprite.id, row);
@@ -568,17 +572,15 @@ bool SpriteLayer::_get_drawing(const PlacedSprites::Sprite &p_sprite, const Look
 		const uint32_t *slot = animated_slots.getptr(p_sprite.id);
 		const Ref<SpriteFrames> frames = p_look.entry->get_sprite_frames();
 		const StringName animation = p_look.entry->resolve_animation(placed_sprites->get_animation_name(p_sprite.animation));
-		if (!slot || !frames->has_animation(animation)) {
-			return false;
+		if (slot && frames->has_animation(animation)) {
+			r_drawing.texture = frames->get_frame_texture(animation, animated_sprites[*slot].frame);
+		} else {
+			r_drawing.texture = Ref<Texture2D>();
 		}
-		r_drawing.texture = frames->get_frame_texture(animation, animated_sprites[*slot].frame);
 		r_drawing.rect = p_look.entry->get_texture_rect(r_drawing.texture);
 	} else {
 		r_drawing.texture = p_look.texture;
 		r_drawing.rect = p_look.texture_rect;
-	}
-	if (r_drawing.texture.is_null()) {
-		return false;
 	}
 
 	// A flip mirrors the image around the feet. The renderer turns the image for a negative size and leaves the position.
@@ -592,7 +594,291 @@ bool SpriteLayer::_get_drawing(const PlacedSprites::Sprite &p_sprite, const Look
 		rect.size.y = -rect.size.y;
 	}
 	rect.position += _get_drawn_position(p_sprite);
-	return true;
+	return r_drawing.texture.is_valid();
+}
+
+/////////////////////////////// Quadrants ////////////////////////////////////////
+
+Vector2i SpriteLayer::_get_quadrant_at(const Vector2 &p_position) const {
+	const Vector2 place = (p_position - first_quadrant.position) / first_quadrant.size;
+	Vector2i quadrant(floor_to_int(place.x), floor_to_int(place.y));
+	// The same rules as for the coordinates of a TileSet.
+	if (quadrant_swap_x_and_y_axis) {
+		SWAP(quadrant.x, quadrant.y);
+	}
+	if (quadrant_flip_x) {
+		quadrant.x = -quadrant.x;
+	}
+	if (quadrant_flip_y) {
+		quadrant.y = -quadrant.y;
+	}
+	return quadrant;
+}
+
+Vector2i SpriteLayer::get_quadrant_at(const Vector2 &p_position) const {
+	ERR_FAIL_COND_V_MSG(!p_position.is_finite(), Vector2i(), vformat("The position must be finite, but it is %s.", p_position));
+	return _get_quadrant_at(p_position);
+}
+
+Rect2 SpriteLayer::get_quadrant_rect(const Vector2i &p_quadrant) const {
+	Vector2 place = p_quadrant; // As floats, because the smallest integer cannot be turned around.
+	if (quadrant_flip_x) {
+		place.x = -place.x;
+	}
+	if (quadrant_flip_y) {
+		place.y = -place.y;
+	}
+	if (quadrant_swap_x_and_y_axis) {
+		SWAP(place.x, place.y);
+	}
+	return Rect2(first_quadrant.position + place * first_quadrant.size, first_quadrant.size);
+}
+
+void SpriteLayer::_place_in_quadrants(const HashSet<Vector2i> &p_quadrants) {
+	if (rebuild || placed_sprites.is_null()) {
+		return;
+	}
+	_follow();
+	for (const PlacedSprites::Sprite &sprite : placed_sprites->get_sprites()) {
+		if (p_quadrants.has(_get_quadrant_at(sprite.position))) {
+			_place(sprite);
+		}
+	}
+	_queue_update();
+}
+
+void SpriteLayer::_forget_disabled_quadrants() {
+	if (disabled_quadrants.is_empty()) {
+		return;
+	}
+	WARN_PRINT("The quadrants of the SpriteLayer have other numbers now, so all of them are on again.");
+	const HashSet<Vector2i> changed(disabled_quadrants);
+	disabled_quadrants.clear();
+	_place_in_quadrants(changed);
+	notify_property_list_changed();
+}
+
+void SpriteLayer::set_first_quadrant(const Rect2 &p_value) {
+	ERR_FAIL_COND_MSG(!p_value.is_finite() || p_value.size.x <= 0 || p_value.size.y <= 0, vformat("The first quadrant must be finite and have a size, but it is %s.", p_value));
+	if (first_quadrant == p_value) {
+		return;
+	}
+	_forget_disabled_quadrants();
+	first_quadrant = p_value;
+}
+
+void SpriteLayer::set_quadrant_swap_x_and_y_axis(bool p_value) {
+	if (quadrant_swap_x_and_y_axis == p_value) {
+		return;
+	}
+	_forget_disabled_quadrants();
+	quadrant_swap_x_and_y_axis = p_value;
+}
+
+void SpriteLayer::set_quadrant_flip_x(bool p_value) {
+	if (quadrant_flip_x == p_value) {
+		return;
+	}
+	_forget_disabled_quadrants();
+	quadrant_flip_x = p_value;
+}
+
+void SpriteLayer::set_quadrant_flip_y(bool p_value) {
+	if (quadrant_flip_y == p_value) {
+		return;
+	}
+	_forget_disabled_quadrants();
+	quadrant_flip_y = p_value;
+}
+
+void SpriteLayer::set_disabled_quadrants(const TypedArray<Vector2i> &p_value) {
+	HashSet<Vector2i> disabled;
+	HashSet<Vector2i> changed;
+	for (const Variant &value : p_value) {
+		const Vector2i quadrant = value;
+		disabled.insert(quadrant);
+		if (!disabled_quadrants.has(quadrant)) {
+			changed.insert(quadrant);
+		}
+	}
+	for (const Vector2i &quadrant : disabled_quadrants) {
+		if (!disabled.has(quadrant)) {
+			changed.insert(quadrant);
+		}
+	}
+	if (changed.is_empty()) {
+		return;
+	}
+	disabled_quadrants = disabled;
+	_place_in_quadrants(changed);
+	notify_property_list_changed();
+}
+
+TypedArray<Vector2i> SpriteLayer::get_disabled_quadrants() const {
+	LocalVector<Vector2i> sorted; // So a saved scene does not change by itself.
+	for (const Vector2i &quadrant : disabled_quadrants) {
+		sorted.push_back(quadrant);
+	}
+	sorted.sort();
+	TypedArray<Vector2i> ret;
+	for (const Vector2i &quadrant : sorted) {
+		ret.push_back(quadrant);
+	}
+	return ret;
+}
+
+void SpriteLayer::set_quadrant_enabled(const Vector2i &p_quadrant, bool p_enabled) {
+	set_quadrants_enabled(Rect2i(p_quadrant, Vector2i(1, 1)), p_enabled);
+}
+
+void SpriteLayer::set_quadrants_enabled(const Rect2i &p_quadrants, bool p_enabled) {
+	ERR_FAIL_COND_MSG(p_quadrants.size.x < 0 || p_quadrants.size.y < 0, vformat("A block of quadrants must not have a negative size, but it is %s.", p_quadrants));
+	const int64_t end_x = (int64_t)p_quadrants.position.x + p_quadrants.size.x;
+	const int64_t end_y = (int64_t)p_quadrants.position.y + p_quadrants.size.y;
+	HashSet<Vector2i> changed;
+	if (p_enabled) {
+		for (const Vector2i &quadrant : disabled_quadrants) {
+			if (quadrant.x >= p_quadrants.position.x && quadrant.x < end_x && quadrant.y >= p_quadrants.position.y && quadrant.y < end_y) {
+				changed.insert(quadrant);
+			}
+		}
+		for (const Vector2i &quadrant : changed) {
+			disabled_quadrants.erase(quadrant);
+		}
+	} else {
+		for (int64_t y = p_quadrants.position.y; y < end_y; y++) {
+			for (int64_t x = p_quadrants.position.x; x < end_x; x++) {
+				const Vector2i quadrant((int32_t)x, (int32_t)y);
+				if (!disabled_quadrants.has(quadrant)) {
+					disabled_quadrants.insert(quadrant);
+					changed.insert(quadrant);
+				}
+			}
+		}
+	}
+	if (!changed.is_empty()) {
+		_place_in_quadrants(changed);
+		notify_property_list_changed();
+	}
+}
+
+bool SpriteLayer::is_quadrant_enabled(const Vector2i &p_quadrant) const {
+	return !disabled_quadrants.has(p_quadrant);
+}
+
+/////////////////////////////// Finding //////////////////////////////////////////
+
+real_t SpriteLayer::_get_image_reach() {
+	if (image_reach >= 0 || sprite_set.is_null()) {
+		return image_reach;
+	}
+	image_reach = 0;
+	for (const int32_t id : sprite_set->get_entry_ids()) {
+		const Ref<SpriteSetEntry> entry = sprite_set->get_entry(id);
+		LocalVector<Ref<Texture2D>> textures;
+		const Ref<SpriteFrames> frames = entry->get_sprite_frames();
+		if (frames.is_null()) {
+			textures.push_back(entry->get_texture());
+		} else {
+			for (const String &animation : frames->get_animation_names()) {
+				for (int i = 0; i < frames->get_frame_count(animation); i++) {
+					textures.push_back(frames->get_frame_texture(animation, i));
+				}
+			}
+		}
+		for (const Ref<Texture2D> &texture : textures) {
+			// Both edges count for both directions, because a sprite can be flipped.
+			const Rect2 rect = entry->get_texture_rect(texture);
+			const real_t reach = MAX(Math::abs(rect.position.y), Math::abs(rect.position.y + rect.size.y));
+			image_reach = MAX(image_reach, reach + Math::abs((real_t)entry->get_y_sort_origin()));
+		}
+	}
+	return image_reach;
+}
+
+void SpriteLayer::_find_drawn_sprites(const Rect2 &p_rect, bool p_only_position) {
+	row_sprites.clear();
+	if (!is_visible_in_tree()) {
+		return;
+	}
+	_follow();
+
+	int32_t first_row = 0;
+	int32_t last_row = 0;
+	if (is_y_sort_enabled()) {
+		const real_t reach = _get_image_reach();
+		first_row = floor_to_int(p_rect.position.y - reach);
+		last_row = floor_to_int(p_rect.position.y + p_rect.size.y + reach);
+	}
+	LocalVector<int32_t> numbers;
+	if ((int64_t)last_row - first_row < (int64_t)rows.size()) {
+		for (int32_t number = first_row; number <= last_row; number++) {
+			if (rows.has(number)) {
+				numbers.push_back(number);
+			}
+		}
+	} else {
+		for (const KeyValue<int32_t, Row> &kv : rows) {
+			if (kv.key >= first_row && kv.key <= last_row) {
+				numbers.push_back(kv.key);
+			}
+		}
+	}
+
+	for (const int32_t number : numbers) {
+		for (const int32_t id : rows[number].sprites) {
+			// A changed row still holds what left it, until it is sorted at the end of the frame.
+			const int32_t *current_row = sprite_rows.getptr(id);
+			if (!current_row || *current_row != number) {
+				continue;
+			}
+			RowSprite found;
+			found.id = id;
+			found.sprite = placed_sprites->find_sprite(id);
+			const Look &look = *_find_look(found.sprite->entry);
+			Drawing drawn;
+			if (!_get_drawing(*found.sprite, look, drawn)) {
+				continue;
+			}
+			const Rect2 rect(drawn.rect.position, drawn.rect.size.abs());
+			if (p_only_position ? rect.has_point(p_rect.position) : rect.intersects(p_rect)) {
+				found.y = is_y_sort_enabled() ? _get_sort_y(*found.sprite, look) : 0;
+				row_sprites.push_back(found);
+			}
+		}
+	}
+	row_sprites.sort();
+}
+
+Rect2 SpriteLayer::get_sprite_rect(int p_sprite) const {
+	const PlacedSprites::Sprite *sprite = placed_sprites.is_valid() ? placed_sprites->find_sprite(p_sprite) : nullptr;
+	ERR_FAIL_NULL_V_MSG(sprite, Rect2(), vformat("There is no sprite %d.", p_sprite));
+	SpriteLayer *self = const_cast<SpriteLayer *>(this); // Only takes over what changed since the last frame.
+	self->_follow();
+	const Look *look = self->_find_look(sprite->entry);
+	ERR_FAIL_NULL_V_MSG(look, Rect2(), vformat("The SpriteSet has no entry %d for sprite %d.", sprite->entry, p_sprite));
+	Drawing drawn;
+	_get_drawing(*sprite, *look, drawn);
+	return Rect2(drawn.rect.position, drawn.rect.size.abs());
+}
+
+int SpriteLayer::get_sprite_at(const Vector2 &p_position) const {
+	ERR_FAIL_COND_V_MSG(!p_position.is_finite(), -1, vformat("The position must be finite, but it is %s.", p_position));
+	const_cast<SpriteLayer *>(this)->_find_drawn_sprites(Rect2(p_position, Size2()), true);
+	return row_sprites.is_empty() ? -1 : row_sprites[row_sprites.size() - 1].id;
+}
+
+PackedInt32Array SpriteLayer::get_sprites_in_rect(const Rect2 &p_rect) const {
+	PackedInt32Array ids;
+	ERR_FAIL_COND_V_MSG(!p_rect.is_finite(), ids, vformat("The rectangle must be finite, but it is %s.", p_rect));
+	const_cast<SpriteLayer *>(this)->_find_drawn_sprites(p_rect.abs(), false);
+	for (const RowSprite &found : row_sprites) {
+		// Twice if it left its row and came back in this frame.
+		if (ids.is_empty() || ids[ids.size() - 1] != found.id) {
+			ids.push_back(found.id);
+		}
+	}
+	return ids;
 }
 
 /////////////////////////////// Settings of the canvas items /////////////////////
@@ -684,6 +970,7 @@ void SpriteLayer::set_sprite_set(const Ref<SpriteSet> &p_value) {
 	}
 	sprite_set = p_value;
 	looks.clear();
+	image_reach = -1;
 	if (sprite_set.is_valid()) {
 		sprite_set->connect_changed(callable);
 	}
@@ -799,11 +1086,38 @@ void SpriteLayer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("play_sprite", "sprite", "animation"), &SpriteLayer::play_sprite);
 	ClassDB::bind_method(D_METHOD("set_sprite_animation_speed", "sprite", "speed"), &SpriteLayer::set_sprite_animation_speed);
 
+	ClassDB::bind_method(D_METHOD("set_first_quadrant", "value"), &SpriteLayer::set_first_quadrant);
+	ClassDB::bind_method(D_METHOD("get_first_quadrant"), &SpriteLayer::get_first_quadrant);
+	ClassDB::bind_method(D_METHOD("set_quadrant_swap_x_and_y_axis", "value"), &SpriteLayer::set_quadrant_swap_x_and_y_axis);
+	ClassDB::bind_method(D_METHOD("is_quadrant_swap_x_and_y_axis"), &SpriteLayer::is_quadrant_swap_x_and_y_axis);
+	ClassDB::bind_method(D_METHOD("set_quadrant_flip_x", "value"), &SpriteLayer::set_quadrant_flip_x);
+	ClassDB::bind_method(D_METHOD("is_quadrant_flip_x"), &SpriteLayer::is_quadrant_flip_x);
+	ClassDB::bind_method(D_METHOD("set_quadrant_flip_y", "value"), &SpriteLayer::set_quadrant_flip_y);
+	ClassDB::bind_method(D_METHOD("is_quadrant_flip_y"), &SpriteLayer::is_quadrant_flip_y);
+	ClassDB::bind_method(D_METHOD("set_disabled_quadrants", "value"), &SpriteLayer::set_disabled_quadrants);
+	ClassDB::bind_method(D_METHOD("get_disabled_quadrants"), &SpriteLayer::get_disabled_quadrants);
+	ClassDB::bind_method(D_METHOD("get_quadrant_at", "position"), &SpriteLayer::get_quadrant_at);
+	ClassDB::bind_method(D_METHOD("get_quadrant_rect", "quadrant"), &SpriteLayer::get_quadrant_rect);
+	ClassDB::bind_method(D_METHOD("set_quadrant_enabled", "quadrant", "enabled"), &SpriteLayer::set_quadrant_enabled);
+	ClassDB::bind_method(D_METHOD("set_quadrants_enabled", "quadrants", "enabled"), &SpriteLayer::set_quadrants_enabled);
+	ClassDB::bind_method(D_METHOD("is_quadrant_enabled", "quadrant"), &SpriteLayer::is_quadrant_enabled);
+
+	ClassDB::bind_method(D_METHOD("get_sprite_rect", "sprite"), &SpriteLayer::get_sprite_rect);
+	ClassDB::bind_method(D_METHOD("get_sprite_at", "position"), &SpriteLayer::get_sprite_at);
+	ClassDB::bind_method(D_METHOD("get_sprites_in_rect", "rect"), &SpriteLayer::get_sprites_in_rect);
+
 	ADD_SIGNAL(MethodInfo("animation_finished", PropertyInfo(Variant::INT, "sprite")));
 
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "sprite_set", PROPERTY_HINT_RESOURCE_TYPE, SpriteSet::get_class_static()), "set_sprite_set", "get_sprite_set");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "placed_sprites", PROPERTY_HINT_RESOURCE_TYPE, PlacedSprites::get_class_static()), "set_placed_sprites", "get_placed_sprites");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "animation_time", PROPERTY_HINT_NONE, "suffix:s", PROPERTY_USAGE_NONE), "set_animation_time", "get_animation_time");
+	ADD_GROUP("Quadrants", "");
+	ADD_PROPERTY(PropertyInfo(Variant::RECT2, "first_quadrant", PROPERTY_HINT_NONE, "suffix:px"), "set_first_quadrant", "get_first_quadrant");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "quadrant_swap_x_and_y_axis"), "set_quadrant_swap_x_and_y_axis", "is_quadrant_swap_x_and_y_axis");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "quadrant_flip_x"), "set_quadrant_flip_x", "is_quadrant_flip_x");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "quadrant_flip_y"), "set_quadrant_flip_y", "is_quadrant_flip_y");
+	// After the others, because each of them clears it.
+	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "disabled_quadrants", PROPERTY_HINT_ARRAY_TYPE, "Vector2i"), "set_disabled_quadrants", "get_disabled_quadrants");
 	ADD_PROPERTY_DEFAULT("y_sort_enabled", true);
 }
 

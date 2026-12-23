@@ -31,7 +31,9 @@
 #pragma once
 
 #include "core/templates/hash_map.h"
+#include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
+#include "core/variant/typed_array.h"
 #include "scene/2d/node_2d.h"
 #include "scene/resources/2d/placed_sprites.h"
 #include "scene/resources/2d/sprite_set.h"
@@ -99,6 +101,14 @@ private:
 	LocalVector<AnimatedSprite> animated_sprites; // In any order.
 	HashMap<int32_t, uint32_t> animated_slots; // The place of each number in `animated_sprites`.
 
+	Rect2 first_quadrant = Rect2(0, 0, 1024, 1024);
+	HashSet<Vector2i> disabled_quadrants;
+	bool quadrant_swap_x_and_y_axis = false;
+	bool quadrant_flip_x = false;
+	bool quadrant_flip_y = false;
+
+	real_t image_reach = -1; // How far an image can be away from its row, -1 = not known since the set changed.
+
 	uint64_t seen_set_version = 0;
 	uint64_t seen_sprites_version = 0;
 	bool rebuild = true; // Put every sprite into its row again.
@@ -134,6 +144,14 @@ private:
 	void _advance_animations(double p_delta);
 	double _get_played_time(const PlacedSprites::Sprite &p_sprite) const;
 
+	void _place_in_quadrants(const HashSet<Vector2i> &p_quadrants);
+	void _forget_disabled_quadrants();
+	Vector2i _get_quadrant_at(const Vector2 &p_position) const;
+
+	real_t _get_image_reach();
+	// Fills `row_sprites` with what is drawn in the rectangle, or under its position, from back to front.
+	void _find_drawn_sprites(const Rect2 &p_rect, bool p_only_position);
+
 	const Look *_find_look(int32_t p_entry);
 	Vector2 _get_drawn_position(const PlacedSprites::Sprite &p_sprite) const;
 	real_t _get_sort_y(const PlacedSprites::Sprite &p_sprite, const Look &p_look) const;
@@ -163,6 +181,31 @@ public:
 
 	void play_sprite(int p_sprite, const StringName &p_animation);
 	void set_sprite_animation_speed(int p_sprite, double p_speed);
+
+	void set_first_quadrant(const Rect2 &p_value);
+	Rect2 get_first_quadrant() const { return first_quadrant; }
+
+	void set_quadrant_swap_x_and_y_axis(bool p_value);
+	bool is_quadrant_swap_x_and_y_axis() const { return quadrant_swap_x_and_y_axis; }
+
+	void set_quadrant_flip_x(bool p_value);
+	bool is_quadrant_flip_x() const { return quadrant_flip_x; }
+
+	void set_quadrant_flip_y(bool p_value);
+	bool is_quadrant_flip_y() const { return quadrant_flip_y; }
+
+	void set_disabled_quadrants(const TypedArray<Vector2i> &p_value);
+	TypedArray<Vector2i> get_disabled_quadrants() const;
+
+	Vector2i get_quadrant_at(const Vector2 &p_position) const;
+	Rect2 get_quadrant_rect(const Vector2i &p_quadrant) const;
+	void set_quadrant_enabled(const Vector2i &p_quadrant, bool p_enabled);
+	void set_quadrants_enabled(const Rect2i &p_quadrants, bool p_enabled);
+	bool is_quadrant_enabled(const Vector2i &p_quadrant) const;
+
+	Rect2 get_sprite_rect(int p_sprite) const;
+	int get_sprite_at(const Vector2 &p_position) const;
+	PackedInt32Array get_sprites_in_rect(const Rect2 &p_rect) const;
 
 	virtual void set_y_sort_enabled(bool p_value) override;
 	virtual void set_self_modulate(const Color &p_self_modulate) override;

@@ -38,6 +38,7 @@ TEST_FORCE_LINK(test_sprite_layer)
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/resources/canvas_item_material.h"
+#include "scene/resources/packed_scene.h"
 #include "scene/resources/placeholder_textures.h"
 #include "tests/signal_watcher.h"
 
@@ -552,6 +553,188 @@ TEST_CASE("[SceneTree][SpriteLayer] A missing animation plays the one of the ent
 	end_frame();
 	tick(0.2);
 	CHECK_FALSE(layer->get_drawing(soldier, drawing));
+	memdelete(layer);
+}
+
+TEST_CASE("[SceneTree][SpriteLayer] Every position has its quadrant") {
+	SpriteLayer *layer = memnew(SpriteLayer);
+	CHECK(layer->get_first_quadrant() == Rect2(0, 0, 1024, 1024));
+	layer->set_first_quadrant(Rect2(0, 0, 400, 250));
+	CHECK(layer->get_quadrant_at(Vector2(450, 100)) == Vector2i(1, 0));
+
+	layer->set_first_quadrant(Rect2(100, -50, 400, 250));
+	CHECK(layer->get_quadrant_at(Vector2(100, -50)) == Vector2i(0, 0));
+	CHECK(layer->get_quadrant_at(Vector2(499, 199)) == Vector2i(0, 0));
+	CHECK(layer->get_quadrant_at(Vector2(500, 200)) == Vector2i(1, 1));
+	CHECK(layer->get_quadrant_at(Vector2(99, -51)) == Vector2i(-1, -1));
+	CHECK(layer->get_quadrant_at(Vector2(-301, 0)) == Vector2i(-2, 0));
+	CHECK(layer->get_quadrant_rect(Vector2i(0, 0)) == Rect2(100, -50, 400, 250));
+	CHECK(layer->get_quadrant_rect(Vector2i(-2, 1)) == Rect2(-700, 200, 400, 250));
+
+	ERR_PRINT_OFF;
+	CHECK(layer->get_quadrant_at(Vector2(Math::NaN, 0)) == Vector2i(0, 0));
+	layer->set_first_quadrant(Rect2(0, 0, 0, 10));
+	layer->set_first_quadrant(Rect2(0, 0, 10, -10));
+	layer->set_first_quadrant(Rect2(0, Math::INF, 10, 10));
+	ERR_PRINT_ON;
+	CHECK(layer->get_first_quadrant() == Rect2(100, -50, 400, 250));
+	memdelete(layer);
+}
+
+TEST_CASE("[SceneTree][SpriteLayer] The numbers of quadrants can swap X and Y and run backwards") {
+	SpriteLayer *layer = memnew(SpriteLayer);
+	layer->set_first_quadrant(Rect2(10, 20, 100, 50));
+	const Vector2 position(10 + 250, 20 - 25); // Two to the right, one up.
+	const Vector2i expected[] = {
+		Vector2i(2, -1),
+		Vector2i(-2, -1),
+		Vector2i(2, 1),
+		Vector2i(-2, 1), // Not swapped: none, X, Y, both backwards.
+		Vector2i(-1, 2),
+		Vector2i(1, 2),
+		Vector2i(-1, -2),
+		Vector2i(1, -2), // Swapped.
+	};
+	for (int i = 0; i < 8; i++) {
+		layer->set_quadrant_swap_x_and_y_axis(i & 4);
+		layer->set_quadrant_flip_x(i & 1);
+		layer->set_quadrant_flip_y(i & 2);
+		CHECK_MESSAGE(layer->get_quadrant_at(position) == expected[i], vformat("Combination %d.", i));
+		CHECK_MESSAGE(layer->get_quadrant_rect(expected[i]) == Rect2(210, -30, 100, 50), vformat("Combination %d.", i));
+		CHECK(layer->get_quadrant_rect(Vector2i(0, 0)) == Rect2(10, 20, 100, 50));
+	}
+	memdelete(layer);
+}
+
+TEST_CASE("[SceneTree][SpriteLayer] Quadrants go on and off, a sprite is hidden as a whole") {
+	SpriteLayer *layer = add_layer(make_set(1));
+	const Ref<PlacedSprites> sprites = layer->get_placed_sprites();
+	layer->set_first_quadrant(Rect2(0, 0, 100, 100));
+	const int left = sprites->add_sprite(Vector2(98, 50), 0); // Its image reaches into the next quadrant.
+	const int right = sprites->add_sprite(Vector2(150, 50), 0);
+	const int below = sprites->add_sprite(Vector2(150, 150), 0);
+	end_frame();
+
+	uint64_t filled = layer->get_filled_row_count();
+	layer->set_quadrant_enabled(Vector2i(1, 0), false);
+	CHECK_FALSE(layer->is_quadrant_enabled(Vector2i(1, 0)));
+	CHECK(layer->is_quadrant_enabled(Vector2i(0, 0)));
+	end_frame();
+	CHECK(row_sprites(layer, 50) == PackedInt32Array({ left }));
+	CHECK(layer->get_filled_row_count() == filled + 1);
+
+	// A sprite comes and goes with its quadrant.
+	sprites->set_sprite_position(left, Vector2(101, 50));
+	sprites->set_sprite_position(right, Vector2(99, 50));
+	end_frame();
+	CHECK(row_sprites(layer, 50) == PackedInt32Array({ right }));
+
+	layer->set_quadrants_enabled(Rect2i(0, 0, 2, 2), false);
+	end_frame();
+	CHECK(layer->get_row_numbers().is_empty());
+	CHECK(layer->get_disabled_quadrants() == Array({ Vector2i(0, 0), Vector2i(0, 1), Vector2i(1, 0), Vector2i(1, 1) }));
+	layer->set_quadrants_enabled(Rect2i(0, 1, 5, 5), true);
+	end_frame();
+	CHECK(row_sprites(layer, 150) == PackedInt32Array({ below }));
+
+	layer->set_quadrants_enabled(Rect2i(5, 5, 0, 3), false);
+	ERR_PRINT_OFF;
+	layer->set_quadrants_enabled(Rect2i(5, 5, -1, 3), false);
+	ERR_PRINT_ON;
+	CHECK(layer->get_disabled_quadrants().size() == 2);
+
+	TypedArray<Vector2i> disabled;
+	disabled.push_back(Vector2i(1, 1));
+	disabled.push_back(Vector2i(-3, 0));
+	disabled.push_back(Vector2i(1, 1));
+	layer->set_disabled_quadrants(disabled);
+	end_frame();
+	CHECK(layer->get_disabled_quadrants() == Array({ Vector2i(-3, 0), Vector2i(1, 1) }));
+	CHECK(row_sprites(layer, 50) == PackedInt32Array({ left, right }));
+	CHECK(row_sprites(layer, 150).is_empty());
+
+	// Other numbers mean other places, so all are on again.
+	ERR_PRINT_OFF;
+	layer->set_quadrant_flip_x(true);
+	ERR_PRINT_ON;
+	CHECK(layer->get_disabled_quadrants().is_empty());
+	end_frame();
+	CHECK(row_sprites(layer, 150) == PackedInt32Array({ below }));
+	memdelete(layer);
+}
+
+TEST_CASE("[SceneTree][SpriteLayer] The state of the quadrants is saved") {
+	SpriteLayer *layer = memnew(SpriteLayer);
+	layer->set_first_quadrant(Rect2(0, 0, 400, 250));
+	layer->set_quadrant_flip_y(true);
+	layer->set_quadrant_enabled(Vector2i(2, 3), false);
+	Ref<PackedScene> scene;
+	scene.instantiate();
+	REQUIRE(scene->pack(layer) == OK);
+	SpriteLayer *copy = Object::cast_to<SpriteLayer>(scene->instantiate());
+	REQUIRE(copy);
+	CHECK(copy->get_first_quadrant() == Rect2(0, 0, 400, 250));
+	CHECK(copy->is_quadrant_flip_y());
+	CHECK_FALSE(copy->is_quadrant_enabled(Vector2i(2, 3)));
+	memdelete(copy);
+	memdelete(layer);
+}
+
+TEST_CASE("[SceneTree][SpriteLayer] The game finds sprites under a point and in a rectangle") {
+	const Ref<SpriteSet> set = make_set(2); // 16 x 32 pixels, the feet in the middle of the lower edge.
+	set->get_entry(1)->set_size(Vector2(200, 300));
+	set->get_entry(1)->set_y_sort_origin(-100);
+	SpriteLayer *layer = add_layer(set);
+	const Ref<PlacedSprites> sprites = layer->get_placed_sprites();
+	const int front = sprites->add_sprite(Vector2(100, 110), 0);
+	const int back = sprites->add_sprite(Vector2(100, 100), 0);
+	const int distant = sprites->add_sprite(Vector2(5000, 100), 0);
+
+	// Also before the first picture.
+	CHECK(layer->get_sprite_rect(front) == Rect2(92, 78, 16, 32));
+	CHECK(layer->get_sprite_at(Vector2(100, 90)) == front);
+	CHECK(layer->get_sprite_at(Vector2(100, 70)) == back);
+	CHECK(layer->get_sprite_at(Vector2(92, 68)) == back);
+	CHECK(layer->get_sprite_at(Vector2(108, 90)) == -1);
+	CHECK(layer->get_sprites_in_rect(Rect2(0, 0, 200, 200)) == PackedInt32Array({ back, front }));
+	CHECK(layer->get_sprites_in_rect(Rect2(200, 200, -200, -200)) == PackedInt32Array({ back, front }));
+	CHECK(layer->get_sprites_in_rect(Rect2(0, 0, 200, 78)) == PackedInt32Array({ back }));
+	CHECK(layer->get_sprites_in_rect(Rect2(-10000, -10000, 20000, 20000)) == PackedInt32Array({ back, distant, front }));
+
+	// A tall image is found at its top, and a sprite where it stands now.
+	const int elephant = sprites->add_sprite(Vector2(1000, 1000), 1);
+	CHECK(layer->get_sprite_at(Vector2(950, 701)) == elephant);
+	sprites->set_sprite_flip_v(elephant, true);
+	CHECK(layer->get_sprite_at(Vector2(950, 701)) == -1);
+	CHECK(layer->get_sprite_at(Vector2(950, 1299)) == elephant);
+	sprites->set_sprite_position(back, Vector2(300, 100));
+	CHECK(layer->get_sprite_at(Vector2(100, 70)) == -1);
+	CHECK(layer->get_sprite_at(Vector2(300, 90)) == back);
+	end_frame();
+	CHECK(layer->get_sprite_at(Vector2(300, 90)) == back);
+
+	// Without sorting, the one that was placed last is in front.
+	layer->set_y_sort_enabled(false);
+	sprites->set_sprite_position(back, Vector2(100, 100));
+	CHECK(layer->get_sprite_at(Vector2(100, 90)) == back);
+	layer->set_y_sort_enabled(true);
+
+	// What is not drawn is not found, but has its rectangle.
+	layer->set_quadrant_enabled(Vector2i(0, 0), false);
+	CHECK(layer->get_sprite_at(Vector2(100, 90)) == -1);
+	CHECK(layer->get_sprite_rect(front) == Rect2(92, 78, 16, 32));
+	layer->set_quadrant_enabled(Vector2i(0, 0), true);
+	layer->hide();
+	CHECK(layer->get_sprites_in_rect(Rect2(0, 0, 200, 200)).is_empty());
+	layer->show();
+
+	const int lost = sprites->add_sprite(Vector2(0, 0), 9);
+	ERR_PRINT_OFF;
+	CHECK(layer->get_sprite_rect(lost) == Rect2());
+	CHECK(layer->get_sprite_rect(99) == Rect2());
+	CHECK(layer->get_sprite_at(Vector2(0, Math::NaN)) == -1);
+	CHECK(layer->get_sprites_in_rect(Rect2(0, 0, Math::INF, 10)).is_empty());
+	ERR_PRINT_ON;
 	memdelete(layer);
 }
 
