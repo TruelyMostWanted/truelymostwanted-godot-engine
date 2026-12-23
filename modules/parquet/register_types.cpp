@@ -40,7 +40,27 @@
 
 #include "core/object/class_db.h"
 
+#ifdef TOOLS_ENABLED
+#include "editor/data/editor_data_formats.h"
+#include "editor/parquet_editor_format.h"
+#include "editor/parquet_table_file.h"
+
+static Ref<ResourceFormatLoaderParquetTableFile> resource_loader_parquet_table_file;
+#endif
+
 void initialize_parquet_module(ModuleInitializationLevel p_level) {
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		// A `.parquet` file opens in the Tables dock (#916): internal, no class reference, no scripting API.
+		GDREGISTER_INTERNAL_CLASS(ParquetTableFile);
+		resource_loader_parquet_table_file.instantiate();
+		ResourceLoader::add_resource_format_loader(resource_loader_parquet_table_file);
+		GDREGISTER_INTERNAL_CLASS(ParquetEditorFormat);
+		if (EditorDataFormats::get_singleton()) {
+			EditorDataFormats::get_singleton()->register_format(Ref<ParquetEditorFormat>(memnew(ParquetEditorFormat)));
+		}
+	}
+#endif
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
@@ -55,6 +75,17 @@ void initialize_parquet_module(ModuleInitializationLevel p_level) {
 }
 
 void uninitialize_parquet_module(ModuleInitializationLevel p_level) {
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		if (EditorDataFormats::get_singleton()) {
+			EditorDataFormats::get_singleton()->unregister_format("Parquet");
+		}
+		if (resource_loader_parquet_table_file.is_valid()) {
+			ResourceLoader::remove_resource_format_loader(resource_loader_parquet_table_file);
+			resource_loader_parquet_table_file.unref();
+		}
+	}
+#endif
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
