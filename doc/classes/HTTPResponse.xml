@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<class name="HTTPResponse" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+<class name="HTTPResponse" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
-		The typed result of a request sent by [HTTPRequest].
+		One answer of a server: result, status, headers and body. It can be saved, loaded and written by hand.
 	</brief_description>
 	<description>
-		[HTTPResponse] holds the result of one request sent by an [HTTPRequest] node: the [member result] of the transfer, the HTTP [member status_code], the response [member headers] and the [member body]. It is passed to [signal HTTPRequest.response_received] after every completed request, including requests started with [method HTTPRequest.request] and [method HTTPRequest.request_raw]. All properties are read-only.
+		[HTTPResponse] holds the result of one request sent by an [HTTPRequest] node: the [member result] of the transfer, the HTTP [member status_code], the response [member headers] and the [member body]. It is passed to [signal HTTPRequest.response_received] after every completed request, including requests started with [method HTTPRequest.request] and [method HTTPRequest.request_raw].
+		As a [Resource], a response can be saved with [method ResourceSaver.save] and loaded with [method @GDScript.load]. A function that takes an [HTTPResponse] works the same with an answer of the server and with one from a file.
 		[codeblocks]
 		[gdscript]
 		func _on_response_received(response: HTTPResponse):
@@ -29,6 +30,9 @@
 		}
 		[/csharp]
 		[/codeblocks]
+		[b]Note:[/b] Headers are saved as they came from the server. [code]Set-Cookie[/code] and others can hold a secret. Remove them with [method remove_header] before the file goes into a repository or to somebody else.
+		[b]Note:[/b] A [code].tres[/code] or [code].res[/code] file can contain a script. Load only files that your game or your project wrote.
+		[b]Note:[/b] Use one response in one thread at a time.
 	</description>
 	<tutorials>
 	</tutorials>
@@ -59,25 +63,63 @@
 				Returns [code]true[/code] if [member result] is [constant HTTPRequest.RESULT_SUCCESS] and [member status_code] is between [code]200[/code] and [code]299[/code].
 			</description>
 		</method>
+		<method name="remove_header">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Removes every header with this [param name], from [member headers] and from [member raw_headers]. Upper and lower case do not matter. A name that does not exist changes nothing, without an error.
+				Headers such as [code]Set-Cookie[/code] can hold a secret. Remove them before you save the response:
+				[codeblocks]
+				[gdscript]
+				response.remove_header("Set-Cookie")
+				ResourceSaver.save(response, "user://leaderboard.tres")
+				[/gdscript]
+				[csharp]
+				response.RemoveHeader(name: "Set-Cookie");
+				ResourceSaver.Save(resource: response, path: "user://leaderboard.tres");
+				[/csharp]
+				[/codeblocks]
+			</description>
+		</method>
+		<method name="set_header">
+			<return type="void" />
+			<param index="0" name="name" type="String" />
+			<param index="1" name="value" type="String" />
+			<description>
+				Sets a header and replaces every header with the same [param name], as [method HTTPServerResponse.set_header] does. The new line is added at the end of [member raw_headers].
+				An empty name, a colon in the name or a line break in the name or the value gives an error and changes nothing.
+			</description>
+		</method>
 	</methods>
 	<members>
-		<member name="body" type="PackedByteArray" setter="" getter="get_body">
-			The response body. It is already decompressed if the server sent it compressed. It is empty if [member HTTPRequest.download_file] was set.
+		<member name="body" type="PackedByteArray" setter="set_body" getter="get_body" default="PackedByteArray()">
+			The body as bytes. It is already decompressed if the server sent it compressed. It is empty if [member HTTPRequest.download_file] was set. [member text] shows the same body as text.
+			It is saved and shown in the inspector only when the body cannot be saved as [member text].
 		</member>
-		<member name="headers" type="Dictionary" setter="" getter="get_headers">
-			The response headers as lower-case names mapped to values. Values of repeated headers are joined with [code]", "[/code]. See [member raw_headers] for the unchanged lines.
+		<member name="headers" type="Dictionary" setter="set_headers" getter="get_headers" default="{}">
+			The headers as lower-case names mapped to values, read from [member raw_headers]. Values of repeated headers are joined with [code]", "[/code]. Setting it replaces all headers and writes [member raw_headers] anew.
+			The returned dictionary is a copy, changing it does not change the response. Use [method set_header] and [method remove_header] instead.
+			A value that is not a text is turned into one. An entry with an empty name, with a colon or a line break in its name or with a line break in its value is left out with an error.
 		</member>
-		<member name="raw_headers" type="PackedStringArray" setter="" getter="get_raw_headers">
-			The response header lines as received, as in [signal HTTPRequest.request_completed].
+		<member name="raw_headers" type="PackedStringArray" setter="set_raw_headers" getter="get_raw_headers" default="PackedStringArray()">
+			The header lines as received, for example [code]Content-Type: application/json[/code], as in [signal HTTPRequest.request_completed]. They are saved, but not shown in the inspector.
+			A line without a colon stays here and is left out of [member headers].
 		</member>
-		<member name="result" type="int" setter="" getter="get_result" enum="HTTPRequest.Result">
-			The result of the transfer. Only [constant HTTPRequest.RESULT_SUCCESS] means that a response arrived; the other values describe why the request failed.
+		<member name="result" type="int" setter="set_result" getter="get_result" enum="HTTPRequest.Result" default="0">
+			How the transfer ended. Only [constant HTTPRequest.RESULT_SUCCESS] means that a response arrived; the other values describe why the request failed. Set it to write an error answer, for example [constant HTTPRequest.RESULT_TIMEOUT].
+			A number that is no [enum HTTPRequest.Result] gives an error and changes nothing.
 		</member>
-		<member name="status_code" type="int" setter="" getter="get_status_code">
-			The HTTP status code of the response, for example [code]200[/code] or [code]404[/code]. It is [code]0[/code] if no response arrived.
+		<member name="status_code" type="int" setter="set_status_code" getter="get_status_code" default="200">
+			The HTTP status code, for example [code]200[/code] or [code]404[/code]. It is [code]0[/code] if no response arrived. Use [code]0[/code] together with a [member result] that is not [constant HTTPRequest.RESULT_SUCCESS].
+			A number below [code]0[/code] or above [code]999[/code] gives an error and changes nothing.
 		</member>
 		<member name="target" type="HTTPRequestTarget" setter="" getter="get_target">
 			The [HTTPRequestTarget] that was sent with [method HTTPRequest.request_target], or [code]null[/code] for requests started with [method HTTPRequest.request] or [method HTTPRequest.request_raw].
+			It is never saved and never copied by [method Resource.duplicate], because it can hold keys and passwords. After loading it is [code]null[/code].
+		</member>
+		<member name="text" type="String" setter="set_text" getter="get_text" default="&quot;&quot;">
+			The body as UTF-8 text. Setting it replaces [member body]. Bytes that are no UTF-8 are shown with replacement characters, [member body] keeps them unchanged.
+			It is saved instead of [member body] if the text gives exactly the same bytes back, has no carriage return and at most 64 KiB. So a JSON answer is readable in the [code].tres[/code] file.
 		</member>
 	</members>
 </class>
