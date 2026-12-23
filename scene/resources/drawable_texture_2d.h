@@ -53,7 +53,7 @@ private:
 	int width = 64;
 	int height = 64;
 	bool mipmaps = false;
-	bool has_own_size = false; // Set by `setup()` and a picture, not by `setup_for_video()`.
+	bool has_own_size = false; // Set by `setup()`, not by a picture or `setup_for_video()`.
 	bool set_up_for_video = false; // Until the settings change.
 	DrawableFormat format = DRAWABLE_FORMAT_RGBA8;
 
@@ -101,7 +101,7 @@ public:
 	// Internal, for VideoStreamPlayer: makes the texture transparent. Takes `p_size` only without an own size.
 	// Reports the change deferred, because a listener may change or free the player.
 	void setup_for_video(const Size2i &p_size);
-	bool is_own_size() const { return has_own_size; }
+	bool is_own_size() const { return has_own_size || picture.is_valid(); }
 	bool is_set_up_for_video() const { return set_up_for_video; }
 
 	Rect2i get_pending_region() const { return pending_region; } // Internal, for the tests: what the next frame sends.

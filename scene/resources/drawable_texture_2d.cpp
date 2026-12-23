@@ -73,7 +73,6 @@ void DrawableTexture2D::_show_picture() {
 	width = picture->get_size().x;
 	height = picture->get_size().y;
 	format = DRAWABLE_FORMAT_RGBA8;
-	has_own_size = true;
 	set_up_for_video = false;
 	_initialize();
 	pending_region = Rect2i(0, 0, width, height);
@@ -150,7 +149,7 @@ void DrawableTexture2D::setup(int p_width, int p_height, DrawableFormat p_format
 void DrawableTexture2D::setup_for_video(const Size2i &p_size) {
 	// A picture stays, or a painted texture would lose it in the editor. The video covers it, as blit_rect() does.
 	pending_region = Rect2i();
-	if (!has_own_size) {
+	if (!is_own_size()) {
 		width = p_size.width;
 		height = p_size.height;
 	}
