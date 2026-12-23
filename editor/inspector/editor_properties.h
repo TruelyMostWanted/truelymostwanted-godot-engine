@@ -558,9 +558,8 @@ class EditorPropertyTimeSpan : public EditorProperty {
 	void _show_value(const TimeSpan &p_value, bool p_update_text);
 	void _value_changed(double p_val, int p_part);
 	void _text_field_opened(int p_part);
-	void _update_text_field_color(int p_part);
 	void _update_text_field_margins();
-	void _update_colors(); // In dark themes, this row has its own colors.
+	void _update_colors(); // In dark themes, this row has its own shades of the theme colors.
 	void _update_digit_width();
 	int _get_needed_width(int p_part, bool p_below_each_other) const;
 	void _set_below_each_other(bool p_below_each_other);
@@ -583,7 +582,7 @@ class EditorPropertyDateTime : public EditorProperty {
 
 	void _value_changed();
 	void _popup_closed();
-	void _update_colors(); // In dark themes, this row has its own colors, as EditorPropertyTimeSpan.
+	void _update_colors(); // In dark themes, the text and the icon have the same color in every state.
 
 protected:
 	virtual void _set_read_only(bool p_read_only) override;

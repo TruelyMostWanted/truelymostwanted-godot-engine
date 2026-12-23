@@ -34,14 +34,23 @@ TEST_FORCE_LINK(test_editor_property_date_time)
 
 #ifdef TOOLS_ENABLED
 
+#include "core/object/message_queue.h"
 #include "editor/inspector/editor_properties.h"
 #include "scene/gui/date_time_picker_button.h"
 #include "scene/gui/label.h"
-#include "scene/resources/style_box.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
+#include "scene/resources/style_box_flat.h"
 #include "scene/resources/theme.h"
 #include "scene/theme/theme_db.h"
+#include "tests/editor/inspector/editor_row_theme.h"
 
 namespace TestEditorPropertyDateTime {
+
+class TestRow : public EditorPropertyDateTime {
+public:
+	Ref<StyleBoxFlat> get_field() const { return theme_cache.child_background; }
+};
 
 TEST_CASE("[SceneTree][EditorPropertyDateTime] The row shows the longest date that fits") {
 	const Ref<Font> font = ThemeDB::get_singleton()->get_fallback_font();
@@ -94,6 +103,82 @@ TEST_CASE("[Editor][SceneTree][EditorPropertyDateTime] The tooltip has no gap be
 	CHECK(label_style->get_margin(SIDE_RIGHT) == 8); // The theme stays as it is.
 	memdelete(tooltip);
 	memdelete(property);
+}
+
+TEST_CASE("[Editor][SceneTree][EditorPropertyDateTime] The row has the colors of the editor theme (#2717)") {
+	const struct {
+		const char *style;
+		Color base_color;
+		bool dark;
+	} themes[] = {
+		{ "Modern", Color(0.161, 0.161, 0.161), true },
+		{ "Modern", Color(0.03, 0.21, 0.26), true },
+		{ "Truely", Color(0.161, 0.161, 0.161), true },
+		{ "Modern", Color(0.9, 0.9, 0.9), false }, // After the dark ones, so nothing of them may stay.
+	};
+	const char *states[] = { "focus", "pressed", "hover_pressed" };
+
+	TestRow *row = memnew(TestRow);
+	SceneTree::get_singleton()->get_root()->add_child(row);
+	const DateTimePickerButton *button = Object::cast_to<DateTimePickerButton>(row->get_child(2)); // Behind the two boxes of every row.
+	REQUIRE(button != nullptr);
+	for (const auto &data : themes) {
+		CAPTURE(data.style);
+		CAPTURE(data.base_color.to_html());
+		const EditorRowTheme row_theme(data.style, data.base_color, data.dark);
+		row->set_theme(row_theme.theme);
+		MessageQueue::get_singleton()->flush();
+
+		REQUIRE(row->get_field().is_valid());
+		const Color field_color = row->get_field()->get_bg_color();
+		CHECK(field_color == row_theme.config.surface_lower_color);
+		if (String(data.style) == "Truely") {
+			CHECK(field_color.to_html(false) == "21262e"); // As Label, Position and Script.
+		}
+		CHECK(button->get_theme_color("font_color") == row_theme.config.font_color);
+		CHECK(button->get_theme_color("font_disabled_color") == row_theme.config.font_disabled_color);
+		CHECK(button->get_theme_color("icon_disabled_color") == row_theme.config.icon_disabled_color);
+		for (const char *state : states) {
+			CAPTURE(state);
+			const String text_color = vformat("font_%s_color", state);
+			const String icon_color = vformat("icon_%s_color", state);
+			CHECK(button->has_theme_color_override(text_color) == data.dark);
+			CHECK(button->has_theme_color_override(icon_color) == data.dark);
+			if (data.dark) {
+				// Focus and popup change neither the text nor the icon.
+				CHECK(button->get_theme_color(text_color) == row_theme.config.font_color);
+				CHECK(button->get_theme_color(icon_color) == Color(1, 1, 1));
+			}
+		}
+	}
+	memdelete(row);
+}
+
+TEST_CASE("[Editor][SceneTree][EditorPropertyDateTime] In the default dark theme, the row looks like the mockup (#2717)") {
+	const EditorRowTheme row_theme("Modern", Color(0.161, 0.161, 0.161));
+	TestRow *row = memnew(TestRow);
+	row->set_theme(row_theme.theme);
+	SceneTree::get_singleton()->get_root()->add_child(row);
+	MessageQueue::get_singleton()->flush();
+	const DateTimePickerButton *button = Object::cast_to<DateTimePickerButton>(row->get_child(2));
+	REQUIRE(button != nullptr);
+
+	REQUIRE(row->get_field().is_valid());
+	const Color field_color = row->get_field()->get_bg_color();
+	CHECK(EditorRowTheme::looks_like(field_color, Color(0, 0, 0, 0), "1d1d1d"));
+	CHECK(EditorRowTheme::looks_like(field_color, button->get_theme_color("font_color"), "c9c9c9"));
+	CHECK(EditorRowTheme::looks_like(field_color, button->get_theme_color("font_disabled_color"), "6a6a6a"));
+	// The icon is #e0e0e0.
+	CHECK(EditorRowTheme::looks_like(field_color, Color::html("e0e0e0") * button->get_theme_color("icon_normal_color"), "e0e0e0"));
+	CHECK(EditorRowTheme::looks_like(field_color, Color::html("e0e0e0") * button->get_theme_color("icon_disabled_color"), "616161"));
+
+	Control *tooltip = button->make_custom_tooltip("opens_at: DateTime");
+	REQUIRE(tooltip != nullptr);
+	const Label *name = Object::cast_to<Label>(tooltip->get_child(0)->get_child(0)->get_child(0));
+	REQUIRE(name != nullptr);
+	CHECK(name->get_theme_color("font_color") == row_theme.config.font_color);
+	memdelete(tooltip);
+	memdelete(row);
 }
 
 } // namespace TestEditorPropertyDateTime
