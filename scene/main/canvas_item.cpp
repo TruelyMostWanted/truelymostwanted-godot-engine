@@ -175,8 +175,9 @@ void CanvasItem::_redraw_callback() {
 		GDVIRTUAL_CALL(_draw);
 		current_item_drawn = nullptr;
 		// A forgotten draw_batch_end() must not hide the shapes.
-		for (; open_draw_batches > 0; open_draw_batches--) {
-			RenderingServer::get_singleton()->canvas_item_batch_end(canvas_item);
+		if (open_draw_batches > 0) {
+			RenderingServer::get_singleton()->canvas_item_batch_end_all(canvas_item);
+			open_draw_batches = 0;
 		}
 		TextServer::set_current_drawn_item_oversampling(0.0);
 		drawing = false;

@@ -858,6 +858,7 @@ public:
 
 	virtual void canvas_item_batch_start(RID p_item) = 0;
 	virtual void canvas_item_batch_end(RID p_item) = 0;
+	virtual void canvas_item_batch_end_all(RID p_item) = 0; // Not bound, for CanvasItem.
 
 	virtual void canvas_item_set_sort_children_by_y(RID p_item, bool p_enable) = 0;
 	virtual void canvas_item_set_z_index(RID p_item, int p_z) = 0;
