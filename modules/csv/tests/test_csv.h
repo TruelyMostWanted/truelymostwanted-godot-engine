@@ -45,6 +45,7 @@
 #include "core/io/resource_loader.h"
 #include "core/io/text_file.h"
 #include "core/object/class_db.h"
+#include "tests/core/io/test_failed_saves.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -677,6 +678,16 @@ TEST_CASE("[CSV][DataTableReader] Typed cells give the same table as cells read 
 		CHECK_FALSE(tables[0]->has_cell(0, 5));
 	}
 	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[CSV] A save that fails leaves the old file as it was") {
+	const Dictionary record = Dictionary{ { "id", 1 }, { "name", "sword" } };
+	TestFailedSaves::check_failed_writer("failed_save.csv", record, [](const String &p_path) {
+		return CSVWriter::open(p_path);
+	});
+	TestFailedSaves::check_failed_save("failed_save_serializer.csv", [&](const String &p_path) {
+		return CSVSerializer::serialize_to_file(p_path, Array{ record });
+	});
 }
 
 } // namespace TestCSV

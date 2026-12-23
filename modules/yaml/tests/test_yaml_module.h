@@ -50,6 +50,7 @@
 #include "editor/data/editor_data_formats.h"
 #include "editor/data/file_data_tree_model.h"
 #endif
+#include "tests/core/io/test_failed_saves.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -833,6 +834,12 @@ TEST_CASE("[YAMLReader] Records with more keys than the key cache holds, and an 
 	CHECK(Dictionary(rows[0])[""] == Variant(1));
 	CHECK(Dictionary(rows[1])[""] == Variant(3));
 	CHECK(Dictionary(rows[2])[""] == Variant(5));
+}
+
+TEST_CASE("[YAMLWriter] A save that fails leaves the old file as it was") {
+	TestFailedSaves::check_failed_writer("failed_save.yaml", Dictionary{ { "id", 1 }, { "name", "sword" } }, [](const String &p_path) {
+		return YAMLWriter::open(p_path);
+	});
 }
 
 } // namespace TestYAMLModule

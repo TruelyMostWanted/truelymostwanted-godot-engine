@@ -45,6 +45,7 @@
 #include "core/object/class_db.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "tests/core/io/test_failed_saves.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -697,6 +698,12 @@ TEST_CASE("[JSONReader] A record with more keys than the key cache holds, and an
 	CHECK(broken->get_result()->get_error() == ERR_PARSE_ERROR);
 	CHECK(broken->get_result()->get_error_column() == 15);
 	CHECK(broken->get_result()->get_error_variable() == "a");
+}
+
+TEST_CASE("[JSONWriter] A save that fails leaves the old file as it was") {
+	TestFailedSaves::check_failed_writer("failed_save.json", Dictionary{ { "id", 1 }, { "name", "sword" } }, [](const String &p_path) {
+		return JSONWriter::open(p_path);
+	});
 }
 
 } // namespace TestJSONModule

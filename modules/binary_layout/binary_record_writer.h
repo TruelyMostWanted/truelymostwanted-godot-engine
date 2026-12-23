@@ -55,6 +55,7 @@ class BinaryRecordWriter : public RefCounted {
 	bool memory_mode = false;
 	bool opened = false;
 	int64_t record_count = 0;
+	uint64_t written = 0; // Bytes stored in the file.
 	Error error = OK;
 	String message;
 	LocalVector<int64_t> missing_count;
@@ -79,6 +80,8 @@ public:
 	Error write_record(const Variant &p_record);
 	Error write_records(const Array &p_records);
 	Error close();
+	// C++: close() without the last step: `<path>.tmp` is complete, the caller replaces the file (`FileAccess::replace_with_temp()`).
+	Error close_temp();
 	bool is_open() const { return opened; }
 	PackedByteArray get_bytes() const;
 	Ref<DataResult> get_result() const;

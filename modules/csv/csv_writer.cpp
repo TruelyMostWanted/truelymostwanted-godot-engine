@@ -186,7 +186,9 @@ void CSVWriter::_flush(bool p_force) {
 		return;
 	}
 	if (!buffer.is_empty()) {
-		file->store_string(buffer);
+		const CharString utf8 = buffer.utf8();
+		file->store_buffer((const uint8_t *)utf8.get_data(), utf8.length());
+		written += utf8.length();
 		buffer = String();
 	}
 }
@@ -267,7 +269,7 @@ void CSVWriter::_discard() {
 	}
 }
 
-Error CSVWriter::close() {
+Error CSVWriter::close_temp() {
 	if (!opened) {
 		return error;
 	}
@@ -283,17 +285,17 @@ Error CSVWriter::close() {
 		return error;
 	}
 	_flush(true);
-	file->flush();
-	const Error file_error = file->get_error();
-	file.unref();
-	if (file_error != OK && file_error != ERR_FILE_EOF) {
-		DirAccess::remove_absolute(temp_path);
+	if (FileAccess::close_temp(file, temp_path, written) != OK) {
 		_fail(ERR_FILE_CANT_WRITE, vformat("Cannot write \"%s\".", temp_path));
+	}
+	return error;
+}
+
+Error CSVWriter::close() {
+	if (!opened || close_temp() != OK || text_mode) {
 		return error;
 	}
-	Ref<DirAccess> dir = DirAccess::create_for_path(path);
-	if (dir.is_null() || dir->rename(temp_path, path) != OK) {
-		DirAccess::remove_absolute(temp_path);
+	if (FileAccess::replace_with_temp(temp_path, path) != OK) {
 		_fail(ERR_FILE_CANT_WRITE, vformat("Cannot rename \"%s\" to \"%s\".", temp_path, path));
 	}
 	return error;

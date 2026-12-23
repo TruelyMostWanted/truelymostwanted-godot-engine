@@ -48,6 +48,7 @@ class TOMLWriter : public RefCounted {
 	String path;
 	String temp_path;
 	Ref<FileAccess> file;
+	uint64_t written = 0; // Bytes stored in the file.
 	bool text_mode = false;
 	bool closed = false;
 	TOMLText::Emitter emitter;
@@ -87,6 +88,8 @@ public:
 	// C++: one record alone: its values at the top of the file, or under `[name]` with a name.
 	Error write_document(const Variant &p_value);
 	Error close();
+	// C++: close() without the last step: `<path>.tmp` is complete, the caller replaces the file (`FileAccess::replace_with_temp()`).
+	Error close_temp();
 
 	~TOMLWriter();
 };

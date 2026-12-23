@@ -53,6 +53,7 @@ class JSONWriter : public RefCounted, private JSONByteSink {
 	};
 
 	Ref<FileAccess> file;
+	uint64_t written = 0; // Bytes stored in the file.
 	String path;
 	String temp_path;
 	Ref<JSONOptions> options;
@@ -98,6 +99,8 @@ public:
 	// C++: one value instead of a list of records (an Object already mapped to a Dictionary, or any plain value).
 	Error write_document(const Variant &p_value);
 	Error close();
+	// C++: close() without the last step: `<path>.tmp` is complete, the caller replaces the file (`FileAccess::replace_with_temp()`).
+	Error close_temp();
 	// C++: the text of an open_text() writer, after close().
 	String get_text() const;
 	Error get_error() const { return error; }

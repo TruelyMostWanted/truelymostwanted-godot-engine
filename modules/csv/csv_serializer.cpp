@@ -219,10 +219,9 @@ Error CSVSerializer::write_files(const String &p_path, const Dictionary &p_table
 			break;
 		}
 		files.push_back(Pair<String, String>(temp_path, final_path));
-		file->store_string(String(p_tables[name]));
-		file->flush();
-		const Error file_error = file->get_error();
-		if (file_error != OK && file_error != ERR_FILE_EOF) {
+		const PackedByteArray content = String(p_tables[name]).to_utf8_buffer();
+		file->store_buffer(content);
+		if (FileAccess::close_temp(file, temp_path, content.size()) != OK) {
 			r_message = vformat("Cannot write \"%s\".", temp_path);
 			err = ERR_FILE_CANT_WRITE;
 			break;
@@ -231,8 +230,7 @@ Error CSVSerializer::write_files(const String &p_path, const Dictionary &p_table
 	}
 	if (err == OK) {
 		for (const Pair<String, String> &file : files) {
-			Ref<DirAccess> dir = DirAccess::create_for_path(file.second);
-			if (dir.is_null() || dir->rename(file.first, file.second) != OK) {
+			if (FileAccess::replace_with_temp(file.first, file.second) != OK) {
 				r_message = vformat("Cannot rename \"%s\" to \"%s\".", file.first, file.second);
 				err = ERR_FILE_CANT_WRITE;
 				break;
@@ -241,7 +239,9 @@ Error CSVSerializer::write_files(const String &p_path, const Dictionary &p_table
 	}
 	if (err != OK) {
 		for (const Pair<String, String> &file : files) {
-			DirAccess::remove_absolute(file.first);
+			if (FileAccess::exists(file.first)) {
+				DirAccess::remove_absolute(file.first);
+			}
 		}
 	}
 	return err;

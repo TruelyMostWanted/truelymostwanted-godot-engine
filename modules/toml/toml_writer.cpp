@@ -102,6 +102,7 @@ Error TOMLWriter::_flush(bool p_force) {
 	if (!emitter.text.is_empty()) {
 		const CharString utf8 = emitter.text.utf8();
 		file->store_buffer((const uint8_t *)utf8.get_data(), utf8.length());
+		written += utf8.length();
 		emitter.text = String();
 		if (file->get_error() != OK) {
 			return _fail(ERR_FILE_CANT_WRITE, "Cannot write the file.");
@@ -257,7 +258,7 @@ String TOMLWriter::_compose() {
 	return result + after;
 }
 
-Error TOMLWriter::close() {
+Error TOMLWriter::close_temp() {
 	if (closed) {
 		return error;
 	}
@@ -277,21 +278,25 @@ Error TOMLWriter::close() {
 	if (text_mode) {
 		return error;
 	}
-	if (file.is_valid()) {
-		file->close();
-		file.unref();
+	if (error == OK && FileAccess::close_temp(file, temp_path, written) != OK) {
+		_fail(ERR_FILE_CANT_WRITE, vformat("Cannot write \"%s\".", path));
 	}
-	if (error == OK) {
-		Ref<DirAccess> dir = DirAccess::create_for_path(path);
-		if (dir.is_null() || dir->rename(temp_path, path) != OK) {
-			_fail(ERR_FILE_CANT_WRITE, vformat("Cannot write \"%s\".", path));
-		}
-	}
+	file.unref();
 	if (error != OK && !temp_path.is_empty()) {
 		Ref<DirAccess> dir = DirAccess::create_for_path(temp_path);
 		if (dir.is_valid() && FileAccess::exists(temp_path)) {
 			dir->remove(temp_path);
 		}
+	}
+	return error;
+}
+
+Error TOMLWriter::close() {
+	if (closed || close_temp() != OK || text_mode) {
+		return error;
+	}
+	if (FileAccess::replace_with_temp(temp_path, path) != OK) {
+		_fail(ERR_FILE_CANT_WRITE, vformat("Cannot write \"%s\".", path));
 	}
 	return error;
 }

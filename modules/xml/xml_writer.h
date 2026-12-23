@@ -46,6 +46,7 @@ class XMLWriter : public RefCounted {
 	String path;
 	String temp_path;
 	Ref<FileAccess> file;
+	uint64_t written = 0; // Bytes stored in the file.
 	bool text_mode = false;
 	bool closed = false;
 	bool top_open = false;
@@ -81,6 +82,8 @@ public:
 	// C++: the top element is the value itself (its attributes and children), without a list.
 	Error write_document(const Variant &p_value);
 	Error close();
+	// C++: close() without the last step: `<path>.tmp` is complete, the caller replaces the file (`FileAccess::replace_with_temp()`).
+	Error close_temp();
 
 	~XMLWriter();
 };

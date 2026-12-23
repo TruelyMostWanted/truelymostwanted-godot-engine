@@ -50,6 +50,7 @@ class CSVWriter : public RefCounted {
 	String temp_path;
 	Ref<FileAccess> file;
 	String buffer;
+	uint64_t written = 0; // Bytes stored in the file.
 	bool text_mode = false;
 	bool opened = false;
 	bool columns_known = false;
@@ -87,6 +88,8 @@ public:
 	Error write_record(const Variant &p_record);
 	Error write_records(const Array &p_records);
 	Error close();
+	// C++: close() without the last step: `<path>.tmp` is complete, the caller replaces the file (`FileAccess::replace_with_temp()`).
+	Error close_temp();
 	bool is_open() const { return opened; }
 	String get_text() const { return buffer; }
 	Ref<DataResult> get_result() const;

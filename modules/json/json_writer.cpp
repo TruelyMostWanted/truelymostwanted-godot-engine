@@ -112,6 +112,7 @@ void JSONWriter::_put_entry_prefix(const String &p_key) {
 void JSONWriter::_flush() {
 	if (file.is_valid() && buffer.size() > 0) {
 		file->store_buffer(buffer.ptr(), buffer.size());
+		written += buffer.size();
 		buffer.clear();
 	}
 }
@@ -438,7 +439,7 @@ Error JSONWriter::_finish() {
 	return OK;
 }
 
-Error JSONWriter::close() {
+Error JSONWriter::close_temp() {
 	if (error != OK) {
 		return error;
 	}
@@ -453,20 +454,22 @@ Error JSONWriter::close() {
 		return OK;
 	}
 	_flush();
-	const Error file_error = file->get_error();
-	file.unref();
-	if (file_error != OK && file_error != ERR_FILE_EOF) {
+	if (FileAccess::close_temp(file, temp_path, written) != OK) {
 		_fail(ERR_FILE_CANT_WRITE, vformat("Cannot write \"%s\".", temp_path));
-		return error;
-	}
-	// The rename replaces the old file in one step.
-	Ref<DirAccess> dir = DirAccess::create_for_path(path);
-	if (dir.is_null() || dir->rename(temp_path, path) != OK) {
-		_fail(ERR_FILE_CANT_WRITE, vformat("Cannot rename \"%s\" to \"%s\".", temp_path, path));
 		return error;
 	}
 	opened = false;
 	return OK;
+}
+
+Error JSONWriter::close() {
+	if (!opened || close_temp() != OK || text_mode) {
+		return error;
+	}
+	if (FileAccess::replace_with_temp(temp_path, path) != OK) {
+		_fail(ERR_FILE_CANT_WRITE, vformat("Cannot rename \"%s\" to \"%s\".", temp_path, path));
+	}
+	return error;
 }
 
 String JSONWriter::get_text() const {

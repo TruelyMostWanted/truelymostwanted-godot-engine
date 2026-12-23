@@ -93,11 +93,10 @@ Ref<DataResult> DataFormat::write_step(const DataJob &p_job, int64_t &r_records_
 Ref<DataResult> DataFormat::commit_write(const DataJob &p_job) {
 	String replaced;
 	for (const FileEntry &file : p_job.files) {
-		const Ref<DirAccess> dir = DirAccess::create_for_path(file.path);
-		const Error err = dir.is_valid() ? dir->replace_file(file.temp_path, file.path) : ERR_CANT_CREATE;
+		const Error err = FileAccess::replace_with_temp(file.temp_path, file.path);
 		if (err != OK) {
 			const String message = vformat("Cannot replace \"%s\".", file.path);
-			return _error(FileAccess::get_replace_error(file.path, err), replaced.is_empty() ? message : message + vformat(" Already replaced: %s.", replaced));
+			return _error(err, replaced.is_empty() ? message : message + vformat(" Already replaced: %s.", replaced));
 		}
 		replaced += (replaced.is_empty() ? "\"" : ", \"") + file.path + "\"";
 	}

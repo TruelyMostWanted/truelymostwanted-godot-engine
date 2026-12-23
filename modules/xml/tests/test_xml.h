@@ -41,6 +41,7 @@
 #include "core/io/text_file.h"
 #include "core/io/text_values.h"
 #include "core/object/class_db.h"
+#include "tests/core/io/test_failed_saves.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -694,6 +695,12 @@ TEST_CASE("[XML] Invalid UTF-8 in a text reads like Godot reads it") {
 													  "b"));
 	CHECK(Dictionary(records[0])["w"] == String::utf8("calf\xC3\xA9"));
 	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[XML] A save that fails leaves the old file as it was") {
+	TestFailedSaves::check_failed_writer("failed_save.xml", Dictionary{ { "id", 1 }, { "name", "sword" } }, [](const String &p_path) {
+		return XMLWriter::open(p_path);
+	});
 }
 
 } // namespace TestXML

@@ -91,6 +91,7 @@ void BinaryRecordWriter::_flush() {
 		return;
 	}
 	file->store_buffer(pending.ptr(), pending.size());
+	written += pending.size();
 	pending.clear();
 }
 
@@ -173,7 +174,7 @@ void BinaryRecordWriter::_discard() {
 	}
 }
 
-Error BinaryRecordWriter::close() {
+Error BinaryRecordWriter::close_temp() {
 	if (!opened) {
 		return error;
 	}
@@ -186,17 +187,17 @@ Error BinaryRecordWriter::close() {
 		return error;
 	}
 	_flush();
-	file->flush();
-	const Error file_error = file->get_error();
-	file.unref();
-	if (file_error != OK && file_error != ERR_FILE_EOF) {
-		DirAccess::remove_absolute(temp_path);
+	if (FileAccess::close_temp(file, temp_path, written) != OK) {
 		_fail(ERR_FILE_CANT_WRITE, vformat("Cannot write \"%s\".", temp_path));
+	}
+	return error;
+}
+
+Error BinaryRecordWriter::close() {
+	if (!opened || close_temp() != OK || memory_mode) {
 		return error;
 	}
-	Ref<DirAccess> dir = DirAccess::create_for_path(path);
-	if (dir.is_null() || dir->rename(temp_path, path) != OK) {
-		DirAccess::remove_absolute(temp_path);
+	if (FileAccess::replace_with_temp(temp_path, path) != OK) {
 		_fail(ERR_FILE_CANT_WRITE, vformat("Cannot rename \"%s\" to \"%s\".", temp_path, path));
 	}
 	return error;

@@ -40,6 +40,7 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
+#include "tests/core/io/test_failed_saves.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -601,6 +602,12 @@ TEST_CASE("[INIReader] Records with more keys than the key cache holds") {
 		CHECK(String(record["key999"]) == itos(999 + row));
 		CHECK(String(record["key0"]) == itos(row));
 	}
+}
+
+TEST_CASE("[INI] A save that fails leaves the old file as it was") {
+	TestFailedSaves::check_failed_writer("failed_save.ini", Dictionary{ { "id", 1 }, { "name", "sword" } }, [](const String &p_path) {
+		return INIWriter::open(p_path);
+	});
 }
 
 } // namespace TestINI

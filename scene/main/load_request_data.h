@@ -79,7 +79,8 @@ public:
 	virtual Ref<DataResult> build_record(const DataJob &p_job, const DataBlock &p_block, int p_record, Variant &r_object);
 	// Load, main thread, the last step: sets the target from `built`. The default fills lists, dictionaries and objects.
 	virtual Ref<DataResult> fill_target(const DataJob &p_job);
-	// Save, worker: writes the next record into the temporary files. Closes them after the last one.
+	// Save, worker: writes the next record into the temporary files. Closes them after the last one: `close_temp()` of the
+	// writer of the format, or `FileAccess::close_temp()`. Never `close()` of a writer, it replaces the target.
 	virtual Ref<DataResult> write_step(const DataJob &p_job, int64_t &r_records_done, bool &r_last);
 	// Save, worker, the last step, not canceled any more. The default replaces the files, a database commits.
 	virtual Ref<DataResult> commit_write(const DataJob &p_job);

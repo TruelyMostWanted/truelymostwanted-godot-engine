@@ -154,6 +154,7 @@ Error INIWriter::_flush(bool p_force) {
 	if (!emitter.text.is_empty()) {
 		const CharString utf8 = emitter.text.utf8();
 		file->store_buffer((const uint8_t *)utf8.get_data(), utf8.length());
+		written += utf8.length();
 		emitter.text = String();
 		if (file->get_error() != OK) {
 			return _fail(ERR_FILE_CANT_WRITE);
@@ -244,7 +245,7 @@ Error INIWriter::write_document(const Variant &p_value) {
 	return _flush(false);
 }
 
-Error INIWriter::close() {
+Error INIWriter::close_temp() {
 	if (closed) {
 		return error;
 	}
@@ -263,21 +264,25 @@ Error INIWriter::close() {
 		_flush(true);
 	}
 	old_file.close();
-	if (file.is_valid()) {
-		file->close();
-		file.unref();
+	if (error == OK && FileAccess::close_temp(file, temp_path, written) != OK) {
+		_fail(ERR_FILE_CANT_WRITE);
 	}
-	if (error == OK) {
-		Ref<DirAccess> dir = DirAccess::create_for_path(path);
-		if (dir.is_null() || dir->rename(temp_path, path) != OK) {
-			_fail(ERR_FILE_CANT_WRITE);
-		}
-	}
+	file.unref();
 	if (error != OK && !temp_path.is_empty()) {
 		Ref<DirAccess> dir = DirAccess::create_for_path(temp_path);
 		if (dir.is_valid() && FileAccess::exists(temp_path)) {
 			dir->remove(temp_path);
 		}
+	}
+	return error;
+}
+
+Error INIWriter::close() {
+	if (closed || close_temp() != OK || text_mode) {
+		return error;
+	}
+	if (FileAccess::replace_with_temp(temp_path, path) != OK) {
+		_fail(ERR_FILE_CANT_WRITE);
 	}
 	return error;
 }

@@ -41,6 +41,7 @@
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
+#include "tests/core/io/test_failed_saves.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -718,6 +719,19 @@ TEST_CASE("[BinaryRecord] The options keep their defaults, never a null mapping"
 	CHECK(options->get_mapping().is_valid());
 	CHECK(BinaryRecordOptions::create_from_project_settings().is_valid());
 	CHECK(options->duplicate_for_request().is_valid());
+}
+
+TEST_CASE("[BinaryRecord] A save that fails leaves the old file as it was") {
+	Ref<BinaryLayout> layout;
+	layout.instantiate();
+	layout->add_field("n", BinaryLayout::FIELD_INT32);
+	const Dictionary record = { { "n", 7 } };
+	TestFailedSaves::check_failed_writer("failed_save.bin", record, [&](const String &p_path) {
+		return BinaryRecordWriter::open(p_path, layout);
+	});
+	TestFailedSaves::check_failed_save("failed_save_serializer.bin", [&](const String &p_path) {
+		return BinaryRecordSerializer::serialize_to_file(p_path, Array{ record }, layout);
+	});
 }
 
 } //namespace TestBinaryLayout
