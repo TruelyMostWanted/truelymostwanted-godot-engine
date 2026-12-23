@@ -133,6 +133,7 @@ const EngineParameter ENGINE_PARAMETERS[] = {
 	{ "debug-canvas-item-redraw" },
 	{ "debug-stringnames" },
 	{ "debug-mute-audio" },
+	{ "user-dir", nullptr, ApplicationParameter::KIND_ENGINE, VALUE_ALWAYS },
 #endif
 #if defined(DEBUG_ENABLED) || defined(DEV_ENABLED)
 	{ "extra-gpu-memory-tracking" },
