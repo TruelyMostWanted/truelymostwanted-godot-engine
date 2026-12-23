@@ -135,6 +135,7 @@
 #include "scene/gui/virtual_joystick.h"
 #include "scene/gui/window_option_button.h"
 #include "scene/main/achievements_server.h"
+#include "scene/main/application_server.h"
 #include "scene/main/canvas_item.h"
 #include "scene/main/canvas_layer.h"
 #include "scene/main/clock_alarm.h"
@@ -466,6 +467,7 @@ static TimeServer *time_server = nullptr;
 static SceneNotificationServer *scene_notification_server = nullptr;
 static StatisticsServer *statistics_server = nullptr;
 static AchievementsServer *achievements_server = nullptr;
+static ApplicationServer *application_server = nullptr;
 
 static Ref<ResourceFormatSaverAudioStreamWAV> resource_saver_audio_stream_wav;
 static Ref<ResourceFormatLoaderAudioStreamWAV> resource_loader_audio_stream_wav;
@@ -1635,6 +1637,10 @@ void unregister_scene_types() {
 		memdelete(statistics_server);
 		statistics_server = nullptr;
 	}
+	if (application_server) {
+		memdelete(application_server);
+		application_server = nullptr;
+	}
 	LocalizedText::finish();
 
 	if constexpr (GD_IS_CLASS_ENABLED(AudioStreamWAV)) {
@@ -1772,6 +1778,10 @@ void register_scene_singletons() {
 	GDREGISTER_ABSTRACT_CLASS(AchievementsServer); // Fork: achievements on top of StatisticsServer (#652).
 	achievements_server = memnew(AchievementsServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("AchievementsServer", AchievementsServer::get_singleton()));
+
+	GDREGISTER_ABSTRACT_CLASS(ApplicationServer); // Fork: focus and background of the whole game (#944).
+	application_server = memnew(ApplicationServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("ApplicationServer", ApplicationServer::get_singleton()));
 
 	OS::get_singleton()->benchmark_end_measure("Scene", "Register Singletons");
 }

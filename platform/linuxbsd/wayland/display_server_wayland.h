@@ -99,6 +99,9 @@ class DisplayServerWayland : public DisplayServer {
 
 		DisplayServerEnums::WindowMode mode = DisplayServerEnums::WINDOW_MODE_WINDOWED;
 
+		// The mode at the last `WINDOW_EVENT_MODE_CHANGED`. Unlike `mode`, which is the requested one.
+		DisplayServerEnums::WindowMode sent_mode = DisplayServerEnums::WINDOW_MODE_WINDOWED;
+
 		bool hdr_requested = false;
 		WaylandThread::ColorProfile color_profile;
 

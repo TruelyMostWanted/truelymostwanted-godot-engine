@@ -44,6 +44,7 @@
 #include "core/input/input_event.h"
 #include "core/os/main_loop.h"
 #include "core/os/os.h"
+#include "core/templates/local_vector.h"
 #include "servers/display/accessibility_server.h"
 #include "servers/display/native_menu.h"
 #include "servers/rendering/dummy/rasterizer_dummy.h"
@@ -2148,6 +2149,27 @@ void DisplayServerWayland::process_events() {
 			_window_update_hdr_state(wd);
 			_send_window_event(DisplayServerEnums::WINDOW_EVENT_OUTPUT_MAX_LINEAR_VALUE_CHANGED, wd.id);
 			continue;
+		}
+	}
+
+	// The mode can change without a message (e.g. back from minimized with the same
+	// size). Collect the windows first, as a callback might delete one of them.
+	LocalVector<DisplayServerEnums::WindowID> mode_changed_ids;
+	for (KeyValue<DisplayServerEnums::WindowID, WindowData> &pair : windows) {
+		WindowData &wd = pair.value;
+		if (!wd.created) {
+			continue;
+		}
+
+		DisplayServerEnums::WindowMode current_mode = wayland_thread.window_get_mode(pair.key);
+		if (wd.sent_mode != current_mode) {
+			wd.sent_mode = current_mode;
+			mode_changed_ids.push_back(pair.key);
+		}
+	}
+	for (DisplayServerEnums::WindowID id : mode_changed_ids) {
+		if (windows.has(id)) {
+			_send_window_event(DisplayServerEnums::WINDOW_EVENT_MODE_CHANGED, id);
 		}
 	}
 
