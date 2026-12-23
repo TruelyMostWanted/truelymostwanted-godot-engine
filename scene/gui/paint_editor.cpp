@@ -188,7 +188,7 @@ void PaintEditor::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_picture"), &PaintEditor::get_picture);
 	ClassDB::bind_method(D_METHOD("set_undo_memory_limit", "value"), &PaintEditor::set_undo_memory_limit);
 	ClassDB::bind_method(D_METHOD("get_undo_memory_limit"), &PaintEditor::get_undo_memory_limit);
-	ClassDB::bind_method(D_METHOD("get_canvas"), &PaintEditor::get_canvas);
+	ClassDB::bind_method(D_METHOD("get_paint_canvas"), &PaintEditor::get_paint_canvas);
 	ClassDB::bind_method(D_METHOD("get_undo_redo"), &PaintEditor::get_undo_redo);
 
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "picture", PROPERTY_HINT_RESOURCE_TYPE, PaintPicture::get_class_static()), "set_picture", "get_picture");

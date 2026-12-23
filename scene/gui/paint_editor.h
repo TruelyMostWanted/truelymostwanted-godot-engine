@@ -95,7 +95,7 @@ public:
 	void set_undo_memory_limit(int64_t p_bytes);
 	int64_t get_undo_memory_limit() const { return undo_memory_limit; }
 
-	PaintCanvas *get_canvas() const { return canvas; }
+	PaintCanvas *get_paint_canvas() const { return canvas; }
 	UndoRedo *get_undo_redo() const { return undo_redo; }
 
 	BoxContainer *get_top_box() const { return top_box; } // For the paint window of the editor, which adds its own undo buttons. Not bound.

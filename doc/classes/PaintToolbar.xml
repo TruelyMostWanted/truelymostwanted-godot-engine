@@ -11,7 +11,7 @@
 	<tutorials>
 	</tutorials>
 	<members>
-		<member name="canvas" type="PaintCanvas" setter="set_canvas" getter="get_canvas">
+		<member name="canvas" type="PaintCanvas" setter="set_canvas" getter="get_paint_canvas">
 			The canvas whose settings are shown. [code]null[/code] turns all buttons gray, also after the canvas was freed.
 		</member>
 	</members>

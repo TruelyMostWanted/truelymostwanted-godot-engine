@@ -80,7 +80,7 @@ struct TestEditor {
 		} else {
 			layer->fill_rectangle(p_rect, p_color);
 		}
-		editor->get_canvas()->emit_signal(SNAME("step_finished"), PaintStep::create_from_pixels(picture, layer, "Fill", image_before, p_rect));
+		editor->get_paint_canvas()->emit_signal(SNAME("step_finished"), PaintStep::create_from_pixels(picture, layer, "Fill", image_before, p_rect));
 	}
 
 	Color get_pixel() const { return picture->get_layer(0)->get_image()->get_pixel(2, 2); }
@@ -122,7 +122,7 @@ TEST_CASE("[SceneTree][PaintEditor] REQ-14: undo and redo with the buttons and t
 	redo_button->emit_signal(SceneStringName(pressed));
 	CHECK(test.get_pixel() == Color(1, 0, 0));
 
-	test.editor->get_canvas()->grab_focus();
+	test.editor->get_paint_canvas()->grab_focus();
 	SEND_GUI_KEY_EVENT(Key::Z | KeyModifierMask::CTRL);
 	CHECK(test.get_pixel() == Color(0, 0, 1));
 	SEND_GUI_KEY_EVENT(Key::Z | KeyModifierMask::CTRL | KeyModifierMask::SHIFT);
@@ -206,7 +206,7 @@ TEST_CASE("[SceneTree][PaintEditor] REQ-14, REQ-18: without a history the steps 
 	test.paint(Rect2i(0, 0, 8, 8), Color(0, 1, 0));
 	CHECK(step_count == 2);
 	CHECK_FALSE(test.editor->get_undo_redo()->has_undo());
-	test.editor->get_canvas()->grab_focus();
+	test.editor->get_paint_canvas()->grab_focus();
 	SEND_GUI_KEY_EVENT(Key::Z | KeyModifierMask::CTRL);
 	CHECK(test.get_pixel() == Color(0, 1, 0));
 }
@@ -219,10 +219,10 @@ TEST_CASE("[SceneTree][PaintEditor] REQ-16, REQ-24: another picture clears the u
 		test.editor->set_picture(new_picture);
 	}
 	SUBCASE("At the canvas") {
-		test.editor->get_canvas()->set_picture(new_picture);
+		test.editor->get_paint_canvas()->set_picture(new_picture);
 	}
 	CHECK(test.editor->get_picture() == new_picture);
-	CHECK(test.editor->get_canvas()->get_picture() == new_picture);
+	CHECK(test.editor->get_paint_canvas()->get_picture() == new_picture);
 	CHECK_FALSE(test.editor->get_undo_redo()->has_undo());
 
 	ERR_PRINT_OFF;

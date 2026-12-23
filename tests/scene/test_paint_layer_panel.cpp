@@ -201,7 +201,7 @@ TEST_CASE("[SceneTree][PaintLayerPanel] REQ-16: without a canvas, or after it wa
 		test.canvas = nullptr;
 		MessageQueue::get_singleton()->flush();
 	}
-	CHECK(test.panel->get_canvas() == nullptr);
+	CHECK(test.panel->get_paint_canvas() == nullptr);
 	CHECK(test.get_rows() == "");
 	CHECK(test.get_size_text() == "");
 	test.picture->get_layer(0)->set_name("Sun"); // Nothing happens.

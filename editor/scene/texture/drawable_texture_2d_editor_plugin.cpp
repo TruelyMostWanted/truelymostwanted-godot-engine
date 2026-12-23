@@ -172,7 +172,7 @@ void PaintWindow::_open(const Ref<DrawableTexture2D> &p_texture, const Ref<Paint
 	} else {
 		popup_centered_clamped(Size2(1024, 460) * EDSCALE, 0.8);
 	}
-	paint_editor->get_canvas()->grab_focus();
+	paint_editor->get_paint_canvas()->grab_focus();
 	_update_undo_buttons();
 }
 
@@ -238,13 +238,13 @@ void PaintWindow::_update_undo_buttons() {
 }
 
 void PaintWindow::_undo() {
-	if (!paint_editor->get_canvas()->is_painting()) { // The stroke would lie on pixels that are gone.
+	if (!paint_editor->get_paint_canvas()->is_painting()) { // The stroke would lie on pixels that are gone.
 		EditorNode::get_singleton()->undo();
 	}
 }
 
 void PaintWindow::_redo() {
-	if (!paint_editor->get_canvas()->is_painting()) {
+	if (!paint_editor->get_paint_canvas()->is_painting()) {
 		EditorNode::get_singleton()->redo();
 	}
 }
@@ -285,7 +285,7 @@ void PaintWindow::_scene_changed() {
 }
 
 void PaintWindow::_close() {
-	paint_editor->get_canvas()->cancel_stroke();
+	paint_editor->get_paint_canvas()->cancel_stroke();
 	texture_id = ObjectID();
 	hide();
 	paint_editor->set_picture(Ref<PaintPicture>());

@@ -109,7 +109,7 @@ void PaintToolbar::_update_theme() {
 
 // The canvas is the only truth. Every control is set without a signal, so nothing goes back to it.
 void PaintToolbar::_update_state() {
-	const PaintCanvas *canvas = get_canvas();
+	const PaintCanvas *canvas = get_paint_canvas();
 	const bool enabled = canvas != nullptr;
 	const PaintCanvas::Tool tool = enabled ? canvas->get_tool() : PaintCanvas::TOOL_BRUSH;
 	for (int i = 0; i < PaintCanvas::TOOL_MAX; i++) {
@@ -151,49 +151,49 @@ void PaintToolbar::_update_state() {
 }
 
 void PaintToolbar::_tool_pressed(int p_tool) {
-	PaintCanvas *canvas = get_canvas();
+	PaintCanvas *canvas = get_paint_canvas();
 	if (canvas) {
 		canvas->set_tool(PaintCanvas::Tool(p_tool));
 	}
 }
 
 void PaintToolbar::_color_changed(const Color &p_color) {
-	PaintCanvas *canvas = get_canvas();
+	PaintCanvas *canvas = get_paint_canvas();
 	if (canvas) {
 		canvas->set_color(p_color);
 	}
 }
 
 void PaintToolbar::_filled_toggled(bool p_filled) {
-	PaintCanvas *canvas = get_canvas();
+	PaintCanvas *canvas = get_paint_canvas();
 	if (canvas) {
 		canvas->set_shapes_filled(p_filled);
 	}
 }
 
 void PaintToolbar::_size_changed(double p_size) {
-	PaintCanvas *canvas = get_canvas();
+	PaintCanvas *canvas = get_paint_canvas();
 	if (canvas) {
 		canvas->get_brush()->set_size(int(p_size));
 	}
 }
 
 void PaintToolbar::_hardness_changed(double p_hardness) {
-	PaintCanvas *canvas = get_canvas();
+	PaintCanvas *canvas = get_paint_canvas();
 	if (canvas) {
 		canvas->get_brush()->set_hardness(p_hardness);
 	}
 }
 
 void PaintToolbar::_opacity_changed(double p_opacity) {
-	PaintCanvas *canvas = get_canvas();
+	PaintCanvas *canvas = get_paint_canvas();
 	if (canvas) {
 		canvas->get_brush()->set_opacity(p_opacity);
 	}
 }
 
 void PaintToolbar::_tolerance_changed(double p_tolerance) {
-	PaintCanvas *canvas = get_canvas();
+	PaintCanvas *canvas = get_paint_canvas();
 	if (canvas) {
 		canvas->set_fill_tolerance(p_tolerance);
 	}
@@ -206,7 +206,7 @@ void PaintToolbar::_notification(int p_what) {
 }
 
 void PaintToolbar::set_canvas(PaintCanvas *p_canvas) {
-	PaintCanvas *old_canvas = get_canvas();
+	PaintCanvas *old_canvas = get_paint_canvas();
 	if (old_canvas == p_canvas && p_canvas) {
 		return;
 	}
@@ -223,15 +223,15 @@ void PaintToolbar::set_canvas(PaintCanvas *p_canvas) {
 	_update_state();
 }
 
-PaintCanvas *PaintToolbar::get_canvas() const {
+PaintCanvas *PaintToolbar::get_paint_canvas() const {
 	return ObjectDB::get_instance<PaintCanvas>(canvas_id);
 }
 
 void PaintToolbar::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_canvas", "value"), &PaintToolbar::set_canvas);
-	ClassDB::bind_method(D_METHOD("get_canvas"), &PaintToolbar::get_canvas);
+	ClassDB::bind_method(D_METHOD("get_paint_canvas"), &PaintToolbar::get_paint_canvas);
 
-	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "canvas", PROPERTY_HINT_NODE_TYPE, PaintCanvas::get_class_static()), "set_canvas", "get_canvas");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "canvas", PROPERTY_HINT_NODE_TYPE, PaintCanvas::get_class_static()), "set_canvas", "get_paint_canvas");
 
 	BIND_THEME_ITEM(Theme::DATA_TYPE_CONSTANT, PaintToolbar, button_size);
 	BIND_THEME_ITEM(Theme::DATA_TYPE_ICON, PaintToolbar, brush);
