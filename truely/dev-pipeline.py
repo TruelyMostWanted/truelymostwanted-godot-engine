@@ -11,8 +11,10 @@ Usage:
 The name of a run says what it tests: Truely0.4.0-Dev1 (#123 #193). The version is truely/version.txt of the branch, the
 number counts the runs of that version (red ones too), the issues are those merged since the last development run.
 Prints the link, one line per red job as soon as it is red, and one last line. A red job does not stop the others, so
-wait for the last line before you fix. The builds of the green jobs are downloaded after a red run too.
-Every run gets its own folder in --out, named like the run; older ones are deleted (--keep).
+wait for the last line before you fix. The builds of the green jobs are downloaded after a red run or a timeout too.
+GitHub cancels a job that gets no runner for 15 minutes. In a development run such a macOS or iOS job is NOT TESTED,
+not red: the next run tries it again. Every other run stays strict.
+Every run gets its own folder in --out, named like the run; older ones are deleted (--keep) once this run has a build.
 Needs `gh`, logged in. Exit code: 0 green, 1 red, 2 not started, timeout or download failed.
 """
 
@@ -32,6 +34,8 @@ WORKFLOW = "runner.yml"
 MARKER = "dev-pipeline.json"
 FOLDER = re.compile(r"Truely\d+\.\d+\.\d+-Dev\d+|run-\d+")
 DEV_NAME = re.compile(r"Truely(\d+\.\d+\.\d+)-Dev(\d+)\b")
+DEV_RUN = re.compile(r"Truely\d+\.\d+\.\d+-Dev")
+SCARCE = re.compile(r"\b(macOS|iOS)\b")
 ISSUE = re.compile(r"\(#(\d+)\)")
 FEATURE_BRANCH = re.compile(r"^Merge pull request #\d+ from [^/]+/0*(\d+)-")
 BUILDS = [
@@ -96,7 +100,7 @@ def merged_issues(repo: str, base: str, head: str) -> list[int]:
 
 def version_in_work(head: str) -> str:
     version = run_tool("git", "show", f"{head}:truely/version.txt").strip()
-    if run_tool("git", "tag", "--list", f"truely-{version}-*", f"truely-v{version}*").strip():
+    if run_tool("git", "tag", "--list", f"truely-{version}-godot*", f"truely-v{version}-godot*").strip():
         raise PipelineError(
             f"truely/version.txt still says {version}, which is released already. Raise it on the branch first."
         )
@@ -110,12 +114,12 @@ def next_name(repo: str, ref: str, issues: list[int], feature_tests: str) -> str
     if feature_tests:
         if not issues:
             raise PipelineError("--feature-tests needs --features with the number of the feature.")
-        return f"Truely{version} ({' '.join(f'#{n}' for n in issues)}) tests {feature_tests}"
+        return f"Truely{version}-Tests ({' '.join(f'#{n}' for n in issues)} {feature_tests})"
     runs = [(run_id, match, commit) for run_id, name, commit in list_runs(repo) if (match := DEV_NAME.match(name))]
     number = max((int(match[2]) for _, match, _ in runs if match[1] == version), default=0) + 1
     if not issues:
         tested = [commit for _, _, commit in sorted(runs, key=lambda run: run[0]) if is_ancestor(commit, head)]
-        tags = ("--match", "truely-[0-9]*", "--match", "truely-v*")
+        tags = ("--match", "truely-[0-9]*-godot*", "--match", "truely-v*")
         base = tested[-1] if tested else run_tool("git", "describe", "--tags", *tags, "--abbrev=0", head).strip()
         issues = merged_issues(repo, base, head)
         if not issues:
@@ -137,10 +141,31 @@ def start(repo: str, ref: str, name: str, feature_tests: str) -> int:
     raise PipelineError("the run was started, but it does not show up. Look at the Actions page, then use --run.")
 
 
-def wait(repo: str, run_id: int, interval: int, hours: float) -> tuple[str, int]:
-    """Prints each red job once. Returns the conclusion of the run and the number of red jobs."""
-    red: set[int] = set()
+def judge(jobs: list[dict[str, Any]], development: bool) -> tuple[list[dict[str, Any]], list[str]]:
+    """The red jobs, and the names of the jobs of a development run that got no runner."""
+    red, not_tested = [], []
+    for job in jobs:
+        if job["conclusion"] in (None, "", "success", "skipped", "neutral"):
+            continue
+        if development and job["conclusion"] == "cancelled" and not job["steps"] and SCARCE.search(job["name"]):
+            not_tested.append(job["name"])
+        else:
+            red.append(job)
+    return red, not_tested
+
+
+def verdict(conclusion: str, red: int, not_tested: list[str]) -> str:
+    """GitHub calls a run without some of its runners `failure` or `cancelled`, so the jobs decide."""
+    if red == 0 and not_tested and conclusion in ("failure", "cancelled"):
+        return "success"
+    return conclusion
+
+
+def wait(repo: str, run_id: int, interval: int, hours: float, development: bool) -> tuple[str, int, list[str]]:
+    """Prints each red job once. Returns the verdict (or `timeout`), the number of red jobs and the jobs not tested."""
+    seen: set[int] = set()
     errors = 0
+    not_tested: list[str] = []
     end = time.monotonic() + hours * 3600
     while time.monotonic() < end:
         try:
@@ -152,15 +177,18 @@ def wait(repo: str, run_id: int, interval: int, hours: float) -> tuple[str, int]
                 raise PipelineError(f"ten times in a row: {error}") from error
             time.sleep(interval)
             continue
-        for job in run["jobs"]:
-            if job["conclusion"] in ("failure", "timed_out", "startup_failure") and job["databaseId"] not in red:
-                red.add(job["databaseId"])
+        red, not_tested = judge(run["jobs"], development)
+        for job in red:
+            if job["databaseId"] not in seen:
+                seen.add(job["databaseId"])
                 steps = [step["name"] for step in job["steps"] if step["conclusion"] == "failure"]
                 print(f"RED {job['name']}: {', '.join(steps) or job['conclusion']} {job['url']}", flush=True)
         if run["status"] == "completed":
-            return run["conclusion"], len(red)
+            for name in not_tested:
+                print(f"NOT TESTED {name}: no runner", flush=True)
+            return verdict(run["conclusion"], len(red), not_tested), len(red), not_tested
         time.sleep(interval)
-    raise PipelineError(f"no result after {hours} hours. Go on with --run {run_id}.")
+    return "timeout", len(seen), not_tested
 
 
 def read_marker(folder: Path) -> int:
@@ -175,7 +203,10 @@ def read_marker(folder: Path) -> int:
         return 0
 
 
-def download(repo: str, run_id: int, name: str, commit: str, out: Path, builds: list[str], keep: int) -> bool:
+def download(
+    repo: str, run_id: int, name: str, commit: str, out: Path, builds: list[str], keep: int, not_tested: list[str]
+) -> bool:
+    """False if a build is missing that this run should have."""
     data = gh_json("api", f"repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100")
     there = {artifact["name"] for artifact in data["artifacts"] if not artifact["expired"]}
     match = DEV_NAME.match(name)
@@ -183,24 +214,34 @@ def download(repo: str, run_id: int, name: str, commit: str, out: Path, builds: 
     folder = out / (match[0] if match else f"run-{run_id}")
     if folder.exists() and read_marker(folder) != run_id:
         raise PipelineError(f"{folder} belongs to something else. Move it away.")
-    folder.mkdir(parents=True, exist_ok=True)
-    marker = {"run": run_id, "name": name, "commit": commit}
-    (folder / MARKER).write_text(json.dumps(marker, indent=1), encoding="utf-8")
     complete = True
-    for build in (prefix + build for build in builds):
-        target = folder / build
-        if build not in there:
-            print(f"MISSING {build}: this run has no such build")
+    loaded = 0
+    for build in builds:
+        target = folder / (prefix + build)
+        if target.exists():
+            loaded += 1
+        elif target.name not in there:
+            if any(build.split("-")[0] in job.casefold() for job in not_tested):
+                print(f"NOT TESTED {target.name}: no runner, no build")
+                continue
+            print(f"MISSING {target.name}: this run has no such build")
             complete = False
-        elif not target.exists():
-            part = folder / f"{build}.part"
+        else:
+            folder.mkdir(parents=True, exist_ok=True)
+            marker = {"run": run_id, "name": name, "commit": commit}
+            (folder / MARKER).write_text(json.dumps(marker, indent=1), encoding="utf-8")
+            part = folder / f"{target.name}.part"
             shutil.rmtree(part, ignore_errors=True)
             try:
-                run_tool("gh", "run", "download", str(run_id), "-R", repo, "-n", build, "-D", str(part))
+                run_tool("gh", "run", "download", str(run_id), "-R", repo, "-n", target.name, "-D", str(part))
                 part.rename(target)
+                loaded += 1
             except (PipelineError, OSError) as error:
-                print(f"MISSING {build}: {error}")
+                print(f"MISSING {target.name}: {error}")
                 complete = False
+    if not loaded:
+        print("builds: none, the older ones stay")
+        return complete
     # Only folders with the name and the marker file of this script.
     old = sorted(
         (path for path in out.iterdir() if read_marker(path) and path != folder), key=read_marker, reverse=True
@@ -248,17 +289,23 @@ def main() -> int:
             run_id = start(args.repo, args.ref, name, args.feature_tests)
         run = gh_json("run", "view", str(run_id), "-R", args.repo, "--json", "headSha,url,displayTitle")
         print(f"{run['displayTitle']} {run['headSha'][:11]} {run['url']}", flush=True)
-        conclusion, red = wait(args.repo, run_id, args.interval, args.hours)
+        name = run["displayTitle"]
+        development = bool(DEV_RUN.match(name))
+        conclusion, red, not_tested = wait(args.repo, run_id, args.interval, args.hours, development)
         complete = True
         if out:
-            complete = download(args.repo, run_id, run["displayTitle"], run["headSha"], out, args.builds, args.keep)
+            complete = download(args.repo, run_id, name, run["headSha"], out, args.builds, args.keep, not_tested)
     except PipelineError as error:
         print(f"ERROR {error}", file=sys.stderr)
+        return 2
+    if conclusion == "timeout":
+        print(f"TIMEOUT: no result after {args.hours} hours, {red} red jobs so far. Go on with --run {run_id}.")
         return 2
     if conclusion != "success":
         print(f"RED: {conclusion}, {red} red jobs. Each one is a BUGFIX task that goes in before the next batch.")
         return 1
-    print("GREEN" if complete else "GREEN, but not every build was downloaded")
+    untested = f", {len(not_tested)} jobs not tested" if not_tested else ""
+    print(f"GREEN{untested}" if complete else f"GREEN{untested}, but not every build was downloaded")
     return 0 if complete else 2
 
 

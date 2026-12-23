@@ -20,7 +20,8 @@ runs:
       env:
         RUN_NAME: ${{ github.event.inputs.development == 'true' && github.event.inputs.name || '' }}
       run: |
-        name="$(printf '%s' "${RUN_NAME%% *}" | tr -cd 'A-Za-z0-9._-')"
+        name=""
+        case "$RUN_NAME" in Truely*-Dev[0-9]*) name="$(printf '%s' "${RUN_NAME%% *}" | tr -cd 'A-Za-z0-9._-')" ;; esac
         echo "prefix=${name:+${name}_}" >> "$GITHUB_OUTPUT"
 
     - name: Upload Godot Artifact

@@ -24,8 +24,15 @@ on:
         description: Leave out macOS and iOS builds that are missing
         type: boolean
         default: true
+      version:
+        description: Truely version of that run, for the name of this run. Empty is the version of the selected branch
+        type: string
+        default: ""
 
-run-name: Truely release update from run ${{ inputs.run_id }}${{ inputs.replace_tag && format(' for {0}', inputs.replace_tag) || '' }}
+# truely/PIPELINE-CONVENTIONS.md, section 6.
+run-name: >-
+  ${{ format('Truely{0}-ReleaseUpdate (run {1}{2})', inputs.version || '0.4.0', inputs.run_id,
+  inputs.replace_tag && format(', {0}', inputs.replace_tag) || '') }}
 
 permissions:
   contents: write
@@ -94,12 +101,16 @@ jobs:
           if [ "${{ inputs.partial }}" = "true" ]; then echo "PARTIAL=1" >> "$GITHUB_ENV"; fi
 
       - name: Compute names
+        env:
+          RUN_VERSION: ${{ inputs.version || '0.4.0' }}
         run: |
           python3 - <<'PY'
           import os, re, runpy
           v = runpy.run_path("version.py")
           status = open("truely/godot-status.txt", encoding="utf-8").read().strip()
           truely = open("truely/version.txt", encoding="utf-8").read().strip()
+          if os.environ["RUN_VERSION"] != truely:
+              print(f"::warning::The name of this run says {os.environ['RUN_VERSION']}, the commit is {truely}. Set the input `version`.")
           number = f"{v['major']}.{v['minor']}" + (f".{v['patch']}" if v["patch"] else "")
           sha = os.environ["SHA"][:7]
           # Status as Godot writes it: rc3 -> RC3, beta5 -> Beta5, dev1 -> Dev1; stable has none.

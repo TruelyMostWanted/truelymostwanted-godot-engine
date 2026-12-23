@@ -9,11 +9,11 @@ on:
   workflow_dispatch:
     inputs:
       name:
-        description: Truely (#895) - what this run tests, for example "Truely0.4.0 (#944)". Empty is branch and commit
+        description: Truely (#895) - what this run tests, for example "#944". Empty is the branch
         type: string
         default: ""
 
-run-name: "macOS builds ${{ inputs.name || format('{0} {1}', github.ref_name, github.sha) }}"
+run-name: "Truely0.4.0-macOS (${{ inputs.name || github.ref_name }})" # truely/PIPELINE-CONVENTIONS.md, section 6
 
 # Global Settings
 env:

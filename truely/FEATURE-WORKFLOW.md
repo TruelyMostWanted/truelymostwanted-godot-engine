@@ -85,13 +85,13 @@ Pushes and merges into other branches start nothing.
 1. `FEATURE_BATCH_SIZE` features are merged into `truely-godot-engine` (default 5).
 2. The development pipeline starts at once. `dev-pipeline.py` waits, prints one line per red job and downloads the builds.
 3. Meanwhile the next features are built locally. Nobody waits for the pipeline.
-4. **A red job is a BUGFIX task** of the feature that caused it. It is merged before the next batch, and the next run gets a new Dev number.
+4. **A red job is a BUGFIX task** of the feature that caused it. A macOS or iOS job without a runner is `NOT TESTED`, not red. It is merged before the next batch, and the next run gets a new Dev number.
 
 - **Why five:** a run without a cache takes about as long as the slowest job (99 min on 2026-12-18) plus the wait for macOS runners. Five features take longer to build than that, so runs do not pile up, and a red job has at most five suspects. More than 10 make the search long, fewer than 3 let the runs wait for each other.
 - **One run shows all errors:** a red job or check stops no other. Fix all of them together.
 - **Second run while one is active:** it waits. A third one replaces the waiting one.
-- **Names:** every run says what it tests, `Truely0.4.0-Dev1 (#123 #193)`. See [`PIPELINE-CONVENTIONS.md`](PIPELINE-CONVENTIONS.md), section 6. The version comes from `truely/version.txt`, so raise it after a release before the first development run (2.5).
-- **Stages of a run:** static checks (hooks, `actionlint` for the workflows, `gitleaks`) -> syntax check (`truely/ci_syntax_check.py`: `-fsyntax-only` on the changed C++ files, GCC and Clang, editor and minimal template, 1-3 min) -> the builds. In the development pipeline the builds start even if the first two are red.
+- **Names:** every run is named `Truely<version>-<kind> (<what>)`, for example `Truely0.4.0-Dev1 (#123 #193)`. See [`PIPELINE-CONVENTIONS.md`](PIPELINE-CONVENTIONS.md), section 6. The version comes from `truely/version.txt`, so raise it after a release before the first development run (2.5).
+- **Stages of a run:** static checks (hooks, `actionlint` for the workflows, `gitleaks`) -> syntax check (`truely/ci_syntax_check.py`: `-fsyntax-only` on the changed C++ files, GCC and Clang, editor and minimal template, 1-3 min, about 5 for all changes since a release) -> the builds. In the development pipeline the builds start even if the first two are red.
 - **Red on `truely-godot-engine-releases`:** fix it on the feature branch (or a bug branch), merge into `truely-godot-engine`, release again.
 - **Pull requests start no CI.** The run "Feature tests" can be switched on for pull requests into `truely-godot-engine` (`pull_request` in `runner.yml`, commented out). It costs about 75 job minutes and 35 minutes of waiting per run without a cache.
 - **Before a batch is merged,** run `--doctool --headless`. There must be no diff, otherwise "Check for class reference updates" fails (for example because of a `>` in code examples, which must be written as `&gt;`).
@@ -126,7 +126,7 @@ The description follows the template [`.github/PULL_REQUEST_TEMPLATE.md`](../.gi
 
 - It is raised **once per release,** not in every feature branch (that would cause conflicts between parallel branches).
 - Whoever merges into `truely-godot-engine` compares `truely/version.txt` with the last release tag (`git describe --tags --match 'truely-[0-9]*' --match 'truely-v*' --abbrev=0`).
-- If the version is still the same as in the tag, raise it right after the merge in a separate commit (`Raise the Truely version to 0.2.0 (#N)`).
+- If the version is still the same as in the tag, raise it right after the merge in a separate commit (`Raise the Truely version to 0.2.0 (#N)`): `python truely/pipeline_lint.py --set-version 0.2.0`. The names of the CI runs hold it too.
 - **MINOR** for a feature, **PATCH** only for bug fixes. MINOR includes PATCH: if MINOR is already raised, do nothing. If only PATCH was raised and a feature arrives, change it to MINOR.
 - **MAJOR** for a new Godot major/minor (4.8 → 4.9) or incompatible API changes.
 - `release.ps1` and the release workflow stop if the tag of the version already exists.

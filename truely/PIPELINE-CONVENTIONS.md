@@ -122,9 +122,26 @@ A task needs the pre-commit hooks, a batch the Windows .NET build. The rest of t
 
 | No. | Rule | Reason |
 |---|---|---|
-| P34 | Every workflow of ours with `workflow_dispatch` has a `run-name` that says what is tested (`pipeline_lint.py` checks it). | The list of runs showed "🔗 GHA" or the last commit message. |
+| P34 | **Every run is named `Truely<version>-<kind> (<what>)`,** also after a push or another run. No emoji, no commit hash of 40 characters. `pipeline_lint.py` checks the `run-name` of every workflow that is not only called by another one. | The list of runs showed "🔗 GHA" or the last commit message. |
+| P34 | The version in the workflows is the one of `truely/version.txt`. Raise both with `python truely/pipeline_lint.py --set-version <x.y.z>`. | A `run-name` can read no file. The lint stops an old number, also when only `version.txt` changes. |
 | - | Development pipeline: `Truely<version>-Dev<N> (#<issue> #<issue>)`, for example `Truely0.4.0-Dev1 (#123 #193 #207 #238)`. `dev-pipeline.py` makes it: version of `truely/version.txt`, highest Dev number of that version + 1 (red runs count, a run after a fix is a new number), issues merged since the last development run. | One look shows the build and its features. |
-| - | Feature tests: `Truely0.4.0 (#944) tests *[Tag]*`. Other runs started by hand: pass `-f name="Truely0.4.0 (#944)"`, the kind of the run stands in front (`Web builds Truely0.4.0 (#944)`). | Without a name the run shows branch and full commit hash: GitHub expressions cannot cut a text. |
-| - | Only the full CI has a name that starts with `Full CI `. | `truely_release.yml` starts on the workflow **name** (`🔗 GHA`, never rename it) and then reads the **run name**: only `Full CI ` releases. |
+| - | Other runs by hand: `-f name="#944"` fills the brackets. Without it they show the branch. | GitHub expressions cannot cut a text, so a commit hash would have 40 characters. |
+| - | Only the full CI is named `-FullCI (`. A typed name cannot make another kind of run look like it. | `truely_release.yml` starts on the workflow **name** (`🔗 GHA`, never rename it) and then reads the **run name**: only `-FullCI (` releases. |
+| - | A macOS or iOS job of a development run that got no runner is "not tested", not red. The full CI and the release stay strict. | GitHub cancels a job that waits 15 minutes for a runner (2026-12-18, 2026-12-23). The next run tries it again. |
 | - | A run reads caches of its own branch and of the default branch, never of another one. | [GitHub docs](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching). The development pipeline runs on `truely-godot-engine`, so its caches help every branch. |
 | - | All caches together stay below 10 GB. Runs of one feature save none, delete the caches of finished branches. | GitHub removes the oldest ones, then a build starts from zero (Windows editor: 5 min with a cache, 99 min without). |
+
+**Names by start**
+
+| Start | Name |
+|---|---|
+| `dev-pipeline.py` | `Truely0.4.0-Dev1 (#123 #193)` |
+| `dev-pipeline.py --feature-tests` | `Truely0.4.0-Tests (#944 *[Tag]*)` |
+| Push to `truely-godot-engine-releases` | `Truely0.4.0-FullCI (truely-godot-engine-releases)` |
+| `runner.yml` by hand, without input or with `pre-release` | `Truely0.4.0-FullCI (<branch>)`, `Truely0.4.0-PreRelease (<branch>)` |
+| Release after a full CI | `Truely0.4.0-Release (Truely0.4.0-FullCI (truely-godot-engine-releases))` |
+| The same after any other or a red run, builds nothing | `Truely0.4.0-ReleaseSkipped (<name of that run>)` |
+| The same when `truely-godot-engine` has the next version already | `Truely0.4.0-FullCI (truely-godot-engine-releases), Release` |
+| Release by hand | `Truely0.4.0-Release (<ref>)`, `-ReleaseDraft`, `-ReleaseDryRun`; input `version` for a `ref` of another version, `name` instead of a commit hash |
+| Release update | `Truely0.4.0-ReleaseUpdate (run 123)`; input `version` for an older release |
+| One platform by hand | `Truely0.4.0-Web (<branch>)`, also `-Android`, `-iOS`, `-macOS`, `-visionOS`, `-StaticChecks` |

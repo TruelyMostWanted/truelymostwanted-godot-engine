@@ -3,7 +3,8 @@
 
 Each check stands for a CI failure this fork had. See truely/PIPELINE-CONVENTIONS.md for the rules and reasons.
 Usage: python truely/pipeline_lint.py [--base <ref>] <files...>
-  pre-commit passes the staged .cpp/.h files and workflows; --base compares new static functions against <ref>
+       python truely/pipeline_lint.py --set-version <x.y.z>   writes truely/version.txt and the names of the runs (P34)
+  pre-commit passes the staged .cpp/.h files, workflows and truely/version.txt; --base compares new static functions against <ref>
   instead of the staged changes (for a whole branch: --base truely-godot-engine).
 Exit code 1 when a finding is printed.
 """
@@ -12,6 +13,11 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+
+VERSION_FILE = Path("truely/version.txt")
+WORKFLOWS = Path(".github/workflows")
+# P34: the Truely version in a workflow: Truely0.4.0-FullCI, or the default of the input `version`.
+WORKFLOW_VERSION = re.compile(r"(?<=Truely)\d+\.\d+\.\d+(?=-)|(?<=inputs\.version \|\| ')\d+\.\d+\.\d+(?=')")
 
 # P2: range-for binding `const String &` to a braced list of string literals (-Werror=range-loop-construct).
 RANGE_FOR_TEMPORARIES = re.compile(r'for\s*\(\s*const\s+(String|StringName|NodePath)\s*&\s*\w+\s*:\s*\{\s*"')
@@ -594,24 +600,110 @@ def check(paths: list[Path]) -> list[str]:
     return findings
 
 
-def check_workflow(path: Path) -> "list[str]":
-    """P34: a workflow that a person or a script starts by hand says in its run-name what it tests."""
+def _split_expression(text: str, operator: str) -> "list[str]":
+    """Splits a GitHub expression at an operator outside of quotes and parentheses."""
+    parts, depth, quoted, start, i = [], 0, False, 0, 0
+    while i < len(text):
+        if text[i] == "'":
+            quoted = not quoted
+        elif not quoted:
+            depth += (text[i] == "(") - (text[i] == ")")
+            if depth == 0 and text.startswith(operator, i):
+                parts.append(text[start:i].strip())
+                i += len(operator)
+                start = i
+                continue
+        i += 1
+    return [*parts, text[start:].strip()]
+
+
+def _run_name_problem(name: str, version: str) -> str:
+    """What is wrong with a run-name, else an empty text."""
+    if re.search(r"[._]sha\b", name):
+        return "shows a commit hash of 40 characters"
+    if not name.isascii():
+        return "has an emoji or another character that is not ASCII"
+    kind = r"-[A-Za-z]\w*(\{\d\})? \("
+    if not name.startswith("${{"):
+        return (
+            ""
+            if re.match(rf"Truely{re.escape(version)}{kind}", name)
+            else f"does not start with `Truely{version}-<kind> (`"
+        )
+    if not name.endswith("}}") or name.count("${{") != 1:
+        return "must be one single expression or start with the plain text"
+    # Every result of `a && x || b && y || z` is checked: a pattern in format(), or a typed name with the right start.
+    for result in _split_expression(name[3:-2].strip(), "||"):
+        value = _split_expression(result, "&&")[-1]
+        if value == "inputs.name" and f"startsWith(inputs.name, 'Truely{version}-" in result:
+            continue
+        first = re.match(r"format\((.*)\)$", value)
+        patterns = re.findall(r"'([^']*)'", _split_expression(first[1], ",")[0]) if first else []
+        patterns = [text for text in patterns if "{" in text]
+        # `{0}, Release`: {0} is the name of the run that started this one.
+        good = rf"(Truely({re.escape(version)}|\{{0\}}){kind}.*\)|\{{0\}}, [A-Z]\w*(\{{\d\}})?)"
+        if not patterns or not all(re.fullmatch(good, text) for text in patterns):
+            return f"has a result that is not `Truely{version}-<kind> (<what>)`: {value[:80]}"
+    return ""
+
+
+def check_workflow(path: Path, version: str) -> "list[str]":
+    """P34: every run says in its name what it tests or does, in the pattern Truely<version>-<kind> (<what>)."""
     text = path.read_text(encoding="utf-8")
-    if re.search(r"^  workflow_dispatch:", text, re.MULTILINE) and not re.search(r"^run-name:", text, re.MULTILINE):
-        return [f"{path}: P34 workflow_dispatch without a `run-name`; the list of runs must say what is tested"]
-    return []
+    block = re.search(r"^[\"']?on[\"']?:(.*(?:\n(?:[ #].*)?)*)", text, re.MULTILINE)
+    triggers = re.findall(r"^  (\w+):", block[1], re.MULTILINE) or re.findall(r"\w+", block[1]) if block else []
+    if not set(triggers) - {"workflow_call"}:
+        return []  # Only called by another workflow: it never has a run of its own.
+    found = re.search(r"^run-name:(.*(?:\n .*)*)", text, re.MULTILINE)
+    if not found:
+        return [
+            f"{path}: P34 no `run-name`; the list of runs must say what is tested, also after a push or another run"
+        ]
+    name = " ".join(re.sub(r"\s#.*$", "", found[1]).split()).removeprefix(">- ").strip('"')
+    problem = _run_name_problem(name, version)
+    findings = [f"{path}: P34 `run-name` {problem}"] if problem else []
+    # A run-name cannot read truely/version.txt, so the number stands in the workflow and must not get old.
+    for number, line in enumerate(text.splitlines(), 1):
+        for old in WORKFLOW_VERSION.findall("" if line.lstrip().startswith("#") else line):
+            if old != version:
+                findings.append(
+                    f"{path}:{number}: P34 says {old}, truely/version.txt says {version};"
+                    " run `python truely/pipeline_lint.py --set-version <x.y.z>`"
+                )
+    return findings
+
+
+def set_version(version: str) -> int:
+    """Writes truely/version.txt and the version in the names of the runs."""
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        print("--set-version needs MAJOR.MINOR.PATCH")
+        return 1
+    VERSION_FILE.write_text(version + "\n", encoding="utf-8", newline="\n")
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+        new = [s if s.lstrip().startswith("#") else WORKFLOW_VERSION.sub(version, s) for s in lines]
+        if new != lines:
+            path.write_text("".join(new), encoding="utf-8", newline="\n")
+            print(f"{path}: {version}")
+    return 0
 
 
 def main() -> int:
     global BASE
     args = sys.argv[1:]
+    if len(args) == 2 and args[0] == "--set-version":
+        return set_version(args[1])
     if len(args) >= 2 and args[0] == "--base":
         BASE = args[1]
         args = args[2:]
-    workflows = [Path(p) for p in args if p.endswith((".yml", ".yaml"))]
-    findings = check([Path(p) for p in args if Path(p) not in workflows])
-    for workflow in workflows:
-        findings += check_workflow(workflow)
+    paths = [Path(p) for p in args]
+    workflows = {p for p in paths if p.suffix in (".yml", ".yaml")}
+    sources = [p for p in paths if p not in workflows and p != VERSION_FILE]
+    findings = check(sources)
+    if VERSION_FILE in paths:  # A new version touches the name of every run.
+        workflows |= set(WORKFLOWS.glob("*.yml"))
+    for workflow in sorted(workflows):
+        findings += check_workflow(workflow, VERSION_FILE.read_text(encoding="utf-8").strip())
     for finding in findings:
         print(finding)
     if findings:

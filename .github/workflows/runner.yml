@@ -18,7 +18,7 @@ on:
     inputs:
       name:
         description: >-
-          What this run tests. truely/dev-pipeline.py fills it: Truely0.4.0-Dev1 (#123 #193). Empty: branch and commit
+          What this run tests, for example #944. Empty: the branch. truely/dev-pipeline.py fills in the whole name
         type: string
         default: ""
       pre-release:
@@ -40,26 +40,29 @@ on:
         type: string
         default: ""
 
-# The name says what is tested (truely/PIPELINE-CONVENTIONS.md, section 6). GitHub expressions cannot shorten a commit
-# hash. truely_release.yml releases only after a run whose name starts with "Full CI ".
+# The name says what is tested: Truely<version>-<kind> (<what>), see truely/PIPELINE-CONVENTIONS.md, section 6. The version
+# is the one of truely/version.txt (lint P34). truely_release.yml releases only after a run named "...-FullCI (...)".
+# A typed name can never make another kind of run look like one: it only counts as the whole name with the right start.
 run-name: >-
-  ${{ (inputs.development || inputs.feature-tests) && inputs.name
-  || inputs.development && format('Development {0} {1}', github.ref_name, github.sha)
-  || inputs.feature-tests && format('Feature tests {0} {1}', github.ref_name, inputs.feature-tests)
-  || github.event_name == 'pull_request' && format('Feature tests #{0} {1}', github.event.number, github.event.pull_request.title)
-  || format('{0} {1}', inputs.pre-release && 'Pre-release subset' || 'Full CI', inputs.name || format('{0} {1}', github.ref_name, github.sha)) }}
+  ${{ inputs.development && startsWith(inputs.name, 'Truely0.4.0-Dev') && inputs.name
+  || inputs.development && format('Truely0.4.0-Dev ({0})', inputs.name || github.ref_name)
+  || inputs.feature-tests && startsWith(inputs.name, 'Truely0.4.0-Tests (') && inputs.name
+  || inputs.feature-tests && format('Truely0.4.0-Tests ({0} {1})', inputs.name || github.ref_name, inputs.feature-tests)
+  || github.event_name == 'pull_request' && format('Truely0.4.0-Tests (#{0} {1})', github.event.number, github.event.pull_request.title)
+  || inputs.pre-release && format('Truely0.4.0-PreRelease ({0})', inputs.name || github.ref_name)
+  || format('Truely0.4.0-FullCI ({0})', inputs.name || github.ref_name) }}
 
 # Truely (#805): the cache save step deletes superseded caches (gh cache delete).
 permissions:
   contents: read
   actions: write
 
-# Each kind of run has its own group, so none cancels another kind. A development run is never cancelled: the next one of
-# the same branch waits until it is done.
+# Each kind of run and each filter of feature-tests has its own group, so none cancels another one. A development run is
+# never cancelled: the next one of the same branch waits until it is done.
 concurrency:
   group: >-
     ${{ github.workflow }}|${{ github.ref_name }}|${{ inputs.development && 'development'
-    || inputs.feature-tests && 'feature-tests' || inputs.pre-release && 'pre-release' || 'full' }}
+    || inputs.feature-tests && format('feature-tests {0}', inputs.feature-tests) || inputs.pre-release && 'pre-release' || 'full' }}
   cancel-in-progress: ${{ !inputs.development }}
 
 jobs:
