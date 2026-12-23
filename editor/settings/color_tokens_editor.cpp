@@ -31,6 +31,7 @@
 #include "color_tokens_editor.h"
 
 #include "core/config/project_settings.h"
+#include "core/input/input.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
@@ -44,14 +45,21 @@
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/button.h"
+#include "scene/gui/color_picker.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/popup.h"
+#include "scene/gui/popup_menu.h"
 #include "scene/gui/texture_rect.h"
 #include "scene/gui/tree.h"
+#include "scene/resources/font.h"
 #include "scene/resources/style_box_flat.h"
 #include "scene/scene_string_names.h"
 #include "servers/color_tokens/color_token_server.h"
+
+static bool is_common_token(const StringName &p_token) {
+	return ColorTokens::create_default()->has_token(p_token);
+}
 
 String ColorTokensEditor::get_name_error(const Ref<ColorTokens> &p_tokens, const String &p_name) {
 	if (!p_name.is_valid_ascii_identifier()) {
@@ -89,6 +97,30 @@ void ColorTokensEditor::set_token_colors(const Ref<ColorTokens> &p_tokens, const
 	p_tokens->set_high_contrast_dark(p_colors[ColorTokens::APPEARANCE_HIGH_CONTRAST_DARK]);
 }
 
+bool ColorTokensEditor::has_automatic_color(const Ref<ColorTokens> &p_tokens, const StringName &p_token, ColorTokens::Appearance p_appearance) {
+	return p_tokens->has_color(p_token, p_appearance) || p_tokens->has_color(p_token, ColorTokens::APPEARANCE_LIGHT) || p_tokens->has_color(p_token, ColorTokens::APPEARANCE_DARK) || is_common_token(p_token);
+}
+
+// In the order of ColorTokens::get_color().
+String ColorTokensEditor::get_automatic_reason(const Ref<ColorTokens> &p_tokens, const StringName &p_token, ColorTokens::Appearance p_appearance) {
+	if (!has_automatic_color(p_tokens, p_token, p_appearance)) {
+		return TTR("This name has no color for light or dark.");
+	}
+	const bool is_light = p_appearance == ColorTokens::APPEARANCE_LIGHT || p_appearance == ColorTokens::APPEARANCE_HIGH_CONTRAST_LIGHT;
+	if (p_appearance == ColorTokens::APPEARANCE_HIGH_CONTRAST_LIGHT || p_appearance == ColorTokens::APPEARANCE_HIGH_CONTRAST_DARK) {
+		if (!ColorTokens::get_scheme_role(p_token).is_empty()) {
+			return TTR("From the high contrast colors of the engine.");
+		}
+		if (p_tokens->has_color(p_token, is_light ? ColorTokens::APPEARANCE_LIGHT : ColorTokens::APPEARANCE_DARK)) {
+			return is_light ? TTR("From the column Light.") : TTR("From the column Dark.");
+		}
+	}
+	if (is_common_token(p_token)) {
+		return TTR("The default color of this name.");
+	}
+	return is_light ? TTR("From the column Dark.") : TTR("From the column Light.");
+}
+
 /////////////////////////////////////////////////////////////////////////////
 // The file.
 
@@ -104,6 +136,7 @@ void ColorTokensEditor::update_tokens() {
 		return; // Keeps what is being typed into the fields.
 	}
 	if (found != tokens) {
+		picker_popup->hide(); // Its color belongs to the old file.
 		const Callable update = callable_mp(this, &ColorTokensEditor::_queue_update_table);
 		if (tokens.is_valid()) {
 			tokens->disconnect_changed(update);
@@ -191,10 +224,14 @@ void ColorTokensEditor::_commit_path(const String &p_path, const String &p_actio
 // The names.
 
 void ColorTokensEditor::_commit_tokens(const Ref<ColorTokens> &p_changed, const String &p_action) {
+	_commit_colors(get_token_colors(tokens), get_token_colors(p_changed), p_action);
+}
+
+void ColorTokensEditor::_commit_colors(const Array &p_before, const Array &p_after, const String &p_action) {
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
 	undo_redo->create_action(p_action, UndoRedo::MERGE_DISABLE, ProjectSettings::get_singleton());
-	undo_redo->add_do_method(this, "_apply_token_colors", tokens, get_token_colors(p_changed));
-	undo_redo->add_undo_method(this, "_apply_token_colors", tokens, get_token_colors(tokens));
+	undo_redo->add_do_method(this, "_apply_token_colors", tokens, p_after);
+	undo_redo->add_undo_method(this, "_apply_token_colors", tokens, p_before);
 	undo_redo->commit_action();
 }
 
@@ -246,15 +283,152 @@ void ColorTokensEditor::_cell_selected() {
 void ColorTokensEditor::_item_activated() {
 	if (table->get_selected_column() == 0) {
 		_start_rename(table->get_selected());
+	} else {
+		_open_picker();
 	}
 }
 
 void ColorTokensEditor::_table_gui_input(const Ref<InputEvent> &p_event) {
 	const Ref<InputEventKey> key = p_event;
-	if (key.is_valid() && key->is_pressed() && !key->is_echo() && key->get_keycode_with_modifiers() == Key::F2 && table->get_selected()) {
+	if (key.is_null() || !key->is_pressed() || key->is_echo() || !table->get_selected()) {
+		return;
+	}
+	if (key->get_keycode_with_modifiers() == Key::F2) {
 		_start_rename(table->get_selected());
 		table->accept_event();
+	} else if (key->get_keycode_with_modifiers() == Key::KEY_DELETE) {
+		_clear_selected_color();
+		table->accept_event();
 	}
+}
+
+/////////////////////////////////////////////////////////////////////////////
+// The colors.
+
+void ColorTokensEditor::_preview_pressed(int p_appearance) {
+	ColorTokenServer::get_singleton()->set_preview(p_appearance);
+}
+
+void ColorTokensEditor::_cell_mouse_selected(const Vector2 &p_position, MouseButton p_button) {
+	const TreeItem *item = table->get_selected();
+	const int column = table->get_selected_column();
+	if (!item || column < 1) {
+		return;
+	}
+	if (p_button == MouseButton::LEFT) {
+		callable_mp(this, &ColorTokensEditor::_open_picker).call_deferred(); // After the table has handled the click.
+	} else if (p_button == MouseButton::RIGHT) {
+		cell_menu->set_item_disabled(0, !tokens->has_color(item->get_metadata(0), ColorTokens::Appearance(column - 1)));
+		cell_menu->set_position(table->get_screen_position() + p_position);
+		cell_menu->reset_size();
+		cell_menu->popup();
+	}
+}
+
+void ColorTokensEditor::_draw_cell(Object *p_item, const Rect2 &p_rect, int p_column) {
+	const TreeItem *item = Object::cast_to<TreeItem>(p_item);
+	if (!item || tokens.is_null()) {
+		return;
+	}
+	const StringName token = item->get_metadata(0);
+	if (!tokens->has_token(token)) {
+		return; // The table is built again at the end of the frame.
+	}
+	const ColorTokens::Appearance appearance = ColorTokens::Appearance(p_column - 1);
+	const bool is_own = tokens->has_color(token, appearance);
+	const Color color = has_automatic_color(tokens, token, appearance) ? tokens->get_color(token, appearance) : Color(1, 0, 1);
+	const RID ci = table->get_custom_drawing_canvas_item();
+	const Rect2 cell = p_rect.grow(-Math::round(EDSCALE));
+
+	Rect2 swatch = cell;
+	if (!is_own) {
+		cell_style->set_bg_color(get_theme_color(SNAME("dark_color_2"), EditorStringName(Editor)));
+		cell_style->set_border_color(Color(0, 0, 0, 0));
+		cell_style->draw(ci, cell);
+
+		const real_t swatch_size = MIN(Math::round(14 * EDSCALE), cell.size.height);
+		const real_t margin = Math::round(6 * EDSCALE);
+		const bool rtl = table->is_layout_rtl();
+		swatch.size = Size2(swatch_size, swatch_size);
+		swatch.position.x = rtl ? cell.get_end().x - margin - swatch_size : cell.position.x + margin;
+		swatch.position.y = Math::floor(cell.get_center().y - swatch_size / 2);
+
+		const Ref<Font> font = table->get_theme_font(SceneStringName(font));
+		const int font_size = table->get_theme_font_size(SceneStringName(font_size));
+		const real_t text_width = cell.size.width - swatch_size - margin * 3;
+		const real_t text_x = rtl ? cell.position.x + margin : swatch.get_end().x + margin;
+		const real_t text_y = cell.get_center().y + (font->get_ascent(font_size) - font->get_descent(font_size)) / 2;
+		if (text_width > 0) {
+			font->draw_string(ci, Point2(text_x, Math::floor(text_y)), TTR("Automatic"), rtl ? HORIZONTAL_ALIGNMENT_RIGHT : HORIZONTAL_ALIGNMENT_LEFT, text_width, font_size, get_theme_color(SNAME("font_disabled_color"), EditorStringName(Editor)));
+		}
+	}
+	if (color.a < 1) {
+		get_editor_theme_icon(SNAME("GuiMiniCheckerboard"))->draw_rect(ci, swatch, true);
+	}
+	cell_style->set_bg_color(color);
+	cell_style->set_border_color(Color(get_theme_color(SceneStringName(font_color), EditorStringName(Editor)), 0.25)); // Black on black is seen too.
+	cell_style->draw(ci, swatch);
+}
+
+void ColorTokensEditor::_open_picker() {
+	TreeItem *item = table->get_selected();
+	const int column = table->get_selected_column();
+	if (!item || column < 1 || tokens.is_null() || picker_popup->is_visible()) {
+		return;
+	}
+	const StringName token = item->get_metadata(0);
+	const ColorTokens::Appearance appearance = ColorTokens::Appearance(column - 1);
+	picker->set_pick_color(has_automatic_color(tokens, token, appearance) ? tokens->get_color(token, appearance) : Color(1, 0, 1));
+	picker->set_old_color(picker->get_pick_color());
+	picked_token = token;
+	picked_appearance = appearance;
+	colors_before_pick = get_token_colors(tokens);
+
+	const Rect2 cell = table->get_item_rect(item, column);
+	picker_popup->reset_size();
+	picker_popup->popup(Rect2i(table->get_screen_position() + cell.position + Vector2(0, cell.size.height), picker_popup->get_size()));
+	picker->set_focus_on_picker_shape();
+}
+
+// The open scenes follow while the color is dragged. The undo step comes when the picker closes.
+void ColorTokensEditor::_color_picked(const Color &p_color) {
+	if (!picked_token.is_empty() && tokens.is_valid()) {
+		tokens->set_color(picked_token, picked_appearance, p_color);
+	}
+}
+
+void ColorTokensEditor::_picker_hidden() {
+	if (picked_token.is_empty()) {
+		return;
+	}
+	picked_token = StringName();
+	if (tokens.is_null()) {
+		return;
+	}
+	if (picker_popup->get_hide_reason() == Popup::HIDE_REASON_CANCELED && Input::get_singleton()->is_action_just_pressed(SNAME("ui_cancel"))) {
+		set_token_colors(tokens, colors_before_pick);
+		return;
+	}
+	const Array colors = get_token_colors(tokens);
+	if (colors != colors_before_pick) {
+		_commit_colors(colors_before_pick, colors, TTR("Change Color of Token"));
+	}
+}
+
+void ColorTokensEditor::_clear_selected_color() {
+	const TreeItem *item = table->get_selected();
+	const int column = table->get_selected_column();
+	if (!item || column < 1 || tokens.is_null()) {
+		return;
+	}
+	const StringName token = item->get_metadata(0);
+	const ColorTokens::Appearance appearance = ColorTokens::Appearance(column - 1);
+	if (!tokens->has_color(token, appearance)) {
+		return;
+	}
+	const Ref<ColorTokens> changed = tokens->duplicate();
+	changed->clear_color(token, appearance);
+	_commit_tokens(changed, TTR("Clear Color of Token"));
 }
 
 /////////////////////////////////////////////////////////////////////////////
@@ -404,6 +578,14 @@ void ColorTokensEditor::_update_look() {
 	empty_box->set_visible(tokens_path.is_empty());
 	table->set_visible(tokens.is_valid());
 	new_name_row->set_visible(tokens.is_valid());
+	preview_row->set_visible(tokens.is_valid());
+	ColorTokenServer *server = ColorTokenServer::get_singleton();
+	if (server) {
+		if (tokens.is_null()) {
+			server->set_preview(-1); // Without the buttons nobody could end it.
+		}
+		preview_buttons[uint32_t(server->get_preview() + 1)]->set_pressed_no_signal(true);
+	}
 	if (tokens.is_null()) {
 		_set_error(new_name_error, String());
 		_set_error_border(new_name_edit, false);
@@ -411,6 +593,10 @@ void ColorTokensEditor::_update_look() {
 }
 
 void ColorTokensEditor::_queue_update_table() {
+	if (!picked_token.is_empty()) {
+		table->queue_redraw(); // While a color is dragged only the cells change.
+		return;
+	}
 	if (!table_queued) {
 		table_queued = true;
 		callable_mp(this, &ColorTokensEditor::_update_table).call_deferred();
@@ -435,6 +621,14 @@ void ColorTokensEditor::_update_table() {
 		item->set_text(0, token);
 		item->set_auto_translate_mode(0, AUTO_TRANSLATE_MODE_DISABLED);
 		item->set_metadata(0, StringName(token));
+		item->set_custom_minimum_height(Math::round(26 * EDSCALE));
+		for (int i = 1; i < table->get_columns(); i++) {
+			const ColorTokens::Appearance appearance = ColorTokens::Appearance(i - 1);
+			item->set_cell_mode(i, TreeItem::CELL_MODE_CUSTOM);
+			item->set_custom_draw_callback(i, callable_mp(this, &ColorTokensEditor::_draw_cell).bind(i));
+			const bool is_own = tokens->has_color(token, appearance);
+			item->set_tooltip_text(i, is_own ? "#" + tokens->get_color(token, appearance).to_html() : get_automatic_reason(tokens, token, appearance));
+		}
 		item->add_button(ColorTokens::APPEARANCE_MAX, get_editor_theme_icon(SNAME("Remove")), BUTTON_REMOVE, false, TTR("Remove"));
 		if (wanted_token == token) {
 			item->select(selected_column);
@@ -508,6 +702,22 @@ ColorTokensEditor::ColorTokensEditor() {
 	create_button->connect(SceneStringName(pressed), callable_mp(this, &ColorTokensEditor::_popup_file_dialog).bind(true));
 	empty_box->add_child(create_button);
 
+	preview_row = memnew(HBoxContainer);
+	add_child(preview_row);
+	Label *preview_label = memnew(Label(TTRC("Preview")));
+	preview_label->set_custom_minimum_size(resource_label->get_custom_minimum_size());
+	preview_row->add_child(preview_label);
+	Ref<ButtonGroup> preview_group;
+	preview_group.instantiate();
+	for (const char *text : { TTRC("As the Game"), TTRC("Light"), TTRC("Dark"), TTRC("High Contrast Light"), TTRC("High Contrast Dark") }) {
+		Button *button = memnew(Button(text));
+		button->set_toggle_mode(true);
+		button->set_button_group(preview_group);
+		button->connect(SceneStringName(pressed), callable_mp(this, &ColorTokensEditor::_preview_pressed).bind(int(preview_buttons.size()) - 1));
+		preview_row->add_child(button);
+		preview_buttons.push_back(button);
+	}
+
 	table = memnew(Tree);
 	table->set_accessibility_name(TTRC("Colors"));
 	table->set_v_size_flags(SIZE_EXPAND_FILL);
@@ -522,11 +732,31 @@ ColorTokensEditor::ColorTokensEditor() {
 		table->set_column_clip_content(i, i > 0); // Not the names: the message below a name needs the whole row.
 	}
 	table->connect("cell_selected", callable_mp(this, &ColorTokensEditor::_cell_selected));
+	table->set_allow_rmb_select(true);
+	table->connect("item_mouse_selected", callable_mp(this, &ColorTokensEditor::_cell_mouse_selected));
 	table->connect("item_activated", callable_mp(this, &ColorTokensEditor::_item_activated));
 	table->connect("button_clicked", callable_mp(this, &ColorTokensEditor::_button_clicked));
 	table->connect(SceneStringName(gui_input), callable_mp(this, &ColorTokensEditor::_table_gui_input));
 	table->connect(SceneStringName(draw), callable_mp(this, &ColorTokensEditor::_place_rename_popup));
 	add_child(table);
+
+	cell_style.instantiate();
+	cell_style->set_corner_radius_all(Math::round(3 * EDSCALE));
+	cell_style->set_border_width_all(MAX(1, Math::round(EDSCALE)));
+
+	picker_popup = memnew(PopupPanel);
+	picker_popup->connect("popup_hide", callable_mp(this, &ColorTokensEditor::_picker_hidden));
+	add_child(picker_popup);
+	picker = memnew(ColorPicker);
+	picker->connect("color_changed", callable_mp(this, &ColorTokensEditor::_color_picked));
+	picker->connect(SceneStringName(minimum_size_changed), callable_mp((Window *)picker_popup, &Window::reset_size));
+	picker_popup->add_child(picker);
+	picker_popup->connect("about_to_popup", callable_mp(EditorNode::get_singleton(), &EditorNode::setup_color_picker).bind(picker));
+
+	cell_menu = memnew(PopupMenu);
+	cell_menu->add_item(TTRC("Clear"));
+	cell_menu->connect("index_pressed", callable_mp(this, &ColorTokensEditor::_clear_selected_color).unbind(1));
+	add_child(cell_menu);
 
 	rename_popup = memnew(Popup);
 	rename_popup->connect("popup_hide", callable_mp(this, &ColorTokensEditor::_rename_popup_hidden));

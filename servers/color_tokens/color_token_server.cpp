@@ -42,6 +42,9 @@
 ColorTokenServer *ColorTokenServer::singleton = nullptr;
 
 ColorTokens::Appearance ColorTokenServer::_find_appearance() const {
+	if (preview >= 0) {
+		return ColorTokens::Appearance(preview);
+	}
 	const AccessibilitySettingsServer *accessibility = AccessibilitySettingsServer::get_singleton();
 	const Ref<AccessibilityColorScheme> scheme = accessibility ? accessibility->get_active_color_scheme() : Ref<AccessibilityColorScheme>();
 	if (scheme.is_valid()) {
@@ -98,7 +101,7 @@ void ColorTokenServer::update_colors() {
 	}
 
 	AccessibilitySettingsServer *accessibility = AccessibilitySettingsServer::get_singleton();
-	if (accessibility && accessibility->get_applied_color_scheme() == AccessibilitySettingsServer::COLOR_SCHEME_CUSTOM && accessibility->get_active_color_scheme().is_valid()) {
+	if (preview < 0 && accessibility && accessibility->get_applied_color_scheme() == AccessibilitySettingsServer::COLOR_SCHEME_CUSTOM && accessibility->get_active_color_scheme().is_valid()) {
 		// The scheme of the player wins over the project, for all names that have a color in it.
 		const Ref<AccessibilityColorScheme> scheme = accessibility->get_active_color_scheme();
 		for (KeyValue<StringName, Color> &kv : colors) {
@@ -183,6 +186,15 @@ void ColorTokenServer::set_mode(Mode p_value) {
 		return;
 	}
 	mode = p_value;
+	update_colors();
+}
+
+void ColorTokenServer::set_preview(int p_appearance) {
+	ERR_FAIL_COND(p_appearance < -1 || p_appearance >= ColorTokens::APPEARANCE_MAX);
+	if (preview == p_appearance) {
+		return;
+	}
+	preview = p_appearance;
 	update_colors();
 }
 

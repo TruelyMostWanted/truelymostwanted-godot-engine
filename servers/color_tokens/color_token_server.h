@@ -64,6 +64,7 @@ private:
 	HashSet<StringName> shader_conflicts; // Parameters of the project with such a name, already reported.
 	LocalVector<Callable> listeners;
 	Mode mode = MODE_SYSTEM;
+	int preview = -1; // ColorTokens::Appearance, or -1 for the look of the game.
 	ColorTokens::Appearance appearance = ColorTokens::APPEARANCE_DARK;
 	bool change_queued = false;
 	bool shader_parameters_queued = false;
@@ -90,6 +91,11 @@ public:
 	Color get_color(const StringName &p_token, const Color &p_default = Color(1, 0, 1, 1)) const;
 	PackedStringArray get_token_names() const;
 	bool is_dark() const;
+
+	// C++ only. Shows one look (ColorTokens::Appearance) in the open scenes of the editor, whatever the mode and the
+	// accessibility settings say. -1: the look of the game again. Never saved.
+	void set_preview(int p_appearance);
+	int get_preview() const { return preview; }
 
 	// C++ only. Asks for the look again and collects its colors. Queues a change if one is different.
 	void update_colors();

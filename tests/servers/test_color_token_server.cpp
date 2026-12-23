@@ -782,6 +782,41 @@ struct SchemeScope {
 	}
 };
 
+TEST_CASE("[ColorTokenServer] A preview changes the look and not the mode (REQ-14)") {
+	SchemeScope scheme;
+	ServerScope server;
+	server->set_tokens(create_ink_tokens());
+	server->set_mode(ColorTokenServer::MODE_LIGHT);
+	server->flush();
+
+	server->set_preview(ColorTokens::APPEARANCE_DARK);
+	CHECK(server->get_appearance() == ColorTokens::APPEARANCE_DARK);
+	CHECK(server->get_mode() == ColorTokenServer::MODE_LIGHT);
+	CHECK(server->get_color("ink") == ink_dark);
+	CHECK(server->flush()); // The open scenes are told.
+
+	server->set_preview(ColorTokens::APPEARANCE_HIGH_CONTRAST_LIGHT);
+	CHECK(server->get_appearance() == ColorTokens::APPEARANCE_HIGH_CONTRAST_LIGHT);
+	CHECK(server->get_color("text") == Color(0, 0, 0));
+
+	// It wins over the scheme too.
+	scheme->set_color_scheme(AccessibilitySettingsServer::COLOR_SCHEME_HIGH_CONTRAST_DARK);
+	server->set_preview(ColorTokens::APPEARANCE_LIGHT);
+	CHECK(server->get_appearance() == ColorTokens::APPEARANCE_LIGHT);
+	CHECK(server->get_color("ink") == ink_light);
+	scheme->set_color_scheme(AccessibilitySettingsServer::COLOR_SCHEME_DEFAULT);
+
+	ERR_PRINT_OFF;
+	server->set_preview(ColorTokens::APPEARANCE_MAX);
+	ERR_PRINT_ON;
+	CHECK(server->get_preview() == ColorTokens::APPEARANCE_LIGHT);
+
+	server->set_mode(ColorTokenServer::MODE_DARK);
+	CHECK(server->get_appearance() == ColorTokens::APPEARANCE_LIGHT);
+	server->set_preview(-1);
+	CHECK(server->get_appearance() == ColorTokens::APPEARANCE_DARK);
+}
+
 TEST_CASE("[ColorTokenServer] With a high contrast scheme the mode does not count (REQ-7)") {
 	SchemeScope scheme;
 	ServerScope server;
