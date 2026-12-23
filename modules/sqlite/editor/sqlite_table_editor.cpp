@@ -36,10 +36,15 @@
 #include "core/string/translation_server.h"
 #include "editor/editor_string_names.h"
 #include "editor/themes/editor_scale.h"
+#include "scene/gui/button.h"
 #include "scene/gui/code_edit.h"
 #include "scene/gui/label.h"
+#include "scene/gui/popup.h"
+#include "scene/gui/popup_menu.h"
 #include "scene/gui/tab_container.h"
 #include "scene/gui/texture_rect.h"
+#include "scene/gui/tree.h"
+#include "scene/resources/style_box_flat.h"
 #include "scene/resources/syntax_highlighter.h"
 #include "scene/scene_string_names.h"
 
@@ -92,6 +97,7 @@ void SQLiteTableEditor::set_table(const TableSpec &p_table) {
 		tabs->set_current_tab(TAB_LIST);
 		emit_signal(SNAME("advanced_toggled"), false);
 	}
+	_queue_rebuild();
 	_validate();
 }
 
@@ -132,6 +138,7 @@ void SQLiteTableEditor::set_table_name(const String &p_name) {
 	} else {
 		name_problem = message;
 	}
+	_queue_rebuild();
 	_validate();
 }
 
@@ -151,6 +158,7 @@ void SQLiteTableEditor::set_hint(const String &p_hint) {
 }
 
 void SQLiteTableEditor::_changed() {
+	_queue_rebuild();
 	_validate();
 	emit_signal(SNAME("table_changed"));
 }
@@ -429,10 +437,314 @@ void SQLiteTableEditor::_show_message(MessageKind p_kind, const String &p_text) 
 	}
 }
 
+// ---- Column List ----
+
+String SQLiteTableEditor::_get_key_text(Key p_key) {
+	switch (p_key) {
+		case Key::PRIMARY:
+			return TTR("Primary Key");
+		case Key::FOREIGN:
+			return TTR("Foreign Key");
+		case Key::PRIMARY_FOREIGN:
+			return TTR("Primary + Foreign Key");
+		default:
+			return TTR("None");
+	}
+}
+
+String SQLiteTableEditor::_get_key_tooltip(Key p_key) {
+	switch (p_key) {
+		case Key::PRIMARY:
+			return TTR("The value names the row, for example its ID. No two rows share it.");
+		case Key::FOREIGN:
+			return TTR("The value points to a row of another table, for example the shop that sells this sword.");
+		case Key::PRIMARY_FOREIGN:
+			return TTR("Names the row and points to another table.");
+		default:
+			return TTR("A normal column.");
+	}
+}
+
+// The tree changes inside its own signals: built again after them, once.
+void SQLiteTableEditor::_queue_rebuild() {
+	if (!rebuild_queued && is_inside_tree()) {
+		rebuild_queued = true;
+		callable_mp(this, &SQLiteTableEditor::_rebuild_tree).call_deferred();
+	}
+}
+
+void SQLiteTableEditor::_rebuild_tree() {
+	rebuild_queued = false;
+	if (!is_inside_tree()) {
+		return;
+	}
+	const TreeItem *selected = column_tree->get_selected();
+	const int selected_index = selected ? int(selected->get_metadata(TREE_COLUMN_REMOVE)) : -1;
+	const int selected_column = column_tree->get_selected_column();
+	column_tree->clear();
+	TreeItem *root = column_tree->create_item();
+	for (int i = 0; i < table.columns.size(); i++) {
+		_build_item(column_tree->create_item(root), i);
+	}
+	if (!table.list_locked) {
+		// The row to type a new column in.
+		TreeItem *placeholder = column_tree->create_item(root);
+		placeholder->set_metadata(TREE_COLUMN_REMOVE, table.columns.size());
+		placeholder->set_text(TREE_COLUMN_NAME, TTR("new column..."));
+		placeholder->set_editable(TREE_COLUMN_NAME, true);
+		placeholder->set_custom_color(TREE_COLUMN_NAME, style.text_faint);
+		placeholder->set_tooltip_text(TREE_COLUMN_NAME, TTR("Type a name to add a column."));
+		for (int i = 0; i < TREE_COLUMN_MAX; i++) {
+			placeholder->set_selectable(i, i == TREE_COLUMN_NAME);
+		}
+	}
+	// The selection stays, and a long list stays at it.
+	if (selected_index >= 0 && selected_index < root->get_child_count() && selected_column >= 0) {
+		TreeItem *item = root->get_child(selected_index);
+		if (item->is_selectable(selected_column)) {
+			item->select(selected_column);
+			column_tree->scroll_to_item(item);
+		}
+	}
+	_cell_selected();
+
+	add_button->set_disabled(table.list_locked);
+	PackedStringArray rules = table.extra_sql;
+	if (!table.options.is_empty()) {
+		rules.push_back(table.options);
+	}
+	if (table.list_locked) {
+		rules_label->set_text(TTR("This table can only be edited in Advanced."));
+	} else {
+		rules_label->set_text(vformat(TTR("Table rules: %s. Edit them in Advanced."), String(", ").join(rules)));
+	}
+	rules_label->set_visible(table.list_locked || !rules.is_empty());
+}
+
+void SQLiteTableEditor::_build_item(TreeItem *p_item, int p_index) {
+	const ColumnSpec &column = table.columns[p_index];
+	const bool editable = !table.list_locked;
+	const Color warning = get_theme_color(SceneStringName(font_color), SNAME("FileDataWarningLabel"));
+	p_item->set_metadata(TREE_COLUMN_REMOVE, p_index);
+	const bool removable = can_remove_column(p_index);
+	p_item->set_selectable(TREE_COLUMN_REMOVE, removable);
+	if (removable) {
+		p_item->add_button(TREE_COLUMN_REMOVE, get_editor_theme_icon(SNAME("Remove")), 0, false, TTR("Remove this column"));
+	}
+
+	p_item->set_text(TREE_COLUMN_NAME, column.name);
+	p_item->set_editable(TREE_COLUMN_NAME, editable);
+	PackedStringArray rules;
+	for (const String &rule : { column.key_extra, column.references_extra, column.extra_sql }) {
+		if (!rule.is_empty()) {
+			rules.push_back(rule);
+		}
+	}
+	if (!rules.is_empty()) {
+		const String tooltip = vformat(TTR("More rules: %s"), String(", ").join(rules)) + "\n" + TTR("Kept as they are. Edit them in Advanced.");
+		p_item->add_button(TREE_COLUMN_NAME, get_editor_theme_icon(SNAME("NodeInfo")), 0, false, tooltip);
+		p_item->set_button_color(TREE_COLUMN_NAME, 0, warning);
+		p_item->set_tooltip_text(TREE_COLUMN_NAME, tooltip);
+	}
+
+	// Not a range cell: it splits its text at commas, and DECIMAL(10, 2) has one.
+	p_item->set_cell_mode(TREE_COLUMN_TYPE, TreeItem::CELL_MODE_CUSTOM);
+	p_item->set_text(TREE_COLUMN_TYPE, column.type);
+	p_item->set_editable(TREE_COLUMN_TYPE, editable);
+
+	p_item->set_text(TREE_COLUMN_DEFAULT, SQLiteDatabaseDockSchema::default_sql_to_text(column.default_sql));
+	p_item->set_editable(TREE_COLUMN_DEFAULT, editable);
+
+	p_item->set_cell_mode(TREE_COLUMN_NOT_NULL, TreeItem::CELL_MODE_CHECK);
+	p_item->set_checked(TREE_COLUMN_NOT_NULL, column.not_null);
+	p_item->set_editable(TREE_COLUMN_NOT_NULL, editable);
+	p_item->set_tooltip_text(TREE_COLUMN_NOT_NULL, TTR("The value must not be empty."));
+
+	p_item->set_cell_mode(TREE_COLUMN_KEY, TreeItem::CELL_MODE_CUSTOM);
+	p_item->set_text(TREE_COLUMN_KEY, _get_key_text(column.key));
+	p_item->set_editable(TREE_COLUMN_KEY, editable);
+	p_item->set_tooltip_text(TREE_COLUMN_KEY, _get_key_tooltip(column.key));
+
+	p_item->set_tooltip_text(TREE_COLUMN_REFERENCES, TTR("The table and column the foreign key points to."));
+	if (column.is_foreign()) {
+		p_item->set_cell_mode(TREE_COLUMN_REFERENCES, TreeItem::CELL_MODE_CUSTOM);
+		p_item->set_editable(TREE_COLUMN_REFERENCES, editable);
+		if (column.references_table.is_empty()) {
+			p_item->set_text(TREE_COLUMN_REFERENCES, TTR("Pick..."));
+			p_item->set_custom_color(TREE_COLUMN_REFERENCES, warning);
+		} else {
+			p_item->set_text(TREE_COLUMN_REFERENCES, column.references_table + (column.references_column.is_empty() ? "" : ".") + column.references_column);
+		}
+	} else {
+		p_item->set_text(TREE_COLUMN_REFERENCES, U"–");
+		p_item->set_custom_color(TREE_COLUMN_REFERENCES, style.text_faint);
+	}
+}
+
+// The row of the selected cell has a lighter tint of its color; the cell itself shows where the keys work.
+void SQLiteTableEditor::_cell_selected() {
+	const Ref<StyleBoxFlat> box = column_tree->get_theme_stylebox(SNAME("selected"));
+	TreeItem *selected = column_tree->get_selected();
+	for (TreeItem *item = column_tree->get_root()->get_first_child(); item; item = item->get_next()) {
+		for (int i = 0; i < TREE_COLUMN_MAX; i++) {
+			if (item == selected && box.is_valid()) {
+				item->set_custom_bg_color(i, Color(box->get_bg_color(), box->get_bg_color().a * 0.6));
+			} else {
+				item->clear_custom_bg_color(i);
+			}
+		}
+	}
+}
+
+void SQLiteTableEditor::_item_edited() {
+	const TreeItem *item = column_tree->get_edited();
+	ERR_FAIL_NULL(item);
+	const int index = item->get_metadata(TREE_COLUMN_REMOVE);
+	const int column = column_tree->get_edited_column();
+	const String text = column == TREE_COLUMN_DEFAULT ? item->get_text(column) : item->get_text(column).strip_edges();
+	if (index >= table.columns.size()) {
+		// The row of a new column: a name makes one.
+		if (!text.is_empty() && text != TTR("new column...")) {
+			append_column(text);
+		} else {
+			_queue_rebuild();
+		}
+	} else if (column == TREE_COLUMN_NAME && text != table.columns[index].name) {
+		rename_column(index, text);
+	} else if (column == TREE_COLUMN_DEFAULT && text != SQLiteDatabaseDockSchema::default_sql_to_text(table.columns[index].default_sql)) {
+		set_column_default(index, text);
+	} else if (column == TREE_COLUMN_NOT_NULL) {
+		set_column_not_null(index, item->is_checked(TREE_COLUMN_NOT_NULL));
+	}
+}
+
+void SQLiteTableEditor::_tree_button_clicked(Object *p_item, int p_column, int p_id, MouseButton p_button) {
+	const TreeItem *item = Object::cast_to<TreeItem>(p_item);
+	if (item && p_column == TREE_COLUMN_REMOVE && p_button == MouseButton::LEFT) {
+		remove_column(item->get_metadata(TREE_COLUMN_REMOVE));
+	}
+}
+
+void SQLiteTableEditor::_add_pressed() {
+	int number = table.columns.size() + 1;
+	String name;
+	bool taken = true;
+	while (taken) {
+		name = vformat("column_%d", number++);
+		taken = false;
+		for (const ColumnSpec &column : table.columns) {
+			taken = taken || column.name.nocasecmp_to(name) == 0;
+		}
+	}
+	append_column(name);
+}
+
+// ---- The menus ----
+
+void SQLiteTableEditor::_popup_choice(bool p_arrow_clicked) {
+	const TreeItem *item = column_tree->get_edited();
+	ERR_FAIL_NULL(item);
+	choice_index = item->get_metadata(TREE_COLUMN_REMOVE);
+	choice_column = column_tree->get_edited_column();
+	ERR_FAIL_INDEX(choice_index, table.columns.size());
+	const Rect2 cell = column_tree->get_custom_popup_rect();
+	const Vector2i position = column_tree->get_screen_position() + cell.position - column_tree->get_global_position() + Vector2(0, cell.size.height);
+	if (choice_column == TREE_COLUMN_REFERENCES) {
+		_popup_references(position, cell.size.width);
+		return;
+	}
+	choice_menu->clear();
+	if (choice_column == TREE_COLUMN_TYPE) {
+		for (const String &type : SQLiteDatabaseDockSchema::get_type_names()) {
+			choice_menu->add_item(type);
+		}
+	} else {
+		for (const Key key : { Key::NONE, Key::PRIMARY, Key::FOREIGN, Key::PRIMARY_FOREIGN }) {
+			choice_menu->add_item(_get_key_text(key), int(key));
+			choice_menu->set_item_tooltip(-1, _get_key_tooltip(key));
+		}
+	}
+	choice_menu->reset_size();
+	choice_menu->set_position(position);
+	choice_menu->popup();
+}
+
+void SQLiteTableEditor::_choice_picked(int p_id) {
+	if (choice_index < 0 || choice_index >= table.columns.size()) {
+		return;
+	}
+	if (choice_column == TREE_COLUMN_TYPE) {
+		set_column_type(choice_index, SQLiteDatabaseDockSchema::get_type_names()[p_id]);
+	} else if (Key(p_id) != table.columns[choice_index].key) {
+		set_column_key(choice_index, Key(p_id));
+	}
+}
+
+// Two columns as in the mock-up, a PopupMenu has only one.
+void SQLiteTableEditor::_popup_references(const Vector2i &p_position, int p_width) {
+	const Ref<SQLiteDatabase> database = _open_database();
+	const TableSpec named = _with_name(table);
+	const Vector<SQLiteDatabaseDockSchema::ReferenceTarget> targets = SQLiteDatabaseDockSchema::get_reference_targets(database, named);
+	if (database.is_valid()) {
+		database->close();
+	}
+	const ColumnSpec &column = table.columns[choice_index];
+	reference_list->clear();
+	TreeItem *root = reference_list->create_item();
+	for (const SQLiteDatabaseDockSchema::ReferenceTarget &target : targets) {
+		TreeItem *item = reference_list->create_item(root);
+		item->set_text(0, target.table + "." + target.column);
+		item->set_metadata(0, target.table);
+		item->set_metadata(1, target.column);
+		item->set_text(1, target.table == named.name ? TTR("This table") : (target.primary ? TTR("Primary Key") : TTR("Unique")));
+		item->set_text_alignment(1, HORIZONTAL_ALIGNMENT_RIGHT);
+		item->set_custom_color(1, style.text_faint);
+		if (target.table == column.references_table && target.column == column.references_column) {
+			item->select(0);
+		}
+	}
+	if (targets.is_empty()) {
+		TreeItem *item = reference_list->create_item(root);
+		item->set_text(0, TTR("No table has a primary key or a UNIQUE column yet."));
+		item->set_custom_color(0, style.text_faint);
+		item->set_selectable(0, false);
+		item->set_selectable(1, false);
+	}
+	// As high as its rows, a long list scrolls.
+	const bool is_long = targets.size() > 12;
+	reference_list->set_v_scroll_enabled(is_long);
+	reference_list->set_custom_minimum_size(Size2(MAX(p_width, int(222 * EDSCALE)), is_long ? 320 * EDSCALE : 0));
+	reference_popup->reset_size();
+	reference_popup->set_position(p_position);
+	reference_popup->popup();
+	reference_list->grab_focus();
+}
+
+void SQLiteTableEditor::_reference_picked() {
+	const TreeItem *item = reference_list->get_selected();
+	if (!item || choice_index < 0 || choice_index >= table.columns.size()) {
+		return;
+	}
+	const String target = item->get_metadata(0);
+	const String column = item->get_metadata(1);
+	reference_popup->hide();
+	set_column_reference(choice_index, target, column);
+}
+
+void SQLiteTableEditor::_reference_clicked(const Vector2 &p_position, MouseButton p_button) {
+	if (p_button == MouseButton::LEFT) {
+		_reference_picked();
+	}
+}
+
 // ---- Style ----
 
 void SQLiteTableEditor::_apply_style() {
 	style = SQLiteDatabaseDockStyle::make(this);
+	SQLiteDatabaseDockStyle::style_tree(column_tree, false);
+	SQLiteDatabaseDockStyle::style_tree(reference_list, true);
+	SQLiteDatabaseDockStyle::style_button(add_button);
+	SQLiteDatabaseDockStyle::style_label(rules_label, SNAME("FileDataDimLabel"));
 	sql_edit->set_theme_type_variation(SNAME("FileDataQueryEdit"));
 	sql_edit->set_syntax_highlighter(style.make_sql_highlighter(true));
 }
@@ -441,6 +753,7 @@ void SQLiteTableEditor::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_THEME_CHANGED: {
 			_apply_style();
+			_queue_rebuild();
 			_validate();
 		} break;
 	}
@@ -458,6 +771,48 @@ SQLiteTableEditor::SQLiteTableEditor() {
 	list_page->set_name("ColumnList");
 	tabs->add_child(list_page);
 	tabs->set_tab_title(TAB_LIST, TTR("Column List"));
+
+	column_tree = memnew(Tree);
+	column_tree->set_v_size_flags(SIZE_EXPAND_FILL);
+	column_tree->set_custom_minimum_size(Size2(0, 170) * EDSCALE);
+	column_tree->set_columns(TREE_COLUMN_MAX);
+	column_tree->set_hide_root(true);
+	column_tree->set_column_titles_visible(true);
+	const struct {
+		TreeColumn column;
+		String title;
+		int width;
+	} titles[] = {
+		{ TREE_COLUMN_REMOVE, String(), 30 },
+		{ TREE_COLUMN_NAME, TTR("Column Name"), 120 },
+		{ TREE_COLUMN_TYPE, TTR("Data Type"), 128 },
+		{ TREE_COLUMN_DEFAULT, TTR("Default Value"), 100 },
+		{ TREE_COLUMN_NOT_NULL, TTR("Not Null"), 66 },
+		{ TREE_COLUMN_KEY, TTR("Key"), 118 },
+		{ TREE_COLUMN_REFERENCES, TTR("References"), 116 },
+	};
+	for (const auto &title : titles) {
+		column_tree->set_column_title(title.column, title.title);
+		column_tree->set_column_title_alignment(title.column, HORIZONTAL_ALIGNMENT_LEFT);
+		column_tree->set_column_custom_minimum_width(title.column, title.width * EDSCALE);
+		column_tree->set_column_expand(title.column, title.column == TREE_COLUMN_NAME);
+		column_tree->set_column_clip_content(title.column, true);
+	}
+	column_tree->connect("cell_selected", callable_mp(this, &SQLiteTableEditor::_cell_selected));
+	column_tree->connect("item_edited", callable_mp(this, &SQLiteTableEditor::_item_edited));
+	column_tree->connect("button_clicked", callable_mp(this, &SQLiteTableEditor::_tree_button_clicked));
+	column_tree->connect("custom_popup_edited", callable_mp(this, &SQLiteTableEditor::_popup_choice));
+	list_page->add_child(column_tree);
+
+	add_button = memnew(Button(String(U"+ ") + TTR("Column")));
+	add_button->set_h_size_flags(SIZE_SHRINK_BEGIN);
+	add_button->connect(SceneStringName(pressed), callable_mp(this, &SQLiteTableEditor::_add_pressed));
+	list_page->add_child(add_button);
+
+	rules_label = memnew(Label);
+	rules_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	rules_label->hide();
+	list_page->add_child(rules_label);
 
 	sql_edit = memnew(CodeEdit);
 	sql_edit->set_name("Advanced");
@@ -482,6 +837,20 @@ SQLiteTableEditor::SQLiteTableEditor() {
 	message_label->set_v_size_flags(SIZE_SHRINK_CENTER);
 	message_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	message_row->add_child(message_label);
+
+	choice_menu = memnew(PopupMenu);
+	choice_menu->connect(SceneStringName(id_pressed), callable_mp(this, &SQLiteTableEditor::_choice_picked));
+	add_child(choice_menu);
+
+	reference_popup = memnew(PopupPanel);
+	add_child(reference_popup);
+	reference_list = memnew(Tree);
+	reference_list->set_columns(2);
+	reference_list->set_hide_root(true);
+	reference_list->set_select_mode(Tree::SELECT_ROW);
+	reference_list->connect("item_activated", callable_mp(this, &SQLiteTableEditor::_reference_picked));
+	reference_list->connect("item_mouse_selected", callable_mp(this, &SQLiteTableEditor::_reference_clicked));
+	reference_popup->add_child(reference_list);
 
 	_validate();
 }
