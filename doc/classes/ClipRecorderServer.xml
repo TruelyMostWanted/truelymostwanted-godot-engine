@@ -54,7 +54,7 @@
 		There is one clip at a time. It has real time: a paused game and slow motion are recorded as the player sees them. On a slow device pictures are left out, but the game is not slowed down and the clip keeps its speed, see [method get_dropped_frame_count]. The clip keeps the size it had at the start. If the shape of the window changes, the picture is cut to fit.
 		Quitting the game or removing the recorded [SubViewport] saves the clip up to there. A closed browser tab, a crash, or a phone that ends the app does not. While it is written, the file is called [code]&lt;name&gt;.part[/code].
 		Call everything on the main thread. All signals come on the main thread.
-		[b]Note:[/b] On the web, a GIF is written between two game frames, so keep it small and short. A WebM is recorded by the browser: it always has the whole game in its own size, not a [SubViewport], and the file ends with [code].webm[/code] or [code].mp4[/code], as the browser decides.
+		[b]Note:[/b] On the web, a GIF is written between two game frames, so keep it small and short. A WebM is recorded by the browser: it always has the whole game in its own size, not a [SubViewport], and the file ends with [code].webm[/code] or [code].mp4[/code], as the browser decides. If the game quits while a WebM is recorded, up to 0.25 seconds at its end can be missing, because the browser hands over the video in parts. [method stop_recording] saves everything.
 		[b]Note:[/b] There is no picture to record with the headless display server, and no clip while Movie Maker writes a movie.
 	</description>
 	<tutorials>
