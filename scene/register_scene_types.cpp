@@ -48,6 +48,7 @@
 #include "scene/animation/tween.h"
 #include "scene/audio/audio_command.h"
 #include "scene/audio/audio_mixer_server.h"
+#include "scene/audio/audio_speaker.h"
 #include "scene/audio/audio_stream_player.h"
 #include "scene/audio/audio_waveform_data.h"
 #include "scene/debugger/scene_debugger.h"
@@ -1265,6 +1266,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(AudioStreamPlayback);
 	GDREGISTER_VIRTUAL_CLASS(AudioStreamPlaybackResampled);
 	GDREGISTER_CLASS(AudioStreamPlayer);
+	GDREGISTER_CLASS(AudioSpeaker);
 	GDREGISTER_CLASS(AudioStreamWAV);
 	GDREGISTER_CLASS(AudioStreamMicrophone);
 	GDREGISTER_CLASS(AudioStreamPolyphonic);

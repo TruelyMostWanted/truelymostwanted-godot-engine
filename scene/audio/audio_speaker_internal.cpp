@@ -30,8 +30,11 @@
 
 #include "audio_speaker_internal.h"
 
+#include "core/config/engine.h"
+#include "core/object/callable_mp.h"
+#include "scene/main/node.h"
 #include "scene/main/viewport.h"
-#include "servers/audio/audio_server.h"
+#include "scene/scene_string_names.h"
 
 #ifndef _2D_DISABLED
 #include "scene/2d/audio_listener_2d.h"
@@ -41,6 +44,155 @@
 #include "scene/3d/audio_listener_3d.h"
 #include "scene/3d/camera_3d.h"
 #endif // _3D_DISABLED
+
+void AudioSpeakerInternal::_start() {
+	// In the editor speakers are silent, so previews sound as always.
+	if (bus_speaker || !enabled || !node->is_inside_tree() || Engine::get_singleton()->is_editor_hint()) {
+		return;
+	}
+	volumes = volumes_callback(node);
+	bus_speaker = AudioServer::get_singleton()->add_bus_speaker(bus, positioned, volumes, stereo_side);
+	last_mix_count = AudioServer::get_singleton()->get_mix_count();
+	if (positioned) {
+		node->set_physics_process_internal(true);
+	}
+	_warn_missing_bus();
+}
+
+void AudioSpeakerInternal::_stop() {
+	if (!bus_speaker) {
+		return;
+	}
+	AudioServer::get_singleton()->remove_bus_speaker(bus_speaker);
+	bus_speaker = nullptr;
+	if (positioned) {
+		node->set_physics_process_internal(false);
+	}
+}
+
+void AudioSpeakerInternal::_warn_missing_bus() {
+	if (!bus_speaker || missing_buses.has(bus) || AudioServer::get_singleton()->get_bus_index(bus) >= 0) {
+		return;
+	}
+	missing_buses.insert(bus);
+	WARN_PRINT(vformat(R"(%s: The bus "%s" does not exist. The speaker "%s" is silent.)", node->get_class(), bus, node->get_path()));
+}
+
+void AudioSpeakerInternal::_buses_changed() {
+	_warn_missing_bus();
+	node->notify_property_list_changed(); // The list of buses.
+	node->update_configuration_warnings();
+}
+
+AuSE::BusOutputMode AudioSpeakerInternal::_get_output_mode() const {
+	const int index = AudioServer::get_singleton()->get_bus_index(bus);
+	return index >= 0 ? AudioServer::get_singleton()->get_bus_output_mode(index) : AuSE::BUS_OUTPUT_MODE_AUTO;
+}
+
+void AudioSpeakerInternal::notification(int p_what) {
+	switch (p_what) {
+		case Node::NOTIFICATION_ENTER_TREE: {
+			_start();
+#ifdef TOOLS_ENABLED
+			if (positioned && Engine::get_singleton()->is_editor_hint()) {
+				last_output_mode = _get_output_mode();
+				node->set_process_internal(true);
+			}
+#endif // TOOLS_ENABLED
+		} break;
+
+		case Node::NOTIFICATION_EXIT_TREE: {
+			_stop();
+		} break;
+
+#ifdef TOOLS_ENABLED
+		case Node::NOTIFICATION_INTERNAL_PROCESS: {
+			// A new output mode has no signal, and the warning for `Master` depends on it.
+			const AuSE::BusOutputMode output_mode = _get_output_mode();
+			if (output_mode != last_output_mode) {
+				last_output_mode = output_mode;
+				node->update_configuration_warnings();
+			}
+		} break;
+#endif // TOOLS_ENABLED
+
+		case Node::NOTIFICATION_INTERNAL_PHYSICS_PROCESS: {
+			const uint64_t mix_count = AudioServer::get_singleton()->get_mix_count();
+			if (last_mix_count != mix_count) {
+				last_mix_count = mix_count;
+				update_volumes();
+			}
+		} break;
+	}
+}
+
+void AudioSpeakerInternal::update_volumes() {
+	if (!bus_speaker) {
+		return;
+	}
+	const AudioServer::SpeakerVolumes new_volumes = volumes_callback(node);
+	bool changed = new_volumes.highshelf_gain != volumes.highshelf_gain || new_volumes.attenuation_filter_cutoff_hz != volumes.attenuation_filter_cutoff_hz;
+	for (int i = 0; i < AuSC::MAX_CHANNELS_PER_BUS; i++) {
+		changed = changed || new_volumes.volume[i].left != volumes.volume[i].left || new_volumes.volume[i].right != volumes.volume[i].right;
+	}
+	if (changed) {
+		volumes = new_volumes;
+		AudioServer::get_singleton()->set_bus_speaker_volumes(bus_speaker, volumes);
+	}
+}
+
+void AudioSpeakerInternal::get_configuration_warnings(PackedStringArray &r_warnings) const {
+	if (AudioServer::get_singleton()->get_bus_index(bus) < 0) {
+		r_warnings.push_back(vformat(RTR("The bus \"%s\" does not exist. This speaker is silent."), bus));
+	} else if (positioned && bus == SceneStringName(Master) && _get_output_mode() == AuSE::BUS_OUTPUT_MODE_AUTO) {
+		r_warnings.push_back(RTR("This speaker plays the bus \"Master\", so all sounds of the game come from this place. Choose another bus, or set an output mode for \"Master\" in the Audio panel."));
+	}
+}
+
+void AudioSpeakerInternal::set_bus(const StringName &p_bus) {
+	if (bus == p_bus) {
+		return;
+	}
+	// The mixer fades the old bus out and the new one in.
+	_stop();
+	bus = p_bus;
+	_start();
+	node->update_configuration_warnings();
+}
+
+void AudioSpeakerInternal::set_enabled(bool p_enabled) {
+	enabled = p_enabled;
+	if (enabled) {
+		_start();
+	} else {
+		_stop();
+	}
+}
+
+void AudioSpeakerInternal::set_volume_db(float p_volume_db) {
+	ERR_FAIL_COND_MSG(Math::is_nan(p_volume_db), "\"Volume dB\" must be a number. Nothing was changed.");
+	volume_db = p_volume_db;
+	if (!positioned) { // With a place, the next physics frame does it.
+		update_volumes();
+	}
+}
+
+void AudioSpeakerInternal::set_volume_linear(float p_volume_linear) {
+	ERR_FAIL_COND_MSG(!(p_volume_linear >= 0), "\"Volume Linear\" must be 0 or more. Nothing was changed.");
+	set_volume_db(Math::linear_to_db(p_volume_linear));
+}
+
+float AudioSpeakerInternal::get_volume_linear() const {
+	return Math::db_to_linear(volume_db);
+}
+
+void AudioSpeakerInternal::set_stereo_side(AuSE::StereoSide p_stereo_side) {
+	ERR_FAIL_INDEX_MSG(int(p_stereo_side), AuSE::STEREO_SIDE_RIGHT + 1, "\"Stereo Side\" must be Both, Left or Right. Nothing was changed.");
+	stereo_side = p_stereo_side;
+	if (bus_speaker) {
+		AudioServer::get_singleton()->set_bus_speaker_stereo_side(bus_speaker, stereo_side);
+	}
+}
 
 #ifndef _2D_DISABLED
 void AudioSpeakerInternal::add_volume_2d(const AudioPlace2D &p_place, Viewport *p_viewport, AudioFrame &r_volume) {
@@ -297,3 +449,13 @@ void AudioSpeakerInternal::apply_max_volumes(Vector<AudioFrame> &r_tgt_volume_ve
 	}
 }
 #endif // _3D_DISABLED
+
+AudioSpeakerInternal::AudioSpeakerInternal(Node *p_node, VolumesCallback p_volumes_callback, bool p_positioned) {
+	node = p_node;
+	volumes_callback = p_volumes_callback;
+	positioned = p_positioned;
+	bus = SceneStringName(Master);
+
+	AudioServer::get_singleton()->connect("bus_layout_changed", callable_mp(this, &AudioSpeakerInternal::_buses_changed));
+	AudioServer::get_singleton()->connect("bus_renamed", callable_mp(this, &AudioSpeakerInternal::_buses_changed).unbind(3));
+}

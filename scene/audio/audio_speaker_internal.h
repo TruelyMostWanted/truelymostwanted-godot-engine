@@ -32,7 +32,9 @@
 
 #include "core/math/vector2.h"
 #include "core/templates/fixed_vector.h"
+#include "core/templates/hash_set.h"
 #include "servers/audio/audio_frame.h"
+#include "servers/audio/audio_server.h"
 #include "servers/audio/audio_server_constants.h"
 
 #ifndef _3D_DISABLED
@@ -41,6 +43,8 @@
 
 class Camera3D;
 #endif // _3D_DISABLED
+
+class Node;
 
 #ifndef _2D_DISABLED
 class Viewport;
@@ -73,9 +77,60 @@ struct AudioPlace3D {
 };
 #endif // _3D_DISABLED
 
-// Turns a place into volumes, the same way for audio players and speakers.
-struct AudioSpeakerInternal {
+// The part that all speaker nodes share: which bus they play, and their entry in the mixer while they are in the tree and switched on.
+// Its static functions turn a place into volumes, the same way for audio players and speakers.
+class AudioSpeakerInternal : public Object {
+	GDCLASS(AudioSpeakerInternal, Object);
+
+public:
+	// How loud the node plays its bus now.
+	typedef AudioServer::SpeakerVolumes (*VolumesCallback)(const Node *p_node);
+
+private:
+	Node *node = nullptr;
+	VolumesCallback volumes_callback = nullptr;
+	bool positioned = false;
+
+	StringName bus;
+	bool enabled = true;
+	float volume_db = 0.0f;
+	AuSE::StereoSide stereo_side = AuSE::STEREO_SIDE_BOTH;
+
+	AudioServer::BusSpeaker *bus_speaker = nullptr; // Belongs to the mixer.
+	AudioServer::SpeakerVolumes volumes;
+	uint64_t last_mix_count = 0;
+	HashSet<StringName> missing_buses; // One message for each of them.
+#ifdef TOOLS_ENABLED
+	AuSE::BusOutputMode last_output_mode = AuSE::BUS_OUTPUT_MODE_AUTO;
+#endif // TOOLS_ENABLED
+
+	void _start();
+	void _stop();
+	void _warn_missing_bus();
+	void _buses_changed();
+	AuSE::BusOutputMode _get_output_mode() const;
+
+public:
 	using ListenerVolumes = FixedVector<AudioFrame, AuSC::MAX_CHANNELS_PER_BUS>;
+
+	void notification(int p_what);
+	void update_volumes();
+	void get_configuration_warnings(PackedStringArray &r_warnings) const;
+
+	void set_bus(const StringName &p_bus);
+	StringName get_bus() const { return bus; }
+
+	void set_enabled(bool p_enabled);
+	bool is_enabled() const { return enabled; }
+
+	void set_volume_db(float p_volume_db);
+	float get_volume_db() const { return volume_db; }
+
+	void set_volume_linear(float p_volume_linear);
+	float get_volume_linear() const;
+
+	void set_stereo_side(AuSE::StereoSide p_stereo_side);
+	AuSE::StereoSide get_stereo_side() const { return stereo_side; }
 
 #ifndef _2D_DISABLED
 	// Raises the volume to what the listener of the viewport hears: its `AudioListener2D`, else the center of its screen.
@@ -92,4 +147,6 @@ struct AudioSpeakerInternal {
 	// Several listeners: the loudest one counts.
 	static void apply_max_volumes(Vector<AudioFrame> &r_tgt_volume_vector, const ListenerVolumes &p_src_volume_vector);
 #endif // _3D_DISABLED
+
+	AudioSpeakerInternal(Node *p_node, VolumesCallback p_volumes_callback, bool p_positioned);
 };
