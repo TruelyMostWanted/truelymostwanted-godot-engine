@@ -137,7 +137,7 @@ void TexturePreview::_update_texture_display_ratio() {
 	if (texture_display->get_texture().is_valid()) {
 		// Truely: an AnimatedImageTexture without an image has the size 0.
 		const Size2 size = texture_display->get_texture()->get_size();
-		centering_container->set_ratio(size.has_area() ? size.aspect() : 1.0);
+		centering_container->set_ratio(size.x > 0 && size.y > 0 ? size.aspect() : 1.0);
 	}
 }
 
