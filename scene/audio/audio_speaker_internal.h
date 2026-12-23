@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/math/vector2.h"
 #include "core/templates/fixed_vector.h"
 #include "servers/audio/audio_frame.h"
 #include "servers/audio/audio_server_constants.h"
@@ -39,6 +40,22 @@
 #include "scene/3d/audio_stream_player_3d.h"
 
 class Camera3D;
+#endif // _3D_DISABLED
+
+#ifndef _2D_DISABLED
+class Viewport;
+
+// What the volumes of an audio player or speaker in 2D depend on, besides the listener.
+struct AudioPlace2D {
+	Vector2 position; // Global.
+	float volume_db = 0.0f;
+	float max_distance = 2000.0f;
+	float attenuation = 1.0f;
+	float panning_strength = 0.5f; // Already multiplied with the project setting.
+};
+#endif // _2D_DISABLED
+
+#ifndef _3D_DISABLED
 
 // What the volumes of an audio player or speaker in 3D depend on, besides the listener.
 struct AudioPlace3D {
@@ -59,6 +76,12 @@ struct AudioPlace3D {
 // Turns a place into volumes, the same way for audio players and speakers.
 struct AudioSpeakerInternal {
 	using ListenerVolumes = FixedVector<AudioFrame, AuSC::MAX_CHANNELS_PER_BUS>;
+
+#ifndef _2D_DISABLED
+	// Raises the volume to what the listener of the viewport hears: its `AudioListener2D`, else the center of its screen.
+	// Nothing changes if the viewport does not listen, or the place is out of range.
+	static void add_volume_2d(const AudioPlace2D &p_place, Viewport *p_viewport, AudioFrame &r_volume);
+#endif // _2D_DISABLED
 
 #ifndef _3D_DISABLED
 	// What hears the 3D sound in the viewport of the camera: its `AudioListener3D`, else the camera. `nullptr` if this viewport does not listen.

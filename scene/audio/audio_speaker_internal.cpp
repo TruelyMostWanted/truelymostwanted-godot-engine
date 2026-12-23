@@ -30,12 +30,67 @@
 
 #include "audio_speaker_internal.h"
 
+#include "scene/main/viewport.h"
 #include "servers/audio/audio_server.h"
+
+#ifndef _2D_DISABLED
+#include "scene/2d/audio_listener_2d.h"
+#endif // _2D_DISABLED
 
 #ifndef _3D_DISABLED
 #include "scene/3d/audio_listener_3d.h"
 #include "scene/3d/camera_3d.h"
-#include "scene/main/viewport.h"
+#endif // _3D_DISABLED
+
+#ifndef _2D_DISABLED
+void AudioSpeakerInternal::add_volume_2d(const AudioPlace2D &p_place, Viewport *p_viewport, AudioFrame &r_volume) {
+	if (!p_viewport->is_audio_listener_2d()) {
+		return;
+	}
+	//compute matrix to convert to screen
+	Vector2 screen_size = p_viewport->get_visible_rect().size;
+	Vector2 listener_in_global;
+	Vector2 relative_to_listener;
+
+	//screen in global is used for attenuation
+	AudioListener2D *listener = p_viewport->get_audio_listener_2d();
+	Transform2D full_canvas_transform = p_viewport->get_global_canvas_transform() * p_viewport->get_canvas_transform();
+	if (listener) {
+		listener_in_global = listener->get_global_position();
+		relative_to_listener = (p_place.position - listener_in_global).rotated(-listener->get_global_rotation());
+		relative_to_listener *= full_canvas_transform.get_scale(); // Default listener scales with canvas size, do the same here.
+	} else {
+		listener_in_global = full_canvas_transform.affine_inverse().xform(screen_size * 0.5);
+		relative_to_listener = full_canvas_transform.xform(p_place.position) - screen_size * 0.5;
+	}
+
+	float dist = p_place.position.distance_to(listener_in_global); // Distance to listener, or screen if none.
+
+	if (dist > p_place.max_distance) {
+		return; // Can't hear this sound in this viewport.
+	}
+
+	float multiplier = Math::pow(1.0f - dist / p_place.max_distance, p_place.attenuation);
+	multiplier *= Math::db_to_linear(p_place.volume_db); // Also apply player volume!
+
+	float pan = relative_to_listener.x / screen_size.x;
+	// Don't let the panning effect extend (too far) beyond the screen.
+	pan = CLAMP(pan, -1, 1);
+
+	// Bake in a constant factor here to allow the project setting defaults for 2d and 3d to be normalized to 1.0.
+	pan *= p_place.panning_strength * 0.5f;
+
+	pan = CLAMP(pan + 0.5, 0.0, 1.0);
+
+	float l = 1.0 - pan;
+	float r = pan;
+
+	const AudioFrame new_sample = AudioFrame(l, r) * multiplier;
+	r_volume = AudioFrame(MAX(r_volume.left, new_sample.left), MAX(r_volume.right, new_sample.right));
+}
+#endif // _2D_DISABLED
+
+#ifndef _3D_DISABLED
 
 // Based on "A Novel Multichannel Panning Method for Standard and Arbitrary Loudspeaker Configurations" by Ramy Sadek and Chris Kyriakakis (2004)
 // Speaker-Placement Correction Amplitude Panning (SPCAP)
