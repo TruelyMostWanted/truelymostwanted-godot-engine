@@ -956,6 +956,32 @@ OS::TimeZoneInfo OS_Windows::get_time_zone_info() const {
 	return ret;
 }
 
+static int _os_windows_get_utc_offset_minutes(int64_t p_unix_time) {
+	const int64_t ticks_per_minute = 60 * 10000000LL; // 1 Windows tick is 100ns
+	const int64_t ticks_to_unix_epoch = 116444736000000000LL;
+	const int64_t oldest_time = -11644300800; // 3 January 1601, Windows knows no earlier year.
+
+	const int64_t ticks = MAX(p_unix_time, oldest_time) * 10000000LL + ticks_to_unix_epoch;
+	FILETIME ft;
+	ft.dwHighDateTime = DWORD(ticks >> 32);
+	ft.dwLowDateTime = DWORD(ticks & 0xFFFFFFFF);
+	SYSTEMTIME utc;
+	SYSTEMTIME local;
+	// Without a time zone this takes the current one, with the summer time rule of that year.
+	if (!FileTimeToSystemTime(&ft, &utc) || !SystemTimeToTzSpecificLocalTimeEx(nullptr, &utc, &local) || !SystemTimeToFileTime(&local, &ft)) {
+		return 0;
+	}
+	const int64_t local_ticks = (int64_t(ft.dwHighDateTime) << 32) | int64_t(ft.dwLowDateTime);
+	return int((local_ticks - ticks) / ticks_per_minute);
+}
+
+int OS_Windows::get_utc_offset_minutes(int64_t p_unix_time, bool p_time_is_local) const {
+	if (p_time_is_local) {
+		return find_local_offset_minutes(p_unix_time, &_os_windows_get_utc_offset_minutes);
+	}
+	return _os_windows_get_utc_offset_minutes(p_unix_time);
+}
+
 double OS_Windows::get_unix_time() const {
 	// 1 Windows tick is 100ns
 	const uint64_t WINDOWS_TICKS_PER_SECOND = 10000000;

@@ -36,6 +36,7 @@
 #include "core/io/streaming_assets_server.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
+#include "editor/editor_shown_error.h"
 #include "editor/export/pck_package_exporter.h"
 #include "editor/export/streaming_assets_pack_builder.h"
 
@@ -396,7 +397,7 @@ void StreamingAssetsExportPlugin::_build_pack() {
 	PCKPackageExporter::notify_export_end();
 
 	if (err != OK) {
-		_add_message(EditorExportPlatform::EXPORT_MESSAGE_ERROR, vformat(TTR("Could not build the streaming pack \"%s\" (error %d). See the output for details."), pack_path, int(err)));
+		_add_message(EditorExportPlatform::EXPORT_MESSAGE_ERROR, vformat(TTR("Could not build the streaming pack \"%s\" (error %d). See the output for details."), pack_path, int(get_shown_pack_error(err))));
 		return;
 	}
 	const int64_t size = FileAccess::get_size(pack_path);

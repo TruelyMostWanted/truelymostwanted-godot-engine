@@ -71,6 +71,8 @@ var test_bit_flag_3d_render_packed32: PackedInt32Array
   hint=TYPE_STRING hint_string="<int>/<LAYERS_3D_RENDER>:" usage=DEFAULT|SCRIPT_VARIABLE class_name=&""
 var test_bit_flag_3d_render_packed64: PackedInt64Array
   hint=TYPE_STRING hint_string="<int>/<LAYERS_3D_RENDER>:" usage=DEFAULT|SCRIPT_VARIABLE class_name=&""
+var test_bit_flag_node_tags: Array
+  hint=TYPE_STRING hint_string="<int>/<LAYERS_NODE_TAGS>:" usage=DEFAULT|SCRIPT_VARIABLE class_name=&""
 var test_multiline: Array
   hint=TYPE_STRING hint_string="<String>/<MULTILINE_TEXT>:" usage=DEFAULT|SCRIPT_VARIABLE class_name=&""
 var test_multiline_packed: PackedStringArray

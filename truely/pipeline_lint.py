@@ -3,7 +3,8 @@
 
 Each check stands for a CI failure this fork had. See truely/PIPELINE-CONVENTIONS.md for the rules and reasons.
 Usage: python truely/pipeline_lint.py [--base <ref>] <files...>
-  pre-commit passes the staged .cpp/.h files; --base compares new static functions against <ref>
+       python truely/pipeline_lint.py --set-version <x.y.z>   writes truely/version.txt and the names of the runs (P34)
+  pre-commit passes the staged .cpp/.h files, workflows and truely/version.txt; --base compares new static functions against <ref>
   instead of the staged changes (for a whole branch: --base truely-godot-engine).
 Exit code 1 when a finding is printed.
 """
@@ -12,6 +13,11 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+
+VERSION_FILE = Path("truely/version.txt")
+WORKFLOWS = Path(".github/workflows")
+# P34: the Truely version in a workflow: Truely0.4.0-FullCI, or the default of the input `version`.
+WORKFLOW_VERSION = re.compile(r"(?<=Truely)\d+\.\d+\.\d+(?=-)|(?<=inputs\.version \|\| ')\d+\.\d+\.\d+(?=')")
 
 # P2: range-for binding `const String &` to a braced list of string literals (-Werror=range-loop-construct).
 RANGE_FOR_TEMPORARIES = re.compile(r'for\s*\(\s*const\s+(String|StringName|NodePath)\s*&\s*\w+\s*:\s*\{\s*"')
@@ -77,13 +83,37 @@ ADVANCED_GUI_GUARDS = re.compile(r"\bADVANCED_GUI_DISABLED\b|\bTOOLS_ENABLED\b")
 STATIC_TEST_HELPER = re.compile(
     r"^[ \t]*static\s+(?:inline\s+)?(?:const\s+)?[\w:<>,\s\*&]+?\b(\w+)\s*\([^;{]*\)\s*(?:const\s*)?\{", re.MULTILINE
 )
+# P35: a std name without its own include; on Windows (MSVC, MinGW) other headers bring many along, on Linux they do not.
+STD_RANGE_ACCESS = re.compile(r"\bstd::(size|ssize|data|empty|c?r?begin|c?r?end)\s*\(")
+STD_INCLUDES = {
+    "algorithm": "sort|stable_sort|min|max|minmax|clamp|find|find_if|fill|copy|count|reverse|lower_bound|upper_bound"
+    "|all_of|any_of|none_of|unique|remove_if|min_element|max_element|transform",
+    "array": "array",
+    "chrono": "chrono",
+    "functional": "function|hash|less|greater|invoke|bind|ref|cref",
+    "limits": "numeric_limits",
+    "memory": "unique_ptr|shared_ptr|weak_ptr|make_unique|make_shared|addressof",
+    "mutex": "mutex|lock_guard|unique_lock|scoped_lock|once_flag|call_once",
+    "numeric": "accumulate|iota|gcd|lcm",
+    "optional": "optional|nullopt|make_optional",
+    "string": "string|wstring|u16string|u32string|to_string|stoi|stol|stod",
+    "string_view": "string_view",
+    "thread": "thread|this_thread",
+    "tuple": "tuple|make_tuple|tie",
+    "vector": "vector",
+}
+STD_HEADERS = {name: header for header, names in STD_INCLUDES.items() for name in names.split("|")}
+STD_NAME = re.compile(rf"\bstd::({'|'.join(sorted(STD_HEADERS, key=len, reverse=True))})\b")
+SYSTEM_INCLUDE = re.compile(r"^\s*#\s*include\s*<([^>]+)>", re.MULTILINE)
 THREADS_MACRO = re.compile(r"\bTHREADS_ENABLED\b")
 BLOCK_TOKEN = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|[{}]')
 RAW_STRING = re.compile(r'R"([^(\s]*)\((.*?)\)\1"', re.DOTALL)
 
 # P30: a local, range-for variable or lambda parameter named like a field of its class or a base class (-Werror=shadow).
 CLASS_HEAD = re.compile(r"^class\s+(?:\w+\s+)?(\w+)\s*(?:final\s*)?:\s*public\s+([\w:]+)", re.MULTILINE)
-FIELD = re.compile(r"^\s+(?:mutable\s+|const\s+)*[\w:<>\*&,\s]+?[\s\*&]+(\w+)\s*(?:=[^;(]*|\{[^;]*\}|\[[^\]]*\])?;\s*$")
+FIELD = re.compile(
+    r"^\s+(?:mutable\s+|const\s+)*[\w:<>\*&,\s]+?[\s\*&]+(?!operator\b)(\w+)\s*(?:=[^;]*|\{[^;]*\}|\[[^\]]*\])?;\s*$"
+)
 NESTED_FIELD = re.compile(r"^\s*\}\s*(\w+)\s*;")
 STATIC_MEMBER = re.compile(r"^\s+static\s+[^;(]*?\b(\w+)\s*\(")
 MEMBER_FUNCTION = re.compile(r"^[\w:<>\*&,\s]*?\b(\w+)::(~?\w+)\s*\(")
@@ -384,7 +414,7 @@ def _class_index() -> dict[str, tuple[str, set[str], set[str]]]:
                     stripped = line.strip()
                     if (
                         level == 0
-                        and "(" not in line
+                        and "(" not in re.split(r"[={]", line)[0]
                         and not stripped.startswith(("using", "typedef", "friend", "enum", "#"))
                     ):
                         field = FIELD.match(line)
@@ -450,6 +480,33 @@ def _shadow_findings(path: Path, raw: str) -> list[str]:
     return findings
 
 
+def _std_include_findings(path: Path, code: str) -> list[str]:
+    """P35: std names whose header neither the file nor its own header includes. `std::size()` and its family count in
+    the whole file, the other names only in lines this change adds (older code built before)."""
+    includes = set(SYSTEM_INCLUDE.findall(code))
+    header = path.with_suffix(".h")
+    if path.suffix == ".cpp" and header.is_file():
+        includes |= set(SYSTEM_INCLUDE.findall(_strip_comments(header.read_text(encoding="utf-8", errors="replace"))))
+    added = {line.strip() for line in _strip_comments(_added_text(path)).split("\n") if line.strip()}
+    findings = []
+    for number, line in enumerate(code.split("\n"), 1):
+        if "iterator" not in includes:
+            for m in STD_RANGE_ACCESS.finditer(line):
+                findings.append(
+                    f"{path}:{number}: P35 `std::{m.group(1)}()` without `#include <iterator>` (only Windows builds get it from other headers);"
+                    " the size of an array is `std_size()` of core/typedefs.h"
+                )
+        if line.strip() not in added:
+            continue
+        for m in STD_NAME.finditer(line):
+            if STD_HEADERS[m.group(1)] not in includes:
+                findings.append(
+                    f"{path}:{number}: P35 `std::{m.group(1)}` without `#include <{STD_HEADERS[m.group(1)]}>` in the file"
+                    " or its own header (only Windows builds may get it from others); use the engine's own type or add the include"
+                )
+    return findings
+
+
 def check(paths: list[Path]) -> list[str]:
     findings = []
     for path in paths:
@@ -459,6 +516,7 @@ def check(paths: list[Path]) -> list[str]:
         for number in _open_string_lines(raw):
             findings.append(f"{path}:{number}: P1 string literal with a real line break; write \\n")
         code = _strip_comments(raw)
+        findings.extend(_std_include_findings(path, code))
         for m in RANGE_FOR_TEMPORARIES.finditer(code):
             line = code.count("\n", 0, m.start()) + 1
             findings.append(
@@ -594,13 +652,110 @@ def check(paths: list[Path]) -> list[str]:
     return findings
 
 
+def _split_expression(text: str, operator: str) -> "list[str]":
+    """Splits a GitHub expression at an operator outside of quotes and parentheses."""
+    parts, depth, quoted, start, i = [], 0, False, 0, 0
+    while i < len(text):
+        if text[i] == "'":
+            quoted = not quoted
+        elif not quoted:
+            depth += (text[i] == "(") - (text[i] == ")")
+            if depth == 0 and text.startswith(operator, i):
+                parts.append(text[start:i].strip())
+                i += len(operator)
+                start = i
+                continue
+        i += 1
+    return [*parts, text[start:].strip()]
+
+
+def _run_name_problem(name: str, version: str) -> str:
+    """What is wrong with a run-name, else an empty text."""
+    if re.search(r"[._]sha\b", name):
+        return "shows a commit hash of 40 characters"
+    if not name.isascii():
+        return "has an emoji or another character that is not ASCII"
+    kind = r"-[A-Za-z]\w*(\{\d\})? \("
+    if not name.startswith("${{"):
+        return (
+            ""
+            if re.match(rf"Truely{re.escape(version)}{kind}", name)
+            else f"does not start with `Truely{version}-<kind> (`"
+        )
+    if not name.endswith("}}") or name.count("${{") != 1:
+        return "must be one single expression or start with the plain text"
+    # Every result of `a && x || b && y || z` is checked: a pattern in format(), or a typed name with the right start.
+    for result in _split_expression(name[3:-2].strip(), "||"):
+        value = _split_expression(result, "&&")[-1]
+        if value == "inputs.name" and f"startsWith(inputs.name, 'Truely{version}-" in result:
+            continue
+        first = re.match(r"format\((.*)\)$", value)
+        patterns = re.findall(r"'([^']*)'", _split_expression(first[1], ",")[0]) if first else []
+        patterns = [text for text in patterns if "{" in text]
+        # `{0}, Release`: {0} is the name of the run that started this one.
+        good = rf"(Truely({re.escape(version)}|\{{0\}}){kind}.*\)|\{{0\}}, [A-Z]\w*(\{{\d\}})?)"
+        if not patterns or not all(re.fullmatch(good, text) for text in patterns):
+            return f"has a result that is not `Truely{version}-<kind> (<what>)`: {value[:80]}"
+    return ""
+
+
+def check_workflow(path: Path, version: str) -> "list[str]":
+    """P34: every run says in its name what it tests or does, in the pattern Truely<version>-<kind> (<what>)."""
+    text = path.read_text(encoding="utf-8")
+    block = re.search(r"^[\"']?on[\"']?:(.*(?:\n(?:[ #].*)?)*)", text, re.MULTILINE)
+    triggers = re.findall(r"^  (\w+):", block[1], re.MULTILINE) or re.findall(r"\w+", block[1]) if block else []
+    if not set(triggers) - {"workflow_call"}:
+        return []  # Only called by another workflow: it never has a run of its own.
+    found = re.search(r"^run-name:(.*(?:\n .*)*)", text, re.MULTILINE)
+    if not found:
+        return [
+            f"{path}: P34 no `run-name`; the list of runs must say what is tested, also after a push or another run"
+        ]
+    name = " ".join(re.sub(r"\s#.*$", "", found[1]).split()).removeprefix(">- ").strip('"')
+    problem = _run_name_problem(name, version)
+    findings = [f"{path}: P34 `run-name` {problem}"] if problem else []
+    # A run-name cannot read truely/version.txt, so the number stands in the workflow and must not get old.
+    for number, line in enumerate(text.splitlines(), 1):
+        for old in WORKFLOW_VERSION.findall("" if line.lstrip().startswith("#") else line):
+            if old != version:
+                findings.append(
+                    f"{path}:{number}: P34 says {old}, truely/version.txt says {version};"
+                    " run `python truely/pipeline_lint.py --set-version <x.y.z>`"
+                )
+    return findings
+
+
+def set_version(version: str) -> int:
+    """Writes truely/version.txt and the version in the names of the runs."""
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        print("--set-version needs MAJOR.MINOR.PATCH")
+        return 1
+    VERSION_FILE.write_text(version + "\n", encoding="utf-8", newline="\n")
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+        new = [s if s.lstrip().startswith("#") else WORKFLOW_VERSION.sub(version, s) for s in lines]
+        if new != lines:
+            path.write_text("".join(new), encoding="utf-8", newline="\n")
+            print(f"{path}: {version}")
+    return 0
+
+
 def main() -> int:
     global BASE
     args = sys.argv[1:]
+    if len(args) == 2 and args[0] == "--set-version":
+        return set_version(args[1])
     if len(args) >= 2 and args[0] == "--base":
         BASE = args[1]
         args = args[2:]
-    findings = check([Path(p) for p in args])
+    paths = [Path(p) for p in args]
+    workflows = {p for p in paths if p.suffix in (".yml", ".yaml")}
+    sources = [p for p in paths if p not in workflows and p != VERSION_FILE]
+    findings = check(sources)
+    if VERSION_FILE in paths:  # A new version touches the name of every run.
+        workflows |= set(WORKFLOWS.glob("*.yml"))
+    for workflow in sorted(workflows):
+        findings += check_workflow(workflow, VERSION_FILE.read_text(encoding="utf-8").strip())
     for finding in findings:
         print(finding)
     if findings:

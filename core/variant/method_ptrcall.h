@@ -240,6 +240,8 @@ struct PtrToArg<PackedVector4Array> : Internal::PtrToArgDirect<PackedVector4Arra
 template <>
 struct PtrToArg<TimeSpan> : Internal::PtrToArgDirect<TimeSpan> {};
 template <>
+struct PtrToArg<DateTime> : Internal::PtrToArgDirect<DateTime> {};
+template <>
 struct PtrToArg<Variant> : Internal::PtrToArgByReference<Variant> {};
 
 template <typename T>

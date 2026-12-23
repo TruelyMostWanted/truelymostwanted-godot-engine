@@ -41,6 +41,27 @@ on:
         description: Commit, tag or branch to build (default the selected branch); the workflow and its scripts stay those of the selected branch
         type: string
         default: ""
+      version:
+        description: Truely version of `ref`, for the name of this run. Empty is the version of the selected branch
+        type: string
+        default: ""
+      name:
+        description: What this run releases, for the name of the run. Empty is `ref` or the selected branch
+        type: string
+        default: ""
+
+# Truely<version>-<kind> (<what>), see truely/PIPELINE-CONVENTIONS.md, section 6. After a run of "🔗 GHA" the brackets hold
+# the name of that run; "ReleaseSkipped" builds nothing (same condition as the job `setup`). This file comes from
+# truely-godot-engine, which may have the next version already: then the name of that run stands in front.
+# A commit hash has no "-", a branch or tag of ours has one: the hash is not shown.
+run-name: >-
+  ${{ github.event_name == 'workflow_dispatch' && format('Truely{0}-Release{1} ({2})', inputs.version || '0.4.0',
+  inputs.dry_run && 'DryRun' || inputs.draft && 'Draft' || '',
+  inputs.name || contains(inputs.ref, '-') && inputs.ref || inputs.ref && 'one commit' || github.ref_name)
+  || format(startsWith(github.event.workflow_run.display_title, 'Truely') && !startsWith(github.event.workflow_run.display_title, 'Truely0.4.0-')
+  && '{0}, Release{1}' || 'Truely0.4.0-Release{1} ({0})', github.event.workflow_run.display_title,
+  !(github.event.workflow_run.conclusion == 'success' && contains(github.event.workflow_run.display_title, '-FullCI (')
+  && (github.event.workflow_run.event == 'push' || startsWith(github.event.workflow_run.display_title, 'Truely0.4.0-FullCI ('))) && 'Skipped' || '') }}
 
 permissions:
   contents: read
@@ -63,8 +84,11 @@ env:
 jobs:
   setup:
     name: 🏷️ Names
-    # The pre-release subset of runner.yml (#805) tests only some builds: it never releases.
-    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && !contains(github.event.workflow_run.display_title, 'pre-release subset'))
+    # Only the full CI releases (#805, #895): runner.yml names it Truely<version>-FullCI (...). A push has no typed name, so
+    # any version counts; a run started by hand must start with exactly this name.
+    if: >-
+      github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && contains(github.event.workflow_run.display_title, '-FullCI (')
+      && (github.event.workflow_run.event == 'push' || startsWith(github.event.workflow_run.display_title, 'Truely0.4.0-FullCI (')))
     runs-on: ubuntu-24.04
     outputs:
       release: ${{ steps.check.outputs.release }}
@@ -121,6 +145,8 @@ jobs:
 
       - name: Compute names
         id: names
+        env:
+          RUN_VERSION: ${{ github.event_name == 'workflow_dispatch' && (inputs.version || '0.4.0') || '' }}
         run: |
           python3 - <<'EOF'
           import os, re, runpy, sys
@@ -129,6 +155,8 @@ jobs:
           truely = open("truely/version.txt", encoding="utf-8").read().strip()
           if not re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)", truely):
               sys.exit(f"::error::truely/version.txt holds '{truely}', expected MAJOR.MINOR.PATCH.")
+          if os.environ["RUN_VERSION"] not in ("", truely):
+              print(f"::warning::The name of this run says {os.environ['RUN_VERSION']}, the commit is {truely}. Set the input `version`.")
           number = f"{v['major']}.{v['minor']}" + (f".{v['patch']}" if v["patch"] else "")
           sha = os.environ["SHA"][:7]
           # Status as Godot writes it: rc3 -> RC3, beta5 -> Beta5, dev1 -> Dev1; stable has none.

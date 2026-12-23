@@ -221,6 +221,9 @@ public:
 	_FORCE_INLINE_ static TimeSpan *get_time_span(Variant *p_variant) { return reinterpret_cast<TimeSpan *>(p_variant->_data._mem); }
 	_FORCE_INLINE_ static const TimeSpan *get_time_span(const Variant *p_variant) { return reinterpret_cast<const TimeSpan *>(p_variant->_data._mem); }
 
+	_FORCE_INLINE_ static DateTime *get_date_time(Variant *p_variant) { return reinterpret_cast<DateTime *>(p_variant->_data._mem); }
+	_FORCE_INLINE_ static const DateTime *get_date_time(const Variant *p_variant) { return reinterpret_cast<const DateTime *>(p_variant->_data._mem); }
+
 	_FORCE_INLINE_ static Object **get_object(Variant *p_variant) { return (Object **)&p_variant->_get_obj().obj; }
 	_FORCE_INLINE_ static const Object **get_object(const Variant *p_variant) { return (const Object **)&p_variant->_get_obj().obj; }
 
@@ -233,7 +236,7 @@ public:
 
 	// Should be in the same order as Variant::Type for consistency.
 	// Those primitive and vector types don't need an `init_` method:
-	// Nil, bool, float, Vector2/i, Rect2/i, Vector3/i, Plane, RID, TimeSpan.
+	// Nil, bool, float, Vector2/i, Rect2/i, Vector3/i, Plane, RID, TimeSpan, DateTime.
 	// Object is a special case, handled via `object_reset_data`.
 	_FORCE_INLINE_ static void init_string(Variant *r_variant) {
 		memnew_placement(r_variant->_data._mem, String);
@@ -463,6 +466,8 @@ public:
 				return get_vector4_array(p_variant);
 			case Variant::TIME_SPAN:
 				return get_time_span(p_variant);
+			case Variant::DATE_TIME:
+				return get_date_time(p_variant);
 			case Variant::OBJECT:
 				return get_object(p_variant);
 			case Variant::VARIANT_MAX:
@@ -551,6 +556,8 @@ public:
 				return get_vector4_array(p_variant);
 			case Variant::TIME_SPAN:
 				return get_time_span(p_variant);
+			case Variant::DATE_TIME:
+				return get_date_time(p_variant);
 			case Variant::OBJECT:
 				return get_object(p_variant);
 			case Variant::VARIANT_MAX:
@@ -820,6 +827,9 @@ struct VariantInternalAccessor<PackedVector4Array> : _VariantInternalAccessorPac
 
 template <>
 struct VariantInternalAccessor<TimeSpan> : _VariantInternalAccessorLocal<TimeSpan> {};
+
+template <>
+struct VariantInternalAccessor<DateTime> : _VariantInternalAccessorLocal<DateTime> {};
 
 template <typename T, typename = std::void_t<>>
 struct IsVariantType : std::false_type {};

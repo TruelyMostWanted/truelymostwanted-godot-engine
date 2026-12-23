@@ -36,6 +36,7 @@ class CheckBox;
 class ColorPickerButton;
 class ConfirmationDialog;
 class CreateDialog;
+class DateTimePickerButton;
 class EditorFileDialog;
 class EditorLocaleDialog;
 class EditorResourcePicker;
@@ -343,7 +344,7 @@ protected:
 	static void _bind_methods();
 
 public:
-	uint32_t value = 0;
+	uint64_t value = 0;
 	int layer_group_size = 0;
 	uint32_t layer_count = 0;
 	Vector<String> names;
@@ -353,7 +354,7 @@ public:
 	virtual Size2 get_minimum_size() const override;
 	virtual String get_tooltip(const Point2 &p_pos) const override;
 	void gui_input(const Ref<InputEvent> &p_ev) override;
-	void set_flag(uint32_t p_flag);
+	void set_flag(uint64_t p_flag);
 	EditorPropertyLayersGrid();
 };
 
@@ -369,11 +370,12 @@ public:
 		LAYER_RENDER_3D,
 		LAYER_NAVIGATION_3D,
 		LAYER_AVOIDANCE,
+		LAYER_NODE_TAGS,
 	};
 
 private:
 	EditorPropertyLayersGrid *grid = nullptr;
-	void _grid_changed(uint32_t p_grid);
+	void _grid_changed(uint64_t p_grid);
 	String basename;
 	LayerType layer_type;
 	PopupMenu *layers = nullptr;
@@ -536,6 +538,8 @@ public:
 	EditorPropertyRect2i(bool p_force_wide = false);
 };
 
+class BoxContainer;
+
 class EditorPropertyTimeSpan : public EditorProperty {
 	GDCLASS(EditorPropertyTimeSpan, EditorProperty);
 
@@ -544,13 +548,23 @@ class EditorPropertyTimeSpan : public EditorProperty {
 	bool has_text_field[PART_COUNT] = {}; // Asking the spin slider for its text field would create one.
 	TimeSpan shown;
 	bool own_change = false;
+	BoxContainer *fields = nullptr;
+	bool always_below_each_other = false; // The editor setting. Otherwise, the width of the row decides.
 	bool below_each_other = false;
+	int day_digits = 1;
+	bool negative = false;
+	float digit_width = 0; // Of the widest digit.
 
 	void _show_value(const TimeSpan &p_value, bool p_update_text);
 	void _value_changed(double p_val, int p_part);
 	void _text_field_opened(int p_part);
 	void _update_text_field_color(int p_part);
+	void _update_text_field_margins();
 	void _update_colors(); // In dark themes, this row has its own colors.
+	void _update_digit_width();
+	int _get_needed_width(int p_part, bool p_below_each_other) const;
+	void _set_below_each_other(bool p_below_each_other);
+	void _update_arrangement();
 
 protected:
 	virtual void _set_read_only(bool p_read_only) override;
@@ -559,6 +573,28 @@ protected:
 public:
 	virtual void update_property() override;
 	EditorPropertyTimeSpan();
+};
+
+class EditorPropertyDateTime : public EditorProperty {
+	GDCLASS(EditorPropertyDateTime, EditorProperty);
+
+	DateTimePickerButton *button = nullptr;
+	DateTime shown; // While the popup is open, still the date from before.
+
+	void _value_changed();
+	void _popup_closed();
+	void _update_colors(); // In dark themes, this row has its own colors, as EditorPropertyTimeSpan.
+
+protected:
+	virtual void _set_read_only(bool p_read_only) override;
+	void _notification(int p_what);
+
+public:
+	// The format of the longest text that fits into the width, so no date is cut.
+	static String get_fitting_format(const DateTime &p_date, const Ref<Font> &p_font, int p_font_size, float p_width, int64_t p_offset_minutes);
+	virtual void update_property() override;
+	virtual Control *make_custom_tooltip(const String &p_text) const override;
+	EditorPropertyDateTime();
 };
 
 class EditorPropertyPlane : public EditorProperty {

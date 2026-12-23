@@ -315,4 +315,49 @@ TEST_CASE("[ResourceFormatCallable] Scripting API on the ResourceLoader and Reso
 	DirAccess::remove_absolute(path);
 }
 
+static int64_t returned_number = 0;
+
+static Variant load_number(const String &p_path) {
+	return returned_number;
+}
+
+static Variant save_number(const Ref<Resource> &p_resource, const String &p_path) {
+	return returned_number;
+}
+
+TEST_CASE("[ResourceFormatCallable] A returned number that is no error stays in the message and is no success") {
+	REQUIRE(ResourceFormatLoaderCallable::register_extension("cbnumber", callable_mp_static(&load_number), "Resource") == OK);
+	REQUIRE(ResourceFormatSaverCallable::register_extension("cbnumber", callable_mp_static(&save_number), "Resource") == OK);
+	const String path = write_test_file("callable_format.cbnumber", "text");
+	Ref<Resource> resource;
+	resource.instantiate();
+
+	struct Expected {
+		int64_t number;
+		Error error;
+		String text;
+	};
+	const Expected cases[] = {
+		{ 100, Error(100), ": 100." },
+		{ int64_t(1) << 32, FAILED, ": 4294967296." }, // Cut to 32 bits, it would be OK.
+		{ ERR_FILE_CORRUPT, ERR_FILE_CORRUPT, ": File corrupt." },
+		{ ERR_FULL, ERR_FULL, ": Full." },
+	};
+	for (const Expected &expected : cases) {
+		INFO(expected.text);
+		returned_number = expected.number;
+		ERR_PRINT_OFF;
+		const Ref<ResourceSaveResult> saved = CoreBind::ResourceSaver::get_singleton()->save_result(resource, path, CoreBind::ResourceSaver::FLAG_NONE);
+		const Ref<ResourceLoadResult> loaded = CoreBind::ResourceLoader::get_singleton()->load_result(path, "", CoreBind::ResourceLoader::CACHE_MODE_IGNORE);
+		ERR_PRINT_ON;
+		CHECK(saved->get_error() == expected.error);
+		CHECK(saved->get_error_message().contains(expected.text));
+		CHECK(loaded->get_error() == expected.error);
+		CHECK(loaded->get_error_message().contains(expected.text));
+	}
+	CHECK(ResourceFormatLoaderCallable::unregister_extension("cbnumber") == OK);
+	CHECK(ResourceFormatSaverCallable::unregister_extension("cbnumber") == OK);
+	DirAccess::remove_absolute(path);
+}
+
 } // namespace TestResourceFormatCallable

@@ -102,6 +102,9 @@ private:
 	bool restart_on_exit = false;
 	List<String> restart_commandline;
 
+	// Full path chosen with `--user-dir`, empty if the project settings decide.
+	String user_dir_override;
+
 	String _current_rendering_driver_name;
 	RenderingSource _current_rendering_driver_name_source = RENDERING_SOURCE_DEFAULT;
 	String _current_rendering_method;
@@ -280,6 +283,48 @@ public:
 
 	virtual DateTime get_datetime(bool p_utc = false) const = 0;
 	virtual TimeZoneInfo get_time_zone_info() const = 0;
+	// The distance of the time zone of the device to UTC at that moment, summer time included. With `p_time_is_local` the
+	// time is a clock time: one that does not exist moves on, one that comes twice is the first.
+	virtual int get_utc_offset_minutes(int64_t p_unix_time, bool p_time_is_local) const { return get_time_zone_info().bias; }
+
+	// The offset of a clock time, from a rule that knows the offset of each moment.
+	static int find_local_offset_minutes(int64_t p_local_time, int (*p_utc_rule)(int64_t p_unix_time)) {
+		// No zone is a whole day away from UTC, so these two are before and after a change close to that time.
+		const int before = p_utc_rule(p_local_time - 24 * 60 * 60);
+		const int after = p_utc_rule(p_local_time + 24 * 60 * 60);
+		if (before == after || p_utc_rule(p_local_time - int64_t(before) * 60) == before) {
+			return before;
+		}
+		// If the later offset does not fit either, the clock jumped over that time.
+		return p_utc_rule(p_local_time - int64_t(after) * 60) == after ? after : before;
+	}
+
+	// A 32-bit `time_t` ends in January 2038. A later time moves to the last year before that with the same calendar, so its
+	// clock changes fall on the same days. A time before 1901 gives the oldest one.
+	static int64_t fit_32_bit_time(int64_t p_unix_time) {
+		const int64_t day = 24 * 60 * 60;
+		int64_t year = 2038;
+		int64_t year_start = 2145916800; // 1 January 2038, 00:00 UTC.
+		if (p_unix_time < year_start) {
+			return MAX(p_unix_time, int64_t(INT32_MIN));
+		}
+		const auto year_days = [](int64_t p_year) -> int64_t {
+			return (p_year % 4 == 0 && (p_year % 100 != 0 || p_year % 400 == 0)) ? 366 : 365;
+		};
+		while (p_unix_time - year_start >= year_days(year) * day) {
+			year_start += year_days(year) * day;
+			year++;
+		}
+		// The years 2010 to 2037 have every kind of calendar, so this ends there.
+		int64_t same_year = 2037;
+		int64_t same_start = 2145916800 - year_days(same_year) * day;
+		while (year_days(same_year) != year_days(year) || (year_start - same_start) % (7 * day) != 0) {
+			same_year--;
+			same_start -= year_days(same_year) * day;
+		}
+		return p_unix_time - year_start + same_start;
+	}
+
 	virtual double get_unix_time() const;
 
 	virtual void delay_usec(uint32_t p_usec) const = 0;
@@ -336,6 +381,16 @@ public:
 
 	virtual String get_user_data_dir(const String &p_user_dir) const;
 	virtual String get_user_data_dir() const;
+	// The `user://` folder of the project settings, also when another one was chosen with `--user-dir`.
+	String get_default_user_data_dir() const;
+
+	// Searches `--user-dir` from this argument on, up to `--`. The last folder counts, an empty one means that it is missing.
+	static bool find_user_dir(const List<String>::Element *p_first, String &r_path);
+	// Builds the full path of a chosen `user://` folder, creates the folder and tests write access.
+	static Error check_user_dir(const String &p_path, const String &p_base_dir, String &r_full_path, String &r_error);
+	void set_user_dir_override(const String &p_full_path);
+	String get_user_dir_override() const;
+
 	virtual String get_resource_dir() const;
 
 	enum SystemDir {

@@ -44,6 +44,8 @@ namespace Godot.NativeInterop
                     return new godot_variant() { Rid = src.Rid, Type = Variant.Type.Rid };
                 case Variant.Type.TimeSpan:
                     return new godot_variant() { TimeSpan = src.TimeSpan, Type = Variant.Type.TimeSpan };
+                case Variant.Type.DateTime:
+                    return new godot_variant() { DateTime = src.DateTime, Type = Variant.Type.DateTime };
             }
 
             godotsharp_variant_new_copy(out godot_variant ret, src);
