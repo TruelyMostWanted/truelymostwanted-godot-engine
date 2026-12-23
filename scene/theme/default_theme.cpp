@@ -1112,6 +1112,17 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_font(SceneStringName(font), "PaintCanvas", Ref<Font>());
 	theme->set_font_size(SceneStringName(font_size), "PaintCanvas", -1);
 
+	// PaintToolbar (fork, #2119).
+
+	theme->set_constant("button_size", "PaintToolbar", Math::round(34 * scale));
+	theme->set_icon("brush", "PaintToolbar", icons["paint_brush"]);
+	theme->set_icon("eraser", "PaintToolbar", icons["paint_eraser"]);
+	theme->set_icon("line", "PaintToolbar", icons["paint_line"]);
+	theme->set_icon("rectangle", "PaintToolbar", icons["paint_rectangle"]);
+	theme->set_icon("ellipse", "PaintToolbar", icons["paint_ellipse"]);
+	theme->set_icon("fill", "PaintToolbar", icons["paint_fill"]);
+	theme->set_icon("pick_color", "PaintToolbar", icons["color_picker_pipette"]);
+
 	// DateTimeDialog (fork, #2432). Looks like TimeSpanDialog.
 
 	theme->set_stylebox("embedded_border", "DateTimeDialog", sb_expand(make_flat_stylebox(style_popup_color, 10, 28, 10, 8), 8, 36, 8, 6));
