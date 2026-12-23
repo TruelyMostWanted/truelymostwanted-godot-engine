@@ -92,6 +92,7 @@
     <Compile Include="Core\Callable.cs" />
     <Compile Include="Core\Color.cs" />
     <Compile Include="Core\Colors.cs" />
+    <Compile Include="Core\DateTime.cs" />
     <Compile Include="Core\DebuggingUtils.cs" />
     <Compile Include="Core\DebugView.cs" />
     <Compile Include="Core\DelegateUtils.cs" />
@@ -113,6 +114,7 @@
     <Compile Include="Core\Extensions\ResourceLoaderExtensions.cs" />
     <Compile Include="Core\Extensions\ResourceLoaderTryLoadExtensions.cs" />
     <Compile Include="Core\Extensions\ResourceSaverExtensions.cs" />
+    <Compile Include="Core\Extensions\StopwatchExtensions.cs" />
     <Compile Include="Core\GD.cs" />
     <Compile Include="Core\GodotObject.base.cs" />
     <Compile Include="Core\GodotObject.exceptions.cs" />

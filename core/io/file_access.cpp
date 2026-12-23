@@ -38,6 +38,7 @@
 #include "core/io/file_access_encrypted.h"
 #include "core/io/file_access_pack.h"
 #include "core/io/marshalls.h"
+#include "core/io/missing_export_file.h"
 #include "core/io/path_prefix_server.h"
 #include "core/io/resource_uid.h"
 #include "core/object/class_db.h"
@@ -208,7 +209,7 @@ Ref<FileAccess> FileAccess::open(const String &p_path, int p_mode_flags, Error *
 	return ret;
 }
 
-Ref<FileAccess> FileAccess::_open(const String &p_path, ModeFlags p_mode_flags) {
+Ref<FileAccess> FileAccess::_open_quiet(const String &p_path, ModeFlags p_mode_flags) {
 	Error err = OK;
 	Ref<FileAccess> fa = open(p_path, p_mode_flags, &err);
 	last_file_open_error = err;
@@ -219,7 +220,7 @@ Ref<FileAccess> FileAccess::_open(const String &p_path, ModeFlags p_mode_flags) 
 }
 
 Ref<FileAccess> FileAccess::open_encrypted(const String &p_path, ModeFlags p_mode_flags, const Vector<uint8_t> &p_key, const Vector<uint8_t> &p_iv) {
-	Ref<FileAccess> fa = _open(p_path, p_mode_flags);
+	Ref<FileAccess> fa = _open_quiet(p_path, p_mode_flags);
 	if (fa.is_null()) {
 		return fa;
 	}
@@ -235,7 +236,7 @@ Ref<FileAccess> FileAccess::open_encrypted(const String &p_path, ModeFlags p_mod
 }
 
 Ref<FileAccess> FileAccess::open_encrypted_pass(const String &p_path, ModeFlags p_mode_flags, const String &p_pass) {
-	Ref<FileAccess> fa = _open(p_path, p_mode_flags);
+	Ref<FileAccess> fa = _open_quiet(p_path, p_mode_flags);
 	if (fa.is_null()) {
 		return fa;
 	}
@@ -261,6 +262,48 @@ Ref<FileAccess> FileAccess::open_compressed(const String &p_path, ModeFlags p_mo
 	}
 
 	return fac;
+}
+
+void FileAccess::_warn_if_missing(const String &p_path, int p_mode_flags) {
+	if (p_mode_flags & WRITE) {
+		return;
+	}
+	// A script that receives the warning may open files itself.
+	const Error err = last_file_open_error;
+	MissingExportFile::warn_file(p_path);
+	last_file_open_error = err;
+}
+
+Ref<FileAccess> FileAccess::_open(const String &p_path, ModeFlags p_mode_flags) {
+	Ref<FileAccess> fa = _open_quiet(p_path, p_mode_flags);
+	if (fa.is_null()) {
+		_warn_if_missing(p_path, p_mode_flags);
+	}
+	return fa;
+}
+
+Ref<FileAccess> FileAccess::_open_encrypted(const String &p_path, ModeFlags p_mode_flags, const Vector<uint8_t> &p_key, const Vector<uint8_t> &p_iv) {
+	Ref<FileAccess> fa = open_encrypted(p_path, p_mode_flags, p_key, p_iv);
+	if (fa.is_null()) {
+		_warn_if_missing(p_path, p_mode_flags);
+	}
+	return fa;
+}
+
+Ref<FileAccess> FileAccess::_open_encrypted_pass(const String &p_path, ModeFlags p_mode_flags, const String &p_pass) {
+	Ref<FileAccess> fa = open_encrypted_pass(p_path, p_mode_flags, p_pass);
+	if (fa.is_null()) {
+		_warn_if_missing(p_path, p_mode_flags);
+	}
+	return fa;
+}
+
+Ref<FileAccess> FileAccess::_open_compressed(const String &p_path, ModeFlags p_mode_flags, CompressionMode p_compress_mode) {
+	Ref<FileAccess> fa = open_compressed(p_path, p_mode_flags, p_compress_mode);
+	if (fa.is_null()) {
+		_warn_if_missing(p_path, p_mode_flags);
+	}
+	return fa;
 }
 
 Error FileAccess::get_open_error() {
@@ -1061,11 +1104,43 @@ String FileAccess::get_sha256(const String &p_file) {
 	return String::hex_encode_buffer(hash, 32);
 }
 
+PackedByteArray FileAccess::_get_file_as_bytes(const String &p_path) {
+	const PackedByteArray data = get_file_as_bytes(p_path, &last_file_open_error);
+	if (last_file_open_error != OK) {
+		_warn_if_missing(p_path);
+	}
+	return data;
+}
+
+String FileAccess::_get_file_as_string(const String &p_path) {
+	const String text = get_file_as_string(p_path, &last_file_open_error);
+	if (last_file_open_error != OK) {
+		_warn_if_missing(p_path);
+	}
+	return text;
+}
+
+String FileAccess::_get_md5(const String &p_file) {
+	const String md5 = get_md5(p_file);
+	if (md5.is_empty()) {
+		_warn_if_missing(p_file);
+	}
+	return md5;
+}
+
+String FileAccess::_get_sha256(const String &p_file) {
+	const String sha256 = get_sha256(p_file);
+	if (sha256.is_empty()) {
+		_warn_if_missing(p_file);
+	}
+	return sha256;
+}
+
 void FileAccess::_bind_methods() {
 	ClassDB::bind_static_method("FileAccess", D_METHOD("open", "path", "flags"), &FileAccess::_open);
-	ClassDB::bind_static_method("FileAccess", D_METHOD("open_encrypted", "path", "mode_flags", "key", "iv"), &FileAccess::open_encrypted, DEFVAL(Vector<uint8_t>()));
-	ClassDB::bind_static_method("FileAccess", D_METHOD("open_encrypted_with_pass", "path", "mode_flags", "pass"), &FileAccess::open_encrypted_pass);
-	ClassDB::bind_static_method("FileAccess", D_METHOD("open_compressed", "path", "mode_flags", "compression_mode"), &FileAccess::open_compressed, DEFVAL(0));
+	ClassDB::bind_static_method("FileAccess", D_METHOD("open_encrypted", "path", "mode_flags", "key", "iv"), &FileAccess::_open_encrypted, DEFVAL(Vector<uint8_t>()));
+	ClassDB::bind_static_method("FileAccess", D_METHOD("open_encrypted_with_pass", "path", "mode_flags", "pass"), &FileAccess::_open_encrypted_pass);
+	ClassDB::bind_static_method("FileAccess", D_METHOD("open_compressed", "path", "mode_flags", "compression_mode"), &FileAccess::_open_compressed, DEFVAL(0));
 	ClassDB::bind_static_method("FileAccess", D_METHOD("get_open_error"), &FileAccess::get_open_error);
 	ClassDB::bind_static_method("FileAccess", D_METHOD("create_temp", "mode_flags", "prefix", "extension", "keep"), &FileAccess::_create_temp, DEFVAL(""), DEFVAL(""), DEFVAL(false));
 
@@ -1094,8 +1169,8 @@ void FileAccess::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_line"), &FileAccess::get_line);
 	ClassDB::bind_method(D_METHOD("get_csv_line", "delim"), &FileAccess::get_csv_line, DEFVAL(","));
 	ClassDB::bind_method(D_METHOD("get_as_text"), &FileAccess::get_as_text);
-	ClassDB::bind_static_method("FileAccess", D_METHOD("get_md5", "path"), &FileAccess::get_md5);
-	ClassDB::bind_static_method("FileAccess", D_METHOD("get_sha256", "path"), &FileAccess::get_sha256);
+	ClassDB::bind_static_method("FileAccess", D_METHOD("get_md5", "path"), &FileAccess::_get_md5);
+	ClassDB::bind_static_method("FileAccess", D_METHOD("get_sha256", "path"), &FileAccess::_get_sha256);
 	ClassDB::bind_method(D_METHOD("is_big_endian"), &FileAccess::is_big_endian);
 	ClassDB::bind_method(D_METHOD("set_big_endian", "big_endian"), &FileAccess::set_big_endian);
 	ClassDB::bind_method(D_METHOD("get_error"), &FileAccess::get_error);

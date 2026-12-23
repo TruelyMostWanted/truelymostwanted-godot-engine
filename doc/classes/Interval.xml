@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="Interval" inherits="Control" api_type="core" keywords="range, span, minimum, maximum, two values" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Abstract base class for controls that show or pick a lower and an upper value inside one range.
+	</brief_description>
+	<description>
+		[Interval] is for two values what [Range] is for one. For a control of your own, such as a bar that shows the damage of a weapon, extend [Interval] in GDScript or C#. Like [Range], it is not offered in the dialog for new nodes. [code]Interval.new()[/code] works in code, but shows nothing.
+		[b]Order:[/b] [member min_value] &lt;= [member lower_value] &lt;= [member upper_value] &lt;= [member max_value] is always true.
+		[b]Stop:[/b] a value that is set stops at the other one. It never moves the other one along.
+		[b]Range first:[/b] once it is in the scene tree, set the range before the values, and set both values with [method set_values].
+		[b]Before the scene tree:[/b] until the control enters the scene tree for the first time, it remembers both values as you set them, and works them out again after each change. So a loaded scene has exactly the saved values, and you may set the two in any order. From then on, only the values you can read count.
+		[b]Animation:[/b] two tracks or two tweens for the two values stop at each other too. Let one [method Tween.tween_method] or one method track call [method set_values] instead.
+		[b]Drawing:[/b] each change of a value, the range or the scale draws the control again, so [method CanvasItem._draw] is enough to keep it up to date. [method ratio_from_value] says where a value belongs.
+		[codeblocks]
+		[gdscript]
+		class_name DamageBar
+		extends Interval
+
+		func _draw():
+			var start = ratio_from_value(lower_value) * size.x
+			var end = ratio_from_value(upper_value) * size.x
+			draw_rect(Rect2(Vector2.ZERO, size), Color.DIM_GRAY)
+			draw_rect(Rect2(start, 0, end - start, size.y), Color.ORANGE)
+		[/gdscript]
+		[csharp]
+		using Godot;
+
+		[GlobalClass]
+		public partial class DamageBar : Interval
+		{
+			public override void _Draw()
+			{
+				float start = (float)RatioFromValue(value: LowerValue) * Size.X;
+				float end = (float)RatioFromValue(value: UpperValue) * Size.X;
+				DrawRect(rect: new Rect2(position: Vector2.Zero, size: Size), color: Colors.DimGray);
+				DrawRect(rect: new Rect2(x: start, y: 0, width: end - start, height: Size.Y), color: Colors.Orange);
+			}
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="_values_changed" qualifiers="virtual">
+			<return type="void" />
+			<param index="0" name="lower" type="float" />
+			<param index="1" name="upper" type="float" />
+			<description>
+				Called in your own control when at least one of the two values has changed, just before the signals, and also after [method set_values_no_signal]. Like the signals, it comes only while the control is in the scene tree. You do not need it for drawing.
+			</description>
+		</method>
+		<method name="ratio_from_value" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="value" type="float" />
+			<description>
+				Returns where [param value] is in the range, from [code]0.0[/code] at [member min_value] to [code]1.0[/code] at [member max_value], with the curve of [member exp_edit]. It counts in values and does not know about languages written from right to left: there, use [code]1.0 - ratio[/code].
+				A number outside of the range counts as its nearer end. If the range has no length, it returns [code]0.0[/code]. [constant @GDScript.NAN] gives an error and returns [code]0.0[/code].
+			</description>
+		</method>
+		<method name="ratio_to_value" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="ratio" type="float" />
+			<description>
+				Returns the value at [param ratio], from [code]0.0[/code] to [code]1.0[/code], rounded to [member step]. Use it to turn a place under the pointer into a value.
+				A number outside of 0 to 1 counts as the nearer end. [constant @GDScript.NAN] gives an error and returns [member min_value].
+			</description>
+		</method>
+		<method name="set_values">
+			<return type="void" />
+			<param index="0" name="lower" type="float" />
+			<param index="1" name="upper" type="float" />
+			<description>
+				Sets both values at once, so neither stops at the old value of the other. [signal values_changed] comes once, and no other code ever sees a mix of old and new values. Both are rounded to [member step] and moved into the range. If they are closer than [member min_distance], [member upper_value] moves up, and at the end of the range [member lower_value] moves down.
+				If [param lower] is above [param upper], or one of them is [constant @GDScript.NAN], it gives an error and changes nothing.
+			</description>
+		</method>
+		<method name="set_values_no_signal">
+			<return type="void" />
+			<param index="0" name="lower" type="float" />
+			<param index="1" name="upper" type="float" />
+			<description>
+				Like [method set_values], but without any signal. The control is drawn again.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="exp_edit" type="bool" setter="set_exp_edit" getter="is_exp_edit" default="false">
+			If [code]true[/code], small values get more room. From 0 to 100,000, the middle is 316 and three quarters are 5,623. The curve is that of [member Range.exp_edit]. Two things are better here: the start is exactly 0 if [member min_value] is 0, and a range such as 0 to 1 works.
+			With a [member min_value] of 0, the curve starts at one [member step], or at a thousandth of [member max_value] if [member step] is 0. If [member step] is as large as [member max_value], the scale is even. With a [member min_value] below 0 the scale is even too, and the scene dock shows a warning.
+		</member>
+		<member name="lower_value" type="float" setter="set_lower_value" getter="get_lower_value" default="0.0">
+			The smaller of the two values. Set by code, it stops at [member upper_value], or at [member min_distance] before it, just as a handle does. [member upper_value] never moves along. To move both, use [method set_values].
+			Until the control is in the scene tree for the first time, the order in which you set the two values does not matter. A number outside of the range goes to its nearer end, without an error. [constant @GDScript.NAN] gives an error and changes nothing.
+		</member>
+		<member name="max_value" type="float" setter="set_max_value" getter="get_max_value" default="100.0">
+			The end of the whole range. Both values stay inside: what is above it moves down to it, with the signals. If the range grows, the values stay where they are, rounded to [member step]. A number below [member min_value] gives [member min_value], without an error, as in [Range]. [constant @GDScript.NAN] and infinite numbers give an error and change nothing.
+		</member>
+		<member name="min_distance" type="float" setter="set_min_distance" getter="get_min_distance" default="0.0">
+			The smallest difference between the two values. A value that is set or dragged stops that far from the other one. If the values are already closer when you change it, [member upper_value] moves up, and at the end of the range [member lower_value] moves down. If it does not fit to [member step], the next larger step counts.
+			A negative number counts as 0. If it is larger than the whole range, both values stay at the ends. [constant @GDScript.NAN] gives an error and changes nothing.
+		</member>
+		<member name="min_value" type="float" setter="set_min_value" getter="get_min_value" default="0.0">
+			The start of the whole range. Both values stay inside: what is below it moves up to it, with the signals. The steps count from here, so both values are rounded again. A number above [member max_value] also raises [member max_value] to it, without an error, as in [Range]. [constant @GDScript.NAN] and infinite numbers give an error and change nothing.
+		</member>
+		<member name="step" type="float" setter="set_step" getter="get_step" default="1.0">
+			Both values are rounded to [member min_value] plus a multiple of [member step]. [member max_value] is always possible too, even if the steps do not fit: from 0 to 100 in steps of 30, the values are 0, 30, 60, 90 and 100. [code]0[/code] means no rounding. A new [member step] rounds both values at once.
+			A negative number counts as 0. [constant @GDScript.NAN] and infinite numbers give an error and change nothing.
+		</member>
+		<member name="upper_value" type="float" setter="set_upper_value" getter="get_upper_value" default="100.0">
+			The larger of the two values. Set by code, it stops at [member lower_value], or at [member min_distance] after it. [member lower_value] never moves along. For numbers outside of the range and [constant @GDScript.NAN], see [member lower_value].
+		</member>
+	</members>
+	<signals>
+		<signal name="lower_value_changed">
+			<param index="0" name="value" type="float" />
+			<description>
+				Emitted when [member lower_value] has changed, by the player or by code. [param value] is the new value. Comes only while the control is in the scene tree.
+			</description>
+		</signal>
+		<signal name="upper_value_changed">
+			<param index="0" name="value" type="float" />
+			<description>
+				Emitted when [member upper_value] has changed, by the player or by code. [param value] is the new value. Comes only while the control is in the scene tree.
+			</description>
+		</signal>
+		<signal name="values_changed">
+			<param index="0" name="lower" type="float" />
+			<param index="1" name="upper" type="float" />
+			<description>
+				Emitted once when at least one of the two values has changed, by the player or by code, after [signal lower_value_changed] and [signal upper_value_changed]. [param lower] and [param upper] are the values now. Comes only while the control is in the scene tree.
+			</description>
+		</signal>
+	</signals>
+</class>

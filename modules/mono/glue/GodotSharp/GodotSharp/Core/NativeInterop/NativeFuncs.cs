@@ -285,6 +285,8 @@ namespace Godot.NativeInterop
 
         public static partial TimeSpan godotsharp_variant_as_time_span(scoped in godot_variant p_self);
 
+        public static partial DateTime godotsharp_variant_as_date_time(scoped in godot_variant p_self);
+
         public static partial godot_string_name godotsharp_variant_as_string_name(scoped in godot_variant p_self);
 
         public static partial godot_node_path godotsharp_variant_as_node_path(scoped in godot_variant p_self);
@@ -446,6 +448,29 @@ namespace Godot.NativeInterop
         public static partial void godotsharp_array_sort(ref godot_array p_self);
 
         public static partial void godotsharp_array_to_string(ref godot_array p_self, out godot_string r_str);
+
+        public static partial void godotsharp_array_enqueue(ref godot_array p_self, in godot_variant p_value);
+
+        public static partial void godotsharp_array_dequeue(scoped ref godot_array p_self, out godot_variant r_value);
+
+        public static partial void godotsharp_array_pop_back(scoped ref godot_array p_self, out godot_variant r_value);
+
+        public static partial void godotsharp_array_enqueue_by_priority(ref godot_array p_self, in godot_variant p_value);
+
+        public static partial void godotsharp_array_enqueue_by_priority_custom(ref godot_array p_self, in godot_variant p_value,
+            in godot_callable p_func);
+
+        public static partial void godotsharp_array_dequeue_by_priority(scoped ref godot_array p_self, out godot_variant r_value);
+
+        public static partial void godotsharp_array_dequeue_by_priority_custom(scoped ref godot_array p_self, scoped in godot_callable p_func,
+            out godot_variant r_value);
+
+        public static partial void godotsharp_array_peek_by_priority(scoped ref godot_array p_self, out godot_variant r_value);
+
+        public static partial int godotsharp_array_insert_sorted(ref godot_array p_self, in godot_variant p_value);
+
+        public static partial int godotsharp_array_insert_sorted_custom(ref godot_array p_self, in godot_variant p_value,
+            in godot_callable p_func);
 
         public static partial void godotsharp_packed_byte_array_compress(scoped in godot_packed_byte_array p_src, int p_mode, out godot_packed_byte_array r_dst);
 

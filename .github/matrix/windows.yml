@@ -1,7 +1,9 @@
 # Truely (#805): the build matrix of windows_builds.yml; the plan job of runner.yml reads it (truely/ci_matrix.py).
-# `pre-release: true` marks the jobs of the workflow_dispatch input `pre-release`.
+# `pre-release: true` marks the jobs of the workflow_dispatch input `pre-release`, `feature: true` those of `feature-tests`.
+# `development: false` leaves a job out of the development pipeline, `development: only` runs it nowhere else (#895).
 - name: Editor (target=editor)
   cache-name: windows-editor
+  development: false # "Editor w/ Mono" below builds the same files and more.
   target: editor
   scons-flags: >-
     windows_subsystem=console
@@ -12,6 +14,7 @@
 
 - name: Editor w/ clang-cl (target=editor, use_llvm=yes)
   cache-name: windows-editor-clang
+  development: false # Clang runs on Linux, Windows code goes through MSVC and GCC.
   target: editor
   scons-flags: >-
     windows_subsystem=console
@@ -21,6 +24,7 @@
 
 - name: Template (target=template_release)
   cache-name: windows-template
+  development: false # "Template w/ Mono, release" below builds the same files and more.
   target: template_release
   bin: ./bin/godot.windows.template_release.x86_64.console.exe
   compiler: msvc
@@ -28,8 +32,37 @@
 - name: Template w/ GCC (target=template_release, use_mingw=yes)
   cache-name: windows-template-gcc
   pre-release: true
+  feature: true
+  tests-optional: true
   # MinGW takes MUCH longer to compile; save time by only targeting Template.
   target: template_release
   scons-flags: use_mingw=yes
   bin: ./bin/godot.windows.template_release.x86_64.console.exe
   compiler: gcc
+
+# Truely (#895): the builds to download from the development pipeline. Same file names as a local build
+# (windows_subsystem=gui, so the console wrapper exists).
+- name: Editor w/ Mono (target=editor)
+  cache-name: windows-editor-mono
+  development: only
+  target: editor
+  scons-flags: module_mono_enabled=yes
+  bin: ./bin/godot.windows.editor.x86_64.mono.console.exe
+  compiler: msvc
+  build-mono: true
+
+- name: Template w/ Mono, release (target=template_release)
+  cache-name: windows-template-mono
+  development: only
+  target: template_release
+  scons-flags: module_mono_enabled=yes
+  bin: ./bin/godot.windows.template_release.x86_64.mono.console.exe
+  compiler: msvc
+
+- name: Template w/ Mono, debug (target=template_debug)
+  cache-name: windows-template-mono-debug
+  development: only
+  target: template_debug
+  scons-flags: module_mono_enabled=yes
+  bin: ./bin/godot.windows.template_debug.x86_64.mono.console.exe
+  compiler: msvc
