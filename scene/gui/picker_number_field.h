@@ -65,6 +65,7 @@ class PickerNumberField : public VBoxContainer {
 	bool can_step_down = true;
 	bool editable = true;
 	bool instant_keys = false;
+	bool name_visible = true;
 
 	bool changing = false; // Started with `ui_accept` of a gamepad: up and down change the number.
 	bool up_held = false; // The arrow sent `button_down`, so its `pressed` is no click of a screen reader.
@@ -124,12 +125,19 @@ public:
 	void set_editable(bool p_editable);
 	// Below 0 counts as 0: the arrows are as high as their icon needs.
 	void set_buttons_height(int p_height);
+	void set_unit_font_size(int p_font_size);
+	// Hidden, the full name is the tooltip of the number.
+	void set_name_visible(bool p_visible);
 	// The height they really have.
 	float get_buttons_height() const;
 	float get_number_height() const;
 	// For a popup: up and down of a gamepad work without `ui_accept`, and Enter does not end the typing.
 	void set_instant_keys(bool p_enabled);
 	void focus_number();
+
+	// Also for PickerCalendar: the button has a box only under the mouse, and gets as low as its text or icon. The styles are
+	// the ones of Button in the theme of `p_theme_owner`.
+	static void add_flat_styles(Button *p_button, const Control *p_theme_owner);
 
 	PickerNumberField();
 };

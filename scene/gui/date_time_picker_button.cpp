@@ -73,6 +73,7 @@ void DateTimePickerButton::_create_popup() {
 	}
 	popup = memnew(PopupPanel);
 	popup->set_name("Popup");
+	popup->set_theme_type_variation("PickerPopupPanel");
 	scroll = memnew(ScrollContainer);
 	scroll->set_name("Scroll");
 	scroll->set_follow_focus(true);
