@@ -25,6 +25,8 @@ on:
         type: boolean
         default: true
 
+run-name: Truely release update from run ${{ inputs.run_id }}${{ inputs.replace_tag && format(' for {0}', inputs.replace_tag) || '' }}
+
 permissions:
   contents: write
   actions: read

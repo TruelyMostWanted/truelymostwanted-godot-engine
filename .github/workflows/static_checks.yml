@@ -9,6 +9,13 @@ on:
         description: Determines if any source files were changed.
         value: ${{ jobs.static-checks.outputs.sources-changed }}
   workflow_dispatch:
+    inputs:
+      name:
+        description: Truely (#895) - what this run tests, for example "Truely0.4.0 (#944)". Empty is branch and commit
+        type: string
+        default: ""
+
+run-name: "Static checks ${{ inputs.name || format('{0} {1}', github.ref_name, github.sha) }}"
 
 jobs:
   static-checks:
@@ -52,6 +59,11 @@ jobs:
           if [ -z "$base" ]; then
             git fetch --no-tags origin truely-godot-engine
             base=$(git merge-base HEAD FETCH_HEAD || git rev-parse HEAD~1)
+            # Truely (#895): on truely-godot-engine itself that is HEAD, no file at all: check everything since the last release.
+            if [ "$base" == "$(git rev-parse HEAD)" ]; then
+              git fetch --no-tags origin truely-godot-engine-releases
+              base=$(git merge-base HEAD FETCH_HEAD)
+            fi
           fi
           echo "Base of the change: $base"
           echo "FROM_REF=$base" >> "$GITHUB_ENV"

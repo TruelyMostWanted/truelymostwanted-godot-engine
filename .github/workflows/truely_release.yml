@@ -42,6 +42,12 @@ on:
         type: string
         default: ""
 
+# The version is known only inside the run (truely/version.txt of the commit).
+run-name: >-
+  Truely release ${{ inputs.dry_run && '(dry run) ' || inputs.draft && '(draft) ' || '' }}${{
+  github.event_name == 'workflow_run' && format('{0} {1}', github.event.workflow_run.head_branch, github.event.workflow_run.head_sha)
+  || inputs.ref || format('{0} {1}', github.ref_name, github.sha) }}
+
 permissions:
   contents: read
 
@@ -63,8 +69,8 @@ env:
 jobs:
   setup:
     name: 🏷️ Names
-    # The pre-release subset of runner.yml (#805) tests only some builds: it never releases.
-    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && !contains(github.event.workflow_run.display_title, 'pre-release subset'))
+    # Only the full CI releases: the run-name of runner.yml starts with "Full CI " there and nowhere else (#805, #895).
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && startsWith(github.event.workflow_run.display_title, 'Full CI '))
     runs-on: ubuntu-24.04
     outputs:
       release: ${{ steps.check.outputs.release }}

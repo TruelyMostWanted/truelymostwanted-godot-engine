@@ -2,6 +2,13 @@ name: 🍏 iOS Builds
 on:
   workflow_call:
   workflow_dispatch:
+    inputs:
+      name:
+        description: Truely (#895) - what this run tests, for example "Truely0.4.0 (#944)". Empty is branch and commit
+        type: string
+        default: ""
+
+run-name: "iOS builds ${{ inputs.name || format('{0} {1}', github.ref_name, github.sha) }}"
 
 # Global Settings
 env:

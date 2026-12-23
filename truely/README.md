@@ -98,7 +98,7 @@ Open Godot PRs that our engine contains before Godot merges them are listed in [
 
 Development and publishing are separate:
 
-- `truely-godot-engine` is the development state: merges, checked locally, **no** CI and **no** releases.
+- `truely-godot-engine` is the development state: merges, checked locally with the Windows .NET build, then with the development pipeline. **No** releases.
 - `truely-godot-engine-releases` holds only approved states.
 
 ```powershell
@@ -106,12 +106,26 @@ Development and publishing are separate:
 ./truely/release.ps1 -Commit 3acb141  # release a specific commit that was tested green
 ```
 
+### Development pipeline
+
+```powershell
+python truely/dev-pipeline.py --dry-run                      # name of the next run, starts nothing
+python truely/dev-pipeline.py --out ../../truely-dev-builds  # start, wait, download (folder outside of every repository)
+```
+
+- One run of `runner.yml` per batch of merged features, with the input `development` (#895). It never starts a release and makes no tag.
+- **Name:** `Truely0.4.0-Dev1 (#123 #193)`. The artifacts and the folder of the download start with `Truely0.4.0-Dev1`.
+- **To download, kept for 5 days:** editor with .NET for Windows, Linux and macOS, .NET templates for Windows (debug and release), Web template with and without threads. The Android and iOS builds are on the page of the run.
+- **Not in it:** the standard Windows editor and template (the .NET ones build the same files and more), clang-cl, the Linux .NET templates. The full CI before a release builds them.
+- **C# projects** need the packages of the downloaded editor: `GodotSharp/Tools/nupkgs` next to the editor is the NuGet source.
+- Linux and macOS: run `chmod +x` on the editor after the download, artifacts lose that bit.
+
 ### How a release happens
 
 - The script moves the release branch to the commit by fast-forward.
 - The push starts the full CI on `truely-godot-engine-releases`.
 - Stages of that run (`runner.yml`, #805): *Static checks* (prek hooks, gitleaks over the pushed commits) -> *Syntax check* (four parallel jobs, 1-3 min: the changed C++ files with `-fsyntax-only` and the CI flags, GCC and Clang, editor and Linux minimal template; `truely/ci_syntax_check.py`) -> the 20 builds. A build error that GCC or Clang finds in a changed file stops the run after minutes, not after 20-40 minutes.
-- Pre-release run: *Actions -> GHA -> Run workflow* with `pre-release` (or `gh workflow run runner.yml --ref <branch> -f pre-release=true`, also on a feature or batch branch). It runs the stages above and only these builds: Linux minimal template, ThreadSanitizer, clang ASAN+UBSAN, GCC doubles with sanitizers, Windows Template w/ GCC. Its name is *GHA (pre-release subset)*, so `truely_release.yml` never releases after it. The jobs come from `.github/matrix/*.yml` (`pre-release: true`).
+- Pre-release subset: *Actions -> GHA -> Run workflow* with `pre-release` (or `gh workflow run runner.yml --ref <branch> -f pre-release=true`, also on a feature or batch branch). It runs the stages above and only these builds: Linux minimal template, ThreadSanitizer, clang ASAN+UBSAN, GCC doubles with sanitizers, Windows Template w/ GCC. Its name starts with *Pre-release subset*. `truely_release.yml` releases only after a run whose name starts with *Full CI*. The jobs come from `.github/matrix/*.yml` (`pre-release: true`).
 - When the CI is green, the workflow [`truely_release.yml`](../.github/workflows/truely_release.yml) (`workflow_run`) starts and builds exactly this commit (`head_sha`).
 - It releases only if files other than `*.md` and `.agents/` changed since the last release tag (`truely-<truely>-*`, older `truely-v*` and `truely-godot*`). `doc/classes/` counts.
 - By hand: *Actions → 📦 Truely Release → Run workflow* (option `draft` for a draft). This always releases.

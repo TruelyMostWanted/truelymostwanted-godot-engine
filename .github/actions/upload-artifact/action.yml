@@ -13,10 +13,20 @@ inputs:
 runs:
   using: composite
   steps:
+    # Truely (#895): the builds of the development pipeline carry its name: Truely0.4.0-Dev1_windows-editor-mono.
+    - name: Name of the run
+      id: run
+      shell: sh
+      env:
+        RUN_NAME: ${{ github.event.inputs.development == 'true' && github.event.inputs.name || '' }}
+      run: |
+        name="$(printf '%s' "${RUN_NAME%% *}" | tr -cd 'A-Za-z0-9._-')"
+        echo "prefix=${name:+${name}_}" >> "$GITHUB_OUTPUT"
+
     - name: Upload Godot Artifact
       uses: actions/upload-artifact@v7
       with:
-        name: ${{ inputs.name }}
+        name: ${{ steps.run.outputs.prefix }}${{ inputs.name }}
         path: ${{ inputs.path }}
-        # Default is 90 days.
-        retention-days: 60
+        # Default is 90 days. Truely (#895): the development pipeline and the small run of a feature keep 5 days.
+        retention-days: ${{ (github.event.inputs.development == 'true' || github.event.inputs.feature-tests || github.event_name == 'pull_request') && 5 || 60 }}

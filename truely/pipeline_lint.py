@@ -3,7 +3,7 @@
 
 Each check stands for a CI failure this fork had. See truely/PIPELINE-CONVENTIONS.md for the rules and reasons.
 Usage: python truely/pipeline_lint.py [--base <ref>] <files...>
-  pre-commit passes the staged .cpp/.h files; --base compares new static functions against <ref>
+  pre-commit passes the staged .cpp/.h files and workflows; --base compares new static functions against <ref>
   instead of the staged changes (for a whole branch: --base truely-godot-engine).
 Exit code 1 when a finding is printed.
 """
@@ -594,13 +594,24 @@ def check(paths: list[Path]) -> list[str]:
     return findings
 
 
+def check_workflow(path: Path) -> "list[str]":
+    """P34: a workflow that a person or a script starts by hand says in its run-name what it tests."""
+    text = path.read_text(encoding="utf-8")
+    if re.search(r"^  workflow_dispatch:", text, re.MULTILINE) and not re.search(r"^run-name:", text, re.MULTILINE):
+        return [f"{path}: P34 workflow_dispatch without a `run-name`; the list of runs must say what is tested"]
+    return []
+
+
 def main() -> int:
     global BASE
     args = sys.argv[1:]
     if len(args) >= 2 and args[0] == "--base":
         BASE = args[1]
         args = args[2:]
-    findings = check([Path(p) for p in args])
+    workflows = [Path(p) for p in args if p.endswith((".yml", ".yaml"))]
+    findings = check([Path(p) for p in args if Path(p) not in workflows])
+    for workflow in workflows:
+        findings += check_workflow(workflow)
     for finding in findings:
         print(finding)
     if findings:

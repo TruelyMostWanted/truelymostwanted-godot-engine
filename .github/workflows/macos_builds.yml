@@ -1,7 +1,19 @@
 name: 🍎 macOS Builds
 on:
   workflow_call:
+    inputs:
+      development:
+        description: Truely (#895) - the editor with .NET instead of the standard one.
+        default: false
+        type: boolean
   workflow_dispatch:
+    inputs:
+      name:
+        description: Truely (#895) - what this run tests, for example "Truely0.4.0 (#944)". Empty is branch and commit
+        type: string
+        default: ""
+
+run-name: "macOS builds ${{ inputs.name || format('{0} {1}', github.ref_name, github.sha) }}"
 
 # Global Settings
 env:
@@ -19,10 +31,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Editor (target=editor)
-            cache-name: macos-editor
+          - name: Editor${{ inputs.development && ' w/ Mono' || '' }} (target=editor)
+            cache-name: macos-editor${{ inputs.development && '-mono' || '' }}
             target: editor
-            bin: ./bin/godot.macos.editor.universal
+            scons-flags: module_mono_enabled=${{ inputs.development && 'yes' || 'no' }}
+            suffix: ${{ inputs.development && '.mono' || '' }}
+            build-mono: ${{ inputs.development || false }}
+            bin: ./bin/godot.macos.editor.universal${{ inputs.development && '.mono' || '' }}
 
           - name: Template (target=template_release)
             cache-name: macos-template
@@ -101,11 +116,25 @@ jobs:
 
       - name: Prepare artifact
         run: |
-          lipo -create ./bin/godot.macos.${{ matrix.target }}.x86_64 ./bin/godot.macos.${{ matrix.target }}.arm64 -output ./bin/godot.macos.${{ matrix.target }}.universal
-          rm ./bin/godot.macos.${{ matrix.target }}.x86_64 ./bin/godot.macos.${{ matrix.target }}.arm64
+          lipo -create ./bin/godot.macos.${{ matrix.target }}.x86_64${{ matrix.suffix }} ./bin/godot.macos.${{ matrix.target }}.arm64${{ matrix.suffix }} -output ./bin/godot.macos.${{ matrix.target }}.universal${{ matrix.suffix }}
+          rm ./bin/godot.macos.${{ matrix.target }}.x86_64${{ matrix.suffix }} ./bin/godot.macos.${{ matrix.target }}.arm64${{ matrix.suffix }}
           rm -rf ./bin/build_deps
           strip bin/godot.*
           chmod +x bin/godot.*
+
+      # Truely (#895): glue and assemblies for the .NET editor to download.
+      - name: Setup .NET SDK
+        if: matrix.build-mono
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Generate C# glue and build .NET assemblies
+        id: dotnet
+        if: matrix.build-mono
+        run: |
+          ${{ matrix.bin }} --headless --generate-mono-glue ./modules/mono/glue
+          python ./modules/mono/build_scripts/build_assemblies.py --godot-output-dir=./bin --godot-platform=macos
 
       - name: Upload artifact
         uses: ./.github/actions/upload-artifact
@@ -113,6 +142,7 @@ jobs:
           name: ${{ matrix.cache-name }}
 
       - name: Unit tests
+        if: ${{ success() || (!cancelled() && steps.dotnet.outcome == 'failure') }}
         run: |
           ${{ matrix.bin }} --version
           ${{ matrix.bin }} --help

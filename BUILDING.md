@@ -234,6 +234,8 @@ scons platform=windows target=editor tests=yes
 ./bin/godot.windows.editor.x86_64.console.exe --test --headless --test-case="*[Engine]*" # a subset
 ```
 
+Work on this fork itself needs one local build, Windows with .NET, and only the unit tests of the changed feature. GitHub Actions builds and tests all other platforms: see the [development pipeline](truely/README.md#development-pipeline).
+
 Feature checks in GDScript and C# for every feature of this fork are in the [truelymostwanted-godot-engine-testing](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine-testing) test project; it shows how a C# project uses the local NuGet packages.
 
 ## Troubleshooting
