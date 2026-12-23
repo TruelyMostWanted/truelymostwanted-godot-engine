@@ -86,6 +86,8 @@ struct ParquetFooter {
 	LocalVector<ParquetColumn> columns;
 	LocalVector<ParquetGroup> groups;
 	int64_t record_count = 0;
+	// The group size of the writer, stored in the entry `truely.records_per_group`; 0 = the file has no valid one.
+	int32_t records_per_group = 0;
 	// Per column why it cannot be read, as the end of a sentence (`holds nested values`); empty = it can be read.
 	LocalVector<String> unreadable;
 	// Only for writing: the size of each part before it was packed, group after group.

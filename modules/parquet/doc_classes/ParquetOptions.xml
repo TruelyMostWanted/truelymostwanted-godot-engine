@@ -50,6 +50,7 @@
 		</member>
 		<member name="records_per_group" type="int" setter="set_records_per_group" getter="get_records_per_group" default="65536">
 			How many records the writer collects before it packs them and writes them. More records in a group need more memory while writing. On invalid input: a number below 1 or above 1048576 is an error and changes nothing.
+			The writer stores this number in the file, as the entry [code]truely.records_per_group[/code] at its end. A file that the Tables dock saves again keeps it. Reading needs no setting: a reader takes groups of any size.
 		</member>
 	</members>
 	<constants>

@@ -298,12 +298,16 @@ ParquetOptions::CompressionKind ParquetReader::get_compression() const {
 }
 
 int ParquetReader::get_records_per_group() const {
-	Ref<ParquetOptions> defaults;
-	defaults.instantiate();
 	int64_t largest = 0;
 	for (const ParquetGroup &group : footer.groups) {
 		largest = MAX(largest, group.record_count);
 	}
+	// The number the writer stored, unless a group proves it wrong.
+	if (footer.records_per_group > 0 && footer.records_per_group >= largest) {
+		return footer.records_per_group;
+	}
+	Ref<ParquetOptions> defaults;
+	defaults.instantiate();
 	// One group is a file that ended before its group was full: its size says only what a group holds at least.
 	const int64_t count = footer.groups.size() > 1 ? largest : MAX(largest, int64_t(defaults->get_records_per_group()));
 	return int(MIN(count, int64_t(ParquetOptions::MAX_RECORDS_PER_GROUP)));
