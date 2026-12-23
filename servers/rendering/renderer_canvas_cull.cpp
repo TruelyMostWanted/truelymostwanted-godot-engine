@@ -1712,15 +1712,10 @@ void RendererCanvasCull::canvas_item_add_polygon(RID p_item, const Vector<Point2
 	ERR_FAIL_COND(color_size != 0 && color_size != 1 && color_size != pointcount);
 	ERR_FAIL_COND(uv_size != 0 && (uv_size != pointcount));
 #endif
-	const bool can_join = canvas_item->batch && p_texture.is_null();
-	if (can_join && !_are_points_finite(canvas_item->batch->transform, p_points.ptr(), p_points.size())) {
-		return; // Left out of the batch, without an error of the triangulation.
-	}
-
 	Vector<int> indices = Geometry2D::triangulate_polygon(p_points);
 	ERR_FAIL_COND_MSG(indices.is_empty(), "Invalid polygon data, triangulation failed.");
 
-	if (can_join && _batch_add_shape(canvas_item, p_points.ptr(), p_points.size(), p_colors.ptr(), p_colors.size(), p_uvs.size() == p_points.size() ? p_uvs.ptr() : nullptr, indices.ptr(), indices.size())) {
+	if (p_texture.is_null() && _batch_add_shape(canvas_item, p_points.ptr(), p_points.size(), p_colors.ptr(), p_colors.size(), p_uvs.size() == p_points.size() ? p_uvs.ptr() : nullptr, indices.ptr(), indices.size())) {
 		return;
 	}
 	_batch_interrupt(canvas_item);
@@ -1778,7 +1773,11 @@ void RendererCanvasCull::canvas_item_add_set_transform(RID p_item, const Transfo
 	ERR_FAIL_NULL(canvas_item);
 
 	if (canvas_item->batch) {
+		if (!canvas_item->batch->transform_known) {
+			_batch_send_row(canvas_item); // Its points have no transform yet, the next ones do.
+		}
 		canvas_item->batch->transform = p_transform;
+		canvas_item->batch->transform_known = true;
 		return;
 	}
 
@@ -1859,7 +1858,12 @@ void RendererCanvasCull::canvas_item_add_animation_slice(RID p_item, double p_an
 	as->slice_end = p_slice_end;
 	as->offset = p_offset;
 
-	canvas_item->command_transform_known = false;
+	if (canvas_item->transform_state) {
+		canvas_item->transform_state->begin_slice();
+	}
+	if (canvas_item->batch) {
+		_batch_take_transform(canvas_item);
+	}
 }
 
 void RendererCanvasCull::_add_transform_command(Item *p_item, const Transform2D &p_transform) {
@@ -1867,8 +1871,16 @@ void RendererCanvasCull::_add_transform_command(Item *p_item, const Transform2D 
 	ERR_FAIL_NULL(tr);
 	tr->xform = p_transform;
 
-	p_item->command_transform = p_transform;
-	p_item->command_transform_known = true;
+	if (p_item->transform_state) {
+		p_item->transform_state->set_transform(p_transform);
+	}
+}
+
+// The open batch goes on with the transform that the renderer has.
+void RendererCanvasCull::_batch_take_transform(Item *p_item) {
+	const CommandTransformState *state = p_item->transform_state;
+	p_item->batch->transform_known = state->known;
+	p_item->batch->transform = state->known ? state->transform : Transform2D();
 }
 
 // Returns false if the shape has to be drawn with its own command: no batch is open, or the shape does not fit into a row.
@@ -1941,7 +1953,8 @@ void RendererCanvasCull::_batch_send_row(Item *p_item) {
 		return;
 	}
 
-	if (!p_item->command_transform_known || p_item->command_transform != Transform2D()) {
+	const CommandTransformState *state = p_item->transform_state;
+	if (batch->transform_known && (!state->known || state->transform != Transform2D())) {
 		_add_transform_command(p_item, Transform2D());
 	}
 
@@ -1963,7 +1976,8 @@ void RendererCanvasCull::_batch_interrupt(Item *p_item) {
 	}
 
 	_batch_send_row(p_item);
-	if (!p_item->command_transform_known || p_item->command_transform != p_item->batch->transform) {
+	const CommandTransformState *state = p_item->transform_state;
+	if (p_item->batch->transform_known && (!state->known || state->transform != p_item->batch->transform)) {
 		_add_transform_command(p_item, p_item->batch->transform);
 	}
 }
@@ -1977,8 +1991,26 @@ void RendererCanvasCull::canvas_item_batch_start(RID p_item) {
 		return;
 	}
 
+	if (!canvas_item->transform_state) {
+		// The first batch of this item: catch up on the commands so far.
+		canvas_item->transform_state = memnew(CommandTransformState);
+		for (const Item::Command *c = canvas_item->commands; c; c = c->next) {
+			if (c->type == Item::Command::TYPE_TRANSFORM) {
+				canvas_item->transform_state->set_transform(static_cast<const Item::CommandTransform *>(c)->xform);
+			} else if (c->type == Item::Command::TYPE_ANIMATION_SLICE) {
+				canvas_item->transform_state->begin_slice();
+			}
+		}
+	}
+
 	canvas_item->batch = memnew(CanvasItemBatch);
-	canvas_item->batch->transform = canvas_item->command_transform;
+	_batch_take_transform(canvas_item);
+}
+
+void RendererCanvasCull::_batch_close(Item *p_item) {
+	_batch_interrupt(p_item);
+	memdelete(p_item->batch);
+	p_item->batch = nullptr;
 }
 
 void RendererCanvasCull::canvas_item_batch_end(RID p_item) {
@@ -1991,9 +2023,17 @@ void RendererCanvasCull::canvas_item_batch_end(RID p_item) {
 		return;
 	}
 
-	_batch_interrupt(canvas_item);
-	memdelete(canvas_item->batch);
-	canvas_item->batch = nullptr;
+	_batch_close(canvas_item);
+}
+
+// Closes all batches that are open inside each other. No error without one, canvas_item_clear() may have thrown it away.
+void RendererCanvasCull::canvas_item_batch_end_all(RID p_item) {
+	Item *canvas_item = canvas_item_owner.get_or_null(p_item);
+	ERR_FAIL_NULL(canvas_item);
+
+	if (canvas_item->batch) {
+		_batch_close(canvas_item);
+	}
 }
 
 void RendererCanvasCull::canvas_item_set_sort_children_by_y(RID p_item, bool p_enable) {
@@ -2072,8 +2112,9 @@ void RendererCanvasCull::canvas_item_clear(RID p_item) {
 	ERR_FAIL_NULL(canvas_item);
 
 	canvas_item->clear();
-	canvas_item->command_transform = Transform2D();
-	canvas_item->command_transform_known = true;
+	if (canvas_item->transform_state) {
+		*canvas_item->transform_state = CommandTransformState();
+	}
 	if (canvas_item->batch) {
 		memdelete(canvas_item->batch);
 		canvas_item->batch = nullptr;

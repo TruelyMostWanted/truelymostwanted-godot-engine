@@ -51,8 +51,32 @@ public:
 		Vector<Vector2> uvs; // Empty until a shape with UVs joins, then one per point.
 		Vector<int> indices;
 		Transform2D transform; // Last one of canvas_item_add_set_transform(), also from before the batch.
+		bool transform_known = true; // If false, `transform` is the identity and the row is drawn with the transform that the renderer has.
 		RSE::PrimitiveType primitive = RSE::PRIMITIVE_TRIANGLES; // PRIMITIVE_LINES for a row of thin lines.
 		uint32_t depth = 1; // How many batches are open inside each other.
+	};
+
+	// Follows the transform that the renderer has after the last command of a canvas item. The renderer also skips the
+	// transform commands of a hidden animation slice, so after a slice with its own transform it is not known.
+	struct CommandTransformState {
+		Transform2D transform;
+		bool known = true;
+		bool in_slice = false;
+		bool slice_known = true;
+		Transform2D slice_transform; // From before the current slice. It stays if the slice is hidden.
+
+		void set_transform(const Transform2D &p_transform) {
+			transform = p_transform;
+			known = true;
+		}
+		void begin_slice() {
+			if (in_slice && (!slice_known || transform != slice_transform)) {
+				known = false;
+			}
+			in_slice = true;
+			slice_known = known;
+			slice_transform = transform;
+		}
 	};
 
 	// A row is sent before it would hold more points. A larger single shape is drawn on its own.
@@ -108,10 +132,7 @@ public:
 		bool update_dependencies = false;
 
 		CanvasItemBatch *batch = nullptr; // Only while a batch is open.
-		// Transform that the renderer has after the last command. Not known after an animation slice, because the
-		// renderer also skips the transform commands of a slice.
-		Transform2D command_transform;
-		bool command_transform_known = true;
+		CommandTransformState *transform_state = nullptr; // Since the first batch, items without a batch have none.
 
 		Item() :
 				update_item(this) {
@@ -137,6 +158,9 @@ public:
 		~Item() {
 			if (batch) {
 				memdelete(batch);
+			}
+			if (transform_state) {
+				memdelete(transform_state);
 			}
 		}
 	};
@@ -255,8 +279,10 @@ private:
 
 	void _add_transform_command(Item *p_item, const Transform2D &p_transform);
 	bool _batch_add_shape(Item *p_item, const Vector2 *p_points, int p_point_count, const Color *p_colors, int p_color_count, const Vector2 *p_uvs, const int *p_indices, int p_index_count, RSE::PrimitiveType p_primitive = RSE::PRIMITIVE_TRIANGLES);
+	void _batch_take_transform(Item *p_item);
 	void _batch_send_row(Item *p_item);
 	void _batch_interrupt(Item *p_item);
+	void _batch_close(Item *p_item);
 
 	void _add_primitive(Item *p_item, const Vector2 *p_points, const Color *p_colors, int p_point_count);
 	void _add_feather(Item *p_item, const Vector2 &p_begin_left, const Vector2 &p_begin_right, const Vector2 &p_end_left, const Vector2 &p_end_right, const Vector2 &p_border, const Vector2 &p_border2, const Color &p_color);
@@ -331,6 +357,7 @@ public:
 
 	void canvas_item_batch_start(RID p_item);
 	void canvas_item_batch_end(RID p_item);
+	void canvas_item_batch_end_all(RID p_item);
 
 	void canvas_item_set_sort_children_by_y(RID p_item, bool p_enable);
 	void canvas_item_set_z_index(RID p_item, int p_z);

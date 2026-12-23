@@ -109,10 +109,19 @@ static Vector<int> get_corner_order(RSE::PrimitiveType p_primitive, int p_count)
 	return order;
 }
 
-// Only one may exist at a time, because the canvas renderer is a singleton.
+// Takes the canvas renderer of the test program away and puts it back at the end.
+struct CanvasRendererSwap {
+	RendererCanvasRender *previous = RendererCanvasRender::singleton;
+
+	CanvasRendererSwap() { RendererCanvasRender::singleton = nullptr; }
+	~CanvasRendererSwap() { RendererCanvasRender::singleton = previous; }
+};
+
+// The canvas items of the rendering server, with a canvas renderer that records. Only one may exist at a time.
 struct BatchCanvas {
+	CanvasRendererSwap swap; // Before `renderer`, which registers itself and leaves no renderer behind.
 	RecordingCanvas renderer;
-	RendererCanvasCull cull;
+	RendererCanvasCull &cull = *RSG::canvas; // A second one would take the place of this one.
 	RID item;
 
 	RID create_item() {
@@ -307,6 +316,34 @@ static void add_filled_shapes(RendererCanvasCull &p_cull, RID p_item) {
 	p_cull.canvas_item_add_primitive(p_item, triangle, { Color(1, 0, 0) }, Vector<Vector2>(), RID());
 	p_cull.canvas_item_add_primitive(p_item, quad, quad_colors, quad_uvs, RID());
 	p_cull.canvas_item_add_primitive(p_item, quad, Vector<Color>(), Vector<Vector2>(), RID());
+}
+
+TEST_CASE("[RendererCanvasCull][CanvasItemBatch] The recorder gets the polygons and leaves the test program as it was") {
+	RendererCanvasRender *renderer = RendererCanvasRender::singleton;
+	REQUIRE(renderer != nullptr);
+	{
+		BatchCanvas canvas;
+		CHECK(RendererCanvasRender::singleton == &canvas.renderer);
+		canvas.cull.canvas_item_add_circle(canvas.item, Vector2(5, 5), 6, Color(1, 1, 0), false);
+		CHECK(canvas.renderer.polygons.size() == 1);
+	}
+	CHECK(RendererCanvasRender::singleton == renderer);
+}
+
+TEST_CASE("[RendererCanvasCull][CanvasItemBatch] An item keeps data for batches only if it uses one") {
+	BatchCanvas canvas;
+	const Item *item = canvas.cull.canvas_item_owner.get_or_null(canvas.item);
+	canvas.cull.canvas_item_add_set_transform(canvas.item, Transform2D(0, Vector2(5, 5)));
+	canvas.cull.canvas_item_add_rect(canvas.item, unit_rect, Color(1, 0, 0), false);
+	canvas.cull.canvas_item_add_animation_slice(canvas.item, 1, 0, 0.5, 0);
+	CHECK(item->batch == nullptr);
+	CHECK(item->transform_state == nullptr);
+
+	canvas.cull.canvas_item_batch_start(canvas.item);
+	CHECK(item->batch != nullptr);
+	CHECK(item->transform_state != nullptr);
+	canvas.cull.canvas_item_batch_end(canvas.item);
+	CHECK(item->batch == nullptr);
 }
 
 TEST_CASE("[RendererCanvasCull][CanvasItemBatch] One filled rectangle is sent as in the data model") {
@@ -722,6 +759,80 @@ TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-7: Every animation slice ha
 	}
 }
 
+// Draws the same slices without and with a batch. Whichever slice is shown, both must give the same picture.
+static void check_slices(void (*p_draw)(RendererCanvasCull &, RID, bool), int p_slice_count) {
+	for (int slice = 0; slice < p_slice_count; slice++) {
+		CAPTURE(slice);
+		Vector<Corner> expected;
+		{
+			BatchCanvas canvas;
+			p_draw(canvas.cull, canvas.item, false);
+			expected = canvas.get_picture(slice);
+			CHECK_FALSE(expected.is_empty());
+		}
+		BatchCanvas canvas;
+		p_draw(canvas.cull, canvas.item, true);
+		check_same_picture(canvas.get_picture(slice), expected);
+	}
+}
+
+TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-3, REQ-7: The transform of a hidden slice does not move the shapes after it") {
+	SUBCASE("A batch after the slice") {
+		check_slices([](RendererCanvasCull &p_cull, RID p_item, bool p_batched) {
+			p_cull.canvas_item_add_set_transform(p_item, Transform2D(0, Vector2(100, 0)));
+			p_cull.canvas_item_add_animation_slice(p_item, 1, 0, 0.5, 0);
+			p_cull.canvas_item_add_set_transform(p_item, Transform2D(0, Vector2(0, 200)));
+			p_cull.canvas_item_add_rect(p_item, unit_rect, Color(1, 0, 0), false);
+			p_cull.canvas_item_add_animation_slice(p_item, 1, 0.5, 1, 0);
+			if (p_batched) {
+				p_cull.canvas_item_batch_start(p_item);
+			}
+			p_cull.canvas_item_add_rect(p_item, unit_rect, Color(0, 1, 0), false);
+			p_cull.canvas_item_add_set_transform(p_item, Transform2D(0, Vector2(30, 40)));
+			p_cull.canvas_item_add_circle(p_item, Vector2(5, 5), 6, Color(0, 0, 1), false);
+			if (p_batched) {
+				p_cull.canvas_item_batch_end(p_item);
+			}
+			p_cull.canvas_item_add_rect(p_item, unit_rect, Color(1, 1, 1), false); }, 2);
+	}
+
+	SUBCASE("The transform stays the old one after the batch") {
+		check_slices([](RendererCanvasCull &p_cull, RID p_item, bool p_batched) {
+			p_cull.canvas_item_add_animation_slice(p_item, 1, 0, 0.5, 0);
+			p_cull.canvas_item_add_set_transform(p_item, Transform2D(0, Vector2(0, 200)));
+			p_cull.canvas_item_add_rect(p_item, unit_rect, Color(1, 0, 0), false);
+			p_cull.canvas_item_add_animation_slice(p_item, 1, 0.5, 1, 0);
+			if (p_batched) {
+				p_cull.canvas_item_batch_start(p_item);
+			}
+			p_cull.canvas_item_add_rect(p_item, unit_rect, Color(0, 1, 0), false);
+			if (p_batched) {
+				p_cull.canvas_item_batch_end(p_item);
+			}
+			p_cull.canvas_item_add_rect(p_item, unit_rect, Color(1, 1, 1), false); }, 2);
+	}
+
+	SUBCASE("All slices inside the batch") {
+		check_slices([](RendererCanvasCull &p_cull, RID p_item, bool p_batched) {
+			if (p_batched) {
+				p_cull.canvas_item_batch_start(p_item);
+			}
+			p_cull.canvas_item_add_set_transform(p_item, Transform2D(0, Vector2(100, 0)));
+			p_cull.canvas_item_add_rect(p_item, unit_rect, Color(1, 1, 0), false);
+			for (int i = 0; i < 3; i++) {
+				p_cull.canvas_item_add_animation_slice(p_item, 3, i, i + 1, 0);
+				p_cull.canvas_item_add_rect(p_item, unit_rect, Color(1, 0, 0), false);
+				if (i == 1) {
+					p_cull.canvas_item_add_set_transform(p_item, Transform2D(0.5, Vector2(0, 200)));
+				}
+				p_cull.canvas_item_add_rect(p_item, unit_rect, Color(0, 1, 0), false);
+			}
+			if (p_batched) {
+				p_cull.canvas_item_batch_end(p_item);
+			} }, 3);
+	}
+}
+
 TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-10: A batch inside a batch joins the outer one") {
 	BatchCanvas canvas;
 	canvas.cull.canvas_item_batch_start(canvas.item);
@@ -899,16 +1010,27 @@ TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-19: The server has the call
 	canvas.cull.canvas_item_owner.free(other);
 }
 
-TEST_CASE("[SceneTree][CanvasItemBatch] REQ-19: A batch without nodes gives no error") {
+TEST_CASE("[SceneTree][CanvasItemBatch] REQ-19: A batch without nodes joins the shapes and gives no error") {
 	RenderingServer *server = RenderingServer::get_singleton();
 	ErrorRecorder errors;
-	RID item = server->canvas_item_create();
-	server->canvas_item_batch_start(item);
-	server->canvas_item_add_circle(item, Vector2(5, 5), 6, Color(1, 1, 0));
-	server->canvas_item_batch_end(item);
-	server->canvas_item_batch_start(item);
-	server->canvas_item_add_circle(item, Vector2(5, 5), 6, Color(1, 1, 0));
-	server->free_rid(item); // Throws the open batch away.
+	RID rid = server->canvas_item_create();
+	const Item *item = RSG::canvas->canvas_item_owner.get_or_null(rid);
+	REQUIRE(item != nullptr);
+	server->canvas_item_batch_start(rid);
+	CHECK(item->batch != nullptr);
+	server->canvas_item_add_circle(rid, Vector2(5, 5), 6, Color(1, 1, 0));
+	server->canvas_item_add_circle(rid, Vector2(25, 5), 6, Color(1, 1, 0));
+	CHECK_MESSAGE(item->commands == nullptr, "The shapes are collected.");
+	server->canvas_item_batch_end(rid);
+	CHECK(item->batch == nullptr);
+	REQUIRE(item->commands != nullptr);
+	CHECK(item->commands->type == Command::TYPE_POLYGON);
+	CHECK_MESSAGE(item->commands->next == nullptr, "Both circles are one command.");
+
+	server->canvas_item_batch_start(rid);
+	server->canvas_item_add_circle(rid, Vector2(5, 5), 6, Color(1, 1, 0));
+	server->free_rid(rid); // Throws the open batch away.
+	CHECK_FALSE(RSG::canvas->canvas_item_owner.owns(rid));
 	CHECK(errors.count == 0);
 }
 
@@ -937,7 +1059,7 @@ TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-23: Size 0 and negative siz
 	}
 }
 
-TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-23: Shapes with NAN or infinite points are left out without an error") {
+TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-23: Shapes with NAN or infinite points are left out, without an error if there is none today") {
 	const real_t values[3] = { (real_t)Math::NaN, (real_t)Math::INF, (real_t)-Math::INF };
 	for (real_t value : values) {
 		BatchCanvas canvas;
@@ -979,6 +1101,38 @@ TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-23: Shapes with NAN or infi
 		REQUIRE(canvas.renderer.polygons[0].points.size() == 8);
 		CHECK(canvas.renderer.polygons[0].colors[0] == Color(1, 0, 0));
 		CHECK(canvas.renderer.polygons[0].colors[4] == Color(0, 0, 1));
+	}
+}
+
+TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-13: A polygon with NAN or infinite points gives the error of today") {
+	const real_t values[3] = { (real_t)Math::NaN, (real_t)Math::INF, (real_t)-Math::INF };
+	for (int i = 0; i < 3; i++) {
+		CAPTURE(i);
+		// Three points can be cut into triangles, also with NAN. The fourth one makes it fail for NAN.
+		const Vector<Vector2> wrong = { Vector2(0, 0), Vector2(8, 0), Vector2(0, 8), Vector2(values[i], 0) };
+		int expected_count = 0;
+		String expected_message;
+		for (const bool batched : { false, true }) {
+			BatchCanvas canvas;
+			ErrorRecorder errors;
+			if (batched) {
+				canvas.cull.canvas_item_batch_start(canvas.item);
+			}
+			canvas.cull.canvas_item_add_polygon(canvas.item, wrong, { Color(1, 1, 1) });
+			if (batched) {
+				canvas.cull.canvas_item_batch_end(canvas.item);
+				CHECK(errors.count == expected_count);
+				CHECK(errors.message == expected_message);
+				CHECK_MESSAGE(canvas.count_draws() == 0, "Left out.");
+			} else {
+				expected_count = errors.count;
+				expected_message = errors.message;
+				if (i == 0) {
+					CHECK(errors.count == 1);
+					CHECK(errors.message == "Invalid polygon data, triangulation failed.");
+				}
+			}
+		}
 	}
 }
 
@@ -1128,6 +1282,15 @@ static void draw_forgotten_batches() {
 	draw_two_shapes();
 }
 
+static void draw_and_clear_with_the_server() {
+	CanvasItem *node = CanvasItem::get_current_item_drawn();
+	node->draw_batch_start();
+	node->draw_batch_start();
+	draw_two_shapes();
+	RenderingServer::get_singleton()->canvas_item_clear(node->get_canvas_item());
+	node->draw_rect(unit_rect, Color(1, 0, 0));
+}
+
 static void draw_batch_in_batch() {
 	CanvasItem *node = CanvasItem::get_current_item_drawn();
 	node->draw_batch_start();
@@ -1164,6 +1327,16 @@ TEST_CASE_TEMPLATE("[SceneTree][CanvasItem][CanvasItemBatch] Draw batches of a n
 		MessageQueue::get_singleton()->flush();
 		CHECK_MESSAGE((get_node_types(node) == one_polygon), "The next drawing starts without an open batch.");
 		CHECK(errors.count == 0);
+	}
+
+	SUBCASE("REQ-9: A forgotten end gives no error if the server has thrown the batch away") {
+		node = add_drawing_node<T>(&draw_and_clear_with_the_server);
+		CHECK(errors.count == 0);
+		CHECK((get_node_types(node) == Vector<int>({ Command::TYPE_RECT })));
+
+		node->queue_redraw();
+		MessageQueue::get_singleton()->flush();
+		CHECK_MESSAGE(errors.count == 0, "The next drawing starts without an open batch.");
 	}
 
 	SUBCASE("REQ-10: A helper function may open its own batch") {
