@@ -2036,28 +2036,35 @@ void DisplayServerWindows::show_window(DisplayServerEnums::WindowID p_id) {
 
 	if (p_id != DisplayServerEnums::MAIN_WINDOW_ID) {
 		_update_window_style(p_id);
+		if (!windows.has(p_id)) {
+			return; // Closed by a receiver of the changed rect.
+		}
 	}
 	wd.initialized = true;
 
+	// The calls below can send events, and their receivers can close the window. Do not use `wd` after them.
+	const HWND hWnd = wd.hWnd;
+	const bool no_activate = wd.no_focus || wd.is_popup;
+
 	if (wd.maximized) {
-		ShowWindow(wd.hWnd, SW_SHOWMAXIMIZED);
-		SetForegroundWindow(wd.hWnd); // Slightly higher priority.
-		SetFocus(wd.hWnd); // Set keyboard focus.
+		ShowWindow(hWnd, SW_SHOWMAXIMIZED);
+		SetForegroundWindow(hWnd); // Slightly higher priority.
+		SetFocus(hWnd); // Set keyboard focus.
 	} else if (wd.minimized) {
-		ShowWindow(wd.hWnd, SW_SHOWMINIMIZED);
+		ShowWindow(hWnd, SW_SHOWMINIMIZED);
 	} else if (wd.no_focus) {
 		// https://docs.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-showwindow
-		ShowWindow(wd.hWnd, SW_SHOWNA);
+		ShowWindow(hWnd, SW_SHOWNA);
 	} else if (wd.is_popup) {
-		ShowWindow(wd.hWnd, SW_SHOWNA);
-		SetFocus(wd.hWnd); // Set keyboard focus.
+		ShowWindow(hWnd, SW_SHOWNA);
+		SetFocus(hWnd); // Set keyboard focus.
 	} else {
-		ShowWindow(wd.hWnd, SW_SHOW);
-		SetForegroundWindow(wd.hWnd); // Slightly higher priority.
-		SetFocus(wd.hWnd); // Set keyboard focus.
+		ShowWindow(hWnd, SW_SHOW);
+		SetForegroundWindow(hWnd); // Slightly higher priority.
+		SetFocus(hWnd); // Set keyboard focus.
 	}
-	if (_is_always_on_top_recursive(p_id)) {
-		SetWindowPos(wd.hWnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | ((wd.no_focus || wd.is_popup) ? SWP_NOACTIVATE : 0));
+	if (windows.has(p_id) && _is_always_on_top_recursive(p_id)) {
+		SetWindowPos(hWnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | (no_activate ? SWP_NOACTIVATE : 0));
 	}
 }
 
@@ -2776,6 +2783,9 @@ void DisplayServerWindows::_update_window_style(DisplayServerEnums::WindowID p_w
 	SetWindowPos(wd.hWnd, _is_always_on_top_recursive(p_window) ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | ((wd.no_focus || wd.is_popup) ? SWP_NOACTIVATE : 0));
 
 	if (p_repaint) {
+		if (!windows.has(p_window)) {
+			return; // Closed by a receiver of the changed rect.
+		}
 		RECT rect;
 		GetWindowRect(wd.hWnd, &rect);
 		Vector2i off = (wd.multiwindow_fs || (!wd.fullscreen && wd.borderless && wd.maximized)) ? _get_screen_expand_offset(window_get_current_screen(p_window)) : Vector2i();
@@ -6902,11 +6912,17 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 						// Window (borderless) was just maximized and the covers the entire screen.
 						window.maximized_fs = true;
 						_update_window_style(window_id, false);
+						if (!windows.has(window_id)) {
+							return 0; // Closed by a receiver of the changed rect.
+						}
 					}
 					if (window.borderless && (screen_size != usable.size || screen_position != usable.position)) {
 						Point2 pos = usable.position + _get_screens_origin();
 						Size2 size = usable.size;
 						MoveWindow(window.hWnd, pos.x, pos.y, size.width, size.height, TRUE);
+						if (!windows.has(window_id)) {
+							return 0; // Closed by a receiver of the changed rect.
+						}
 					}
 				} else if (window_rect.position == screen_position && window_rect.size == screen_size) {
 					window.fullscreen = true;
@@ -6918,6 +6934,9 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 					// Window (maximized and covering fullscreen) was just non-maximized.
 					window.maximized_fs = false;
 					_update_window_style(window_id, false);
+					if (!windows.has(window_id)) {
+						return 0; // Closed by a receiver of the changed rect.
+					}
 				}
 
 				if (!window.minimized) {
@@ -6931,6 +6950,9 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 				if (window.should_update_mpass) {
 					window.should_update_mpass = false;
 					_update_window_mouse_passthrough(window_id);
+					if (!windows.has(window_id)) {
+						return 0; // Closed by a receiver of the changed rect.
+					}
 				}
 #if defined(RD_ENABLED)
 				if (window.create_completed && rendering_context && window.rendering_context_window_created) {
@@ -6991,6 +7013,9 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 					window.minimized = false;
 
 					_update_window_style(window_id, false);
+					if (!windows.has(window_id)) {
+						return 0; // Closed by a receiver of the changed rect.
+					}
 
 					MoveWindow(window.hWnd, pos.x, pos.y, size.width, size.height, TRUE);
 				}
@@ -7716,6 +7741,7 @@ void DisplayServerWindows::_destroy_window(DisplayServerEnums::WindowID p_window
 	if (wd.drop_target != nullptr) {
 		RevokeDragDrop(wd.hWnd);
 		wd.drop_target->Release();
+		wd.drop_target = nullptr; // DestroyWindow() can run this function again for the same window.
 	}
 
 	if (wd.icon_big) {
