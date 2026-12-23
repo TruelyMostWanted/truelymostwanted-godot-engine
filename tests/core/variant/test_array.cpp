@@ -1884,6 +1884,7 @@ TEST_CASE("[Array] Heap of shared and duplicated arrays") {
 }
 
 TEST_CASE("[Array] Queue and heap methods through Variant calls") {
+#ifdef DEBUG_ENABLED // Else every name is `arg1`.
 	const Vector<String> with_value = { "add_back", "add_front", "enqueue", "enqueue_by_priority", "insert_sorted", "push" };
 	for (const String &method : with_value) {
 		CHECK_EQ(Variant::get_builtin_method_argument_name(Variant::ARRAY, method, 0), "value");
@@ -1894,6 +1895,7 @@ TEST_CASE("[Array] Queue and heap methods through Variant calls") {
 		CHECK_EQ(Variant::get_builtin_method_argument_name(Variant::ARRAY, method, 1), "func");
 	}
 	CHECK_EQ(Variant::get_builtin_method_argument_name(Variant::ARRAY, "dequeue_by_priority_custom", 0), "func");
+#endif // DEBUG_ENABLED
 	const Vector<String> only_look = { "peek_back", "peek_by_priority", "peek_front" };
 	for (const String &method : only_look) {
 		CHECK(Variant::is_builtin_method_const(Variant::ARRAY, method));
