@@ -37,10 +37,34 @@ TEST_FORCE_LINK(test_project_settings_tabs)
 #include "core/config/project_settings.h"
 #include "core/io/files_manifest.h"
 #include "core/string/localization_server.h"
+#include "editor/settings/color_tokens_editor.h"
 #include "editor/settings/localization_settings_editor.h"
 #include "editor/settings/preloads_settings_editor.h"
 
 namespace TestProjectSettingsTabs {
+
+TEST_CASE("[ColorTokensEditor] A wrong or used name is refused with a message") {
+	const Ref<ColorTokens> tokens = ColorTokens::create_default();
+	CHECK(ColorTokensEditor::get_name_error(tokens, "ink").is_empty());
+	CHECK(ColorTokensEditor::get_name_error(tokens, "text").contains("\"text\""));
+	for (const char *wrong_name : { "", "paper dark", "2nd", "ink-2" }) {
+		CHECK_FALSE(ColorTokensEditor::get_name_error(tokens, wrong_name).is_empty());
+	}
+}
+
+TEST_CASE("[ColorTokensEditor] Undo brings a removed name back to its place") {
+	const Ref<ColorTokens> tokens = ColorTokens::create_default();
+	tokens->set_color("ink", ColorTokens::APPEARANCE_HIGH_CONTRAST_DARK, Color(1, 1, 1));
+	const PackedStringArray names = tokens->get_token_names();
+	const Array colors = ColorTokensEditor::get_token_colors(tokens);
+
+	tokens->remove_token("surface");
+	tokens->rename_token("ink", "paper");
+	ColorTokensEditor::set_token_colors(tokens, colors);
+	CHECK(tokens->get_token_names() == names);
+	CHECK(tokens->get_color("ink", ColorTokens::APPEARANCE_HIGH_CONTRAST_DARK) == Color(1, 1, 1));
+	CHECK_FALSE(tokens->has_token("paper"));
+}
 
 TEST_CASE("[PreloadsSettingsEditor] Preloads files move like autoloads") {
 	const PackedStringArray paths = { "res://a.tres", "res://b.tres", "res://c.tres" };
