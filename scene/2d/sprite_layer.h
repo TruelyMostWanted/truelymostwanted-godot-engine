@@ -54,6 +54,7 @@ private:
 		LocalVector<int32_t> sprites; // May still hold sprites that left, filling the row removes them.
 		int64_t first_draw_index = INT64_MAX;
 		bool dirty = false;
+		bool undrawn = false; // Changed while the layer was hidden.
 	};
 
 	// An entry of the set, kept until the set changes, so filling a row does not search it for every sprite.
@@ -64,6 +65,14 @@ private:
 		Rect2 texture_rect;
 		int32_t y_sort_origin = 0;
 		bool animated = false;
+	};
+
+	// What an animated sprite shows, and when that changes. So a tick looks only at the sprites that are due.
+	struct AnimatedSprite {
+		double next_time = Math::INF; // On the clock of the layer.
+		int32_t id = 0;
+		int32_t frame = 0;
+		bool over = false; // It plays once and showed its last frame to the end.
 	};
 
 	struct RowSprite {
@@ -86,10 +95,15 @@ private:
 	LocalVector<RowSprite> row_sprites; // Only used while a row is filled.
 	uint64_t filled_rows = 0;
 
+	double animation_time = 0.0;
+	LocalVector<AnimatedSprite> animated_sprites; // In any order.
+	HashMap<int32_t, uint32_t> animated_slots; // The place of each number in `animated_sprites`.
+
 	uint64_t seen_set_version = 0;
 	uint64_t seen_sprites_version = 0;
 	bool rebuild = true; // Put every sprite into its row again.
 	bool draw_order_changed = false;
+	bool has_undrawn_rows = false;
 	bool update_queued = false;
 	bool parent_sorts = true;
 
@@ -101,15 +115,24 @@ private:
 	void _queue_rebuild();
 	void _queue_update();
 	void _update();
+	void _follow();
 	void _follow_set();
 	void _follow_sprites();
 	void _place_all();
+	void _clear_rows();
 	void _place(const PlacedSprites::Sprite &p_sprite);
 	void _take_out(int32_t p_sprite);
 	void _set_row_dirty(int32_t p_row);
-	void _fill_row(int32_t p_row);
+	void _sort_row(int32_t p_row, Row &r_row);
+	void _fill_row(int32_t p_row, Row &r_row);
 	void _free_row(Row &r_row);
 	void _update_draw_order();
+
+	void _track_animation(const PlacedSprites::Sprite &p_sprite, const Look *p_look);
+	void _untrack_animation(int32_t p_sprite);
+	bool _update_frame(AnimatedSprite &r_animated, const PlacedSprites::Sprite &p_sprite, const Look &p_look) const;
+	void _advance_animations(double p_delta);
+	double _get_played_time(const PlacedSprites::Sprite &p_sprite) const;
 
 	const Look *_find_look(int32_t p_entry);
 	Vector2 _get_drawn_position(const PlacedSprites::Sprite &p_sprite) const;
@@ -135,6 +158,12 @@ public:
 	void set_placed_sprites(const Ref<PlacedSprites> &p_value);
 	Ref<PlacedSprites> get_placed_sprites() const { return placed_sprites; }
 
+	void set_animation_time(double p_value);
+	double get_animation_time() const { return animation_time; }
+
+	void play_sprite(int p_sprite, const StringName &p_animation);
+	void set_sprite_animation_speed(int p_sprite, double p_speed);
+
 	virtual void set_y_sort_enabled(bool p_value) override;
 	virtual void set_self_modulate(const Color &p_self_modulate) override;
 	virtual void set_light_mask(int p_light_mask) override;
@@ -148,6 +177,7 @@ public:
 	int get_row_canvas_item_count(int32_t p_row) const;
 	// False if the sprite is not drawn. The size is negative on an axis that is flipped.
 	bool get_drawing(int p_sprite, Drawing &r_drawing);
+	int get_sprite_frame(int p_sprite); // -1 if the sprite is not animated.
 
 	SpriteLayer();
 };

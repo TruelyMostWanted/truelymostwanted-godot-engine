@@ -33,11 +33,13 @@
 TEST_FORCE_LINK(test_sprite_layer)
 
 #include "core/object/message_queue.h"
+#include "scene/2d/animated_sprite_2d.h"
 #include "scene/2d/sprite_layer.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/resources/canvas_item_material.h"
 #include "scene/resources/placeholder_textures.h"
+#include "tests/signal_watcher.h"
 
 namespace TestSpriteLayer {
 
@@ -80,6 +82,45 @@ static PackedInt32Array row_sprites(const SpriteLayer *p_layer, int p_row) {
 	for (const int32_t id : p_layer->get_row_sprites(p_row)) {
 		ret.push_back(id);
 	}
+	return ret;
+}
+
+// "walk" loops, "swing" goes back and forth, "attack" plays once. Frames of different length, 8 per second.
+static Ref<SpriteSet> make_animated_set() {
+	Ref<SpriteFrames> frames;
+	frames.instantiate();
+	frames->remove_animation("default");
+	const float durations[] = { 1.0, 2.0, 0.5, 1.0 };
+	const SpriteFrames::LoopMode modes[] = { SpriteFrames::LOOP_LINEAR, SpriteFrames::LOOP_PINGPONG, SpriteFrames::LOOP_NONE };
+	const char *names[] = { "walk", "swing", "attack" };
+	for (int i = 0; i < 3; i++) {
+		frames->add_animation(names[i]);
+		frames->set_animation_loop_mode(names[i], modes[i]);
+		frames->set_animation_speed(names[i], 8.0);
+		for (int j = 0; j < 4; j++) {
+			frames->add_frame(names[i], make_texture(Size2(4 + j, 8)), durations[j]);
+		}
+	}
+	Ref<SpriteSetEntry> entry;
+	entry.instantiate();
+	entry->set_sprite_frames(frames);
+	entry->set_animation("walk");
+	Ref<SpriteSet> set;
+	set.instantiate();
+	set->add_entry(entry);
+	return set;
+}
+
+static void tick(double p_delta) {
+	SceneTree::get_singleton()->process(p_delta);
+}
+
+// What `animation_finished` emitted for one sprite.
+static Array finished(int p_sprite) {
+	Array arguments;
+	arguments.push_back(p_sprite);
+	Array ret;
+	ret.push_back(arguments);
 	return ret;
 }
 
@@ -337,6 +378,180 @@ TEST_CASE("[SceneTree][SpriteLayer] No sprite, one and 100,000") {
 	sprites->clear();
 	end_frame();
 	CHECK(layer->get_row_numbers().is_empty());
+	memdelete(layer);
+}
+
+TEST_CASE("[SceneTree][SpriteLayer] Animations show the same frames as an AnimatedSprite2D") {
+	const Ref<SpriteSet> set = make_animated_set();
+	SpriteLayer *layer = add_layer(set);
+	const Ref<PlacedSprites> sprites = layer->get_placed_sprites();
+	const char *names[] = { "walk", "swing", "attack" };
+	AnimatedSprite2D *nodes[3];
+	for (int i = 0; i < 3; i++) {
+		sprites->add_sprite(Vector2(0, i * 10), 0, names[i]);
+		nodes[i] = memnew(AnimatedSprite2D);
+		nodes[i]->set_sprite_frames(set->get_entry(0)->get_sprite_frames());
+		SceneTree::get_singleton()->get_root()->add_child(nodes[i]);
+		nodes[i]->play(names[i]);
+	}
+	end_frame();
+
+	for (int step = 0; step < 70; step++) {
+		if (step == 10) {
+			// Slower from here on, without a jump.
+			for (int i = 0; i < 3; i++) {
+				layer->set_sprite_animation_speed(i, 0.5);
+				nodes[i]->set_speed_scale(0.5);
+				CHECK(layer->get_sprite_frame(i) == nodes[i]->get_frame());
+			}
+		}
+		tick(0.037);
+		for (int i = 0; i < 3; i++) {
+			CHECK_MESSAGE(layer->get_sprite_frame(i) == nodes[i]->get_frame(), vformat("Animation %s, step %d.", names[i], step));
+		}
+	}
+	SpriteLayer::Drawing drawing;
+	REQUIRE(layer->get_drawing(2, drawing));
+	CHECK(drawing.texture->get_width() == 7); // The last frame of "attack" stays.
+
+	for (AnimatedSprite2D *node : nodes) {
+		memdelete(node);
+	}
+	memdelete(layer);
+}
+
+TEST_CASE("[SceneTree][SpriteLayer] Every sprite plays from its own time, and a row is filled only for another frame") {
+	SpriteLayer *layer = add_layer(make_animated_set());
+	const Ref<PlacedSprites> sprites = layer->get_placed_sprites();
+	sprites->add_sprite(Vector2(0, 10), 0); // An empty name plays the animation of the entry.
+	sprites->add_sprite(Vector2(0, 20), 0, "walk", -0.2);
+	sprites->add_sprite(Vector2(0, 30), 0, "walk", 0.5);
+	end_frame();
+	CHECK(layer->get_sprite_frame(0) == 0);
+	CHECK(layer->get_sprite_frame(1) == 1);
+	CHECK(layer->get_sprite_frame(2) == 0);
+
+	uint64_t filled = layer->get_filled_row_count();
+	tick(0.1);
+	CHECK(layer->get_animation_time() == doctest::Approx(0.1));
+	CHECK(layer->get_filled_row_count() == filled);
+	tick(0.05); // 0.15: only the first sprite reaches its second frame.
+	CHECK(layer->get_sprite_frame(0) == 1);
+	CHECK(layer->get_filled_row_count() == filled + 1);
+
+	layer->set_animation_time(0.6);
+	CHECK(layer->get_sprite_frame(0) == 0);
+	CHECK(layer->get_sprite_frame(1) == 1);
+	CHECK(layer->get_sprite_frame(2) == 0);
+	layer->set_animation_time(0.65);
+	CHECK(layer->get_sprite_frame(2) == 1);
+
+	ERR_PRINT_OFF;
+	layer->set_animation_time(Math::NaN);
+	ERR_PRINT_ON;
+	CHECK(layer->get_animation_time() == 0.65);
+
+	// The clock stands still while the node is paused, and starts again at 0 in the tree.
+	layer->set_process_mode(Node::PROCESS_MODE_DISABLED);
+	tick(0.1);
+	CHECK(layer->get_animation_time() == 0.65);
+	layer->set_process_mode(Node::PROCESS_MODE_INHERIT);
+	Node *parent = layer->get_parent();
+	parent->remove_child(layer);
+	parent->add_child(layer);
+	CHECK(layer->get_animation_time() == 0.0);
+	memdelete(layer);
+}
+
+TEST_CASE("[SceneTree][SpriteLayer] The game is told once when an animation that plays once is over") {
+	SpriteLayer *layer = add_layer(make_animated_set());
+	const Ref<PlacedSprites> sprites = layer->get_placed_sprites();
+	const int soldier = sprites->add_sprite(Vector2(0, 10), 0);
+	const int slow = sprites->add_sprite(Vector2(0, 20), 0);
+	const int still = sprites->add_sprite(Vector2(0, 30), 0);
+	sprites->add_sprite(Vector2(0, 40), 0, "attack", -100.0); // Over long ago, nobody waits for it.
+	layer->set_sprite_animation_speed(slow, 0.5);
+	layer->set_sprite_animation_speed(still, 0);
+	end_frame();
+	tick(0.3);
+	layer->play_sprite(soldier, "attack");
+	layer->play_sprite(slow, "attack");
+	layer->play_sprite(still, "attack");
+	CHECK(sprites->get_sprite_start_time(soldier) == layer->get_animation_time());
+	CHECK(sprites->get_sprite_animation_speed(slow) == 0.5f);
+	CHECK(sprites->get_sprite_start_time(still) == 0.0);
+
+	SIGNAL_WATCH(layer, SceneStringName(animation_finished));
+	tick(0.5); // "attack" lasts 0.5625 seconds.
+	CHECK(layer->get_sprite_frame(soldier) == 3);
+	SIGNAL_CHECK_FALSE(SceneStringName(animation_finished));
+	layer->hide(); // Goes on while hidden.
+	tick(0.1);
+	SIGNAL_CHECK(SceneStringName(animation_finished), finished(soldier));
+	layer->set_sprite_animation_speed(soldier, 0.3);
+	tick(0.1);
+	SIGNAL_CHECK_FALSE(SceneStringName(animation_finished));
+	CHECK(layer->get_sprite_frame(soldier) == 3);
+	tick(0.5);
+	SIGNAL_CHECK(SceneStringName(animation_finished), finished(slow));
+	tick(10.0);
+	SIGNAL_CHECK_FALSE(SceneStringName(animation_finished));
+	CHECK(layer->get_sprite_frame(still) == 0);
+	SIGNAL_UNWATCH(layer, SceneStringName(animation_finished));
+	memdelete(layer);
+}
+
+TEST_CASE("[SceneTree][SpriteLayer] A sprite stands still at speed 0 and goes on from there") {
+	SpriteLayer *layer = add_layer(make_animated_set());
+	const Ref<PlacedSprites> sprites = layer->get_placed_sprites();
+	const int soldier = sprites->add_sprite(Vector2(0, 10), 0, "walk");
+	end_frame();
+	tick(0.4); // The third frame, from 0.375 to 0.4375.
+	layer->set_sprite_animation_speed(soldier, 0);
+	CHECK(sprites->get_sprite_start_time(soldier) == doctest::Approx(0.4));
+	CHECK(layer->get_sprite_frame(soldier) == 2);
+	tick(3.0);
+	CHECK(layer->get_sprite_frame(soldier) == 2);
+	layer->set_sprite_animation_speed(soldier, 2.0);
+	CHECK(layer->get_sprite_frame(soldier) == 2);
+	tick(0.03); // 0.46 seconds played.
+	CHECK(layer->get_sprite_frame(soldier) == 3);
+
+	ERR_PRINT_OFF;
+	layer->set_sprite_animation_speed(soldier, -1.0);
+	layer->set_sprite_animation_speed(soldier, Math::NaN);
+	layer->set_sprite_animation_speed(soldier, Math::INF);
+	layer->set_sprite_animation_speed(99, 1.0);
+	layer->play_sprite(99, "walk");
+	layer->play_sprite(soldier, "swim");
+	ERR_PRINT_ON;
+	CHECK(sprites->get_sprite_animation_speed(soldier) == 2.0f);
+	CHECK(sprites->get_sprite_animation(soldier) == StringName("walk"));
+	memdelete(layer);
+}
+
+TEST_CASE("[SceneTree][SpriteLayer] A missing animation plays the one of the entry until it is there") {
+	const Ref<SpriteSet> set = make_animated_set();
+	SpriteLayer *layer = add_layer(set);
+	const Ref<PlacedSprites> sprites = layer->get_placed_sprites();
+	const int soldier = sprites->add_sprite(Vector2(0, 10), 0, "swim");
+	end_frame();
+	tick(0.2);
+	CHECK(layer->get_sprite_frame(soldier) == 1);
+	CHECK(sprites->get_sprite_animation(soldier) == StringName("swim"));
+
+	const Ref<SpriteFrames> frames = set->get_entry(0)->get_sprite_frames();
+	frames->add_animation("swim");
+	frames->add_frame("swim", make_texture(Size2(50, 50)));
+	SpriteLayer::Drawing drawing;
+	REQUIRE(layer->get_drawing(soldier, drawing));
+	CHECK(drawing.texture->get_width() == 50);
+
+	// Animations without a frame draw nothing.
+	frames->clear("swim");
+	end_frame();
+	tick(0.2);
+	CHECK_FALSE(layer->get_drawing(soldier, drawing));
 	memdelete(layer);
 }
 
