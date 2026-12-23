@@ -792,7 +792,7 @@ void SQLiteDatabaseDock::_refresh_content() {
 			titles.push_back(spec.name);
 			// "TEXT · key": the type and the key mark, small and in the type color.
 			String suffix = spec.type;
-			if (spec.key) {
+			if (spec.is_primary()) {
 				suffix += (suffix.is_empty() ? String() : String(U" · ")) + TTR("key");
 			}
 			suffixes.push_back(suffix);
@@ -819,7 +819,7 @@ void SQLiteDatabaseDock::_refresh_columns() {
 		Dictionary row;
 		row["name"] = spec.name;
 		row["type"] = spec.type.is_empty() ? String("TEXT") : spec.type.to_upper();
-		row["key"] = spec.key ? U"●" : U"○";
+		row["key"] = spec.is_primary() ? U"●" : U"○";
 		row["not_null"] = spec.not_null ? String(U"✓") : String();
 		String default_text = SQLiteDatabaseDockSchema::default_sql_to_text(spec.default_sql);
 		if (default_text.is_empty()) {
@@ -1042,8 +1042,9 @@ void SQLiteDatabaseDock::_column_cell_clicked(int p_row, int p_column, const Vec
 	}
 	String reason;
 	if (p_column == 2) {
-		specs.write[p_row].key = !specs[p_row].key;
-		reason = specs[p_row].key ? vformat(TTR("%s becomes part of the key."), specs[p_row].name) : vformat(TTR("%s leaves the key."), specs[p_row].name);
+		specs.write[p_row].key = specs[p_row].is_primary() ? SQLiteDatabaseDockSchema::Key::NONE : SQLiteDatabaseDockSchema::Key::PRIMARY;
+		specs.write[p_row].key_order = 0; // Last in the key.
+		reason = specs[p_row].is_primary() ? vformat(TTR("%s becomes part of the key."), specs[p_row].name) : vformat(TTR("%s leaves the key."), specs[p_row].name);
 	} else if (p_column == 3) {
 		specs.write[p_row].not_null = !specs[p_row].not_null;
 		reason = specs[p_row].not_null ? vformat(TTR("%s must not be empty."), specs[p_row].name) : vformat(TTR("%s may be empty."), specs[p_row].name);
