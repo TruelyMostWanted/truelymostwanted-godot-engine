@@ -166,6 +166,7 @@
 /modules/webm/**/*.py                         @godotengine/audio @godotengine/buildsystem
 /modules/webm/**/SCsub                        @godotengine/audio @godotengine/buildsystem
 /modules/webm/doc_classes/                    @godotengine/audio @godotengine/documentation
+/modules/webm/tests/                          @godotengine/audio @godotengine/tests
 /modules/vorbis/                              @godotengine/audio
 /modules/vorbis/**/*.py                       @godotengine/audio @godotengine/buildsystem
 /modules/vorbis/**/SCsub                      @godotengine/audio @godotengine/buildsystem
