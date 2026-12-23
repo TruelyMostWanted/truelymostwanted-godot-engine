@@ -113,7 +113,7 @@ void TransitionScreen::_start() {
 	}
 	state = STATE_FADING_IN;
 	phase_time = 0.0;
-	loading_path = _get_next_scene_path();
+	loading_path = keep_scene ? String() : _get_next_scene_path();
 	if (!loading_path.is_empty() && loading_path == get_scene_file_path()) {
 		loading_path = String(); // Never load the screen's own scene again (a splash set as main scene).
 	}
@@ -150,7 +150,7 @@ void TransitionScreen::_process_transition(double p_delta) {
 		state = STATE_LOADING;
 		phase_time = 0.0;
 		p_delta = 0.0;
-		if (free_current_scene_before_loading) {
+		if (free_current_scene_before_loading && !keep_scene) {
 			Node *current = get_tree()->get_current_scene();
 			if (current && current != this) {
 				// Removing clears `SceneTree.current_scene`; the node is freed at the end of the frame.
@@ -158,10 +158,18 @@ void TransitionScreen::_process_transition(double p_delta) {
 				current->queue_free();
 			}
 		}
+		if (keep_scene && covered_callback.is_null() && preload_assets.is_null() && load_request->get_steps().is_empty()) {
+			WARN_PRINT("Nothing happens behind the transition screen. Pass the path of a scene, or set a covered callback.");
+		}
+		// Without a next scene there is nothing to wait for. With one, the callback runs right before the change.
+		const bool callback_called = loading_path.is_empty() && _call_covered_callback();
 		if (request_pending) {
 			return; // This fully visible frame is drawn before loading starts.
 		}
 		_check_loading(); // Loading may have ended during the fade-in; later changes arrive with `changed`.
+		if (callback_called) {
+			return; // The frame of the callback is drawn covered, so a jump of the camera is never visible.
+		}
 	}
 
 	if (state == STATE_LOADING || state == STATE_LOADED) {
@@ -180,8 +188,13 @@ void TransitionScreen::_process_transition(double p_delta) {
 			if (!finish_requested && !(auto_finish && phase_time >= min_duration)) {
 				return;
 			}
+			const bool callback_called = _call_covered_callback();
 			_change_scene();
 			state = STATE_FADING_OUT;
+			if (callback_called) {
+				phase_time = 0.0;
+				return; // The picture comes back in the next frame.
+			}
 		}
 		phase_time = 0.0; // Fading out: after the change, or after a failed load.
 		p_delta = 0.0;
@@ -346,20 +359,47 @@ void TransitionScreen::_change_scene() {
 	}
 }
 
-Error TransitionScreen::change_scene_with_transition(SceneTree *p_tree, const String &p_path, const Ref<PackedScene> &p_transition_scene) {
-	ERR_FAIL_NULL_V(p_tree, ERR_UNCONFIGURED);
-	ERR_FAIL_COND_V_MSG(p_path.is_empty(), ERR_INVALID_PARAMETER, "The path of the next scene is empty.");
-	ERR_FAIL_COND_V_MSG(_get_running_screen(), ERR_BUSY, "A scene transition is already running.");
-	ERR_FAIL_COND_V_MSG(!ResourceLoader::exists(ResourceUID::ensure_path(p_path)), ERR_CANT_OPEN, vformat("The next scene '%s' does not exist.", p_path));
+// Returns true when a callback was set, also when it could not be called.
+bool TransitionScreen::_call_covered_callback() {
+	if (covered_callback.is_null()) {
+		return false;
+	}
+	const Callable callback = covered_callback;
+	const Ref<RefCounted> callback_ref = covered_callback_ref;
+	covered_callback = Callable(); // Only once.
+	covered_callback_ref.unref();
+	if (!callback.is_valid() && !callback.get_object()) { // A static function has no object, but is valid.
+		ERR_PRINT("The object of the covered callback no longer exists. The callback is skipped.");
+		return true;
+	}
+	Variant result;
+	Callable::CallError ce;
+	callback.callp(nullptr, 0, result, ce);
+	if (ce.error != Callable::CallError::CALL_OK) {
+		ERR_PRINT(vformat("Error calling the covered callback: %s.", Variant::get_callable_error_text(callback, nullptr, 0, ce)));
+	}
+	return true;
+}
+
+TransitionScreen *TransitionScreen::start_transition(SceneTree *p_tree, const String &p_path, const Ref<PackedScene> &p_transition_scene, const Callable &p_covered_callback, bool p_tween_step, Error &r_error) {
+	const String consequence = p_tween_step ? " This step is skipped." : "";
+	r_error = ERR_UNCONFIGURED;
+	ERR_FAIL_NULL_V(p_tree, nullptr);
+	r_error = ERR_BUSY;
+	ERR_FAIL_COND_V_MSG(_get_running_screen(), nullptr, "A scene transition is already running." + consequence);
+	r_error = ERR_CANT_OPEN;
+	ERR_FAIL_COND_V_MSG(!p_path.is_empty() && !ResourceLoader::exists(ResourceUID::ensure_path(p_path)), nullptr, vformat(p_tween_step ? "The next scene \"%s\" does not exist." : "The next scene '%s' does not exist.", p_path) + consequence);
 
 	TransitionScreen *screen = nullptr;
 	if (p_transition_scene.is_valid()) {
 		Node *node = p_transition_scene->instantiate();
-		ERR_FAIL_NULL_V(node, ERR_CANT_CREATE);
+		r_error = ERR_CANT_CREATE;
+		ERR_FAIL_NULL_V_MSG(node, nullptr, "The transition scene can't be instantiated." + consequence);
 		screen = Object::cast_to<TransitionScreen>(node);
 		if (!screen) {
 			memdelete(node);
-			ERR_FAIL_V_MSG(ERR_INVALID_PARAMETER, "The root node of the transition scene must be a TransitionScreen, LoadingScreen or SplashScreen.");
+			r_error = ERR_INVALID_PARAMETER;
+			ERR_FAIL_V_MSG(nullptr, "The root node of the transition scene must be a TransitionScreen, LoadingScreen or SplashScreen." + consequence);
 		}
 	} else {
 		// Built-in black fade.
@@ -370,10 +410,22 @@ Error TransitionScreen::change_scene_with_transition(SceneTree *p_tree, const St
 		screen->add_child(background);
 	}
 	screen->set_next_scene(p_path);
+	screen->keep_scene = p_path.is_empty();
+	screen->covered_callback = p_covered_callback;
+	screen->covered_callback_ref = Ref<RefCounted>(Object::cast_to<RefCounted>(p_covered_callback.get_object()));
 	running_screen = screen->get_instance_id(); // Busy from now on, also before the screen enters the tree.
 	// Deferred: also works when called from `_ready()` while the root is busy adding children.
 	p_tree->get_root()->call_deferred(SNAME("add_child"), screen);
-	return OK;
+	r_error = OK;
+	return screen;
+}
+
+Error TransitionScreen::change_scene_with_transition(SceneTree *p_tree, const String &p_path, const Ref<PackedScene> &p_transition_scene) {
+	ERR_FAIL_NULL_V(p_tree, ERR_UNCONFIGURED);
+	ERR_FAIL_COND_V_MSG(p_path.is_empty(), ERR_INVALID_PARAMETER, "The path of the next scene is empty.");
+	Error err = OK;
+	start_transition(p_tree, p_path, p_transition_scene, Callable(), false, err);
+	return err;
 }
 
 void TransitionScreen::set_next_scene(const String &p_path) {
