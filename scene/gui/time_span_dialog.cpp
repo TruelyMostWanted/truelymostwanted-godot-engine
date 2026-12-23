@@ -258,6 +258,7 @@ void TimeSpanDialog::_bind_methods() {
 TimeSpanDialog::TimeSpanDialog() {
 	set_title(ETR("Set a Duration"));
 	set_min_size(Size2i(174, 70)); // Room for the title and the cross.
+	fitted_size = get_size(); // ConfirmationDialog has made it wider, that is no size of a script.
 	// The same room beside and between the buttons, see also `buttons_min_width` in the default theme.
 	get_ok_button()->get_parent_control()->add_theme_constant_override("separation", 0);
 
