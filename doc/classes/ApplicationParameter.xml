@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ApplicationParameter" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		One parameter that the game was started with: its name, its value, and who uses it.
+	</brief_description>
+	<description>
+		You get it from [method ApplicationParameterServer.get_parameter] and [method ApplicationParameterServer.get_parameters]. Most scripts do not need it, because [method ApplicationParameterServer.get_value] is shorter.
+		All properties are read only. An object that you create yourself is empty and belongs to no start.
+		[method @GlobalScope.print] shows the name without the value, such as [code]&lt;ApplicationParameter --token&gt;[/code]. A password does not land in a log by accident. In C#, [code]ToString()[/code] shows the ID of the object instead of the name, such as [code]&lt;ApplicationParameter#-9223372033130233635&gt;[/code].
+		It never changes, so every thread can read it.
+		[codeblocks]
+		[gdscript]
+		for parameter: ApplicationParameter in ApplicationParameterServer.get_parameters():
+			if parameter.kind == ApplicationParameter.KIND_GAME:
+				print(parameter.name, " = ", parameter.value)
+		[/gdscript]
+		[csharp]
+		foreach (ApplicationParameter parameter in ApplicationParameterServer.GetParameters())
+		{
+			if (parameter.Kind == ApplicationParameter.ParameterKind.Game)
+				GD.Print($"{parameter.Name} = {parameter.Value}");
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="has_value" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if a value was given. [code]--name=[/code] has a value, the empty text. [code]--name[/code] has none. An object that you created yourself returns [code]false[/code].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="kind" type="int" setter="" getter="get_kind" enum="ApplicationParameter.ParameterKind" is_bitfield="true">
+			Who uses the parameter. A typo in the name of an engine parameter shows up here as [constant KIND_GAME]. Read only.
+		</member>
+		<member name="name" type="String" setter="" getter="get_name">
+			The name without dashes, such as [code]level[/code]. Engine parameters always have the long name: [code]-v[/code] gives [code]verbose[/code]. Empty for a word without a name, such as a file. Read only.
+		</member>
+		<member name="value" type="String" setter="" getter="get_value">
+			The value as it was passed, always a text. [method ApplicationParameterServer.get_value] turns it into a number. Read only.
+		</member>
+	</members>
+	<constants>
+		<constant name="KIND_GAME" value="1" enum="ParameterKind" is_bitfield="true">
+			The engine does not use it. Everything after [code]--[/code] or [code]++[/code], and every unknown name before it.
+		</constant>
+		<constant name="KIND_ENGINE" value="2" enum="ParameterKind" is_bitfield="true">
+			The engine uses it, such as [code]--headless[/code] or the scene file to start.
+		</constant>
+		<constant name="KIND_EDITOR" value="4" enum="ParameterKind" is_bitfield="true">
+			Connects the game to the editor that started it: [code]--remote-debug[/code], [code]--editor-pid[/code], [code]--wid[/code], [code]--embedded[/code].
+		</constant>
+		<constant name="KIND_ALL" value="7" enum="ParameterKind" is_bitfield="true">
+			All of them.
+		</constant>
+	</constants>
+</class>

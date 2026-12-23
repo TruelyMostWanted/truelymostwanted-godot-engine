@@ -57,6 +57,7 @@
 #include "core/object/event_server.h"
 #include "core/object/message_queue.h"
 #include "core/object/script_language.h"
+#include "core/os/application_parameter_server.h"
 #include "core/os/os.h"
 #include "core/os/process_id.h"
 #include "core/os/time.h"
@@ -1117,6 +1118,9 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 	for (const String &arg : platform_args) {
 		args.push_back(arg);
 	}
+
+	// Truely (#1551): keeps every parameter, also those that are used up below.
+	ApplicationParameterServer::get_singleton()->set_start(args, OS::get_singleton()->get_cwd());
 
 	List<String>::Element *I = args.front();
 

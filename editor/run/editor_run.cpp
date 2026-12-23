@@ -63,7 +63,7 @@ String EditorRun::get_running_scene() const {
 	return running_scene;
 }
 
-Error EditorRun::run(const String &p_scene, const String &p_write_movie, const Vector<String> &p_run_args) {
+List<String> EditorRun::get_editor_arguments(const String &p_debug_uri, const String &p_scene, const String &p_write_movie, const Vector<String> &p_run_args) {
 	List<String> args;
 
 	for (const String &a : Main::get_forwardable_cli_arguments(Main::CLI_SCOPE_PROJECT)) {
@@ -76,10 +76,9 @@ Error EditorRun::run(const String &p_scene, const String &p_write_movie, const V
 		args.push_back(resource_path.replace(" ", "%20"));
 	}
 
-	const String debug_uri = EditorDebuggerNode::get_singleton()->get_server_uri();
-	if (debug_uri.size()) {
+	if (!p_debug_uri.is_empty()) {
 		args.push_back("--remote-debug");
-		args.push_back(debug_uri);
+		args.push_back(p_debug_uri);
 	}
 
 	args.push_back("--editor-pid");
@@ -175,8 +174,15 @@ Error EditorRun::run(const String &p_scene, const String &p_write_movie, const V
 		}
 	}
 
+	return args;
+}
+
+Error EditorRun::run(const String &p_scene, const String &p_write_movie, const Vector<String> &p_run_args) {
+	const List<String> args = get_editor_arguments(EditorDebuggerNode::get_singleton()->get_server_uri(), p_scene, p_write_movie, p_run_args);
+
 	String exec = OS::get_singleton()->get_executable_path();
 	int instance_count = RunInstancesDialog::get_singleton()->get_instance_count();
+	const String resource_path = ProjectSettings::get_singleton()->get_resource_path();
 
 	// Check every game before the first one starts.
 	for (int i = 0; i < instance_count; i++) {
@@ -191,7 +197,8 @@ Error EditorRun::run(const String &p_scene, const String &p_write_movie, const V
 
 	for (int i = 0; i < instance_count; i++) {
 		List<String> instance_args(args);
-		RunInstancesDialog::get_singleton()->get_argument_list_for_instance(i, instance_args);
+		Vector<String> program;
+		RunInstancesDialog::get_singleton()->get_argument_list_for_instance(i, instance_args, &program);
 		RunInstancesDialog::get_singleton()->apply_custom_features(i);
 		if (instance_starting_callback) {
 			instance_starting_callback(i, instance_args);
@@ -206,8 +213,10 @@ Error EditorRun::run(const String &p_scene, const String &p_write_movie, const V
 
 		if (OS::get_singleton()->is_stdout_verbose()) {
 			PackedStringArray output;
-			output.reserve_exact(instance_args.size() + 1);
-			output.append(vformat("Running: %s", exec));
+			output.reserve_exact(program.size() + instance_args.size() + 2);
+			output.append("Running:");
+			output.append_array(program);
+			output.append(exec);
 			for (const String &E : instance_args) {
 				output.append(E);
 			}
@@ -215,7 +224,21 @@ Error EditorRun::run(const String &p_scene, const String &p_write_movie, const V
 		}
 
 		ProcessID pid = 0;
-		Error err = OS::get_singleton()->create_instance(instance_args, &pid);
+		Error err = OK;
+		if (program.is_empty()) {
+			err = OS::get_singleton()->create_instance(instance_args, &pid);
+		} else {
+			// The program in front starts the engine itself, such as `prime-run %command%`.
+			List<String> program_args;
+			for (int j = 1; j < program.size(); j++) {
+				program_args.push_back(program[j]);
+			}
+			program_args.push_back(exec);
+			for (const String &E : instance_args) {
+				program_args.push_back(E);
+			}
+			err = OS::get_singleton()->create_process_exact(program[0], program_args, &pid);
+		}
 		ERR_FAIL_COND_V(err, err);
 		if (pid != 0) {
 			pids.push_back(pid);
