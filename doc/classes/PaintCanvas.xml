@@ -5,7 +5,10 @@
 	</brief_description>
 	<description>
 		Shows a [PaintPicture] at any zoom, with checks behind transparent pixels. Enlarged pixels stay sharp. A new picture is first shown as a whole. The canvas knows the tool, the brush and the color, but it has no buttons for them.
-		Drag with the mouse or a pen to paint. A pen paints like a mouse, its pressure is not used. Hold Shift for a straight line or an even shape. Escape cancels the stroke. On a hidden layer, the canvas shows a message and paints nothing.
+		[b]Mouse and pen:[/b] Drag to paint. A pen paints like a mouse, its pressure is not used. Hold Shift for a straight line or an even shape. Escape cancels the stroke. The wheel zooms, the middle button or Space and drag moves the picture.
+		[b]Touch:[/b] One finger paints, two fingers zoom and move. A stroke that has begun is taken back when the second finger comes down.
+		[b]Keyboard and gamepad:[/b] The arrow keys or the left stick move a crosshair, hold Enter or the button A to paint. Ctrl and the arrow keys or the right stick move the view, [code]+[/code], [code]-[/code] or the shoulder buttons zoom. Tab leaves the canvas, and so does the button B without a stroke.
+		On a hidden layer, the canvas shows a message and paints nothing. A screen reader reads the tool, the position of the crosshair and the color under it.
 		Use it only on the main thread, like every control in the scene tree.
 	</description>
 	<tutorials>
