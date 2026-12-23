@@ -1687,32 +1687,24 @@ void AudioServer::set_tap_playbacks(AudioTap *p_tap, const Vector<Ref<AudioStrea
 	ERR_FAIL_COND_MSG(!source, "The buffer for live samples was never added.");
 }
 
-bool AudioServer::is_source_sampled(const AudioTap *p_tap) {
-	if (sample_playback_list.is_empty()) {
-		return false;
-	}
-
-	lock();
-	const TapSource *known = _find_tap_source(p_tap);
-	const TapSource source = known ? *known : TapSource();
-	unlock();
-	ERR_FAIL_COND_V_MSG(!known, false, "The buffer for live samples was never added.");
-
+bool AudioServer::is_source_sampled(const StringName &p_bus) const {
 	for (const Ref<AudioSamplePlayback> &sample_playback : sample_playback_list) {
-		if (!source.from_bus) {
-			if (sample_playback->stream_playback.is_valid() && source.playbacks.has(sample_playback->stream_playback->get_instance_id())) {
-				return true;
-			}
-			continue;
-		}
-
 		// From bus to bus as in `_mix_step()`: an unknown bus is Master, a wrong send goes to Master.
 		int bus = MAX(0, get_bus_index(sample_playback->bus));
-		while (bus > 0 && buses[bus]->name != source.bus) {
+		while (bus > 0 && buses[bus]->name != p_bus) {
 			const int send = get_bus_index(buses[bus]->send);
 			bus = send < bus ? MAX(0, send) : 0;
 		}
-		if (buses[bus]->name == source.bus) {
+		if (buses[bus]->name == p_bus) {
+			return true;
+		}
+	}
+	return false;
+}
+
+bool AudioServer::is_source_sampled(const LocalVector<ObjectID> &p_playbacks) const {
+	for (const Ref<AudioSamplePlayback> &sample_playback : sample_playback_list) {
+		if (sample_playback->stream_playback.is_valid() && p_playbacks.has(sample_playback->stream_playback->get_instance_id())) {
 			return true;
 		}
 	}

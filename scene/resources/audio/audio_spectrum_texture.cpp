@@ -52,22 +52,42 @@ static constexpr double SILENCE_AFTER = 0.25;
 // Free steps of the mixer in the buffer, so that it never writes where the texture reads.
 static constexpr uint32_t FREE_STEPS = 4;
 
+Mutex AudioSpectrumTexture::mutex;
+LocalVector<AudioSpectrumTexture *> AudioSpectrumTexture::textures;
+
 AudioSpectrumTexture::AudioSpectrumTexture() {
 	bus = SceneStringName(Master);
 	_clear_levels();
-
-	if (RenderingServer::get_singleton()) {
-		RS::get_singleton()->connect("frame_pre_draw", callable_mp(this, &AudioSpectrumTexture::_update_frame));
-	}
 
 	if (Engine::get_singleton()->is_editor_hint() && AudioServer::get_singleton()) {
 		// The inspector lists the buses.
 		AudioServer::get_singleton()->connect("bus_layout_changed", callable_mp((Object *)this, &Object::notify_property_list_changed));
 		AudioServer::get_singleton()->connect("bus_renamed", callable_mp((Object *)this, &Object::notify_property_list_changed).unbind(3));
 	}
+
+	// Last: from here on the main thread can update this texture.
+	MutexLock lock(mutex);
+	textures.push_back(this);
+	const Callable update_frame = callable_mp_static(&AudioSpectrumTexture::_update_frame);
+	if (RenderingServer::get_singleton() && !RS::get_singleton()->is_connected("frame_pre_draw", update_frame)) {
+		RS::get_singleton()->connect("frame_pre_draw", update_frame);
+	}
 }
 
 AudioSpectrumTexture::~AudioSpectrumTexture() {
+	{
+		// First: waits for an update that runs right now, the next one does not know this texture.
+		MutexLock lock(mutex);
+		textures.erase_unordered(this);
+		if (textures.is_empty()) {
+			textures.reset();
+			const Callable update_frame = callable_mp_static(&AudioSpectrumTexture::_update_frame);
+			if (RenderingServer::get_singleton() && RS::get_singleton()->is_connected("frame_pre_draw", update_frame)) {
+				RS::get_singleton()->disconnect("frame_pre_draw", update_frame);
+			}
+		}
+	}
+
 	if (!tap.samples.is_empty() && AudioServer::get_singleton()) {
 		AudioServer::get_singleton()->remove_tap(&tap);
 	}
@@ -99,15 +119,28 @@ void AudioSpectrumTexture::_clear_levels() {
 
 void AudioSpectrumTexture::_update_frame() {
 	if (AudioServer::get_singleton()) {
-		_update_picture(Engine::get_singleton()->get_process_step());
+		_update_pictures(textures, Engine::get_singleton()->get_process_step());
 	}
 }
 
-void AudioSpectrumTexture::_update_picture(double p_delta) {
+void AudioSpectrumTexture::_update_pictures(const LocalVector<AudioSpectrumTexture *> &p_textures, double p_delta) {
+	LocalVector<String> warnings;
+	{
+		MutexLock lock(mutex);
+		for (uint32_t i = 0; i < p_textures.size(); i++) {
+			p_textures[i]->_update_picture(p_delta, warnings);
+		}
+	}
+	for (const String &warning : warnings) {
+		WARN_PRINT(warning);
+	}
+}
+
+void AudioSpectrumTexture::_update_picture(double p_delta, LocalVector<String> &r_warnings) {
 	const SourceState state = get_source_state();
 	if (state == SOURCE_UNKNOWN_BUS && !source_reported) {
 		source_reported = true;
-		WARN_PRINT(vformat("AudioSpectrumTexture: There is no audio bus with the name \"%s\". The texture stays silent until the bus exists.", bus));
+		r_warnings.push_back(vformat("AudioSpectrumTexture: There is no audio bus with the name \"%s\". The texture stays silent until the bus exists.", bus));
 	}
 	// Without sound the editor draws no further frames, so there the picture does not fall slowly.
 	// No player yet: also the texture inside a scene file, which every copy of the scene duplicates.
@@ -117,7 +150,7 @@ void AudioSpectrumTexture::_update_picture(double p_delta) {
 		return;
 	}
 
-	_update_tap();
+	_update_tap(r_warnings);
 
 	const uint64_t written = tap.written.get();
 	time_without_samples = written == last_written ? time_without_samples + p_delta : 0.0;
@@ -154,7 +187,7 @@ void AudioSpectrumTexture::_update_picture(double p_delta) {
 }
 
 // Tells the mixer the source. Makes the buffer larger when a setting or the output device needs it.
-void AudioSpectrumTexture::_update_tap() {
+void AudioSpectrumTexture::_update_tap(LocalVector<String> &r_warnings) {
 	AudioServer *audio_server = AudioServer::get_singleton();
 	const float current_mix_rate = audio_server->get_mix_rate();
 	const uint32_t fft_frames = 2 * (256 << int(fft_size));
@@ -187,11 +220,11 @@ void AudioSpectrumTexture::_update_tap() {
 		_update_playbacks();
 	}
 
-	if (!sample_reported && audio_server->is_source_sampled(&tap)) {
+	if (!sample_reported && (_is_bus_shown() ? audio_server->is_source_sampled(bus) : audio_server->is_source_sampled(playbacks))) {
 		sample_reported = true;
 		const Node *player = get_player();
 		const String source = player ? vformat("\"%s\"", player->get_name()) : vformat("the bus \"%s\"", bus);
-		WARN_PRINT(vformat("AudioSpectrumTexture: The sound of %s is played as a sample and gives no data. Set playback_type of the player to Stream.", source));
+		r_warnings.push_back(vformat("AudioSpectrumTexture: The sound of %s is played as a sample and gives no data. Set playback_type of the player to Stream.", source));
 	}
 }
 
@@ -261,6 +294,7 @@ Vector<Ref<AudioStreamPlayback>> AudioSpectrumTexture::_get_playbacks() const {
 }
 
 AudioSpectrumTexture::SourceState AudioSpectrumTexture::get_source_state() const {
+	MutexLock lock(mutex);
 	AudioServer *audio_server = AudioServer::get_singleton();
 	if (!audio_server) {
 		return SOURCE_EXAMPLE;
@@ -284,6 +318,7 @@ AudioSpectrumTexture::SourceState AudioSpectrumTexture::get_source_state() const
 }
 
 void AudioSpectrumTexture::_set_player_id(ObjectID p_player_id) {
+	MutexLock lock(mutex);
 	player_id = p_player_id;
 	wrong_node = false;
 	source_changed = true;
@@ -313,10 +348,15 @@ void AudioSpectrumTexture::_find_player() {
 		return;
 	}
 
-	_set_player_id(ObjectID());
-	wrong_node = true;
-	if (!source_reported) {
+	bool report = false;
+	{
+		MutexLock lock(mutex);
+		_set_player_id(ObjectID());
+		wrong_node = true;
+		report = !source_reported;
 		source_reported = true;
+	}
+	if (report) {
 		if (node) {
 			ERR_PRINT(vformat("AudioSpectrumTexture: The node at the path \"%s\" is not an AudioStreamPlayer, AudioStreamPlayer2D or AudioStreamPlayer3D.", player_path));
 		} else {
@@ -341,13 +381,16 @@ void AudioSpectrumTexture::set_player_path(const NodePath &p_path) {
 	if (player_path == p_path) {
 		return;
 	}
-	player_path = p_path;
-	source_reported = false;
-	if (!player_path.is_empty()) {
-		set_local_to_scene(true); // Every copy of the scene shows its own player.
+	{
+		MutexLock lock(mutex);
+		player_path = p_path;
+		source_reported = false;
+		if (!player_from_code) {
+			_set_player_id(ObjectID());
+		}
 	}
-	if (!player_from_code) {
-		_set_player_id(ObjectID());
+	if (!p_path.is_empty()) {
+		set_local_to_scene(true); // Every copy of the scene shows its own player.
 	}
 	// While a file is loaded, its scene does not exist yet. In the editor, `get_local_scene()` would be the open scene.
 	if (!ResourceLoader::is_within_load()) {
@@ -357,6 +400,7 @@ void AudioSpectrumTexture::set_player_path(const NodePath &p_path) {
 }
 
 NodePath AudioSpectrumTexture::get_player_path() const {
+	MutexLock lock(mutex);
 	return player_path;
 }
 
@@ -377,11 +421,30 @@ Node *AudioSpectrumTexture::get_player() const {
 }
 
 void AudioSpectrumTexture::_read_latest(uint64_t p_written, uint32_t p_frames) {
+	latest.resize(p_frames);
+	_copy_latest(p_written);
+	if (p_written == source_start) {
+		return; // Silence, nothing was read.
+	}
+
+	// The mixer goes on meanwhile. If this frame was held up for so long that the mixer came around to these samples,
+	// take the newest ones, and let the mixer wait for that.
+	AudioServer *audio_server = AudioServer::get_singleton();
+	const uint64_t written = tap.written.add(0); // Unlike `get()`, it is never done before the samples are read.
+	const uint64_t next_step_end = written + audio_server->thread_get_mix_buffer_size();
+	if (next_step_end - p_written + p_frames > tap.samples.size()) {
+		audio_server->lock();
+		_copy_latest(tap.written.get());
+		audio_server->unlock();
+	}
+}
+
+void AudioSpectrumTexture::_copy_latest(uint64_t p_written) {
 	const uint32_t mask = tap.samples.size() - 1;
 	const uint64_t available = p_written - source_start;
-	latest.resize(p_frames);
-	for (uint32_t i = 0; i < p_frames; i++) {
-		const uint32_t back = p_frames - i;
+	const uint32_t frames = latest.size();
+	for (uint32_t i = 0; i < frames; i++) {
+		const uint32_t back = frames - i;
 		latest[i] = back <= available ? tap.samples[uint32_t(p_written - back) & mask] : AudioFrame(0, 0);
 	}
 }
@@ -473,14 +536,18 @@ void AudioSpectrumTexture::set_bus(const StringName &p_bus) {
 	if (bus == p_bus) {
 		return;
 	}
-	bus = p_bus;
-	source_changed = true;
-	source_reported = source_reported && !_is_bus_shown();
-	sample_reported = sample_reported && !_is_bus_shown();
+	{
+		MutexLock lock(mutex);
+		bus = p_bus;
+		source_changed = true;
+		source_reported = source_reported && !_is_bus_shown();
+		sample_reported = sample_reported && !_is_bus_shown();
+	}
 	emit_changed();
 }
 
 StringName AudioSpectrumTexture::get_bus() const {
+	MutexLock lock(mutex);
 	return bus;
 }
 
@@ -489,8 +556,11 @@ void AudioSpectrumTexture::set_mode(DataMode p_mode) {
 	if (mode == p_mode) {
 		return;
 	}
-	mode = p_mode;
-	_clear_levels();
+	{
+		MutexLock lock(mutex);
+		mode = p_mode;
+		_clear_levels();
+	}
 	notify_property_list_changed();
 	emit_changed();
 }
@@ -504,8 +574,11 @@ void AudioSpectrumTexture::set_width(int p_width) {
 	if (width == p_width) {
 		return;
 	}
-	width = p_width;
-	_clear_levels();
+	{
+		MutexLock lock(mutex);
+		width = p_width;
+		_clear_levels();
+	}
 	emit_changed();
 }
 
@@ -518,8 +591,11 @@ void AudioSpectrumTexture::set_fft_size(AudioEffectSpectrumAnalyzer::FFTSize p_f
 	if (fft_size == p_fft_size) {
 		return;
 	}
-	fft_size = p_fft_size;
-	analyzer.unref();
+	{
+		MutexLock lock(mutex);
+		fft_size = p_fft_size;
+		analyzer.unref();
+	}
 	emit_changed();
 }
 
@@ -532,7 +608,10 @@ void AudioSpectrumTexture::set_min_frequency(float p_frequency) {
 	if (min_frequency == p_frequency) {
 		return;
 	}
-	min_frequency = p_frequency;
+	{
+		MutexLock lock(mutex);
+		min_frequency = p_frequency;
+	}
 	emit_changed();
 }
 
@@ -545,7 +624,10 @@ void AudioSpectrumTexture::set_max_frequency(float p_frequency) {
 	if (max_frequency == p_frequency) {
 		return;
 	}
-	max_frequency = p_frequency;
+	{
+		MutexLock lock(mutex);
+		max_frequency = p_frequency;
+	}
 	emit_changed();
 }
 
@@ -558,7 +640,10 @@ void AudioSpectrumTexture::set_min_db(float p_db) {
 	if (min_db == p_db) {
 		return;
 	}
-	min_db = p_db;
+	{
+		MutexLock lock(mutex);
+		min_db = p_db;
+	}
 	emit_changed();
 }
 
@@ -571,7 +656,10 @@ void AudioSpectrumTexture::set_max_db(float p_db) {
 	if (max_db == p_db) {
 		return;
 	}
-	max_db = p_db;
+	{
+		MutexLock lock(mutex);
+		max_db = p_db;
+	}
 	emit_changed();
 }
 
@@ -584,7 +672,10 @@ void AudioSpectrumTexture::set_rise_time(float p_time) {
 	if (rise_time == p_time) {
 		return;
 	}
-	rise_time = p_time;
+	{
+		MutexLock lock(mutex);
+		rise_time = p_time;
+	}
 	emit_changed();
 }
 
@@ -597,7 +688,10 @@ void AudioSpectrumTexture::set_fall_time(float p_time) {
 	if (fall_time == p_time) {
 		return;
 	}
-	fall_time = p_time;
+	{
+		MutexLock lock(mutex);
+		fall_time = p_time;
+	}
 	emit_changed();
 }
 
@@ -610,7 +704,10 @@ void AudioSpectrumTexture::set_waveform_length(float p_length) {
 	if (waveform_length == p_length) {
 		return;
 	}
-	waveform_length = p_length;
+	{
+		MutexLock lock(mutex);
+		waveform_length = p_length;
+	}
 	emit_changed();
 }
 
@@ -619,6 +716,7 @@ float AudioSpectrumTexture::get_waveform_length() const {
 }
 
 RID AudioSpectrumTexture::get_rid() const {
+	MutexLock lock(mutex);
 	if (!texture.is_valid()) {
 		texture = RS::get_singleton()->texture_2d_create(get_image());
 		RS::get_singleton()->texture_set_path(texture, get_path());
@@ -627,6 +725,7 @@ RID AudioSpectrumTexture::get_rid() const {
 }
 
 Ref<Image> AudioSpectrumTexture::get_image() const {
+	MutexLock lock(mutex);
 	Vector<uint8_t> pixels;
 	pixels.resize(levels.size() * sizeof(AudioSpectrumPixel));
 	memcpy(pixels.ptrw(), levels.ptr(), pixels.size());

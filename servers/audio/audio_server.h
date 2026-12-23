@@ -366,8 +366,10 @@ public:
 	void set_tap_bus(AudioTap *p_tap, const StringName &p_bus);
 	// Copies the sum of the playbacks before their volume.
 	void set_tap_playbacks(AudioTap *p_tap, const Vector<Ref<AudioStreamPlayback>> &p_playbacks);
-	// True while a sound of the source is played as a sample, by the driver itself: it never reaches the buffer. Main thread only.
-	bool is_source_sampled(const AudioTap *p_tap);
+	// True while a sound of this bus, or one of these playbacks, is played as a sample, by the driver itself: it never reaches a buffer.
+	// Main thread only.
+	bool is_source_sampled(const StringName &p_bus) const;
+	bool is_source_sampled(const LocalVector<ObjectID> &p_playbacks) const;
 
 	void set_bus_layout(const Ref<AudioBusLayout> &p_bus_layout);
 	Ref<AudioBusLayout> generate_bus_layout() const;

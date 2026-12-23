@@ -37,6 +37,7 @@ TEST_FORCE_LINK(test_audio_spectrum_texture)
 #include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
+#include "core/os/thread.h"
 #include "scene/2d/audio_stream_player_2d.h"
 #include "scene/audio/audio_stream_player.h"
 #include "scene/gui/texture_rect.h"
@@ -63,7 +64,21 @@ TEST_FORCE_LINK(test_audio_spectrum_texture)
 class TestAudioSpectrumTextureAccessor {
 public:
 	static void draw_frame(const Ref<AudioSpectrumTexture> &p_texture, double p_delta = 0.0) {
-		p_texture->_update_picture(p_delta);
+		AudioSpectrumTexture::_update_pictures({ p_texture.ptr() }, p_delta);
+	}
+
+	static uint64_t get_written(const Ref<AudioSpectrumTexture> &p_texture) {
+		return p_texture->tap.written.get();
+	}
+
+	static uint32_t get_buffer_size(const Ref<AudioSpectrumTexture> &p_texture) {
+		return p_texture->tap.samples.size();
+	}
+
+	// The samples before this number, the way a drawn frame reads them.
+	static LocalVector<AudioFrame> read_latest(const Ref<AudioSpectrumTexture> &p_texture, uint64_t p_written, uint32_t p_frames) {
+		p_texture->_read_latest(p_written, p_frames);
+		return LocalVector<AudioFrame>(p_texture->latest);
 	}
 };
 
@@ -132,7 +147,11 @@ Vector<AudioFrame> make_volumes(float p_front, float p_other) {
 	return volumes;
 }
 
+// Everything that `play()` has started, the mixer of the test stops it at its end.
+LocalVector<ObjectID> started_playbacks;
+
 void play(const Ref<LevelPlayback> &p_playback, const StringName &p_bus, float p_volume = 1.0f) {
+	started_playbacks.push_back(p_playback->get_instance_id());
 	AudioServer::get_singleton()->start_playback_stream(p_playback, p_bus, make_volumes(p_volume, p_volume));
 }
 
@@ -146,6 +165,7 @@ Vector<Ref<AudioStreamPlayback>> make_list(const Ref<LevelPlayback> &p_first, co
 }
 
 // Stops the thread of the dummy driver, so a test mixes step by step. Adds the buses "Music" (1) and "Effects" (2).
+// All subcases of a test share one AudioServer, so at the end nothing may play on.
 struct Mixer {
 	Mixer(AudioDriver::SpeakerMode p_mode = AudioDriver::SPEAKER_MODE_STEREO) {
 		AudioDriverDummy *driver = AudioDriverDummy::get_dummy_singleton();
@@ -162,6 +182,16 @@ struct Mixer {
 	}
 
 	~Mixer() {
+		for (const ObjectID &id : started_playbacks) {
+			const Ref<LevelPlayback> playback = ObjectDB::get_ref<LevelPlayback>(id);
+			if (playback.is_valid()) {
+				AudioServer::get_singleton()->stop_playback_stream(playback);
+			}
+		}
+		started_playbacks.reset();
+		mix(2); // The first step fades out.
+		AudioServer::get_singleton()->update();
+
 		AudioDriverDummy *driver = AudioDriverDummy::get_dummy_singleton();
 		driver->set_use_threads(true);
 		driver->set_speaker_mode(AudioDriver::SPEAKER_MODE_STEREO);
@@ -214,6 +244,19 @@ bool is_silent(const Vector<int32_t> &p_output) {
 		}
 	}
 	return true;
+}
+
+TEST_CASE("[Audio][AudioTap] The sound of one subcase does not play on in the next one") {
+	{
+		Mixer mixer;
+		play(make_playback(0.5f, 0.25f), "Music");
+		CHECK_FALSE(is_silent(mixer.mix(2)));
+	}
+	Mixer mixer;
+	AddedTap added;
+	AudioServer::get_singleton()->set_tap_bus(&added.tap, "Music");
+	CHECK(is_silent(mixer.mix(2)));
+	CHECK(added.is_silent());
 }
 
 TEST_CASE("[Audio][AudioTap] The size is a power of two") {
@@ -560,28 +603,36 @@ TEST_CASE("[Audio][AudioTap] The functions are not open to scripts") {
 	CHECK_FALSE(ClassDB::has_method("AudioServer", "remove_tap"));
 	CHECK_FALSE(ClassDB::has_method("AudioServer", "set_tap_bus"));
 	CHECK_FALSE(ClassDB::has_method("AudioServer", "set_tap_playbacks"));
+	CHECK_FALSE(ClassDB::has_method("AudioServer", "is_source_sampled"));
 }
 
-// Prints the numbers for `Expected | Measured`. No limit here: the time depends on the machine.
+// The shortest of some runs, so that other programs count less.
+uint64_t get_mix_time(Mixer &p_mixer, int p_steps) {
+	uint64_t shortest = UINT64_MAX;
+	for (int i = 0; i < 5; i++) {
+		const uint64_t begin = OS::get_singleton()->get_ticks_usec();
+		p_mixer.mix(p_steps);
+		shortest = MIN(shortest, OS::get_singleton()->get_ticks_usec() - begin);
+	}
+	return shortest;
+}
+
+// Prints the numbers for `Expected | Measured`. The limit compares two times of the same machine, 1.09 times was measured.
 TEST_CASE("[Audio][AudioTap] Time of the mixer for one minute of sound (REQ-23)") {
 	Mixer mixer;
 	AudioServer *audio_server = AudioServer::get_singleton();
 	const int steps = int(audio_server->get_mix_rate()) * 60 / STEP;
 	play(make_playback(0.5f, 0.25f), "Music");
 	mixer.mix(8);
-
-	uint64_t begin = OS::get_singleton()->get_ticks_usec();
-	mixer.mix(steps);
-	const uint64_t without_tap = OS::get_singleton()->get_ticks_usec() - begin;
+	const uint64_t without_tap = get_mix_time(mixer, steps);
 
 	AddedTap added;
 	audio_server->set_tap_bus(&added.tap, "Music");
-	begin = OS::get_singleton()->get_ticks_usec();
-	mixer.mix(steps);
-	const uint64_t with_tap = OS::get_singleton()->get_ticks_usec() - begin;
+	const uint64_t with_tap = get_mix_time(mixer, steps);
 
 	MESSAGE("Mixer, one minute of sound: ", without_tap, " usec without a buffer, ", with_tap, " usec with one.");
-	CHECK(added.tap.written.get() == uint64_t(steps) * STEP);
+	CHECK(with_tap <= 2 * without_tap);
+	CHECK(added.tap.written.get() == uint64_t(5 * steps) * STEP);
 }
 
 // The names of the settings in the inspector, in their order.
@@ -593,7 +644,7 @@ Vector<String> get_listed_settings(const Ref<AudioSpectrumTexture> &p_texture) {
 	for (const PropertyInfo &property : properties) {
 		if (property.usage & PROPERTY_USAGE_CATEGORY) {
 			own = property.name == "AudioSpectrumTexture";
-		} else if (own && (property.usage & PROPERTY_USAGE_EDITOR)) {
+		} else if (own && (property.usage & PROPERTY_USAGE_EDITOR) && property.name != "script") { // Every object has a script.
 			names.push_back(property.name);
 		}
 	}
@@ -1227,6 +1278,107 @@ TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] Every drawn frame has a new 
 	SIGNAL_CHECK_FALSE("changed");
 	SIGNAL_UNWATCH(texture.ptr(), "changed");
 }
+
+int get_frame_connections() {
+	List<Object::Connection> connections;
+	RS::get_singleton()->get_signal_connection_list("frame_pre_draw", &connections);
+	return connections.size();
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] Without a texture nothing runs per frame (REQ-23)") {
+	const int before = get_frame_connections();
+	Ref<AudioSpectrumTexture> first;
+	first.instantiate();
+	Ref<AudioSpectrumTexture> second;
+	second.instantiate();
+	CHECK(get_frame_connections() == before + 1); // One for all textures.
+	first.unref();
+	CHECK(get_frame_connections() == before + 1);
+	second.unref();
+	CHECK(get_frame_connections() == before);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] A frame that was held up shows the newest samples, not half overwritten ones (REQ-8)") {
+	Mixer mixer;
+	const Ref<AudioSpectrumTexture> texture = make_texture();
+	const Ref<LevelPlayback> old_sound = make_playback(0.25f, 0.25f);
+	play(old_sound, "Music");
+	mixer.mix(8);
+	const uint64_t written = Frame::get_written(texture);
+
+	// Nothing new: the samples that were asked for.
+	LocalVector<AudioFrame> samples = Frame::read_latest(texture, written, STEP);
+	CHECK(samples[0].left == doctest::Approx(0.25));
+	CHECK(samples[STEP - 1].left == doctest::Approx(0.25));
+
+	// The mixer has filled the whole buffer again before the samples are read.
+	AudioServer::get_singleton()->stop_playback_stream(old_sound);
+	mixer.mix(2);
+	play_tone(441.7, 0.5f, 0.25f); // No whole number of waves fits into the buffer.
+	mixer.mix(2 * int(Frame::get_buffer_size(texture)) / STEP);
+	samples = Frame::read_latest(texture, written, STEP);
+	const LocalVector<AudioFrame> newest = Frame::read_latest(texture, Frame::get_written(texture), STEP);
+	bool same = samples.size() == newest.size();
+	for (uint32_t i = 0; same && i < samples.size(); i++) {
+		same = samples[i].left == newest[i].left && samples[i].right == newest[i].right;
+	}
+	CHECK(same);
+}
+
+#ifdef THREADS_ENABLED
+// Makes, changes and deletes textures until the test has drawn its frames, as C# and loading in the background do.
+struct TextureThread {
+	SafeNumeric<uint32_t> made;
+	SafeFlag stop;
+
+	static void run(void *p_self) {
+		TextureThread *self = static_cast<TextureThread *>(p_self);
+		while (!self->stop.is_set()) {
+			const uint32_t i = self->made.get();
+			Ref<AudioSpectrumTexture> texture;
+			texture.instantiate();
+			texture->set_bus("Music");
+			self->made.increment();
+			texture->set_width(1 + i * 37 % 1024);
+			texture->set_fft_size(AudioEffectSpectrumAnalyzer::FFTSize(i % AudioEffectSpectrumAnalyzer::FFT_SIZE_MAX));
+			texture->set_mode(i % 2 ? AudioSpectrumTexture::MODE_WAVEFORM : AudioSpectrumTexture::MODE_SPECTRUM);
+			texture->set_width(1 + i * 53 % 1024);
+			texture->set_mode(AudioSpectrumTexture::MODE_SPECTRUM);
+		}
+	}
+};
+
+TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] Another thread makes, changes and deletes textures while frames are drawn (REQ-8)") {
+	Mixer mixer;
+	const int connections_before = get_frame_connections();
+	ErrorDetector detector;
+	TextureThread textures;
+	Thread thread;
+	thread.start(TextureThread::run, &textures);
+	while (textures.made.get() == 0) {
+		OS::get_singleton()->delay_usec(100);
+	}
+	for (int i = 0; i < 1000; i++) {
+		RS::get_singleton()->emit_signal("frame_pre_draw");
+		if (i % 10 == 0) {
+			OS::get_singleton()->delay_usec(100); // Leaves the lock to the other thread.
+		}
+	}
+	textures.stop.set();
+	thread.wait_to_finish();
+	MESSAGE("Textures made by the other thread: ", textures.made.get());
+	CHECK(textures.made.get() > 1);
+	CHECK_FALSE(detector.has_error);
+	CHECK(get_frame_connections() == connections_before);
+
+	// The mixer writes into no deleted buffer, and a new texture works.
+	const Ref<AudioSpectrumTexture> texture = make_texture(AudioSpectrumTexture::MODE_WAVEFORM);
+	play(make_playback(0.5f, 0.5f), "Music");
+	mixer.mix(4);
+	Frame::draw_frame(texture);
+	CHECK(is_row(get_row(texture), 0.75f));
+}
+#endif // THREADS_ENABLED
 
 TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] Narrow bands next to each other are not equal (REQ-9)") {
 	Mixer mixer;

@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/os/mutex.h"
 #include "core/templates/local_vector.h"
 #include "scene/resources/texture.h"
 #include "servers/audio/audio_tap.h"
@@ -70,6 +71,12 @@ public:
 	};
 
 private:
+	// C# deletes textures on another thread, and files can be loaded on one. The update holds this lock for all textures, not one
+	// lock in each: the destructor waits for it, so no texture disappears while its picture is made. Nothing is printed and no
+	// signal is emitted under it.
+	static Mutex mutex;
+	static LocalVector<AudioSpectrumTexture *> textures; // All that exist.
+
 	StringName bus;
 	NodePath player_path;
 	ObjectID player_id; // Stays when the player is deleted: the bus is not shown instead.
@@ -87,7 +94,7 @@ private:
 	LocalVector<AudioSpectrumPixel> levels; // The picture, `width` pixels.
 	mutable RID texture;
 
-	// The source. The mixer writes into the buffer, everything else runs on the main thread, once per drawn frame.
+	// The source. The mixer writes into the buffer, the main thread reads it, once per drawn frame.
 	AudioTap tap; // Empty until the first drawn frame.
 	float mix_rate = 0.0f;
 	bool source_changed = true;
@@ -105,12 +112,14 @@ private:
 	LocalVector<Vector2> bands; // Left and right after the smoothing. A half float is too coarse for slow falls.
 
 	void _clear_levels();
-	void _update_frame();
-	void _update_picture(double p_delta);
-	void _update_tap();
+	static void _update_frame();
+	static void _update_pictures(const LocalVector<AudioSpectrumTexture *> &p_textures, double p_delta);
+	void _update_picture(double p_delta, LocalVector<String> &r_warnings);
+	void _update_tap(LocalVector<String> &r_warnings);
 	void _update_playbacks();
 	void _show_still_picture(bool p_example);
 	void _read_latest(uint64_t p_written, uint32_t p_frames);
+	void _copy_latest(uint64_t p_written);
 	Vector2 _get_magnitude_at(float p_position) const;
 	Vector2 _get_loudness(const Vector2 &p_magnitude) const;
 	void _update_bands(uint64_t p_written, bool p_silent, double p_delta);
