@@ -48,7 +48,7 @@ String EditorRun::get_running_scene() const {
 	return running_scene;
 }
 
-Error EditorRun::run(const String &p_scene, const String &p_write_movie, const Vector<String> &p_run_args) {
+List<String> EditorRun::get_editor_arguments(const String &p_debug_uri, const String &p_scene, const String &p_write_movie, const Vector<String> &p_run_args) {
 	List<String> args;
 
 	for (const String &a : Main::get_forwardable_cli_arguments(Main::CLI_SCOPE_PROJECT)) {
@@ -61,10 +61,9 @@ Error EditorRun::run(const String &p_scene, const String &p_write_movie, const V
 		args.push_back(resource_path.replace(" ", "%20"));
 	}
 
-	const String debug_uri = EditorDebuggerNode::get_singleton()->get_server_uri();
-	if (debug_uri.size()) {
+	if (!p_debug_uri.is_empty()) {
 		args.push_back("--remote-debug");
-		args.push_back(debug_uri);
+		args.push_back(p_debug_uri);
 	}
 
 	args.push_back("--editor-pid");
@@ -159,6 +158,12 @@ Error EditorRun::run(const String &p_scene, const String &p_write_movie, const V
 			args.push_back(run_arg);
 		}
 	}
+
+	return args;
+}
+
+Error EditorRun::run(const String &p_scene, const String &p_write_movie, const Vector<String> &p_run_args) {
+	const List<String> args = get_editor_arguments(EditorDebuggerNode::get_singleton()->get_server_uri(), p_scene, p_write_movie, p_run_args);
 
 	String exec = OS::get_singleton()->get_executable_path();
 	int instance_count = RunInstancesDialog::get_singleton()->get_instance_count();

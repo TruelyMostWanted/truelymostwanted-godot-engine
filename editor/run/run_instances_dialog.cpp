@@ -32,9 +32,15 @@
 
 #include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
+#include "core/os/application_parameter_server.h"
 #include "core/os/os.h"
+#include "editor/debugger/editor_debugger_node.h"
+#include "editor/editor_string_names.h"
+#include "editor/run/editor_run.h"
+#include "editor/run/editor_run_bar.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
+#include "scene/gui/button.h"
 #include "scene/gui/check_box.h"
 #include "scene/gui/grid_container.h"
 #include "scene/gui/label.h"
@@ -43,12 +49,16 @@
 #include "scene/gui/popup_menu.h"
 #include "scene/gui/separator.h"
 #include "scene/gui/spin_box.h"
+#include "scene/gui/texture_rect.h"
 #include "scene/gui/tree.h"
 #include "scene/main/timer.h"
+#include "scene/resources/style_box_flat.h"
+#include "servers/display/display_server.h"
 
 void RunInstancesDialog::_fetch_main_args() {
 	if (!main_args_edit->has_focus()) { // Only set the text if the user is not currently editing it.
 		main_args_edit->set_text(GLOBAL_GET("editor/run/main_run_args"));
+		_update_parameters();
 	}
 }
 
@@ -78,6 +88,10 @@ void RunInstancesDialog::_refresh_argument_count() {
 		_create_instance(instance, instance_data, i + 1);
 		instances_write[i] = instance;
 	}
+
+	chosen_instance = MIN(chosen_instance, (int)instances_data.size() - 1);
+	_mark_chosen_instance();
+	_update_parameters();
 }
 
 void RunInstancesDialog::_create_instance(InstanceData &p_instance, const Dictionary &p_data, int p_idx) {
@@ -122,7 +136,7 @@ void RunInstancesDialog::_save_arguments() {
 	EditorSettings::get_singleton()->set_project_metadata("debug_options", "run_instance_count", instance_count->get_value());
 }
 
-Vector<String> RunInstancesDialog::_split_cmdline_args(const String &p_arg_string) const {
+Vector<String> RunInstancesDialog::_split_cmdline_args(const String &p_arg_string, bool *r_missing_quote) const {
 	Vector<String> split_args;
 	int arg_start = 0;
 	bool is_quoted = false;
@@ -155,7 +169,32 @@ Vector<String> RunInstancesDialog::_split_cmdline_args(const String &p_arg_strin
 	if (arg_length > 0) {
 		split_args.push_back(p_arg_string.substr(arg_start, arg_length));
 	}
+	if (r_missing_quote && is_quoted) {
+		*r_missing_quote = true;
+	}
 	return split_args;
+}
+
+String RunInstancesDialog::_remove_quotes(const String &p_word) {
+	// Knows the same quotes as `_split_cmdline_args()`. They only hold a word together, the game must not get them.
+	String result;
+	char32_t quote_char = 0;
+	for (int i = 0; i < p_word.length(); i++) {
+		const char32_t character = p_word[i];
+		if (character == '\"' || character == '\'') {
+			if (i > 0 && p_word[i - 1] == '\\') {
+				result = result.substr(0, result.length() - 1); // `\"` stands for the quote itself.
+			} else if (quote_char == 0) {
+				quote_char = character;
+				continue;
+			} else if (quote_char == character) {
+				quote_char = 0;
+				continue;
+			}
+		}
+		result += character;
+	}
+	return result;
 }
 
 void RunInstancesDialog::_instance_menu_id_pressed(int p_option) {
@@ -198,7 +237,7 @@ void RunInstancesDialog::_instance_tree_rmb(const Vector2 &p_pos, MouseButton p_
 }
 
 void RunInstancesDialog::popup_dialog() {
-	popup_centered_clamped(Size2(1200, 600) * EDSCALE, 0.8);
+	popup_centered_clamped(Size2(1200, 700) * EDSCALE, 0.8);
 }
 
 int RunInstancesDialog::get_instance_count() const {
@@ -209,20 +248,28 @@ int RunInstancesDialog::get_instance_count() const {
 	}
 }
 
-void RunInstancesDialog::get_argument_list_for_instance(int p_idx, List<String> &r_list) const {
+String RunInstancesDialog::_get_typed_arguments(int p_idx, const String *p_row_text) const {
 	bool override_args = instances_data[p_idx].overrides_run_args();
 	bool use_multiple_instances = enable_multiple_instances_checkbox->is_pressed();
-	String raw_custom_args;
 
 	if (use_multiple_instances) {
+		const String row_text = p_row_text ? *p_row_text : instances_data[p_idx].get_launch_arguments();
 		if (override_args) {
-			raw_custom_args = instances_data[p_idx].get_launch_arguments();
+			return row_text;
 		} else {
-			raw_custom_args = main_args_edit->get_text() + " " + instances_data[p_idx].get_launch_arguments();
+			return main_args_edit->get_text() + " " + row_text;
 		}
 	} else {
-		raw_custom_args = main_args_edit->get_text();
+		return main_args_edit->get_text();
 	}
+}
+
+void RunInstancesDialog::get_argument_list_for_instance(int p_idx, List<String> &r_list) const {
+	_add_typed_arguments(_get_typed_arguments(p_idx), r_list);
+}
+
+void RunInstancesDialog::_add_typed_arguments(const String &p_typed, List<String> &r_list, Vector<String> *r_program, bool *r_missing_quote) const {
+	const String &raw_custom_args = p_typed;
 
 	if (!raw_custom_args.is_empty()) {
 		// Allow the user to specify a command to run, similar to Steam's launch options.
@@ -237,7 +284,13 @@ void RunInstancesDialog::get_argument_list_for_instance(int p_idx, List<String> 
 		if (placeholder_pos != -1) {
 			// Prepend executable-specific custom arguments.
 			// If nothing is placed before `%command%`, behave as if no placeholder was specified.
-			Vector<String> exec_args = _split_cmdline_args(raw_custom_args.substr(0, placeholder_pos));
+			Vector<String> exec_args = _split_cmdline_args(raw_custom_args.substr(0, placeholder_pos), r_missing_quote);
+			for (String &exec_arg : exec_args) {
+				exec_arg = _remove_quotes(exec_arg);
+			}
+			if (r_program) {
+				*r_program = exec_args;
+			}
 			if (exec_args.size() > 0) {
 				exec_args.remove_at(0);
 
@@ -252,15 +305,15 @@ void RunInstancesDialog::get_argument_list_for_instance(int p_idx, List<String> 
 			}
 
 			// Append Godot-specific custom arguments.
-			custom_args = _split_cmdline_args(raw_custom_args.substr(placeholder_pos + String("%command%").size()));
+			custom_args = _split_cmdline_args(raw_custom_args.substr(placeholder_pos + String("%command%").size()), r_missing_quote);
 			for (int i = 0; i < custom_args.size(); i++) {
-				r_list.push_back(custom_args[i].replace(" ", "%20"));
+				r_list.push_back(_remove_quotes(custom_args[i]).replace(" ", "%20"));
 			}
 		} else {
 			// Append Godot-specific custom arguments.
-			custom_args = _split_cmdline_args(raw_custom_args);
+			custom_args = _split_cmdline_args(raw_custom_args, r_missing_quote);
 			for (int i = 0; i < custom_args.size(); i++) {
-				r_list.push_back(custom_args[i].replace(" ", "%20"));
+				r_list.push_back(_remove_quotes(custom_args[i]).replace(" ", "%20"));
 			}
 		}
 	}
@@ -290,6 +343,203 @@ void RunInstancesDialog::apply_custom_features(int p_instance_idx) {
 		}
 	}
 	OS::get_singleton()->set_environment("GODOT_EDITOR_CUSTOM_FEATURES", String(",").join(stripped_features));
+}
+
+void RunInstancesDialog::_update_theme() {
+	const Color warning_color = get_theme_color(SNAME("warning_color"), EditorStringName(Editor));
+	missing_quote_icon->set_texture(get_editor_theme_icon(SNAME("StatusWarning")));
+	missing_quote_label->add_theme_color_override(SceneStringName(font_color), warning_color);
+	copy_button->set_button_icon(get_editor_theme_icon(SNAME("ActionCopy")));
+
+	// Read only, but as easy to read as the fields above.
+	command_line_edit->add_theme_font_override(SceneStringName(font), get_theme_font(SNAME("source"), EditorStringName(EditorFonts)));
+	command_line_edit->add_theme_font_size_override(SceneStringName(font_size), get_theme_font_size(SNAME("source_size"), EditorStringName(EditorFonts)));
+	command_line_edit->add_theme_color_override("font_uneditable_color", get_theme_color(SceneStringName(font_color), SNAME("LineEdit")));
+	command_line_edit->add_theme_style_override("read_only", get_theme_stylebox(SNAME("normal"), SNAME("LineEdit")));
+}
+
+void RunInstancesDialog::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_THEME_CHANGED: {
+			_update_theme();
+			_mark_chosen_instance();
+			_update_parameters();
+		} break;
+
+		case NOTIFICATION_TRANSLATION_CHANGED:
+		case NOTIFICATION_VISIBILITY_CHANGED: {
+			_update_parameters();
+		} break;
+	}
+}
+
+void RunInstancesDialog::_choose_instance() {
+	TreeItem *item = instance_tree->get_selected();
+	if (item) {
+		chosen_instance = item->get_index();
+		_mark_chosen_instance();
+		_update_parameters();
+	}
+}
+
+void RunInstancesDialog::_mark_chosen_instance() {
+	if (!is_inside_tree()) {
+		return; // No theme yet, it is called again with one.
+	}
+
+	// The table selects single cells, so that the arrow keys reach each of them. The color shows the whole row.
+	const Ref<StyleBoxFlat> selected_style = get_theme_stylebox(SNAME("selected"), SNAME("Tree"));
+	const bool use_multiple_instances = enable_multiple_instances_checkbox->is_pressed();
+	for (int i = 0; i < instances_data.size(); i++) {
+		for (int j = 0; j < instance_tree->get_columns(); j++) {
+			if (use_multiple_instances && i == chosen_instance && selected_style.is_valid()) {
+				instances_data[i].item->set_custom_bg_color(j, selected_style->get_bg_color());
+			} else {
+				instances_data[i].item->clear_custom_bg_color(j);
+			}
+		}
+	}
+}
+
+void RunInstancesDialog::_row_text_changed(const String &p_text) {
+	if (instance_tree->get_selected_column() == COLUMN_LAUNCH_ARGUMENTS) {
+		_show_parameters(&p_text);
+	}
+}
+
+void RunInstancesDialog::_update_parameters() {
+	_show_parameters(nullptr);
+}
+
+void RunInstancesDialog::_show_parameters(const String *p_row_text) {
+	if (!is_visible()) {
+		return; // Filled when it opens.
+	}
+
+	const bool use_multiple_instances = enable_multiple_instances_checkbox->is_pressed();
+	const int index = use_multiple_instances ? chosen_instance : 0;
+
+	// The same words as for "Run Project".
+	const String debug_uri = EditorDebuggerNode::get_singleton()->get_server_uri();
+	const String movie_file = EditorRunBar::get_singleton()->is_movie_maker_enabled() ? String(GLOBAL_GET("editor/movie_writer/movie_file")) : String();
+	List<String> words = EditorRun::get_editor_arguments(debug_uri.is_empty() ? String("...") : debug_uri, GLOBAL_GET("application/run/main_scene"), movie_file);
+
+	LocalVector<Ref<ApplicationParameter>> parameters;
+	ApplicationParameterServer::parse(words, parameters);
+	const uint32_t editor_count = parameters.size();
+
+	Vector<String> program;
+	bool is_quote_missing = false;
+	_add_typed_arguments(_get_typed_arguments(index, p_row_text), words, &program, &is_quote_missing);
+	for (int i = 0; i < program.size(); i++) {
+		words.pop_front(); // The program in front is no parameter of the game.
+	}
+	ApplicationParameterServer::parse(words, parameters);
+
+	missing_quote_hb->set_visible(is_quote_missing);
+	parameters_title->set_text(use_multiple_instances ? vformat(TTR("Parameters of Instance %d"), index + 1) : TTR("Parameters"));
+
+	parameter_tree->clear();
+	TreeItem *root = parameter_tree->create_item();
+	const Color dimmed_color = get_theme_color(SNAME("font_disabled_color"), EditorStringName(Editor));
+
+	if (parameters.size() == editor_count) {
+		TreeItem *empty_item = parameter_tree->create_item(root);
+		empty_item->set_text(PARAMETER_COLUMN_NAME, TTRC("No parameters. The game only gets those of the editor."));
+		empty_item->set_text_alignment(PARAMETER_COLUMN_NAME, HORIZONTAL_ALIGNMENT_CENTER);
+		empty_item->set_expand_right(PARAMETER_COLUMN_NAME, true);
+		empty_item->set_custom_color(PARAMETER_COLUMN_NAME, dimmed_color);
+		empty_item->set_custom_minimum_height(60 * EDSCALE);
+		for (int i = 0; i < PARAMETER_COLUMN_MAX; i++) {
+			empty_item->set_selectable(i, false);
+		}
+	}
+
+	TreeItem *editor_group = nullptr;
+	for (uint32_t i = 0; i < parameters.size(); i++) {
+		// Those of the editor come first in the line, but last in the table.
+		const uint32_t source_index = (i + editor_count) % parameters.size();
+		const Ref<ApplicationParameter> &parameter = parameters[source_index];
+		const bool is_from_editor = source_index < editor_count;
+
+		if (is_from_editor && !editor_group) {
+			editor_group = parameter_tree->create_item(root);
+			editor_group->set_auto_translate_mode(PARAMETER_COLUMN_NAME, Node::AUTO_TRANSLATE_MODE_DISABLED);
+			editor_group->set_text(PARAMETER_COLUMN_NAME, vformat(TTR("Added by the Editor (%d)"), editor_count));
+			editor_group->set_expand_right(PARAMETER_COLUMN_NAME, true);
+			editor_group->set_custom_color(PARAMETER_COLUMN_NAME, dimmed_color);
+		}
+
+		TreeItem *item = parameter_tree->create_item(is_from_editor ? editor_group : root);
+		item->set_auto_translate_mode(PARAMETER_COLUMN_NAME, Node::AUTO_TRANSLATE_MODE_DISABLED);
+		item->set_text(PARAMETER_COLUMN_NAME, parameter->get_name());
+		if (is_from_editor && debug_uri.is_empty() && parameter->get_name() == "remote-debug") {
+			item->set_text(PARAMETER_COLUMN_VALUE, TTRC("(set when the game starts)"));
+		} else {
+			item->set_auto_translate_mode(PARAMETER_COLUMN_VALUE, Node::AUTO_TRANSLATE_MODE_DISABLED);
+			item->set_text(PARAMETER_COLUMN_VALUE, parameter->get_value());
+		}
+
+		switch (parameter->get_kind()) {
+			case ApplicationParameter::KIND_ENGINE: {
+				item->set_text(PARAMETER_COLUMN_USED_BY, TTRC("Engine"));
+			} break;
+			case ApplicationParameter::KIND_EDITOR: {
+				item->set_text(PARAMETER_COLUMN_USED_BY, TTRC("Editor"));
+			} break;
+			default: {
+				item->set_text(PARAMETER_COLUMN_USED_BY, TTRC("Game"));
+			} break;
+		}
+
+		// What Ctrl+C copies: the parameter as it stands in the line.
+		LocalVector<Ref<ApplicationParameter>> single;
+		single.push_back(parameter);
+		item->set_metadata(PARAMETER_COLUMN_NAME, ApplicationParameterServer::format_command_line(single, ApplicationParameter::KIND_ALL).trim_prefix("-- "));
+
+		if (is_from_editor) {
+			for (int j = 0; j < PARAMETER_COLUMN_MAX; j++) {
+				item->set_custom_color(j, dimmed_color);
+			}
+		}
+	}
+	if (editor_group) {
+		editor_group->set_collapsed(editor_parameters_folded);
+	}
+
+	String line;
+	for (const String &word : program) {
+		line += ApplicationParameterServer::quote_word(word) + " ";
+	}
+	line += ApplicationParameterServer::quote_word(OS::get_singleton()->get_executable_path());
+	line += " " + ApplicationParameterServer::format_command_line(parameters, ApplicationParameter::KIND_ALL);
+	command_line_edit->set_text(line);
+}
+
+void RunInstancesDialog::_parameter_group_folded(TreeItem *p_item) {
+	editor_parameters_folded = p_item->is_collapsed();
+}
+
+void RunInstancesDialog::_parameter_tree_activated() {
+	TreeItem *item = parameter_tree->get_selected();
+	if (item && item->get_first_child()) {
+		item->set_collapsed(!item->is_collapsed());
+	}
+}
+
+void RunInstancesDialog::_parameter_tree_input(const Ref<InputEvent> &p_event) {
+	if (!p_event->is_action_pressed("ui_copy", false, true)) {
+		return;
+	}
+	TreeItem *item = parameter_tree->get_selected();
+	if (item && !item->get_first_child()) {
+		DisplayServer::get_singleton()->clipboard_set(item->get_metadata(PARAMETER_COLUMN_NAME));
+		parameter_tree->accept_event();
+	}
+}
+
+void RunInstancesDialog::_copy_command_line() {
+	DisplayServer::get_singleton()->clipboard_set(command_line_edit->get_text());
 }
 
 RunInstancesDialog::RunInstancesDialog() {
@@ -411,8 +661,91 @@ RunInstancesDialog::RunInstancesDialog() {
 	instance_tree->connect("empty_clicked", callable_mp(this, &RunInstancesDialog::_instance_tree_rmb));
 	mc->add_child(instance_tree);
 
+	// The Tree has no signal for the text while it is typed, so ask the field inside its popup.
+	const TypedArray<Node> line_edits = instance_tree->find_children("*", "LineEdit", true, false);
+	for (const Variant &variant : line_edits) {
+		LineEdit *line_edit = Object::cast_to<LineEdit>(variant);
+		Node *popup_node = line_edit->get_parent();
+		while (popup_node != instance_tree && !Object::cast_to<Popup>(popup_node)) {
+			popup_node = popup_node->get_parent();
+		}
+		if (popup_node != instance_tree && !Object::cast_to<PopupMenu>(popup_node)) {
+			line_edit->connect(SceneStringName(text_changed), callable_mp(this, &RunInstancesDialog::_row_text_changed));
+			popup_node->connect("popup_hide", callable_mp(this, &RunInstancesDialog::_update_parameters)); // Also after Escape.
+		}
+	}
+
+	missing_quote_hb = memnew(HBoxContainer);
+	missing_quote_hb->hide();
+	main_vb->add_child(missing_quote_hb);
+
+	missing_quote_icon = memnew(TextureRect);
+	missing_quote_icon->set_stretch_mode(TextureRect::STRETCH_KEEP_CENTERED);
+	missing_quote_hb->add_child(missing_quote_icon);
+
+	missing_quote_label = memnew(Label);
+	missing_quote_label->set_text(TTRC("Missing closing quote."));
+	missing_quote_hb->add_child(missing_quote_label);
+
+	parameters_title = memnew(Label);
+	main_vb->add_child(parameters_title);
+
+	MarginContainer *parameter_mc = memnew(MarginContainer);
+	parameter_mc->set_theme_type_variation("NoBorderHorizontalWindow");
+	parameter_mc->set_v_size_flags(Control::SIZE_EXPAND_FILL);
+	parameter_mc->set_stretch_ratio(2.0);
+	main_vb->add_child(parameter_mc);
+
+	parameter_tree = memnew(Tree);
+	parameter_tree->set_custom_minimum_size(Size2(0, 100) * EDSCALE);
+	parameter_tree->set_h_scroll_enabled(false);
+	parameter_tree->set_theme_type_variation("TreeTable");
+	parameter_tree->set_select_mode(Tree::SELECT_ROW);
+	parameter_tree->set_columns(PARAMETER_COLUMN_MAX);
+	parameter_tree->set_column_titles_visible(true);
+	parameter_tree->set_column_title(PARAMETER_COLUMN_NAME, TTRC("Parameter"));
+	parameter_tree->set_column_expand(PARAMETER_COLUMN_NAME, false);
+	parameter_tree->set_column_custom_minimum_width(PARAMETER_COLUMN_NAME, 240 * EDSCALE);
+	parameter_tree->set_column_title(PARAMETER_COLUMN_VALUE, TTRC("Value"));
+	parameter_tree->set_column_title(PARAMETER_COLUMN_USED_BY, TTRC("Used By"));
+	parameter_tree->set_column_expand(PARAMETER_COLUMN_USED_BY, false);
+	parameter_tree->set_column_custom_minimum_width(PARAMETER_COLUMN_USED_BY, 130 * EDSCALE);
+	parameter_tree->set_hide_root(true);
+	parameter_tree->set_scroll_hint_mode(Tree::SCROLL_HINT_MODE_BOTTOM);
+	parameter_tree->set_accessibility_name(TTRC("Parameters"));
+	parameter_tree->connect("item_activated", callable_mp(this, &RunInstancesDialog::_parameter_tree_activated));
+	parameter_tree->connect("item_collapsed", callable_mp(this, &RunInstancesDialog::_parameter_group_folded));
+	parameter_tree->connect(SceneStringName(gui_input), callable_mp(this, &RunInstancesDialog::_parameter_tree_input));
+	parameter_mc->add_child(parameter_tree);
+
+	Label *command_line_label = memnew(Label);
+	command_line_label->set_text(TTRC("Command Line"));
+	main_vb->add_child(command_line_label);
+
+	HBoxContainer *command_line_hb = memnew(HBoxContainer);
+	main_vb->add_child(command_line_hb);
+
+	command_line_edit = memnew(LineEdit);
+	command_line_edit->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	command_line_edit->set_editable(false);
+	command_line_edit->set_select_all_on_focus(true);
+	command_line_edit->set_tooltip_text(TTRC("\"Run Current Scene\" adds --scene. The Game tab adds its window."));
+	command_line_edit->set_accessibility_name(TTRC("Command Line"));
+	command_line_hb->add_child(command_line_edit);
+
+	copy_button = memnew(Button);
+	copy_button->set_tooltip_text(TTRC("Copy the command line."));
+	copy_button->set_accessibility_name(TTRC("Copy the command line."));
+	copy_button->connect(SceneStringName(pressed), callable_mp(this, &RunInstancesDialog::_copy_command_line));
+	command_line_hb->add_child(copy_button);
+
 	_refresh_argument_count();
 	instance_tree->connect("item_edited", callable_mp(this, &RunInstancesDialog::_start_instance_timer));
+	instance_tree->connect("item_edited", callable_mp(this, &RunInstancesDialog::_update_parameters));
+	instance_tree->connect(SceneStringName(item_selected), callable_mp(this, &RunInstancesDialog::_choose_instance));
+	main_args_edit->connect(SceneStringName(text_changed), callable_mp(this, &RunInstancesDialog::_update_parameters).unbind(1));
+	enable_multiple_instances_checkbox->connect(SceneStringName(toggled), callable_mp(this, &RunInstancesDialog::_mark_chosen_instance).unbind(1));
+	enable_multiple_instances_checkbox->connect(SceneStringName(toggled), callable_mp(this, &RunInstancesDialog::_update_parameters).unbind(1));
 }
 
 bool RunInstancesDialog::InstanceData::overrides_run_args() const {
