@@ -46,6 +46,8 @@
 #include "editor/file_system/editor_file_system.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "scene/gui/option_button.h"
+#include "scene/gui/panel_container.h"
+#include "scene/gui/texture_rect.h"
 #include "scene/main/node.h"
 
 static Label *_row_label(const String &p_text) {
@@ -121,6 +123,16 @@ String DataSerializeAsDialog::get_ending_note(const DataSerializeBackend::Format
 		return String();
 	}
 	return vformat(TTR("\"%s\" will hold %s, but its ending is not \".%s\": other tools and the editor may not read it as %s."), p_path.get_file(), p_format.name, p_format.ending, p_format.name);
+}
+
+String DataSerializeAsDialog::get_refusal(const DataSerializeBackend::Format &p_format, const String &p_message) {
+	// The call says `"effects" in record 1 is a list of objects. ...`: in the dialog the way out is a button away.
+	const String list = " is a list of objects.";
+	if (!p_format.typed_bytes || !p_message.begins_with("\"") || !p_message.contains(list)) {
+		return p_message;
+	}
+	const String variable = p_message.substr(1, p_message.find("\"", 1) - 1);
+	return vformat(TTR("\"%s\" is a list of objects. Parquet holds one flat table."), variable) + "\n" + TTR("Leave the variable out in Settings, or save as JSON.");
 }
 
 bool DataSerializeAsDialog::shows_name(const DataSerializeBackend::Format &p_format) {
@@ -316,7 +328,10 @@ void DataSerializeAsDialog::_update_plan() {
 	if (err == OK && !data_check->is_pressed() && !layout_check->is_pressed()) {
 		message_label->set_text(TTR("Tick Data, DataLayout or both."));
 	}
-	message_label->set_visible(!message_label->get_text().is_empty()); // An empty line would leave a gap above the footer.
+	const bool has_message = !message_label->get_text().is_empty(); // An empty line would leave a gap above the footer.
+	message_label->set_visible(has_message && !format.typed_bytes);
+	error_label->set_text(get_refusal(format, message_label->get_text()));
+	error_bar->set_visible(has_message && format.typed_bytes);
 	layout_note_label->set_text(format.binary ? get_layout_note(_get_binary_layout(), _get_layout_saved_as()) : String());
 	layout_note_label->set_visible(!layout_note_label->get_text().is_empty());
 	_fill_files();
@@ -332,15 +347,17 @@ void DataSerializeAsDialog::_fill_files() {
 	// Several flat data files (`nested-files-dialog.png`): File, Content, Rows, Linked by; else File, Content, Size
 	// (`serialize-dialog.png`, `serialize-dialog-binary.png`).
 	const bool several = data_files > 1 && format.flat && !format.binary;
-	files_tree->set_columns(several ? 4 : 3);
+	files_tree->set_columns(several ? 4 : (format.typed_bytes ? 2 : 3)); // `serialize-as-parquet.png`: File, Content.
 	files_tree->set_column_title(0, TTR("File"));
 	files_tree->set_column_title(1, TTR("Content"));
-	files_tree->set_column_title(2, several ? TTR("Rows") : TTR("Size"));
 	files_tree->set_column_expand(0, false);
 	files_tree->set_column_custom_minimum_width(0, 200 * EDSCALE);
 	files_tree->set_column_expand(1, true);
-	files_tree->set_column_expand(2, false);
-	files_tree->set_column_custom_minimum_width(2, (several ? 60 : 80) * EDSCALE);
+	if (!format.typed_bytes) {
+		files_tree->set_column_title(2, several ? TTR("Rows") : TTR("Size"));
+		files_tree->set_column_expand(2, false);
+		files_tree->set_column_custom_minimum_width(2, (several ? 60 : 80) * EDSCALE);
+	}
 	if (several) {
 		files_tree->set_column_title(3, TTR("Linked by"));
 		files_tree->set_column_expand(3, true);
@@ -356,16 +373,21 @@ void DataSerializeAsDialog::_fill_files() {
 		if (several) {
 			item->set_text(2, itos(file.rows));
 			item->set_text(3, file.linked_by);
-		} else {
+		} else if (!format.typed_bytes) {
 			item->set_text(2, DataSerializeBackend::human_size(file.size));
 			item->set_text_alignment(2, HORIZONTAL_ALIGNMENT_RIGHT);
 		}
+	}
+	if (format.typed_bytes && plan.is_empty()) {
+		TreeItem *item = files_tree->create_item(root);
+		item->set_text(0, TTR("Nothing to write"));
+		item->set_custom_color(0, DataTransferStyle::color(files_tree, SNAME("text_dim")));
 	}
 	flat_label->set_visible(several);
 	if (several) {
 		flat_label->set_text(vformat(TTR("%s is flat. This %s has lists of objects inside, so the data is %d files:"), format.name, value.get_type() == Variant::DICTIONARY ? TTR("dictionary") : TTR("array"), data_files));
 	}
-	const String settings_text = request.use_project_defaults ? vformat(TTR("Settings: project defaults%s."), _get_defaults_summary()) : TTR("Settings: remembered for this file.");
+	const String settings_text = request.use_project_defaults ? vformat(TTR("Settings: project defaults%s."), format.typed_bytes ? String() : _get_defaults_summary()) : TTR("Settings: remembered for this file.");
 	settings_label->set_text(format.flat && !format.binary ? vformat(TTR("%s has no Name field: the file name is the name. %s"), format.name, settings_text) : settings_text);
 	settings_label->set_visible(!format.binary);
 	const bool ok = !plan.is_empty() && message_label->get_text().is_empty();
@@ -388,6 +410,7 @@ void DataSerializeAsDialog::_refresh() {
 	layout_label->set_visible(format.binary);
 	layout_choice->get_parent_control()->set_visible(format.binary);
 	layout_check->set_text(format.binary ? TTR("BinaryLayout") : TTR("DataLayout"));
+	data_check->get_parent_control()->set_visible(!format.typed_bytes); // One file, nothing to choose.
 	_update_plan();
 }
 
@@ -875,6 +898,9 @@ void DataSerializeAsDialog::_notification(int p_what) {
 	if (p_what == NOTIFICATION_VISIBILITY_CHANGED && !is_visible() && settings_popup) {
 		settings_popup->hide();
 	}
+	if (p_what == NOTIFICATION_THEME_CHANGED && error_icon) {
+		error_icon->set_texture(get_editor_theme_icon(SNAME("StatusError")));
+	}
 }
 
 DataSerializeAsDialog::DataSerializeAsDialog() {
@@ -990,6 +1016,20 @@ DataSerializeAsDialog::DataSerializeAsDialog() {
 	DataTransferStyle::apply_table(files_tree);
 	DataTransferStyle::fit_table_to_rows(files_tree);
 	root->add_child(files_tree);
+
+	error_bar = memnew(PanelContainer);
+	error_bar->set_theme_type_variation(SNAME("FileDataErrorBar"));
+	error_bar->hide();
+	HBoxContainer *error_row = memnew(HBoxContainer);
+	error_icon = memnew(TextureRect);
+	error_icon->set_stretch_mode(TextureRect::STRETCH_KEEP);
+	error_icon->set_v_size_flags(Control::SIZE_SHRINK_BEGIN);
+	error_row->add_child(error_icon);
+	error_label = DataTransferStyle::make_wrap_label(String(), SNAME("FileDataBadLabel"));
+	error_label->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	error_row->add_child(error_label);
+	error_bar->add_child(error_row);
+	root->add_child(error_bar);
 
 	size_hint_label = DataTransferStyle::make_wrap_label(String(), DataTransferStyle::label_warning());
 	size_hint_label->hide();

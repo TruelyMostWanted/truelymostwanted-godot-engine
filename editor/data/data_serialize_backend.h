@@ -49,6 +49,9 @@ public:
 		bool has_entry_name = false; // XML: the name of one entry.
 		bool flat = false; // CSV and Binary Layout: one file per table.
 		bool binary = false; // Binary Layout: takes a `BinaryLayout`, writes no `_data_layout` file.
+		bool typed_bytes = false; // Parquet: one file of bytes that holds the names and types itself, never a layout file.
+
+		bool has_text() const { return !binary && !typed_bytes; }
 	};
 
 	struct PlannedFile {
@@ -60,7 +63,13 @@ public:
 		bool is_layout = false;
 	};
 
-	// The formats whose module is compiled in, always in the order JSON, YAML, TOML, XML, INI, CSV, Binary Layout.
+	// A column of a file that names its columns (Parquet).
+	struct FileColumn {
+		String name;
+		int64_t missing = 0; // Records without a value.
+	};
+
+	// The formats whose module is compiled in, always in the order JSON, YAML, TOML, XML, INI, CSV, Binary Layout, Parquet.
 	static const Vector<Format> &get_formats();
 	static const Format *find_format(const String &p_name);
 	static String get_format_filter(const Format &p_format);
@@ -73,7 +82,7 @@ public:
 	static void set_field(const Ref<Resource> &p_options, const StringName &p_property, const Variant &p_value);
 
 	// The text under `Source`: `items.tres · Entries (Array[Item], size 200)`.
-	static String describe_source(const String &p_origin, const String &p_member, const Variant &p_value);
+	static String describe_source(const String &p_origin, const String &p_member, const Variant &p_value, bool p_with_size = true);
 	// The class of the records: the class name of a typed Array, the script class, the engine class.
 	static String get_record_class(const Variant &p_value);
 	// The default name of a file for a value: the property, the resource file or the node name, lower case.
@@ -100,12 +109,14 @@ public:
 	// Reads a file into typed values: `p_type` is a typed Array or Dictionary, a class name or a script. The result is the DataResult
 	// of `try_deserialize_from_file`; null if the format has no deserializer.
 	static Ref<DataResult> read_file(const Format &p_format, const String &p_path, const Variant &p_type, const Ref<Resource> &p_options, const Ref<Resource> &p_binary_layout);
+	// The columns a Parquet file names, in the order of the file; empty for another format or a file that cannot be read.
+	static Vector<FileColumn> get_file_columns(const Format &p_format, const String &p_path);
 	// The plain records of a file (no type), for nodes.
 	static Ref<DataResult> read_plain(const Format &p_format, const String &p_path, const Ref<Resource> &p_options);
-	// The same from a text instead of a file (text formats only; null for a binary format).
+	// The same from a text instead of a file (text formats only; null for a format of bytes).
 	static Ref<DataResult> read_plain_text(const Format &p_format, const String &p_text, const Ref<Resource> &p_options, const Variant &p_type = Variant());
 
-	// The plain values to a text or a file with `<Prefix>Serializer.try_serialize[_to_file]` (text formats only; null for a binary format).
+	// The plain values to a text or a file with `<Prefix>Serializer.try_serialize[_to_file]` (text formats only; null for a format of bytes).
 	static Ref<DataResult> write_plain_text(const Format &p_format, const Variant &p_values, const Ref<Resource> &p_options);
 	static Ref<DataResult> write_plain(const Format &p_format, const String &p_path, const Variant &p_values, const Ref<Resource> &p_options);
 

@@ -66,6 +66,7 @@ class DataDeserializeFromDialog : public ConfirmationDialog {
 	Button *file_button = nullptr;
 	Label *mode_label = nullptr;
 	CheckBox *replace_radio = nullptr;
+	LineEdit *into_edit = nullptr; // Parquet: what the columns are read into (`serialize-as-parquet.png`).
 	CheckBox *append_radio = nullptr;
 	Label *preview_label = nullptr;
 	Tree *preview_tree = nullptr;
@@ -93,6 +94,11 @@ public:
 
 	// The Array or Dictionary that replaces the value (`p_append` false) or is added to it; `p_read` is the value of the file.
 	static Variant apply_mode(const Variant &p_current, const Variant &p_read, bool p_append);
+	// The variable of `p_record` that takes a column (`reward.gold`: of the object in `reward`); empty if there is none. A record
+	// that is no object takes every column under its own name.
+	static String find_variable(const Variant &p_record, const String &p_column);
+	// What the preview says about a column: its variable and a note, or that it is skipped.
+	static String get_column_note(const DataSerializeBackend::FileColumn &p_column, const String &p_variable, bool p_has_defaults);
 	// The names of the lists of a plain document: the keys whose value is an Array, in the order of the file.
 	static PackedStringArray get_list_names(const Variant &p_plain);
 	// The index of the list to select: the chosen name, else the first list.
@@ -129,6 +135,10 @@ private:
 	void _load_collection(const Ref<Resource> &p_options);
 	void _load_resource(const Ref<Resource> &p_options);
 	void _load_nodes(const Ref<Resource> &p_options);
+	void _show_columns(const Variant &p_record, const String &p_key_column = String());
+	void _show_records(const Array &p_records, int p_count, const HashSet<String> &p_unknown, const HashSet<String> &p_bad_cells);
+	void _show_changes(const Object *p_holder, const Object *p_loaded, const LocalVector<PropertyInfo> &p_properties);
+	void _add_warnings(const PackedStringArray &p_warnings);
 	void _set_blocked(const String &p_message);
 	Ref<Resource> _get_binary_layout(const String &p_path) const;
 	void _file_selected(const String &p_path);

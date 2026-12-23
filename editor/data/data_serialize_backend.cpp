@@ -69,15 +69,17 @@ const Vector<DataSerializeBackend::Format> &DataSerializeBackend::get_formats() 
 			bool has_entry;
 			bool flat;
 			bool binary;
+			bool typed_bytes;
 		};
 		static const Spec specs[] = {
-			{ "JSON", "JSON", "json", true, false, false, false },
-			{ "YAML", "YAML", "yaml", true, false, false, false },
-			{ "TOML", "TOML", "toml", true, false, false, false },
-			{ "XML", "XML", "xml", true, true, false, false },
-			{ "INI", "INI", "ini", true, false, false, false },
-			{ "CSV", "CSV", "csv", false, false, true, false },
-			{ "Binary Layout", "BinaryRecord", "bin", false, false, true, true },
+			{ "JSON", "JSON", "json", true, false, false, false, false },
+			{ "YAML", "YAML", "yaml", true, false, false, false, false },
+			{ "TOML", "TOML", "toml", true, false, false, false, false },
+			{ "XML", "XML", "xml", true, true, false, false, false },
+			{ "INI", "INI", "ini", true, false, false, false, false },
+			{ "CSV", "CSV", "csv", false, false, true, false, false },
+			{ "Binary Layout", "BinaryRecord", "bin", false, false, true, true, false },
+			{ "Parquet", "Parquet", "parquet", false, false, false, false, true },
 		};
 		for (const Spec &spec : specs) {
 			if (!ClassDB::class_exists(String(spec.prefix) + "Serializer")) {
@@ -91,6 +93,7 @@ const Vector<DataSerializeBackend::Format> &DataSerializeBackend::get_formats() 
 			format.has_entry_name = spec.has_entry;
 			format.flat = spec.flat;
 			format.binary = spec.binary;
+			format.typed_bytes = spec.typed_bytes;
 			formats.push_back(format);
 		}
 	}
@@ -185,7 +188,7 @@ String DataSerializeBackend::get_record_class(const Variant &p_value) {
 	return String();
 }
 
-String DataSerializeBackend::describe_source(const String &p_origin, const String &p_member, const Variant &p_value) {
+String DataSerializeBackend::describe_source(const String &p_origin, const String &p_member, const Variant &p_value, bool p_with_size) {
 	String type;
 	String size;
 	const String record_class = get_record_class(p_value);
@@ -204,7 +207,7 @@ String DataSerializeBackend::describe_source(const String &p_origin, const Strin
 	if (!p_member.is_empty()) {
 		text += (text.is_empty() ? String() : String(U" · ")) + p_member;
 	}
-	return vformat("%s (%s%s)", text, type, size);
+	return vformat("%s (%s%s)", text, type, p_with_size ? size : String());
 }
 
 String DataSerializeBackend::get_default_name(const String &p_member) {
@@ -422,6 +425,14 @@ static Error _written_size(const String &p_serializer, const String &p_path, con
 	return err;
 }
 
+// A reader of Parquet bytes or, without bytes, of the file; null when the file cannot be opened.
+static Ref<RefCounted> _open_parquet(const String &p_path, const PackedByteArray *p_bytes = nullptr) {
+	Variant a0 = p_bytes ? Variant(*p_bytes) : Variant(p_path), a1 = Ref<Resource>();
+	const Variant *argv[2] = { &a0, &a1 };
+	const Ref<RefCounted> reader = _call_static("ParquetReader", p_bytes ? SNAME("open_bytes") : SNAME("open"), argv, 2);
+	return reader.is_valid() && bool(reader->call("is_open")) ? reader : Ref<RefCounted>();
+}
+
 // The `*_data_layout.*` files in the folder of p_path.
 static HashSet<String> _layout_files_at(const String &p_path) {
 	HashSet<String> files;
@@ -447,6 +458,36 @@ Error DataSerializeBackend::plan_files(const Format &p_format, const String &p_p
 		count = Dictionary(p_value).size();
 	}
 	const String record_class = get_record_class(p_value);
+	if (p_format.typed_bytes) {
+		if (!p_data) {
+			return OK; // The file holds the types: there is no layout file to write alone.
+		}
+		bool ok = false;
+		Variant args[2] = { p_value, p_options };
+		const Variant *argv[2] = { &args[0], &args[1] };
+		const Ref<DataResult> result = _call_static(serializer, "try_serialize", argv, 2, &ok);
+		if (!ok || result.is_null()) {
+			r_message = vformat(TTR("%s cannot write this value."), p_format.name);
+			return ERR_UNAVAILABLE;
+		}
+		if (!result->is_ok()) {
+			r_message = result->get_error_message();
+			return result->get_error();
+		}
+		const PackedByteArray bytes = result->get_value();
+		PlannedFile file;
+		file.path = p_path;
+		file.size = bytes.size();
+		// Counted in the bytes: a nested object is several columns, a Dictionary has a column for its keys.
+		const Ref<RefCounted> reader = _open_parquet(p_path, &bytes);
+		if (reader.is_valid()) {
+			file.rows = reader->call("get_record_count");
+			const int file_columns = Array(reader->call("get_columns")).size();
+			file.content = vformat(TTRN("%d record", "%d records", file.rows), file.rows) + ", " + vformat(TTRN("%d column", "%d columns", file_columns), file_columns);
+		}
+		r_files.push_back(file);
+		return OK;
+	}
 	const String entry = p_value.get_type() == Variant::OBJECT ? String("1 record") : vformat(count == 1 ? "%d entry" : "%d entries", count);
 
 	if (!p_format.flat) {
@@ -669,7 +710,7 @@ Error DataSerializeBackend::write_files(const Format &p_format, const String &p_
 			return result->get_error();
 		}
 	}
-	if (p_layout) {
+	if (p_layout && !p_format.typed_bytes) {
 		const Ref<DataLayout> layout = make_layout(p_value);
 		if (p_format.binary) {
 			Ref<Resource> binary = p_binary_layout;
@@ -762,6 +803,10 @@ bool DataSerializeBackend::has_no_records(const Format &p_format, const String &
 	if (p_format.binary) {
 		return false; // Its records need the BinaryLayout to be read.
 	}
+	if (p_format.typed_bytes) {
+		const Ref<RefCounted> reader = _open_parquet(p_path);
+		return reader.is_valid() && int64_t(reader->call("get_record_count")) == 0;
+	}
 	const String text = FileAccess::get_file_as_string(p_path);
 	if (text.strip_edges().is_empty()) {
 		return true;
@@ -797,12 +842,31 @@ PackedStringArray DataSerializeBackend::get_existing_files(const Vector<PlannedF
 	return existing;
 }
 
+Vector<DataSerializeBackend::FileColumn> DataSerializeBackend::get_file_columns(const Format &p_format, const String &p_path) {
+	Vector<FileColumn> columns;
+	const Ref<RefCounted> reader = p_format.typed_bytes ? _open_parquet(p_path) : Ref<RefCounted>();
+	if (reader.is_null()) {
+		return columns;
+	}
+	const Array found = reader->call("get_columns");
+	for (int i = 0; i < found.size(); i++) {
+		const Ref<DataLayoutColumn> entry = found[i];
+		FileColumn column;
+		column.name = entry->get_name();
+		if (entry->get_value_type() != Variant::NIL) { // NIL: a column that cannot be read, the call would print an error.
+			column.missing = PackedInt64Array(reader->call("get_missing_records", column.name)).size();
+		}
+		columns.push_back(column);
+	}
+	return columns;
+}
+
 Ref<DataResult> DataSerializeBackend::read_plain(const Format &p_format, const String &p_path, const Ref<Resource> &p_options) {
 	return read_file(p_format, p_path, Variant(), p_options, Ref<Resource>());
 }
 
 Ref<DataResult> DataSerializeBackend::write_plain_text(const Format &p_format, const Variant &p_values, const Ref<Resource> &p_options) {
-	if (p_format.binary) {
+	if (!p_format.has_text()) {
 		return Ref<DataResult>();
 	}
 	bool ok = false;
@@ -824,7 +888,7 @@ Ref<DataResult> DataSerializeBackend::write_plain(const Format &p_format, const 
 }
 
 Ref<DataResult> DataSerializeBackend::read_plain_text(const Format &p_format, const String &p_text, const Ref<Resource> &p_options, const Variant &p_type) {
-	if (p_format.binary) {
+	if (!p_format.has_text()) {
 		return Ref<DataResult>();
 	}
 	bool ok = false;

@@ -44,7 +44,9 @@ class HBoxContainer;
 class Label;
 class LineEdit;
 class OptionButton;
+class PanelContainer;
 class ScrollContainer;
+class TextureRect;
 class Tree;
 class VBoxContainer;
 
@@ -79,6 +81,9 @@ class DataSerializeAsDialog : public ConfirmationDialog {
 	CheckBox *data_check = nullptr;
 	CheckBox *layout_check = nullptr;
 	Label *flat_label = nullptr;
+	PanelContainer *error_bar = nullptr; // Parquet: the red bar below the table, in place of `message_label`.
+	TextureRect *error_icon = nullptr;
+	Label *error_label = nullptr;
 	Tree *files_tree = nullptr;
 	Label *settings_label = nullptr;
 	Label *message_label = nullptr;
@@ -166,6 +171,8 @@ public:
 	// The hint for an ending that is not one of the format; empty when it fits.
 	static String get_ending_note(const DataSerializeBackend::Format &p_format, const String &p_path);
 	// The fields the dialog shows for a format (#869 S15, S16, M12).
+	// The text of a refused write: a list of objects in Parquet names the ways out of the dialog, else the message of the call.
+	static String get_refusal(const DataSerializeBackend::Format &p_format, const String &p_message);
 	static bool shows_name(const DataSerializeBackend::Format &p_format);
 	static bool shows_entry_name(const DataSerializeBackend::Format &p_format, DataTransferRequest::TargetKind p_kind);
 	static bool shows_key(const DataSerializeBackend::Format &p_format);

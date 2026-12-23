@@ -375,6 +375,7 @@ void DataFileStyles::populate(const Ref<EditorTheme> &p_theme, const EditorTheme
 			{ "FileDataHeadBar", p.head, 8, 5 },
 			{ "FileDataTitleBar", p.title, 10, 5 },
 			{ "FileDataNoticeBar", p.notice_background, 10, 5 },
+			{ "FileDataErrorBar", p.bad_background, 10, 5 },
 			{ "FileDataHeaderCell", p.table_header, 9, 4 },
 			{ "FileDataCell", p.panel, 9, 4 },
 			{ "FileDataAltCell", p.row_alt, 9, 4 },

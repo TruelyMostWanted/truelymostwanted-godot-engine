@@ -701,10 +701,10 @@ TEST_CASE("[Editor][DataSerializeBackend] Deserialize From previews the records 
 
 TEST_CASE("[Editor][DataSerializeBackend] The menu offers the formats whose module is registered (#869 S2)") {
 	// The menu asks ClassDB (decision of 2026-12-11): a format shows when its `<Prefix>Serializer` is registered, in the fixed order.
-	const char *names[] = { "JSON", "YAML", "TOML", "XML", "INI", "CSV", "Binary Layout" };
-	const char *prefixes[] = { "JSON", "YAML", "TOML", "XML", "INI", "CSV", "BinaryRecord" };
+	const char *names[] = { "JSON", "YAML", "TOML", "XML", "INI", "CSV", "Binary Layout", "Parquet" };
+	const char *prefixes[] = { "JSON", "YAML", "TOML", "XML", "INI", "CSV", "BinaryRecord", "Parquet" };
 	int last = -1;
-	for (int i = 0; i < 7; i++) {
+	for (int i = 0; i < 8; i++) {
 		const DataSerializeBackend::Format *format = DataSerializeBackend::find_format(names[i]);
 		CHECK_MESSAGE((format != nullptr) == ClassDB::class_exists(String(prefixes[i]) + "Serializer"), names[i]);
 		if (format) {
@@ -714,6 +714,117 @@ TEST_CASE("[Editor][DataSerializeBackend] The menu offers the formats whose modu
 		}
 	}
 	CHECK(DataSerializeBackend::get_formats().size() == last + 1);
+}
+
+TEST_CASE("[Editor][DataSerializeBackend][Parquet] Serialize As plans and writes one Parquet file, Deserialize From names its columns (#2228)") {
+	const DataSerializeBackend::Format *format = DataSerializeBackend::find_format("Parquet");
+	if (!format) {
+		return; // Built without the module.
+	}
+	CHECK_FALSE(format->has_text());
+	CHECK(DataSerializeAsDialog::shows_key(*format));
+	CHECK(DataSerializeAsDialog::shows_settings(*format));
+	const String path = TestUtils::get_temp_path("serialize_drops.parquet");
+	Ref<Resource> options = DataSerializeBackend::create_options(*format);
+	REQUIRE(options.is_valid());
+	const Array items = _make_items(3);
+
+	// Data and DataLayout ticked, as the dialog opens: still one file.
+	Vector<DataSerializeBackend::PlannedFile> plan;
+	PackedStringArray written;
+	String message;
+	REQUIRE(DataSerializeBackend::write_files(*format, path, items, options, Ref<Resource>(), true, true, written, message) == OK);
+	CHECK(written == PackedStringArray({ path }));
+	CHECK_FALSE(FileAccess::exists(path.get_basename() + "_data_layout.parquet"));
+	REQUIRE(DataSerializeBackend::plan_files(*format, path, items, options, Ref<Resource>(), true, true, plan, message) == OK);
+	REQUIRE(plan.size() == 1);
+	CHECK(plan[0].content == "3 records, 2 columns");
+	CHECK(plan[0].size == int64_t(FileAccess::get_size(path)));
+	CHECK_FALSE(DataSerializeBackend::has_no_records(*format, path, options));
+	const Ref<DataResult> read = DataSerializeBackend::read_file(*format, path, _make_items(0), options, Ref<Resource>());
+	REQUIRE(read.is_valid());
+	REQUIRE(read->is_ok());
+	CHECK(_item_names(read->get_value()) == PackedStringArray({ "item_0", "item_1", "item_2" }));
+
+	SUBCASE("The settings of the export reach the file") {
+		options->set("compression", 0);
+		written.clear();
+		REQUIRE(DataSerializeBackend::write_files(*format, path, _make_items(500), options, Ref<Resource>(), true, true, written, message) == OK);
+		const uint64_t plain_size = FileAccess::get_size(path);
+		options->set("compression", 1);
+		written.clear();
+		REQUIRE(DataSerializeBackend::write_files(*format, path, _make_items(500), options, Ref<Resource>(), true, true, written, message) == OK);
+		CHECK(FileAccess::get_size(path) < plain_size);
+	}
+
+	SUBCASE("A list of objects inside is refused with the way out, the old file stays") {
+		const PackedByteArray before = FileAccess::get_file_as_bytes(path);
+		Dictionary effect;
+		effect["power"] = 3;
+		Dictionary shop_item;
+		shop_item["item_name"] = "Sword";
+		shop_item["effects"] = Array({ effect });
+		Array shop;
+		shop.push_back(shop_item);
+		plan.clear();
+		CHECK(DataSerializeBackend::plan_files(*format, path, shop, options, Ref<Resource>(), true, true, plan, message) != OK);
+		CHECK(plan.is_empty());
+		CHECK(DataSerializeAsDialog::get_refusal(*format, message) == "\"effects\" is a list of objects. Parquet holds one flat table.\nLeave the variable out in Settings, or save as JSON.");
+		CHECK(DataSerializeAsDialog::get_refusal(*format, "The disk is full.") == "The disk is full.");
+		written.clear();
+		CHECK(DataSerializeBackend::write_files(*format, path, shop, options, Ref<Resource>(), true, true, written, message) != OK);
+		CHECK(written.is_empty());
+		CHECK(FileAccess::get_file_as_bytes(path) == before);
+	}
+
+	SUBCASE("Each column has its variable, its missing values or is skipped") {
+		Array drops;
+		for (int i = 0; i < 3; i++) {
+			Dictionary drop;
+			drop["item_name"] = vformat("item_%d", i);
+			if (i != 1) {
+				drop["hp"] = i;
+			}
+			drop["found_in"] = "Cave";
+			drops.push_back(drop);
+		}
+		written.clear();
+		REQUIRE(DataSerializeBackend::write_files(*format, path, drops, options, Ref<Resource>(), true, true, written, message) == OK);
+		const Vector<DataSerializeBackend::FileColumn> columns = DataSerializeBackend::get_file_columns(*format, path);
+		REQUIRE(columns.size() == 3);
+		const Variant item = _make_items(1)[0];
+		const char *names[] = { "item_name", "hp", "found_in" };
+		const char *variables[] = { "item_name", "hp", "" };
+		const char *notes[] = { "", "1 missing, keeps the default", "skipped, no such variable" };
+		for (int i = 0; i < 3; i++) {
+			CHECK(columns[i].name == names[i]);
+			const String variable = DataDeserializeFromDialog::find_variable(item, columns[i].name);
+			CHECK(variable == variables[i]);
+			CHECK(DataDeserializeFromDialog::get_column_note(columns[i], variable, true) == notes[i]);
+		}
+		CHECK(DataDeserializeFromDialog::find_variable(Dictionary(), "found_in") == "found_in"); // A plain record takes all.
+		const Ref<DataResult> loaded = DataSerializeBackend::read_file(*format, path, _make_items(0), options, Ref<Resource>());
+		REQUIRE(loaded->is_ok());
+		const Ref<SerializeBackendTestItem> second = Array(loaded->get_value())[1];
+		REQUIRE(second.is_valid());
+		CHECK(second->get_hp() == 10); // The default of the class.
+	}
+
+	SUBCASE("A file without records is empty, a file that is no Parquet gives the error of the reader") {
+		written.clear();
+		REQUIRE(DataSerializeBackend::write_files(*format, path, _make_items(0), options, Ref<Resource>(), true, true, written, message) == OK);
+		CHECK(DataSerializeBackend::has_no_records(*format, path, options));
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("no parquet");
+		file.unref();
+		CHECK_FALSE(DataSerializeBackend::has_no_records(*format, path, options));
+		CHECK(DataSerializeBackend::get_file_columns(*format, path).is_empty());
+		const Ref<DataResult> broken = DataSerializeBackend::read_plain(*format, path, options);
+		REQUIRE(broken.is_valid());
+		CHECK_FALSE(broken->is_ok());
+	}
+	DirAccess::remove_absolute(path);
 }
 
 // The plain values of `p_value` (objects as Dictionaries), as a read without a type gives them back.
