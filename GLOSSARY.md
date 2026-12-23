@@ -107,6 +107,9 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 **Class reference**: the XML description of a class in `doc/classes/<Class>.xml` (written as `--doctool` writes it; module classes in `modules/<module>/doc_classes/`) and one wiki page `Class-<Class>` per class. Files: `doc/classes/<Class>.xml`, `modules/<module>/doc_classes/`.
   Details: Mandatory for every new or changed class.
 
+**Clip** / **ClipRecordingOptions** (#958, #2594): a short recording of the running game, saved as WebM or GIF. The resource holds format, pictures per second, height, longest time, quality and sound; the project settings `display/clips/*` hold the same for clips without options. Files: `scene/resources/clip_recording_options.*`. Wiki: [Record-Clips](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Record-Clips).
+  Details: 0 pictures per second or 0 pixels fit the format. C++ only: `ClipRecordingOptions::create_from_project_settings()`. Not a movie of Movie Maker (`MovieWriter`): that one makes the game wait.
+
 **Clip writer** (`ClipWriter`, `ClipWriterGIF`, `ClipWriterWebM`, `ClipPicture`, #958): writes the pictures of a clip with their times, and the sound, to a file. C++ only. Files: `servers/movie_writer/clip_writer*.*`, `modules/webm/clip_writer_webm.*`. Tests: `tests/servers/test_clip_writer_gif.cpp`, `modules/webm/tests/test_clip_writer_webm.h`.
   Details: `ClipWriter::add_format()` puts a writer into the list by format, so a module can add its own. The data goes to `<path>.part`, only `close()` replaces the target. A GIF stores 256 colors per picture and only the changed part. A WebM has VP8 pictures and Opus sound at 48 kHz.
 

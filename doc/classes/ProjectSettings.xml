@@ -1080,6 +1080,27 @@
 		<member name="debug/shapes/paths/geometry_width" type="float" setter="" getter="" default="2.0">
 			Line width of the curve path geometry, visible when "Visible Paths" is enabled in the Debug menu.
 		</member>
+		<member name="display/clips/file_name" type="String" setter="" getter="" default="&quot;Clip {year}-{month}-{day} {hour}-{minute}-{second}&quot;">
+			The file name of clips, without extension, with the placeholders of [member display/screenshots/file_name]. Clips are saved in the folder of the screenshots, [member display/screenshots/folder]. If the file exists, [code] (2)[/code], [code] (3)[/code], … is added.
+		</member>
+		<member name="display/clips/format" type="int" setter="" getter="" default="0">
+			The kind of file of clips that are recorded without own [ClipRecordingOptions]: [code]0[/code] is a WebM with sound, [code]1[/code] a GIF. See [member ClipRecordingOptions.format].
+		</member>
+		<member name="display/clips/frames_per_second" type="int" setter="" getter="" default="0">
+			Pictures per second of clips without own [ClipRecordingOptions], at most 60. [code]0[/code] fits the format: WebM 30, GIF 15, GIF on the web 10. See [member ClipRecordingOptions.frames_per_second].
+		</member>
+		<member name="display/clips/max_height" type="int" setter="" getter="" default="0">
+			Largest height in pixels of clips without own [ClipRecordingOptions], from 16 to 4320. [code]0[/code] fits the format: WebM 720, GIF 480, GIF on the web 270. See [member ClipRecordingOptions.max_height].
+		</member>
+		<member name="display/clips/max_length" type="float" setter="" getter="" default="60.0">
+			Longest time in seconds of clips without own [ClipRecordingOptions], from 1 to 3600. Then the recording stops by itself and is saved. See [member ClipRecordingOptions.max_length].
+		</member>
+		<member name="display/clips/quality" type="float" setter="" getter="" default="0.75">
+			Quality of WebM clips without own [ClipRecordingOptions], from 0.01 to 1. See [member ClipRecordingOptions.quality].
+		</member>
+		<member name="display/clips/record_audio" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], WebM clips without own [ClipRecordingOptions] have the sound that the player hears. See [member ClipRecordingOptions.record_audio].
+		</member>
 		<member name="display/display_server/driver" type="String" setter="" getter="">
 			Sets the driver to be used by the display server. This property can not be edited directly, instead, set the driver using the platform-specific overrides.
 		</member>
