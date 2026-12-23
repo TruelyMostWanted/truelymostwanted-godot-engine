@@ -284,6 +284,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 **InputSettings** / **InputSettingsServer** (#19): settings domain for input options. Files: `servers/settings/input_settings*.*`. Wiki: [Input-Settings](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Input-Settings).
 
+**Interval** (#2460): base control for two values in order inside one range (`lower_value`, `upper_value`), as `Range` is for one. Draws nothing, scripts can extend it. Steps, minimum distance and uneven scale (`exp_edit`); until the scene tree it remembers both values as they were set, so a loaded scene has the saved ones. Files: `scene/gui/interval.*`. Wiki: [Class-Interval](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-Interval).
+
 ### K
 
 ### L
@@ -406,6 +408,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
   Details: No prefix means `p:`; entries can be mixed; only stored properties count; an unknown entry prints one warning; an empty filter writes all properties.
 
 ### R
+
+**RangeSlider** / **HRangeSlider** / **VRangeSlider** (#2461): slider with two handles on an `Interval`, lying or standing. Mouse, touch, wheel, keys and gamepad move one handle or the whole span, a screen reader reads and changes each handle; `drag_started`, `drag_ended`, `is_dragging()`. A theme item that no theme sets for it comes from `HSlider` or `VSlider`; own are `focus` and `grab_area_size`. Files: `scene/gui/range_slider.*`. Wiki: [Class-RangeSlider](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-RangeSlider).
 
 **Record** (#537): one entry of a table file as a `Dictionary` of the present cells: a CSV row, an INI section, a JSON/YAML/TOML list entry, a child element of the XML root. Files: `modules/*/*_reader.*`, `modules/*/*_writer.*`.
   Details: the reader of a format module (`JSONReader`, ...) reads them, its writer writes them.
@@ -639,6 +643,8 @@ One table per feature area; the first column is the term to search for.
 | Button for a duration (#2109) | `TimeSpanPickerButton` | `scene/gui/time_span_picker.*` | `tests/scene/test_time_span_picker.cpp` |
 | Dialog for a duration (#2112) | `TimeSpanDialog` | `scene/gui/time_span_dialog.*` | `tests/scene/test_time_span_dialog.cpp` |
 | Mute button for an audio bus (#953) | `AudioBusMuteButton` | `scene/gui/audio_bus_mute_button.*`, mutes with `AudioBusSliderImpl::read_bus_mute()` and `write_bus_mute()`; icons `scene/theme/icons/mute_button_*.svg` | `tests/scene/test_audio_bus_mute_button.cpp` |
+| Two values in one range (#2460) | `Interval` | `scene/gui/interval.*` | `tests/scene/test_interval.cpp` |
+| Slider with two handles (#2461) | `RangeSlider`, `HRangeSlider`, `VRangeSlider` | `scene/gui/range_slider.*` | `tests/scene/test_range_slider.cpp` |
 | Audio bus sliders | `AudioBusHSlider`, `AudioBusVSlider` | `scene/gui/audio_bus_slider.*` (shared `AudioBusSliderImpl`), used by `editor/inspector/audio_bus_settings_editor_plugin.cpp`; `AudioWaveform` draws the Subtitles dock timeline waveform (`editor/audio/subtitles_dock.cpp`) | `tests/scene/test_audio_bus_slider.cpp` |
 | Project settings migration | `ProjectSettingsMigration` | `core/config/project_settings_migration.*` | `tests/core/config/test_project_settings_migration.cpp` |
 | Project Settings tabs | `LocalizationSettingsEditor`, `PreloadsSettingsEditor` | `editor/settings/localization_settings_editor.*`, `editor/settings/preloads_settings_editor.*` | `tests/editor/settings/test_project_settings_tabs.cpp` |

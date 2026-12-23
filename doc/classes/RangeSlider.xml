@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="RangeSlider" inherits="Interval" api_type="core" keywords="range, span, two handles, filter, minimum, maximum" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Abstract base class for sliders with two handles, with which a player picks a lower and an upper value inside one range.
+	</brief_description>
+	<description>
+		Put an [HRangeSlider] or a [VRangeSlider] into your scene. [RangeSlider] itself is abstract. The range, the two values and their signals come from [Interval]: the whole range goes from [member Interval.min_value] to [member Interval.max_value], the two handles are [member Interval.lower_value] and [member Interval.upper_value].
+		[b]Order:[/b] a handle stops at the other one, or at [member Interval.min_distance] before it. It never pushes it and they never swap.
+		[b]Press:[/b] a handle comes first. If the areas of both handles cover the pointer, the nearer one is taken. The part between the areas moves both handles, and their distance in values stays. A press on the empty track brings the nearest handle there and drags it on. The pressed handle gets the focus.
+		[b]One spot:[/b] while the handles overlap on the screen, the first movement of 4 pixels decides. Towards smaller values it takes the lower handle, towards larger values the upper one. This counts in values, so it is also right when the slider stands or is mirrored. At an end only one direction is possible, so the player is never stuck.
+		[b]Keys:[/b] the arrows along the slider move the handle with the focus. Shift and an arrow moves both. Home and End go as far as the handle can: to the end of the range, or to the other handle.
+		[b]Tab:[/b] goes to the lower handle, the upper handle, then the next control. Shift+Tab goes the same way back. Enter, Space or A on a gamepad switch the handle. The arrows across the slider leave it. [member Control.focus_mode] is [constant Control.FOCUS_ALL] from the start, as in [Slider].
+		[b]Wheel:[/b] moves the handle nearest to the pointer, see [member scrollable].
+		[b]Touch:[/b] one finger drags. A second finger is ignored. Make the handles larger with [theme_item grab_area_size].
+		[b]Right to left:[/b] an [HRangeSlider] is mirrored, the lower handle is on the right. The arrow keys move the handle the way they point.
+		[b]Screen reader:[/b] each handle is a slider of its own, "Lower value" and "Upper value", with its value and its limits. Both names go through the translations of the game.
+		[b]Threads:[/b] like every control in the scene tree, use it only on the main thread. From another thread, use [method Object.call_deferred]. It works the same on all platforms and on the web.
+		[b]Theme:[/b] if no theme has an item for [HRangeSlider], the one of [HSlider] is used, and for [VRangeSlider] the one of [VSlider]. So the slider fits a game that has styled only its normal sliders. [theme_item focus] and [theme_item grab_area_size] have their own defaults.
+		[codeblocks]
+		[gdscript]
+		func _ready():
+			var slider = HRangeSlider.new()
+			slider.max_value = 100000
+			slider.set_values(1000, 25000)
+			slider.values_changed.connect(_on_slider_values_changed)
+			add_child(slider)
+
+		func _on_slider_values_changed(lower, upper):
+			print(lower, " to ", upper)
+		[/gdscript]
+		[csharp]
+		public override void _Ready()
+		{
+		    var slider = new HRangeSlider();
+		    slider.MaxValue = 100000;
+		    slider.SetValues(lower: 1000, upper: 25000);
+		    slider.ValuesChanged += OnSliderValuesChanged;
+		    AddChild(node: slider);
+		}
+
+		private void OnSliderValuesChanged(double lower, double upper)
+		{
+		    GD.Print($"{lower} to {upper}");
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="is_dragging" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] from [signal drag_started] until just before [signal drag_ended]. Use it in [signal Interval.values_changed] to tell a drag from a key press, the wheel or code.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="custom_arrow_step" type="float" setter="set_custom_arrow_step" getter="get_custom_arrow_step" default="0.0">
+			How far one press of an arrow key, one step of a held gamepad direction or one notch of the wheel moves a handle. A handle always moves by whole [member Interval.step], rounded up, at least one.
+			[code]0[/code] means one hundredth of the slider: from 0 to 100,000 that is 1,000, and 100 presses cross any range. With [member Interval.exp_edit] it is one hundredth of the way on the screen. For exact control, set it to the same number as [member Interval.step]. A negative number counts as 0.
+		</member>
+		<member name="editable" type="bool" setter="set_editable" getter="is_editable" default="true">
+			If [code]false[/code], the player cannot change anything and the handles are pale. Code still can. Setting it to [code]false[/code] during a drag ends the drag.
+		</member>
+		<member name="scrollable" type="bool" setter="set_scrollable" getter="is_scrollable" default="true">
+			If [code]true[/code], the wheel moves the handle nearest to the pointer. Switch it off inside a [ScrollContainer], so the wheel scrolls the page.
+		</member>
+		<member name="tick_count" type="int" setter="set_tick_count" getter="get_tick_count" default="0">
+			Number of ticks, evenly spread along the slider, including the two at the ends. With [member Interval.exp_edit], the values between two ticks are therefore not equally large. Below 2, no tick is shown.
+		</member>
+		<member name="ticks_on_borders" type="bool" setter="set_ticks_on_borders" getter="get_ticks_on_borders" default="false">
+			If [code]true[/code], the first and the last tick are shown too.
+		</member>
+		<member name="ticks_position" type="int" setter="set_ticks_position" getter="get_ticks_position" enum="Slider.TickPosition" default="0">
+			On which side the ticks are: bottom or right, top or left, both, or in the center. A number outside of the enumeration gives an error in the console and changes nothing.
+		</member>
+	</members>
+	<signals>
+		<signal name="drag_ended">
+			<param index="0" name="value_changed" type="bool" />
+			<description>
+				Emitted when the player lets go. [param value_changed] is [code]true[/code] if one of the values is different from the start of the drag. Every [signal drag_started] is followed by it, also if the slider is hidden, locked or removed from the scene during the drag. Not emitted for keys and the wheel.
+			</description>
+		</signal>
+		<signal name="drag_started">
+			<description>
+				Emitted when the player presses a handle, the part between them or the track, before any value changes. Not emitted for keys and the wheel.
+			</description>
+		</signal>
+	</signals>
+	<theme_items>
+		<theme_item name="center_grabber" data_type="constant" type="int" default="0">
+			As in [Slider]: with [code]1[/code], the middle of a handle reaches the end of the track.
+		</theme_item>
+		<theme_item name="grab_area_size" data_type="constant" type="int" default="0">
+			Width and height in pixels of the area in which a press takes a handle, at least as large as its icon. The slider is at least that high, or that wide when it stands. Use 44 for touch. A negative number counts as 0. The default theme sets 24 for [HRangeSlider] and [VRangeSlider].
+		</theme_item>
+		<theme_item name="grabber_max_size" data_type="constant" type="int" default="0">
+			As in [Slider]: largest size of a handle, [code]0[/code] means no limit.
+		</theme_item>
+		<theme_item name="grabber_offset" data_type="constant" type="int" default="0">
+			As in [Slider]: moves the handles across the track.
+		</theme_item>
+		<theme_item name="tick_max_size" data_type="constant" type="int" default="0">
+			As in [Slider]: largest size of a tick, [code]0[/code] means no limit.
+		</theme_item>
+		<theme_item name="tick_offset" data_type="constant" type="int" default="0">
+			As in [Slider]: moves the ticks across the track.
+		</theme_item>
+		<theme_item name="grabber" data_type="icon" type="Texture2D">
+			A handle.
+		</theme_item>
+		<theme_item name="grabber_disabled" data_type="icon" type="Texture2D">
+			A handle when [member editable] is [code]false[/code].
+		</theme_item>
+		<theme_item name="grabber_highlight" data_type="icon" type="Texture2D">
+			The handle under the pointer, dragged or with the focus.
+		</theme_item>
+		<theme_item name="tick" data_type="icon" type="Texture2D">
+			A tick.
+		</theme_item>
+		<theme_item name="drag_ended_sound" data_type="sound" type="AudioStream">
+			Played when the player lets go, as in [Slider].
+		</theme_item>
+		<theme_item name="drag_started_sound" data_type="sound" type="AudioStream">
+			Played when a drag begins, as in [Slider].
+		</theme_item>
+		<theme_item name="focus_sound" data_type="sound" type="AudioStream">
+			Played when the slider gets the focus by keyboard or gamepad, as in [Slider].
+		</theme_item>
+		<theme_item name="value_change_rejected_sound" data_type="sound" type="AudioStream">
+			Played when a key, the gamepad or the wheel should move a handle that cannot go further, as in [Slider].
+		</theme_item>
+		<theme_item name="value_changed_sound" data_type="sound" type="AudioStream">
+			Played when a key, the gamepad or the wheel moves a handle, as in [Slider].
+		</theme_item>
+		<theme_item name="focus" data_type="style" type="StyleBox">
+			The frame around the handle that the keys move. Not in [Slider].
+		</theme_item>
+		<theme_item name="grabber_area" data_type="style" type="StyleBox">
+			The part between the handles.
+		</theme_item>
+		<theme_item name="grabber_area_highlight" data_type="style" type="StyleBox">
+			The part between the handles, under the pointer or dragged.
+		</theme_item>
+		<theme_item name="slider" data_type="style" type="StyleBox">
+			The track.
+		</theme_item>
+	</theme_items>
+</class>

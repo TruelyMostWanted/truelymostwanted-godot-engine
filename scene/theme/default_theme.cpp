@@ -625,6 +625,16 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_constant("grabber_offset", "VSlider", 0);
 	theme->set_constant("tick_offset", "VSlider", 0);
 
+	// HRangeSlider, VRangeSlider (#1316): every other item comes from HSlider or VSlider.
+
+	const Ref<StyleBoxFlat> style_range_slider_focus = make_flat_stylebox(style_focus_color, 0, 0, 0, 0, 11, false, 2);
+	style_range_slider_focus->set_expand_margin_all(Math::round(3 * scale));
+
+	for (const char *type : { "HRangeSlider", "VRangeSlider" }) {
+		theme->set_stylebox("focus", type, style_range_slider_focus);
+		theme->set_constant("grab_area_size", type, Math::round(24 * scale));
+	}
+
 	// SpinBox
 
 	theme->set_icon("updown", "SpinBox", empty_icon);
