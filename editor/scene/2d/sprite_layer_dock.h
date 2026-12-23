@@ -142,6 +142,8 @@ private:
 	void _update();
 	void _update_theme();
 	void _update_tool_settings();
+	void _update_view();
+	void _tool_pressed();
 	void _update_note(const String &p_foreign_scene);
 	void _update_tiles();
 	void _update_selection();
@@ -163,6 +165,20 @@ protected:
 
 public:
 	void edit(SpriteLayer *p_layer);
+
+	// For the 2D view. The tools only work while they are shown and not gray.
+	bool is_editable() const;
+	Tool get_tool() const;
+	bool is_flip_x() const;
+	bool is_flip_y() const;
+	real_t get_snap() const; // 0 = off.
+	int32_t get_chosen_entry() const; // The one that was clicked last, -1 = none.
+	StringName get_chosen_animation() const; // Empty = the one of the entry.
+	bool press_shortcut(const Ref<InputEvent> &p_event);
+
+	// What is kept per layer in the editor state of the scene.
+	Dictionary get_tool_state() const;
+	void set_tool_state(const Dictionary &p_state);
 
 	bool can_drop_data_fw(const Point2 &p_point, const Variant &p_data, Control *p_from) const;
 	void drop_data_fw(const Point2 &p_point, const Variant &p_data, Control *p_from);

@@ -40,6 +40,7 @@
 #include "editor/file_system/editor_file_system.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/gui/editor_spin_slider.h"
+#include "editor/scene/canvas_item_editor_plugin.h"
 #include "editor/settings/editor_command_palette.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
@@ -371,6 +372,82 @@ void SpriteLayerDock::_update() {
 void SpriteLayerDock::_update_tool_settings() {
 	const Button *place_button = tool_buttons[TOOL_PLACE];
 	snap_settings->set_visible(place_button->is_pressed() && !place_button->is_disabled());
+	_update_view();
+}
+
+void SpriteLayerDock::_update_view() {
+	if (is_visible_in_tree()) {
+		CanvasItemEditor::get_singleton()->update_viewport();
+	}
+}
+
+void SpriteLayerDock::_tool_pressed() {
+	// The tools need the clicks that the 2D view would use to move or turn nodes.
+	CanvasItemEditor::get_singleton()->set_current_tool(CanvasItemManipulator::TOOL_SELECT);
+}
+
+bool SpriteLayerDock::is_editable() const {
+	return is_visible_in_tree() && !tool_buttons[TOOL_SELECT]->is_disabled();
+}
+
+SpriteLayerDock::Tool SpriteLayerDock::get_tool() const {
+	for (int i = 0; i < TOOL_MAX; i++) {
+		if (tool_buttons[i]->is_pressed()) {
+			return Tool(i);
+		}
+	}
+	return TOOL_SELECT;
+}
+
+bool SpriteLayerDock::is_flip_x() const {
+	return flip_x_button->is_pressed();
+}
+
+bool SpriteLayerDock::is_flip_y() const {
+	return flip_y_button->is_pressed();
+}
+
+real_t SpriteLayerDock::get_snap() const {
+	return snap_button->is_pressed() ? snap_step->get_value() : 0;
+}
+
+int32_t SpriteLayerDock::get_chosen_entry() const {
+	return selected_entries.is_empty() ? -1 : selected_entries[selected_entries.size() - 1];
+}
+
+StringName SpriteLayerDock::get_chosen_animation() const {
+	if (selected_entries.size() != 1 || sprite_set.is_null() || !animation_list->is_anything_selected()) {
+		return StringName();
+	}
+	const Ref<SpriteSetEntry> entry = sprite_set->get_entry(selected_entries[0]);
+	const StringName chosen = animation_list->get_item_text(animation_list->get_selected_items()[0]);
+	// The sprite follows the entry unless another animation is chosen.
+	return entry.is_null() || chosen == entry->resolve_animation() ? StringName() : chosen;
+}
+
+bool SpriteLayerDock::press_shortcut(const Ref<InputEvent> &p_event) {
+	for (Button *button : { tool_buttons[TOOL_SELECT], tool_buttons[TOOL_PLACE], tool_buttons[TOOL_SCATTER], tool_buttons[TOOL_ERASE], flip_x_button, flip_y_button }) {
+		if (!button->is_disabled() && button->get_shortcut().is_valid() && button->get_shortcut()->matches_event(p_event)) {
+			button->set_pressed(button->get_button_group().is_valid() || !button->is_pressed());
+			return true;
+		}
+	}
+	return false;
+}
+
+Dictionary SpriteLayerDock::get_tool_state() const {
+	Dictionary state;
+	state["tool"] = get_tool();
+	state["snap"] = snap_button->is_pressed();
+	state["snap_step"] = snap_step->get_value();
+	return state;
+}
+
+void SpriteLayerDock::set_tool_state(const Dictionary &p_state) {
+	const int tool = p_state.get("tool", TOOL_PLACE);
+	tool_buttons[tool >= 0 && tool < TOOL_MAX ? tool : TOOL_PLACE]->set_pressed(true);
+	snap_button->set_pressed(p_state.get("snap", false));
+	snap_step->set_value(p_state.get("snap_step", 16));
 }
 
 void SpriteLayerDock::_update_note(const String &p_foreign_scene) {
@@ -767,6 +844,7 @@ SpriteLayerDock::SpriteLayerDock() {
 	for (Button *button : tool_buttons) {
 		button->set_button_group(tool_group);
 		button->connect(SceneStringName(toggled), callable_mp(this, &SpriteLayerDock::_update_tool_settings).unbind(1));
+		button->connect(SceneStringName(pressed), callable_mp(this, &SpriteLayerDock::_tool_pressed));
 	}
 
 	tool_box->add_child(memnew(VSeparator));
@@ -774,6 +852,9 @@ SpriteLayerDock::SpriteLayerDock() {
 	flip_y_button = _add_toolbar_button(tool_box, TTRC("Flip Vertically"), ED_SHORTCUT("sprite_layer_editor/flip_vertically", TTRC("Flip Sprite Vertically"), Key::Y));
 	tool_box->add_child(memnew(VSeparator));
 	snap_button = _add_toolbar_button(tool_box, TTRC("Snap to Grid"));
+	for (Button *button : { flip_x_button, flip_y_button, snap_button }) {
+		button->connect(SceneStringName(toggled), callable_mp(this, &SpriteLayerDock::_update_view).unbind(1));
+	}
 
 	snap_settings = memnew(HBoxContainer);
 	toolbar->add_child(snap_settings);
@@ -790,6 +871,7 @@ SpriteLayerDock::SpriteLayerDock() {
 	snap_step->set_value(16);
 	snap_step->set_custom_minimum_size(Size2(70, 0) * EDSCALE);
 	snap_step->set_accessibility_name(TTRC("Snap"));
+	snap_step->connect(SceneStringName(value_changed), callable_mp(this, &SpriteLayerDock::_update_view).unbind(1));
 	snap_settings->add_child(snap_step);
 
 	Control *spacer = memnew(Control);
