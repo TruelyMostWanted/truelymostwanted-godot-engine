@@ -164,6 +164,42 @@ static int64_t _date_time_local_clock(const DateTime &p_date) {
 	return _date_time_to_clock(p_date.unix_microseconds, offset_minutes);
 }
 
+// The moment when the clock of the zone shows another time.
+static int64_t _date_time_move_clock(int64_t p_unix_microseconds, int64_t p_clock, int64_t p_offset_minutes) {
+	int64_t zone = p_offset_minutes;
+	const int64_t old_clock = _date_time_to_clock(p_unix_microseconds, zone);
+	// On the same day the second of two equal clock times keeps its offset, so 02:30 does not fall back into the first half.
+	if (_date_time_days(old_clock) == _date_time_days(p_clock) && _date_time_from_clock(old_clock, p_offset_minutes) != p_unix_microseconds) {
+		const int64_t moved = p_unix_microseconds + p_clock - old_clock;
+		zone = p_offset_minutes;
+		if (_date_time_is_in_range(moved) && _date_time_to_clock(moved, zone) == p_clock) {
+			return moved;
+		}
+	}
+	return _date_time_limit(_date_time_from_clock(p_clock, p_offset_minutes));
+}
+
+// Another day at the same clock time. Too large a day becomes the last one of the month.
+static int64_t _date_time_move_date(int64_t p_unix_microseconds, int64_t p_year, int64_t p_month, int64_t p_day, int64_t p_offset_minutes) {
+	int64_t zone = p_offset_minutes;
+	const int64_t time_of_day = _date_time_time_of_day(_date_time_to_clock(p_unix_microseconds, zone));
+	const int64_t day = MIN(p_day, _date_time_month_days(p_year, p_month));
+	return _date_time_move_clock(p_unix_microseconds, _date_time_join(_date_time_days_from_civil(p_year, p_month, day), time_of_day), p_offset_minutes);
+}
+
+static bool _date_time_can_set(const DateTime &p_date, const char *p_part, int64_t p_number, int64_t p_min, int64_t p_max) {
+	ERR_FAIL_COND_V_MSG(p_date.is_empty(), false, vformat("Cannot set the %s of an empty DateTime, it stays empty. Use change_date() first.", p_part));
+	ERR_FAIL_COND_V_MSG(p_number < p_min || p_number > p_max, false, vformat("Cannot set the %s of this DateTime to %d, only %d to %d are possible. It is unchanged.", p_part, p_number, p_min, p_max));
+	return true;
+}
+
+// The fraction is cut off. Every number that is too large for a part stays too large.
+static bool _date_time_to_whole(double p_number, int64_t &r_whole) {
+	ERR_FAIL_COND_V_MSG(Math::is_nan(p_number), false, "Cannot set a part of a DateTime to NAN, it is unchanged.");
+	r_whole = int64_t(CLAMP(p_number, -1e12, 1e12));
+	return true;
+}
+
 DateTime DateTime::from_parts(int64_t p_year, int64_t p_month, int64_t p_day, int64_t p_hour, int64_t p_minute, int64_t p_second, int64_t p_offset_minutes) {
 	ERR_FAIL_COND_V_MSG(p_year < 1 || p_year > 9999, DateTime(), vformat("Cannot create a DateTime with year %d, only 1 to 9999 are possible. It is empty.", p_year));
 	ERR_FAIL_COND_V_MSG(p_month < 1 || p_month > 12, DateTime(), vformat("Cannot create a DateTime with month %d, only 1 to 12 are possible. It is empty.", p_month));
@@ -240,6 +276,128 @@ int64_t DateTime::get_microsecond() const {
 
 int64_t DateTime::get_weekday() const {
 	return is_set ? _date_time_weekday(_date_time_days(_date_time_local_clock(*this))) : 0;
+}
+
+void DateTime::set_year(int64_t p_year) {
+	if (_date_time_can_set(*this, "year", p_year, 1, 9999)) {
+		unix_microseconds = _date_time_move_date(unix_microseconds, p_year, get_month(), get_day(), LOCAL_TIME);
+	}
+}
+
+void DateTime::set_year(double p_year) {
+	int64_t whole = 0;
+	if (_date_time_to_whole(p_year, whole)) {
+		set_year(whole);
+	}
+}
+
+void DateTime::set_month(int64_t p_month) {
+	if (_date_time_can_set(*this, "month", p_month, 1, 12)) {
+		unix_microseconds = _date_time_move_date(unix_microseconds, get_year(), p_month, get_day(), LOCAL_TIME);
+	}
+}
+
+void DateTime::set_month(double p_month) {
+	int64_t whole = 0;
+	if (_date_time_to_whole(p_month, whole)) {
+		set_month(whole);
+	}
+}
+
+void DateTime::set_day(int64_t p_day) {
+	const int64_t month_days = is_set ? _date_time_month_days(get_year(), get_month()) : 0;
+	if (_date_time_can_set(*this, "day", p_day, 1, month_days)) {
+		unix_microseconds = _date_time_move_date(unix_microseconds, get_year(), get_month(), p_day, LOCAL_TIME);
+	}
+}
+
+void DateTime::set_day(double p_day) {
+	int64_t whole = 0;
+	if (_date_time_to_whole(p_day, whole)) {
+		set_day(whole);
+	}
+}
+
+void DateTime::set_hour(int64_t p_hour) {
+	if (_date_time_can_set(*this, "hour", p_hour, 0, 23)) {
+		const int64_t clock = _date_time_local_clock(*this) + (p_hour - get_hour()) * DATE_TIME_HOUR;
+		unix_microseconds = _date_time_move_clock(unix_microseconds, clock, LOCAL_TIME);
+	}
+}
+
+void DateTime::set_hour(double p_hour) {
+	int64_t whole = 0;
+	if (_date_time_to_whole(p_hour, whole)) {
+		set_hour(whole);
+	}
+}
+
+void DateTime::set_minute(int64_t p_minute) {
+	if (_date_time_can_set(*this, "minute", p_minute, 0, 59)) {
+		const int64_t clock = _date_time_local_clock(*this) + (p_minute - get_minute()) * DATE_TIME_MINUTE;
+		unix_microseconds = _date_time_move_clock(unix_microseconds, clock, LOCAL_TIME);
+	}
+}
+
+void DateTime::set_minute(double p_minute) {
+	int64_t whole = 0;
+	if (_date_time_to_whole(p_minute, whole)) {
+		set_minute(whole);
+	}
+}
+
+// These parts are the same in every zone, and the result stays in the same minute.
+void DateTime::set_second(int64_t p_second) {
+	if (_date_time_can_set(*this, "second", p_second, 0, 59)) {
+		unix_microseconds += (p_second - get_second()) * DATE_TIME_SECOND;
+	}
+}
+
+void DateTime::set_second(double p_second) {
+	int64_t whole = 0;
+	if (_date_time_to_whole(p_second, whole)) {
+		set_second(whole);
+	}
+}
+
+void DateTime::set_millisecond(int64_t p_millisecond) {
+	if (_date_time_can_set(*this, "millisecond", p_millisecond, 0, 999)) {
+		unix_microseconds += (p_millisecond - get_millisecond()) * DATE_TIME_MILLISECOND;
+	}
+}
+
+void DateTime::set_millisecond(double p_millisecond) {
+	int64_t whole = 0;
+	if (_date_time_to_whole(p_millisecond, whole)) {
+		set_millisecond(whole);
+	}
+}
+
+void DateTime::set_microsecond(int64_t p_microsecond) {
+	if (_date_time_can_set(*this, "microsecond", p_microsecond, 0, 999)) {
+		unix_microseconds += p_microsecond - get_microsecond();
+	}
+}
+
+void DateTime::set_microsecond(double p_microsecond) {
+	int64_t whole = 0;
+	if (_date_time_to_whole(p_microsecond, whole)) {
+		set_microsecond(whole);
+	}
+}
+
+void DateTime::change_date(int64_t p_year, int64_t p_month, int64_t p_day, int64_t p_offset_minutes) {
+	const int64_t month_days = days_in_month(p_year, p_month);
+	if (month_days == 0) {
+		return; // The error is printed.
+	}
+	ERR_FAIL_COND_MSG(p_day < 1 || p_day > month_days, vformat("Cannot change a DateTime to day %d, this month has the days 1 to %d. It is unchanged.", p_day, month_days));
+	ERR_FAIL_COND_MSG(!_date_time_is_offset_valid(p_offset_minutes), DATE_TIME_OFFSET_ERROR);
+	if (is_set) {
+		unix_microseconds = _date_time_move_date(unix_microseconds, p_year, p_month, p_day, p_offset_minutes);
+	} else {
+		*this = from_parts(p_year, p_month, p_day, 0, 0, 0, p_offset_minutes);
+	}
 }
 
 double DateTime::get_unix_time() const {

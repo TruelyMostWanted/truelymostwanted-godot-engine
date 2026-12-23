@@ -68,6 +68,28 @@ struct [[nodiscard]] DateTime {
 	int64_t get_microsecond() const;
 	int64_t get_weekday() const;
 
+	// Replaces one part in local time, the clock time stays. The day is at most the last one of the month. A number the part
+	// cannot have, NaN and no date change nothing and print an error. The fraction of a `double` is cut off.
+	void set_year(int64_t p_year);
+	void set_year(double p_year);
+	void set_month(int64_t p_month);
+	void set_month(double p_month);
+	void set_day(int64_t p_day);
+	void set_day(double p_day);
+	void set_hour(int64_t p_hour);
+	void set_hour(double p_hour);
+	void set_minute(int64_t p_minute);
+	void set_minute(double p_minute);
+	void set_second(int64_t p_second);
+	void set_second(double p_second);
+	void set_millisecond(int64_t p_millisecond);
+	void set_millisecond(double p_millisecond);
+	void set_microsecond(int64_t p_microsecond);
+	void set_microsecond(double p_microsecond);
+
+	// Replaces the day, the clock time stays. No date becomes that day at 00:00.
+	void change_date(int64_t p_year, int64_t p_month, int64_t p_day, int64_t p_offset_minutes = LOCAL_TIME);
+
 	double get_unix_time() const;
 	constexpr int64_t get_unix_microseconds() const { return unix_microseconds; }
 
