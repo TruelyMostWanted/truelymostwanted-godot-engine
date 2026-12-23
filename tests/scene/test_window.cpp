@@ -33,6 +33,9 @@
 TEST_FORCE_LINK(test_window)
 
 #include "core/input/input_map.h" // IWYU pragma: keep // Used by `SEND_GUI_MOUSE_MOTION_EVENT` macro.
+#include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
+#include "core/object/message_queue.h"
 #include "scene/gui/control.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
@@ -58,6 +61,37 @@ protected:
 
 public:
 	bool mouse_over = false;
+};
+
+// Writes the mode signals of a window into one list, so that their order is visible.
+class ModeSignalRecorder : public Object {
+	GDCLASS(ModeSignalRecorder, Object);
+
+	Vector<String> names;
+
+	void _record(const String &p_name) { names.push_back(p_name); }
+
+public:
+	void watch(Window *p_window) {
+		for (const char *name : { "minimized", "maximized", "restored" }) {
+			p_window->connect(name, callable_mp(this, &ModeSignalRecorder::_record).bind(String(name)));
+		}
+	}
+
+	void clear() {
+		MessageQueue::get_singleton()->flush();
+		names.clear();
+	}
+
+	// The signals since the last call, after all deferred calls.
+	String take() {
+		MessageQueue::get_singleton()->flush();
+		const String taken = String(", ").join(names);
+		names.clear();
+		return taken;
+	}
+
+	bool is_empty() const { return names.is_empty(); }
 };
 
 TEST_CASE("[SceneTree][Window]") {
@@ -107,6 +141,117 @@ TEST_CASE("[SceneTree][Window]") {
 		CHECK(root->get_size() == old_size);
 		CHECK(ds->window_get_size() == old_size);
 	}
+}
+
+TEST_CASE("[SceneTree][Window] Signals of a changed mode") {
+	Window *root = SceneTree::get_singleton()->get_root();
+	ModeSignalRecorder recorder;
+	recorder.watch(root);
+
+	// The subcases share the root window, each one starts windowed.
+	root->set_mode(Window::MODE_WINDOWED);
+	recorder.clear();
+
+	SUBCASE("Any mode to minimized") {
+		for (Window::Mode mode : { Window::MODE_WINDOWED, Window::MODE_MAXIMIZED, Window::MODE_FULLSCREEN, Window::MODE_EXCLUSIVE_FULLSCREEN }) {
+			root->set_mode(mode);
+			recorder.clear();
+			root->set_mode(Window::MODE_MINIMIZED);
+			CHECK(recorder.is_empty()); // Not inside the line that sets the mode.
+			CHECK(recorder.take() == "minimized");
+			CHECK(root->get_mode() == Window::MODE_MINIMIZED);
+			CHECK_FALSE(DisplayServer::get_singleton()->can_any_window_draw());
+		}
+	}
+
+	SUBCASE("Minimized to windowed or fullscreen") {
+		for (Window::Mode mode : { Window::MODE_WINDOWED, Window::MODE_FULLSCREEN, Window::MODE_EXCLUSIVE_FULLSCREEN }) {
+			root->set_mode(Window::MODE_MINIMIZED);
+			recorder.clear();
+			root->set_mode(mode);
+			CHECK(recorder.take() == "restored");
+			CHECK(DisplayServer::get_singleton()->can_any_window_draw());
+		}
+	}
+
+	SUBCASE("Minimized to maximized") {
+		root->set_mode(Window::MODE_MINIMIZED);
+		recorder.clear();
+		root->set_mode(Window::MODE_MAXIMIZED);
+		CHECK(recorder.take() == "restored, maximized");
+	}
+
+	SUBCASE("Windowed or fullscreen to maximized") {
+		root->set_mode(Window::MODE_MAXIMIZED);
+		CHECK(recorder.take() == "maximized");
+		root->set_mode(Window::MODE_FULLSCREEN);
+		recorder.clear();
+		root->set_mode(Window::MODE_MAXIMIZED);
+		CHECK(recorder.take() == "maximized");
+	}
+
+	SUBCASE("Maximized or fullscreen to windowed") {
+		for (Window::Mode mode : { Window::MODE_MAXIMIZED, Window::MODE_FULLSCREEN, Window::MODE_EXCLUSIVE_FULLSCREEN }) {
+			root->set_mode(mode);
+			recorder.clear();
+			root->set_mode(Window::MODE_WINDOWED);
+			CHECK(recorder.take() == "restored");
+		}
+	}
+
+	SUBCASE("Windowed or maximized to fullscreen, and between the two kinds of fullscreen") {
+		root->set_mode(Window::MODE_FULLSCREEN);
+		CHECK(recorder.take() == "");
+		root->set_mode(Window::MODE_EXCLUSIVE_FULLSCREEN);
+		CHECK(recorder.take() == "");
+		root->set_mode(Window::MODE_MAXIMIZED);
+		recorder.clear();
+		root->set_mode(Window::MODE_FULLSCREEN);
+		CHECK(recorder.take() == "");
+	}
+
+	SUBCASE("The mode it already has") {
+		for (Window::Mode mode : { Window::MODE_WINDOWED, Window::MODE_MAXIMIZED, Window::MODE_MINIMIZED }) {
+			root->set_mode(mode);
+			recorder.clear();
+			root->set_mode(mode);
+			CHECK(recorder.take() == "");
+		}
+	}
+
+	SUBCASE("Minimized and back before the signals are sent") {
+		root->set_mode(Window::MODE_MINIMIZED);
+		root->set_mode(Window::MODE_WINDOWED);
+		CHECK(recorder.take() == "");
+	}
+}
+
+TEST_CASE("[SceneTree][Window] No mode signals when a window opens or hides") {
+	Window *root = SceneTree::get_singleton()->get_root();
+	root->set_embedding_subwindows(false);
+
+	Window *w = memnew(Window);
+	ModeSignalRecorder recorder;
+	recorder.watch(w);
+	w->set_mode(Window::MODE_MAXIMIZED);
+	root->add_child(w);
+	REQUIRE_FALSE(w->is_embedded());
+	CHECK(recorder.take() == "");
+
+	// The display server reports the mode the window was opened with.
+	w->set_mode(Window::MODE_MAXIMIZED);
+	CHECK(recorder.take() == "");
+
+	w->set_mode(Window::MODE_MINIMIZED);
+	w->hide();
+	CHECK(recorder.take() == "");
+
+	memdelete(w);
+}
+
+TEST_CASE("[Window] The mode event is the last window event") {
+	CHECK(int(DisplayServerEnums::WINDOW_EVENT_MODE_CHANGED) == 10);
+	CHECK(ClassDB::get_integer_constant("DisplayServer", "WINDOW_EVENT_MODE_CHANGED") == 10);
 }
 
 } // namespace TestWindow

@@ -27,7 +27,7 @@
 		SQLiteSerializer.SerializeToTable(db, "items", items, options);
 		[/csharp]
 		[/codeblocks]
-		Errors: a [code]null[/code] or closed database gives [constant ERR_UNCONFIGURED], a read-only database [constant ERR_FILE_CANT_WRITE], a table name that is empty, holds a [code].[/code] or starts with [code]sqlite_[/code] [constant ERR_INVALID_PARAMETER], a variable named [code]key[/code], [code]index[/code], [code]parent[/code] or [code]value[/code] [constant ERR_DUPLICATE_SYMBOL], a database held by a request [constant ERR_BUSY].
+		Errors: a [code]null[/code] or closed database gives [constant ERR_UNCONFIGURED], a read-only database [constant ERR_FILE_CANT_WRITE] ([constant ERR_READ_ONLY] if [member ProjectSettings.application/run/specific_errors] is on), a table name that is empty, holds a [code].[/code] or starts with [code]sqlite_[/code] [constant ERR_INVALID_PARAMETER], a variable named [code]key[/code], [code]index[/code], [code]parent[/code] or [code]value[/code] [constant ERR_DUPLICATE_SYMBOL], a database held by a request [constant ERR_BUSY].
 	</description>
 	<tutorials>
 		<link title="SQLite">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/SQLite</link>

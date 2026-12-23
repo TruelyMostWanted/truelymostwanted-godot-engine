@@ -808,6 +808,8 @@ void Window::_make_window() {
 	_update_window_callbacks();
 
 	RS::get_singleton()->viewport_set_update_mode(get_viewport_rid(), RSE::VIEWPORT_UPDATE_WHEN_VISIBLE);
+	// The requested mode: a display server may still answer "windowed" until the window is on the screen.
+	reported_mode = mode;
 	DisplayServer::get_singleton()->show_window(window_id);
 }
 
@@ -991,6 +993,41 @@ void Window::_event_callback(DisplayServerEnums::WindowEvent p_event) {
 			_propagate_window_notification(this, NOTIFICATION_WM_OUTPUT_MAX_LINEAR_VALUE_CHANGED);
 			emit_signal(SNAME("output_max_linear_value_changed"), get_output_max_linear_value());
 		} break;
+		case DisplayServerEnums::WINDOW_EVENT_MODE_CHANGED: {
+			// Deferred: a display server may pass through other modes on its way to the new one.
+			callable_mp(this, &Window::_report_mode).call_deferred();
+		} break;
+	}
+}
+
+void Window::_report_mode() {
+	if (window_id == DisplayServerEnums::INVALID_WINDOW_ID) {
+		return; // Hidden or embedded in the meantime.
+	}
+	if (window_id == DisplayServerEnums::MAIN_WINDOW_ID && Engine::get_singleton()->is_embedded_in_editor()) {
+		return;
+	}
+
+	const Mode old_mode = reported_mode;
+	const Mode new_mode = get_mode();
+	if (new_mode == old_mode) {
+		return;
+	}
+	reported_mode = new_mode; // Before the signals, their receivers may change the mode again.
+
+	if (new_mode == MODE_MINIMIZED) {
+		emit_signal(SNAME("minimized"));
+		return;
+	}
+	if (old_mode == MODE_MINIMIZED || new_mode == MODE_WINDOWED) {
+		const ObjectID id = get_instance_id();
+		emit_signal(SNAME("restored"));
+		if (!ObjectDB::get_instance(id)) {
+			return; // Freed by a receiver.
+		}
+	}
+	if (new_mode == MODE_MAXIMIZED) {
+		emit_signal(SNAME("maximized"));
 	}
 }
 
@@ -1759,6 +1796,7 @@ void Window::_notification(int p_what) {
 					DisplayServer::get_singleton()->window_attach_instance_id(get_instance_id(), window_id);
 					AccessibilityServer::get_singleton()->set_window_callbacks(window_id, callable_mp(this, &Window::_accessibility_activate), callable_mp(this, &Window::_accessibility_deactivate));
 					_update_from_window();
+					reported_mode = mode;
 					// Since this window already exists (created on start), we must update pos and size from it.
 					{
 						position = DisplayServer::get_singleton()->window_get_position(window_id);
@@ -3812,6 +3850,9 @@ void Window::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("titlebar_changed"));
 	ADD_SIGNAL(MethodInfo("title_changed"));
 	ADD_SIGNAL(MethodInfo("output_max_linear_value_changed", PropertyInfo(Variant::FLOAT, "output_max_linear_value")));
+	ADD_SIGNAL(MethodInfo("minimized"));
+	ADD_SIGNAL(MethodInfo("maximized"));
+	ADD_SIGNAL(MethodInfo("restored"));
 
 	BIND_CONSTANT(NOTIFICATION_VISIBILITY_CHANGED);
 	BIND_CONSTANT(NOTIFICATION_THEME_CHANGED);

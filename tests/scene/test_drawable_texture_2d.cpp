@@ -249,6 +249,17 @@ TEST_CASE("[SceneTree][DrawableTexture2D] REQ-2: the picture and the mipmap sett
 	}
 }
 
+TEST_CASE("[SceneTree][DrawableTexture2D] REQ-5: a video covers the picture, but does not take it away") {
+	const Ref<PaintPicture> picture = PaintPicture::create(Vector2i(5, 3), Color(0, 0, 1));
+	Ref<DrawableTexture2D> texture = _make_texture(picture);
+	CHECK(texture->is_own_size());
+	texture->setup_for_video(Size2i(16, 9));
+	CHECK(texture->get_picture() == picture);
+	CHECK(texture->get_width() == 5);
+	CHECK(texture->get_height() == 3);
+	CHECK(texture->is_set_up_for_video());
+}
+
 TEST_CASE("[SceneTree][DrawableTexture2D] REQ-5: without a picture, the file stays empty") {
 	Ref<DrawableTexture2D> texture;
 	texture.instantiate();

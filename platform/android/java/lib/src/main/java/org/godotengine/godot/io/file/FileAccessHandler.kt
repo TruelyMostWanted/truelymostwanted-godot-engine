@@ -31,10 +31,12 @@
 package org.godotengine.godot.io.file
 
 import android.content.Context
+import android.system.OsConstants
 import android.util.Log
 import android.util.SparseArray
 import org.godotengine.godot.error.Error
 import org.godotengine.godot.io.StorageScope
+import java.io.File
 import java.io.FileNotFoundException
 import java.io.InputStream
 import java.lang.UnsupportedOperationException
@@ -107,6 +109,19 @@ class FileAccessHandler(val context: Context) {
 				false
 			}
 		}
+
+		/**
+		 * Returns the cause of a failed open, or null if the system doesn't name it.
+		 */
+		private fun getOpenFailure(storageScope: StorageScope, path: String?, exception: Exception): Error? {
+			if (path != null && (storageScope == StorageScope.APP || storageScope == StorageScope.SHARED) && File(path).isDirectory) {
+				return Error.ERR_FILE_IS_DIRECTORY
+			}
+			if (exception is SecurityException || DataAccess.hasErrno(exception, OsConstants.EACCES, OsConstants.EPERM)) {
+				return Error.ERR_FILE_NO_PERMISSION
+			}
+			return null
+		}
 	}
 
 	internal val storageScopeIdentifier = StorageScope.Identifier(context)
@@ -124,10 +139,10 @@ class FileAccessHandler(val context: Context) {
 
 	/**
 	 * Returns a positive (> 0) file id when the operation succeeds.
-	 * Otherwise, returns a negative value of [Error].
+	 * Otherwise, returns a negative value of [Error]. It names the exact cause only if [specificErrors] is true.
 	 */
-	fun fileOpen(path: String?, modeFlags: Int): Int = lock.withLock {
-		val (fileError, fileId) = fileOpen(path, FileAccessFlags.fromNativeModeFlags(modeFlags))
+	fun fileOpen(path: String?, modeFlags: Int, specificErrors: Boolean): Int = lock.withLock {
+		val (fileError, fileId) = fileOpen(path, FileAccessFlags.fromNativeModeFlags(modeFlags), specificErrors)
 		return if (fileError == Error.OK) {
 			fileId
 		} else {
@@ -137,12 +152,18 @@ class FileAccessHandler(val context: Context) {
 		}
 	}
 
-	internal fun fileOpen(path: String?, accessFlag: FileAccessFlags?): Pair<Error, Int> {
+	internal fun fileOpen(path: String?, accessFlag: FileAccessFlags?, specificErrors: Boolean = false): Pair<Error, Int> {
 		if (accessFlag == null) {
 			return FILE_OPEN_FAILED
 		}
 
-		val storageScope = storageScopeIdentifier.identifyStorageScope(path)
+		// An exception must not leave this method: the engine would read it as file id 0, which is success.
+		val storageScope = try {
+			storageScopeIdentifier.identifyStorageScope(path)
+		} catch (e: Exception) {
+			Log.w(TAG, "Error while opening $path", e)
+			return FILE_OPEN_FAILED
+		}
 		if (storageScope == StorageScope.UNKNOWN) {
 			return FILE_OPEN_FAILED
 		}
@@ -154,12 +175,14 @@ class FileAccessHandler(val context: Context) {
 				Pair(Error.OK, lastFileId)
 			} ?: FILE_OPEN_FAILED
 		} catch (e: FileNotFoundException) {
-			Pair(Error.ERR_FILE_NOT_FOUND, INVALID_FILE_ID)
+			val cause = if (specificErrors) getOpenFailure(storageScope, path, e) else null
+			Pair(cause ?: Error.ERR_FILE_NOT_FOUND, INVALID_FILE_ID)
 		} catch (e: UnsupportedOperationException) {
 			Pair(Error.ERR_UNAVAILABLE, INVALID_FILE_ID)
 		} catch (e: Exception) {
 			Log.w(TAG, "Error while opening $path", e)
-			FILE_OPEN_FAILED
+			val cause = if (specificErrors) getOpenFailure(storageScope, path, e) else null
+			Pair(cause ?: Error.FAILED, INVALID_FILE_ID)
 		}
 	}
 
@@ -209,6 +232,17 @@ class FileAccessHandler(val context: Context) {
 		}
 
 		files[fileId].flush()
+	}
+
+	/**
+	 * Returns the native value of the [Error] kept from failed writes and flushes.
+	 */
+	fun fileGetError(fileId: Int): Int = lock.withLock {
+		if (!hasFileId(fileId)) {
+			return Error.OK.toNativeValue()
+		}
+
+		return files[fileId].lastError.toNativeValue()
 	}
 
 	fun getInputStream(path: String?) = Companion.getInputStream(context, storageScopeIdentifier, path)

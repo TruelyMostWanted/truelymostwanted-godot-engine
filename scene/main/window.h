@@ -129,6 +129,7 @@ private:
 	mutable Size2i max_size;
 	mutable Vector<Vector2> mpath;
 	mutable Mode mode = MODE_WINDOWED;
+	Mode reported_mode = MODE_WINDOWED; // The last mode the window signals have reported.
 	mutable Mode toggle_fullscreen_previous_mode = mode;
 	mutable bool flags[FLAG_MAX] = {};
 	bool visible = true;
@@ -260,6 +261,7 @@ private:
 	void _window_drop_files(const Vector<String> &p_files);
 	void _rect_changed_callback(const Rect2i &p_callback);
 	void _event_callback(DisplayServerEnums::WindowEvent p_event);
+	void _report_mode();
 	virtual bool _can_consume_input_events() const override;
 
 	bool mouse_in_window = false;

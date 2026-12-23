@@ -76,7 +76,7 @@
 			<param index="1" name="bind_address" type="String" default="&quot;127.0.0.1&quot;" />
 			<param index="2" name="tls_options" type="TLSOptions" default="null" />
 			<description>
-				Starts listening on [param port] ([code]0[/code] lets the system choose one, see [method get_local_port]) and [param bind_address], an IP address or [code]"*"[/code] for every interface. Returns [constant ERR_ALREADY_IN_USE] if the server already listens, [constant ERR_UNAVAILABLE] on the web, or the error of [method TCPServer.listen].
+				Starts listening on [param port] ([code]0[/code] lets the system choose one, see [method get_local_port]) and [param bind_address], an IP address or [code]"*"[/code] for every interface. Returns [constant ERR_ALREADY_IN_USE] if the server already listens ([constant ERR_ALREADY_RUNNING] if [member ProjectSettings.application/run/specific_errors] is on), [constant ERR_UNAVAILABLE] on the web, or the error of [method TCPServer.listen].
 				With [param tls_options], every connection is HTTPS. Create them with [method TLSOptions.server]; client options give [constant ERR_INVALID_PARAMETER]. Returns [constant ERR_UNAVAILABLE] if this build has no TLS support (no TLS module). The TLS handshake runs in the poll without blocking and counts against [member request_timeout]. A client that fails or stalls in the handshake, or sends plain HTTP to this port, is closed without an answer and [signal request_failed] passes [code]0[/code]. A client that starts TLS and then fails prints the TLS module's handshake error.
 				[codeblocks]
 				[gdscript]
@@ -112,7 +112,7 @@
 		<method name="stop">
 			<return type="void" />
 			<description>
-				Stops listening and closes every connection. [method HTTPServerResponse.send] on a response of this server returns [constant ERR_UNAVAILABLE] afterwards. The server also stops when its last reference is dropped, including inside one of its own handlers.
+				Stops listening and closes every connection. [method HTTPServerResponse.send] on an unanswered response of this server returns [constant ERR_UNAVAILABLE] afterwards, or [constant ERR_CLOSED] if [member ProjectSettings.application/run/specific_errors] is on. The server also stops when its last reference is dropped, including inside one of its own handlers.
 			</description>
 		</method>
 	</methods>

@@ -53,6 +53,8 @@ private:
 	int width = 64;
 	int height = 64;
 	bool mipmaps = false;
+	bool has_own_size = false; // Set by `setup()` and a picture, not by `setup_for_video()`.
+	bool set_up_for_video = false; // Until the settings change.
 	DrawableFormat format = DRAWABLE_FORMAT_RGBA8;
 
 	Color base_color = Color(1, 1, 1, 1);
@@ -65,6 +67,7 @@ private:
 	Ref<BlitMaterial> copy_material; // Replaces pixels, the default material would mix them.
 
 	void _initialize();
+	void _emit_video_setup();
 
 	void _show_picture();
 	void _picture_region_changed(const Rect2i &p_region);
@@ -94,6 +97,12 @@ public:
 	virtual void draw_rect_region(RID p_canvas_item, const Rect2 &p_rect, const Rect2 &p_src_rect, const Color &p_modulate = Color(1, 1, 1), bool p_transpose = false, bool p_clip_uv = true) const override;
 
 	void setup(int p_width, int p_height, DrawableFormat p_format, const Color &p_modulate = Color(1, 1, 1, 1), bool p_use_mipmaps = false);
+
+	// Internal, for VideoStreamPlayer: makes the texture transparent. Takes `p_size` only without an own size.
+	// Reports the change deferred, because a listener may change or free the player.
+	void setup_for_video(const Size2i &p_size);
+	bool is_own_size() const { return has_own_size; }
+	bool is_set_up_for_video() const { return set_up_for_video; }
 
 	void blit_rect(const Rect2i p_rect, const Ref<Texture2D> &p_source, const Color &p_modulate = Color(1, 1, 1, 1), int p_mipmap = 0, const Ref<Material> &p_material = Ref<Material>());
 	void blit_rect_multi(const Rect2i p_rect, const TypedArray<Texture2D> &p_sources, const TypedArray<DrawableTexture2D> &p_extra_targets, const Color &p_modulate = Color(1, 1, 1, 1), int p_mipmap = 0, const Ref<Material> &p_material = Ref<Material>());

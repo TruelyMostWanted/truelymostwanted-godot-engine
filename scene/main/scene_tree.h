@@ -148,6 +148,8 @@ private:
 	bool suspended = false;
 
 	HashMap<StringName, SceneTreeGroup> group_map;
+	LocalVector<Node *> tagged_nodes; // Every node in the tree with at least one tag.
+	bool tagged_nodes_changed = false; // The order is no longer that of the tree.
 	bool _quit = false;
 
 	// Static so we can get directly instead of via SceneTree pointer.
@@ -202,6 +204,7 @@ private:
 	_FORCE_INLINE_ void _update_group_order(SceneTreeGroup &g);
 
 	TypedArray<Node> _get_nodes_in_group(const StringName &p_group);
+	TypedArray<Node> _get_nodes_with_tags(uint64_t p_mask, bool p_all);
 
 	Node *current_scene = nullptr;
 	ObjectID prev_scene_id;
@@ -240,6 +243,10 @@ private:
 	SceneTreeGroup *add_to_group(const StringName &p_group, Node *p_node);
 	void remove_from_group(const StringName &p_group, Node *p_node);
 
+	void add_tagged_node(Node *p_node);
+	void remove_tagged_node(Node *p_node);
+	void change_node_tags(Node *p_node, uint64_t p_tags);
+
 	void _process_group(ProcessGroup *p_group, bool p_physics);
 	void _process_groups_thread(uint32_t p_index, bool p_physics);
 	void _process(bool p_physics);
@@ -275,6 +282,13 @@ private:
 	void _main_window_focus_in();
 	void _main_window_close();
 	void _main_window_go_back();
+	// Web only: there the focus of the canvas is the focus of the game (#944).
+	void _canvas_focus_in();
+	void _canvas_focus_out();
+	void _report_canvas_focus();
+
+	void _report_to_application_server(int p_notification);
+	void _save_servers_on_suspend();
 
 	enum CallInputType {
 		CALL_INPUT_TYPE_INPUT,
@@ -364,6 +378,13 @@ public:
 
 	void quit(int p_exit_code = EXIT_SUCCESS);
 
+	// Not bound. The player leaves (#944): the auto-save of statistics and achievements, after the waiting deferred calls.
+	// At once while the application is paused, otherwise with the next flush of the deferred calls.
+	void save_on_suspend();
+
+	// Not bound. Web only: reports with the next deferred calls whether the canvas has the focus (#944).
+	void check_canvas_focus();
+
 	_FORCE_INLINE_ double get_physics_process_time() const { return physics_process_time; }
 	_FORCE_INLINE_ double get_process_time() const { return process_time; }
 
@@ -417,6 +438,8 @@ public:
 	void queue_delete(RequiredParam<Object> p_object);
 
 	Vector<Node *> get_nodes_in_group(const StringName &p_group);
+	TypedArray<Node> get_nodes_with_any_tag(uint64_t p_mask);
+	TypedArray<Node> get_nodes_with_all_tags(uint64_t p_mask);
 	Node *get_first_node_in_group(const StringName &p_group);
 	bool has_group(const StringName &p_identifier) const;
 	int get_node_count_in_group(const StringName &p_group) const;

@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TimeSpanPicker" inherits="VBoxContainer" api_type="core" keywords="duration, time, timer, countdown, picker" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A control with one number field per unit, for the player to set a duration.
+	</brief_description>
+	<description>
+		Use [TimeSpanPicker] in a menu where the player sets a duration ([TimeSpan]), such as a timer of 25 minutes or the length of a match. It has fields for days, hours, minutes, seconds and milliseconds, each with an arrow above and below.
+		[b]Carry over:[/b] 90 in the minutes field becomes 1 hour and 30 minutes. The up arrow at 59 minutes goes to the next hour. It carries into the next larger visible field.
+		[b]Limits:[/b] a typed number outside [member min_value] and [member max_value] jumps to the limit, and a line below the fields says so until the next change: "Longest: 02:00:00" or "Shortest: 00:01:00". A number too large for a [TimeSpan] does the same, without an error. An arrow that would leave the limits is gray. A field is as wide as the largest number the limits allow, so nothing moves while the player types.
+		[b]Hidden fields:[/b] a hidden unit counts in the next smaller visible field. With only minutes and seconds, 1 hour and 30 minutes show as 90 minutes.
+		[b]Wrong text:[/b] letters, a minus, a fraction such as [code]1.5[/code] or an empty field bring the old number back, without an error.
+		[b]Negative:[/b] a button with a minus sign is in front of the fields, only if [member min_value] is below zero. The arrows change the number the player sees: up makes -2 hours to -3 hours. At zero, the button only remembers the minus: the next number the player sets becomes negative. If switching the sign would leave the limits, the duration jumps to the limit. If [member max_value] is not above zero, every number is negative and the button is gray.
+		[b]Input:[/b] [kbd]Up[/kbd] and [kbd]Down[/kbd] change the number, [kbd]Tab[/kbd] goes to the next field. With a gamepad, [code]ui_accept[/code] starts and ends the change of a number, so up and down can also leave the picker. Use [method focus_first_field] to give the picker the focus.
+		[b]Languages:[/b] the names of the units, the tooltips and the line with the limit are English and go through the translations of the project (see [method Node.atr]). The fields keep their order in languages written from right to left.
+		[codeblocks]
+		[gdscript]
+		@onready var picker = $TimeSpanPicker
+
+		func _ready():
+			picker.min_value = TimeSpan.from_minutes(1)
+			picker.max_value = TimeSpan.from_hours(2)
+			picker.value = TimeSpan.from_minutes(25)
+			picker.days_visible = false
+			picker.milliseconds_visible = false
+			picker.value_changed.connect(_on_picker_value_changed)
+
+		func _on_picker_value_changed(value):
+			print(value) # Prints 00:26:00 after one click on the up arrow of the minutes.
+		[/gdscript]
+		[csharp]
+		public override void _Ready()
+		{
+			var picker = GetNode&lt;TimeSpanPicker&gt;(path: "TimeSpanPicker");
+			picker.MinValue = Godot.TimeSpan.FromMinutes(minutes: 1);
+			picker.MaxValue = Godot.TimeSpan.FromHours(hours: 2);
+			picker.Value = Godot.TimeSpan.FromMinutes(minutes: 25);
+			picker.DaysVisible = false;
+			picker.MillisecondsVisible = false;
+			picker.ValueChanged += OnPickerValueChanged;
+		}
+
+		private void OnPickerValueChanged(Godot.TimeSpan value)
+		{
+			GD.Print(value); // Prints 00:26:00 after one click on the up arrow of the minutes.
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="focus_first_field">
+			<return type="void" />
+			<description>
+				Gives the keyboard and gamepad focus to the first visible number field. Call it when the menu opens, so a player with a gamepad can start at once. If the picker is hidden, not [member editable], outside the scene tree or without a visible field, nothing happens.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="days_visible" type="bool" setter="set_days_visible" getter="are_days_visible" default="true">
+			If [code]true[/code], the days field is shown. Hidden, the days count in the next smaller visible field: 2 days show as 48 hours. With all five fields hidden, the player cannot change anything and the scene dock shows a warning.
+		</member>
+		<member name="editable" type="bool" setter="set_editable" getter="is_editable" default="true">
+			If [code]false[/code], all fields and buttons are gray and take no focus. The duration stays readable, and a script can still set it.
+		</member>
+		<member name="hours_visible" type="bool" setter="set_hours_visible" getter="are_hours_visible" default="true">
+			If [code]true[/code], the hours field is shown. Hidden, the hours count in the next smaller visible field: 2 hours show as 120 minutes. All fields hidden: see [member days_visible].
+		</member>
+		<member name="max_value" type="TimeSpan" setter="set_max_value" getter="get_max_value" default="TimeSpan(999, 23, 59, 59, 999)">
+			The longest duration the player can set. If [member value] is above it, [member value] becomes [member max_value]. A duration below [member min_value] gives [member min_value], without an error, as in [Range].
+		</member>
+		<member name="milliseconds_visible" type="bool" setter="set_milliseconds_visible" getter="are_milliseconds_visible" default="true">
+			If [code]true[/code], the milliseconds field is shown. Hidden, the milliseconds are not shown, because there is no smaller field. For what happens to them, see [member value]. All fields hidden: see [member days_visible].
+		</member>
+		<member name="min_value" type="TimeSpan" setter="set_min_value" getter="get_min_value" default="TimeSpan(0, 0, 0, 0, 0)">
+			The shortest duration the player can set. Below zero, the player can also set negative durations. If [member value] is below it, [member value] becomes [member min_value]. A duration above [member max_value] also raises [member max_value] to it, without an error, as in [Range].
+		</member>
+		<member name="minutes_visible" type="bool" setter="set_minutes_visible" getter="are_minutes_visible" default="true">
+			If [code]true[/code], the minutes field is shown. Hidden, the minutes count in the next smaller visible field: 2 minutes show as 120 seconds. All fields hidden: see [member days_visible].
+		</member>
+		<member name="seconds_visible" type="bool" setter="set_seconds_visible" getter="are_seconds_visible" default="true">
+			If [code]true[/code], the seconds field is shown. Hidden, the seconds count in the milliseconds field: 2 seconds show as 2000 milliseconds. If that field is hidden too, the seconds are not shown, see [member value]. All fields hidden: see [member days_visible].
+		</member>
+		<member name="value" type="TimeSpan" setter="set_value" getter="get_value" default="TimeSpan(0, 0, 0, 0, 0)">
+			The duration in the fields. Setting it does not emit [signal value_changed]. Set the limits first, then the value. A duration outside [member min_value] and [member max_value] jumps to the nearer limit, without an error and without the line that names the limit.
+			A value from a script is kept exactly, even if the fields cannot show all of it. When the player changes a field, everything smaller than the smallest visible field becomes zero: 2.4 ms become 3 ms after one step up.
+		</member>
+	</members>
+	<signals>
+		<signal name="value_changed">
+			<param index="0" name="value" type="TimeSpan" />
+			<description>
+				Emitted each time the player changes the duration: on every arrow step, also while an arrow is held, and when a typed number is confirmed with [kbd]Enter[/kbd] or by leaving the field, and when the minus button changes the duration. [param value] is the new duration, already within the limits. Not emitted when a script sets a property, or when the duration stays the same.
+			</description>
+		</signal>
+	</signals>
+	<theme_items>
+		<theme_item name="sign_pressed_font_color" data_type="color" type="Color" default="Color(0.1, 0.1, 0.1, 1)">
+			The color of the minus sign while the duration is negative.
+		</theme_item>
+		<theme_item name="buttons_height" data_type="constant" type="int" default="24">
+			The minimum height of the arrow buttons in pixels. Use 44 for touch. A negative number counts as 0, the buttons are then as high as their icon needs.
+		</theme_item>
+		<theme_item name="unit_font_size" data_type="font_size" type="int">
+			The font size of the names below the numbers.
+		</theme_item>
+		<theme_item name="sign_pressed" data_type="style" type="StyleBox">
+			The background of the minus button while the duration is negative.
+		</theme_item>
+	</theme_items>
+</class>

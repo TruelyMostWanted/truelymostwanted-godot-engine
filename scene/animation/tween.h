@@ -35,6 +35,7 @@
 
 class Tween;
 class Node;
+class PackedScene;
 class SceneTree;
 
 class Tweener : public RefCounted {
@@ -63,11 +64,13 @@ class CallbackTweener;
 class MethodTweener;
 class SubtweenTweener;
 class AwaitTweener;
+class TransitionScreenTweener;
 
 class Tween : public RefCounted {
 	GDCLASS(Tween, RefCounted);
 
 	friend class PropertyTweener;
+	friend class TransitionScreenTweener;
 
 public:
 	enum TweenProcessMode {
@@ -151,6 +154,7 @@ public:
 	RequiredResult<MethodTweener> tween_method(const Callable &p_callback, const Variant p_from, Variant p_to, double p_duration);
 	RequiredResult<SubtweenTweener> tween_subtween(RequiredParam<Tween> p_subtween);
 	RequiredResult<AwaitTweener> tween_await(const Signal &p_signal);
+	RequiredResult<TransitionScreenTweener> tween_transition_screen(const String &p_path, const Ref<PackedScene> &p_transition_scene);
 	void append(Ref<Tweener> p_tweener);
 
 	bool custom_step(double p_delta);
@@ -356,4 +360,36 @@ private:
 	void _signal_received(const Variant **p_args, int p_argcount, Callable::CallError &r_error);
 
 	Ref<RefCounted> ref_copy;
+};
+
+// Runs one scene transition as a step. The running screen needs no tween: it always brings the picture back.
+class TransitionScreenTweener : public Tweener {
+	GDCLASS(TransitionScreenTweener, Tweener);
+
+public:
+	RequiredResult<TransitionScreenTweener> set_covered_callback(const Callable &p_callback);
+	Error get_error() const;
+
+	void start() override;
+	bool step(double &r_delta) override;
+
+	TransitionScreenTweener(const String &p_path, const Ref<PackedScene> &p_transition_scene);
+	TransitionScreenTweener();
+	~TransitionScreenTweener();
+
+protected:
+	static void _bind_methods();
+
+private:
+	String path;
+	Ref<PackedScene> transition_scene;
+	Callable covered_callback;
+	Ref<RefCounted> ref_copy;
+
+	ObjectID screen_id; // The screen of the current run, which may be freed by a script at any time.
+	bool screen_finished = false;
+	Error error = OK;
+
+	void _screen_finished(ObjectID p_screen_id);
+	void _warn_about_lost_steps(const Ref<Tween> &p_tween) const;
 };
