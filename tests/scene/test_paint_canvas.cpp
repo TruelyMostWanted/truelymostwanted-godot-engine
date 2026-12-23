@@ -34,11 +34,15 @@ TEST_FORCE_LINK(test_paint_canvas)
 
 #ifndef ADVANCED_GUI_DISABLED
 
+#include "core/input/input_map.h"
 #include "core/math/math_defs.h"
+#include "core/object/callable_mp.h"
 #include "scene/gui/paint_canvas.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "scene/resources/paint_step.h"
 #include "scene/resources/style_box_flat.h"
+#include "tests/display_server_mock.h"
 #include "tests/signal_watcher.h"
 
 namespace TestPaintCanvas {
@@ -213,6 +217,302 @@ TEST_CASE("[SceneTree][PaintCanvas] REQ-13: the active layer goes to the nearest
 	canvas->set_active_layer(1);
 	canvas->set_picture(Ref<PaintPicture>());
 	CHECK(canvas->get_active_layer() == 0);
+	memdelete(canvas);
+}
+
+// Collects the steps, because a SignalWatcher cannot compare objects.
+static Vector<Ref<PaintStep>> received_steps;
+
+static void _receive_step(const Ref<PaintStep> &p_step) {
+	received_steps.push_back(p_step);
+}
+
+// The middle of a pixel of a picture of 100 x 100 pixels in the canvas of _make_canvas().
+static Point2 _at(int p_x, int p_y) {
+	return Point2(p_x * 2 + 1, p_y * 2 + 1);
+}
+
+static void _press(const Point2 &p_position, Key p_modifiers = Key::NONE) {
+	SEND_GUI_MOUSE_MOTION_EVENT(p_position, MouseButtonMask::NONE, p_modifiers);
+	SEND_GUI_MOUSE_BUTTON_EVENT(p_position, MouseButton::LEFT, MouseButtonMask::LEFT, p_modifiers);
+}
+
+static void _move(const Point2 &p_position, Key p_modifiers = Key::NONE) {
+	SEND_GUI_MOUSE_MOTION_EVENT(p_position, MouseButtonMask::LEFT, p_modifiers);
+}
+
+static void _release(const Point2 &p_position, Key p_modifiers = Key::NONE) {
+	SEND_GUI_MOUSE_BUTTON_RELEASED_EVENT(p_position, MouseButton::LEFT, MouseButtonMask::NONE, p_modifiers);
+}
+
+static void _drag(const Point2 &p_from, const Point2 &p_to, Key p_modifiers = Key::NONE) {
+	_press(p_from, p_modifiers);
+	_move((p_from + p_to) * 0.5, p_modifiers);
+	_move(p_to, p_modifiers);
+	_release(p_to, p_modifiers);
+}
+
+// Red on white with a brush of one pixel, ready to paint.
+static PaintCanvas *_make_painting_canvas() {
+	PaintCanvas *canvas = _make_canvas(PaintPicture::create(Vector2i(100, 100), Color(1, 1, 1)));
+	canvas->set_color(Color(1, 0, 0));
+	canvas->get_brush()->set_size(1);
+	canvas->connect(SNAME("step_finished"), callable_mp_static(&_receive_step));
+	received_steps.clear();
+	return canvas;
+}
+
+static Color _get_pixel(const PaintCanvas *p_canvas, int p_x, int p_y) {
+	return p_canvas->get_picture()->get_image()->get_pixel(p_x, p_y);
+}
+
+static Vector<uint8_t> _get_pixels(const PaintCanvas *p_canvas) {
+	return p_canvas->get_picture()->get_image()->get_data();
+}
+
+// Whether undo and redo of the only step give exactly the old and the new pixels.
+static bool _is_step_complete(const PaintCanvas *p_canvas, const Vector<uint8_t> &p_old_pixels) {
+	if (received_steps.size() != 1) {
+		return false;
+	}
+	const Vector<uint8_t> new_pixels = _get_pixels(p_canvas);
+	received_steps.write[0]->revert();
+	const bool is_reverted = _get_pixels(p_canvas) == p_old_pixels;
+	received_steps.write[0]->apply();
+	return is_reverted && new_pixels != p_old_pixels && _get_pixels(p_canvas) == new_pixels;
+}
+
+static const Color WHITE = Color(1, 1, 1);
+static const Color RED = Color(1, 0, 0);
+
+TEST_CASE("[SceneTree][PaintCanvas] REQ-8, REQ-14: a brush stroke is visible while dragging and gives one step") {
+	PaintCanvas *canvas = _make_painting_canvas();
+	const Vector<uint8_t> old_pixels = _get_pixels(canvas);
+	_press(_at(10, 10));
+	CHECK(_get_pixel(canvas, 10, 10) == RED);
+	CHECK(canvas->is_painting());
+	_move(_at(20, 10));
+	CHECK(_get_pixel(canvas, 15, 10) == RED);
+	CHECK_MESSAGE(received_steps.is_empty(), "Not finished yet.");
+	_release(_at(20, 10));
+	CHECK_FALSE(canvas->is_painting());
+	REQUIRE(received_steps.size() == 1);
+	CHECK(received_steps[0]->get_action_name() == "Brush Stroke");
+	CHECK(_get_pixel(canvas, 21, 10) == WHITE);
+	CHECK(_is_step_complete(canvas, old_pixels));
+	memdelete(canvas);
+}
+
+TEST_CASE("[SceneTree][PaintCanvas] REQ-8: a half transparent stroke stays one coat where it crosses itself") {
+	PaintCanvas *canvas = _make_painting_canvas();
+	canvas->get_brush()->set_opacity(0.5);
+	_press(_at(10, 10));
+	_move(_at(20, 10));
+	_move(_at(10, 10));
+	_move(_at(30, 10));
+	_release(_at(30, 10));
+	CHECK(_get_pixel(canvas, 15, 10) == _get_pixel(canvas, 28, 10));
+	CHECK(_get_pixel(canvas, 15, 10).g == doctest::Approx(0.5).epsilon(0.01));
+	memdelete(canvas);
+}
+
+TEST_CASE("[SceneTree][PaintCanvas] REQ-9: the eraser makes pixels transparent") {
+	PaintCanvas *canvas = _make_painting_canvas();
+	const Vector<uint8_t> old_pixels = _get_pixels(canvas);
+	canvas->set_tool(PaintCanvas::TOOL_ERASER);
+	_drag(_at(10, 10), _at(20, 10));
+	CHECK(_get_pixel(canvas, 15, 10).a == 0.0f);
+	CHECK(_get_pixel(canvas, 15, 12) == WHITE);
+	CHECK(_is_step_complete(canvas, old_pixels));
+	memdelete(canvas);
+}
+
+TEST_CASE("[SceneTree][PaintCanvas] REQ-10: line, rectangle and ellipse are drawn from corner to corner") {
+	PaintCanvas *canvas = _make_painting_canvas();
+	const Vector<uint8_t> old_pixels = _get_pixels(canvas);
+	SUBCASE("Line, the way of the pointer leaves nothing") {
+		canvas->set_tool(PaintCanvas::TOOL_LINE);
+		_press(_at(10, 10));
+		_move(_at(10, 40));
+		CHECK(_get_pixel(canvas, 10, 30) == RED);
+		_move(_at(40, 10));
+		_release(_at(40, 10));
+		CHECK(_get_pixel(canvas, 10, 30) == WHITE);
+		CHECK(_get_pixel(canvas, 30, 10) == RED);
+	}
+	SUBCASE("Rectangle as an outline") {
+		canvas->set_tool(PaintCanvas::TOOL_RECTANGLE);
+		_drag(_at(30, 40), _at(10, 20));
+		CHECK(_get_pixel(canvas, 10, 20) == RED);
+		CHECK(_get_pixel(canvas, 30, 40) == RED);
+		CHECK(_get_pixel(canvas, 20, 30) == WHITE);
+		CHECK(_get_pixel(canvas, 31, 41) == WHITE);
+	}
+	SUBCASE("Rectangle, filled") {
+		canvas->set_tool(PaintCanvas::TOOL_RECTANGLE);
+		canvas->set_shapes_filled(true);
+		_drag(_at(10, 20), _at(30, 40));
+		CHECK(_get_pixel(canvas, 10, 20) == RED);
+		CHECK(_get_pixel(canvas, 20, 30) == RED);
+		CHECK(_get_pixel(canvas, 31, 40) == WHITE);
+	}
+	SUBCASE("Ellipse as an outline") {
+		canvas->set_tool(PaintCanvas::TOOL_ELLIPSE);
+		_drag(_at(10, 10), _at(30, 30));
+		CHECK(_get_pixel(canvas, 10, 20) == RED);
+		CHECK(_get_pixel(canvas, 20, 20) == WHITE);
+		CHECK(_get_pixel(canvas, 10, 10) == WHITE);
+	}
+	SUBCASE("Ellipse, filled") {
+		canvas->set_tool(PaintCanvas::TOOL_ELLIPSE);
+		canvas->set_shapes_filled(true);
+		_drag(_at(10, 10), _at(30, 30));
+		CHECK(_get_pixel(canvas, 20, 20) == RED);
+		CHECK(_get_pixel(canvas, 10, 10) == WHITE);
+	}
+	CHECK(_is_step_complete(canvas, old_pixels));
+	memdelete(canvas);
+}
+
+TEST_CASE("[SceneTree][PaintCanvas] REQ-10: Shift keeps shapes even and strokes straight") {
+	PaintCanvas *canvas = _make_painting_canvas();
+	const Key shift = Key::NONE | KeyModifierMask::SHIFT;
+	SUBCASE("Square") {
+		canvas->set_tool(PaintCanvas::TOOL_RECTANGLE);
+		_drag(_at(10, 10), _at(30, 15), shift);
+		CHECK(_get_pixel(canvas, 30, 30) == RED);
+		CHECK(_get_pixel(canvas, 20, 15) == WHITE);
+	}
+	SUBCASE("Line in one of eight directions") {
+		canvas->set_tool(PaintCanvas::TOOL_LINE);
+		_drag(_at(10, 10), _at(30, 12), shift);
+		CHECK(_get_pixel(canvas, 25, 10) == RED);
+		CHECK(_get_pixel(canvas, 30, 12) == WHITE);
+	}
+	SUBCASE("Straight brush stroke") {
+		_press(_at(10, 10), shift);
+		_move(_at(10, 40), shift);
+		_move(_at(40, 10), shift);
+		_release(_at(40, 10), shift);
+		CHECK(_get_pixel(canvas, 10, 40) == WHITE);
+		CHECK(_get_pixel(canvas, 25, 10) == RED);
+	}
+	CHECK(received_steps.size() == 1);
+	memdelete(canvas);
+}
+
+TEST_CASE("[SceneTree][PaintCanvas] REQ-11, REQ-14: a click fills, a fill without a change is no step") {
+	PaintCanvas *canvas = _make_painting_canvas();
+	const Vector<uint8_t> old_pixels = _get_pixels(canvas);
+	canvas->set_tool(PaintCanvas::TOOL_FILL);
+	_drag(_at(10, 10), _at(10, 10));
+	CHECK(_get_pixel(canvas, 99, 99) == RED);
+	CHECK(_is_step_complete(canvas, old_pixels));
+	_drag(_at(10, 10), _at(10, 10));
+	CHECK(received_steps.size() == 1);
+
+	canvas->set_zoom(1); // Now there is room next to the picture.
+	canvas->set_color(Color(0, 1, 0));
+	_drag(Point2(5, 5), Point2(5, 5));
+	CHECK(received_steps.size() == 1);
+	CHECK(_get_pixel(canvas, 10, 10) == RED);
+	memdelete(canvas);
+}
+
+TEST_CASE("[SceneTree][PaintCanvas] REQ-12: pick color takes the visible color, a transparent pixel changes nothing") {
+	PaintCanvas *canvas = _make_painting_canvas();
+	Ref<PaintLayer> layer = canvas->get_picture()->get_layer(0);
+	layer->fill_rectangle(Rect2i(20, 20, 5, 5), Color(0, 0, 1));
+	Ref<PaintBrush> eraser;
+	eraser.instantiate();
+	PackedVector2Array points;
+	points.push_back(Vector2(50, 50));
+	layer->erase_stroke(points, eraser);
+
+	canvas->set_tool(PaintCanvas::TOOL_PICK_COLOR);
+	_drag(_at(50, 50), _at(50, 50));
+	CHECK(canvas->get_color() == RED);
+	_drag(_at(22, 22), _at(22, 22));
+	CHECK(canvas->get_color() == Color(0, 0, 1));
+	CHECK(received_steps.is_empty());
+	memdelete(canvas);
+}
+
+TEST_CASE("[SceneTree][PaintCanvas] REQ-20: a cancelled stroke leaves nothing") {
+	PaintCanvas *canvas = _make_painting_canvas();
+	const Ref<PaintPicture> picture = canvas->get_picture();
+	const Vector<uint8_t> old_pixels = _get_pixels(canvas);
+	SUBCASE("Brush") {
+		canvas->set_tool(PaintCanvas::TOOL_BRUSH);
+	}
+	SUBCASE("Ellipse") {
+		canvas->set_tool(PaintCanvas::TOOL_ELLIPSE);
+	}
+	const auto begin = [&]() {
+		_press(_at(10, 10));
+		_move(_at(40, 30));
+		CHECK(picture->get_image()->get_data() != old_pixels);
+	};
+	begin();
+	canvas->cancel_stroke();
+	CHECK(picture->get_image()->get_data() == old_pixels);
+	_release(_at(40, 30));
+	canvas->cancel_stroke(); // Nothing happens.
+
+	begin();
+	SEND_GUI_ACTION("ui_cancel");
+	CHECK(picture->get_image()->get_data() == old_pixels);
+	_release(_at(40, 30));
+
+	begin();
+	canvas->set_editable(false);
+	CHECK(picture->get_image()->get_data() == old_pixels);
+	_release(_at(40, 30));
+	canvas->set_editable(true);
+
+	begin();
+	canvas->hide();
+	CHECK(picture->get_image()->get_data() == old_pixels);
+	canvas->show();
+	_release(_at(40, 30));
+
+	begin();
+	canvas->set_picture(PaintPicture::create(Vector2i(10, 10)));
+	CHECK(picture->get_image()->get_data() == old_pixels);
+	_release(_at(40, 30));
+	CHECK(received_steps.is_empty());
+	memdelete(canvas);
+}
+
+TEST_CASE("[SceneTree][PaintCanvas] REQ-18: a read-only canvas ignores the player, not a script") {
+	PaintCanvas *canvas = _make_painting_canvas();
+	const Vector<uint8_t> old_pixels = _get_pixels(canvas);
+	canvas->set_editable(false);
+	_drag(_at(10, 10), _at(20, 20));
+	CHECK(_get_pixels(canvas) == old_pixels);
+	canvas->get_picture()->get_layer(0)->fill_rectangle(Rect2i(0, 0, 5, 5), RED);
+	CHECK(_get_pixel(canvas, 2, 2) == RED);
+	CHECK_MESSAGE(received_steps.is_empty(), "A script gives no step.");
+	memdelete(canvas);
+}
+
+TEST_CASE("[SceneTree][PaintCanvas] REQ-13: a hidden layer is not painted on") {
+	PaintCanvas *canvas = _make_painting_canvas();
+	Ref<PaintLayer> layer = canvas->get_picture()->add_layer();
+	canvas->set_active_layer(1);
+	layer->set_visible(false);
+	const Vector<uint8_t> old_pixels = layer->get_image()->get_data();
+	_drag(_at(10, 10), _at(20, 20));
+	CHECK(layer->get_image()->get_data() == old_pixels);
+	CHECK(received_steps.is_empty());
+
+	layer->set_visible(true);
+	_press(_at(10, 10));
+	CHECK(layer->get_image()->get_data() != old_pixels);
+	canvas->get_picture()->remove_layer(1);
+	CHECK_MESSAGE(layer->get_image()->get_data() == old_pixels, "A layer that disappears cancels the stroke.");
+	_release(_at(10, 10));
+	CHECK(received_steps.is_empty());
 	memdelete(canvas);
 }
 

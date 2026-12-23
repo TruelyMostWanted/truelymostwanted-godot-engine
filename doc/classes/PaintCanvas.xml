@@ -5,11 +5,18 @@
 	</brief_description>
 	<description>
 		Shows a [PaintPicture] at any zoom, with checks behind transparent pixels. Enlarged pixels stay sharp. A new picture is first shown as a whole. The canvas knows the tool, the brush and the color, but it has no buttons for them.
+		Drag with the mouse or a pen to paint. A pen paints like a mouse, its pressure is not used. Hold Shift for a straight line or an even shape. Escape cancels the stroke. On a hidden layer, the canvas shows a message and paints nothing.
 		Use it only on the main thread, like every control in the scene tree.
 	</description>
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="cancel_stroke">
+			<return type="void" />
+			<description>
+				Takes back the stroke that the player is drawing. No step is emitted. Without a stroke, nothing happens. A canvas that is hidden or leaves the tree does it by itself.
+			</description>
+		</method>
 		<method name="get_picture_position" qualifiers="const">
 			<return type="Vector2i" />
 			<param index="0" name="canvas_position" type="Vector2" />
@@ -43,7 +50,7 @@
 		</member>
 		<member name="focus_mode" type="int" setter="set_focus_mode" getter="get_focus_mode" overrides="Control" enum="Control.FocusMode" default="2" />
 		<member name="picture" type="PaintPicture" setter="set_picture" getter="get_picture">
-			The picture that is shown and painted on. [code]null[/code] shows an empty area and ignores input. A picture without a layer counts as [code]null[/code], with an error in the console.
+			The picture that is shown and painted on. [code]null[/code] shows an empty area and ignores input. A change of the picture cancels a stroke that has begun. A picture without a layer counts as [code]null[/code], with an error in the console.
 		</member>
 		<member name="shapes_filled" type="bool" setter="set_shapes_filled" getter="are_shapes_filled" default="false">
 			If [code]true[/code], rectangle and ellipse are filled, otherwise the brush draws their outline.
@@ -60,6 +67,12 @@
 		<signal name="settings_changed">
 			<description>
 				Emitted when picture, tool, brush, color, active layer or another property changed, by the player or by a script. Buttons use it to show the right state.
+			</description>
+		</signal>
+		<signal name="step_finished">
+			<param index="0" name="step" type="PaintStep" />
+			<description>
+				Emitted when the player has finished a stroke, a shape or a fill. Not emitted for a cancelled stroke, for a fill that changes no pixel, or when a script paints.
 			</description>
 		</signal>
 	</signals>

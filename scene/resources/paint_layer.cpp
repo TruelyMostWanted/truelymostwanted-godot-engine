@@ -173,6 +173,10 @@ class StrokeCoverage {
 	const DabMask &mask;
 	Point2i last_origin;
 	bool has_last_origin = false;
+	double step = 1.0; // Between two dabs.
+	double next = 0.0; // From the last point to the next dab.
+	double last_x = 0.0;
+	double last_y = 0.0;
 
 	// The first pixel of a dab around a position. Whole pixels, so that size 1 always hits exactly one.
 	static double _get_origin(double p_position, int p_length) {
@@ -205,6 +209,7 @@ class StrokeCoverage {
 		has_last_origin = true;
 
 		const Rect2i covered = Rect2i(origin, Size2i(mask.width, mask.height)).intersection(area);
+		new_region = new_region.has_area() ? new_region.merge(covered) : covered;
 		for (int y = covered.position.y; y < covered.get_end().y; y++) {
 			const uint8_t *source = mask.coverage.ptr() + (y - origin.y) * mask.width + (covered.position.x - origin.x);
 			uint8_t *target = coverage.ptr() + int64_t(y - area.position.y) * area.size.x + (covered.position.x - area.position.x);
@@ -217,56 +222,67 @@ class StrokeCoverage {
 public:
 	Rect2i area; // The part of the picture that the stroke can touch.
 	LocalVector<uint8_t> coverage; // One value per pixel of the area.
+	Rect2i new_region; // Around the dabs since it was last emptied.
 
-	void add_line(const LocalVector<Vector2> &p_points, double p_step, bool p_dab_at_end) {
+	void start(const Vector2 &p_point, double p_step) {
+		step = p_step;
+		next = p_step;
+		last_x = p_point.x;
+		last_y = p_point.y;
+		_add_dab(last_x, last_y);
+	}
+
+	void add_point(const Vector2 &p_point) {
 		// Rounding of the coordinates must not swallow a dab at the end of a line.
 		constexpr double TOLERANCE = 0.001;
 
-		if (!area.has_area()) {
+		const double start_x = last_x;
+		const double start_y = last_y;
+		const double delta_x = p_point.x - start_x;
+		const double delta_y = p_point.y - start_y;
+		const double length = Math::sqrt(delta_x * delta_x + delta_y * delta_y);
+		if (length <= 0.0) {
 			return;
 		}
-		_add_dab(p_points[0].x, p_points[0].y);
+		last_x = p_point.x;
+		last_y = p_point.y;
 
 		const double min_x = area.position.x - mask.width;
 		const double max_x = area.get_end().x + mask.width;
 		const double min_y = area.position.y - mask.height;
 		const double max_y = area.get_end().y + mask.height;
-		double next = p_step; // From the start of the current segment to the next dab.
-		for (uint32_t i = 1; i < p_points.size(); i++) {
-			const double start_x = p_points[i - 1].x;
-			const double start_y = p_points[i - 1].y;
-			const double delta_x = p_points[i].x - start_x;
-			const double delta_y = p_points[i].y - start_y;
-			const double length = Math::sqrt(delta_x * delta_x + delta_y * delta_y);
-			if (length <= 0.0) {
-				continue;
+		// Only the part near the picture is walked, so a point far outside costs nothing.
+		double from = 0.0;
+		double to = 1.0;
+		if (_clip(start_x, delta_x, min_x, max_x, from, to) && _clip(start_y, delta_y, min_y, max_y, from, to)) {
+			const double from_x = CLAMP(start_x + delta_x * from, min_x, max_x);
+			const double from_y = CLAMP(start_y + delta_y * from, min_y, max_y);
+			const double part_x = CLAMP(start_x + delta_x * to, min_x, max_x) - from_x;
+			const double part_y = CLAMP(start_y + delta_y * to, min_y, max_y) - from_y;
+			const double part_length = Math::sqrt(part_x * part_x + part_y * part_y);
+			double distance = next - from * length;
+			if (distance < 0.0) {
+				distance = step - Math::fmod(-distance, step);
 			}
-
-			// Only the part near the picture is walked, so a point far outside costs nothing.
-			double from = 0.0;
-			double to = 1.0;
-			if (_clip(start_x, delta_x, min_x, max_x, from, to) && _clip(start_y, delta_y, min_y, max_y, from, to)) {
-				const double from_x = CLAMP(start_x + delta_x * from, min_x, max_x);
-				const double from_y = CLAMP(start_y + delta_y * from, min_y, max_y);
-				const double part_x = CLAMP(start_x + delta_x * to, min_x, max_x) - from_x;
-				const double part_y = CLAMP(start_y + delta_y * to, min_y, max_y) - from_y;
-				const double part_length = Math::sqrt(part_x * part_x + part_y * part_y);
-				double distance = next - from * length;
-				if (distance < 0.0) {
-					distance = p_step - Math::fmod(-distance, p_step);
-				}
-				for (; distance <= part_length + TOLERANCE; distance += p_step) {
-					const double weight = part_length > 0.0 ? MIN(distance / part_length, 1.0) : 0.0;
-					_add_dab(from_x + part_x * weight, from_y + part_y * weight);
-				}
+			for (; distance <= part_length + TOLERANCE; distance += step) {
+				const double weight = part_length > 0.0 ? MIN(distance / part_length, 1.0) : 0.0;
+				_add_dab(from_x + part_x * weight, from_y + part_y * weight);
 			}
-			next = next > length ? next - length : p_step - Math::fmod(length - next, p_step);
 		}
+		next = next > length ? next - length : step - Math::fmod(length - next, step);
+	}
 
-		if (p_dab_at_end) {
-			const Vector2 &last = p_points[p_points.size() - 1];
-			_add_dab(last.x, last.y);
+	// A dotted line keeps its distances, every other line reaches its last point.
+	void finish() {
+		if (step <= MAX(mask.width, mask.height)) {
+			_add_dab(last_x, last_y);
 		}
+	}
+
+	// For a stroke that is still growing, so it can reach every pixel.
+	StrokeCoverage(const DabMask &p_mask, const Size2i &p_picture_size) :
+			mask(p_mask), area(Point2i(), p_picture_size) {
+		coverage.resize_initialized(uint32_t(area.size.x) * uint32_t(area.size.y));
 	}
 
 	StrokeCoverage(const DabMask &p_mask, const LocalVector<Vector2> &p_points, const Size2i &p_picture_size) :
@@ -292,6 +308,15 @@ public:
 		}
 	}
 };
+
+// The shape of the brush. Returns false if the pixels of its tip cannot be read.
+static bool _make_brush_mask(const Ref<PaintBrush> &p_brush, DabMask &r_mask) {
+	if (p_brush->get_tip().is_valid()) {
+		return _make_tip_mask(p_brush->get_tip(), p_brush->get_size(), r_mask);
+	}
+	_make_round_mask(p_brush->get_size(), p_brush->get_hardness(), r_mask);
+	return true;
+}
 
 // The smallest rectangle with all pixels that differ, empty if none does.
 Rect2i PaintLayer::_find_changed_region(const Ref<Image> &p_new_image) const {
@@ -405,20 +430,18 @@ void PaintLayer::_paint_stroke(const PackedVector2Array &p_points, const Color &
 	}
 
 	DabMask mask;
-	if (p_brush->get_tip().is_valid()) {
-		ERR_FAIL_COND_MSG(!_make_tip_mask(p_brush->get_tip(), p_brush->get_size(), mask), "The pixels of the brush tip could not be read.");
-	} else {
-		_make_round_mask(p_brush->get_size(), p_brush->get_hardness(), mask);
-	}
+	ERR_FAIL_COND_MSG(!_make_brush_mask(p_brush, mask), "The pixels of the brush tip could not be read.");
 
 	// First the whole stroke, then one mix with the layer.
 	StrokeCoverage stroke(mask, points, image->get_size());
 	if (!stroke.area.has_area()) {
 		return;
 	}
-	const double spacing = p_brush->get_spacing();
-	// A dotted line keeps its distances, every other line reaches its last point.
-	stroke.add_line(points, spacing * p_brush->get_size(), spacing <= 1.0);
+	stroke.start(points[0], double(p_brush->get_spacing()) * p_brush->get_size());
+	for (uint32_t i = 1; i < points.size(); i++) {
+		stroke.add_point(points[i]);
+	}
+	stroke.finish();
 
 	Color color = p_color.clamp();
 	const float strength = (p_erase ? 1.0f : color.a) * p_brush->get_opacity();
@@ -445,6 +468,91 @@ void PaintLayer::_paint_stroke(const PackedVector2Array &p_points, const Color &
 void PaintLayer::_emit_region_changed(const Rect2i &p_region) {
 	if (p_region.has_area()) {
 		emit_signal(SNAME("region_changed"), p_region);
+	}
+}
+
+void PaintLayer::restore_region(const Ref<Image> &p_image, const Rect2i &p_region) {
+	ERR_FAIL_COND(image.is_null() || p_image.is_null() || p_image->get_size() != image->get_size() || p_image->get_format() != image->get_format());
+	const Rect2i region = p_region.intersection(Rect2i(Point2i(), image->get_size()));
+	if (!region.has_area()) {
+		return;
+	}
+	const int width = image->get_width();
+	const uint8_t *source = p_image->ptr();
+	uint8_t *target = image->ptrw();
+	for (int y = region.position.y; y < region.get_end().y; y++) {
+		const int64_t first_byte = (int64_t(y) * width + region.position.x) * 4;
+		memcpy(target + first_byte, source + first_byte, int64_t(region.size.x) * 4);
+	}
+	_emit_region_changed(region);
+}
+
+// Mixes again only where new dabs are, always with the pixels from before the stroke. So it stays one coat.
+void PaintStroke::_mix_new_dabs() {
+	const Rect2i region = coverage->new_region;
+	coverage->new_region = Rect2i();
+	if (!region.has_area() || layer->image.is_null() || layer->image->get_size() != image_before->get_size()) {
+		return;
+	}
+	const int width = image_before->get_width();
+	const uint8_t *pixels_before = image_before->ptr();
+	uint8_t *pixels = layer->image->ptrw();
+	Color mixed_color = color;
+	for (int y = region.position.y; y < region.get_end().y; y++) {
+		int64_t index = int64_t(y) * width + region.position.x;
+		for (int x = 0; x < region.size.x; x++, index++) {
+			const uint8_t pixel_coverage = coverage->coverage[index];
+			if (pixel_coverage == 0) {
+				continue;
+			}
+			uint8_t *pixel = pixels + index * 4;
+			memcpy(pixel, pixels_before + index * 4, 4);
+			mixed_color.a = strength * (pixel_coverage / 255.0f);
+			if (erase) {
+				_erase_pixel(pixel, mixed_color.a);
+			} else {
+				_blend_pixel(pixel, mixed_color);
+			}
+		}
+	}
+	layer->_emit_region_changed(region);
+}
+
+bool PaintStroke::start(const Ref<PaintLayer> &p_layer, const Vector2 &p_point, const Color &p_color, const Ref<PaintBrush> &p_brush, bool p_erase) {
+	ERR_FAIL_COND_V(p_layer.is_null() || p_layer->image.is_null() || p_brush.is_null() || !p_point.is_finite(), false);
+	ERR_FAIL_COND_V_MSG(!_is_color_finite(p_color), false, "The color of a stroke must be made of finite numbers.");
+	mask = memnew(DabMask);
+	ERR_FAIL_COND_V_MSG(!_make_brush_mask(p_brush, *mask), false, "The pixels of the brush tip could not be read.");
+
+	layer = p_layer;
+	image_before = p_layer->get_image();
+	color = p_color.clamp();
+	erase = p_erase;
+	strength = (p_erase ? 1.0f : color.a) * p_brush->get_opacity();
+	coverage = memnew(StrokeCoverage(*mask, image_before->get_size()));
+	coverage->start(p_point, double(p_brush->get_spacing()) * p_brush->get_size());
+	_mix_new_dabs();
+	return true;
+}
+
+void PaintStroke::add_point(const Vector2 &p_point) {
+	ERR_FAIL_COND(!coverage || !p_point.is_finite());
+	coverage->add_point(p_point);
+	_mix_new_dabs();
+}
+
+void PaintStroke::finish() {
+	ERR_FAIL_NULL(coverage);
+	coverage->finish();
+	_mix_new_dabs();
+}
+
+PaintStroke::~PaintStroke() {
+	if (coverage) {
+		memdelete(coverage);
+	}
+	if (mask) {
+		memdelete(mask);
 	}
 }
 

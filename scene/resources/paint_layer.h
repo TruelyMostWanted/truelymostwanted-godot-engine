@@ -39,6 +39,7 @@ class PaintBrush;
 class PaintLayer : public Resource {
 	GDCLASS(PaintLayer, Resource);
 	friend class PaintStep; // Puts single blocks of pixels back.
+	friend class PaintStroke; // Mixes a stroke that is still growing.
 
 	Ref<Image> image; // Null or RGBA8 without mipmaps. Never handed out, only copies.
 	float opacity = 1.0f;
@@ -68,4 +69,33 @@ public:
 	void fill_rectangle(const Rect2i &p_rect, const Color &p_color);
 	void fill_ellipse(const Rect2i &p_rect, const Color &p_color);
 	void fill_area(const Vector2i &p_position, const Color &p_color, float p_tolerance = 0.0f);
+
+	// For the canvas, not bound: takes back what was painted in the region. The image is an earlier copy of this layer.
+	void restore_region(const Ref<Image> &p_image, const Rect2i &p_region);
+};
+
+struct DabMask;
+class StrokeCoverage;
+
+// A stroke that grows while the player draws it. With the same points, it gives the same pixels as draw_stroke().
+class PaintStroke {
+	Ref<PaintLayer> layer;
+	Ref<Image> image_before;
+	DabMask *mask = nullptr;
+	StrokeCoverage *coverage = nullptr;
+	Color color;
+	float strength = 1.0f;
+	bool erase = false;
+
+	void _mix_new_dabs();
+
+public:
+	bool start(const Ref<PaintLayer> &p_layer, const Vector2 &p_point, const Color &p_color, const Ref<PaintBrush> &p_brush, bool p_erase);
+	void add_point(const Vector2 &p_point);
+	void finish();
+
+	PaintStroke() {}
+	PaintStroke(const PaintStroke &) = delete;
+	PaintStroke &operator=(const PaintStroke &) = delete;
+	~PaintStroke();
 };

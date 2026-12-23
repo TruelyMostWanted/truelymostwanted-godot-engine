@@ -34,6 +34,7 @@
 #include "core/object/class_db.h"
 #include "scene/resources/drawable_texture_2d.h"
 #include "scene/resources/image_texture.h"
+#include "scene/resources/paint_step.h"
 #include "scene/theme/theme_db.h"
 #include "servers/rendering/rendering_server.h"
 
@@ -47,6 +48,12 @@ void PaintCanvas::_settings_changed() {
 // Layers can disappear by the panel, by a script or by undo.
 void PaintCanvas::_layers_changed() {
 	const int highest_layer = MAX(0, picture->get_layer_count() - 1);
+	if (painting && stroke_layer.is_valid() && (!picture->get_layers().has(stroke_layer) || !stroke_layer->is_visible())) {
+		cancel_stroke(); // Nobody would see it.
+	}
+	if (active_layer < picture->get_layer_count() && picture->get_layer(active_layer)->is_visible()) {
+		_set_hidden_message_time(0.0);
+	}
 	queue_redraw();
 	if (active_layer > highest_layer) {
 		active_layer = highest_layer;
@@ -87,6 +94,239 @@ void PaintCanvas::_set_view(float p_zoom, const Point2 &p_offset) {
 	}
 }
 
+Vector2 PaintCanvas::_get_picture_point(const Vector2 &p_canvas_position) const {
+	return (p_canvas_position - picture_offset) / zoom;
+}
+
+// The point is in pixels of the picture, with a fraction.
+void PaintCanvas::_begin_stroke(const Vector2 &p_point, bool p_shift) {
+	if (picture.is_null() || !editable || painting) {
+		return;
+	}
+	stroke_tool = tool;
+	stroke_start = p_point;
+	stroke_end = p_point;
+	stroke_even = p_shift;
+	if (stroke_tool == TOOL_PICK_COLOR) {
+		painting = true;
+		_pick_color(p_point);
+		return;
+	}
+
+	stroke_layer = picture->get_layer(active_layer);
+	if (!stroke_layer->is_visible()) {
+		stroke_layer.unref();
+		_set_hidden_message_time(2.0);
+		return;
+	}
+	painting = true;
+	stroke_image_before = stroke_layer->get_image();
+	stroke_region = Rect2i();
+	stroke_layer->connect(SNAME("region_changed"), callable_mp(this, &PaintCanvas::_stroke_region_changed));
+
+	if (stroke_tool == TOOL_FILL) {
+		const Vector2i pixel = Vector2i(p_point.floor());
+		if (Rect2i(Point2i(), picture->get_size()).has_point(pixel)) {
+			stroke_layer->fill_area(pixel, color, fill_tolerance);
+		}
+		_finish_stroke(); // A click is enough.
+		return;
+	}
+	stroke_straight = p_shift || (stroke_tool != TOOL_BRUSH && stroke_tool != TOOL_ERASER);
+	if (stroke_straight) {
+		_update_straight_stroke();
+		return;
+	}
+	growing_stroke = memnew(PaintStroke);
+	if (!growing_stroke->start(stroke_layer, p_point, color, brush, stroke_tool == TOOL_ERASER)) {
+		_clear_stroke();
+	}
+}
+
+void PaintCanvas::_move_stroke(const Vector2 &p_point, bool p_shift) {
+	if (!painting) {
+		return;
+	}
+	stroke_end = p_point;
+	stroke_even = p_shift;
+	if (stroke_tool == TOOL_PICK_COLOR) {
+		_pick_color(p_point);
+	} else if (growing_stroke) {
+		growing_stroke->add_point(p_point);
+	} else {
+		_update_straight_stroke();
+	}
+}
+
+void PaintCanvas::_finish_stroke() {
+	if (!painting) {
+		return;
+	}
+	if (growing_stroke) {
+		growing_stroke->finish();
+	}
+	Ref<PaintStep> step;
+	if (stroke_layer.is_valid()) {
+		String action_name;
+		switch (stroke_tool) {
+			case TOOL_ERASER:
+				action_name = ETR("Eraser Stroke");
+				break;
+			case TOOL_LINE:
+				action_name = ETR("Line");
+				break;
+			case TOOL_RECTANGLE:
+				action_name = ETR("Rectangle");
+				break;
+			case TOOL_ELLIPSE:
+				action_name = ETR("Ellipse");
+				break;
+			case TOOL_FILL:
+				action_name = ETR("Fill");
+				break;
+			default:
+				action_name = ETR("Brush Stroke");
+				break;
+		}
+		step = PaintStep::create_from_pixels(picture, stroke_layer, action_name, stroke_image_before, stroke_region);
+	}
+	_clear_stroke();
+	if (step.is_valid()) {
+		emit_signal(SNAME("step_finished"), step);
+	}
+}
+
+void PaintCanvas::_clear_stroke() {
+	painting = false;
+	if (growing_stroke) {
+		memdelete(growing_stroke);
+		growing_stroke = nullptr;
+	}
+	if (stroke_layer.is_valid()) {
+		stroke_layer->disconnect(SNAME("region_changed"), callable_mp(this, &PaintCanvas::_stroke_region_changed));
+		stroke_layer.unref();
+	}
+	stroke_image_before.unref();
+	queue_redraw();
+}
+
+void PaintCanvas::_stroke_region_changed(const Rect2i &p_region) {
+	stroke_region = stroke_region.has_area() ? stroke_region.merge(p_region) : p_region;
+}
+
+// Takes the shape of the last move back and draws the new one.
+void PaintCanvas::_update_straight_stroke() {
+	if (stroke_region.has_area()) {
+		stroke_layer->restore_region(stroke_image_before, stroke_region);
+		stroke_region = Rect2i();
+	}
+
+	Vector2 end = stroke_end;
+	if (stroke_tool == TOOL_RECTANGLE || stroke_tool == TOOL_ELLIPSE) {
+		const Vector2i first_pixel = Vector2i(stroke_start.floor());
+		Vector2i distance = Vector2i(end.floor()) - first_pixel;
+		if (stroke_even) {
+			const int side = MAX(Math::abs(distance.x), Math::abs(distance.y));
+			distance = Vector2i(distance.x < 0 ? -side : side, distance.y < 0 ? -side : side);
+		}
+		// Both corners belong to the shape.
+		const Rect2i rect = Rect2i(first_pixel.min(first_pixel + distance), distance.abs() + Size2i(1, 1));
+		if (stroke_tool == TOOL_RECTANGLE) {
+			if (shapes_filled) {
+				stroke_layer->fill_rectangle(rect, color);
+			} else {
+				stroke_layer->draw_rectangle(rect, color, brush);
+			}
+		} else if (shapes_filled) {
+			stroke_layer->fill_ellipse(rect, color);
+		} else {
+			stroke_layer->draw_ellipse(rect, color, brush);
+		}
+		return;
+	}
+
+	if (stroke_tool == TOOL_LINE && stroke_even) {
+		// The nearest of eight directions.
+		const Vector2 distance = end - stroke_start;
+		end = stroke_start + Vector2(distance.length(), 0).rotated(Math::snapped(distance.angle(), Math::PI / 4));
+	}
+	PackedVector2Array points;
+	points.push_back(stroke_start);
+	points.push_back(end);
+	if (stroke_tool == TOOL_ERASER) {
+		stroke_layer->erase_stroke(points, brush);
+	} else {
+		stroke_layer->draw_stroke(points, color, brush);
+	}
+}
+
+void PaintCanvas::_pick_color(const Vector2 &p_point) {
+	const Ref<Image> pixel = picture->get_region_image(Rect2i(Vector2i(p_point.floor()), Size2i(1, 1)));
+	if (pixel->is_empty()) {
+		return; // Next to the picture.
+	}
+	const Color picked_color = pixel->get_pixel(0, 0);
+	if (picked_color.a > 0.0f) {
+		set_color(picked_color);
+	}
+}
+
+void PaintCanvas::cancel_stroke() {
+	if (!painting) {
+		return;
+	}
+	if (stroke_layer.is_valid() && stroke_region.has_area()) {
+		stroke_layer->restore_region(stroke_image_before, stroke_region);
+	}
+	_clear_stroke();
+}
+
+void PaintCanvas::_set_hidden_message_time(double p_time) {
+	if (hidden_message_time == p_time) {
+		return;
+	}
+	hidden_message_time = p_time;
+	set_process_internal(p_time > 0.0);
+	queue_redraw();
+}
+
+void PaintCanvas::gui_input(const Ref<InputEvent> &p_event) {
+	ERR_FAIL_COND(p_event.is_null());
+	Control::gui_input(p_event);
+	if (picture.is_null()) {
+		return;
+	}
+
+	const Ref<InputEventMouse> mouse = p_event;
+	if (mouse.is_valid()) {
+		pointer_position = mouse->get_position();
+		queue_redraw();
+	}
+
+	const Ref<InputEventMouseButton> mouse_button = p_event;
+	if (mouse_button.is_valid() && mouse_button->get_button_index() == MouseButton::LEFT) {
+		if (mouse_button->is_pressed()) {
+			_begin_stroke(_get_picture_point(pointer_position), mouse_button->is_shift_pressed());
+		} else {
+			_finish_stroke();
+		}
+		accept_event();
+		return;
+	}
+
+	const Ref<InputEventMouseMotion> mouse_motion = p_event;
+	if (mouse_motion.is_valid() && painting) {
+		_move_stroke(_get_picture_point(pointer_position), mouse_motion->is_shift_pressed());
+		accept_event();
+		return;
+	}
+
+	if (painting && p_event->is_action_pressed(SNAME("ui_cancel"))) {
+		cancel_stroke();
+		accept_event();
+	}
+}
+
 void PaintCanvas::_draw_message(const String &p_text, bool p_box) {
 	if (theme_cache.font.is_null()) {
 		return;
@@ -104,10 +344,34 @@ void PaintCanvas::_draw_message(const String &p_text, bool p_box) {
 	theme_cache.font->draw_string(overlay_item, corner + Point2(0, theme_cache.font->get_ascent(theme_cache.font_size)), p_text, HORIZONTAL_ALIGNMENT_LEFT, -1, theme_cache.font_size, text_color);
 }
 
+// Black and white, so it is visible on every picture.
+void PaintCanvas::_draw_ring(const Point2 &p_center, float p_radius) {
+	constexpr int POINT_COUNT = 64;
+	Vector<Point2> points;
+	points.resize(POINT_COUNT + 1);
+	Point2 *write = points.ptrw();
+	for (int i = 0; i <= POINT_COUNT; i++) {
+		write[i] = p_center + Vector2(MAX(p_radius, 1.0f), 0).rotated(Math::TAU * (i % POINT_COUNT) / POINT_COUNT);
+	}
+	Vector<Color> colors;
+	colors.push_back(theme_cache.outline_shadow_color);
+	RS::get_singleton()->canvas_item_add_polyline(overlay_item, points, colors, 3.0, true);
+	colors.write[0] = theme_cache.outline_color;
+	RS::get_singleton()->canvas_item_add_polyline(overlay_item, points, colors, 1.0, true);
+}
+
 void PaintCanvas::_draw_overlay() {
 	RS::get_singleton()->canvas_item_clear(overlay_item);
 	if (picture.is_null()) {
 		_draw_message(atr(ETR("No picture")), false);
+	} else {
+		const bool has_outline = tool <= TOOL_LINE || (tool <= TOOL_ELLIPSE && !shapes_filled);
+		if (pointer_inside && editable && has_outline && !(painting && stroke_straight)) {
+			_draw_ring(pointer_position, brush->get_size() * 0.5f * zoom);
+		}
+		if (hidden_message_time > 0.0) {
+			_draw_message(atr(ETR("This layer is hidden.")), true);
+		}
 	}
 	if (has_focus(true)) {
 		theme_cache.focus_style->draw(overlay_item, Rect2(Point2(), get_size()));
@@ -131,6 +395,26 @@ void PaintCanvas::_notification(int p_what) {
 			} else {
 				_set_view(zoom, picture_offset + (shown_size - old_size) * 0.5);
 			}
+		} break;
+
+		case NOTIFICATION_INTERNAL_PROCESS: {
+			_set_hidden_message_time(MAX(0.0, hidden_message_time - get_process_delta_time()));
+		} break;
+
+		case NOTIFICATION_MOUSE_ENTER:
+		case NOTIFICATION_MOUSE_EXIT: {
+			pointer_inside = p_what == NOTIFICATION_MOUSE_ENTER;
+			queue_redraw();
+		} break;
+
+		case NOTIFICATION_VISIBILITY_CHANGED: {
+			if (!is_visible_in_tree()) {
+				cancel_stroke();
+			}
+		} break;
+
+		case NOTIFICATION_EXIT_TREE: {
+			cancel_stroke();
 		} break;
 
 		case NOTIFICATION_TRANSLATION_CHANGED:
@@ -169,6 +453,8 @@ void PaintCanvas::set_picture(const Ref<PaintPicture> &p_picture) {
 	if (picture == new_picture) {
 		return;
 	}
+	cancel_stroke();
+	_set_hidden_message_time(0.0);
 	if (picture.is_valid()) {
 		picture->disconnect(SNAME("layers_changed"), callable_mp(this, &PaintCanvas::_layers_changed));
 	}
@@ -224,6 +510,7 @@ void PaintCanvas::set_active_layer(int p_active_layer) {
 		return;
 	}
 	active_layer = p_active_layer;
+	_set_hidden_message_time(0.0);
 	_settings_changed();
 }
 
@@ -250,6 +537,9 @@ void PaintCanvas::set_editable(bool p_editable) {
 		return;
 	}
 	editable = p_editable;
+	if (!editable) {
+		cancel_stroke();
+	}
 	_settings_changed();
 }
 
@@ -310,6 +600,7 @@ void PaintCanvas::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_zoom", "value"), &PaintCanvas::set_zoom);
 	ClassDB::bind_method(D_METHOD("get_zoom"), &PaintCanvas::get_zoom);
 
+	ClassDB::bind_method(D_METHOD("cancel_stroke"), &PaintCanvas::cancel_stroke);
 	ClassDB::bind_method(D_METHOD("get_picture_position", "canvas_position"), &PaintCanvas::get_picture_position);
 	ClassDB::bind_method(D_METHOD("show_whole_picture"), &PaintCanvas::show_whole_picture);
 
@@ -325,6 +616,7 @@ void PaintCanvas::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "zoom", PROPERTY_HINT_RANGE, "0.05,64,0.01,exp"), "set_zoom", "get_zoom");
 
 	ADD_SIGNAL(MethodInfo("settings_changed"));
+	ADD_SIGNAL(MethodInfo("step_finished", PropertyInfo(Variant::OBJECT, "step", PROPERTY_HINT_RESOURCE_TYPE, PaintStep::get_class_static())));
 
 	BIND_ENUM_CONSTANT(TOOL_BRUSH);
 	BIND_ENUM_CONSTANT(TOOL_ERASER);
@@ -362,6 +654,9 @@ PaintCanvas::PaintCanvas() {
 }
 
 PaintCanvas::~PaintCanvas() {
+	if (growing_stroke) {
+		memdelete(growing_stroke);
+	}
 	ERR_FAIL_NULL(RenderingServer::get_singleton());
 	RS::get_singleton()->free_rid(overlay_item);
 	RS::get_singleton()->free_rid(picture_item);

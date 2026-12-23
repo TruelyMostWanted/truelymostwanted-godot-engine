@@ -578,4 +578,54 @@ TEST_CASE("[SceneTree][PaintLayer] REQ-24: wrong input of the painting methods c
 	CHECK(without_image->get_image().is_null());
 }
 
+TEST_CASE("[PaintLayer] REQ-8, REQ-26: a growing stroke gives the same pixels as draw_stroke") {
+	Ref<PaintBrush> brush;
+	brush.instantiate();
+	bool erase = false;
+	SUBCASE("Soft and half transparent") {
+		brush->set_size(7);
+		brush->set_hardness(0.3);
+		brush->set_opacity(0.5);
+	}
+	SUBCASE("Dotted") {
+		brush->set_size(3);
+		brush->set_spacing(2.5);
+	}
+	SUBCASE("Eraser") {
+		brush->set_size(5);
+		erase = true;
+	}
+	Ref<Image> image = Image::create_empty(60, 40, false, Image::FORMAT_RGBA8);
+	image->fill(Color(0.2, 0.7, 0.4, 0.8));
+	Ref<PaintLayer> grown;
+	grown.instantiate();
+	grown->set_image(image);
+	Ref<PaintLayer> drawn;
+	drawn.instantiate();
+	drawn->set_image(image);
+
+	PackedVector2Array points;
+	points.push_back(Vector2(5.5, 5.5));
+	points.push_back(Vector2(30.2, 12.7));
+	points.push_back(Vector2(30.2, 12.7));
+	points.push_back(Vector2(-20, 60)); // Leaves the picture.
+	points.push_back(Vector2(59, 1));
+	if (erase) {
+		drawn->erase_stroke(points, brush);
+	} else {
+		drawn->draw_stroke(points, Color(1, 0, 0), brush);
+	}
+	PaintStroke stroke;
+	REQUIRE(stroke.start(grown, points[0], Color(1, 0, 0), brush, erase));
+	for (int i = 1; i < points.size(); i++) {
+		stroke.add_point(points[i]);
+	}
+	stroke.finish();
+	CHECK(grown->get_image()->get_data() == drawn->get_image()->get_data());
+	CHECK(grown->get_image()->get_data() != image->get_data());
+
+	grown->restore_region(image, Rect2i(0, 0, 60, 40));
+	CHECK(grown->get_image()->get_data() == image->get_data());
+}
+
 } // namespace TestPaintLayer
