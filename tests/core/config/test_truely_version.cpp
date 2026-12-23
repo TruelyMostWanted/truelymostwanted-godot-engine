@@ -73,6 +73,10 @@ TEST_CASE("[TruelyVersion] The label of this build has its stage, its configurat
 	CHECK_FALSE(label.contains("mono"));
 	CHECK_EQ(label.contains("-dotnet"), String(GODOT_VERSION_MODULE_CONFIG).contains("mono"));
 	CHECK(label.ends_with(hash.is_empty() ? String(")") : ") [" + hash.left(9) + "]"));
+	CHECK_FALSE(label.contains(" v"));
+	CHECK_MESSAGE(label.begins_with(String("Truely") + TRUELY_VERSION_NUMBER), label);
+	const String godot = vformat(" (Godot %d.%d.%d-%s", GODOT_VERSION_MAJOR, GODOT_VERSION_MINOR, GODOT_VERSION_PATCH, GODOT_VERSION_STATUS);
+	CHECK_MESSAGE(label.contains(godot), label);
 
 	// The pipeline keeps the variable of the build for its tests. A local build has no stage.
 	const String stage = OS::get_singleton()->get_environment("TRUELY_STAGE");
