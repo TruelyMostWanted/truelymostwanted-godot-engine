@@ -284,11 +284,30 @@ void AccessibilitySettingsServer::_watch_theme(ObjectID &r_watched, const Ref<Th
 
 Ref<StyleBoxFlat> AccessibilitySettingsServer::_get_base_focus(const StringName &p_type) const {
 	const Ref<Theme> themes[] = { previous_root_theme, ThemeDB::get_singleton()->get_project_theme(), ThemeDB::get_singleton()->get_default_theme() };
+	// The type, its bases as a type variation, and the classes above it: as for a control, each theme is asked for all.
+	Vector<StringName> types;
+	StringName base = p_type;
+	while (!base.is_empty() && !types.has(base)) {
+		types.push_back(base);
+		StringName next;
+		for (const Ref<Theme> &theme : themes) {
+			if (next.is_empty() && theme.is_valid()) {
+				next = theme->get_type_variation_base(base);
+			}
+		}
+		base = next;
+	}
+	Vector<StringName> classes;
+	ThemeDB::get_singleton()->get_native_type_dependencies(types.is_empty() ? p_type : types[types.size() - 1], classes);
+	types.append_array(classes);
+
 	for (const Ref<Theme> &theme : themes) {
-		if (theme.is_valid() && theme->has_stylebox(SNAME("focus"), p_type)) {
-			const Ref<StyleBoxFlat> flat = theme->get_stylebox(SNAME("focus"), p_type);
-			if (flat.is_valid()) {
-				return flat;
+		for (const StringName &type : types) {
+			if (theme.is_valid() && theme->has_stylebox(SNAME("focus"), type)) {
+				const Ref<StyleBoxFlat> flat = theme->get_stylebox(SNAME("focus"), type);
+				if (flat.is_valid()) {
+					return flat;
+				}
 			}
 		}
 	}

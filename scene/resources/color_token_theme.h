@@ -73,10 +73,21 @@ class ColorTokenTheme : public Theme {
 		StringName token;
 	};
 
+	// An entry of `color_links`, in the order in which they are added.
+	struct OwnLink {
+		String path;
+		StringName token;
+		int depth = 0; // Number of types up to the last base type: a base type has fewer.
+		uint32_t index = 0; // In the dictionary.
+
+		bool operator<(const OwnLink &p_other) const { return depth != p_other.depth ? depth < p_other.depth : index < p_other.index; }
+	};
+
 	Ref<Theme> source;
 	TypedDictionary<String, StringName> color_links; // Always read-only: a change replaces the whole dictionary.
 	bool built_in_links = true;
 	bool change_queued = false;
+	uint64_t colors_flush = 0; // The flush of ColorTokenServer whose colors this theme has.
 
 	bool is_listening = false; // To ColorTokenServer, since the first update on the main thread.
 	// What the links color. Another look only sets these colors, the items stay.
@@ -95,6 +106,9 @@ class ColorTokenTheme : public Theme {
 	bool _is_set_in_source(DataType p_data_type, const StringName &p_item, const Vector<StringName> &p_types) const;
 	bool _is_set_in_source(const Link &p_link, const Vector<StringName> &p_types) const;
 	void _add_engine_links(HashMap<String, Ref<StyleBox>> &r_own_styles);
+	// A control looks for an item in this theme with all its types before it looks in the default theme. So an item
+	// without a link needs a place here if a base type has a linked one: CheckBox has an empty box, Button a filled one.
+	void _keep_default_items(const HashMap<String, Ref<StyleBox>> &p_own_styles);
 	Ref<DPITexture> _get_colored_icon(const Ref<DPITexture> &p_icon, const Color &p_color);
 
 	static bool _parse_path(const String &p_path, Link &r_link);

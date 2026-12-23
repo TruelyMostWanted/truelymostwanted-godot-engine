@@ -116,6 +116,9 @@ struct StyleException {
 
 constexpr StyleException STYLE_EXCEPTIONS[] = {
 	{ "ColorPresetButton", "preset_fg", nullptr, nullptr }, // Shows a color of the user.
+	// Without this a set bit looks like an empty one. The text is the same in both, a bit weaker if it is disabled.
+	{ "BitmaskEdit", "on", "accent", "accent_border" },
+	{ "BitmaskEdit", "on_disabled", "accent", "border" },
 	{ "GraphEditMinimap", "camera", nullptr, nullptr },
 	{ "GraphEditMinimap", "node", nullptr, nullptr },
 	{ "VirtualJoystick", nullptr, nullptr, nullptr }, // Lies over the game, not on a panel.
@@ -169,7 +172,7 @@ StyleTokens find_style_tokens(const String &p_type, const String &p_item) {
 bool needs_border(const String &p_type, const String &p_item) {
 	static const char *const ITEMS[] = { "normal", "hover", "pressed", "hover_pressed", "disabled", "read_only", "background", "completion", "embedded_border", "embedded_unfocused_border" };
 	const String item = p_item.trim_suffix("_mirrored");
-	if (item == "panel") {
+	if (item == "panel" || p_type == "BitmaskEdit") {
 		return true;
 	}
 	if (p_type == "PopupMenu") {
@@ -279,6 +282,10 @@ Dictionary find_icon_colors(const Ref<DPITexture> &p_icon) {
 // Icons that already get a color of their own when they are drawn, or that lie on a color of the user.
 bool has_own_icon_color(const String &p_type, const String &p_item) {
 	if (p_type == "ToastView") {
+		return true;
+	}
+	// The checkerboard behind a transparent color. Its "gray" is light in Godot, so it looks like an icon with one color.
+	if ((p_type == "ColorPicker" && p_item == "sample_bg") || (p_type == "ColorPickerButton" && p_item == "bg") || (p_type == "ColorPresetButton" && p_item == "preset_bg") || (p_type == "CodeEdit" && p_item == "completion_color_bg")) {
 		return true;
 	}
 	if (p_type == "ColorPicker") {
@@ -480,6 +487,42 @@ void ColorTokenTheme::_add_engine_links(HashMap<String, Ref<StyleBox>> &r_own_st
 			}
 		}
 	}
+	_keep_default_items(r_own_styles);
+}
+
+void ColorTokenTheme::_keep_default_items(const HashMap<String, Ref<StyleBox>> &p_own_styles) {
+	const Ref<Theme> default_theme = ThemeDB::get_singleton()->get_default_theme();
+	HashSet<String> linked_items[DATA_TYPE_MAX]; // Such as "Button/normal".
+	for (const ColorTarget &target : color_targets) {
+		linked_items[DATA_TYPE_COLOR].insert(String(target.type) + "/" + String(target.item));
+	}
+	for (const KeyValue<String, Ref<StyleBox>> &kv : p_own_styles) {
+		linked_items[DATA_TYPE_STYLEBOX].insert(kv.key);
+	}
+	for (const IconTarget &target : icon_targets) {
+		linked_items[DATA_TYPE_ICON].insert(String(target.type) + "/" + String(target.item));
+	}
+
+	for (const DataType data_type : { DATA_TYPE_COLOR, DATA_TYPE_STYLEBOX, DATA_TYPE_ICON }) {
+		List<StringName> types;
+		default_theme->get_theme_item_type_list(data_type, &types);
+		for (const StringName &type : types) {
+			const Vector<StringName> type_chain = _get_type_chain(type);
+			List<StringName> items;
+			default_theme->get_theme_item_list(data_type, type, &items);
+			for (const StringName &item : items) {
+				if (linked_items[data_type].has(String(type) + "/" + String(item)) || !default_theme->has_theme_item(data_type, item, type) || _is_set_in_source(data_type, item, type_chain)) {
+					continue;
+				}
+				for (int i = 1; i < type_chain.size(); i++) {
+					if (linked_items[data_type].has(String(type_chain[i]) + "/" + String(item))) {
+						set_theme_item(data_type, item, type, default_theme->get_theme_item(data_type, item, type));
+						break;
+					}
+				}
+			}
+		}
+	}
 }
 
 Ref<DPITexture> ColorTokenTheme::_get_colored_icon(const Ref<DPITexture> &p_icon, const Color &p_color) {
@@ -535,6 +578,8 @@ void ColorTokenTheme::update() {
 
 void ColorTokenTheme::_build() {
 	change_queued = false;
+	const ColorTokenServer *server = ColorTokenServer::get_singleton();
+	colors_flush = server ? server->get_flush_count() : 0;
 	_block_emit_changed(); // One signal for all items.
 
 	clear();
@@ -550,9 +595,21 @@ void ColorTokenTheme::_build() {
 	if (built_in_links) {
 		_add_engine_links(own_styles);
 	}
-	// After those of the engine: the last color of an item counts.
+	// Base types first, so a type variation takes over their links. The order in the dictionary must not count: saving
+	// sorts the paths.
+	LocalVector<OwnLink> own_links;
 	for (const KeyValue<Variant, Variant> &kv : color_links) {
-		_add_link(kv.key, kv.value, own_styles);
+		OwnLink own_link = { kv.key, kv.value, 0, own_links.size() };
+		Link link;
+		if (_parse_path(own_link.path, link)) {
+			own_link.depth = _get_type_chain(link.type).size();
+		}
+		own_links.push_back(own_link);
+	}
+	own_links.sort();
+	// After those of the engine: the last color of an item counts.
+	for (const OwnLink &own_link : own_links) {
+		_add_link(own_link.path, own_link.token, own_styles);
 	}
 	_set_target_colors();
 
@@ -651,10 +708,19 @@ void ColorTokenTheme::_on_source_changed() {
 }
 
 void ColorTokenTheme::_on_colors_changed() {
+	const Ref<ColorTokenTheme> token_source = source;
+	if (token_source.is_valid()) {
+		token_source->_on_colors_changed(); // First, also if it listens later than this theme. Its signal builds this one.
+	}
 	if (change_queued) {
 		update();
 		return;
 	}
+	const uint64_t flush_count = ColorTokenServer::get_singleton()->get_flush_count();
+	if (colors_flush == flush_count) {
+		return; // Has the new colors already, a second signal would update all controls again.
+	}
+	colors_flush = flush_count;
 	_block_emit_changed();
 	_set_target_colors();
 	_unblock_emit_changed();

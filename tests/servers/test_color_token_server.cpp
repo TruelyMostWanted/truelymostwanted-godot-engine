@@ -553,6 +553,30 @@ TEST_CASE("[ColorTokenServer] The callbacks come before the signal, in their ord
 	CallRecorder::server = nullptr;
 }
 
+TEST_CASE("[ColorTokenServer] The callbacks come without the signal if the colors changed back (REQ-5, REQ-8)") {
+	ServerScope server;
+	server->set_mode(ColorTokenServer::MODE_LIGHT);
+	server->set_tokens(create_ink_tokens());
+	server->flush();
+	const uint64_t flush_count = server->get_flush_count();
+
+	CallRecorder::calls.clear();
+	CallRecorder::server = server.server;
+	server->connect("tokens_changed", callable_mp_static(&CallRecorder::on_signal));
+	server->add_listener(callable_mp_static(&CallRecorder::first));
+	server->set_mode(ColorTokenServer::MODE_DARK); // A theme that is built now has these colors.
+	server->set_mode(ColorTokenServer::MODE_LIGHT);
+	CHECK_FALSE(server->flush());
+	CHECK(CallRecorder::calls == Vector<String>({ "first" }));
+	CHECK(server->get_flush_count() == flush_count + 1);
+
+	CHECK_FALSE(server->flush());
+	CHECK(CallRecorder::calls.size() == 1);
+	CHECK(server->get_flush_count() == flush_count + 1);
+	CallRecorder::calls.clear();
+	CallRecorder::server = nullptr;
+}
+
 TEST_CASE("[ColorTokenServer] A wrong callback gives an error (REQ-8)") {
 	ServerScope server;
 	const Callable second = callable_mp_static(&CallRecorder::second);
@@ -666,6 +690,16 @@ TEST_CASE("[ColorTokenServer] The shader parameters are there after the start, f
 	ServerScope server;
 	server->start();
 	CHECK(storage.types.has("token_ink"));
+
+	// Main::setup2() applies the saved look of the player after the start, and then calls this.
+	const Ref<ColorTokens> player_tokens = create_ink_tokens();
+	player_tokens->set_color("theme_test_sand", ColorTokens::APPEARANCE_LIGHT, ink_light);
+	server->set_mode(ColorTokenServer::MODE_LIGHT);
+	server->set_tokens(player_tokens);
+	server->update_shader_parameters();
+	CHECK(storage.types.has("token_theme_test_sand"));
+	CHECK(server->get_mode() == ColorTokenServer::MODE_LIGHT);
+	CHECK(server->get_tokens() == player_tokens);
 }
 
 TEST_CASE("[ColorTokenServer] Without a resource there are no shader parameters (REQ-18)") {

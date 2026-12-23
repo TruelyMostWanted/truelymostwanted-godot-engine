@@ -4115,6 +4115,12 @@ Error Main::setup2(bool p_show_boot_logo) {
 	theme_db->initialize_theme();
 	audio_server->load_default_bus_layout();
 
+	if (!project_manager) {
+		// Truely (#938): the colors of `gui/colors/tokens`, also in the editor. Before the settings of the player, which
+		// can choose another look.
+		ColorTokenServer::get_singleton()->start();
+	}
+
 	if (!editor && !project_manager) { // Player settings, phase 2: all servers and script languages exist.
 		SettingsServerManager::get_singleton()->startup(SettingsServer::APPLY_PHASE_SERVERS);
 	}
@@ -4142,8 +4148,8 @@ Error Main::setup2(bool p_show_boot_logo) {
 		// If running on editor, don't load the textures because the editor
 		// may want to import them first. Editor will reload those later.
 		rendering_server->global_shader_parameters_load_settings(!editor);
-		// Truely (#938): the colors of `gui/colors/tokens`, also in the editor.
-		ColorTokenServer::get_singleton()->start();
+		// Truely (#938): the player can have other colors than the project.
+		ColorTokenServer::get_singleton()->update_shader_parameters();
 		// Loaded before the default theme and the colors. Built now, it is right in the first _ready().
 		const Ref<ColorTokenTheme> project_theme = theme_db->get_project_theme();
 		if (project_theme.is_valid()) {

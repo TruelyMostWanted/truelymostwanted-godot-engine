@@ -68,12 +68,11 @@ private:
 	ColorTokens::Appearance appearance = ColorTokens::APPEARANCE_DARK;
 	bool change_queued = false;
 	bool shader_parameters_queued = false;
+	uint64_t flush_count = 0;
 	bool window_focused = true;
 
 	ColorTokens::Appearance _find_appearance() const;
 	void _load_project_tokens();
-	// Adds, sets and removes the global shader parameters, so that they are the names of now.
-	void _update_shader_parameters();
 	static bool _has_same_colors(const HashMap<StringName, Color> &p_a, const HashMap<StringName, Color> &p_b);
 
 protected:
@@ -103,12 +102,19 @@ public:
 	// C++ only. Called without arguments before `tokens_changed`, in the order in which they were added.
 	void add_listener(const Callable &p_callback);
 	void remove_listener(const Callable &p_callback);
+	uint32_t get_listener_count() const { return listeners.size(); }
+
+	// C++ only. How often flush() called the listeners, so that one can see that it has the new colors already.
+	uint64_t get_flush_count() const { return flush_count; }
 
 	// C++ only. True for "token_ink" if this server made that global shader parameter, false for one of the project.
 	bool has_shader_parameter(const StringName &p_parameter) const { return shader_parameters.has(p_parameter); }
 
-	// Engine hooks, not bound. start(): Main::setup2() reads the project settings and follows the system.
+	// Engine hooks, not bound. start(): Main::setup2() reads the project settings and follows the system, before the
+	// settings of the player are applied.
 	void start();
+	// Adds, sets and removes the global shader parameters, so that they are the names of now.
+	void update_shader_parameters();
 	// Main::iteration(), before drawing: tells the game about a change. Returns true if a color is different.
 	bool flush();
 
