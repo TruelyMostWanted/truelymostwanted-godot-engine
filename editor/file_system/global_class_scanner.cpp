@@ -38,7 +38,7 @@
 #include "core/object/script_language.h"
 #include "core/os/os.h"
 
-// Returns false only if the GDScript file surely has no class name. That is much faster than the parser.
+// Returns false only if the GDScript file surely has no class name. That is much faster than asking the loaders and the parser.
 // `true` can be a false alarm, for example for a comment. A file that cannot be read here is also left to the parser.
 static bool _may_have_class_name(const String &p_path) {
 	PackedData *packed_data = PackedData::get_singleton();
@@ -227,16 +227,21 @@ int GlobalClassScanner::register_classes(const ScannedDirectory *p_dir, HashSet<
 		}
 
 		const String path = p_dir->full_path.path_join(file);
+		if (ext == "gd" && !_may_have_class_name(path)) {
+			// `get_resource_type()` looks for an `.import` file next to each script. Together with the parser, that takes
+			// most of the time in a project with many scripts.
+			script_count++;
+			ScriptServer::remove_global_class_by_path(path);
+			continue;
+		}
+
 		const String type = ResourceLoader::get_resource_type(path);
 		if (!ClassDB::is_parent_class(type, SNAME("Script"))) {
 			continue;
 		}
 
 		script_count++;
-		ScriptClassInfo info;
-		if (type != "GDScript" || _may_have_class_name(path)) {
-			info = read_script_class(type, path);
-		}
+		const ScriptClassInfo info = read_script_class(type, path);
 		if (register_class(path, path, type, info)) {
 			r_found.push_back({ path, info });
 		}
