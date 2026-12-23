@@ -119,6 +119,7 @@
 #include "core/object/worker_thread_pool.h"
 #include "core/os/main_loop.h"
 #include "core/os/os.h"
+#include "core/os/stopwatch.h"
 #include "core/os/time.h"
 #include "core/string/fuzzy_search.h"
 #include "core/string/localization_catalog.h"
@@ -493,6 +494,7 @@ void register_core_types() {
 	GDREGISTER_ABSTRACT_CLASS(Input);
 	GDREGISTER_CLASS(InputMap);
 	GDREGISTER_CLASS(Expression);
+	GDREGISTER_CLASS(Stopwatch);
 	GDREGISTER_CLASS(ProjectSettings);
 
 	ip = IP::create();

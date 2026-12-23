@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="Stopwatch" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Measures how long code takes.
+	</brief_description>
+	<description>
+		Use [Stopwatch] to find out which part of your code is slow. Start it, run your code, stop it and read [member elapsed]. The result is a [TimeSpan], so the unit is always clear.
+		[codeblocks]
+		[gdscript]
+		func _ready() -&gt; void:
+			var stopwatch := Stopwatch.start_new()
+			build_map()
+			stopwatch.stop()
+			print(stopwatch.elapsed.total_milliseconds) # 182.4
+		[/gdscript]
+		[csharp]
+		public override void _Ready()
+		{
+			Godot.Stopwatch stopwatch = Godot.Stopwatch.StartNew();
+			BuildMap();
+			stopwatch.Stop();
+			GD.Print(stopwatch.Elapsed.TotalMilliseconds); // 182.4
+		}
+		[/csharp]
+		[/codeblocks]
+		It measures real time. It runs on while the game is paused, at a breakpoint and in slow motion. The time of day on the computer does not matter.
+		It is exact to one microsecond. In a browser the clock moves in steps of up to 0.1 ms, so shorter code shows [code]0[/code]. Run such code many times and divide. If the device sleeps meanwhile, the sleep counts on Windows, but not on Linux and Android.
+		[method @GlobalScope.print] shows the measured time, such as [code]00:00:00.002400[/code]. The stopwatch itself is never saved. Save [member elapsed] instead.
+		Every thread can use its own stopwatch. Do not share one between threads.
+		In C#, [code]System.Diagnostics[/code] has a class with the same name. If a file uses both namespaces, add [code]using Stopwatch = Godot.Stopwatch;[/code]. A script of your project with [code]class_name Stopwatch[/code] needs another name, the editor shows an error.
+	</description>
+	<tutorials>
+		<link title="Measuring code">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Measuring-Code</link>
+	</tutorials>
+	<methods>
+		<method name="is_running" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] between [method start] and [method stop]. Takes no input, so nothing can be invalid.
+			</description>
+		</method>
+		<method name="reset">
+			<return type="void" />
+			<description>
+				Stops the stopwatch and sets [member elapsed] to zero. Invalid input is not possible: on a new or stopped stopwatch it only sets the time to zero. To run on at once, use [method restart].
+			</description>
+		</method>
+		<method name="restart">
+			<return type="void" />
+			<description>
+				Sets [member elapsed] to zero and starts, whether it was running or not. Takes no input, so nothing can be invalid. To keep the time, use [method start].
+			</description>
+		</method>
+		<method name="start">
+			<return type="void" />
+			<description>
+				Starts the stopwatch. After [method stop] it goes on from the old time: 2 ms and another 3 ms give 5 ms. Invalid input is not possible: if it runs already, nothing changes and there is no error.
+			</description>
+		</method>
+		<method name="start_new" qualifiers="static">
+			<return type="Stopwatch" />
+			<description>
+				Creates a stopwatch and starts it. The same as [code]Stopwatch.new()[/code] and [method start], in one line. Takes no input, so nothing can be invalid.
+			</description>
+		</method>
+		<method name="stop">
+			<return type="void" />
+			<description>
+				Stops the stopwatch. [member elapsed] keeps its value until the next [method start], [method restart] or [method reset]. Invalid input is not possible: if it does not run, nothing changes and there is no error.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="elapsed" type="TimeSpan" setter="" getter="get_elapsed" default="TimeSpan(0, 0, 0, 0, 0)">
+			The measured time of all intervals together. While the stopwatch runs, every read gives the time up to now. Before the first [method start] it is zero. It is never negative.
+			Read-only. [code]stopwatch.elapsed = ...[/code] and [code]stopwatch.elapsed.hours = 4[/code] are errors in the script editor. You get a copy: it stays as it is while the stopwatch runs on. The debugger shows this property, scene files do not store it.
+		</member>
+	</members>
+</class>
