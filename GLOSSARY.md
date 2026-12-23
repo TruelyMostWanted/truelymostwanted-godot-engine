@@ -57,6 +57,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 **AudioDeviceOptionButton** (#500): device menu (an `OptionButton`) that lists "Default" and the output or input devices of the system (`device_kind`); with `apply_to_settings` it sets and follows `AudioDeviceSettingsServer`. Files: `scene/gui/audio_device_option_button.*`, `editor/inspector/audio_device_property.*`. Wiki: [Class-AudioDeviceOptionButton](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-AudioDeviceOptionButton).
   Details: The Inspector edits `AudioDeviceSettings.output_device` / `input_device` with a text field and a search button (`EditorPropertyAudioDevice`).
 
+**Audio Bars / Audio Line** (#928, #1997): two templates in the "Create Shader" dialog, only for Canvas Item. Shaders that move with an `AudioSpectrumTexture`. File: `editor/shader/text_shader_language_plugin.cpp`.
+
 **AudioDeviceSettings** / **AudioDeviceSettingsServer** (#99): settings domain for the output and input audio device. Files: `servers/settings/audio_device_settings_server.*`. Wiki: [Audio-Device-Settings](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Audio-Device-Settings).
 
 **AudioMixerServer** (#13): C++ singleton that manages named audio channels (`AudioMixerChannel`) and a layout (`AudioMixerLayout`) on top of the audio buses. Files: `scene/audio/audio_mixer_server.*`, `scene/resources/audio/audio_mixer_*.*`. Wiki: [Audio-Mixer](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Audio-Mixer), [Design-Decisions](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Design-Decisions).
