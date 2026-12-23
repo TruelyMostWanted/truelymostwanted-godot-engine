@@ -401,6 +401,7 @@ $RECYCLE.BIN/
 /.agents/reports/
 /.agents/state/
 /.claude/
+/.agents/evaluations/
 /.merged-*
 /.agents/skills/
 /.ci-local/
