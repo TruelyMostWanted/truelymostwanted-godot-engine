@@ -35,6 +35,8 @@
 
 class WaypointGraph2D : public Resource {
 	GDCLASS(WaypointGraph2D, Resource);
+	// Reads both lists in one pass when it builds its search.
+	friend class PathGraph2D;
 
 	struct Waypoint {
 		Vector2 position;
@@ -53,7 +55,8 @@ class WaypointGraph2D : public Resource {
 	LocalVector<Waypoint> points;
 	// At most one entry per pair of points.
 	LocalVector<WaypointConnection> connections;
-	int32_t next_id = 1;
+	// One above INT32_MAX when all numbers are used.
+	int64_t next_id = 1;
 
 	int64_t _find_point(int64_t p_id) const;
 	int64_t _find_connection(int64_t p_id, int64_t p_to_id) const;

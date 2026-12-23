@@ -389,6 +389,46 @@ TEST_CASE("[SceneTree][PathGraph2D] REQ-11, REQ-12: the way starts and ends at t
 		CHECK(is_way(roads->get_global_path(Vector2(90, 400), Vector2(288, 320)), { Vector2(96, 400), Vector2(288, 320) }));
 	}
 
+	SUBCASE("Both between two points, over the ends that cost less") {
+		// A square with one connection on each side.
+		Ref<WaypointGraph2D> square;
+		square.instantiate();
+		square->add_point(Vector2(0, 0));
+		square->add_point(Vector2(100, 0));
+		square->add_point(Vector2(100, 100));
+		square->add_point(Vector2(0, 100));
+		square->connect_points(1, 2);
+		square->connect_points(2, 3);
+		square->connect_points(3, 4);
+		square->connect_points(4, 1);
+		roads->set_graph(square);
+		const PackedVector2Array left = { Vector2(40, 0), Vector2(0, 0), Vector2(0, 100), Vector2(40, 100) };
+		const PackedVector2Array right = { Vector2(80, 0), Vector2(100, 0), Vector2(100, 100), Vector2(80, 100) };
+		CHECK(is_way(roads->get_global_path(left[0], left[3]), left));
+		CHECK(is_way(roads->get_global_path(right[0], right[3]), right));
+
+		// Right costs 20 + 260 + 20. Left costs 80 + 100 + 208, because its last piece leads to the slow point too.
+		square->set_point_weight_scale(3, 2.6);
+		CHECK(is_way(roads->get_global_path(right[0], right[3]), right));
+		// Now right costs 20 + 400 + 20, and left 80 + 100 + 80 * 4 = 500. From 60 to 60 it is 480 against 400.
+		square->set_point_weight_scale(3, 4.0);
+		CHECK(is_way(roads->get_global_path(right[0], right[3]), right));
+		CHECK(is_way(roads->get_global_path(Vector2(60, 0), Vector2(60, 100)), { Vector2(60, 0), Vector2(0, 0), Vector2(0, 100), Vector2(60, 100) }));
+	}
+
+	SUBCASE("The search has only the points of the graph again after a call") {
+		Ref<AStar2D> astar = roads->get_astar();
+		roads->get_global_path(Vector2(150, 350), Vector2(576, 330));
+		roads->set_point_disabled(5);
+		roads->get_global_path(Vector2(150, 350), Vector2(672, 320));
+		roads->get_global_path(Vector2(576, 330), Vector2(672, 320), true);
+		CHECK(roads->get_astar() == astar);
+		CHECK(astar->get_point_ids() == PackedInt64Array({ 1, 2, 3, 4, 5, 6 }));
+		CHECK(astar->get_point_connections(1) == PackedInt64Array({ 2 }));
+		CHECK(astar->get_point_connections(4) == PackedInt64Array({ 2, 5 }));
+		CHECK(astar->get_point_connections(5) == PackedInt64Array({ 4, 6 }));
+	}
+
 	memdelete(roads);
 }
 
@@ -400,6 +440,22 @@ TEST_CASE("[SceneTree][PathGraph2D] REQ-6: a slow point is avoided when another 
 	SUBCASE("A slow point on the way") {
 		village->set_point_weight_scale(4, 10.0);
 		CHECK(is_way(roads->get_global_path(Vector2(150, 350), Vector2(672, 320)), { Vector2(150, 320), Vector2(288, 320), Vector2(288, 160), Vector2(672, 320) }));
+	}
+
+	SUBCASE("A detour over fast points") {
+		Ref<WaypointGraph2D> highway;
+		highway.instantiate();
+		highway->add_point(Vector2(0, 0));
+		highway->add_point(Vector2(100, 0), 0.5);
+		highway->add_point(Vector2(100, 100), 0.1);
+		highway->add_point(Vector2(200, 0), 0.1);
+		highway->connect_points(1, 2);
+		highway->connect_points(2, 4);
+		highway->connect_points(1, 3);
+		highway->connect_points(3, 4);
+		roads->set_graph(highway);
+		// Straight costs 50 + 10, the detour 14.1 + 14.1.
+		CHECK(is_way(roads->get_global_path(Vector2(0, 0), Vector2(200, 0)), { Vector2(0, 0), Vector2(100, 100), Vector2(200, 0) }));
 	}
 
 	SUBCASE("The first piece counts the weight of the point it leads to") {

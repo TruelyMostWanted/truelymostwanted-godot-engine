@@ -36,7 +36,7 @@
 			<param index="0" name="position" type="Vector2" />
 			<param index="1" name="weight_scale" type="float" default="1.0" />
 			<description>
-				Adds a point without connections and returns its number. If [param position] or [param weight_scale] is not a finite number, or [param weight_scale] is below [code]0.0[/code], an error is printed and [code]-1[/code] is returned.
+				Adds a point without connections and returns its number. If [param position] or [param weight_scale] is not a finite number, or [param weight_scale] is below [code]0.0[/code], an error is printed and [code]-1[/code] is returned. The same happens when all numbers up to [code]2147483647[/code] are used.
 			</description>
 		</method>
 		<method name="are_points_connected" qualifiers="const">

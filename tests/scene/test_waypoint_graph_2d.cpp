@@ -308,6 +308,49 @@ TEST_CASE("[WaypointGraph2D] REQ-9: a point keeps its number, no number comes ba
 	CHECK(roads->get_point_connections(6) == PackedInt64Array());
 }
 
+TEST_CASE("[WaypointGraph2D] REQ-9: without a free number there is no new point") {
+	const String no_number = "Cannot add a point. The graph has used all numbers up to 2147483647.";
+	Dictionary data = three_points();
+	Ref<WaypointGraph2D> graph;
+	graph.instantiate();
+	ErrorCounter errors;
+	ERR_PRINT_OFF;
+
+	SUBCASE("The last number is given once") {
+		data["next_id"] = INT32_MAX;
+		graph->set("_data", data);
+		CHECK(errors.count == 0);
+		CHECK(graph->add_point(Vector2(300, 0)) == INT32_MAX);
+		CHECK(errors.count == 0);
+		watch_changes(graph);
+		CHECK(graph->add_point(Vector2(400, 0)) == -1);
+		CHECK(errors.take(no_number));
+		CHECK(take_changes() == 0);
+		CHECK(graph->get_point_ids() == PackedInt64Array({ 1, 2, 3, INT32_MAX }));
+
+		// Also after the point is gone, and in a saved graph.
+		graph->remove_point(INT32_MAX);
+		Ref<WaypointGraph2D> copy = graph->duplicate();
+		REQUIRE(copy.is_valid());
+		CHECK(errors.count == 0);
+		CHECK(copy->add_point(Vector2(300, 0)) == -1);
+		CHECK(errors.take(no_number));
+	}
+
+	SUBCASE("A file with the last number") {
+		data["ids"] = PackedInt32Array({ 1, 2, INT32_MAX });
+		data["next_id"] = (int64_t)INT32_MAX + 1;
+		graph->set("_data", data);
+		CHECK(errors.count == 0);
+		CHECK(graph->add_point(Vector2(300, 0)) == -1);
+		CHECK(errors.take(no_number));
+		CHECK(graph->get_point_count() == 3);
+	}
+
+	CHECK(errors.count == 0);
+	ERR_PRINT_ON;
+}
+
 TEST_CASE("[WaypointGraph2D] REQ-18: a wrong call gives one error and changes nothing") {
 	Ref<WaypointGraph2D> roads = make_roads();
 	watch_changes(roads);

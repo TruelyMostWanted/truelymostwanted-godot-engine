@@ -64,10 +64,11 @@ int64_t WaypointGraph2D::_find_connection(int64_t p_id, int64_t p_to_id) const {
 int64_t WaypointGraph2D::add_point(const Vector2 &p_position, float p_weight_scale) {
 	ERR_FAIL_COND_V_MSG(!p_position.is_finite(), -1, vformat("Cannot add a point at position %s. It must be a finite number.", p_position));
 	ERR_FAIL_COND_V_MSG(!Math::is_finite(p_weight_scale) || p_weight_scale < 0.0f, -1, vformat("Cannot add a point with weight %s. It must be a finite number of 0 or more.", p_weight_scale));
+	ERR_FAIL_COND_V_MSG(next_id > INT32_MAX, -1, vformat("Cannot add a point. The graph has used all numbers up to %d.", INT32_MAX));
 
 	Waypoint point;
 	point.position = p_position;
-	point.id = next_id++;
+	point.id = (int32_t)next_id++;
 	point.weight_scale = p_weight_scale;
 	points.push_back(point);
 	emit_changed();
@@ -306,7 +307,7 @@ void WaypointGraph2D::_set_data(const Dictionary &p_data) {
 		highest_id = MAX(highest_id, (int64_t)id);
 	}
 	const int64_t saved_next_id = data.get("next_id", highest_id + 1);
-	next_id = (int32_t)CLAMP(MAX(saved_next_id, highest_id + 1), 1, INT32_MAX);
+	next_id = CLAMP(saved_next_id, highest_id + 1, (int64_t)INT32_MAX + 1);
 
 	points.clear();
 	connections.clear();

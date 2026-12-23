@@ -40,6 +40,20 @@
 #include "scene/resources/font.h"
 #include "scene/theme/theme_db.h"
 
+// With a weight below 1, a way can cost less than its length. The estimate must not be higher than the real cost, or the
+// search misses the cheapest way.
+class PathGraphAStar2D : public AStar2D {
+	GDSOFTCLASS(PathGraphAStar2D, AStar2D);
+
+protected:
+	virtual real_t _estimate_cost(int64_t p_from_id, int64_t p_end_id) override {
+		return AStar2D::_estimate_cost(p_from_id, p_end_id) * lowest_weight_scale;
+	}
+
+public:
+	real_t lowest_weight_scale = 1.0;
+};
+
 void PathGraph2D::_graph_changed() {
 	dirty = true;
 
@@ -63,23 +77,24 @@ void PathGraph2D::_update_astar() const {
 		return;
 	}
 	if (astar.is_null()) {
-		astar.instantiate();
+		astar = Ref<AStar2D>(memnew(PathGraphAStar2D));
 	}
 	astar->clear();
 	connections.clear();
 
-	const PackedInt64Array ids = graph->get_point_ids();
-	for (const int64_t id : ids) {
-		astar->add_point(id, graph->get_point_position(id), graph->get_point_weight_scale(id));
-		astar->set_point_disabled(id, is_point_disabled(id));
+	real_t lowest_weight_scale = 1.0;
+	for (const WaypointGraph2D::Waypoint &point : graph->points) {
+		lowest_weight_scale = MIN(lowest_weight_scale, (real_t)point.weight_scale);
+		astar->add_point(point.id, point.position, point.weight_scale);
+		const bool *disabled = disabled_points.getptr(point.id);
+		astar->set_point_disabled(point.id, disabled ? *disabled : point.disabled);
 	}
-	for (const int64_t id : ids) {
-		// A two-way connection is listed at both of its points.
-		for (const int64_t to_id : graph->get_point_connections(id)) {
-			astar->connect_points(id, to_id, false);
-		}
+	static_cast<PathGraphAStar2D *>(astar.ptr())->lowest_weight_scale = lowest_weight_scale;
+	for (const WaypointGraph2D::WaypointConnection &connection : graph->connections) {
+		astar->connect_points(connection.from_id, connection.to_id, connection.bidirectional);
 	}
-	for (const int64_t id : ids) {
+	for (const WaypointGraph2D::Waypoint &point : graph->points) {
+		const int64_t id = point.id;
 		for (const int64_t to_id : astar->get_point_connections(id)) {
 			const bool bidirectional = astar->are_points_connected(to_id, id, false);
 			if (bidirectional && to_id < id) {
@@ -95,6 +110,14 @@ void PathGraph2D::_update_astar() const {
 		}
 	}
 	dirty = false;
+}
+
+// No position of the world can be converted to such a node.
+bool PathGraph2D::_is_scaled_to_zero() const {
+	const Transform2D global_xform = get_global_transform();
+	// Node2D stores CMP_EPSILON instead of a scale of 0.
+	const Size2 node_scale = global_xform.get_scale().abs();
+	return global_xform.determinant() == 0 || MIN(node_scale.x, node_scale.y) < 2 * CMP_EPSILON;
 }
 
 // False if the graph has no connection with an open end.
@@ -153,13 +176,13 @@ void PathGraph2D::_get_place_links(const Place &p_place, bool p_leaving, LocalVe
 		if (connection.from_id != p_place.point_id && !astar->is_point_disabled(connection.from_id) && (connection.bidirectional || !p_leaving)) {
 			PlaceLink link;
 			link.point_id = connection.from_id;
-			link.cost = p_place.position.distance_to(connection.from_position) * astar->get_point_weight_scale(p_leaving ? connection.from_id : connection.to_id);
+			link.weight_scale = astar->get_point_weight_scale(p_leaving ? connection.from_id : connection.to_id);
 			r_links.push_back(link);
 		}
 		if (connection.to_id != p_place.point_id && !astar->is_point_disabled(connection.to_id) && (connection.bidirectional || p_leaving)) {
 			PlaceLink link;
 			link.point_id = connection.to_id;
-			link.cost = p_place.position.distance_to(connection.to_position) * astar->get_point_weight_scale(p_leaving ? connection.to_id : connection.from_id);
+			link.weight_scale = astar->get_point_weight_scale(p_leaving ? connection.to_id : connection.from_id);
 			r_links.push_back(link);
 		}
 	}
@@ -191,27 +214,49 @@ bool PathGraph2D::_get_direct_cost(const Place &p_from, const Place &p_to, real_
 	return true;
 }
 
-// Changes the results only for a way that costs less than `r_cost`.
-bool PathGraph2D::_find_cheapest_path(const LocalVector<PlaceLink> &p_from_links, const LocalVector<PlaceLink> &p_to_links, PackedInt64Array &r_ids, real_t &r_cost) const {
-	bool found = false;
-	for (const PlaceLink &from_link : p_from_links) {
-		for (const PlaceLink &to_link : p_to_links) {
-			const PackedInt64Array ids = astar->get_id_path(from_link.point_id, to_link.point_id);
-			if (ids.is_empty()) {
-				continue;
-			}
-			real_t cost = from_link.cost + to_link.cost;
-			for (int64_t i = 1; i < ids.size(); i++) {
-				cost += astar->get_point_position(ids[i - 1]).distance_to(astar->get_point_position(ids[i])) * astar->get_point_weight_scale(ids[i]);
-			}
-			if (cost < r_cost) {
-				r_cost = cost;
-				r_ids = ids;
-				found = true;
-			}
-		}
+// Changes the results only for a way that costs less than `r_cost`. One search for all links: the two places are points of
+// the search while it runs.
+bool PathGraph2D::_find_cheapest_path(const Vector2 &p_from, const LocalVector<PlaceLink> &p_from_links, const Vector2 &p_to, const LocalVector<PlaceLink> &p_to_links, PackedInt64Array &r_ids, real_t &r_cost) const {
+	if (p_from_links.is_empty() || p_to_links.is_empty()) {
+		return false;
 	}
-	return found;
+
+	// Above every number of the graph.
+	constexpr int64_t FROM_ID = (int64_t)INT32_MAX + 1;
+	constexpr int64_t TO_ID = FROM_ID + 1;
+	constexpr int64_t FIRST_TO_LINK_ID = TO_ID + 1;
+	astar->add_point(FROM_ID, p_from);
+	for (const PlaceLink &link : p_from_links) {
+		astar->connect_points(FROM_ID, link.point_id, false);
+	}
+	// A search counts the weight of the point it goes to. The last piece has a weight for each link, so each one gets its own
+	// point at the place.
+	astar->add_point(TO_ID, p_to);
+	for (uint32_t i = 0; i < p_to_links.size(); i++) {
+		astar->add_point(FIRST_TO_LINK_ID + i, p_to, p_to_links[i].weight_scale);
+		astar->connect_points(p_to_links[i].point_id, FIRST_TO_LINK_ID + i, false);
+		astar->connect_points(FIRST_TO_LINK_ID + i, TO_ID, false);
+	}
+
+	const PackedInt64Array ids = astar->get_id_path(FROM_ID, TO_ID);
+	real_t cost = 0.0;
+	for (int64_t i = 1; i < ids.size(); i++) {
+		cost += astar->get_point_position(ids[i - 1]).distance_to(astar->get_point_position(ids[i])) * astar->get_point_weight_scale(ids[i]);
+	}
+
+	for (uint32_t i = 0; i < p_to_links.size(); i++) {
+		astar->remove_point(FIRST_TO_LINK_ID + i);
+	}
+	astar->remove_point(TO_ID);
+	astar->remove_point(FROM_ID);
+
+	if (ids.is_empty() || cost >= r_cost) {
+		return false;
+	}
+	r_cost = cost;
+	// Without the start and the two points at the end.
+	r_ids = ids.slice(1, ids.size() - 2);
+	return true;
 }
 
 // 0 if no point can be reached.
@@ -361,11 +406,9 @@ Ref<AStar2D> PathGraph2D::get_astar() const {
 PackedVector2Array PathGraph2D::get_global_path(const Vector2 &p_from, const Vector2 &p_to, bool p_allow_partial_path) const {
 	ERR_FAIL_COND_V_MSG(graph.is_null(), PackedVector2Array(), vformat("The node \"%s\" has no graph.", get_description()));
 	ERR_FAIL_COND_V_MSG(!p_from.is_finite() || !p_to.is_finite(), PackedVector2Array(), vformat("The node \"%s\" cannot find a way from %s to %s, both positions must be finite.", get_description(), p_from, p_to));
-	const Transform2D global_xform = get_global_transform();
-	// Node2D stores CMP_EPSILON instead of a scale of 0.
-	const Size2 node_scale = global_xform.get_scale().abs();
-	ERR_FAIL_COND_V_MSG(global_xform.determinant() == 0 || MIN(node_scale.x, node_scale.y) < 2 * CMP_EPSILON, PackedVector2Array(), vformat("The node \"%s\" is scaled to 0.", get_description()));
+	ERR_FAIL_COND_V_MSG(_is_scaled_to_zero(), PackedVector2Array(), vformat("The node \"%s\" is scaled to 0.", get_description()));
 
+	const Transform2D global_xform = get_global_transform();
 	_update_astar();
 	Place from;
 	Place to;
@@ -381,7 +424,7 @@ PackedVector2Array PathGraph2D::get_global_path(const Vector2 &p_from, const Vec
 	PackedInt64Array ids;
 	real_t cost = Math::INF;
 	const bool direct = _get_direct_cost(from, to, cost);
-	const bool reached = _find_cheapest_path(from_links, to_links, ids, cost) || direct;
+	const bool reached = _find_cheapest_path(from.position, from_links, to.position, to_links, ids, cost) || direct;
 	if (!reached) {
 		if (!p_allow_partial_path) {
 			return PackedVector2Array();
@@ -393,7 +436,7 @@ PackedVector2Array PathGraph2D::get_global_path(const Vector2 &p_from, const Vec
 		}
 		LocalVector<PlaceLink> nearest_links;
 		nearest_links.push_back(nearest);
-		_find_cheapest_path(from_links, nearest_links, ids, cost);
+		_find_cheapest_path(from.position, from_links, astar->get_point_position(nearest.point_id), nearest_links, ids, cost);
 	}
 
 	PackedVector2Array path;

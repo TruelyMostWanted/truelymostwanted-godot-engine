@@ -38,6 +38,7 @@
 
 class PathGraph2D : public Node2D {
 	GDCLASS(PathGraph2D, Node2D);
+	friend class PathGraph2DEditor;
 
 	// A connection with its positions, to find the nearest place of a road fast.
 	struct Connection {
@@ -57,10 +58,10 @@ class PathGraph2D : public Node2D {
 		int32_t point_id = 0;
 	};
 
-	// An open point next to a place, and what the piece between them costs.
+	// An open point next to a place, and the weight of the piece between them.
 	struct PlaceLink {
 		int32_t point_id = 0;
-		real_t cost = 0.0;
+		real_t weight_scale = 1.0;
 	};
 
 	Ref<WaypointGraph2D> graph;
@@ -73,11 +74,12 @@ class PathGraph2D : public Node2D {
 
 	void _graph_changed();
 	void _update_astar() const;
+	bool _is_scaled_to_zero() const;
 
 	bool _find_nearest_place(const Transform2D &p_transform, const Vector2 &p_global_position, Place &r_place) const;
 	void _get_place_links(const Place &p_place, bool p_leaving, LocalVector<PlaceLink> &r_links) const;
 	bool _get_direct_cost(const Place &p_from, const Place &p_to, real_t &r_cost) const;
-	bool _find_cheapest_path(const LocalVector<PlaceLink> &p_from_links, const LocalVector<PlaceLink> &p_to_links, PackedInt64Array &r_ids, real_t &r_cost) const;
+	bool _find_cheapest_path(const Vector2 &p_from, const LocalVector<PlaceLink> &p_from_links, const Vector2 &p_to, const LocalVector<PlaceLink> &p_to_links, PackedInt64Array &r_ids, real_t &r_cost) const;
 	int32_t _find_nearest_reachable_point(const Transform2D &p_transform, const LocalVector<PlaceLink> &p_from_links, const Vector2 &p_global_position) const;
 
 #ifdef DEBUG_ENABLED

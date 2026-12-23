@@ -136,8 +136,8 @@ void PathGraph2DEditor::_weight_changed(double p_weight) {
 	}
 	const Dictionary before = node->get_graph()->get("_data");
 	node->get_graph()->set_point_weight_scale(selected_id, p_weight);
-	// Holding an arrow of the field is one step.
-	_commit_change(TTR("Change Path Graph Point"), before, UndoRedo::MERGE_ENDS);
+	// Holding an arrow of the field is one step. The name keeps the steps of other points and of "Disabled" apart.
+	_commit_change(vformat(TTR("Change Weight of Path Graph Point %d"), selected_id), before, UndoRedo::MERGE_ENDS);
 }
 
 void PathGraph2DEditor::_disabled_toggled(bool p_disabled) {
@@ -240,13 +240,15 @@ int64_t PathGraph2DEditor::_find_point_at(const Vector2 &p_screen_position) cons
 // The nearest connection in reach, with its nearest place.
 bool PathGraph2DEditor::_find_connection_at(const Vector2 &p_screen_position, Place &r_place) const {
 	const Ref<WaypointGraph2D> graph = node->get_graph();
+	// The graph looks at all connections for each point, the search has them at the point.
+	const Ref<AStar2D> astar = node->get_astar();
 	const Transform2D screen_xform = _get_screen_xform();
 	real_t nearest_distance = EDITOR_GET("editors/polygon_editor/point_grab_radius");
 	Vector2 nearest_place;
 	bool found = false;
 	for (const int64_t id : graph->get_point_ids()) {
 		const Vector2 from = screen_xform.xform(graph->get_point_position(id));
-		for (const int64_t to_id : graph->get_point_connections(id)) {
+		for (const int64_t to_id : astar->get_point_connections(id)) {
 			const Vector2 place = Geometry2D::get_closest_point_to_segment(p_screen_position, from, screen_xform.xform(graph->get_point_position(to_id)));
 			const real_t distance = place.distance_to(p_screen_position);
 			if (distance < nearest_distance) {
@@ -565,6 +567,10 @@ void PathGraph2DEditor::_draw_path_end(Control *p_overlay, const Vector2 &p_cent
 }
 
 void PathGraph2DEditor::_draw_path_preview(Control *p_overlay) const {
+	// Without a size there is nothing to see, and asking for the way would print an error in every redraw.
+	if (node->_is_scaled_to_zero()) {
+		return;
+	}
 	// The color of the debug settings lets the picture below shine through. Over the green lines it has to be solid.
 	Color color = GLOBAL_GET("debug/shapes/paths/geometry_color");
 	color.a = 1;
