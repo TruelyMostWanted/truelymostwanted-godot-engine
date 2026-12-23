@@ -425,6 +425,7 @@ def generate_scu_files(max_includes_per_scu):
             "/core/config",
             "/core/crypto",
             "/core/error",
+            "/core/extension",
             "/core/input",
             "/core/io",
             "/core/math",
