@@ -135,7 +135,9 @@ void TexturePreview::_draw_outline() {
 
 void TexturePreview::_update_texture_display_ratio() {
 	if (texture_display->get_texture().is_valid()) {
-		centering_container->set_ratio(texture_display->get_texture()->get_size().aspect());
+		// Truely: an AnimatedImageTexture without an image has the size 0.
+		const Size2 size = texture_display->get_texture()->get_size();
+		centering_container->set_ratio(size.x > 0 && size.y > 0 ? size.aspect() : 1.0);
 	}
 }
 
@@ -373,6 +375,9 @@ TexturePreview::TexturePreview(Ref<Texture2D> p_texture, bool p_show_metadata) {
 bool EditorInspectorPluginTexture::can_handle(Object *p_object) {
 	if (Object::cast_to<GradientTexture1D>(p_object) || Object::cast_to<GradientTexture2D>(p_object)) {
 		return false;
+	}
+	if (p_object->is_class("AnimatedImageTexture")) {
+		return false; // Truely: EditorInspectorPluginAnimatedImage shows its preview.
 	}
 
 	if (Object::cast_to<Image>(p_object) != nullptr ||
