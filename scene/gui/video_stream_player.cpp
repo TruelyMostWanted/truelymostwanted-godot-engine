@@ -87,7 +87,10 @@ int VideoStreamPlayer::_audio_mix_callback(void *p_udata, const float *p_data, i
 	for (int i = 0; i < todo * c; i++) {
 		wb[i] = p_data[i];
 	}
+	// Short, nothing is decoded here. When the buffer runs empty, the audio thread reads the frames that are written now.
+	AudioServer::get_singleton()->lock();
 	vp->resampler.write(todo);
+	AudioServer::get_singleton()->unlock();
 
 	return todo;
 }

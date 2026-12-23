@@ -1003,14 +1003,27 @@ struct BusListener {
 		return levels[p_bus].get();
 	}
 
-	// Without a frame in between: the player itself must be silent, also with sound left in its buffer.
-	bool is_silent() {
-		const int first_mix = mixes.get();
+	// More than one batch, so `levels` is not from a mix before this call.
+	bool wait_for_new_mixes(bool p_with_frames) {
+		const int last_mix = mixes.get() + 2 * MIXES_PER_LOCK;
 		const uint64_t end = OS::get_singleton()->get_ticks_msec() + TIMEOUT_MSEC;
-		while (mixes.get() < first_mix + 2 * MIXES_PER_LOCK && OS::get_singleton()->get_ticks_msec() < end) {
+		while (mixes.get() < last_mix && OS::get_singleton()->get_ticks_msec() < end) {
+			if (p_with_frames) {
+				next_frame();
+			}
 			OS::get_singleton()->delay_usec(1000);
 		}
-		return mixes.get() >= first_mix + 2 * MIXES_PER_LOCK && levels[0].get() == 0 && levels[1].get() == 0;
+		return mixes.get() >= last_mix;
+	}
+
+	// For a change that keeps the level: the level of the last mix before it does not count.
+	int wait_for_level_again(int p_bus, int p_level) {
+		return wait_for_new_mixes(true) ? wait_for_level(p_bus, p_level) : -1;
+	}
+
+	// Without a frame in between: the player itself must be silent, also with sound left in its buffer.
+	bool is_silent() {
+		return wait_for_new_mixes(false) && levels[0].get() == 0 && levels[1].get() == 0;
 	}
 
 	BusListener() {
@@ -1065,7 +1078,7 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] The sound follows volume, bus, 
 	CHECK(listener.wait_for_level(1, 500) == 500);
 
 	player->set_stream_position(0.5);
-	CHECK(listener.wait_for_level(1, 500) == 500);
+	CHECK(listener.wait_for_level_again(1, 500) == 500);
 
 	player->stop();
 	CHECK(listener.is_silent());
@@ -1077,7 +1090,7 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] The sound follows volume, bus, 
 	next_frame();
 	CHECK(player->is_playing());
 	film->playback->updates_left = 1000000;
-	CHECK(listener.wait_for_level(1, 500) == 500);
+	CHECK(listener.wait_for_level_again(1, 500) == 500);
 	CHECK(finished->changes == 0);
 
 	player->set_loop(false);
