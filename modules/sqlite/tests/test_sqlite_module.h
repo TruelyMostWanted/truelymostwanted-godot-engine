@@ -321,7 +321,7 @@ TEST_CASE("[SQLiteSerializer] Every variable type gets its declared column type"
 
 TEST_CASE("[SQLiteSerializer] A list type that would get INTEGER affinity is declared TEXT array") {
 	DataMapper::Settings settings;
-	for (int type = Variant::PACKED_BYTE_ARRAY + 1; type < Variant::VARIANT_MAX; type++) {
+	for (int type = Variant::PACKED_BYTE_ARRAY + 1; type <= Variant::PACKED_VECTOR4_ARRAY; type++) {
 		const String declared = SQLiteSerializer::get_declared_type(Variant::Type(type), DataLayoutColumn::KIND_NONE, false, settings);
 		CHECK_MESSAGE(SQLiteColumn::get_affinity_for_type(declared) == SQLiteColumn::AFFINITY_TEXT, declared);
 	}
@@ -333,6 +333,19 @@ TEST_CASE("[SQLiteSerializer] A list type that would get INTEGER affinity is dec
 	CHECK(SQLiteSerializer::get_declared_type(Variant::STRING, DataLayoutColumn::KIND_RESOURCE_PATH, false, settings) == "TEXT resource_path");
 	settings.enum_form = DataMapperOptions::ENUM_FORM_NUMBER;
 	CHECK(SQLiteSerializer::get_declared_type(Variant::INT, DataLayoutColumn::KIND_ENUM, false, settings) == "INTEGER enum");
+}
+
+TEST_CASE("[SQLiteDatabase][TimeSpan] The declared type of a column reads back as TimeSpan") {
+	const String declared = SQLiteSerializer::get_declared_type(Variant::TIME_SPAN, DataLayoutColumn::KIND_NONE, false, DataMapper::Settings());
+	CHECK(declared == "TEXT time_span");
+	for (const String &text : { declared, String("TimeSpan") }) {
+		INFO(text);
+		Variant::Type type = Variant::NIL;
+		DataLayoutColumn::ColumnKind kind = DataLayoutColumn::KIND_ENUM;
+		SQLiteDatabase::declared_type_to_value_type(text, type, kind);
+		CHECK(type == Variant::TIME_SPAN);
+		CHECK(kind == DataLayoutColumn::KIND_NONE);
+	}
 }
 
 TEST_CASE("[SQLiteSerializer] A typed array round-trips without a type marker") {
