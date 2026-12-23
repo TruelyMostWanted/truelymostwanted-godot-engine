@@ -115,6 +115,9 @@ private:
 	Button *snap_button = nullptr;
 	HBoxContainer *snap_settings = nullptr;
 	EditorSpinSlider *snap_step = nullptr;
+	HBoxContainer *scatter_settings = nullptr;
+	EditorSpinSlider *scatter_radius = nullptr;
+	EditorSpinSlider *scatter_distance = nullptr;
 	HBoxContainer *note = nullptr;
 	TextureRect *note_icon = nullptr;
 	Label *note_label = nullptr;
@@ -136,6 +139,8 @@ private:
 	LocalVector<int32_t> selected_entries;
 
 	Button *_add_toolbar_button(Container *p_parent, const String &p_name, const Ref<Shortcut> &p_shortcut = Ref<Shortcut>());
+	HBoxContainer *_add_tool_settings(Container *p_parent);
+	EditorSpinSlider *_add_pixel_setting(HBoxContainer *p_settings, const String &p_name, int p_value);
 	SpriteLayer *_get_layer() const;
 	void _follow(const Ref<SpriteSet> &p_sprite_set, const Ref<PlacedSprites> &p_placed_sprites);
 	void _queue_update();
@@ -172,7 +177,11 @@ public:
 	bool is_flip_x() const;
 	bool is_flip_y() const;
 	real_t get_snap() const; // 0 = off.
+	real_t get_scatter_radius() const;
+	real_t get_scatter_distance() const;
+	bool is_quadrant_grid_shown() const;
 	int32_t get_chosen_entry() const; // The one that was clicked last, -1 = none.
+	const LocalVector<int32_t> &get_chosen_entries() const { return selected_entries; }
 	StringName get_chosen_animation() const; // Empty = the one of the entry.
 	bool press_shortcut(const Ref<InputEvent> &p_event);
 
@@ -191,6 +200,8 @@ public:
 	static String get_foreign_scene(const String &p_resource_path, const String &p_edited_scene_path);
 	// The palette shows every animation as a loop, also one that plays once.
 	static int get_frame_at(const Ref<SpriteFrames> &p_frames, const StringName &p_animation, double p_time);
+	// The seconds of one turn, in ping-pong there and back. 0 if the animation stands still.
+	static double get_animation_length(const Ref<SpriteFrames> &p_frames, const StringName &p_animation);
 	static int count_layers(const Node *p_node, const Ref<PlacedSprites> &p_placed_sprites);
 
 	SpriteLayerDock();

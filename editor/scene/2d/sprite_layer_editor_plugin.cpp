@@ -49,8 +49,90 @@ static constexpr Color SELECTION_COLOR = Color(0.427, 0.686, 0.843);
 static constexpr Color SELECTION_FILL_COLOR = Color(0.47, 0.8, 1, 0.15);
 static constexpr Color CHOSEN_ENTRY_MODULATE = Color(1, 1, 1, 0.6);
 
+static constexpr Color BRUSH_COLOR = Color(0.949, 0.722, 0.294);
+static constexpr Color BRUSH_FILL_COLOR = Color(0.949, 0.722, 0.294, 0.1);
+static constexpr Color QUADRANT_LINE_COLOR = Color(1, 1, 1, 0.51);
+static constexpr Color QUADRANT_OFF_LINE_COLOR = Color(1, 0.353, 0.353);
+static constexpr Color QUADRANT_OFF_FILL_COLOR = Color(0.855, 0.302, 0.251, 0.5);
+
+static constexpr int MAX_VISIBLE_QUADRANTS = 400; // With more, the grid would only be a gray area.
+static constexpr int MAX_SCATTER_TRIES = 500; // Per circle, so a large brush with a small distance stays fast.
+
 static constexpr real_t DRAG_THRESHOLD = 4; // In pixels of the screen, so a click does not move a sprite.
 static constexpr real_t COPY_OFFSET = 16; // Without snap.
+
+/////////////////////////////// Brush ////////////////////////////////////////////
+
+void ScatterStroke::start(real_t p_distance) {
+	cells.clear();
+	distance = MAX(p_distance, (real_t)1);
+}
+
+bool ScatterStroke::_add(const Vector2 &p_position) {
+	const Vector2i cell = (p_position / distance).floor();
+	for (int y = -1; y <= 1; y++) {
+		for (int x = -1; x <= 1; x++) {
+			const LocalVector<Vector2> *neighbors = cells.getptr(cell + Vector2i(x, y));
+			if (!neighbors) {
+				continue;
+			}
+			for (const Vector2 &neighbor : *neighbors) {
+				if (neighbor.distance_squared_to(p_position) < distance * distance) {
+					return false;
+				}
+			}
+		}
+	}
+	cells[cell].push_back(p_position);
+	return true;
+}
+
+PackedVector2Array ScatterStroke::fill(const Vector2 &p_center, real_t p_radius, real_t p_snap, RandomPCG &r_random) {
+	PackedVector2Array places;
+	// About twice as many tries as there is room for.
+	const real_t ratio = p_radius / distance;
+	const int tries = CLAMP(4 * ratio * ratio, (real_t)1, (real_t)MAX_SCATTER_TRIES);
+	for (int i = 0; i < tries; i++) {
+		// The root spreads the places evenly over the area.
+		const real_t reach = p_radius * Math::sqrt(r_random.randd());
+		const Vector2 place = SpriteLayerEditorPlugin::snap_position(p_center + Vector2::from_angle(r_random.randd() * Math::TAU) * reach, p_snap);
+		if (_add(place)) {
+			places.push_back(place);
+		}
+	}
+	return places;
+}
+
+PackedInt32Array SpriteLayerEditorPlugin::scatter_sprites(const Ref<PlacedSprites> &p_sprites, const Ref<SpriteSet> &p_sprite_set, const LocalVector<int32_t> &p_entries, const StringName &p_animation, const PackedVector2Array &p_positions, RandomPCG &r_random) {
+	PackedInt32Array ids;
+	if (p_entries.is_empty()) {
+		return ids;
+	}
+	LocalVector<double> lengths;
+	for (const int32_t id : p_entries) {
+		const Ref<SpriteSetEntry> entry = p_sprite_set->get_entry(id);
+		lengths.push_back(entry.is_valid() ? SpriteLayerDock::get_animation_length(entry->get_sprite_frames(), entry->resolve_animation(p_animation)) : 0.0);
+	}
+	for (const Vector2 &position : p_positions) {
+		const uint32_t index = r_random.rand(p_entries.size());
+		// Negative, so every sprite is already in its loop.
+		const int id = p_sprites->add_sprite(position, p_entries[index], p_animation, -r_random.randd() * lengths[index]);
+		if (id >= 0) {
+			ids.push_back(id);
+		}
+	}
+	return ids;
+}
+
+Rect2i SpriteLayerEditorPlugin::get_quadrants_in_rect(const SpriteLayer *p_layer, const Rect2 &p_rect) {
+	// Swapped or turned around, opposite corners stay the ends.
+	const Vector2i from = p_layer->get_quadrant_at(p_rect.position);
+	const Vector2i to = p_layer->get_quadrant_at(p_rect.get_end());
+	const Vector2i first = from.min(to);
+	return Rect2i(first, from.max(to) - first + Vector2i(1, 1));
+}
+
+/////////////////////////////// Helpers //////////////////////////////////////////
 
 Vector2 SpriteLayerEditorPlugin::snap_position(const Vector2 &p_position, real_t p_step) {
 	return p_step > 0 ? p_position.snapped(Vector2(p_step, p_step)) : p_position.round();
@@ -167,6 +249,15 @@ void SpriteLayerEditorPlugin::_commit(const String &p_name, const Ref<PlacedSpri
 	undo_redo->commit_action(false);
 }
 
+void SpriteLayerEditorPlugin::_commit_new_list(const String &p_name, SpriteLayer *p_layer, const Ref<PlacedSprites> &p_sprites) {
+	// The list was cleared in the Inspector: the first sprite brings a new one.
+	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
+	undo_redo->create_action(p_name, UndoRedo::MERGE_DISABLE, p_layer);
+	undo_redo->add_do_property(p_layer, "placed_sprites", p_sprites);
+	undo_redo->add_undo_property(p_layer, "placed_sprites", Ref<PlacedSprites>());
+	undo_redo->commit_action();
+}
+
 void SpriteLayerEditorPlugin::_place_sprite(SpriteLayer *p_layer) {
 	const int32_t entry = dock->get_chosen_entry();
 	if (entry < 0) {
@@ -186,15 +277,48 @@ void SpriteLayerEditorPlugin::_place_sprite(SpriteLayer *p_layer) {
 	sprites->set_sprite_flip_v(id, dock->is_flip_y());
 
 	if (is_new) {
-		// The list was cleared in the Inspector: the first sprite brings a new one.
-		EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
-		undo_redo->create_action(TTR("Place Sprite"), UndoRedo::MERGE_DISABLE, p_layer);
-		undo_redo->add_do_property(p_layer, "placed_sprites", sprites);
-		undo_redo->add_undo_property(p_layer, "placed_sprites", Ref<PlacedSprites>());
-		undo_redo->commit_action();
+		_commit_new_list(TTR("Place Sprite"), p_layer, sprites);
 	} else {
 		_commit(TTR("Place Sprite"), sprites, old_data);
 	}
+}
+
+void SpriteLayerEditorPlugin::_start_scatter(SpriteLayer *p_layer) {
+	if (p_layer->get_sprite_set().is_null() || dock->get_chosen_entries().is_empty()) {
+		return;
+	}
+	Ref<PlacedSprites> sprites = p_layer->get_placed_sprites();
+	const bool is_new = sprites.is_null();
+	if (is_new) {
+		sprites.instantiate();
+		p_layer->set_placed_sprites(sprites); // So the stroke is seen while it is drawn.
+	}
+	_start_drag(DRAG_SCATTER, MouseButton::LEFT, sprites);
+	drag_new_list = is_new;
+	scatter_stroke.start(dock->get_scatter_distance());
+	scatter_from = mouse_position;
+	_scatter_at(p_layer, mouse_position);
+}
+
+void SpriteLayerEditorPlugin::_scatter_at(const SpriteLayer *p_layer, const Vector2 &p_center) {
+	const PackedVector2Array places = scatter_stroke.fill(p_center, dock->get_scatter_radius(), dock->get_snap(), random);
+	for (const int32_t id : scatter_sprites(drag_sprites, p_layer->get_sprite_set(), dock->get_chosen_entries(), dock->get_chosen_animation(), places, random)) {
+		drag_sprites->set_sprite_flip_h(id, dock->is_flip_x());
+		drag_sprites->set_sprite_flip_v(id, dock->is_flip_y());
+	}
+}
+
+void SpriteLayerEditorPlugin::_scatter_to_mouse(const SpriteLayer *p_layer) {
+	if (p_layer->get_sprite_set().is_null() || mouse_position == scatter_from) {
+		return;
+	}
+	// A fast mouse jumps: fill the way too, circle by circle.
+	const Vector2 way = mouse_position - scatter_from;
+	const int steps = CLAMP(Math::ceil(way.length() / (dock->get_scatter_radius() / 2)), (real_t)1, (real_t)1000);
+	for (int i = 1; i <= steps; i++) {
+		_scatter_at(p_layer, scatter_from + way * i / steps);
+	}
+	scatter_from = mouse_position;
 }
 
 void SpriteLayerEditorPlugin::_erase_sprite(SpriteLayer *p_layer) {
@@ -212,6 +336,7 @@ void SpriteLayerEditorPlugin::_start_drag(DragType p_type, MouseButton p_button,
 	drag_from = mouse_position;
 	drag_sprites = p_sprites;
 	drag_moved = false;
+	drag_new_list = false;
 	if (p_type != DRAG_SELECT) {
 		drag_data = p_sprites->get_sprite_data();
 	}
@@ -268,6 +393,10 @@ void SpriteLayerEditorPlugin::_update_drag(SpriteLayer *p_layer) {
 			_erase_sprite(p_layer);
 		} break;
 
+		case DRAG_SCATTER: {
+			_scatter_to_mouse(p_layer);
+		} break;
+
 		case DRAG_NONE: {
 		} break;
 	}
@@ -280,6 +409,13 @@ void SpriteLayerEditorPlugin::_finish_drag() {
 		_commit(TTR("Move Sprites"), drag_sprites, drag_data);
 	} else if (finished == DRAG_ERASE) {
 		_commit(TTR("Erase Sprites"), drag_sprites, drag_data);
+	} else if (finished == DRAG_SCATTER) {
+		SpriteLayer *layer = _get_layer();
+		if (!drag_new_list) {
+			_commit(TTR("Scatter Sprites"), drag_sprites, drag_data);
+		} else if (layer) {
+			_commit_new_list(TTR("Scatter Sprites"), layer, drag_sprites);
+		}
 	}
 	drag_sprites.unref();
 	drag_data.clear();
@@ -290,6 +426,10 @@ void SpriteLayerEditorPlugin::_cancel_drag() {
 		selected_sprites = drag_selection;
 	} else if (drag_type != DRAG_NONE) {
 		drag_sprites->set_sprite_data(drag_data);
+		SpriteLayer *layer = _get_layer();
+		if (drag_new_list && layer) {
+			layer->set_placed_sprites(Ref<PlacedSprites>());
+		}
 	}
 	drag_type = DRAG_NONE;
 	drag_sprites.unref();
@@ -448,6 +588,8 @@ bool SpriteLayerEditorPlugin::forward_canvas_gui_input(const Ref<InputEvent> &p_
 		}
 	} else if (tool == SpriteLayerDock::TOOL_PLACE) {
 		_place_sprite(layer);
+	} else if (tool == SpriteLayerDock::TOOL_SCATTER && left) {
+		_start_scatter(layer);
 	} else if (tool == SpriteLayerDock::TOOL_SELECT) {
 		_start_select(layer, button->is_shift_pressed());
 	}
@@ -519,6 +661,86 @@ void SpriteLayerEditorPlugin::_draw_chosen_entry(Control *p_overlay, const Trans
 	_draw_cross(p_overlay, p_xform.xform(position));
 }
 
+void SpriteLayerEditorPlugin::_draw_brush(Control *p_overlay, const Transform2D &p_xform) const {
+	if (!mouse_inside) {
+		return;
+	}
+	const real_t radius = dock->get_scatter_radius();
+	p_overlay->draw_set_transform_matrix(p_xform);
+	p_overlay->draw_circle(mouse_position, radius, BRUSH_FILL_COLOR);
+	p_overlay->draw_set_transform_matrix(Transform2D());
+
+	// In pixels of the screen, so the line has the same width at every zoom.
+	constexpr int POINTS = 128;
+	Vector<Vector2> points;
+	for (int i = 0; i <= POINTS; i++) {
+		points.push_back(p_xform.xform(mouse_position + Vector2::from_angle(Math::TAU * (i % POINTS) / POINTS) * radius));
+	}
+	p_overlay->draw_polyline(points, BRUSH_COLOR, Math::round(2 * EDSCALE), true);
+}
+
+void SpriteLayerEditorPlugin::_draw_quadrant_grid(Control *p_overlay, const Transform2D &p_xform, const SpriteLayer *p_layer) const {
+	const Rect2 view = p_xform.affine_inverse().xform(Rect2(Vector2(), p_overlay->get_size()));
+	const Rect2i quadrants = get_quadrants_in_rect(p_layer, view);
+	const bool readable = int64_t(quadrants.size.x) * quadrants.size.y <= MAX_VISIBLE_QUADRANTS;
+	const real_t width = Math::round(2 * EDSCALE);
+
+	if (readable) {
+		const Vector2 step = p_layer->get_first_quadrant().size;
+		const Rect2 area = p_layer->get_quadrant_rect(quadrants.position).merge(p_layer->get_quadrant_rect(quadrants.get_end() - Vector2i(1, 1)));
+		const Vector2 end = area.get_end();
+		const Vector2i count = (area.size / step).round();
+		for (int i = 0; i <= count.x; i++) {
+			const real_t x = area.position.x + i * step.x;
+			p_overlay->draw_line(p_xform.xform(Vector2(x, area.position.y)), p_xform.xform(Vector2(x, end.y)), QUADRANT_LINE_COLOR, width);
+		}
+		for (int i = 0; i <= count.y; i++) {
+			const real_t y = area.position.y + i * step.y;
+			p_overlay->draw_line(p_xform.xform(Vector2(area.position.x, y)), p_xform.xform(Vector2(end.x, y)), QUADRANT_LINE_COLOR, width);
+		}
+	}
+
+	// Quadrants that are off are red at every zoom.
+	const TypedArray<Vector2i> disabled = p_layer->get_disabled_quadrants();
+	for (const Variant &quadrant : disabled) {
+		if (!quadrants.has_point(quadrant)) {
+			continue;
+		}
+		const Rect2 rect = p_layer->get_quadrant_rect(quadrant);
+		p_overlay->draw_set_transform_matrix(p_xform);
+		p_overlay->draw_rect(rect, QUADRANT_OFF_FILL_COLOR);
+		p_overlay->draw_set_transform_matrix(Transform2D());
+		if (readable) {
+			Vector<Vector2> corners = _get_corners(p_xform, rect);
+			corners.push_back(corners[0]);
+			p_overlay->draw_polyline(corners, QUADRANT_OFF_LINE_COLOR, width);
+		}
+	}
+	if (!readable) {
+		return;
+	}
+
+	const Ref<Font> font = p_overlay->get_theme_font(SceneStringName(font), SNAME("Label"));
+	const int font_size = p_overlay->get_theme_font_size(SceneStringName(font_size), SNAME("Label"));
+	const Vector2 margin = Vector2(8, 5) * EDSCALE;
+	for (int y = quadrants.position.y; y < quadrants.get_end().y; y++) {
+		for (int x = quadrants.position.x; x < quadrants.get_end().x; x++) {
+			const Vector2i quadrant = Vector2i(x, y);
+			const Rect2 rect = p_layer->get_quadrant_rect(quadrant);
+			String text = vformat("(%d, %d)", x, y);
+			if (!p_layer->is_quadrant_enabled(quadrant)) {
+				text += " " + TTR("off", "Quadrant");
+			}
+			// Without room for the text, the lines have to do.
+			const Vector2 room = p_xform.get_scale().abs() * rect.size - margin * 2;
+			const Vector2 size = font->get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size);
+			if (size.x <= room.x && size.y <= room.y) {
+				p_overlay->draw_string(font, p_xform.xform(rect.position) + margin + Vector2(0, font->get_ascent(font_size)), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(1, 1, 1));
+			}
+		}
+	}
+}
+
 void SpriteLayerEditorPlugin::_draw_selection(Control *p_overlay, const Transform2D &p_xform, SpriteLayer *p_layer) const {
 	if (drag_type == DRAG_SELECT) {
 		p_overlay->draw_colored_polygon(_get_corners(Transform2D(), p_xform.xform(Rect2(drag_from, mouse_position - drag_from).abs())), SELECTION_FILL_COLOR);
@@ -558,9 +780,14 @@ void SpriteLayerEditorPlugin::forward_canvas_draw_over_viewport(Control *p_overl
 	if (Math::is_zero_approx(xform.determinant())) {
 		return;
 	}
+	if (dock->is_quadrant_grid_shown()) {
+		_draw_quadrant_grid(p_overlay, xform, layer);
+	}
 	if (dock->get_tool() == SpriteLayerDock::TOOL_PLACE) {
 		_draw_snap_grid(p_overlay, xform);
 		_draw_chosen_entry(p_overlay, xform, layer);
+	} else if (dock->get_tool() == SpriteLayerDock::TOOL_SCATTER) {
+		_draw_brush(p_overlay, xform);
 	} else if (dock->get_tool() == SpriteLayerDock::TOOL_SELECT) {
 		_draw_selection(p_overlay, xform, layer);
 	}
@@ -603,6 +830,8 @@ SpriteLayerEditorPlugin::SpriteLayerEditorPlugin() {
 	ED_SHORTCUT("sprite_layer_editor/select_all_sprites", TTRC("Select All Sprites"), KeyModifierMask::CMD_OR_CTRL | Key::A);
 	ED_SHORTCUT("sprite_layer_editor/delete_sprites", TTRC("Delete Sprites"), Key::KEY_DELETE);
 	ED_SHORTCUT("sprite_layer_editor/duplicate_sprites", TTRC("Duplicate Sprites"), KeyModifierMask::CMD_OR_CTRL | Key::D);
+
+	random.randomize();
 
 	dock = memnew(SpriteLayerDock);
 	dock->set_custom_minimum_size(Size2(0, 200) * EDSCALE);

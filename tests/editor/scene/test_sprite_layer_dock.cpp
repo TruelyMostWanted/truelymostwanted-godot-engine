@@ -167,6 +167,116 @@ TEST_CASE("[SpriteLayer][Editor] A copy has everything of its sprite and a numbe
 	CHECK_FALSE(sprites->has_sprite(copies[1]));
 }
 
+TEST_CASE("[SpriteLayer][Editor] The length of an animation is one turn in seconds") {
+	const Ref<SpriteFrames> frames = _make_frames(3);
+	CHECK(SpriteLayerDock::get_animation_length(frames, "default") == doctest::Approx(0.3));
+	frames->set_animation_loop_mode("default", SpriteFrames::LOOP_PINGPONG);
+	CHECK(SpriteLayerDock::get_animation_length(frames, "default") == doctest::Approx(0.4));
+	CHECK(SpriteLayerDock::get_animation_length(frames, "missing") == 0);
+	frames->set_animation_speed("default", 0);
+	CHECK(SpriteLayerDock::get_animation_length(frames, "default") == 0);
+	CHECK(SpriteLayerDock::get_animation_length(Ref<SpriteFrames>(), "default") == 0);
+}
+
+TEST_CASE("[SpriteLayer][Editor] The brush keeps the distance in the whole stroke") {
+	RandomPCG random(932);
+	for (const real_t snap : { 0, 16 }) {
+		ScatterStroke stroke;
+		stroke.start(24);
+		PackedVector2Array places;
+		for (const Vector2 &center : { Vector2(-40, 10), Vector2(0, 10), Vector2(40, 10) }) {
+			const PackedVector2Array added = stroke.fill(center, 96, snap, random);
+			for (const Vector2 &place : added) {
+				CHECK(place == SpriteLayerEditorPlugin::snap_position(place, snap));
+				// The snap moves a place by at most half a step on each axis.
+				CHECK(place.distance_to(center) <= 96 + MAX(snap, (real_t)1) * 0.75);
+			}
+			places.append_array(added);
+		}
+		CHECK(places.size() > 10);
+		int too_close = 0;
+		for (int i = 0; i < places.size(); i++) {
+			for (int j = 0; j < i; j++) {
+				too_close += places[i].distance_to(places[j]) < 24;
+			}
+		}
+		CHECK(too_close == 0);
+	}
+
+	// One click always places a sprite, also with a distance larger than the brush. The next stroke starts anew.
+	ScatterStroke small_stroke;
+	small_stroke.start(200);
+	CHECK(small_stroke.fill(Vector2(), 10, 0, random).size() == 1);
+	CHECK(small_stroke.fill(Vector2(), 10, 0, random).is_empty());
+	small_stroke.start(200);
+	CHECK(small_stroke.fill(Vector2(), 10, 0, random).size() == 1);
+}
+
+TEST_CASE("[SpriteLayer][Editor] The brush mixes the chosen entries and their start times") {
+	Ref<SpriteSet> set;
+	set.instantiate();
+	Ref<SpriteSetEntry> tree;
+	tree.instantiate();
+	Ref<SpriteSetEntry> soldier;
+	soldier.instantiate();
+	soldier->set_sprite_frames(_make_frames(4));
+	soldier->set_animation("default");
+	const int32_t tree_id = set->add_entry(tree);
+	const int32_t soldier_id = set->add_entry(soldier);
+
+	PackedVector2Array positions;
+	for (int i = 0; i < 200; i++) {
+		positions.push_back(Vector2(i, -i));
+	}
+	Ref<PlacedSprites> sprites;
+	sprites.instantiate();
+	RandomPCG random(932);
+	const PackedInt32Array ids = SpriteLayerEditorPlugin::scatter_sprites(sprites, set, { tree_id, soldier_id }, StringName(), positions, random);
+	REQUIRE(ids.size() == 200);
+	int trees = 0;
+	double earliest = 0;
+	double latest = -1;
+	for (int i = 0; i < ids.size(); i++) {
+		CHECK(sprites->get_sprite_position(ids[i]) == positions[i]);
+		const double start_time = sprites->get_sprite_start_time(ids[i]);
+		if (sprites->get_sprite_entry(ids[i]) == tree_id) {
+			trees++;
+			CHECK(start_time == 0);
+		} else {
+			CHECK(sprites->get_sprite_entry(ids[i]) == soldier_id);
+			earliest = MIN(earliest, start_time);
+			latest = MAX(latest, start_time);
+		}
+	}
+	// Half of them, with much room for chance.
+	CHECK(trees > 50);
+	CHECK(trees < 150);
+	// The animation lasts 0.4 seconds.
+	CHECK(earliest >= -0.4);
+	CHECK(earliest < -0.3);
+	CHECK(latest <= 0);
+	CHECK(latest > -0.1);
+
+	CHECK(SpriteLayerEditorPlugin::scatter_sprites(sprites, set, {}, StringName(), positions, random).is_empty());
+	CHECK(sprites->get_sprite_count() == 200);
+}
+
+TEST_CASE("[SpriteLayer][Editor] The quadrant grid finds the quadrants in the view") {
+	SpriteLayer *layer = memnew(SpriteLayer);
+	layer->set_first_quadrant(Rect2(0, 0, 224, 160));
+	const Rect2 view = Rect2(-10, 10, 300, 200);
+	CHECK(SpriteLayerEditorPlugin::get_quadrants_in_rect(layer, view) == Rect2i(-1, 0, 3, 2));
+	layer->set_quadrant_flip_x(true);
+	CHECK(SpriteLayerEditorPlugin::get_quadrants_in_rect(layer, view) == Rect2i(-1, 0, 3, 2));
+	layer->set_quadrant_flip_x(false);
+	layer->set_quadrant_flip_y(true);
+	CHECK(SpriteLayerEditorPlugin::get_quadrants_in_rect(layer, view) == Rect2i(-1, -1, 3, 2));
+	layer->set_quadrant_flip_y(false);
+	layer->set_quadrant_swap_x_and_y_axis(true);
+	CHECK(SpriteLayerEditorPlugin::get_quadrants_in_rect(layer, view) == Rect2i(0, -1, 2, 3));
+	memdelete(layer);
+}
+
 } // namespace TestSpriteLayerDock
 
 #endif // TOOLS_ENABLED
