@@ -40,12 +40,15 @@ class AudioBusMuteButton : public Button {
 	StringName bus_name = SceneStringName(Master);
 	bool store = true;
 	bool icon_muted = false; // The state that `icon` shows.
+	float icon_scale = 1.0; // The size of `icon`, compared to the theme icon.
 
 	struct ThemeCache {
 		Ref<Texture2D> muted;
 		Ref<Texture2D> unmuted;
 	} theme_cache;
 
+	const Ref<Texture2D> &_get_state_icon() const;
+	float _get_icon_scale() const;
 	void _update_icon();
 	// Shows the state of the bus, without a signal.
 	void _refresh();
@@ -55,6 +58,7 @@ protected:
 	void _validate_property(PropertyInfo &p_property) const;
 	static void _bind_methods();
 
+	virtual void gui_input(const Ref<InputEvent> &p_event) override;
 	virtual void toggled(bool p_pressed) override;
 	virtual String _get_accessibility_name() const override;
 
