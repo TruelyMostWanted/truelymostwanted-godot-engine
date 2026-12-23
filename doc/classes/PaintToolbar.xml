@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PaintToolbar" inherits="HFlowContainer" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Buttons and sliders for tool, brush and color of a canvas.
+	</brief_description>
+	<description>
+		Put it next to a [PaintCanvas] when you want your own layout, for example on a phone. It wraps into the width it gets.
+		It shows only what the tool needs: the hardness for a round brush, "Filled" for shapes, "Tolerance" for the fill. The color button opens a [ColorPicker]. An own [member PaintBrush.tip] is shown, choose it in the inspector or by script. If a script changes the canvas, the buttons follow.
+		The toolbar has no signals. Listen to [signal PaintCanvas.settings_changed].
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="canvas" type="PaintCanvas" setter="set_canvas" getter="get_canvas">
+			The canvas whose settings are shown. [code]null[/code] turns all buttons gray, also after the canvas was freed.
+		</member>
+	</members>
+	<theme_items>
+		<theme_item name="button_size" data_type="constant" type="int" default="34">
+			The smallest width and height of a button in pixels. Use 44 for touch. A negative number counts as 0.
+		</theme_item>
+		<theme_item name="brush" data_type="icon" type="Texture2D">
+			The icon of [constant PaintCanvas.TOOL_BRUSH].
+		</theme_item>
+		<theme_item name="ellipse" data_type="icon" type="Texture2D">
+			The icon of [constant PaintCanvas.TOOL_ELLIPSE].
+		</theme_item>
+		<theme_item name="eraser" data_type="icon" type="Texture2D">
+			The icon of [constant PaintCanvas.TOOL_ERASER].
+		</theme_item>
+		<theme_item name="fill" data_type="icon" type="Texture2D">
+			The icon of [constant PaintCanvas.TOOL_FILL].
+		</theme_item>
+		<theme_item name="line" data_type="icon" type="Texture2D">
+			The icon of [constant PaintCanvas.TOOL_LINE].
+		</theme_item>
+		<theme_item name="pick_color" data_type="icon" type="Texture2D">
+			The icon of [constant PaintCanvas.TOOL_PICK_COLOR].
+		</theme_item>
+		<theme_item name="rectangle" data_type="icon" type="Texture2D">
+			The icon of [constant PaintCanvas.TOOL_RECTANGLE].
+		</theme_item>
+	</theme_items>
+</class>
