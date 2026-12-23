@@ -37,6 +37,7 @@ TEST_FORCE_LINK(test_transition_screen_tweener)
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_saver.h"
+#include "core/io/resource_uid.h"
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
 #include "scene/animation/tween.h"
@@ -666,6 +667,82 @@ TEST_CASE("[SceneTree][TransitionScreenTweener] REQ-19: Nothing is covered in th
 	_run_frames(2);
 	CHECK(world.tree->get_root()->get_child_count() == child_count);
 	CHECK(world.tree->get_current_scene() == world.old_scene);
+}
+
+TEST_CASE("[SceneTree][TransitionScreenTweener] With a time scale of 0 the transition and the tween wait") {
+	TestWorld world;
+	Ref<Tween> tween = world.tree->create_tween();
+	Ref<TransitionScreenTweener> step = tween->tween_transition_screen(String(), _make_screen());
+	step->set_covered_callback(_logger("covered"));
+	tween->tween_callback(_logger("after"));
+	_run_until([]() { return _find_screen() && _find_screen()->get_fade() > 0.0f; });
+	const TransitionScreen *screen = _find_screen();
+	REQUIRE(screen != nullptr);
+	REQUIRE(screen->get_state() == TransitionScreen::STATE_FADING_IN);
+
+	const float fade = screen->get_fade();
+	for (int i = 0; i < 20; i++) {
+		world.tree->process(0.0); // The main loop multiplies the delta by `Engine.time_scale`.
+	}
+	CHECK(_find_screen() == screen);
+	CHECK(screen->get_state() == TransitionScreen::STATE_FADING_IN);
+	CHECK(screen->get_fade() == doctest::Approx(fade));
+	CHECK(tween->is_valid());
+	CHECK(call_log.is_empty());
+
+	_run_until_ended(tween);
+	CHECK(call_log == PackedStringArray({ "covered", "after" }));
+	CHECK(step->get_error() == OK);
+}
+
+TEST_CASE("[SceneTree][TransitionScreenTweener] A callback set after the start counts for the next round") {
+	TestWorld world;
+	Ref<Tween> tween = world.tree->create_tween();
+	tween->set_loops(2);
+	Ref<TransitionScreenTweener> step = tween->tween_transition_screen(String(), _make_screen());
+	step->set_covered_callback(_logger("first"));
+	_run_until([]() { return _find_screen() != nullptr; });
+	CHECK(call_log.is_empty()); // Started, but not covered yet.
+	step->set_covered_callback(_logger("second"));
+	_run_until_ended(tween);
+	CHECK(call_log == PackedStringArray({ "first", "second" }));
+}
+
+TEST_CASE("[SceneTree][TransitionScreenTweener] A tween restarted in the dark is not ended by its old screen") {
+	TestWorld world;
+	Ref<Tween> tween = world.tree->create_tween();
+	Ref<TransitionScreenTweener> step = tween->tween_transition_screen(String(), _make_screen(false));
+	step->set_covered_callback(_logger("covered"));
+	tween->tween_callback(_logger("after"));
+	TransitionScreen *screen = _run_until_loaded();
+
+	tween->stop();
+	tween->play();
+	{
+		Messages messages;
+		_run_until_ended(tween);
+		CHECK(messages.errors == PackedStringArray({ "A scene transition is already running. This step is skipped." }));
+	}
+	CHECK(step->get_error() == ERR_BUSY);
+	CHECK(call_log == PackedStringArray({ "covered", "after" }));
+	CHECK(_find_screen() == screen);
+
+	screen->finish();
+	_run_until_screen_gone();
+	CHECK(step->get_error() == ERR_BUSY); // The old screen does not change the result of the second run.
+}
+
+TEST_CASE("[SceneTree][TransitionScreenTweener] The path can be a UID") {
+	TestWorld world;
+	const String path = _save_next_scene();
+	const ResourceUID::ID id = ResourceUID::get_singleton()->create_id();
+	ResourceUID::get_singleton()->add_id(id, path);
+	Ref<Tween> tween = world.tree->create_tween();
+	Ref<TransitionScreenTweener> step = tween->tween_transition_screen(ResourceUID::get_singleton()->id_to_text(id), _make_screen());
+	_run_until_ended(tween);
+	ResourceUID::get_singleton()->remove_id(id);
+	CHECK(step->get_error() == OK);
+	CHECK(_current_scene_name() == "NextScene");
 }
 
 TEST_CASE("[SceneTree][TransitionScreenTweener] An ended tween takes no more steps") {

@@ -31,7 +31,7 @@
 			<param index="0" name="callback" type="Callable" />
 			<description>
 				Calls [param callback] once, without arguments, while nothing of the scene can be seen. The picture comes back in the next frame; an [code]await[/code] inside the callback is not waited for.
-				With a path, it is called after the next scene is loaded, right before the old scene is left. The new scene is not in the tree yet. Without a path, it is called as soon as the screen covers everything. It is not called if loading failed or the step was skipped.
+				With a path, it is called after the next scene is loaded, right before the old scene is left. The new scene is not in the tree yet. With [member TransitionScreen.free_current_scene_before_loading], the old scene is gone already. Without a path, it is called as soon as the screen covers everything. It is not called if loading failed or the step was skipped. If the object of [param callback] was freed, an error is printed and the picture comes back.
 				If this method is called more than once, the last callback counts. An empty [Callable] removes it. A change after the start of the step counts for the next round of a loop.
 				[codeblocks]
 				[gdscript]
