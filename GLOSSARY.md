@@ -607,6 +607,7 @@ One table per feature area; the first column is the term to search for.
 | Picker for a duration (#2103) | `TimeSpanPicker` | `scene/gui/time_span_picker.*` | `tests/scene/test_time_span_picker.cpp` |
 | Button for a duration (#2109) | `TimeSpanPickerButton` | `scene/gui/time_span_picker.*` | `tests/scene/test_time_span_picker.cpp` |
 | Dialog for a duration (#2112) | `TimeSpanDialog` | `scene/gui/time_span_dialog.*` | `tests/scene/test_time_span_dialog.cpp` |
+| Mute button for an audio bus (#953) | `AudioBusMuteButton` | `scene/gui/audio_bus_mute_button.*`, mutes with `AudioBusSliderImpl::read_bus_mute()` and `write_bus_mute()`; icons `scene/theme/icons/mute_button_*.svg` | `tests/scene/test_audio_bus_mute_button.cpp` |
 | Audio bus sliders | `AudioBusHSlider`, `AudioBusVSlider` | `scene/gui/audio_bus_slider.*` (shared `AudioBusSliderImpl`), used by `editor/inspector/audio_bus_settings_editor_plugin.cpp`; `AudioWaveform` draws the Subtitles dock timeline waveform (`editor/audio/subtitles_dock.cpp`) | `tests/scene/test_audio_bus_slider.cpp` |
 | Project settings migration | `ProjectSettingsMigration` | `core/config/project_settings_migration.*` | `tests/core/config/test_project_settings_migration.cpp` |
 | Project Settings tabs | `LocalizationSettingsEditor`, `PreloadsSettingsEditor` | `editor/settings/localization_settings_editor.*`, `editor/settings/preloads_settings_editor.*` | `tests/editor/settings/test_project_settings_tabs.cpp` |
