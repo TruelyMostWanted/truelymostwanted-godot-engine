@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="DateTimePicker" inherits="VBoxContainer" api_type="core" keywords="calendar, date, time, clock, day, birthday, picker" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A control with a calendar and a clock, for the player to pick a date and a time.
+	</brief_description>
+	<description>
+		Use [DateTimePicker] in a menu where the player picks a moment ([DateTime]), such as the start of an event. It has a calendar and fields for hour and minute.
+		[b]Empty:[/b] without a date, no day is marked and the time shows [code]--[/code]. A picked day starts at 00:00. A time without a day means today.
+		[b]Calendar:[/b] the arrows, the month and the year only change the page. The date changes when the player picks a day. Days of the months before and after can be picked too.
+		[b]Carry over:[/b] 90 in the minutes field is 1 hour and 30 minutes later. The up arrow at 23:59 goes to the next day. With the calendar hidden, the day stays.
+		[b]Limits:[/b] a time outside [member min_value] and [member max_value] jumps to the limit, and a line below says so until the next change: "Earliest: 24 December 2026, 18:00" or "Latest: ...". Days and arrows that would leave the limits are gray. The line appears only if the player sees a difference.
+		[b]Wrong text:[/b] letters, a minus, a fraction or an empty field bring the old number back, without an error.
+		[b]Clock changes:[/b] 02:30 in the night when the clock jumps to 03:00 becomes 03:30.
+		[b]Input:[/b] the arrow keys or the D-pad go through the days, [code]ui_accept[/code] picks one, [kbd]Page Up[/kbd] and [kbd]Page Down[/kbd] or the shoulder buttons change the month. The time fields work as in [TimeSpanPicker]. Use [method focus_first_field] to give the picker the focus.
+		[b]Languages:[/b] all words are English and go through the translations of the project (see [method Node.atr]), also "December" and "Mo". From right to left, the calendar is mirrored and 18:30 stays 18:30.
+		[codeblocks]
+		[gdscript]
+		@onready var picker = $DateTimePicker
+
+		func _ready():
+			picker.min_value = DateTime.now()
+			picker.value = DateTime(2026, 12, 24, 18, 30, 0)
+			picker.value_changed.connect(_on_picker_value_changed)
+
+		func _on_picker_value_changed(value):
+			print(value) # Prints 2026-12-24T18:31:00+01:00 after one click on the up arrow of the minutes.
+		[/gdscript]
+		[csharp]
+		public override void _Ready()
+		{
+			var picker = GetNode&lt;DateTimePicker&gt;(path: "DateTimePicker");
+			picker.MinValue = Godot.DateTime.Now();
+			picker.Value = new Godot.DateTime(year: 2026, month: 12, day: 24, hour: 18, minute: 30, second: 0);
+			picker.ValueChanged += OnPickerValueChanged;
+		}
+
+		private void OnPickerValueChanged(Godot.DateTime value)
+		{
+			GD.Print(value); // Prints 2026-12-24T18:31:00+01:00 after one click on the up arrow of the minutes.
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="focus_first_field">
+			<return type="void" />
+			<description>
+				Gives the keyboard and gamepad focus to the picked day. Without a date it goes to today, with the calendar hidden to the hour. Call it when the menu opens, so a player with a gamepad can start at once. If the picker is hidden, not [member editable], outside the scene tree or shows nothing, nothing happens.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="clear_button_visible" type="bool" setter="set_clear_button_visible" getter="is_clear_button_visible" default="false">
+			If [code]true[/code], a Clear button is shown, with which the player goes back to no date, for example for a birthday.
+		</member>
+		<member name="date_visible" type="bool" setter="set_date_visible" getter="is_date_visible" default="true">
+			If [code]true[/code], the calendar is shown. Hidden, the player sets only a time, for example an alarm: the day stays as it is, and 23:59 plus one minute is 00:00 of the same day. An empty date becomes today when the player sets the time. With date and time hidden, the player cannot change anything and the scene dock shows a warning.
+		</member>
+		<member name="editable" type="bool" setter="set_editable" getter="is_editable" default="true">
+			If [code]false[/code], all days, fields and buttons are gray and take no focus. The date stays readable, and a script can still set it.
+		</member>
+		<member name="first_weekday" type="int" setter="set_first_weekday" getter="get_first_weekday" enum="Time.Weekday" default="1">
+			The first column of the calendar. Use [constant Time.WEEKDAY_SUNDAY] for players in the USA. A number outside 0 to 6 changes nothing and prints an error.
+		</member>
+		<member name="max_value" type="DateTime" setter="set_max_value" getter="get_max_value" default="DateTime()">
+			The latest date the player can pick. An empty date means no limit. If [member value] is later, [member value] becomes [member max_value], an empty [member value] stays empty. A date before [member min_value] gives [member min_value], without an error, as in [Range].
+		</member>
+		<member name="min_value" type="DateTime" setter="set_min_value" getter="get_min_value" default="DateTime()">
+			The earliest date the player can pick. An empty date means no limit. If [member value] is earlier, [member value] becomes [member min_value], an empty [member value] stays empty. A date after [member max_value] also raises [member max_value] to it, without an error, as in [Range].
+		</member>
+		<member name="now_button_visible" type="bool" setter="set_now_button_visible" getter="is_now_button_visible" default="true">
+			If [code]true[/code], the Now button is shown, which takes the current date and time, within the limits. Without the time it is called Today.
+		</member>
+		<member name="offset_minutes" type="int" setter="set_offset_minutes" getter="get_offset_minutes" default="-2147483648">
+			The time zone the player sees, as in [DateTime]: [constant DateTime.LOCAL_TIME], [constant DateTime.UTC] or the minutes of another zone. Use [constant DateTime.UTC] for a birthday, so it is the same day for everybody. [member value] stays the same moment when you change it. An offset that no zone has changes nothing and prints an error.
+		</member>
+		<member name="seconds_visible" type="bool" setter="set_seconds_visible" getter="are_seconds_visible" default="false">
+			If [code]true[/code], a third field for the seconds is shown. Has no effect while [member time_visible] is [code]false[/code].
+		</member>
+		<member name="time_visible" type="bool" setter="set_time_visible" getter="is_time_visible" default="true">
+			If [code]true[/code], the fields for hour and minute are shown. Hidden, the player picks only a day, and the time becomes 00:00. Date and time hidden: see [member date_visible].
+		</member>
+		<member name="twelve_hour_clock" type="bool" setter="set_twelve_hour_clock" getter="is_twelve_hour_clock" default="false">
+			If [code]true[/code], the time is shown as 6:30 PM instead of 18:30, with a button for AM and PM. A typed 18 also becomes 6 PM.
+		</member>
+		<member name="value" type="DateTime" setter="set_value" getter="get_value" default="DateTime()">
+			The picked date, or an empty one. Setting it does not emit [signal value_changed], and the calendar shows its month. Set the limits first, then the value. A date outside [member min_value] and [member max_value] jumps to the nearer limit, without an error and without the line that names the limit.
+			A value from a script is kept exactly, even if the fields cannot show all of it. When the player changes something, everything smaller than the smallest visible field becomes zero.
+		</member>
+	</members>
+	<signals>
+		<signal name="value_changed">
+			<param index="0" name="value" type="DateTime" />
+			<description>
+				Emitted each time the player changes the date: on a picked day, on every arrow step, also while an arrow is held, when a typed number is confirmed, and by the buttons AM/PM, Now and Clear. [param value] is the new date, already within the limits, and empty after Clear. Not emitted when only the page of the calendar changes, when a script sets a property, or when the date stays the same.
+			</description>
+		</signal>
+	</signals>
+	<theme_items>
+		<theme_item name="buttons_height" data_type="constant" type="int" default="32">
+			The minimum height of the days, the arrows and the buttons of the month in pixels. Use 44 for touch, this also makes the buttons AM/PM, Now and Clear higher. A negative number counts as 0, the buttons are then as high as their text or icon needs.
+		</theme_item>
+	</theme_items>
+</class>
