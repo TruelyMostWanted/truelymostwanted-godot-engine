@@ -133,6 +133,8 @@ public:
 		AUTO_TRANSLATE_MODE_DISABLED,
 	};
 
+	static constexpr int MAX_NODE_TAGS = 64;
+
 	struct Comparator {
 		bool operator()(const Node *p_a, const Node *p_b) const { return p_b->is_greater_than(p_a); }
 	};
@@ -295,6 +297,9 @@ private:
 		int32_t unique_scene_id = UNIQUE_SCENE_ID_UNASSIGNED;
 
 		mutable NodePath *path_cache = nullptr;
+
+		uint64_t node_tags = 0; // Tag 1 is bit 0, tag 64 is bit 63.
+		uint32_t tagged_index = 0; // Place in `SceneTree::tagged_nodes`, only valid while the node is in the tree and has a tag.
 
 	} data;
 
@@ -589,6 +594,20 @@ public:
 
 	void get_groups(List<GroupInfo> *p_groups) const;
 	int get_persistent_group_count() const;
+
+	void set_node_tags(uint64_t p_tags);
+	uint64_t get_node_tags() const;
+	void set_node_tag(const StringName &p_name, bool p_enabled);
+	bool has_node_tag(const StringName &p_name) const;
+	bool has_any_node_tag(uint64_t p_mask) const;
+	bool has_all_node_tags(uint64_t p_mask) const;
+
+	static uint64_t get_node_tag_mask(const PackedStringArray &p_names);
+	static PackedStringArray get_node_tag_names(uint64_t p_mask);
+
+	// Reads the names from the project settings: at the start, and in the editor after every change.
+	static void update_node_tag_names();
+	static void clear_node_tag_names();
 
 	void move_child(RequiredParam<Node> p_child, int p_index);
 	void _move_child(Node *p_child, int p_index, bool p_ignore_end = false);

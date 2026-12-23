@@ -698,11 +698,24 @@ Dictionary OS::execute_with_pipe(const String &p_path, const Vector<String> &p_a
 	return ::OS::get_singleton()->execute_with_pipe(p_path, args, p_blocking);
 }
 
-int OS::create_instance(const Vector<String> &p_arguments) {
+// Puts the folder chosen with `--user-dir` in front of the arguments, unless they name one themselves.
+static List<String> _get_arguments_with_user_dir(const Vector<String> &p_arguments) {
 	List<String> args;
 	for (const String &arg : p_arguments) {
 		args.push_back(arg);
 	}
+
+	const String user_dir = ::OS::get_singleton()->get_user_dir_override();
+	String own_user_dir;
+	if (!user_dir.is_empty() && !::OS::find_user_dir(args.front(), own_user_dir)) {
+		args.push_front(user_dir);
+		args.push_front("--user-dir");
+	}
+	return args;
+}
+
+int OS::create_instance(const Vector<String> &p_arguments) {
+	const List<String> args = _get_arguments_with_user_dir(p_arguments);
 	ProcessID pid = 0;
 	Error err = ::OS::get_singleton()->create_instance(args, &pid);
 	if (err != OK) {
@@ -805,12 +818,7 @@ Vector<String> OS::get_cmdline_user_args() {
 }
 
 void OS::set_restart_on_exit(bool p_restart, const Vector<String> &p_restart_arguments) {
-	List<String> args_list;
-	for (const String &restart_argument : p_restart_arguments) {
-		args_list.push_back(restart_argument);
-	}
-
-	::OS::get_singleton()->set_restart_on_exit(p_restart, args_list);
+	::OS::get_singleton()->set_restart_on_exit(p_restart, _get_arguments_with_user_dir(p_restart_arguments));
 }
 
 bool OS::is_restart_on_exit_set() const {

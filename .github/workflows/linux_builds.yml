@@ -10,6 +10,10 @@ on:
         description: A list of changed files, pre-filtered for parsing by clangd-tidy.
         required: true
         type: string
+      test-filter:
+        description: Only these unit tests (`--test-case`), empty for the complete suite.
+        default: ""
+        type: string
 
 # Global Settings
 env:
@@ -17,6 +21,8 @@ env:
     dev_mode=yes
     module_text_server_fb_enabled=yes
   GODOT_CPP_BRANCH: 4.5
+  # Truely (#895): the released godot-cpp for our API level (own version numbers since 10.0), never patched.
+  GODOT_CPP_PROBE_TAG: 10.0.1-stable
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
   ASAN_OPTIONS: color=always:print_suppressions=1:suppressions=${{ github.workspace }}/misc/error_suppressions/asan.txt:alloc_dealloc_mismatch=0
@@ -103,7 +109,10 @@ jobs:
         with:
           make-default: false
 
+      # Truely (#895): every check below runs when the compilation is green, also after another red check:
+      # one run shows all errors.
       - name: Compilation
+        id: compile
         uses: ./.github/actions/godot-build
         with:
           scons-flags: ${{ env.SCONS_FLAGS }} ${{ matrix.scons-flags }} accesskit=${{ steps.accesskit-sdk.outputs.ACCESSKIT_ENABLED }}
@@ -111,38 +120,48 @@ jobs:
           target: ${{ matrix.target }}
 
       - name: Style checks via clangd-tidy
-        if: matrix.clangd-tidy
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' && matrix.clangd-tidy }}
         uses: ./.github/actions/clangd-tidy
         with:
           changed-files: ${{ inputs.changed-files }}
 
       - name: Compilation (godot-cpp)
         uses: ./.github/actions/godot-cpp-build
-        if: matrix.godot-cpp
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' && matrix.godot-cpp }}
         with:
           bin: ${{ matrix.bin }}
           scons-flags: target=template_debug dev_build=yes verbose=yes
           godot-cpp-branch: ${{ env.GODOT_CPP_BRANCH }}
 
       - name: Save Godot build cache
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
         uses: ./.github/actions/godot-cache-save
         with:
           cache-name: ${{ matrix.cache-name }}
         continue-on-error: true
 
       - name: Generate C# glue
-        if: matrix.build-mono
+        id: glue
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' && matrix.build-mono }}
         run: |
           ${{ matrix.bin }} --headless --generate-mono-glue ./modules/mono/glue
 
       - name: Build .NET solutions
-        if: matrix.build-mono
+        if: ${{ !cancelled() && steps.glue.outcome == 'success' }}
         run: |
           dotnet --info
           ./modules/mono/build_scripts/build_assemblies.py --godot-output-dir=./bin --godot-platform=linuxbsd --werror
 
+      # After the .NET solutions: without its assemblies the editor prints an error, and this step allows none.
+      - name: Released godot-cpp and probe extension
+        uses: ./.github/actions/godot-cpp-probe
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' && matrix.godot-cpp-probe }}
+        with:
+          bin: ${{ matrix.bin }}
+          godot-cpp-tag: ${{ env.GODOT_CPP_PROBE_TAG }}
+
       - name: Prepare artifact
-        if: matrix.artifact
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' && matrix.artifact }}
         run: |
           rm -rf ./bin/build_deps
           strip bin/godot.*
@@ -150,24 +169,31 @@ jobs:
 
       - name: Upload artifact
         uses: ./.github/actions/upload-artifact
-        if: matrix.artifact
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' && matrix.artifact }}
         with:
           name: ${{ matrix.cache-name }}
 
       - name: Unit tests
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' && !inputs.test-filter }}
         run: |
           ${{ matrix.bin }} --version
           ${{ matrix.bin }} --help
           ${{ matrix.bin }} --headless --test --force-colors
 
+      - name: Unit tests of the feature
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' && inputs.test-filter }}
+        env:
+          TEST_FILTER: ${{ inputs.test-filter }}
+        run: python truely/ci_feature_tests.py ${{ matrix.bin }} ${{ matrix.tests-optional && '--allow-none' || '' }}
+
       - name: .NET source generators tests
-        if: matrix.build-mono
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' && matrix.build-mono }}
         run: |
           dotnet test modules/mono/editor/Godot.NET.Sdk/Godot.SourceGenerators.Tests
 
       # Check class reference
       - name: Check for class reference updates
-        if: matrix.doc-test
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' && matrix.doc-test }}
         run: |
           echo "Running --doctool to see if this changes the public API without updating the documentation."
           echo -e "If a diff is shown, it means that your code/doc changes are incomplete and you should update the class reference with --doctool.\n\n"
@@ -176,13 +202,13 @@ jobs:
 
       # Check API backwards compatibility
       - name: Check for GDExtension compatibility – JSON check
-        if: matrix.api-compat
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' && matrix.api-compat }}
         run: |
           ./misc/scripts/validate_extension_api.sh "${{ matrix.bin }}"
 
       - name: Test GDExtension compatibility – load methods
         uses: ./.github/actions/godot-compat-test
-        if: matrix.api-compat
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' && matrix.api-compat }}
         with:
           bin: ${{ matrix.bin }}
           reftags: "4.5-stable,4.4-stable"
@@ -190,20 +216,20 @@ jobs:
       # Download and run the test project
       - name: Test Godot project
         uses: ./.github/actions/godot-project-test
-        if: matrix.proj-test
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' && matrix.proj-test }}
         with:
           bin: ${{ matrix.bin }}
 
       # Test project export
       - name: Test project export
         uses: ./.github/actions/godot-project-export
-        if: matrix.proj-export
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' && matrix.proj-export }}
         with:
           bin: ${{ matrix.bin }}
 
       # Test the project converter
       - name: Test project converter
         uses: ./.github/actions/godot-converter-test
-        if: matrix.proj-conv
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' && matrix.proj-conv }}
         with:
           bin: ${{ matrix.bin }}

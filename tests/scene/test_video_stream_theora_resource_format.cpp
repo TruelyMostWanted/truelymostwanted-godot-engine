@@ -183,7 +183,9 @@ TEST_CASE("[VideoStreamTheoraResourceFormat] Invalid and missing files") {
 TEST_CASE("[VideoStreamTheoraResourceFormat] In the editor, res:// .ogv without an importer is loaded directly") {
 	// Godot has no .ogv importer: a project file without .import must not be left to the import system (#202).
 	const bool was_editor = Engine::get_singleton()->is_editor_hint();
+#ifdef TOOLS_ENABLED // Else the hint stays false.
 	Engine::get_singleton()->set_editor_hint(true);
+#endif // TOOLS_ENABLED
 	CHECK_FALSE(ResourceFormatLoaderTheora::is_imported_path("res://unittest_202/intro.ogv"));
 	ResourceFormatLoaderTheora loader;
 	CHECK(loader.get_resource_type("res://unittest_202/intro.ogv") == "VideoStreamTheora");

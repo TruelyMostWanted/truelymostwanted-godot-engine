@@ -129,6 +129,56 @@ Variant fieldwise_assign(const Variant &p_target, const Variant &p_source, const
 			return target;
 		}
 
+		case Variant::TIME_SPAN: {
+			// Too large a number carries over into the next part, so the field holds the typed number: "minutes=90".
+			TimeSpan target = p_target;
+			const String part = p_field.get_slicec('=', 0);
+			const String number_text = p_field.get_slicec('=', 1);
+			if (!number_text.is_valid_float()) {
+				return target;
+			}
+			const double number = number_text.to_float();
+
+			// First without the old part, then one step to the result, so only the result is limited.
+			if (part == "days") {
+				target = target - TimeSpan::from_days(target.get_days());
+				number < 0 ? target.subtract_days(-number) : target.add_days(number);
+			} else if (part == "hours") {
+				target = target - TimeSpan::from_hours(target.get_hours());
+				number < 0 ? target.subtract_hours(-number) : target.add_hours(number);
+			} else if (part == "minutes") {
+				target = target - TimeSpan::from_minutes(target.get_minutes());
+				number < 0 ? target.subtract_minutes(-number) : target.add_minutes(number);
+			} else if (part == "seconds") {
+				target = target - TimeSpan::from_seconds(target.get_seconds());
+				number < 0 ? target.subtract_seconds(-number) : target.add_seconds(number);
+			} else if (part == "milliseconds") {
+				const TimeSpan old_part = TimeSpan::from_microseconds(target.get_milliseconds() * 1000 + target.get_microseconds());
+				target = target - old_part;
+				number < 0 ? target.subtract_milliseconds(-number) : target.add_milliseconds(number);
+			}
+
+			return target;
+		}
+
+		case Variant::DATE_TIME: {
+			SETUP_TYPE(DateTime)
+			if (source.is_empty() || target.is_empty()) {
+				return target; // No date has no parts.
+			}
+
+			/**/ if (p_field == "year") { target.set_year(source.get_year()); }
+			else if (p_field == "month") { target.set_month(source.get_month()); }
+			else if (p_field == "day") { target.set_day(source.get_day()); }
+			else if (p_field == "hour") { target.set_hour(source.get_hour()); }
+			else if (p_field == "minute") { target.set_minute(source.get_minute()); }
+			else if (p_field == "second") { target.set_second(source.get_second()); }
+			else if (p_field == "millisecond") { target.set_millisecond(source.get_millisecond()); }
+			else if (p_field == "microsecond") { target.set_microsecond(source.get_microsecond()); }
+
+			return target;
+		}
+
 		case Variant::PLANE: {
 			SETUP_TYPE(Plane)
 

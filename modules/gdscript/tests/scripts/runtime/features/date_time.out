@@ -1,0 +1,47 @@
+GDTEST_OK
+Variables
+[]
+true
+true
+[2026-12-24T17:30:00Z]
+[2026-12-24T17:30:00Z]
+true
+true
+true
+Arguments and return values
+[2026-12-24T19:30:00Z]
+true
+[2026-12-24T17:30:00Z]
+Compare
+true
+false
+true
+true
+true
+Durations
+02:00:00
+-02:00:00
+[2026-12-24T19:00:00Z]
+Parts
+20
+30
+22
+2
+28
+5
+Methods that change the original
+[2026-12-25T17:30:00Z]
+[2026-12-25T19:30:00Z]
+[2027-02-28T19:30:00Z]
+[2026-12-24T17:30:00Z]
+[2026-12-24T00:05:00Z]
+Methods that change only a copy
+true
+true
+true
+true
+Loop
+true
+[2026-12-24T17:30:00Z]
+true
+[2026-12-24T17:30:01Z]

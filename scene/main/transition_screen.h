@@ -86,6 +86,9 @@ private:
 	bool request_pending = false; // Loading starts on the frame after the screen became fully visible.
 	Error load_error = OK;
 	bool finish_requested = false;
+	bool keep_scene = false; // Started without a path (`Tween::tween_transition_screen()`): nothing is loaded or left.
+	Callable covered_callback; // Called once while nothing of the scene can be seen. Held here, so no tween is needed.
+	Ref<RefCounted> covered_callback_ref; // Makes sure that a RefCounted object of the callback is not freed too early.
 	double phase_time = 0.0; // Time in the current fade, or time fully visible.
 	float fade = 0.0f;
 
@@ -101,6 +104,7 @@ private:
 	void _free_unused_scene();
 	void _fail_loading(Error p_error);
 	void _change_scene();
+	bool _call_covered_callback();
 
 	static inline ObjectID running_screen; // The transition in progress (one at a time).
 	// Godot's embedded boot logo (PNG data owned by `main/`), handed over by `Main` at startup.
@@ -156,6 +160,9 @@ public:
 	// Called by `Main` after the scene types are registered, so `scene/` never includes `main/splash.gen.h`.
 	static void set_default_boot_logo_png(const uint8_t *p_png, int p_size);
 
+	// Starts a transition and returns its screen, or null and the reason in `r_error`. An empty path keeps the scene.
+	// `p_tween_step`: started by `TransitionScreenTweener`, the messages say that the step is skipped.
+	static TransitionScreen *start_transition(SceneTree *p_tree, const String &p_path, const Ref<PackedScene> &p_transition_scene, const Callable &p_covered_callback, bool p_tween_step, Error &r_error);
 	// Backs `SceneTree::change_scene_with_transition()`.
 	static Error change_scene_with_transition(SceneTree *p_tree, const String &p_path, const Ref<PackedScene> &p_transition_scene);
 

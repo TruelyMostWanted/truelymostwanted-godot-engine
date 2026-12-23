@@ -35,7 +35,7 @@
 #include "core/object/class_db.h"
 
 Ref<FileAccess> FileAccess::_open_encrypted_bind_compat_98918(const String &p_path, ModeFlags p_mode_flags, const Vector<uint8_t> &p_key) {
-	return open_encrypted(p_path, p_mode_flags, p_key, Vector<uint8_t>());
+	return _open_encrypted(p_path, p_mode_flags, p_key, Vector<uint8_t>());
 }
 
 Ref<FileAccess> FileAccess::_create_temp_bind_compat_114053(int p_mode_flags, const String &p_prefix, const String &p_extension, bool p_keep) {

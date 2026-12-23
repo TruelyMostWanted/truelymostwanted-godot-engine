@@ -838,7 +838,7 @@ Error ResourceFormatSaverFlowGraphMermaid::save(const Ref<Resource> &p_resource,
 	const Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE, &err);
 	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot save the Mermaid file \"%s\".", p_path));
 	file->store_string(FlowGraphMermaid::serialize(graph));
-	return OK;
+	return file->get_write_error(pick_specific_error(ERR_FILE_CANT_WRITE, OK));
 }
 
 bool ResourceFormatSaverFlowGraphMermaid::recognize(const Ref<Resource> &p_resource) const {

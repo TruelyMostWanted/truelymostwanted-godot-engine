@@ -233,3 +233,27 @@ false
 true
 true
 true
+TYPE_TIME_SPAN
+false
+false
+true
+true
+true
+TYPE_TIME_SPAN zero
+true
+false
+false
+false
+true
+TYPE_DATE_TIME
+false
+false
+true
+true
+true
+TYPE_DATE_TIME empty
+true
+false
+false
+false
+true
