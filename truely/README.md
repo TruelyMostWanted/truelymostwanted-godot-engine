@@ -12,8 +12,8 @@ upstream/master
       ├─► 195-feature-opus-audio, …        carried Godot PRs (upstream-prs.tsv), merge-chain.ps1
       ├─► <pr-branch>                      contribution to Godot  ──► PR to godotengine/godot
       └──(merge)──► truely-godot-engine    our own engine: development, no CI, no releases
-                      ├─► <nn>-feature-…   feature branches (are kept)
-                      │    └─► <nn>-code-…  task branches (squash into the feature branch, are kept)
+                      ├─► <nn>-feature-…   feature branches (merge commit, are kept)
+                      │    └─► <nn>-code-…  task branches (squash into the feature branch, then deleted)
                       └──(fast-forward, release.ps1)──► truely-godot-engine-releases
                                                          approved states: CI → builds → release
 ```

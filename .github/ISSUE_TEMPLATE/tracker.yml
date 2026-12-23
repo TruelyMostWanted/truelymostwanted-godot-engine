@@ -1,14 +1,13 @@
-name: Tracker
+name: "Tracker"
 description: "One version: date, goal and its features in working order."
-title: "TRACKER ⏱️ Track "
-labels: ["type: tracker"]
+title: "TRACKER ⏱️ Track release "
+labels: ["type: tracker", "flag: tracker"]
 body:
   - type: markdown
     attributes:
       value: |
         Write short, simple and direct: bullet points, no filler, one thread from top to bottom.
-        Link files and lines (`https://github.com/<owner>/<repo>/blob/<commit>/path#L10-L20`).
-        A reader who knows Godot should understand the issue without reading the code.
+        Everything in `<...>` is a placeholder: replace it or delete the line.
 
   - type: textarea
     id: goal
@@ -24,7 +23,7 @@ body:
       label: "Checklist: features in order"
       description: "One line per FEATURE or EPIC, in the order they are built. Linked as sub-issues."
       value: |
-        - [ ] #
+        - [ ] #<feature>
     validations:
       required: true
 
@@ -32,4 +31,4 @@ body:
     id: log
     attributes:
       label: "Log"
-      description: "One line per merge: date and time, kind, text, issue and PR. Written by the AI into this body (the last section), never as a comment."
+      description: "One line per merge: date, kind, text, issue and PR. Always the last section, never a comment."

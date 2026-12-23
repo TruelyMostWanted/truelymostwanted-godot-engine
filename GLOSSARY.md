@@ -2,7 +2,7 @@
 
 Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://github.com/godotengine/godot)) and the Godot terms they build on. Part one lists the terms from A to Z, part two is a **file index** by feature area.
 
-- Rules: [`AGENTS.md`](AGENTS.md), [`truely/CONVENTIONS.md`](truely/CONVENTIONS.md), [`truely/FEATURE-WORKFLOW.md`](truely/FEATURE-WORKFLOW.md), [`truely/README.md`](truely/README.md). Order and dependencies of the work: tracker issue #32.
+- Rules: [`AGENTS.md`](AGENTS.md), [`truely/CONVENTIONS.md`](truely/CONVENTIONS.md), [`truely/FEATURE-WORKFLOW.md`](truely/FEATURE-WORKFLOW.md), [`truely/README.md`](truely/README.md). Order and dependencies of the work: the tracker issue, `gh issue list --label "flag: tracker"`.
 - Feature guides and class pages: [wiki](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki), by topic in its [Features overview](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Features-Overview).
 
 ## How agents use this file
@@ -20,8 +20,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 ### A
 
-**Acceptance checks**: the five fixed points that end every feature and refactoring issue: C++ API, bindings, docs (class reference and wiki), test build, GDScript and C# test in the test project. Files: `truely/CONVENTIONS.md`, `truely/FEATURE-WORKFLOW.md`.
-  Details: Ticked in the issue; results go in as a comment. See `truely/CONVENTIONS.md` (section 3) and `truely/FEATURE-WORKFLOW.md` (section 6).
+**Acceptance checks**: the five fixed points every feature passes before its merge: C++ API, bindings, docs (class reference and wiki), test build, GDScript and C# test in the test project. Files: `truely/FEATURE-WORKFLOW.md`.
+  Details: Proven in the common build; the results stand in the report of the feature. See `truely/FEATURE-WORKFLOW.md` (section 6).
 
 **AccessibilitySettings** / **AccessibilitySettingsServer** (#27): settings domain for accessibility options; `AccessibilityColorScheme` is its color resource. Files: `servers/settings/accessibility_*.*`. Wiki: [Accessibility-Settings](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Accessibility-Settings), [Class-AccessibilitySettingsServer](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-AccessibilitySettingsServer).
 
@@ -66,7 +66,7 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
   Details: The first rows show after the first chunk; while loading the grid is read-only and unsorted, search is read-only, Esc calls `cancel_load()`, the status bar shows `Loading <file>  N rows  P%`. `is_loading()`, `get_load_progress()`, signals `load_progressed(progress)` (after each chunk) and `load_finished(error)` (`OK`, `ERR_SKIP` when cancelled, or the read error). `DataTableLoadTask` (internal) runs it, also for the Tables dock; a running chunk task keeps itself alive, so a cancel never waits.
 
 **Batch CI** (CI in batches, #46, #273): the full CI of all platforms runs only on pushes to `truely-godot-engine-releases` (about once per 8 to 10 merged features), not on feature branches or `truely-godot-engine`. Files: `.github/workflows/runner.yml`.
-  Details: Feature branches are checked locally (Windows, Mono, unit tests, GDScript and C# checks); manual run: `gh workflow run runner.yml --ref <branch>`. See `truely/FEATURE-WORKFLOW.md` (2.4)
+  Details: About five features share one local common build (Windows, Mono, unit tests, GDScript and C# checks); manual run: `gh workflow run runner.yml --ref <branch>`. See `truely/FEATURE-WORKFLOW.md` (2.4)
 
 **Bindings**: registration of a C++ class for scripts in `_bind_methods()` (`ClassDB::bind_method`, `ADD_PROPERTY`, `ADD_SIGNAL`, `BIND_ENUM_CONSTANT`). Files: `truely/CONVENTIONS.md`.
   Details: In this fork the C++ object is the API: GDScript sees it directly, C# through the generated glue. See `truely/CONVENTIONS.md` (1.1).
@@ -100,7 +100,9 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 **CommandServer** / **Command** / **Commands** / **CommandResult** (#645, #646, concept #643, feature #639): `CommandServer` (Engine singleton) runs lines `/domain [name] [subcommand] parameters...` (`/reload`, `/emote dance`, `/item add torch 20 {self}`, `/item slot set 1 torch 20 {self}`). Files: `core/object/command_server.*`, `core/object/command.*`. Wiki: [Commands](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Commands), [Class-CommandServer](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-CommandServer), [Class-Command](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-Command), [Class-Commands](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-Commands), [Class-CommandResult](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-CommandResult).
   Details: `Command` (Resource): `domain`, `name` (one or more words, empty = domain only), `subcommand`, `kind` (`CommandKind`: `CHAT`, `GAMEPLAY`, `DEBUG`, `API`, `CHEAT`), `flags` (`CommandFlag`: `HIDDEN`, `SHORT_VALUES` = `/dance` for `/emote dance`), `call_name` (a `CallableServer` name), `parameters` (`DataLayout`, one column per parameter), `default_values` (the values of the last parameters; a parameter without one is required), `description`; `get_usage()`. `Commands` (Resource, `commands: Array[Command]`) is registered with `add_commands()`. Resolution: domain, longest name, subcommand or default variant; quoted words never match a name. Values: `{name}` keeps the type of the `TextInsertionServer` value, other words go through the text conversion of the column type and the enum names of `KIND_ENUM`; the callable gets one Dictionary. `run(line, typed)` returns a `CommandResult` (RefCounted: `ok`, `error`, `message`, `value`); `enabled_kinds` (default `CHAT | GAMEPLAY`, plus `DEBUG` in debug builds; `DEBUG` never runs in release builds; `API` always from code, typed only with its bit); built-in `/help`; `resolve()`, `complete()`; `history` saved to `history_path` (`user://command_history.txt`); signal `output_added(text, level)` with the line, the result and the engine log (a `Logger` queue drained once per frame in `Main::iteration()`). Setting `application/commands/console` (console in release builds).
 
-**Concept issue** (#4, #6, #13): an issue that ends with a proposal and a "Decision" comment instead of code; decisions are collected on the wiki page `Design-Decisions` (for example #4, #6, #13, #14, #31).
+**Common build**: one local engine build (Windows, Mono) for about five finished features together, with all unit tests, the test project in GDScript and C# and the playtests; no feature is merged into `truely-godot-engine` before it is green there. Files: `truely/FEATURE-WORKFLOW.md`.
+
+**Concept issue** (#4, #6, #13): older issue type that ended with a proposal instead of code; its decisions are on the wiki page `Design-Decisions` (for example #4, #6, #13, #14, #31). Today the CONCEPT is comment 4 of a FEATURE.
 
 **CSV** (#73, new in #879): a CSV file as a resource: a `TextFile` with `text` and the read-only `data`, one `Dictionary` per line (column name -> text); the first line is the header, a tab separates `.tsv`. Files: `modules/csv/csv.*`. Wiki: [CSV](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/CSV).
 
@@ -174,8 +176,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 **DataTable inspector** (`EditorInspectorPluginDataTable`, #464): the Inspector of a `DataTable` shows `table_name`, `schema` and the row count (read-only); `row_name` and `columns` are hidden there (API and file unchanged); the count follows edits. Files: `editor/inspector/data_file_inspector_plugin.*`.
   Details: Rows and columns are edited in the Tables dock.
 
-**Decision (comment)**: open questions of an issue are decided by the orchestrator and posted as a comment headed "Decision". Files: `.agents/project.md`.
-  Details: See `.agents/project.md`.
+**Decision**: every question of a feature and its answer is a row in the table `## Questions and decisions` of the FEATURE issue, with who decided and the date. Files: `truely/CONVENTIONS.md`.
+  Details: Older issues have a comment headed "Decision" instead.
 
 **Design decisions**: wiki page with the concept decisions and their follow-up work. Wiki: [Design-Decisions](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Design-Decisions).
 
@@ -201,8 +203,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 ### F
 
-**Feature branch**: branch `<nn>-feature|refactoring|bug|concept-<name>` from `truely-godot-engine`, with the issue number (at least two digits) as prefix, for example `03-feature-path-prefix-server`. Files: `truely/README.md`, `truely/FEATURE-WORKFLOW.md`.
-  Details: Squash-merged into `truely-godot-engine` and **never deleted**. See `truely/README.md` and `truely/FEATURE-WORKFLOW.md` (2.1).
+**Feature branch**: branch `<nn>-feature-<name>` from `truely-godot-engine`, with the issue number (at least two digits) as prefix, for example `03-feature-path-prefix-server`. Files: `truely/README.md`, `truely/FEATURE-WORKFLOW.md`.
+  Details: Its tasks have own branches (`<nn>-code|art|ui|files-<name>`), squashed into it and then deleted. It goes into `truely-godot-engine` with a merge commit and is **never deleted**. See `truely/README.md` and `truely/FEATURE-WORKFLOW.md` (2.1).
 
 **File manifest** (`FilesManifest`, #8, #354): data description of a set of files (folders, extensions, single files, a type) that `ResourceLoader` lists or loads in one call, in the editor, in exports and in packs. Files: `core/io/files_manifest*.*`, Inspector: `editor/inspector/files_manifest_editor_plugin.*`. Wiki: [File-Manifests](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/File-Manifests).
   Details: `FilesManifestServer` holds named manifests, `FilesManifestValidation` reports problems. Load order: folders first (list order, files of a folder sorted by path), then files (list order); `*` in a folder path matches one folder level.
@@ -228,6 +230,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
   Details: Ports are cached; `notify_ports_changed()` refreshes them.
 
 **text_format** (trailing argument of `DataTable.load()`/`save()`, #611): no format class has text options any more (#879), the codecs use `filesystem/resources/text_formats/`. Files: `core/io/data_table.*`.
+
+**Full Agentic**: the workflow of this fork: the person approves the plan of a feature (issue `APPROVE FEATURE`), the AI plans the tasks, builds, tests, merges and reports. Files: `truely/FEATURE-WORKFLOW.md`. Wiki: [Full-Agentic-Development](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Full-Agentic-Development).
 
 ### G
 
@@ -525,7 +529,7 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 **TimeSpan** (`Variant::TIME_SPAN`, `TYPE_TIME_SPAN`, #966, value #2077, Variant type #2079): one duration as an own Variant type, an `int64_t` with microseconds, positive or negative: create, calculate, compare, read and set parts, show as text. Files: `core/math/time_span.*`, `core/variant/`. Wiki: [Durations](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Durations), [Class-TimeSpan](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-TimeSpan).
   Details: The type stands last before `VARIANT_MAX`, so a check for a packed array ends at `PACKED_VECTOR4_ARRAY`. Setting a `total_` member prints an error and changes nothing (`SETGET_STRUCT_READ_ONLY`). The number of the type in the engine can move, so saved values do not use it (#2081): `var_to_bytes()`, `.scn` and `.res` store 128 and 8 bytes, text files `TimeSpan(0, 4, 0, 0, 0)`. Files: `core/io/marshalls.cpp`, `core/io/resource_format_binary.cpp`, `core/variant/variant_parser.cpp`. GDScript (#2085): typed variables, arguments and return values; the warning `CHANGED_VALUE_COPY` (`debug/gdscript/warnings/changed_value_copy`) when `add_` or `subtract_` changes only a copy of a property or an element, an error on a constant. Files: `modules/gdscript/gdscript_analyzer.cpp`, `modules/gdscript/gdscript_warning.*`. C# (#2087): the struct `Godot.TimeSpan` with the same results and errors as in C++, converts from and to `System.TimeSpan`. Text with `ToString()`, `ToString(format)` and `Parse()`, changes in place with `AddMinutes()`, `SubtractMinutes()` and the other units (#2089). With `using System;` and `using Godot;`, write the namespace in front. `Variant` holds it (`AsTimeSpan()`), so `[Export]`, signals, `Godot.Collections.Array<TimeSpan>` and calls into the engine take it; `TimeSpan[]` does not work, the same as `Vector2I[]` (#2091). Files: `modules/mono/glue/GodotSharp/GodotSharp/Core/TimeSpan.cs`, `modules/mono/glue/GodotSharp/GodotSharp/Core/Variant.cs`, `modules/mono/editor/Godot.NET.Sdk/Godot.SourceGenerators/`. Inspector (#2097): `EditorPropertyTimeSpan` is the row with `d`, `h`, `m`, `s` and `ms`; 90 minutes carry over at once, a dragged number on release. In dark themes, the row has its own colors for the field, the box behind the letters, the letters, the numbers and read-only arrows. For several nodes, `fieldwise_assign()` gets the typed number (`minutes=90`), so each node carries over by itself. Files: `editor/inspector/editor_properties.*`, `editor/gui/editor_spin_slider.*`, `core/math/math_fieldwise.cpp`, `editor/debugger/editor_debugger_inspector.cpp`.
 
-**Tracker** (issue #32, label `flag: tracker`): lists the issues, their order and dependencies; `gh issue list --label "flag: tracker"`. Files: `.agents/project.md`.
+**Tracker** (label `flag: tracker`): the issue of one version, lists its features in working order; `gh issue list --label "flag: tracker"`. Files: `.agents/project.md`.
 
 **Trail2D** (#788): `Line2D` that records its own position every frame and draws a fading trail behind a moving parent; 2D counterpart of `Trail3D` with the same names `emitting`, `limit_mode` (`LIMIT_MODE_LIFETIME`, `LIMIT_MODE_MAX_LENGTH`), `lifetime`, `max_length`, `min_section_length`, `width`, `width_curve`; extra `local_coords`, `clear()`, `get_current_length()`; color through `Line2D.default_color` and `gradient`; CPU only. Files: `scene/2d/trail_2d.*`, `doc/classes/Trail2D.xml`, `editor/icons/Trail2D.svg`, `tests/scene/test_trail_2d.cpp`.
 
@@ -535,7 +539,7 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 **Translator note** (#357): text for translators per catalog key in a `_` column or field (`_notes`, `_max_length`) of a `LocalizationCatalog` text format; `get_note(key, context, column)`. Files: `core/string/localization_catalog.*`.
   Details: Never used for lookups, not stored in `.lcat`.
 
-**`truely-godot-engine`**: default branch, the own engine (receives `master`, PR branches and squash-merged feature branches). Files: `truely/release.ps1`, `truely/README.md`.
+**`truely-godot-engine`**: default branch, the own engine (receives `master`, PR branches and feature branches). Files: `truely/release.ps1`, `truely/README.md`.
   Details: **`truely-godot-engine-releases`**: release branch, fast-forward only via `truely/release.ps1`; a push starts the full CI. **`master`**: pure copy of `upstream/master`, no own commits. See `truely/README.md`.
 
 **TTSServer** / **TTSPersona** (#12): text to speech with voice personas; `TTSPersonaSettingsServer` stores the player's choice. Files: `servers/tts/`, `servers/settings/tts_persona_settings*.*`. Wiki: [Text-to-Speech](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Text-to-Speech), [TTS-Persona-Settings](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/TTS-Persona-Settings).
