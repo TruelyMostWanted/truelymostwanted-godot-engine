@@ -192,6 +192,12 @@ String Variant::get_type_name(Variant::Type p_type) {
 		case PACKED_VECTOR4_ARRAY: {
 			return "PackedVector4Array";
 		}
+		case TIME_SPAN: {
+			return "TimeSpan";
+		}
+		case DATE_TIME: {
+			return "DateTime";
+		}
 		default: {
 		}
 	}
@@ -1030,6 +1036,12 @@ bool Variant::is_zero() const {
 		case PACKED_VECTOR4_ARRAY: {
 			return PackedArrayRef<Vector4>::get_array(_data.packed_array).is_empty();
 		}
+		case TIME_SPAN: {
+			return *reinterpret_cast<const TimeSpan *>(_data._mem) == TimeSpan();
+		}
+		case DATE_TIME: {
+			return reinterpret_cast<const DateTime *>(_data._mem)->is_empty();
+		}
 		default: {
 		}
 	}
@@ -1326,6 +1338,12 @@ void Variant::reference(const Variant &p_variant) {
 				_data.packed_array = PackedArrayRef<Vector4>::create();
 			}
 		} break;
+		case TIME_SPAN: {
+			memnew_placement(_data._mem, TimeSpan(*reinterpret_cast<const TimeSpan *>(p_variant._data._mem)));
+		} break;
+		case DATE_TIME: {
+			memnew_placement(_data._mem, DateTime(*reinterpret_cast<const DateTime *>(p_variant._data._mem)));
+		} break;
 		default: {
 		}
 	}
@@ -1378,6 +1396,14 @@ void Variant::zero() {
 
 		case COLOR:
 			*reinterpret_cast<Color *>(_data._mem) = Color();
+			break;
+
+		case TIME_SPAN:
+			*reinterpret_cast<TimeSpan *>(_data._mem) = TimeSpan();
+			break;
+
+		case DATE_TIME:
+			*reinterpret_cast<DateTime *>(_data._mem) = DateTime();
 			break;
 
 		default:
@@ -1497,7 +1523,7 @@ void Variant::_clear_internal() {
 		} break;
 		default: {
 			// Not needed, there is no point. The following do not allocate memory:
-			// VECTOR2, VECTOR3, VECTOR4, RECT2, PLANE, QUATERNION, COLOR.
+			// VECTOR2, VECTOR3, VECTOR4, RECT2, PLANE, QUATERNION, COLOR, TIME_SPAN, DATE_TIME.
 		}
 	}
 }
@@ -1670,6 +1696,10 @@ String Variant::stringify(int p_recursion_count) const {
 			return String(operator NodePath());
 		case COLOR:
 			return String(operator Color());
+		case TIME_SPAN:
+			return operator TimeSpan().to_text();
+		case DATE_TIME:
+			return operator DateTime().to_text();
 		case DICTIONARY: {
 			ERR_FAIL_COND_V_MSG(p_recursion_count > MAX_RECURSION, "{ ... }", "Maximum dictionary recursion reached!");
 			p_recursion_count++;
@@ -2254,6 +2284,22 @@ Variant::operator Vector<::RID>() const {
 	return rids;
 }
 
+Variant::operator TimeSpan() const {
+	if (type == TIME_SPAN) {
+		return *reinterpret_cast<const TimeSpan *>(_data._mem);
+	} else {
+		return TimeSpan();
+	}
+}
+
+Variant::operator DateTime() const {
+	if (type == DATE_TIME) {
+		return *reinterpret_cast<const DateTime *>(_data._mem);
+	} else {
+		return DateTime();
+	}
+}
+
 Variant::operator Vector<Plane>() const {
 	Array va = operator Array();
 	Vector<Plane> planes;
@@ -2622,6 +2668,18 @@ Variant::Variant(const PackedVector4Array &p_vector4_array) :
 	_data.packed_array = PackedArrayRef<Vector4>::create(p_vector4_array);
 }
 
+Variant::Variant(const TimeSpan &p_time_span) :
+		type(TIME_SPAN) {
+	memnew_placement(_data._mem, TimeSpan(p_time_span));
+	static_assert(sizeof(TimeSpan) <= sizeof(_data._mem));
+}
+
+Variant::Variant(const DateTime &p_date_time) :
+		type(DATE_TIME) {
+	memnew_placement(_data._mem, DateTime(p_date_time));
+	static_assert(sizeof(DateTime) <= sizeof(_data._mem));
+}
+
 /* helpers */
 Variant::Variant(const Vector<::RID> &p_array) :
 		type(ARRAY) {
@@ -2820,6 +2878,12 @@ void Variant::operator=(const Variant &p_variant) {
 		} break;
 		case PACKED_VECTOR4_ARRAY: {
 			_data.packed_array = PackedArrayRef<Vector4>::reference_from(_data.packed_array, p_variant._data.packed_array);
+		} break;
+		case TIME_SPAN: {
+			*reinterpret_cast<TimeSpan *>(_data._mem) = *reinterpret_cast<const TimeSpan *>(p_variant._data._mem);
+		} break;
+		case DATE_TIME: {
+			*reinterpret_cast<DateTime *>(_data._mem) = *reinterpret_cast<const DateTime *>(p_variant._data._mem);
 		} break;
 		default: {
 		}
@@ -3161,6 +3225,13 @@ uint32_t Variant::recursive_hash(int p_recursion_count) const {
 
 			return hash;
 		} break;
+		case TIME_SPAN: {
+			return hash_one_uint64(uint64_t(reinterpret_cast<const TimeSpan *>(_data._mem)->total_microseconds));
+		} break;
+		case DATE_TIME: {
+			const DateTime &date = *reinterpret_cast<const DateTime *>(_data._mem);
+			return hash_fmix32(hash_murmur3_one_32(date.is_set, hash_one_uint64(uint64_t(date.unix_microseconds))));
+		} break;
 		default: {
 		}
 	}
@@ -3379,6 +3450,13 @@ bool Variant::hash_compare(const Variant &p_variant, int p_recursion_count, bool
 
 		case PACKED_VECTOR4_ARRAY: {
 			hash_compare_packed_array(_data.packed_array, p_variant._data.packed_array, Vector4, hash_compare_vector4);
+		} break;
+
+		case TIME_SPAN: {
+			return *reinterpret_cast<const TimeSpan *>(_data._mem) == *reinterpret_cast<const TimeSpan *>(p_variant._data._mem);
+		} break;
+		case DATE_TIME: {
+			return *reinterpret_cast<const DateTime *>(_data._mem) == *reinterpret_cast<const DateTime *>(p_variant._data._mem);
 		} break;
 
 		default:

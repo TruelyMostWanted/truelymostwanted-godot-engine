@@ -33,6 +33,7 @@
 TEST_FORCE_LINK(test_truely_version)
 
 #include "core/config/engine.h"
+#include "core/os/os.h"
 #include "core/truely_version.h"
 #include "core/variant/dictionary.h"
 
@@ -41,17 +42,48 @@ namespace TestTruelyVersion {
 TEST_CASE("[TruelyVersion] Version macros are consistent") {
 	CHECK_EQ(String(TRUELY_VERSION_NUMBER), vformat("%d.%d.%d", TRUELY_VERSION_MAJOR, TRUELY_VERSION_MINOR, TRUELY_VERSION_PATCH));
 	CHECK_EQ(TRUELY_VERSION_HEX, (TRUELY_VERSION_MAJOR << 16) | (TRUELY_VERSION_MINOR << 8) | TRUELY_VERSION_PATCH);
-	CHECK_EQ(String(TRUELY_VERSION_FULL_NAME), String("Truely ") + TRUELY_VERSION_NUMBER);
+	CHECK_EQ(String(TRUELY_VERSION_FULL_NAME), String("Truely") + TRUELY_VERSION_NUMBER);
 }
 
-TEST_CASE("[TruelyVersion] The version label names Truely and the Godot base without mono") {
+TEST_CASE("[TruelyVersion] Every stage gives the complete version") {
+	const String truely = vformat("Truely%d.%d.%d", TRUELY_VERSION_MAJOR, TRUELY_VERSION_MINOR, TRUELY_VERSION_PATCH);
+	const String godot = vformat(" (Godot %d.%d.%d-%s", GODOT_VERSION_MAJOR, GODOT_VERSION_MINOR, GODOT_VERSION_PATCH, GODOT_VERSION_STATUS);
+	const String hash = "0123456789abcdef0123456789abcdef01234567";
+
+	for (const String stage : { "Dev4", "Beta1", "RC2", "Stable" }) {
+		CHECK_EQ(truely_version_format(stage, ".mono", hash), truely + "-" + stage + godot + "-dotnet) [012345678]");
+		CHECK_EQ(truely_version_format(stage, "", hash), truely + "-" + stage + godot + ") [012345678]");
+	}
+	CHECK_EQ(truely_version_format("Dev4", ".mono.double", hash), truely + "-Dev4" + godot + "-dotnet-double) [012345678]");
+}
+
+TEST_CASE("[TruelyVersion] The version works without a stage and without a commit") {
+	const String truely = String("Truely") + TRUELY_VERSION_NUMBER;
+	const String godot = vformat(" (Godot %d.%d.%d-%s", GODOT_VERSION_MAJOR, GODOT_VERSION_MINOR, GODOT_VERSION_PATCH, GODOT_VERSION_STATUS);
+
+	CHECK_EQ(truely_version_format("", ".mono", "0123456789abcdef"), truely + godot + "-dotnet) [012345678]");
+	CHECK_EQ(truely_version_format("Stable", "", ""), truely + "-Stable" + godot + ")");
+	CHECK_EQ(truely_version_format("", "", ""), truely + godot + ")");
+}
+
+TEST_CASE("[TruelyVersion] The label of this build has its stage, its configuration and its commit") {
 	const String label = truely_version_label();
-	const String godot = vformat("%d.%d.%d-%s", GODOT_VERSION_MAJOR, GODOT_VERSION_MINOR, GODOT_VERSION_PATCH, GODOT_VERSION_STATUS);
-	CHECK(label.begins_with(String("Truely ") + TRUELY_VERSION_NUMBER + " (Godot " + godot));
-	CHECK(label.ends_with(")"));
+	const String hash = GODOT_VERSION_HASH;
+
 	CHECK_FALSE(label.contains("mono"));
-	CHECK_FALSE(label.contains(" v"));
 	CHECK_EQ(label.contains("-dotnet"), String(GODOT_VERSION_MODULE_CONFIG).contains("mono"));
+	CHECK(label.ends_with(hash.is_empty() ? String(")") : ") [" + hash.left(9) + "]"));
+	CHECK_FALSE(label.contains(" v"));
+	CHECK_MESSAGE(label.begins_with(String("Truely") + TRUELY_VERSION_NUMBER), label);
+	const String godot = vformat(" (Godot %d.%d.%d-%s", GODOT_VERSION_MAJOR, GODOT_VERSION_MINOR, GODOT_VERSION_PATCH, GODOT_VERSION_STATUS);
+	CHECK_MESSAGE(label.contains(godot), label);
+
+	// The pipeline keeps the variable of the build for its tests. A local build has no stage.
+	const String stage = OS::get_singleton()->get_environment("TRUELY_STAGE");
+	const String start = String("Truely") + TRUELY_VERSION_NUMBER + (stage.is_empty() ? String() : "-" + stage) + " (Godot ";
+	if (!stage.is_empty() || OS::get_singleton()->get_environment("GITHUB_ACTIONS").is_empty()) {
+		CHECK_MESSAGE(label.begins_with(start), label);
+	}
 }
 
 TEST_CASE("[TruelyVersion] Engine.get_version_info() has the Truely version") {

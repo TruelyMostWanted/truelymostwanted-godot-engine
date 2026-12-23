@@ -70,6 +70,8 @@ public:
 	Status get_status() const;
 	String get_running_scene() const;
 
+	// Everything that the editor adds in front of the words of "Run Instances". The dialog shows the same list.
+	static List<String> get_editor_arguments(const String &p_debug_uri, const String &p_scene, const String &p_write_movie = "", const Vector<String> &p_run_args = Vector<String>());
 	Error run(const String &p_scene, const String &p_write_movie = "", const Vector<String> &p_run_args = Vector<String>());
 	void run_native_notify() { status = STATUS_PLAY; }
 	void stop();

@@ -400,6 +400,8 @@ $RECYCLE.BIN/
 # Truely: local agent state, agent worktrees and the local CI check (truely/ci_local.py)
 /.agents/reports/
 /.agents/state/
-/.claude/worktrees/
+/.claude/
+/.agents/evaluations/
+/.merged-*
 /.agents/skills/
 /.ci-local/

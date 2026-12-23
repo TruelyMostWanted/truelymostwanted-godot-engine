@@ -1,5 +1,5 @@
-name: Docs
-description: "The guide page of the feature, written before the code. Links the class pages of the contract."
+name: "Docs"
+description: "The class pages and the guide, written before the code. This issue only links them."
 title: "DOCS 📚 Document "
 labels: ["type: docs"]
 body:
@@ -7,24 +7,44 @@ body:
     attributes:
       value: |
         Write short, simple and direct: bullet points, no filler, one thread from top to bottom.
-        Link files and lines (`https://github.com/<owner>/<repo>/blob/<commit>/path#L10-L20`).
-        A reader who knows Godot should understand the issue without reading the code.
+        Everything in `<...>` is a placeholder: replace it or delete the line.
 
   - type: textarea
     id: goal
     attributes:
       label: "Goal"
-      description: "The task checks the data model and the contract by using them. At the end both pages exist (wiki, or .md without a wiki): the ClassRef page of every class and the guide page. Link them."
+      value: |
+        - The class pages and the guide exist before the code. They are the contract: what stands there is built exactly so.
     validations:
       required: true
 
   - type: textarea
-    id: built-on
+    id: mockup
     attributes:
-      label: "Built on"
-      description: "Links to the frozen phase 1 issues this task follows (requirements with REQ numbers, concept, mockup, data model, contract). No decisions restated here."
+      label: "Mockup"
+      description: "The MOCKUP the guide shows, or: no screen."
       value: |
-        - #
+        - <#N, or: no screen>
+    validations:
+      required: true
+
+  - type: textarea
+    id: wiki-classref
+    attributes:
+      label: "Wiki: ClassRef"
+      description: "Every class page of the feature, one link per bullet."
+      value: |
+        - [Class-<Class>](https://github.com/<owner>/<repo>/wiki/Class-<Class>)
+    validations:
+      required: true
+
+  - type: textarea
+    id: wiki-guides
+    attributes:
+      label: "Wiki: Guides"
+      description: "Every guide page of the feature, one link per bullet."
+      value: |
+        - [<Guide>](https://github.com/<owner>/<repo>/wiki/<Guide>)
     validations:
       required: true
 
@@ -32,13 +52,11 @@ body:
     id: checklist
     attributes:
       label: "Checklist"
-      description: "The steps, each checkable, in order."
       value: |
-        - [ ] ClassRef page of every class exists and fits the data model: type, unit, range, saved form
-        - [ ] Guide page exists, version box 🟡 Planned: the user's way step by step, examples in GDScript and C#
-        - [ ] Only names that stand on the class pages
-        - [ ] Every requirement that a user sees has a step in the guide
-        - [ ] Awkward steps and missing calls went back to the contract
-        - [ ] Both pages read and frozen by me
+        - [ ] Class page of every class: every public name with its signature, behavior on invalid input, an example per requirement
+        - [ ] Guide: the user's way step by step, examples in GDScript and C#
+        - [ ] The guide uses only names that stand on the class pages
+        - [ ] Every requirement a user sees has a step in the guide
+        - [ ] Awkward steps and missing calls are fixed on the class page first
     validations:
       required: true

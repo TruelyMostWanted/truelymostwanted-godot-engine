@@ -57,15 +57,70 @@
 #include "editor/settings/editor_feature_profile.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
+#include "editor/themes/editor_theme_manager.h"
 #include "scene/debugger/canvas_item_manipulator.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/flow_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/menu_button.h"
 #include "scene/gui/panel.h"
+#include "scene/gui/panel_container.h"
 #include "scene/gui/separator.h"
 #include "scene/main/scene_tree.h"
+#include "scene/resources/style_box_flat.h"
 #include "servers/display/display_server.h"
+
+// A toggle button whose tooltip has a title and wraps its text.
+class SimulateBackgroundButton : public Button {
+	Label *_make_tooltip_label(const String &p_text, const StringName &p_font, const Color &p_color) const {
+		const Ref<Font> font = get_theme_font(p_font, EditorStringName(EditorFonts));
+		const int font_size = get_theme_font_size(SNAME("main_size"), EditorStringName(EditorFonts));
+		// Lines are 20 px high at the default font size of 14 px. The space is split above and below each line.
+		const int spacing = MAX(0, Math::round(font_size * 20 / 14.0) - font->get_height(font_size));
+		Ref<StyleBoxEmpty> margins;
+		margins.instantiate();
+		margins->set_content_margin_individual(0, spacing / 2, 0, spacing - spacing / 2);
+
+		Label *label = memnew(Label(p_text));
+		label->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED); // The text is already translated.
+		label->add_theme_font_override(SceneStringName(font), font);
+		label->add_theme_font_size_override(SceneStringName(font_size), font_size);
+		label->add_theme_color_override(SceneStringName(font_color), p_color);
+		label->add_theme_constant_override("line_spacing", spacing);
+		label->add_theme_style_override(CoreStringName(normal), margins);
+		// Both limits: the tooltip asks for the height before the label gets its size.
+		label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+		label->set_custom_minimum_size(Size2(304 * EDSCALE, 0));
+		label->set_custom_maximum_size(Size2(304 * EDSCALE, -1));
+		return label;
+	}
+
+public:
+	virtual Control *make_custom_tooltip(const String &p_text) const override {
+		const bool dark_theme = EditorThemeManager::is_dark_theme();
+		const Color theme_color = get_theme_color(SceneStringName(font_color), SNAME("TooltipLabel"));
+
+		Ref<StyleBoxFlat> style;
+		style.instantiate();
+		style->set_content_margin_individual(13 * EDSCALE, 11 * EDSCALE, 13 * EDSCALE, 11 * EDSCALE);
+		style->set_draw_center(dark_theme); // Light themes keep the box of the theme.
+		if (dark_theme) {
+			style->set_bg_color(Color::hex(0x121212ff));
+			style->set_border_color(Color::hex(0x333333ff));
+			style->set_border_width_all(EDSCALE_RND(1));
+			style->set_corner_radius_all(EDSCALE_RND(4));
+		}
+
+		PanelContainer *box = memnew(PanelContainer);
+		box->add_theme_style_override(SceneStringName(panel), style);
+		VBoxContainer *lines = memnew(VBoxContainer);
+		lines->add_theme_constant_override("separation", 0);
+		box->add_child(lines);
+		lines->add_child(_make_tooltip_label(get_accessibility_name(), SNAME("bold"), dark_theme ? Color::hex(0xe6e6e6ff) : theme_color));
+		lines->add_child(_make_tooltip_label(atr(p_text), SNAME("main"), dark_theme ? Color::hex(0xc9c9c9ff) : theme_color));
+		return box;
+	}
+};
 
 void GameViewDebugger::_session_started(Ref<EditorDebuggerSession> p_session) {
 	bool is_native = EditorRunBar::get_singleton()->is_running_natively();
@@ -205,6 +260,17 @@ void GameViewDebugger::set_suspend(bool p_enabled) {
 	for (Ref<EditorDebuggerSession> &I : sessions) {
 		if (I->is_active()) {
 			I->send_message("scene:suspend_changed", message);
+		}
+	}
+}
+
+void GameViewDebugger::set_application_paused(bool p_paused) {
+	Array message;
+	message.append(p_paused);
+
+	for (Ref<EditorDebuggerSession> &I : sessions) {
+		if (I->is_active()) {
+			I->send_message("scene:application_pause_changed", message);
 		}
 	}
 }
@@ -724,6 +790,7 @@ void GameView::_update_debugger_buttons() {
 	bool empty = active_sessions == 0;
 
 	suspend_button->set_disabled(empty || !is_feature_enabled);
+	simulate_background_button->set_disabled(empty || !is_feature_enabled);
 	camera_override_button->set_disabled(empty);
 	speed_state_button->set_disabled(empty);
 	game_size_label->set_visible(!empty);
@@ -736,6 +803,7 @@ void GameView::_update_debugger_buttons() {
 
 	if (empty) {
 		suspend_button->set_pressed(false);
+		simulate_background_button->set_pressed(false);
 		camera_override_button->set_pressed(false);
 		_reset_time_scales();
 		game_size_label->set_text("");
@@ -793,6 +861,23 @@ void GameView::_suspend_button_toggled(bool p_pressed) {
 	_update_debugger_buttons();
 
 	debugger->set_suspend(p_pressed);
+}
+
+void GameView::_simulate_background_button_toggled(bool p_pressed) {
+	debugger->set_application_paused(p_pressed);
+}
+
+void GameView::_update_simulate_background_button_style() {
+	// The box of the theme with a border in the accent color, also under the mouse.
+	Ref<StyleBoxFlat> style = get_theme_stylebox(SceneStringName(pressed), SceneStringName(FlatButton))->duplicate();
+	if (style.is_null()) {
+		return;
+	}
+	style->set_border_width_all(EDSCALE_RND(1));
+	style->set_border_color(get_theme_color(SNAME("accent_color"), EditorStringName(Editor)));
+	for (const char *name : { "pressed", "hover_pressed", "pressed_mirrored", "hover_pressed_mirrored" }) {
+		simulate_background_button->add_theme_style_override(name, style);
+	}
 }
 
 void GameView::_node_type_pressed(int p_option) {
@@ -1241,6 +1326,7 @@ void GameView::_notification(int p_what) {
 			_update_speed_state_icon(time_scale_index);
 			_update_speed_state_size();
 			_update_speed_state_color();
+			_update_simulate_background_button_style();
 		} break;
 
 		case NOTIFICATION_READY: {
@@ -1520,6 +1606,7 @@ void GameView::_feature_profile_changed() {
 		}
 
 		suspend_button->set_pressed(false);
+		simulate_background_button->set_pressed(false);
 		camera_override_button->set_pressed(false);
 
 		_reset_time_scales();
@@ -1534,6 +1621,7 @@ void GameView::_feature_profile_changed() {
 	}
 
 	suspend_button->set_disabled(active_sessions == 0 || !is_feature_enabled);
+	simulate_background_button->set_disabled(active_sessions == 0 || !is_feature_enabled);
 
 	bool is_3d_enabled = is_profile_null || !profile->is_feature_disabled(EditorFeatureProfile::FEATURE_3D);
 	if (!is_3d_enabled && node_type_button[RuntimeNodeSelect::NODE_TYPE_3D]->is_pressed()) {
@@ -1597,6 +1685,15 @@ GameView::GameView(Ref<GameViewDebugger> p_debugger, EmbeddedProcessBase *p_embe
 	next_frame_button->connect(SceneStringName(pressed), callable_mp(*debugger, &GameViewDebugger::next_frame));
 	next_frame_button->set_accessibility_name(TTRC("Next Frame"));
 	next_frame_button->set_shortcut(ED_GET_SHORTCUT("editor/next_frame_embedded_project"));
+
+	simulate_background_button = memnew(SimulateBackgroundButton);
+	process_hb->add_child(simulate_background_button);
+	simulate_background_button->set_button_icon(EditorIconManager::get_icon(SNAME("SimulateBackground")));
+	simulate_background_button->set_toggle_mode(true);
+	simulate_background_button->set_theme_type_variation("FlatButtonNoIconTint");
+	simulate_background_button->connect(SceneStringName(toggled), callable_mp(this, &GameView::_simulate_background_button_toggled));
+	simulate_background_button->set_accessibility_name(TTRC("Simulate Background"));
+	simulate_background_button->set_tooltip_text(TTRC("The game gets the same signals as when the player leaves it on a phone. The game runs on. Press Suspend too to stop it."));
 
 	process_hb->add_child(memnew(VSeparator));
 
