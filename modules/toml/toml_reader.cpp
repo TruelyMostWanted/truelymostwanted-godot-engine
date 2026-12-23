@@ -102,7 +102,7 @@ Ref<TOMLReader> TOMLReader::open(const String &p_path, const Ref<TOMLOptions> &p
 	Error err = OK;
 	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ, &err);
 	if (file.is_null()) {
-		reader->_fail(err, vformat("Cannot open \"%s\": %s", p_path, error_names[err]));
+		reader->_fail(err, vformat("Cannot open \"%s\": %s", p_path, error_names[err == ERR_FILE_IS_DIRECTORY || err == ERR_FILE_NO_PERMISSION || err == ERR_FILE_ALREADY_IN_USE ? pick_specific_error(ERR_FILE_CANT_OPEN, err) : err]));
 		return reader;
 	}
 	if (file->get_length() > TOMLText::MAX_FILE_SIZE) {

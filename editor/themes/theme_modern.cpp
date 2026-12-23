@@ -1319,6 +1319,31 @@ void ThemeModern::populate_standard_styles(const Ref<EditorTheme> &p_theme, Edit
 #endif
 	}
 
+	// TimeSpanPicker (fork, #2687), DateTimePicker (fork, #2688).
+	{
+		p_theme->set_constant("buttons_height", "TimeSpanPicker", EDSCALE_RND(24));
+		p_theme->set_font_size("unit_font_size", "TimeSpanPicker", EDSCALE_RND(12));
+
+		p_theme->set_constant("buttons_height", "DateTimePicker", EDSCALE_RND(24));
+		p_theme->set_constant("separation", "DateTimePicker", EDSCALE_RND(8));
+		p_theme->set_font_size("weekday_font_size", "DateTimePicker", EDSCALE_RND(12));
+
+		const Ref<StyleBoxFlat> picked_style = EditorThemeManager::make_flat_stylebox(p_config.accent_color, 4, 4, 4, 4, 3);
+		p_theme->set_stylebox("sign_pressed", "TimeSpanPicker", picked_style);
+		p_theme->set_stylebox("day_picked", "DateTimePicker", picked_style);
+		// Dark or white, whatever is easier to read on the accent color.
+		const bool is_accent_light = p_config.accent_color.srgb_to_linear().get_luminance() > 0.18;
+		const Color picked_font_color = is_accent_light ? Color(0.1, 0.1, 0.1) : Color(1, 1, 1);
+		p_theme->set_color("sign_pressed_font_color", "TimeSpanPicker", picked_font_color);
+		p_theme->set_color("day_picked_font_color", "DateTimePicker", picked_font_color);
+
+		const Ref<StyleBoxFlat> today_style = picked_style->duplicate();
+		today_style->set_draw_center(false);
+		today_style->set_border_width_all(EDSCALE_RND(1));
+		today_style->set_border_color(p_config.accent_color * Color(1, 1, 1, 0.8));
+		p_theme->set_stylebox("day_today", "DateTimePicker", today_style);
+	}
+
 	// ProgressBar.
 
 	Ref<StyleBoxFlat> progress_bar_style = p_config.base_style->duplicate();

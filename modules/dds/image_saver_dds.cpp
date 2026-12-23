@@ -38,14 +38,15 @@
 Error save_dds(const String &p_path, const Ref<Image> &p_img) {
 	Vector<uint8_t> buffer = save_dds_buffer(p_img);
 
-	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE);
+	Error err = OK;
+	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE, &err);
 	if (file.is_null()) {
-		return ERR_CANT_CREATE;
+		return pick_file_error(err, ERR_CANT_CREATE);
 	}
 
 	file->store_buffer(buffer.ptr(), buffer.size());
 
-	return OK;
+	return file->get_write_error(pick_specific_error(ERR_FILE_CANT_WRITE, OK));
 }
 
 enum DDSFormatType {

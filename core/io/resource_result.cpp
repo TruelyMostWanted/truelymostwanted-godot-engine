@@ -40,8 +40,7 @@ String resource_result_error_message(Error p_error, const String &p_path, const 
 	if (!p_captured.is_empty()) {
 		return p_captured;
 	}
-	const String name = (p_error > OK && p_error < ERR_MAX) ? String(error_names[p_error]) : String("Unknown error");
-	return name + ": '" + p_path + "'.";
+	return String(error_names[p_error]) + ": '" + p_path + "'.";
 }
 
 Ref<ResourceLoadResult> ResourceLoadResult::create(const String &p_path, const Ref<Resource> &p_resource, Error p_error, const String &p_error_message) {

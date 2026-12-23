@@ -39,6 +39,7 @@
 #include "core/config/engine.h"
 #include "core/debugger/engine_debugger.h"
 #include "core/debugger/script_debugger.h"
+#include "core/os/application_parameter_server.h"
 #include "core/os/main_loop.h"
 #include "core/profiling/profiling.h"
 #include "core/version_generated.gen.h"
@@ -956,6 +957,32 @@ OS::TimeZoneInfo OS_Windows::get_time_zone_info() const {
 	return ret;
 }
 
+static int _os_windows_get_utc_offset_minutes(int64_t p_unix_time) {
+	const int64_t ticks_per_minute = 60 * 10000000LL; // 1 Windows tick is 100ns
+	const int64_t ticks_to_unix_epoch = 116444736000000000LL;
+	const int64_t oldest_time = -11644300800; // 3 January 1601, Windows knows no earlier year.
+
+	const int64_t ticks = MAX(p_unix_time, oldest_time) * 10000000LL + ticks_to_unix_epoch;
+	FILETIME ft;
+	ft.dwHighDateTime = DWORD(ticks >> 32);
+	ft.dwLowDateTime = DWORD(ticks & 0xFFFFFFFF);
+	SYSTEMTIME utc;
+	SYSTEMTIME local;
+	// Without a time zone this takes the current one, with the summer time rule of that year.
+	if (!FileTimeToSystemTime(&ft, &utc) || !SystemTimeToTzSpecificLocalTimeEx(nullptr, &utc, &local) || !SystemTimeToFileTime(&local, &ft)) {
+		return 0;
+	}
+	const int64_t local_ticks = (int64_t(ft.dwHighDateTime) << 32) | int64_t(ft.dwLowDateTime);
+	return int((local_ticks - ticks) / ticks_per_minute);
+}
+
+int OS_Windows::get_utc_offset_minutes(int64_t p_unix_time, bool p_time_is_local) const {
+	if (p_time_is_local) {
+		return find_local_offset_minutes(p_unix_time, &_os_windows_get_utc_offset_minutes);
+	}
+	return _os_windows_get_utc_offset_minutes(p_unix_time);
+}
+
 double OS_Windows::get_unix_time() const {
 	// 1 Windows tick is 100ns
 	const uint64_t WINDOWS_TICKS_PER_SECOND = 10000000;
@@ -1604,7 +1631,23 @@ Error OS_Windows::create_process(const String &p_path, const List<String> &p_arg
 	for (const String &E : p_arguments) {
 		command += " " + _quote_command_line_argument(E);
 	}
+	return _start_process(p_path, command, r_child_id, p_open_console);
+}
 
+Error OS_Windows::create_instance(const List<String> &p_arguments, ProcessID *r_child_id) {
+	return create_process_exact(get_executable_path(), p_arguments, r_child_id);
+}
+
+Error OS_Windows::create_process_exact(const String &p_path, const List<String> &p_arguments, ProcessID *r_child_id) {
+	// Unlike `create_process()`, it keeps a `"`, an empty value and a `\` at the end. Projects rely on the quotes there.
+	String command = _quote_command_line_argument(p_path.is_absolute_path() ? fix_path(p_path) : p_path);
+	for (const String &argument : p_arguments) {
+		command += " " + ApplicationParameterServer::quote_word(argument);
+	}
+	return _start_process(p_path, command, r_child_id, false);
+}
+
+Error OS_Windows::_start_process(const String &p_path, const String &p_command, ProcessID *r_child_id, bool p_open_console) {
 	ProcessInfo pi;
 	ZeroMemory(&pi.si, sizeof(pi.si));
 	pi.si.StartupInfo.cb = sizeof(pi.si.StartupInfo);
@@ -1640,8 +1683,8 @@ Error OS_Windows::create_process(const String &p_path, const List<String> &p_arg
 		current_dir_name = current_short_dir_name;
 	}
 
-	int ret = CreateProcessW(nullptr, (LPWSTR)(command.utf16().ptrw()), nullptr, nullptr, false, creation_flags, nullptr, (LPWSTR)current_dir_name.ptr(), si_w, &pi.pi);
-	ERR_FAIL_COND_V_MSG(ret == 0, ERR_CANT_FORK, "Could not create child process: " + command);
+	int ret = CreateProcessW(nullptr, (LPWSTR)(p_command.utf16().ptrw()), nullptr, nullptr, false, creation_flags, nullptr, (LPWSTR)current_dir_name.ptr(), si_w, &pi.pi);
+	ERR_FAIL_COND_V_MSG(ret == 0, ERR_CANT_FORK, "Could not create child process: " + p_path); // Without the parameters, they may hold a password.
 
 	ProcessID pid = pi.pi.dwProcessId;
 	if (r_child_id) {

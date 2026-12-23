@@ -4,6 +4,7 @@ The fork keeps its own SemVer number in truely/version.txt instead of version.py
 Godot never conflicts. The Godot version (version.py) stays the base version of the engine.
 """
 
+import os
 import re
 import sys
 
@@ -33,6 +34,28 @@ def get_truely_version_info() -> dict[str, int]:
         "minor": int(match.group(2)),
         "patch": int(match.group(3)),
     }
+
+
+def get_truely_version_stage() -> str:
+    """The stage of this build from TRUELY_STAGE: Dev<N>, Beta<N>, RC<N> or Stable. Without it the build has none.
+
+    Only the workflows on GitHub Actions set it, so a local build never looks like a published one.
+    """
+    stage = os.getenv("TRUELY_STAGE", "")
+    if not stage:
+        return ""
+    if re.fullmatch(r"(Dev|Beta|RC)[1-9][0-9]*|Stable", stage) is None:
+        print_error(f'Invalid TRUELY_STAGE "{stage}", expected Dev<N>, Beta<N>, RC<N> or Stable.')
+        sys.exit(255)
+    if os.getenv("GITHUB_ACTIONS") != "true":
+        print_error(f'TRUELY_STAGE "{stage}" is only for builds on GitHub Actions. Unset it for a local build.')
+        sys.exit(255)
+    return stage
+
+
+def truely_version_stage_builder(target, source, env):
+    with methods.generated_wrapper(str(target[0])) as file:
+        file.write(f'#define TRUELY_VERSION_STAGE "{source[0].read()}"\n')
 
 
 def truely_version_builder(target, source, env):

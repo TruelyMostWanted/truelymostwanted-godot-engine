@@ -31,6 +31,7 @@
 #include "config_file.h"
 
 #include "core/io/file_access_encrypted.h"
+#include "core/io/missing_export_file.h"
 #include "core/object/class_db.h"
 #include "core/string/string_builder.h"
 #include "core/variant/variant_parser.h"
@@ -256,6 +257,30 @@ Error ConfigFile::load_encrypted_pass(const String &p_path, const String &p_pass
 	return _internal_load(p_path, fae);
 }
 
+Error ConfigFile::_load(const String &p_path) {
+	const Error err = load(p_path);
+	if (err != OK) {
+		MissingExportFile::warn_file(p_path);
+	}
+	return err;
+}
+
+Error ConfigFile::_load_encrypted(const String &p_path, const Vector<uint8_t> &p_key) {
+	const Error err = load_encrypted(p_path, p_key);
+	if (err != OK) {
+		MissingExportFile::warn_file(p_path);
+	}
+	return err;
+}
+
+Error ConfigFile::_load_encrypted_pass(const String &p_path, const String &p_pass) {
+	const Error err = load_encrypted_pass(p_path, p_pass);
+	if (err != OK) {
+		MissingExportFile::warn_file(p_path);
+	}
+	return err;
+}
+
 Error ConfigFile::_internal_load(const String &p_path, Ref<FileAccess> p_file) {
 	VariantParser::StreamFile stream;
 	stream.f = p_file;
@@ -321,7 +346,7 @@ void ConfigFile::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("erase_section", "section"), &ConfigFile::erase_section);
 	ClassDB::bind_method(D_METHOD("erase_section_key", "section", "key"), &ConfigFile::erase_section_key);
 
-	ClassDB::bind_method(D_METHOD("load", "path"), &ConfigFile::load);
+	ClassDB::bind_method(D_METHOD("load", "path"), &ConfigFile::_load);
 	ClassDB::bind_method(D_METHOD("parse", "data"), &ConfigFile::parse);
 	ClassDB::bind_method(D_METHOD("save", "path"), &ConfigFile::save);
 
@@ -329,8 +354,8 @@ void ConfigFile::_bind_methods() {
 
 	BIND_METHOD_ERR_RETURN_DOC("load", ERR_FILE_CANT_OPEN);
 
-	ClassDB::bind_method(D_METHOD("load_encrypted", "path", "key"), &ConfigFile::load_encrypted);
-	ClassDB::bind_method(D_METHOD("load_encrypted_pass", "path", "password"), &ConfigFile::load_encrypted_pass);
+	ClassDB::bind_method(D_METHOD("load_encrypted", "path", "key"), &ConfigFile::_load_encrypted);
+	ClassDB::bind_method(D_METHOD("load_encrypted_pass", "path", "password"), &ConfigFile::_load_encrypted_pass);
 
 	ClassDB::bind_method(D_METHOD("save_encrypted", "path", "key"), &ConfigFile::save_encrypted);
 	ClassDB::bind_method(D_METHOD("save_encrypted_pass", "path", "password"), &ConfigFile::save_encrypted_pass);
