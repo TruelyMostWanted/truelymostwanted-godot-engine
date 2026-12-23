@@ -35,6 +35,10 @@
 #include "core/io/data_table_reader.h"
 #include "core/io/data_table_view.h"
 
+#ifdef TOOLS_ENABLED
+#include "editor/data/file_data_table.h"
+#endif
+
 // The rows of a .parquet file through DataTableReader and DataTableView (parquet_row_cursor.cpp, #2225).
 namespace TestParquetDataTable {
 
@@ -157,6 +161,35 @@ TEST_CASE("[Parquet][RowCursor] A column that cannot be read stays empty, a warn
 	CHECK(second->get_columns().size() == 1);
 	CHECK(second->read_row() == Dictionary{ { "level", 3 } });
 }
+
+#ifdef TOOLS_ENABLED
+TEST_CASE("[Parquet][FileDataTable] A column that cannot be read makes the file view only (REQ-26)") {
+	const ParquetRowFile file(TestParquet::make_unreadable_file({ "tags", true, 6, 0, 0, "" }));
+	const PrintedTexts printed;
+	Ref<DataTableView> view;
+	view.instantiate();
+	view->set_threaded(false);
+	REQUIRE(view->open(file.path) == OK);
+	Ref<FileDataTable> table;
+	table.instantiate();
+	CHECK(table->use_view(view) == ERR_UNAVAILABLE);
+	CHECK(table->get_last_error_message().contains("column \"tags\" holds nested values."));
+	CHECK(table->get_row_count() == 2);
+	CHECK(view->set_cell(0, 0, 5) == ERR_UNAVAILABLE);
+	CHECK(table->remove_column(1) == ERR_UNAVAILABLE);
+	CHECK(table->start_save() != OK);
+	CHECK_FALSE(table->is_job_running());
+
+	// Two columns of one name: the table shows one of them, Save would lose the other.
+	const ParquetRowFile twice(TestParquet::make_unreadable_file({ "level", false, 2, 0, 0, "" }));
+	REQUIRE(view->open(twice.path) == OK);
+	Ref<FileDataTable> second;
+	second.instantiate();
+	CHECK(second->use_view(view) == ERR_UNAVAILABLE);
+	CHECK(second->get_last_error_message().contains("level"));
+	view->close();
+}
+#endif // TOOLS_ENABLED
 
 TEST_CASE("[Parquet][RowCursor] A file that cannot be opened or is broken (REQ-15)") {
 	const int cursors = DataTableRowCursor::live_count.get();

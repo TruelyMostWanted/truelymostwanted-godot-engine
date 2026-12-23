@@ -108,6 +108,9 @@ public:
 	void leave_out_unreadable_columns();
 	// Why a column of get_columns() cannot be read, as `column "tags" holds nested values.`; empty = it can be read.
 	String get_column_issue(int p_column) const;
+	// How the file was written, for the one who writes it again (#2227): the packing of its first group and the records per group.
+	ParquetOptions::CompressionKind get_compression() const;
+	int get_records_per_group() const;
 	// read_record() without a Dictionary: one value per column of get_columns(), null = missing or not read.
 	bool read_cells(LocalVector<Variant> &r_cells);
 
