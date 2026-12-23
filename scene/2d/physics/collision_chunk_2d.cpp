@@ -317,11 +317,12 @@ uint32_t CollisionChunk2D::ChunkBodyKey::hash(const ChunkBodyKey &p_key) {
 	h = hash_murmur3_one_real(p_key.collision_priority, h);
 	h = hash_murmur3_one_real(p_key.friction, h);
 	h = hash_murmur3_one_real(p_key.bounce, h);
+	h = hash_murmur3_one_32(p_key.group.hash(), h);
 	return hash_fmix32(h);
 }
 
 bool CollisionChunk2D::ChunkBodyKey::operator==(const ChunkBodyKey &p_key) const {
-	return collision_layer == p_key.collision_layer && collision_mask == p_key.collision_mask && collision_priority == p_key.collision_priority && friction == p_key.friction && bounce == p_key.bounce;
+	return collision_layer == p_key.collision_layer && collision_mask == p_key.collision_mask && collision_priority == p_key.collision_priority && friction == p_key.friction && bounce == p_key.bounce && group == p_key.group;
 }
 
 Vector2 CollisionChunk2D::_get_body_center(StaticBody2D *p_body, bool p_with_painted) {
@@ -514,8 +515,34 @@ CollisionChunk2D::SkipDetail CollisionChunk2D::_check_shapes(StaticBody2D *p_bod
 	return SKIP_DETAIL_NONE;
 }
 
-// The first reason in the order of `SkipReason` counts.
-CollisionChunk2D::Skip CollisionChunk2D::_check_body(StaticBody2D *p_body, const HashSet<RID> &p_exceptions) const {
+// Empty, double and reserved names in the list never match, because reserved groups of the body do not count.
+CollisionChunk2D::Skip CollisionChunk2D::_check_groups(const StaticBody2D *p_body, StringName &r_group) const {
+	List<Node::GroupInfo> groups;
+	p_body->get_groups(&groups);
+	int listed_count = 0;
+	bool has_other = false;
+	for (const Node::GroupInfo &group : groups) {
+		if (String(group.name).begins_with("_")) {
+			continue;
+		}
+		if (collider_groups.has(group.name)) {
+			listed_count++;
+			r_group = group.name;
+		} else {
+			has_other = true;
+		}
+	}
+	if (listed_count > 1) {
+		return { SKIP_REASON_GROUP, SKIP_DETAIL_TWO_GROUPS };
+	}
+	if (has_other) {
+		return { SKIP_REASON_GROUP, SKIP_DETAIL_GROUP_NOT_LISTED };
+	}
+	return Skip();
+}
+
+// The first reason in the order of `SkipReason` counts. `r_group` is only valid without a reason.
+CollisionChunk2D::Skip CollisionChunk2D::_check_body(StaticBody2D *p_body, const HashSet<RID> &p_exceptions, StringName &r_group) const {
 	SkipDetail detail = _find_tag(p_body, false);
 	if (detail != SKIP_DETAIL_NONE) {
 		return { SKIP_REASON_TAGGED, detail };
@@ -584,7 +611,7 @@ CollisionChunk2D::Skip CollisionChunk2D::_check_body(StaticBody2D *p_body, const
 	if (p_body->get_constant_linear_velocity() != Vector2() || p_body->get_constant_angular_velocity() != 0) {
 		return { SKIP_REASON_SURFACE_VELOCITY, SKIP_DETAIL_NONE };
 	}
-	return Skip();
+	return _check_groups(p_body, r_group);
 }
 
 void CollisionChunk2D::_find_bodies(Node *p_parent, const Vector<Node *> &p_chunks, const HashSet<RID> &p_exceptions, WallKinds &r_kinds) {
@@ -607,7 +634,8 @@ void CollisionChunk2D::_find_bodies(Node *p_parent, const Vector<Node *> &p_chun
 			skipped.insert(body->get_instance_id(), { SKIP_REASON_OTHER_CHUNK, SKIP_DETAIL_NONE });
 			continue;
 		}
-		const Skip skip = _check_body(body, p_exceptions);
+		ChunkBodyKey key;
+		const Skip skip = _check_body(body, p_exceptions, key.group);
 		if (skip.reason != SKIP_REASON_NONE) {
 			skipped.insert(body->get_instance_id(), skip);
 			continue;
@@ -617,7 +645,6 @@ void CollisionChunk2D::_find_bodies(Node *p_parent, const Vector<Node *> &p_chun
 			continue;
 		}
 
-		ChunkBodyKey key;
 		key.collision_layer = body->get_collision_layer();
 		key.collision_mask = body->get_collision_mask();
 		key.collision_priority = body->get_collision_priority();
@@ -778,7 +805,7 @@ void CollisionChunk2D::_build_kind(const ChunkBodyKey &p_key, const LocalVector<
 		for (const Wall &wall : p_walls) {
 			_add_merged(wall, p_key);
 		}
-		_build_body(p_key, shapes);
+		_build_body(p_key, shapes, p_walls[0].body);
 		return;
 	}
 
@@ -803,11 +830,45 @@ void CollisionChunk2D::_build_kind(const ChunkBodyKey &p_key, const LocalVector<
 		}
 	}
 	if (is_merged) {
-		_build_body(p_key, shapes);
+		_build_body(p_key, shapes, painted[0].body);
 	}
 }
 
-void CollisionChunk2D::_build_body(const ChunkBodyKey &p_key, const Vector<Vector<Vector2>> &p_shapes) {
+void CollisionChunk2D::_create_body(ChunkBody &r_body) {
+	PhysicsServer2D *ps = PhysicsServer2D::get_singleton();
+	r_body.body = ps->body_create();
+	ps->body_set_mode(r_body.body, PS2DE::BODY_MODE_STATIC);
+	ps->body_set_state(r_body.body, PS2DE::BODY_STATE_TRANSFORM, parent_transform);
+	ps->body_attach_object_instance_id(r_body.body, get_instance_id());
+	ps->body_set_collision_layer(r_body.body, r_body.key.collision_layer);
+	ps->body_set_collision_mask(r_body.body, r_body.key.collision_mask);
+	ps->body_set_collision_priority(r_body.body, r_body.key.collision_priority);
+	ps->body_set_param(r_body.body, PS2DE::BODY_PARAM_FRICTION, r_body.key.friction);
+	ps->body_set_param(r_body.body, PS2DE::BODY_PARAM_BOUNCE, r_body.key.bounce);
+	ps->body_set_pickable(r_body.body, false);
+	ps->body_set_space(r_body.body, get_world_2d()->get_space());
+}
+
+// A hit returns this node, so a script can ask it for the group. Without an owner, it is neither saved nor duplicated.
+void CollisionChunk2D::_create_collider(ChunkBody &r_body) {
+	StaticBody2D *collider = memnew(StaticBody2D);
+	collider->set_collision_layer(r_body.key.collision_layer);
+	collider->set_collision_mask(r_body.key.collision_mask);
+	collider->set_collision_priority(r_body.key.collision_priority);
+	// The colliders without a group do not depend on the process mode either.
+	collider->set_disable_mode(StaticBody2D::DISABLE_MODE_KEEP_ACTIVE);
+	collider->add_to_group(r_body.key.group);
+	// It follows the parent of the chunk, not the chunk.
+	collider->set_as_top_level(true);
+	collider->set_transform(parent_transform);
+	r_body.collider = collider->get_instance_id();
+	r_body.body = collider->get_rid();
+	add_child(collider, false, INTERNAL_MODE_BACK);
+	collider->connect(SceneStringName(tree_exiting), callable_mp(this, &CollisionChunk2D::_queue_build));
+}
+
+// `p_wall`: one of the merged walls. The hidden node of a group gets its material.
+void CollisionChunk2D::_build_body(const ChunkBodyKey &p_key, const Vector<Vector<Vector2>> &p_shapes, const StaticBody2D *p_wall) {
 	PhysicsServer2D *ps = PhysicsServer2D::get_singleton();
 
 	// The same body goes on, so an area does not report that it left and came back.
@@ -822,23 +883,30 @@ void CollisionChunk2D::_build_body(const ChunkBodyKey &p_key, const Vector<Vecto
 		bodies.push_back(ChunkBody());
 		chunk_body = &bodies[bodies.size() - 1];
 		chunk_body->key = p_key;
-		chunk_body->body = ps->body_create();
-		ps->body_set_mode(chunk_body->body, PS2DE::BODY_MODE_STATIC);
-		ps->body_set_state(chunk_body->body, PS2DE::BODY_STATE_TRANSFORM, parent_transform);
-		ps->body_attach_object_instance_id(chunk_body->body, get_instance_id());
-		ps->body_set_collision_layer(chunk_body->body, p_key.collision_layer);
-		ps->body_set_collision_mask(chunk_body->body, p_key.collision_mask);
-		ps->body_set_collision_priority(chunk_body->body, p_key.collision_priority);
-		ps->body_set_param(chunk_body->body, PS2DE::BODY_PARAM_FRICTION, p_key.friction);
-		ps->body_set_param(chunk_body->body, PS2DE::BODY_PARAM_BOUNCE, p_key.bounce);
-		ps->body_set_pickable(chunk_body->body, false);
-		ps->body_set_space(chunk_body->body, get_world_2d()->get_space());
+		// The editor needs no node, a hit is only asked for its group in the game.
+		if (p_key.group.is_empty() || Engine::get_singleton()->is_editor_hint()) {
+			_create_body(*chunk_body);
+		} else {
+			_create_collider(*chunk_body);
+		}
 	}
 	chunk_body->is_used = true;
 
-	ps->body_clear_shapes(chunk_body->body);
-	for (const RID &shape : chunk_body->shapes) {
-		ps->free_rid(shape);
+	StaticBody2D *collider = _get_collider(*chunk_body);
+	uint32_t shape_owner = 0;
+	if (collider) {
+		collider->set_physics_material_override(p_wall->get_physics_material_override());
+		List<uint32_t> owners;
+		collider->get_shape_owners(&owners);
+		for (const uint32_t owner : owners) {
+			collider->remove_shape_owner(owner);
+		}
+		shape_owner = collider->create_shape_owner(collider);
+	} else {
+		ps->body_clear_shapes(chunk_body->body);
+		for (const RID &shape : chunk_body->shapes) {
+			ps->free_rid(shape);
+		}
 	}
 	chunk_body->shapes.clear();
 
@@ -847,6 +915,14 @@ void CollisionChunk2D::_build_body(const ChunkBodyKey &p_key, const Vector<Vecto
 		Vector<Vector2> points = polygon;
 		for (Vector2 &point : points) {
 			point /= merge_scale;
+		}
+		if (collider) {
+			Ref<ConvexPolygonShape2D> convex;
+			convex.instantiate();
+			convex->set_points(points);
+			collider->shape_owner_add_shape(shape_owner, convex);
+			chunk_body->shapes.push_back(convex->get_rid());
+			continue;
 		}
 		// As `ConvexPolygonShape2D` does it.
 		if (Geometry2D::is_polygon_clockwise(points)) {
@@ -860,6 +936,21 @@ void CollisionChunk2D::_build_body(const ChunkBodyKey &p_key, const Vector<Vecto
 }
 
 void CollisionChunk2D::_free_body(ChunkBody &p_body) {
+	if (p_body.collider.is_valid()) {
+		StaticBody2D *collider = ObjectDB::get_instance<StaticBody2D>(p_body.collider);
+		if (collider) {
+			const Callable on_exiting = callable_mp(this, &CollisionChunk2D::_queue_build);
+			if (collider->is_connected(SceneStringName(tree_exiting), on_exiting)) {
+				collider->disconnect(SceneStringName(tree_exiting), on_exiting);
+			}
+			// Out of the tree it is no longer solid.
+			if (collider->get_parent() == this) {
+				remove_child(collider);
+			}
+			collider->queue_free();
+		}
+		return;
+	}
 	PhysicsServer2D *ps = PhysicsServer2D::get_singleton();
 	ps->free_rid(p_body.body);
 	for (const RID &shape : p_body.shapes) {
@@ -868,12 +959,48 @@ void CollisionChunk2D::_free_body(ChunkBody &p_body) {
 }
 
 void CollisionChunk2D::_free_unused_bodies() {
+	LocalVector<ChunkBody> unused;
 	for (uint32_t i = bodies.size(); i > 0; i--) {
 		if (!bodies[i - 1].is_used) {
-			_free_body(bodies[i - 1]);
+			unused.push_back(bodies[i - 1]);
 			bodies.remove_at(i - 1);
 		}
 	}
+	// An area reports the end of a node at once, and a script may change the chunk then.
+	for (ChunkBody &E : unused) {
+		_free_body(E);
+	}
+}
+
+// Returns `nullptr` without a group, and if a script freed the node or took it away.
+StaticBody2D *CollisionChunk2D::_get_collider(const ChunkBody &p_body) const {
+	StaticBody2D *collider = p_body.collider.is_valid() ? ObjectDB::get_instance<StaticBody2D>(p_body.collider) : nullptr;
+	return collider && collider->get_parent() == this && collider->get_internal_mode() == INTERNAL_MODE_BACK ? collider : nullptr;
+}
+
+// The walls of a group whose node is gone are solid again by themselves, until `bake()`.
+void CollisionChunk2D::_release_lost_colliders() {
+	for (ChunkBody &E : bodies) {
+		E.is_used = E.collider.is_null() || _get_collider(E);
+		if (E.is_used) {
+			continue;
+		}
+		LocalVector<ObjectID> walls;
+		for (const KeyValue<ObjectID, MergedWall> &F : merged) {
+			if (F.value.key == E.key) {
+				walls.push_back(F.key);
+			}
+		}
+		for (const ObjectID &id : walls) {
+			merged.erase(id);
+			skipped.insert(id, { SKIP_REASON_CHANGED, SKIP_DETAIL_NONE });
+			StaticBody2D *body = ObjectDB::get_instance<StaticBody2D>(id);
+			if (body) {
+				body->set_chunk_hook(Callable());
+			}
+		}
+	}
+	_free_unused_bodies();
 }
 
 void CollisionChunk2D::_follow_parent() {
@@ -883,7 +1010,14 @@ void CollisionChunk2D::_follow_parent() {
 	}
 	parent_transform = new_transform;
 	for (const ChunkBody &E : bodies) {
-		PhysicsServer2D::get_singleton()->body_set_state(E.body, PS2DE::BODY_STATE_TRANSFORM, parent_transform);
+		StaticBody2D *collider = _get_collider(E);
+		if (collider) {
+			collider->set_transform(parent_transform);
+		}
+		// The node may tell the server only in the next frame, that is too late for the next step.
+		if (collider || E.collider.is_null()) {
+			PhysicsServer2D::get_singleton()->body_set_state(E.body, PS2DE::BODY_STATE_TRANSFORM, parent_transform);
+		}
 	}
 }
 
@@ -1004,15 +1138,16 @@ void CollisionChunk2D::_deferred_build() {
 	}
 	is_build_queued = false;
 
+	const bool is_full = dirty;
+	dirty = false;
 	_release_late_bodies();
+	_release_lost_colliders();
 	_follow_parent();
-	if (dirty) {
+	if (is_full) {
 		_build_all();
 	} else {
 		_build_changed_kinds();
 	}
-	dirty = false;
-	changed_kinds.clear();
 
 	emit_signal(SNAME("baked"));
 }
@@ -1021,6 +1156,7 @@ void CollisionChunk2D::_build_all() {
 	const HashMap<ObjectID, MergedWall> old_merged(merged);
 	merged.clear();
 	skipped.clear();
+	changed_kinds.clear();
 	for (ChunkBody &E : bodies) {
 		E.is_used = false;
 	}
@@ -1036,7 +1172,6 @@ void CollisionChunk2D::_build_all() {
 			_build_kind(E.key, E.value);
 		}
 	}
-	_free_unused_bodies();
 
 	// In the same step in which the chunk takes over, so no wall is ever missing.
 	for (const KeyValue<ObjectID, MergedWall> &E : merged) {
@@ -1050,6 +1185,7 @@ void CollisionChunk2D::_build_all() {
 			body->set_chunk_hook(Callable());
 		}
 	}
+	_free_unused_bodies();
 }
 
 // Only the walls that are still merged count. New ones, a new size and new groups wait for `bake()`.
@@ -1088,6 +1224,7 @@ void CollisionChunk2D::_build_changed_kinds() {
 			}
 		}
 	}
+	changed_kinds.clear();
 	_free_unused_bodies();
 }
 
@@ -1113,7 +1250,9 @@ void CollisionChunk2D::_notification(int p_what) {
 		case NOTIFICATION_WORLD_2D_CHANGED: {
 			const RID space = get_world_2d()->get_space();
 			for (const ChunkBody &E : bodies) {
-				PhysicsServer2D::get_singleton()->body_set_space(E.body, space);
+				if (E.collider.is_null()) {
+					PhysicsServer2D::get_singleton()->body_set_space(E.body, space);
+				}
 			}
 		} break;
 	}
@@ -1144,6 +1283,21 @@ void CollisionChunk2D::set_bake_polygons(bool p_enabled) {
 
 bool CollisionChunk2D::is_baking_polygons() const {
 	return bake_polygons;
+}
+
+void CollisionChunk2D::set_collider_groups(const TypedArray<StringName> &p_groups) {
+	if (collider_groups == p_groups) {
+		return;
+	}
+	collider_groups = TypedArray<StringName>(p_groups.duplicate());
+	// In the game, new groups wait for `bake()`.
+	if (Engine::get_singleton()->is_editor_hint()) {
+		bake();
+	}
+}
+
+TypedArray<StringName> CollisionChunk2D::get_collider_groups() const {
+	return TypedArray<StringName>(collider_groups.duplicate());
 }
 
 void CollisionChunk2D::set_size(const Vector2 &p_size) {
@@ -1219,6 +1373,8 @@ void CollisionChunk2D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_enabled"), &CollisionChunk2D::is_enabled);
 	ClassDB::bind_method(D_METHOD("set_bake_polygons", "enabled"), &CollisionChunk2D::set_bake_polygons);
 	ClassDB::bind_method(D_METHOD("is_baking_polygons"), &CollisionChunk2D::is_baking_polygons);
+	ClassDB::bind_method(D_METHOD("set_collider_groups", "groups"), &CollisionChunk2D::set_collider_groups);
+	ClassDB::bind_method(D_METHOD("get_collider_groups"), &CollisionChunk2D::get_collider_groups);
 	ClassDB::bind_method(D_METHOD("set_size", "size"), &CollisionChunk2D::set_size);
 	ClassDB::bind_method(D_METHOD("get_size"), &CollisionChunk2D::get_size);
 
@@ -1232,6 +1388,7 @@ void CollisionChunk2D::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR2, "size", PROPERTY_HINT_NONE, "suffix:px"), "set_size", "get_size");
 
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "bake_polygons"), "set_bake_polygons", "is_baking_polygons");
+	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "collider_groups", PROPERTY_HINT_ARRAY_TYPE, "StringName"), "set_collider_groups", "get_collider_groups");
 
 	ADD_SIGNAL(MethodInfo("baked"));
 

@@ -65,6 +65,8 @@ public:
 		SKIP_DETAIL_LINE,
 		SKIP_DETAIL_BROKEN,
 		SKIP_DETAIL_NO_SHAPE,
+		SKIP_DETAIL_GROUP_NOT_LISTED,
+		SKIP_DETAIL_TWO_GROUPS,
 	};
 
 private:
@@ -80,6 +82,7 @@ private:
 		real_t collision_priority = 0;
 		real_t friction = 0; // As the physics server gets it, with "Rough" in the sign.
 		real_t bounce = 0; // The same with "Absorbent".
+		StringName group; // Empty for walls without a group.
 
 		static uint32_t hash(const ChunkBodyKey &p_key);
 		bool operator==(const ChunkBodyKey &p_key) const;
@@ -88,6 +91,7 @@ private:
 	// The collider of all walls with one key.
 	struct ChunkBody {
 		ChunkBodyKey key;
+		ObjectID collider; // The hidden node of a group. It owns `body` and `shapes` then.
 		RID body;
 		LocalVector<RID> shapes;
 		bool is_used = false; // By the current build.
@@ -120,6 +124,7 @@ private:
 	Vector2 size = Vector2(1024, 1024);
 	bool enabled = true;
 	bool bake_polygons = false;
+	TypedArray<StringName> collider_groups;
 	bool painted_baked = false; // `bake_polygons` during the last full build.
 	bool dirty = false; // All walls have to be looked at again.
 	bool is_build_queued = false;
@@ -134,7 +139,8 @@ private:
 
 	static SkipDetail _find_tag(const Node *p_node, bool p_with_groups);
 	static SkipDetail _check_shapes(StaticBody2D *p_body, uint32_t p_owner, int &r_shape_count);
-	Skip _check_body(StaticBody2D *p_body, const HashSet<RID> &p_exceptions) const;
+	Skip _check_groups(const StaticBody2D *p_body, StringName &r_group) const;
+	Skip _check_body(StaticBody2D *p_body, const HashSet<RID> &p_exceptions, StringName &r_group) const;
 	void _find_bodies(Node *p_parent, const Vector<Node *> &p_chunks, const HashSet<RID> &p_exceptions, WallKinds &r_kinds);
 
 	real_t _get_merge_scale() const;
@@ -142,9 +148,13 @@ private:
 	static bool _merge_outlines(const LocalVector<Wall> &p_walls, Vector<Vector<Vector2>> &r_shapes);
 	void _add_merged(const Wall &p_wall, const ChunkBodyKey &p_key);
 	void _build_kind(const ChunkBodyKey &p_key, const LocalVector<Wall> &p_walls);
-	void _build_body(const ChunkBodyKey &p_key, const Vector<Vector<Vector2>> &p_shapes);
+	void _create_body(ChunkBody &r_body);
+	void _create_collider(ChunkBody &r_body);
+	void _build_body(const ChunkBodyKey &p_key, const Vector<Vector<Vector2>> &p_shapes, const StaticBody2D *p_wall);
 	void _free_body(ChunkBody &p_body);
 	void _free_unused_bodies();
+	StaticBody2D *_get_collider(const ChunkBody &p_body) const;
+	void _release_lost_colliders();
 	void _follow_parent();
 
 	void _take_body(StaticBody2D *p_body, const Vector<Node *> &p_chunks);
@@ -168,6 +178,9 @@ public:
 
 	void set_bake_polygons(bool p_enabled);
 	bool is_baking_polygons() const;
+
+	void set_collider_groups(const TypedArray<StringName> &p_groups);
+	TypedArray<StringName> get_collider_groups() const;
 
 	void set_size(const Vector2 &p_size);
 	Vector2 get_size() const;

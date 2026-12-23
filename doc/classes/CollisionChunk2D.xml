@@ -1,13 +1,19 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="CollisionChunk2D" inherits="Node2D" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
-		Merges the static walls inside its area into one collider.
+		Merges the static walls inside its area into one collider, and into one more for each group in a list.
 	</brief_description>
 	<description>
 		Put the node next to the walls and set its [member size]. It looks at every [StaticBody2D] below its parent. A body belongs to the chunk if the center of its outline is in the area. It is never cut. An [AnimatableBody2D] is never taken, because it moves. If two areas overlap, the chunk that comes first in the scene tree takes the body.
 		The game plays as before. So a body keeps its own collider if it cannot be merged safely, see [enum SkipReason]. Bodies with other layers, masks, priority, friction or bounce are merged separately.
-		Merging happens before the first physics step, and nothing is saved in the scene. The single nodes stay in the tree with their pictures, joints and navigation. Their properties do not change, only their shapes rest. The collider follows the parent of the chunk, so a whole level can move.
-		A hit returns the chunk as the collider. An [Area2D] reports it too. Layer and mask of the hit body come from [PhysicsServer2D], as with [TileMapLayer].
+		Walls in a group stay single, because a script may ask for the group at a hit. Write the group into [member collider_groups], and its walls become a collider of their own. A hit on it returns a [StaticBody2D] in that group, so [code]collider.is_in_group(&amp;"wood")[/code] works the same for merged and single walls. Only groups of the body itself count, not groups of its parent. Groups that start with [code]_[/code] belong to the engine and do not count.
+		Merging happens before the first physics step, and nothing is saved in the scene. The single nodes stay in the tree with their pictures, joints and navigation. Their properties do not change, only their shapes rest. The colliders follow the parent of the chunk, so a whole level can move.
+		For walls without a group, a hit returns the chunk as the collider. An [Area2D] reports it too. Layer and mask of the hit body come from [PhysicsServer2D], as with [TileMapLayer].
+		For a listed group, a hit returns a hidden child of the chunk:
+		- It has the layer, mask, priority and physics material of its walls. If they differ inside a group, there is one child per kind, all in the group.
+		- [method SceneTree.get_nodes_in_group] returns it too. Its parent is the chunk.
+		- It exists only in the running game. It is not saved, not duplicated, and [method Node.get_children] leaves it out.
+		- If a script frees it, its walls get their own colliders back before the next physics step.
 		[codeblocks]
 		[gdscript]
 		@onready var chunk: CollisionChunk2D = $CollisionChunk2D
@@ -47,13 +53,13 @@
 		<method name="get_merged_bodies" qualifiers="const">
 			<return type="StaticBody2D[]" />
 			<description>
-				Returns the bodies whose shapes are merged. Empty before the first [signal baked] and while [member enabled] is [code]false[/code].
+				Returns the bodies whose shapes are merged, of all groups. Not the hidden colliders of the groups. Empty before the first [signal baked] and while [member enabled] is [code]false[/code].
 			</description>
 		</method>
 		<method name="get_shape_count" qualifiers="const">
 			<return type="int" />
 			<description>
-				Returns the number of merged shapes in the physics engine. 0 if nothing is merged.
+				Returns the number of merged shapes in the physics engine, of all groups together. 0 if nothing is merged.
 			</description>
 		</method>
 		<method name="get_skip_reason" qualifiers="const">
@@ -72,7 +78,11 @@
 	</methods>
 	<members>
 		<member name="bake_polygons" type="bool" setter="set_bake_polygons" getter="is_baking_polygons" default="false">
-			If [code]true[/code], a visible [Polygon2D] directly below a static body counts as a shape too. Use it for walls that are only painted. Grass in front of a wall would become solid as well, so it is off by default. If the painted polygon itself is in a group, the wall stays single. A polygon with fewer than three points is ignored. Changed in the game, it takes effect with the next [method bake].
+			If [code]true[/code], a visible [Polygon2D] directly below a static body counts as a shape too. Use it for walls that are only painted. Grass in front of a wall would become solid as well, so it is off by default. The group of the static body counts. If the painted polygon itself is in a group, the wall stays single. A polygon with fewer than three points is ignored. Changed in the game, it takes effect with the next [method bake].
+		</member>
+		<member name="collider_groups" type="StringName[]" setter="set_collider_groups" getter="get_collider_groups" default="[]">
+			The groups whose walls are merged, each into a collider of its own. The order does not matter. If the list is empty, every wall in a group stays single. A wall in two listed groups, or in a listed and another one, stays single too.
+			Assign a new list to change it in the game. [method Array.append] on the returned one changes nothing. It takes effect with the next [method bake]. An empty name, a double one, or one that starts with [code]_[/code] is ignored, the others work. A group without walls is no error.
 		</member>
 		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
 			If [code]false[/code], every body has its own collider. Switch it to compare, or to find out if a problem comes from merging. Changed in the game, it takes effect before the next physics step.
@@ -120,7 +130,7 @@
 			Merging would not save a shape.
 		</constant>
 		<constant name="SKIP_REASON_GROUP" value="10" enum="SkipReason">
-			The body is in a group that is not listed, or in two that are.
+			The body is in a group that is not in [member collider_groups], or in two that are.
 		</constant>
 	</constants>
 </class>
