@@ -40,6 +40,7 @@ TEST_FORCE_LINK(test_clip_recorder_server)
 #include "core/os/semaphore.h"
 #include "core/os/time.h"
 #include "scene/main/clip_recorder_server.h"
+#include "servers/audio/audio_server.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
 
@@ -48,6 +49,7 @@ namespace TestClipRecorderServer {
 // What a writer got. It outlives the writer, which the server frees.
 struct WrittenClip {
 	LocalVector<uint64_t> times_usec; // Read it only after the clip has ended.
+	LocalVector<AudioFrame> sound; // Also only after the end.
 	Semaphore picture_started;
 	Semaphore picture_allowed; // One count per picture that may be written.
 	int failing_picture = -1; // This one cannot be written.
@@ -68,6 +70,12 @@ protected:
 		written->times_usec.push_back(p_picture.time_usec);
 		return OK;
 	}
+	virtual Error write_audio(const AudioFrame *p_frames, int p_frame_count) override {
+		for (int i = 0; i < p_frame_count; i++) {
+			written->sound.push_back(p_frames[i]);
+		}
+		return OK;
+	}
 	virtual Error write_end(uint64_t p_end_usec) override { return OK; }
 
 public:
@@ -77,9 +85,10 @@ public:
 
 static constexpr uint64_t PICTURE_USEC = 100000;
 
-static Error start_slow_clip(WrittenClip *p_written, const String &p_path) {
+static Error start_slow_clip(WrittenClip *p_written, const String &p_path, int p_mix_rate = 0) {
 	ClipWriter::Settings settings;
 	settings.size = Size2i(4, 2);
+	settings.mix_rate = p_mix_rate;
 	return ClipRecorderServer::get_singleton()->start_clip(memnew(SlowClipWriter(p_written)), p_path, settings, 10, 60.0);
 }
 
@@ -109,12 +118,171 @@ static void remove_file(const String &p_path) {
 	}
 }
 
+// Plays a steady tone on the Master bus, without a stream.
+struct Tone {
+	SafeFlag is_on;
+	SafeNumeric<uint32_t> mix_count;
+	SafeNumeric<uint64_t> start_usec; // When the first tone was mixed.
+
+	static void mix(void *p_tone) {
+		Tone *tone = static_cast<Tone *>(p_tone);
+		if (tone->is_on.is_set()) {
+			if (tone->start_usec.get() == 0) {
+				tone->start_usec.set(Time::get_singleton()->get_ticks_usec());
+			}
+			AudioFrame *frames = AudioServer::get_singleton()->thread_get_channel_mix_buffer(0, 0);
+			for (int i = 0; i < AudioServer::get_singleton()->thread_get_mix_buffer_size(); i++) {
+				frames[i] += AudioFrame(0.5f, -0.25f);
+			}
+		}
+		tone->mix_count.increment();
+	}
+
+	// `false` if the audio thread does not run.
+	bool wait_for_mixes(uint32_t p_count) const {
+		const uint32_t first = mix_count.get();
+		const uint64_t start = Time::get_singleton()->get_ticks_msec();
+		while (mix_count.get() - first < p_count && Time::get_singleton()->get_ticks_msec() - start < 20000) {
+			OS::get_singleton()->delay_usec(1000);
+		}
+		return mix_count.get() - first >= p_count;
+	}
+
+	Tone() { AudioServer::get_singleton()->add_mix_callback(mix, this); }
+	~Tone() {
+		AudioServer::get_singleton()->lock(); // No mix runs while the callback goes.
+		AudioServer::get_singleton()->remove_mix_callback(mix, this);
+		AudioServer::get_singleton()->unlock();
+	}
+};
+
+// The dummy driver mixes 8 blocks of 512 frames at once.
+static constexpr uint32_t DRIVER_STEP_MIXES = 8;
+
+// The sound is as long as the clip. The last step of the driver may be a little ahead of the clock.
+static void check_sound_length(const WrittenClip &p_written) {
+	const double mix_rate = AudioServer::get_singleton()->get_mix_rate();
+	const double length = ClipRecorderServer::get_singleton()->get_recording_length();
+	const double sound_length = p_written.sound.size() / mix_rate;
+	CHECK(sound_length >= length - 0.001);
+	CHECK(sound_length <= length + ClipRecorderServer::MAX_SOUND_SHIFT_USEC / 1000000.0 + 0.02);
+}
+
 static Array make_states(const LocalVector<int> &p_states) {
 	Array states;
 	for (int state : p_states) {
 		states.push_back(Array({ state }));
 	}
 	return states;
+}
+
+TEST_CASE("[ClipRecording][ClipRecorderServer][Audio] REQ-3: A clip has the sound of the Master bus, with its volume and mute") {
+	ClipRecorderServer *server = ClipRecorderServer::get_singleton();
+	AudioServer *audio = AudioServer::get_singleton();
+	const String path = TestUtils::get_temp_path("clip_sound.webm");
+	Tone tone;
+	tone.is_on.set();
+	audio->set_bus_volume_db(0, Math::linear_to_db(0.5f));
+
+	for (bool muted : { false, true }) {
+		remove_file(path);
+		audio->set_bus_mute(0, muted);
+		WrittenClip written;
+		written.picture_allowed.post(1);
+		REQUIRE(start_slow_clip(&written, path, audio->get_mix_rate()) == OK);
+		add_pictures(0, 1);
+		REQUIRE(tone.wait_for_mixes(3 * DRIVER_STEP_MIXES));
+		server->stop_recording();
+		REQUIRE(wait_until_idle());
+		CHECK(FileAccess::exists(path));
+
+		uint32_t loud_count = 0;
+		uint32_t wrong_count = 0;
+		for (const AudioFrame &frame : written.sound) {
+			if (frame.left == 0 && frame.right == 0) {
+				continue;
+			}
+			loud_count++;
+			if (!Math::is_equal_approx(frame.left, 0.25f) || !Math::is_equal_approx(frame.right, -0.125f)) {
+				wrong_count++;
+			}
+		}
+		CHECK(wrong_count == 0);
+		if (muted) {
+			CHECK(loud_count == 0);
+		} else {
+			CHECK(loud_count >= DRIVER_STEP_MIXES * audio->thread_get_mix_buffer_size());
+		}
+		check_sound_length(written);
+	}
+	remove_file(path);
+}
+
+TEST_CASE("[ClipRecording][ClipRecorderServer][Audio] REQ-4: A GIF and a clip without record_audio get no sound") {
+	const int mix_rate = AudioServer::get_singleton()->get_mix_rate();
+	CHECK(ClipRecorderServer::get_sound_mix_rate(ClipRecordingOptions::FORMAT_WEBM, true) == mix_rate);
+	CHECK(ClipRecorderServer::get_sound_mix_rate(ClipRecordingOptions::FORMAT_WEBM, false) == 0);
+	CHECK(ClipRecorderServer::get_sound_mix_rate(ClipRecordingOptions::FORMAT_GIF, true) == 0);
+	CHECK(ClipRecorderServer::get_sound_mix_rate(ClipRecordingOptions::FORMAT_GIF, false) == 0);
+
+	const String path = TestUtils::get_temp_path("clip_no_sound.webm");
+	remove_file(path);
+	Tone tone;
+	tone.is_on.set();
+	WrittenClip written;
+	written.picture_allowed.post(1);
+	REQUIRE(start_slow_clip(&written, path, 0) == OK);
+	add_pictures(0, 1);
+	REQUIRE(tone.wait_for_mixes(2 * DRIVER_STEP_MIXES));
+	ClipRecorderServer::get_singleton()->stop_recording();
+	REQUIRE(wait_until_idle());
+	CHECK(FileAccess::exists(path));
+	CHECK(written.times_usec.size() == 1);
+	CHECK(written.sound.is_empty());
+	remove_file(path);
+}
+
+TEST_CASE("[ClipRecording][ClipRecorderServer][Audio] REQ-13: The sound stays in step when the writer is too slow") {
+	ClipRecorderServer *server = ClipRecorderServer::get_singleton();
+	const double mix_rate = AudioServer::get_singleton()->get_mix_rate();
+	const String path = TestUtils::get_temp_path("clip_slow_sound.webm");
+	remove_file(path);
+	Tone tone;
+	WrittenClip written;
+	const uint64_t start_usec = Time::get_singleton()->get_ticks_usec();
+	REQUIRE(start_slow_clip(&written, path, mix_rate) == OK);
+	const uint64_t started_usec = Time::get_singleton()->get_ticks_usec();
+	add_pictures(0, 1);
+	written.picture_started.wait();
+	add_pictures(1, 6);
+	CHECK(server->get_dropped_frame_count() == 2);
+
+	// The writer hangs until more sound came than can wait: about 0.5 seconds of it are lost.
+	REQUIRE(tone.wait_for_mixes(ClipRecorderServer::MAX_WAITING_SOUND_BLOCKS + 5 * DRIVER_STEP_MIXES));
+	written.picture_allowed.post(5);
+	for (int i = 0; i < 4; i++) {
+		written.picture_started.wait();
+	}
+	tone.is_on.set();
+	REQUIRE(tone.wait_for_mixes(4 * DRIVER_STEP_MIXES));
+	server->stop_recording();
+	ERR_PRINT_OFF; // The warning about the pictures that were left out.
+	REQUIRE(wait_until_idle());
+	ERR_PRINT_ON;
+
+	CHECK(written.times_usec.size() == 5);
+	check_sound_length(written);
+	uint32_t first_loud = 0;
+	while (first_loud < written.sound.size() && written.sound[first_loud].left == 0) {
+		first_loud++;
+	}
+	REQUIRE(first_loud < written.sound.size());
+	// The tone is in the clip at the time it was mixed.
+	const double sound_usec = first_loud * 1000000.0 / mix_rate;
+	const double max_shift_usec = ClipRecorderServer::MAX_SOUND_SHIFT_USEC + 20000;
+	CHECK(sound_usec >= double(tone.start_usec.get() - started_usec) - max_shift_usec);
+	CHECK(sound_usec <= double(tone.start_usec.get() - start_usec) + max_shift_usec);
+	remove_file(path);
 }
 
 TEST_CASE("[ClipRecording][ClipRecorderServer] REQ-7: A clip lands in the folder of the screenshots, with the same placeholders") {
