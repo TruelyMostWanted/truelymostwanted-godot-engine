@@ -36,6 +36,7 @@ TEST_FORCE_LINK(test_sprite_layer_dock)
 
 #include "editor/scene/2d/sprite_layer_dock.h"
 #include "editor/scene/2d/sprite_layer_editor_plugin.h"
+#include "editor/scene/2d/sprite_set_entry_editor_plugin.h"
 #include "scene/resources/gradient_texture.h"
 #include "scene/resources/sprite_sheet.h"
 
@@ -275,6 +276,44 @@ TEST_CASE("[SpriteLayer][Editor] The quadrant grid finds the quadrants in the vi
 	layer->set_quadrant_swap_x_and_y_axis(true);
 	CHECK(SpriteLayerEditorPlugin::get_quadrants_in_rect(layer, view) == Rect2i(0, -1, 2, 3));
 	memdelete(layer);
+}
+
+TEST_CASE("[SpriteLayer][Editor] The preview of an entry fits into the Inspector") {
+	// Small figures grow in whole steps, large ones shrink as a whole.
+	CHECK(SpriteSetEntryPreview::get_zoom(Size2(24, 36), Size2(400, 112)) == 3);
+	CHECK(SpriteSetEntryPreview::get_zoom(Size2(24, 60), Size2(400, 112)) == 1);
+	CHECK(SpriteSetEntryPreview::get_zoom(Size2(1600, 224), Size2(400, 112)) == doctest::Approx(0.25));
+	CHECK(SpriteSetEntryPreview::get_zoom(Size2(), Size2(400, 112)) == 1);
+
+	CHECK(SpriteSetEntryPreview::get_bounds(Ref<SpriteSetEntry>()) == Rect2());
+	Ref<SpriteSetEntry> entry;
+	entry.instantiate();
+	entry->set_size(Vector2(20, 40));
+	CHECK(SpriteSetEntryPreview::get_bounds(entry) == Rect2());
+
+	Ref<GradientTexture2D> image;
+	image.instantiate();
+	entry->set_texture(image);
+	entry->set_origin_ratio(Vector2(0.5, 0.9));
+	CHECK(SpriteSetEntryPreview::get_bounds(entry) == Rect2(-10, -36, 20, 40));
+	// The point where the figure stands stays in the picture.
+	entry->set_origin_ratio(Vector2(0.5, 1.5));
+	CHECK(SpriteSetEntryPreview::get_bounds(entry) == Rect2(-10, -60, 20, 60));
+
+	// All frames count, not only the first one. Frames without an image do not.
+	Ref<GradientTexture2D> wide_image;
+	wide_image.instantiate();
+	wide_image->set_width(100);
+	wide_image->set_height(10);
+	const Ref<SpriteFrames> frames = _make_frames(1);
+	entry->set_sprite_frames(frames);
+	entry->set_animation("default");
+	entry->set_size(Vector2());
+	entry->set_origin_ratio(Vector2(0, 1));
+	CHECK(SpriteSetEntryPreview::get_bounds(entry) == Rect2());
+	frames->add_frame("default", image);
+	frames->add_frame("default", wide_image);
+	CHECK(SpriteSetEntryPreview::get_bounds(entry) == Rect2(0, -64, 100, 64));
 }
 
 } // namespace TestSpriteLayerDock
