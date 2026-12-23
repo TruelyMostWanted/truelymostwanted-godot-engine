@@ -286,6 +286,7 @@
 #include "scene/2d/sprite_2d.h"
 #include "scene/2d/trail_2d.h"
 #include "scene/2d/visible_on_screen_notifier_2d.h"
+#include "scene/resources/2d/placed_sprites.h"
 #include "scene/resources/2d/polygon_path_finder.h"
 #include "scene/resources/2d/skeleton/skeleton_modification_2d.h"
 #include "scene/resources/2d/skeleton/skeleton_modification_2d_ccdik.h"
@@ -1031,6 +1032,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(Mask2D);
 	GDREGISTER_CLASS(SpriteSetEntry);
 	GDREGISTER_CLASS(SpriteSet);
+	GDREGISTER_CLASS(PlacedSprites);
 	GDREGISTER_CLASS(CPUParticles2D);
 	GDREGISTER_CLASS(GPUParticles2D);
 	GDREGISTER_CLASS(Sprite2D);

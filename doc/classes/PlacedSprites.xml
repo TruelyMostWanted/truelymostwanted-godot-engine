@@ -1,0 +1,217 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PlacedSprites" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		The list of what stands where, for one or more [code]SpriteLayer[/code] nodes.
+	</brief_description>
+	<description>
+		Every sprite has a number, which [method add_sprite] returns. Keep it to move, change or remove the sprite later. A number is never given to a second sprite of the same list.
+		All changes of one frame reach the layers together. For many sprites, use the calls with lists: [method add_sprites] and [method set_sprite_positions].
+		[codeblocks]
+		[gdscript]
+		var forest: PlacedSprites = $Trees.placed_sprites
+		var oak: int = $Trees.sprite_set.find_entry("oak")
+
+		var tree := forest.add_sprite(Vector2(320, 200), oak)
+		forest.set_sprite_modulate(tree, Color.LIGHT_GREEN)
+		forest.remove_sprite(tree)
+		[/gdscript]
+		[csharp]
+		var trees = GetNode&lt;SpriteLayer&gt;("Trees");
+		PlacedSprites forest = trees.PlacedSprites;
+		int oak = trees.SpriteSet.FindEntry("oak");
+
+		int tree = forest.AddSprite(new Vector2(320, 200), oak);
+		forest.SetSpriteModulate(tree, Colors.LightGreen);
+		forest.RemoveSprite(tree);
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] [signal Resource.changed] is emitted once at the end of a frame in which sprites changed, however many they were.
+		[b]Note:[/b] Without a layer, you can fill the list in a background thread. Once a layer in the scene tree shows it, change it only on the main thread.
+	</description>
+	<tutorials>
+		<link title="Free Sprites">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Free-Sprites</link>
+	</tutorials>
+	<methods>
+		<method name="add_sprite">
+			<return type="int" />
+			<param index="0" name="position" type="Vector2" />
+			<param index="1" name="entry" type="int" />
+			<param index="2" name="animation" type="StringName" default="&amp;&quot;&quot;" />
+			<param index="3" name="start_time" type="float" default="0.0" />
+			<description>
+				Adds a sprite and returns its number. [param position] is where it stands, in the coordinates of the layer. [param entry] is a number of the [SpriteSet]. An empty [param animation] is the one of the entry. For [param start_time] see [method set_sprite_animation].
+				A negative entry, [constant @GDScript.NAN] or infinity returns [code]-1[/code] with an error. An entry that does not exist yet is accepted, and the sprite is drawn once it does.
+			</description>
+		</method>
+		<method name="add_sprites">
+			<return type="PackedInt32Array" />
+			<param index="0" name="positions" type="PackedVector2Array" />
+			<param index="1" name="entry" type="int" />
+			<description>
+				Adds one sprite per position, all with the same entry, and returns their numbers in the same order.
+				A negative entry or one wrong position adds nothing and returns an empty array, with an error.
+			</description>
+		</method>
+		<method name="clear">
+			<return type="void" />
+			<description>
+				Removes all sprites.
+			</description>
+		</method>
+		<method name="get_sprite_animation" qualifiers="const">
+			<return type="StringName" />
+			<param index="0" name="sprite" type="int" />
+			<description>
+				Returns the animation of a sprite, empty if it uses the one of its entry.
+				An unknown sprite returns an empty name, with an error.
+			</description>
+		</method>
+		<method name="get_sprite_animation_speed" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="sprite" type="int" />
+			<description>
+				Returns how fast the sprite plays its animation, as a factor on the speed in [SpriteFrames]. It is [code]1.0[/code] for a new sprite and is set with [code]SpriteLayer.set_sprite_animation_speed()[/code].
+				An unknown sprite returns [code]1.0[/code], with an error.
+			</description>
+		</method>
+		<method name="get_sprite_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how many sprites there are.
+			</description>
+		</method>
+		<method name="get_sprite_entry" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="sprite" type="int" />
+			<description>
+				Returns the number of the entry.
+				An unknown sprite returns [code]-1[/code], with an error.
+			</description>
+		</method>
+		<method name="get_sprite_ids" qualifiers="const">
+			<return type="PackedInt32Array" />
+			<description>
+				Returns the numbers of all sprites, the one placed first at the start.
+			</description>
+		</method>
+		<method name="get_sprite_modulate" qualifiers="const">
+			<return type="Color" />
+			<param index="0" name="sprite" type="int" />
+			<description>
+				Returns the color that the image is multiplied with.
+				An unknown sprite returns white, with an error.
+			</description>
+		</method>
+		<method name="get_sprite_position" qualifiers="const">
+			<return type="Vector2" />
+			<param index="0" name="sprite" type="int" />
+			<description>
+				Returns where the sprite stands.
+				An unknown sprite returns [code]Vector2(0, 0)[/code], with an error.
+			</description>
+		</method>
+		<method name="get_sprite_start_time" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="sprite" type="int" />
+			<description>
+				Returns the time at which its animation began, see [method set_sprite_animation]. A change of the speed moves it. At speed 0 it is the time that the animation has already played.
+				An unknown sprite returns [code]0.0[/code], with an error.
+			</description>
+		</method>
+		<method name="has_sprite" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="sprite" type="int" />
+			<description>
+				Returns [code]true[/code] if the sprite is in the list.
+			</description>
+		</method>
+		<method name="is_sprite_flipped_h" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="sprite" type="int" />
+			<description>
+				Returns [code]true[/code] if the image is flipped from left to right.
+				An unknown sprite returns [code]false[/code], with an error.
+			</description>
+		</method>
+		<method name="is_sprite_flipped_v" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="sprite" type="int" />
+			<description>
+				Returns [code]true[/code] if the image is flipped from top to bottom.
+				An unknown sprite returns [code]false[/code], with an error.
+			</description>
+		</method>
+		<method name="remove_sprite">
+			<return type="void" />
+			<param index="0" name="sprite" type="int" />
+			<description>
+				Removes a sprite.
+				An unknown sprite changes nothing, with an error.
+			</description>
+		</method>
+		<method name="set_sprite_animation">
+			<return type="void" />
+			<param index="0" name="sprite" type="int" />
+			<param index="1" name="animation" type="StringName" />
+			<param index="2" name="start_time" type="float" default="0.0" />
+			<description>
+				Sets the animation and the time at which it began, in seconds of [code]SpriteLayer.animation_time[/code]. Different times keep a forest from moving in step, negative ones are fine. The speed of the sprite stays as it is. At speed 0, [param start_time] is the place in the animation where the sprite stands still. In a running game, [code]SpriteLayer.play_sprite()[/code] is easier. An animation that the entry does not have is stored, and the sprite plays the one of its entry.
+				An unknown sprite, [constant @GDScript.NAN] or infinity changes nothing, with an error.
+			</description>
+		</method>
+		<method name="set_sprite_entry">
+			<return type="void" />
+			<param index="0" name="sprite" type="int" />
+			<param index="1" name="entry" type="int" />
+			<description>
+				Lets the sprite show another entry, for example a burnt tree.
+				An unknown sprite or a negative entry changes nothing, with an error.
+			</description>
+		</method>
+		<method name="set_sprite_flip_h">
+			<return type="void" />
+			<param index="0" name="sprite" type="int" />
+			<param index="1" name="flip_h" type="bool" />
+			<description>
+				Flips the image from left to right, around the point where it stands.
+				An unknown sprite changes nothing, with an error.
+			</description>
+		</method>
+		<method name="set_sprite_flip_v">
+			<return type="void" />
+			<param index="0" name="sprite" type="int" />
+			<param index="1" name="flip_v" type="bool" />
+			<description>
+				Flips the image from top to bottom, around the point where it stands.
+				An unknown sprite changes nothing, with an error.
+			</description>
+		</method>
+		<method name="set_sprite_modulate">
+			<return type="void" />
+			<param index="0" name="sprite" type="int" />
+			<param index="1" name="modulate" type="Color" />
+			<description>
+				Multiplies the image with a color, also with its transparency. Each part is kept in 256 steps.
+				Parts outside 0 to 1 are cut to this range. An unknown sprite changes nothing, with an error.
+			</description>
+		</method>
+		<method name="set_sprite_position">
+			<return type="void" />
+			<param index="0" name="sprite" type="int" />
+			<param index="1" name="position" type="Vector2" />
+			<description>
+				Moves a sprite.
+				An unknown sprite, [constant @GDScript.NAN] or infinity changes nothing, with an error.
+			</description>
+		</method>
+		<method name="set_sprite_positions">
+			<return type="void" />
+			<param index="0" name="sprites" type="PackedInt32Array" />
+			<param index="1" name="positions" type="PackedVector2Array" />
+			<description>
+				Moves many sprites in one call, the first sprite to the first position and so on.
+				Lists of different length, an unknown sprite or a wrong position moves nothing, with an error.
+			</description>
+		</method>
+	</methods>
+</class>
