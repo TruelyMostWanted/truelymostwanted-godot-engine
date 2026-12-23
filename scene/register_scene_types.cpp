@@ -251,6 +251,7 @@
 #include "scene/resources/texture.h"
 #include "scene/resources/texture_rd.h"
 #include "scene/resources/theme.h"
+#include "scene/resources/toast_message.h"
 #include "scene/resources/video_stream.h"
 #include "scene/resources/world_2d.h"
 #include "scene/theme/theme_db.h"
@@ -1254,6 +1255,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(Statistics); // Fork: statistic definitions of a game or pack (#659).
 	GDREGISTER_CLASS(Achievements); // Fork: achievements of a game or pack (#659).
 	GDREGISTER_CLASS(AchievementState); // Fork: read-only copy of the state of one achievement (#652).
+	GDREGISTER_CLASS(ToastMessage); // Fork: one short message for the player (#2568).
 
 	GDREGISTER_CLASS(SkeletonProfile);
 	GDREGISTER_CLASS(SkeletonProfileHumanoid);
