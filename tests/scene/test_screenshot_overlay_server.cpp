@@ -34,17 +34,28 @@ TEST_FORCE_LINK(test_screenshot_overlay_server)
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/io/dir_access.h"
 #include "core/io/image.h"
 #include "core/math/random_pcg.h"
 #include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
 #include "core/os/os.h"
+#include "scene/2d/node_2d.h"
+#include "scene/gui/label.h"
 #include "scene/main/screenshot_overlay_box.h"
+#include "scene/main/screenshot_overlay_scene.h"
 #include "scene/main/screenshot_overlay_server.h"
 #include "scene/main/screenshot_server.h"
 #include "scene/resources/font.h"
+#include "scene/resources/packed_scene.h"
 #include "scene/theme/default_theme.h"
 #include "servers/text/text_server.h"
 #include "tests/test_tools.h"
+#include "tests/test_utils.h"
+
+#ifndef ADVANCED_GUI_DISABLED
+#include "scene/gui/rich_text_label.h"
+#endif // ADVANCED_GUI_DISABLED
 
 namespace TestScreenshotOverlayServer {
 
@@ -656,6 +667,164 @@ TEST_CASE("[ScreenshotOverlayServer] REQ-24: One line from left to right") {
 	const Rect2i line_rect = _get_changed_rect(before, line);
 	CHECK(line_rect.size.x > box_rect.size.x);
 	CHECK(line_rect.size.y < box_rect.size.y);
+}
+
+// A scene with a script that asks for values and takes a screenshot, as early as a script can.
+class TestScreenshotOverlayRoot : public Control {
+	GDCLASS(TestScreenshotOverlayRoot, Control);
+
+public:
+	static inline OwnServer *server = nullptr;
+	static inline Ref<Image> nested_image;
+	static inline String seen_position;
+	static inline String seen_unknown;
+
+	TestScreenshotOverlayRoot() {
+		if (server) {
+			seen_position = (*server)->get_value("Position");
+			seen_unknown = (*server)->get_value("Levelx");
+			if (nested_image.is_valid()) {
+				CHECK((*server)->draw_overlay(nested_image) == OK);
+			}
+		}
+	}
+};
+
+static Ref<PackedScene> _pack_scene(Node *p_root) {
+	Ref<PackedScene> scene;
+	scene.instantiate();
+	p_root->set_name("Overlay");
+	CHECK(scene->pack(p_root) == OK);
+	memdelete(p_root);
+	return scene;
+}
+
+// Draws and tells whether there was a message.
+static bool _draw_with_message(const OwnServer &p_server, const Ref<Image> &p_image) {
+	ErrorDetector detector;
+	ERR_PRINT_OFF;
+	CHECK(p_server->draw_overlay(p_image) == OK);
+	ERR_PRINT_ON;
+	return detector.has_error;
+}
+
+TEST_CASE("[SceneTree][ScreenshotOverlayServer] REQ-26: A scene gets all values, with and without a script") {
+	CHECK(ScreenshotOverlayScene::get_scene_size(Size2i(1280, 720)) == Size2i(1280, 720));
+	CHECK(ScreenshotOverlayScene::get_scene_size(Size2i(3840, 2160)) == Size2i(1280, 720));
+	CHECK(ScreenshotOverlayScene::get_scene_size(Size2i(320, 180)) == Size2i(1280, 720));
+	CHECK(ScreenshotOverlayScene::get_scene_size(Size2i(1080, 1920)) == Size2i(720, 1280));
+
+	SUBCASE("Placeholders") {
+		ScreenshotOverlayServer::Values values = _make_values();
+		values.lines["Mood"] = "[happy]";
+		Control *root = memnew(Control);
+		Label *label = memnew(Label);
+		label->set_text("{project} {version}, {gpu}\n{Level}, {Levelx}\n{cpu}\n{lines}");
+		root->add_child(label);
+#ifndef ADVANCED_GUI_DISABLED
+		RichTextLabel *rich_label = memnew(RichTextLabel);
+		rich_label->set_use_bbcode(true);
+		rich_label->set_text("[b]{Level}[/b] {Mood}");
+		label->add_child(rich_label);
+#endif // ADVANCED_GUI_DISABLED
+		Label *plain_label = memnew(Label);
+		plain_label->set_text("No value");
+		root->add_child(plain_label);
+
+		ScreenshotOverlayScene::fill_texts(root, values);
+		CHECK(label->get_text() == "Farm, Card\nForest, {Levelx}\nLevel: Forest\ngpu: Line\nMood: [happy]");
+#ifndef ADVANCED_GUI_DISABLED
+		CHECK_MESSAGE(rich_label->get_text() == "[b]Forest[/b] [lb]happy]", "A value is no tag.");
+		CHECK(rich_label->get_parsed_text() == "Forest [happy]");
+#endif // ADVANCED_GUI_DISABLED
+		CHECK(plain_label->get_text() == "No value");
+		memdelete(root);
+	}
+
+	SUBCASE("A script asks for the values of the picture") {
+		GDREGISTER_CLASS(TestScreenshotOverlayRoot);
+		OwnServer server;
+		server->set_text("Farm");
+		Player player;
+		server->line_set("Position", callable_mp(&player, &Player::ask));
+		server->set_scene(_pack_scene(memnew(TestScreenshotOverlayRoot)));
+
+		TestScreenshotOverlayRoot::server = &server;
+		TestScreenshotOverlayRoot::nested_image = _make_picture(320, 180, Color(1, 1, 1));
+		_draw_with_message(server, _make_picture(320, 180, Color(1, 1, 1)));
+		CHECK(TestScreenshotOverlayRoot::seen_position == "(3.0, 4.0)");
+		CHECK(TestScreenshotOverlayRoot::seen_unknown.is_empty());
+		CHECK_MESSAGE(TestScreenshotOverlayRoot::nested_image->get_pixel(4, 180 - 4 - 1).r < 0.3f, "A picture that the scene takes itself gets the box.");
+		TestScreenshotOverlayRoot::nested_image.unref();
+		player.calls = 0;
+		_draw_with_message(server, _make_picture(320, 180, Color(1, 1, 1)));
+		CHECK_MESSAGE(player.calls == 1, "A line is asked once for each picture.");
+		TestScreenshotOverlayRoot::server = nullptr;
+		CHECK_MESSAGE(server->get_value("Position") == "(3.0, 4.0)", "Afterwards, the line is asked again.");
+		CHECK(player.calls == 2);
+	}
+}
+
+TEST_CASE("[SceneTree][ScreenshotOverlayServer] REQ-28: A scene that cannot be drawn gives one message, then the box") {
+	OwnServer server;
+	_set_eight_lines(server);
+	const Ref<Image> before = _make_noise(640, 360);
+	const Ref<Image> box = before->duplicate();
+	REQUIRE(server->draw_overlay(box) == OK);
+
+	SUBCASE("No window, wrong root, empty scene") {
+		Ref<PackedScene> empty_scene;
+		empty_scene.instantiate();
+		// The unit tests have no window, so the first two are right, but cannot be drawn.
+		for (const Ref<PackedScene> &scene : { _pack_scene(memnew(Control)), _pack_scene(memnew(Node2D)), _pack_scene(memnew(Node)), empty_scene }) {
+			server->set_scene(scene);
+			for (int i = 0; i < 3; i++) {
+				const Ref<Image> image = before->duplicate();
+				CHECK_MESSAGE(_draw_with_message(server, image) == (i == 0), "One message, not one for each picture.");
+				CHECK_MESSAGE(image->get_data() == box->get_data(), "The picture has the box.");
+			}
+		}
+		server->set_scene(Ref<PackedScene>());
+		CHECK_FALSE(_draw_with_message(server, before->duplicate()));
+	}
+
+	SUBCASE("The file of the project setting is missing") {
+		const ScopedSetting setting("display/screenshots/overlay/scene", "res://missing_overlay.tscn");
+		OwnServer own_server;
+		_set_eight_lines(own_server);
+		const Ref<Image> image = before->duplicate();
+		CHECK(_draw_with_message(own_server, image));
+		CHECK(image->get_data() == box->get_data());
+		CHECK_FALSE(_draw_with_message(own_server, before->duplicate()));
+		CHECK(own_server->get_scene().is_null());
+	}
+
+	SUBCASE("REQ-14, REQ-20 and REQ-21 with a scene") {
+		server->set_scene(_pack_scene(memnew(Control)));
+		CHECK_FALSE(server->is_enabled());
+		const Ref<Image> small = _make_noise(95, 300);
+		ERR_PRINT_OFF;
+		CHECK(server->draw_overlay(Ref<Image>()) == ERR_INVALID_PARAMETER);
+		CHECK(server->draw_overlay(Image::create_empty(128, 128, false, Image::FORMAT_DXT1)) == ERR_UNAVAILABLE);
+		CHECK(server->draw_overlay(small) == ERR_UNAVAILABLE);
+		ERR_PRINT_ON;
+		CHECK(small->get_data() == _make_noise(95, 300)->get_data());
+		const Ref<Image> image = before->duplicate();
+		_draw_with_message(server, image);
+		CHECK_MESSAGE(_get_changed_rect(before, image).has_area(), "By hand, without a window, and the switch is off.");
+	}
+
+	SUBCASE("REQ-8: Saving by hand stays clean with a scene") {
+		server->set_scene(_pack_scene(memnew(Control)));
+		server->set_enabled(true);
+		if (Image::save_png_func) {
+			const String path = TestUtils::get_temp_path("screenshot_overlay_clean.png");
+			const Ref<Image> image = before->duplicate();
+			CHECK(ScreenshotServer::get_singleton()->save_screenshot(image, path) == path);
+			CHECK(image->get_data() == before->get_data());
+			DirAccess::remove_absolute(path);
+		}
+	}
 }
 
 } // namespace TestScreenshotOverlayServer

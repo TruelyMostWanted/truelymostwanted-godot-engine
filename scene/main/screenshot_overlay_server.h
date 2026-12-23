@@ -77,7 +77,23 @@ private:
 	String scene_path; // From the project settings, until the scene is loaded for the first picture.
 	HashMap<String, String> system_values; // Read once: system, processor, graphics card, memory.
 	Ref<Font> font; // The built-in one, from the first picture on.
+	const Values *picture_values = nullptr; // While a scene is drawn, `get_value()` gives the values of its picture.
+	String broken_scene_path; // The scene of the project settings, if it could not be loaded.
+	uint32_t told_messages = 0; // Bits of `SceneMessage`, until another scene is set.
 	bool collecting = false; // A method of the game runs for a line.
+
+	// One of each kind is enough, not one for every picture.
+	enum SceneMessage {
+		SCENE_MESSAGE_MISSING,
+		SCENE_MESSAGE_BROKEN,
+		SCENE_MESSAGE_WRONG_ROOT,
+		SCENE_MESSAGE_NO_WINDOW,
+		SCENE_MESSAGE_TOO_LARGE,
+		SCENE_MESSAGE_NESTED,
+		SCENE_MESSAGE_NOT_DRAWN,
+	};
+	bool _is_first(SceneMessage p_message);
+	void _load_scene();
 
 	int _find_line(const String &p_name) const;
 	void _read_system_values();

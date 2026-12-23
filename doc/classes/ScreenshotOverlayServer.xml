@@ -8,12 +8,13 @@
 		- Lines of the engine: [member text], with placeholders.
 		- Lines of the game: [method line_set], below the others, in the order in which they were added.
 		- Look: [member layout] is a box or one line from left to right, in one of four corners ([member corner]).
+		- A [member scene] of your own replaces box and line, with logo, font and colors.
 		- Size: the letters are 16 pixels high if the shorter side of the picture has 720 pixels. They grow and shrink with it, but never below 8 pixels.
 		- Long text: a line that is too wide goes on in the next one. With one line from left to right, a new row starts between two values. The box covers at most two thirds of the height. What does not fit is left out, and the last line ends with dots.
 		- Font: the built-in font. Letters that it does not have come from the font of the project, then from the system. The web has no fonts of the system.
 		- Clean picture: [method ScreenshotServer.capture_viewport] and [method ScreenshotServer.save_screenshot] never add lines.
 		The project settings [code]display/screenshots/overlay/*[/code] are the start values. A script changes only the running game.
-		Call everything on the main thread, because a line can call a method of the game. [method draw_overlay] and [method make_overlay_text] also work without a window.
+		Call everything on the main thread, because a line can call a method of the game. [method draw_overlay] and [method make_overlay_text] also work without a window. Only a scene needs one, without it you get the box.
 		[codeblocks]
 		[gdscript]
 		func _ready():
@@ -36,7 +37,7 @@
 			<return type="int" enum="Error" />
 			<param index="0" name="image" type="Image" />
 			<description>
-				Draws the lines on [param image] and changes it. It does not look at [member enabled], because you ask for it yourself. Calling it twice draws two boxes on top of each other. Returns [constant OK], also if there is no line to draw. Size and format of the image stay the same. If it has mipmaps, they are made again.
+				Draws the lines on [param image] and changes it. It does not look at [member enabled], because you ask for it yourself. Calling it twice draws two boxes on top of each other. Returns [constant OK], also if there is no line to draw. Size and format of the image stay the same. If it has mipmaps, they are made again. With a [member scene], an image with HDR colors loses what is brighter than white.
 				- [code]null[/code] or an empty image gives an error and returns [constant ERR_INVALID_PARAMETER].
 				- A compressed image gives an error and returns [constant ERR_UNAVAILABLE]. Call [method Image.decompress] first.
 				- An image with a side shorter than 96 pixels gives a warning and returns [constant ERR_UNAVAILABLE]. The image stays as it was.
@@ -49,6 +50,19 @@
 			<description>
 				Returns one value as text. [param name] is a placeholder of [member text] without braces, such as [code]"gpu"[/code], or the name of a line of the game, such as [code]"Level"[/code]. A name of the engine goes first.
 				Returns an empty text for an unknown name, without an error. A line of the game may be missing, for example in the main menu.
+				A script in your [member scene] can use it. While a picture is made, all calls give the same values as the picture.
+				[codeblocks]
+				[gdscript]
+				func _ready():
+				    $WebIcon.visible = ScreenshotOverlayServer.get_value("os") == "Web"
+				[/gdscript]
+				[csharp]
+				public override void _Ready()
+				{
+				    GetNode&lt;TextureRect&gt;(path: "WebIcon").Visible = ScreenshotOverlayServer.GetValue(name: "os") == "Web";
+				}
+				[/csharp]
+				[/codeblocks]
 			</description>
 		</method>
 		<method name="line_remove">
@@ -93,7 +107,7 @@
 	</methods>
 	<members>
 		<member name="corner" type="int" setter="set_corner" getter="get_corner" enum="Corner" default="3">
-			The corner of the picture with the box or the line. An unknown number gives an error and changes nothing.
+			The corner of the picture with the box or the line. It does not count for a [member scene]. An unknown number gives an error and changes nothing.
 		</member>
 		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="false">
 			If [code]true[/code], [method ScreenshotServer.take_screenshot] and [method ScreenshotServer.take_screen_screenshot] draw the lines into the picture.
@@ -102,7 +116,13 @@
 			A box with one value per row, or one line from left to right. A line that is too long for the picture goes on in the next row. An unknown number gives an error and changes nothing.
 		</member>
 		<member name="scene" type="PackedScene" setter="set_scene" getter="get_scene">
-			A scene of your own that is drawn over the picture instead of box and line. [code]null[/code] brings the box back.
+			A scene of your own that is drawn over the picture instead of box and line. [member text], [member layout], [member corner] and [member text_scale] do not count then. [code]null[/code] brings the box back. In the project settings, it is the path of a scene file, which is loaded for the first picture.
+			- Root: a [Control] or a [Node2D]. A [Control] gets the size of the picture, so it can put something in every place.
+			- Size: the shorter side of the picture has 720 units. So a scene made for 1280 x 720 looks the same in 4K. An upright phone gives 720 x 1280.
+			- Values: in the [code skip-lint]text[/code] of every [Label] and [RichTextLabel], the placeholders of [member text] are filled in before [method Node._ready]. Two more work here: [code]{lines}[/code] stands for all lines of the game, and the name of a line stands for its value, such as [code]{Level}[/code]. A name of the engine, such as [code]{gpu}[/code], goes first. A script can ask [method get_value].
+			- Life: the engine makes the scene for one picture and frees it afterwards. [method Node._ready] runs, [method Node._process] does not. An animation shows its first moment. It works in a paused game.
+			- Unseen: it is never on the screen of the player, and the call returns as without a scene. [signal RenderingServer.frame_post_draw] is emitted one more time.
+			If the scene cannot be drawn, there is one message, and the picture gets the box: an error if the file is missing or broken or if the root is something else, a warning if there is no window, if the picture is too large for the graphics card, or if the scene takes a screenshot itself.
 		</member>
 		<member name="text" type="String" setter="set_text" getter="get_text" default="&quot;{project} {version} {engine} {cpu} {gpu} {ram} {year}-{month}-{day} {hour}:{minute}:{second}&quot;">
 			The lines of the engine. One line here is one line in the picture. By default, title and version of the game, engine, processor, graphics card, memory, and date and time have a line each.
@@ -122,7 +142,7 @@
 			No placeholder gives the name of the player or the computer, the model of the device, or a folder. If the version of a system contains [code]@[/code] or [code]/[/code], only its name is shown.
 		</member>
 		<member name="text_scale" type="float" setter="set_text_scale" getter="get_text_scale" default="1.0">
-			Makes the letters of box and line larger or smaller, from [code]0.5[/code] to [code]4.0[/code]. Another number gives an error and changes nothing.
+			Makes the letters of box and line larger or smaller, from [code]0.5[/code] to [code]4.0[/code]. It does not count for a [member scene]. Another number gives an error and changes nothing.
 		</member>
 	</members>
 	<constants>

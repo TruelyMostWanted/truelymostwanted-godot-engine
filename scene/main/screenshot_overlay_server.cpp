@@ -37,7 +37,9 @@
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "core/truely_version.h"
+#include "scene/main/node.h"
 #include "scene/main/screenshot_overlay_box.h"
+#include "scene/main/screenshot_overlay_scene.h"
 #include "scene/main/screenshot_server.h"
 #include "scene/resources/font.h"
 #include "scene/theme/default_theme.h"
@@ -100,18 +102,34 @@ float ScreenshotOverlayServer::get_text_scale() const {
 void ScreenshotOverlayServer::set_scene(const Ref<PackedScene> &p_scene) {
 	scene = p_scene;
 	scene_path = String();
+	broken_scene_path = String();
+	told_messages = 0;
 }
 
 Ref<PackedScene> ScreenshotOverlayServer::get_scene() {
-	if (!scene_path.is_empty()) {
-		const String path = scene_path;
-		scene_path = String(); // One try, one message.
-		if (ResourceLoader::exists(path)) {
-			scene = ResourceLoader::load(path, "PackedScene");
-		}
-		ERR_FAIL_COND_V_MSG(scene.is_null(), scene, vformat("The scene of the screenshot overlay is missing: \"%s\". The box of the engine is used.", path));
-	}
+	_load_scene();
 	return scene;
+}
+
+void ScreenshotOverlayServer::_load_scene() {
+	if (scene_path.is_empty()) {
+		return;
+	}
+	const String path = scene_path;
+	scene_path = String(); // One try.
+	if (ResourceLoader::exists(path)) {
+		scene = ResourceLoader::load(path, "PackedScene");
+	}
+	if (scene.is_null()) {
+		broken_scene_path = path;
+	}
+}
+
+bool ScreenshotOverlayServer::_is_first(SceneMessage p_message) {
+	const uint32_t bit = 1u << p_message;
+	const bool is_first = (told_messages & bit) == 0;
+	told_messages |= bit;
+	return is_first;
 }
 
 int ScreenshotOverlayServer::_find_line(const String &p_name) const {
@@ -367,7 +385,7 @@ String ScreenshotOverlayServer::get_value(const String &p_name) const {
 		return String();
 	}
 	// Asking a line can remove it, if its object is gone.
-	const Values values = const_cast<ScreenshotOverlayServer *>(this)->_collect_values(OS::get_singleton()->get_unix_time(), p_name);
+	const Values values = picture_values ? *picture_values : const_cast<ScreenshotOverlayServer *>(this)->_collect_values(OS::get_singleton()->get_unix_time(), p_name);
 	const String *value = values.engine.getptr(p_name);
 	if (value == nullptr) {
 		value = values.lines.getptr(p_name);
@@ -417,6 +435,55 @@ Error ScreenshotOverlayServer::draw_overlay(const Ref<Image> &p_image, double p_
 	ERR_FAIL_COND_V_MSG(text_server.is_null() || !text_server->has_feature(TextServer::FEATURE_SIMPLE_LAYOUT), ERR_UNAVAILABLE, "The screenshot overlay needs a text server, and this engine was built without one. The picture has no overlay.");
 
 	const Values values = _collect_values(p_unix_time);
+
+	_load_scene();
+	if (!broken_scene_path.is_empty() && _is_first(SCENE_MESSAGE_MISSING)) {
+		ERR_PRINT(vformat("The scene of the screenshot overlay is missing: \"%s\". The box of the engine is used.", broken_scene_path));
+	}
+	if (scene.is_valid() && picture_values != nullptr) {
+		if (_is_first(SCENE_MESSAGE_NESTED)) {
+			WARN_PRINT("The scene of the screenshot overlay takes a screenshot itself. That picture gets the box of the engine.");
+		}
+	} else if (scene.is_valid()) {
+		const Ref<PackedScene> drawn_scene = scene; // A script of the scene can set another one.
+		const String scene_name = drawn_scene->get_path().is_empty() ? String("the scene") : "\"" + drawn_scene->get_path() + "\"";
+		const Size2i maximum_size = ScreenshotOverlayScene::get_maximum_size();
+		bool is_drawn = false;
+		picture_values = &values;
+		Node *root = drawn_scene->can_instantiate() ? drawn_scene->instantiate() : nullptr;
+		if (root == nullptr) {
+			if (_is_first(SCENE_MESSAGE_BROKEN)) {
+				ERR_PRINT(vformat("The screenshot overlay cannot make %s, because it is empty or broken. The box of the engine is used.", scene_name));
+			}
+		} else if (!ScreenshotOverlayScene::is_usable_root(root)) {
+			if (_is_first(SCENE_MESSAGE_WRONG_ROOT)) {
+				ERR_PRINT(vformat("The root of %s is a %s. The screenshot overlay needs a Control or a Node2D. The box of the engine is used.", scene_name, root->get_class()));
+			}
+		} else if (maximum_size.x <= 0 || maximum_size.y <= 0) {
+			if (_is_first(SCENE_MESSAGE_NO_WINDOW)) {
+				WARN_PRINT("Without a window, the scene of the screenshot overlay cannot be drawn. The box of the engine is used.");
+			}
+		} else if (p_image->get_width() > maximum_size.x || p_image->get_height() > maximum_size.y) {
+			if (_is_first(SCENE_MESSAGE_TOO_LARGE)) {
+				WARN_PRINT(vformat("The picture is %d x %d pixels. That is too large for the graphics card, so the scene of the screenshot overlay cannot be drawn. The box of the engine is used.", p_image->get_width(), p_image->get_height()));
+			}
+		} else {
+			ScreenshotOverlayScene::fill_texts(root, values);
+			is_drawn = ScreenshotOverlayScene::draw(p_image, root);
+			root = nullptr; // Freed.
+			if (!is_drawn && _is_first(SCENE_MESSAGE_NOT_DRAWN)) {
+				WARN_PRINT("The graphics card gave no picture of the scene of the screenshot overlay. The box of the engine is used.");
+			}
+		}
+		if (root != nullptr) {
+			memdelete(root);
+		}
+		picture_values = nullptr;
+		if (is_drawn) {
+			return OK;
+		}
+	}
+
 	Vector<String> all_lines = fill_placeholders(text, values);
 	all_lines.append_array(make_game_lines(values));
 	if (!all_lines.is_empty()) {
@@ -430,6 +497,7 @@ void ScreenshotOverlayServer::finish() {
 	font.unref();
 	scene.unref();
 	scene_path = String();
+	broken_scene_path = String();
 }
 
 void ScreenshotOverlayServer::_bind_methods() {
