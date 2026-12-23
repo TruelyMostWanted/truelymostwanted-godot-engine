@@ -54,6 +54,7 @@
 #include "core/object/callable_server.h"
 #include "core/object/class_db.h"
 #include "core/object/command_server.h"
+#include "core/object/event_server.h"
 #include "core/object/message_queue.h"
 #include "core/object/script_language.h"
 #include "core/os/os.h"
@@ -899,6 +900,9 @@ void Main::test_cleanup() {
 	}
 	if (CallableServer::get_singleton()) {
 		CallableServer::get_singleton()->finish(); // Truely (#599): registered callables reference scripts.
+	}
+	if (EventServer::get_singleton()) {
+		EventServer::get_singleton()->finish(); // Truely (#921): listeners reference scripts.
 	}
 	if (CommandServer::get_singleton()) {
 		CommandServer::get_singleton()->finish(); // Truely (#646): registered commands may hold script resources.
@@ -5370,6 +5374,12 @@ bool Main::iteration() {
 	if (UserValuesServer::get_singleton()) {
 		UserValuesServer::get_singleton()->process();
 	}
+#ifdef DEBUG_ENABLED
+	// Truely (#2195): sends the recorded events of this frame, before the debugger sends its packets.
+	if (EventServer::get_singleton()) {
+		EventServer::get_singleton()->flush_records();
+	}
+#endif
 
 	if (EngineDebugger::is_active()) {
 		EngineDebugger::get_singleton()->iteration(frame_time, process_ticks, physics_process_ticks, physics_step);
@@ -5539,6 +5549,9 @@ void Main::cleanup(bool p_force) {
 	}
 	if (CallableServer::get_singleton()) {
 		CallableServer::get_singleton()->finish(); // Truely (#599): registered callables reference scripts.
+	}
+	if (EventServer::get_singleton()) {
+		EventServer::get_singleton()->finish(); // Truely (#921): listeners reference scripts.
 	}
 	if (CommandServer::get_singleton()) {
 		CommandServer::get_singleton()->finish(); // Truely (#646): registered commands may hold script resources.

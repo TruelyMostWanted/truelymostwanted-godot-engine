@@ -1618,6 +1618,9 @@
 		<member name="EngineSettingsServer" type="EngineSettingsServer" setter="" getter="">
 			The [EngineSettingsServer] singleton.
 		</member>
+		<member name="EventServer" type="EventServer" setter="" getter="">
+			The [EventServer] singleton.
+		</member>
 		<member name="FilesManifestServer" type="FilesManifestServer" setter="" getter="">
 			The [FilesManifestServer] singleton.
 		</member>
