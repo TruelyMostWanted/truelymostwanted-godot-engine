@@ -87,6 +87,8 @@ public:
 	PackedStringArray get_token_names() const;
 
 	static Ref<ColorTokens> create_default();
+	// C++ only. The role of AccessibilityColorScheme that gives this name its color, or an empty name.
+	static StringName get_scheme_role(const StringName &p_token);
 
 	ColorTokens();
 };

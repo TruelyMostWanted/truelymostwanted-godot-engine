@@ -70,8 +70,6 @@ private:
 	bool window_focused = true;
 
 	ColorTokens::Appearance _find_appearance() const;
-	// Asks for the look again and collects its colors. Queues a change if one is different.
-	void _update_colors();
 	void _load_project_tokens();
 	// Adds, sets and removes the global shader parameters, so that they are the names of now.
 	void _update_shader_parameters();
@@ -92,6 +90,9 @@ public:
 	Color get_color(const StringName &p_token, const Color &p_default = Color(1, 0, 1, 1)) const;
 	PackedStringArray get_token_names() const;
 	bool is_dark() const;
+
+	// C++ only. Asks for the look again and collects its colors. Queues a change if one is different.
+	void update_colors();
 
 	// C++ only. Called without arguments before `tokens_changed`, in the order in which they were added.
 	void add_listener(const Callable &p_callback);
