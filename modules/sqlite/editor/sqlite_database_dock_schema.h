@@ -47,7 +47,7 @@ public:
 	// One column of a table as the dock and the Create Table window edit it (#1616).
 	struct ColumnSpec {
 		String name;
-		String type = "TEXT"; // As written, for example `DECIMAL(10, 2)`. Empty: no type.
+		String type; // As written, for example `DECIMAL(10, 2)`. Empty: no type.
 		String default_sql; // SQL text as in `DEFAULT <default_sql>`; empty: none.
 		bool not_null = false;
 		Key key = Key::NONE;

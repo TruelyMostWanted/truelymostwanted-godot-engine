@@ -151,6 +151,7 @@ void SQLiteNewTableDialog::_item_edited() {
 		if (!name.is_empty() && name != TTR("new column...")) {
 			SQLiteDatabaseDockSchema::ColumnSpec spec;
 			spec.name = name;
+			spec.type = "TEXT";
 			columns.push_back(spec);
 		}
 	} else if (column == TREE_COLUMN_NAME) {
@@ -189,6 +190,7 @@ void SQLiteNewTableDialog::_item_mouse_selected(const Vector2 &p_position, Mouse
 
 void SQLiteNewTableDialog::_add_column() {
 	SQLiteDatabaseDockSchema::ColumnSpec spec;
+	spec.type = "TEXT";
 	int number = columns.size() + 1;
 	bool taken = true;
 	while (taken) {
@@ -243,6 +245,7 @@ void SQLiteNewTableDialog::_from_selected(int p_index) {
 			columns.clear();
 			SQLiteDatabaseDockSchema::ColumnSpec spec;
 			spec.name = "id";
+			spec.type = "TEXT";
 			spec.key = SQLiteDatabaseDockSchema::Key::PRIMARY;
 			spec.not_null = true;
 			columns.push_back(spec);

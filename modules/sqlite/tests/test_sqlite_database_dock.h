@@ -866,6 +866,7 @@ static const char *SWORDS_SQL = R"(CREATE TABLE swords (
 TEST_CASE("[SQLiteDatabaseDock] New Table: the example of the data model is read into every field (#1627)") {
 	using Key = SQLiteDatabaseDockSchema::Key;
 	const SQLiteDatabaseDockSchema::TableSpec table = _read_table(SWORDS_SQL);
+	CHECK(SQLiteDatabaseDockSchema::ColumnSpec().type.is_empty()); // A field left out is empty.
 	CHECK(table.name == "swords");
 	CHECK_FALSE(table.list_locked);
 	CHECK(table.options.is_empty());
