@@ -38,9 +38,18 @@
 #include "servers/audio/audio_server.h"
 #include "servers/rendering/rendering_server.h"
 
+// The mixer runs in steps, and a drawn frame can fall between two of them. After this time without samples the output sleeps.
+static constexpr double SILENCE_AFTER = 0.25;
+// Free steps of the mixer in the buffer, so that it never writes where the texture reads.
+static constexpr uint32_t FREE_STEPS = 4;
+
 AudioSpectrumTexture::AudioSpectrumTexture() {
 	bus = SceneStringName(Master);
 	_clear_levels();
+
+	if (RenderingServer::get_singleton()) {
+		RS::get_singleton()->connect("frame_pre_draw", callable_mp(this, &AudioSpectrumTexture::_update_frame));
+	}
 
 	if (Engine::get_singleton()->is_editor_hint() && AudioServer::get_singleton()) {
 		// The inspector lists the buses.
@@ -50,6 +59,9 @@ AudioSpectrumTexture::AudioSpectrumTexture() {
 }
 
 AudioSpectrumTexture::~AudioSpectrumTexture() {
+	if (!tap.samples.is_empty() && AudioServer::get_singleton()) {
+		AudioServer::get_singleton()->remove_tap(&tap);
+	}
 	if (texture.is_valid()) {
 		ERR_FAIL_NULL(RenderingServer::get_singleton());
 		RS::get_singleton()->free_rid(texture);
@@ -66,6 +78,8 @@ void AudioSpectrumTexture::_clear_levels() {
 		pixel.right = silence;
 		pixel.alpha = opaque;
 	}
+	bands.clear();
+	bands.resize_initialized(width);
 
 	if (texture.is_valid()) {
 		RID new_texture = RS::get_singleton()->texture_2d_create(get_image());
@@ -74,11 +88,174 @@ void AudioSpectrumTexture::_clear_levels() {
 	}
 }
 
+void AudioSpectrumTexture::_update_frame() {
+	if (AudioServer::get_singleton()) {
+		_update_picture(Engine::get_singleton()->get_process_step());
+	}
+}
+
+void AudioSpectrumTexture::_update_picture(double p_delta) {
+	_update_tap();
+
+	const uint64_t written = tap.written.get();
+	time_without_samples = written == last_written ? time_without_samples + p_delta : 0.0;
+	const bool silent = time_without_samples > SILENCE_AFTER;
+
+	bool new_picture = false;
+	if (mode == MODE_SPECTRUM) {
+		_update_bands(written, silent, p_delta);
+		for (int i = 0; i < width; i++) {
+			const Vector2 &band = bands[i];
+			new_picture = _set_level(i, MAX(band.x, band.y), band.x, band.y) || new_picture;
+		}
+	} else {
+		const uint32_t frames = MAX(1, int(Math::round(waveform_length * mix_rate)));
+		_read_latest(silent ? source_start : written, frames);
+		for (int i = 0; i < width; i++) {
+			// Evenly spread over the samples, the last pixel is the newest one.
+			const float position = width > 1 ? float(double(frames - 1) * i / (width - 1)) : float(frames - 1);
+			const uint32_t before = MIN(uint32_t(position), frames - 1);
+			const AudioFrame &from = latest[before];
+			const AudioFrame &to = latest[MIN(before + 1, frames - 1)];
+			const float weight = position - before;
+			const float left = Math::lerp(from.left, to.left, weight);
+			const float right = Math::lerp(from.right, to.right, weight);
+			new_picture = _set_level(i, 0.5f + 0.25f * (left + right), 0.5f + 0.5f * left, 0.5f + 0.5f * right) || new_picture;
+		}
+	}
+	last_written = written;
+
+	// An idle texture uploads nothing.
+	if (new_picture && texture.is_valid()) {
+		RS::get_singleton()->texture_2d_update(texture, get_image());
+	}
+}
+
+// Tells the mixer the source. Makes the buffer larger when a setting or the output device needs it.
+void AudioSpectrumTexture::_update_tap() {
+	AudioServer *audio_server = AudioServer::get_singleton();
+	const float current_mix_rate = audio_server->get_mix_rate();
+	const uint32_t fft_frames = 2 * (256 << int(fft_size));
+	const uint32_t waveform_frames = uint32_t(Math::ceil(waveform_length * current_mix_rate)) + 1;
+	const uint32_t frames = MAX(fft_frames, waveform_frames) + FREE_STEPS * audio_server->thread_get_mix_buffer_size();
+
+	if (tap.samples.size() < frames || mix_rate != current_mix_rate) {
+		if (!tap.samples.is_empty()) {
+			audio_server->remove_tap(&tap);
+		}
+		tap.resize(frames);
+		audio_server->add_tap(&tap);
+		mix_rate = current_mix_rate;
+		source_changed = true;
+	}
+
+	if (source_changed) {
+		source_changed = false;
+		analyzer.unref();
+		audio_server->set_tap_bus(&tap, bus);
+		source_start = tap.written.get();
+	}
+}
+
+void AudioSpectrumTexture::_read_latest(uint64_t p_written, uint32_t p_frames) {
+	const uint32_t mask = tap.samples.size() - 1;
+	const uint64_t available = p_written - source_start;
+	latest.resize(p_frames);
+	for (uint32_t i = 0; i < p_frames; i++) {
+		const uint32_t back = p_frames - i;
+		latest[i] = back <= available ? tap.samples[uint32_t(p_written - back) & mask] : AudioFrame(0, 0);
+	}
+}
+
+// The magnitude between two steps of the analyzer. Without the blend, narrow bands next to each other would be equal.
+Vector2 AudioSpectrumTexture::_get_magnitude_at(float p_position) const {
+	const int last_step = (256 << int(fft_size)) - 1;
+	const float step_width = mix_rate * 0.5f / float(last_step + 1);
+	const float position = MIN(p_position, float(last_step));
+	const int step = int(position);
+	const float before = (step + 0.5f) * step_width;
+	const float after = (MIN(step + 1, last_step) + 0.5f) * step_width;
+	return analyzer->get_magnitude_for_frequency_range(before, before).lerp(analyzer->get_magnitude_for_frequency_range(after, after), position - step);
+}
+
+// Decibels from the smaller to the larger limit become 0 to 1.
+Vector2 AudioSpectrumTexture::_get_loudness(const Vector2 &p_magnitude) const {
+	const float from = MIN(min_db, max_db);
+	const float to = MAX(min_db, max_db);
+	Vector2 loudness;
+	for (int i = 0; i < 2; i++) {
+		const float db = Math::linear_to_db(float(p_magnitude[i]));
+		loudness[i] = from == to ? (db >= from ? 1.0f : 0.0f) : CLAMP((db - from) / (to - from), 0.0f, 1.0f);
+	}
+	return loudness;
+}
+
+void AudioSpectrumTexture::_update_bands(uint64_t p_written, bool p_silent, double p_delta) {
+	const int steps = 256 << int(fft_size);
+	if (analyzer.is_null() || p_written != last_written) {
+		if (analyzer.is_null()) {
+			Ref<AudioEffectSpectrumAnalyzer> effect;
+			effect.instantiate();
+			effect->set_buffer_length(0.1f);
+			effect->set_fft_size(fft_size);
+			analyzer = effect->instantiate();
+		}
+		// Exactly the samples of one run.
+		_read_latest(p_written, 2 * steps);
+		analyzer->process(latest.ptr(), latest.ptr(), latest.size());
+	}
+
+	const float step_width = mix_rate * 0.5f / float(steps);
+	const float first_frequency = MIN(min_frequency, max_frequency);
+	const float range = MAX(min_frequency, max_frequency) / first_frequency;
+	// Both ends of a band, in steps of the analyzer.
+	float begin = first_frequency / step_width;
+	Vector2 begin_magnitude = _get_magnitude_at(begin);
+	for (int i = 0; i < width; i++) {
+		const float end = first_frequency * Math::pow(range, float(i + 1) / width) / step_width;
+		const Vector2 end_magnitude = _get_magnitude_at(end);
+
+		Vector2 target;
+		if (!p_silent && begin < steps) { // Nothing is above half the mix rate.
+			Vector2 magnitude = begin_magnitude.max(end_magnitude);
+			const int first_step = int(Math::ceil(begin));
+			const int last_step = int(MIN(end, float(steps - 1)));
+			if (first_step <= last_step) {
+				magnitude = magnitude.max(analyzer->get_magnitude_for_frequency_range((first_step + 0.5f) * step_width, (last_step + 0.5f) * step_width));
+			}
+			target = _get_loudness(magnitude);
+		}
+
+		Vector2 &band = bands[i];
+		for (int side = 0; side < 2; side++) {
+			const float time = target[side] > band[side] ? rise_time : fall_time;
+			band[side] = time > 0.0f ? Math::move_toward(float(band[side]), float(target[side]), float(p_delta / time)) : float(target[side]);
+		}
+
+		begin = end;
+		begin_magnitude = end_magnitude;
+	}
+}
+
+// Returns true if the pixel is not the same as before.
+bool AudioSpectrumTexture::_set_level(uint32_t p_index, float p_both, float p_left, float p_right) {
+	AudioSpectrumPixel &pixel = levels[p_index];
+	const uint16_t both = Math::make_half_float(CLAMP(p_both, 0.0f, 1.0f));
+	const uint16_t left = Math::make_half_float(CLAMP(p_left, 0.0f, 1.0f));
+	const uint16_t right = Math::make_half_float(CLAMP(p_right, 0.0f, 1.0f));
+	const bool changed = pixel.both != both || pixel.left != left || pixel.right != right;
+	pixel.both = both;
+	pixel.left = left;
+	pixel.right = right;
+	return changed;
+}
+
 void AudioSpectrumTexture::set_bus(const StringName &p_bus) {
 	if (bus == p_bus) {
 		return;
 	}
 	bus = p_bus;
+	source_changed = true;
 	emit_changed();
 }
 
@@ -121,6 +298,7 @@ void AudioSpectrumTexture::set_fft_size(AudioEffectSpectrumAnalyzer::FFTSize p_f
 		return;
 	}
 	fft_size = p_fft_size;
+	analyzer.unref();
 	emit_changed();
 }
 

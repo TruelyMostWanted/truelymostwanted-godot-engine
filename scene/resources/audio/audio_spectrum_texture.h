@@ -32,6 +32,7 @@
 
 #include "core/templates/local_vector.h"
 #include "scene/resources/texture.h"
+#include "servers/audio/audio_tap.h"
 #include "servers/audio/effects/audio_effect_spectrum_analyzer.h"
 
 // One pixel of an AudioSpectrumTexture, as it is uploaded: four half floats (`Image::FORMAT_RGBAH`).
@@ -48,6 +49,8 @@ static_assert(sizeof(AudioSpectrumPixel) == 8);
 // Saved: the settings only, never the picture.
 class AudioSpectrumTexture : public Texture2D {
 	GDCLASS(AudioSpectrumTexture, Texture2D);
+
+	friend class TestAudioSpectrumTextureAccessor;
 
 public:
 	enum DataMode {
@@ -71,7 +74,27 @@ private:
 	LocalVector<AudioSpectrumPixel> levels; // The picture, `width` pixels.
 	mutable RID texture;
 
+	// The source. The mixer writes into the buffer, everything else runs on the main thread, once per drawn frame.
+	AudioTap tap; // Empty until the first drawn frame.
+	float mix_rate = 0.0f;
+	bool source_changed = true;
+	uint64_t source_start = 0; // Samples before this number belong to an earlier source.
+	uint64_t last_written = 0;
+	double time_without_samples = 0.0;
+	LocalVector<AudioFrame> latest; // The newest samples, the last one is the newest.
+
+	Ref<AudioEffectSpectrumAnalyzerInstance> analyzer; // On no bus.
+	LocalVector<Vector2> bands; // Left and right after the smoothing. A half float is too coarse for slow falls.
+
 	void _clear_levels();
+	void _update_frame();
+	void _update_picture(double p_delta);
+	void _update_tap();
+	void _read_latest(uint64_t p_written, uint32_t p_frames);
+	Vector2 _get_magnitude_at(float p_position) const;
+	Vector2 _get_loudness(const Vector2 &p_magnitude) const;
+	void _update_bands(uint64_t p_written, bool p_silent, double p_delta);
+	bool _set_level(uint32_t p_index, float p_both, float p_left, float p_right);
 
 protected:
 	static void _bind_methods();
