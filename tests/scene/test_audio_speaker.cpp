@@ -136,9 +136,10 @@ TEST_CASE("[SceneTree][Audio][AudioSpeaker] REQ-14: All channels of the bus stay
 	mixer.play("DJ", { AudioFrame(0.4, 0.2), AudioFrame(0.1, 0.8), AudioFrame(0.3, 0.5), AudioFrame(0.6, 0.7) });
 	AudioSpeaker *speaker = memnew(AudioSpeaker);
 	speaker->set_bus("DJ");
+	speaker->set_volume_linear(0.5); // Without the speaker the bus would be twice as loud.
 	SceneTree::get_singleton()->get_root()->add_child(speaker);
 	mixer.mix_block();
-	CHECK(are_levels_equal(mixer.get_levels(), { 0.4, 0.2, 0.1, 0.8, 0.3, 0.5, 0.6, 0.7 }));
+	CHECK(are_levels_equal(mixer.get_levels(), { 0.2, 0.1, 0.05, 0.4, 0.15, 0.25, 0.3, 0.35 }));
 	memdelete(speaker);
 }
 

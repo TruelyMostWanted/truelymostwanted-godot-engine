@@ -74,6 +74,10 @@ public:
 		SpeakerVolumes previous_volumes;
 		AudioFilterSW::Processor filter_process[AuSC::MAX_CHANNELS_PER_BUS * 2];
 		std::atomic<State> state = PLAYING;
+		// Only accessed on the audio thread: the state at the start of the mix step, so that the bus and its speakers change in the same step.
+		// A speaker that arrives during a step waits for the next one.
+		State mix_state = AWAITING_DELETION;
+		uint64_t removed_msec = 0; // Only accessed on the main thread.
 		std::atomic<AuSE::StereoSide> stereo_side = AuSE::STEREO_SIDE_BOTH;
 		// With a place, the bus is played as one signal. Without, its channels stay as they are.
 		bool positioned = false;
@@ -83,6 +87,8 @@ public:
 
 private:
 	static constexpr uint64_t AUDIO_DRIVER_SLEEP_DELAY_MSEC = 3000;
+	// Much longer than the time between two mix steps. After it nothing is mixed, so a removed speaker needs no fade-out.
+	static constexpr uint64_t SPEAKER_FADE_OUT_LIMIT_MSEC = 500;
 
 	uint64_t mix_time = 0;
 	int mix_size = 0;
@@ -217,7 +223,7 @@ private:
 	Vector<Vector<AudioFrame>> master_output;
 	bool master_output_used = false;
 	void _resize_master_output();
-	bool _has_bus_speaker(const StringName &p_bus, bool p_include_fading_out);
+	bool _is_mixing_bus_speaker(const StringName &p_bus, bool p_include_fading_out);
 	void _mix_bus_speakers(Bus *p_bus, const Bus *p_send);
 	void _mix_down_bus(Bus *p_bus, AuSE::StereoSide p_side_start, AuSE::StereoSide p_side_final, AudioFrame *r_buffer) const;
 	void _silence_speakers_without_bus();
@@ -333,6 +339,8 @@ public:
 	void set_bus_speaker_volumes(BusSpeaker *p_speaker, const SpeakerVolumes &p_volumes);
 	void set_bus_speaker_stereo_side(BusSpeaker *p_speaker, AuSE::StereoSide p_stereo_side);
 	void remove_bus_speaker(BusSpeaker *p_speaker);
+	// Removed speakers count until they are freed.
+	int get_bus_speaker_count();
 	// If the way from the bus to `Master` meets a speaker or a bus that is not automatic. Samples skip the mixer, so they never reach these.
 	bool is_bus_streamed(const StringName &p_bus);
 	// The same for any of the buses on which a started playback plays.
