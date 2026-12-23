@@ -685,17 +685,27 @@ TEST_CASE("[SceneTree][TileMapCells] REQ-17: wrong values on a sharing layer cha
 }
 
 TEST_CASE("[SceneTree][TileMapCells] REQ-5: a layer without shared cells is saved as before") {
+	// Six wall cells: above 64 bytes the file holds base64.
+	const Vector<uint8_t> long_data = {
+		0, 0,
+		0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0,
+		1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0,
+		2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0,
+		3, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0,
+		4, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0,
+		5, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0
+	};
 	Node2D *level = memnew(Node2D);
 	level->set_name("Level");
 	TileMapLayer *walls = memnew(TileMapLayer);
 	walls->set_name("Walls");
 	level->add_child(walls);
 	walls->set_owner(level);
-	walls->set_tile_map_data_from_array(make_wall_data());
+	walls->set_tile_map_data_from_array(long_data);
 	walls->set_meta(EXITS_META, make_exits(Vector2i(1, 0), 11));
 
 	const String text = save_scene(level, TestUtils::get_temp_path("tile_map_cells_own.tscn"));
-	CHECK(text.contains("\ntile_map_data = PackedByteArray(\"AAAAAAAAAAABAAAAAAABAAAAAAABAAAAAAA=\")\n"));
+	CHECK(text.contains("\ntile_map_data = PackedByteArray(\"AAAAAAAAAAABAAAAAAABAAAAAAABAAAAAAACAAAAAAABAAAAAAADAAAAAAABAAAAAAAEAAAAAAABAAAAAAAFAAAAAAABAAAAAAA=\")\n"));
 	CHECK(text.contains("\nmetadata/path_graph_neighbors = {\nVector2i(1, 0): 11\n}\n"));
 	CHECK_FALSE(text.contains("shared_cells"));
 	CHECK_FALSE(text.contains("TileMapCells"));
@@ -710,7 +720,7 @@ TEST_CASE("[SceneTree][TileMapCells] REQ-5: a layer without shared cells is save
 	walls->set_shared_cells(walls->copy_cells());
 	walls->set_shared_cells(Ref<TileMapCells>());
 	const String stopped = save_scene(level, TestUtils::get_temp_path("tile_map_cells_stopped.tscn"));
-	CHECK(stopped.contains("\ntile_map_data = PackedByteArray(\"AAAAAAAAAAABAAAAAAABAAAAAAABAAAAAAA=\")\n"));
+	CHECK(stopped.contains("\ntile_map_data = PackedByteArray(\"AAAAAAAAAAABAAAAAAABAAAAAAABAAAAAAACAAAAAAABAAAAAAADAAAAAAABAAAAAAAEAAAAAAABAAAAAAAFAAAAAAABAAAAAAA=\")\n"));
 	CHECK(stopped.contains("\nmetadata/path_graph_neighbors = {\nVector2i(1, 0): 11\n}\n"));
 	CHECK_FALSE(stopped.contains("shared_cells"));
 
