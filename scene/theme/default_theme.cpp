@@ -1071,6 +1071,15 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_stylebox(SceneStringName(panel), "TimeSpanDialog", make_flat_stylebox(style_popup_color, Math::round(8 * scale), Math::round(10 * scale), Math::round(8 * scale), Math::round(8 * scale), 0));
 	theme->set_constant("buttons_min_width", "TimeSpanDialog", Math::round(72 * scale));
 
+	// DateTimeDialog (fork, #2432). Looks like TimeSpanDialog.
+
+	theme->set_stylebox("embedded_border", "DateTimeDialog", sb_expand(make_flat_stylebox(style_popup_color, 10, 28, 10, 8), 8, 36, 8, 6));
+	theme->set_stylebox("embedded_unfocused_border", "DateTimeDialog", sb_expand(make_flat_stylebox(style_popup_hover_color, 10, 28, 10, 8), 8, 36, 8, 6));
+	theme->set_constant("close_h_offset", "DateTimeDialog", Math::round(20 * scale));
+	theme->set_constant("close_v_offset", "DateTimeDialog", Math::round(26 * scale));
+	theme->set_stylebox(SceneStringName(panel), "DateTimeDialog", make_flat_stylebox(style_popup_color, Math::round(8 * scale), Math::round(10 * scale), Math::round(8 * scale), Math::round(8 * scale), 0));
+	theme->set_constant("buttons_min_width", "DateTimeDialog", Math::round(72 * scale));
+
 	// ItemList
 
 	theme->set_stylebox(SceneStringName(panel), "ItemList", make_flat_stylebox(style_normal_color));
