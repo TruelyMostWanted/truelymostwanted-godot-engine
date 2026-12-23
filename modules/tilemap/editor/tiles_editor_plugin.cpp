@@ -500,7 +500,9 @@ void EditorInspectorPluginTileMapCells::_undo_redo_inspector_callback(Object *p_
 
 EditorInspectorPluginTileMapCells::EditorInspectorPluginTileMapCells() {
 	if (EditorNode::get_singleton()) { // Not in unit tests.
-		EditorNode::get_editor_data().add_undo_redo_inspector_hook_callback(callable_mp(this, &EditorInspectorPluginTileMapCells::_undo_redo_inspector_callback));
+		const Callable callback = callable_mp(this, &EditorInspectorPluginTileMapCells::_undo_redo_inspector_callback);
+		EditorNode::get_editor_data().add_undo_redo_inspector_hook_callback(callback);
+		EditorNode::get_editor_data().add_property_undo_callback(callback);
 	}
 }
 
