@@ -1048,6 +1048,24 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_constant("v_separation", "DataTableGrid", Math::round(4 * scale));
 	theme->set_constant("row_header_max_width", "DataTableGrid", Math::round(200 * scale));
 
+	// Chart, ChartLegend (fork, #937). Series 1 to 4 are measured on the mockup.
+
+	const Color chart_series_colors[] = { Color::hex(0x4cc2ffff), Color::hex(0xffb545ff), Color::hex(0x5fd38dff), Color::hex(0xff8ab5ff), Color::hex(0xb39dffff), Color::hex(0xff7b6bff), Color::hex(0x4fd8c8ff), Color::hex(0xd8d86aff) };
+	for (int i = 0; i < 8; i++) {
+		theme->set_color(vformat("series_%d_color", i + 1), "Chart", chart_series_colors[i]);
+	}
+	theme->set_color(SceneStringName(font_color), "Chart", Color::hex(0xb4b4b4ff));
+	theme->set_stylebox(SceneStringName(panel), "Chart", make_flat_stylebox(Color::hex(0x222222ff), 10, 8, 10, 8));
+	theme->set_font(SceneStringName(font), "Chart", Ref<Font>());
+	theme->set_font_size(SceneStringName(font_size), "Chart", -1);
+	theme->set_constant("marker_size", "Chart", Math::round(8 * scale));
+
+	theme->set_color(SceneStringName(font_color), "ChartLegend", Color(1, 1, 1));
+	theme->set_font(SceneStringName(font), "ChartLegend", Ref<Font>());
+	theme->set_font_size(SceneStringName(font_size), "ChartLegend", -1);
+	theme->set_constant("h_separation", "ChartLegend", Math::round(20 * scale));
+	theme->set_constant("v_separation", "ChartLegend", Math::round(4 * scale));
+
 	// LocalePicker (fork, #789).
 
 	theme->set_constant("list_separation", "LocalePicker", Math::round(8 * scale));

@@ -64,6 +64,8 @@
 #include "scene/gui/button.h"
 #include "scene/gui/callable_button.h"
 #include "scene/gui/center_container.h"
+#include "scene/gui/chart.h"
+#include "scene/gui/chart_legend.h"
 #include "scene/gui/check_box.h"
 #include "scene/gui/check_button.h"
 #include "scene/gui/clock_label.h"
@@ -764,6 +766,8 @@ void register_scene_types() {
 	GDREGISTER_CLASS(StatisticLabel); // Fork: shows one statistic (#651).
 	GDREGISTER_CLASS(ClockLabel); // Fork: shows a clock of TimeServer (#790).
 	GDREGISTER_CLASS(TimerLabel); // Fork: shows a Timer (#790).
+	GDREGISTER_ABSTRACT_CLASS(Chart); // Fork: the base of all charts (#937).
+	GDREGISTER_CLASS(ChartLegend); // Fork: which series of a chart is which (#937).
 	GDREGISTER_CLASS(StatisticsView); // Fork: read-only table of all statistics (#651).
 	GDREGISTER_CLASS(AchievementItem); // Fork: shows one achievement (#652).
 	GDREGISTER_CLASS(AchievementView); // Fork: list of all achievements (#652).

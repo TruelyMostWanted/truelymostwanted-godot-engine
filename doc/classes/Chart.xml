@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="Chart" inherits="Control" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Abstract base class for all kinds of charts.
+	</brief_description>
+	<description>
+		[Chart] is what all kinds of charts share. You cannot add it to a scene, as with [Range]. Choose the kind by what you show:
+		- How something changes, such as money over time: [code]LineChart[/code]
+		- Single things, such as what each item earned: [code]BarChart[/code]
+		- How two numbers belong together, such as price and damage: [code]ScatterChart[/code]
+		- Parts of a whole, such as where the income came from: [code]PieChart[/code]
+		- Several abilities of a few things, such as two heroes: [code]RadarChart[/code]
+		[b]Data:[/b] each [ChartSeries] is one line, one row of bars, one group of points, one slice or one shape. The first one is drawn first.
+		[b]Change the kind:[/b] "Change Type" in the scene dock keeps the series. The axes stay only between kinds with an x axis and a y axis.
+		[b]Colors:[/b] the first eight series get eight colors of the theme. With several series, each one also has its own [member ChartSeries.marker].
+		[b]Gaps:[/b] a value that is [constant @GDScript.NAN] or [constant @GDScript.INF] is not drawn.
+		[b]Tooltip:[/b] the mouse on a point, bar or slice shows title, value and place, such as [code]Anna: 160 G (3)[/code]. If you set [code]tooltip_text[/code], your text is shown instead. Touch has no tooltip.
+		[b]Live data:[/b] change a series as often as you like, the chart is drawn at most once per frame. The methods always use the newest data, also before the next frame.
+		[b]Focus:[/b] none. A chart that only shows is no stop for keys and gamepad.
+		[b]Screen reader:[/b] reads for each series its title and its first, last, lowest and highest value.
+		[b]Languages:[/b] all titles go through the translations of the game.
+		Like every control in the scene tree, use it only on the main thread. From another thread, use [code]call_deferred()[/code]. It works the same on all platforms and on the web.
+	</description>
+	<tutorials>
+		<link title="Charts">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Charts</link>
+	</tutorials>
+	<methods>
+		<method name="add_series">
+			<return type="void" />
+			<param index="0" name="series" type="ChartSeries" />
+			<description>
+				Adds a series after the others. On invalid input: [code]null[/code], or a series the chart has already, gives an error in the console and changes nothing.
+			</description>
+		</method>
+		<method name="get_series_at_position" qualifiers="const">
+			<return type="ChartSeries" />
+			<param index="0" name="position" type="Vector2" />
+			<description>
+				Returns the series at a place in the control, such as the mouse position, or [code]null[/code] if there is none. It is the one the tooltip tells about: the nearest point, the bar or the slice. Use it for a click. On invalid input: [constant @GDScript.NAN] or [constant @GDScript.INF] gives an error in the console and [code]null[/code].
+			</description>
+		</method>
+		<method name="get_series_color" qualifiers="const">
+			<return type="Color" />
+			<param index="0" name="series" type="ChartSeries" />
+			<description>
+				Returns the color the chart draws this series with: its own, or the one from the theme. On invalid input: [code]null[/code], or a series the chart does not have, gives an error in the console and white.
+			</description>
+		</method>
+		<method name="remove_series">
+			<return type="void" />
+			<param index="0" name="series" type="ChartSeries" />
+			<description>
+				Removes a series. It keeps its data. The automatic colors of those after it move up. On invalid input: [code]null[/code], or a series the chart does not have, gives an error in the console and changes nothing.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="series" type="ChartSeries[]" setter="set_series" getter="get_series" default="[]">
+			What the chart shows. Set the whole list, or use [method add_series] and [method remove_series]: [code]chart.series.append(...)[/code] changes only a copy. On invalid input: an empty entry is skipped without an error, so you can fill the list in the inspector. The same series twice is drawn twice.
+		</member>
+	</members>
+	<theme_items>
+		<theme_item name="font_color" data_type="color" type="Color" default="Color(0.7058824, 0.7058824, 0.7058824, 1)">
+			Labels, and the texts beside slices.
+		</theme_item>
+		<theme_item name="series_1_color" data_type="color" type="Color" default="Color(0.29803923, 0.7607843, 1, 1)">
+			Colors of the series that have no own color, in the order of [member series]. The ninth one starts again with the first color.
+		</theme_item>
+		<theme_item name="series_2_color" data_type="color" type="Color" default="Color(1, 0.70980394, 0.27058825, 1)">
+			Colors of the series that have no own color, in the order of [member series]. The ninth one starts again with the first color.
+		</theme_item>
+		<theme_item name="series_3_color" data_type="color" type="Color" default="Color(0.37254903, 0.827451, 0.5529412, 1)">
+			Colors of the series that have no own color, in the order of [member series]. The ninth one starts again with the first color.
+		</theme_item>
+		<theme_item name="series_4_color" data_type="color" type="Color" default="Color(1, 0.5411765, 0.70980394, 1)">
+			Colors of the series that have no own color, in the order of [member series]. The ninth one starts again with the first color.
+		</theme_item>
+		<theme_item name="series_5_color" data_type="color" type="Color" default="Color(0.7019608, 0.6156863, 1, 1)">
+			Colors of the series that have no own color, in the order of [member series]. The ninth one starts again with the first color.
+		</theme_item>
+		<theme_item name="series_6_color" data_type="color" type="Color" default="Color(1, 0.48235294, 0.41960785, 1)">
+			Colors of the series that have no own color, in the order of [member series]. The ninth one starts again with the first color.
+		</theme_item>
+		<theme_item name="series_7_color" data_type="color" type="Color" default="Color(0.30980393, 0.84705883, 0.78431374, 1)">
+			Colors of the series that have no own color, in the order of [member series]. The ninth one starts again with the first color.
+		</theme_item>
+		<theme_item name="series_8_color" data_type="color" type="Color" default="Color(0.84705883, 0.84705883, 0.41568628, 1)">
+			Colors of the series that have no own color, in the order of [member series]. The ninth one starts again with the first color.
+		</theme_item>
+		<theme_item name="marker_size" data_type="constant" type="int" default="8">
+			Width of a marker in pixels. A negative number counts as 0.
+		</theme_item>
+		<theme_item name="font" data_type="font" type="Font">
+			Font of all texts.
+		</theme_item>
+		<theme_item name="font_size" data_type="font_size" type="int">
+			Size of all texts.
+		</theme_item>
+		<theme_item name="panel" data_type="style" type="StyleBox">
+			Background.
+		</theme_item>
+	</theme_items>
+</class>
