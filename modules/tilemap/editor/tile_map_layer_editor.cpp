@@ -835,6 +835,12 @@ bool TileMapLayerEditorTilesPlugin::forward_canvas_gui_input(const Ref<InputEven
 	return false;
 }
 
+bool TileMapLayerEditorTilesPlugin::is_paint_tool_active() const {
+	return (tiles_bottom_panel->is_visible_in_tree() || patterns_mc->is_visible_in_tree()) &&
+			CanvasItemEditor::get_singleton()->get_current_tool() == CanvasItemManipulator::TOOL_SELECT &&
+			tool_buttons_group->get_pressed_button() != select_tool_button;
+}
+
 void TileMapLayerEditorTilesPlugin::forward_canvas_draw_over_viewport(Control *p_overlay) {
 	const TileMapLayer *edited_layer = _get_edited_layer();
 	Ref<TileSet> tile_set = edited_layer->get_tile_set();
@@ -3182,6 +3188,10 @@ bool TileMapLayerEditorTerrainsPlugin::forward_canvas_gui_input(const Ref<InputE
 	return false;
 }
 
+bool TileMapLayerEditorTerrainsPlugin::is_paint_tool_active() const {
+	return main_box_container->is_visible_in_tree() && CanvasItemEditor::get_singleton()->get_current_tool() == CanvasItemManipulator::TOOL_SELECT;
+}
+
 void TileMapLayerEditorTerrainsPlugin::forward_canvas_draw_over_viewport(Control *p_overlay) {
 	const TileMapLayer *edited_layer = _get_edited_layer();
 	Ref<TileSet> tile_set = edited_layer->get_tile_set();
@@ -4437,7 +4447,10 @@ bool TileMapLayerEditor::forward_canvas_gui_input(const Ref<InputEvent> &p_event
 	}
 
 	if (painting_blocked) {
-		return false; // Like a layer that cannot be edited: the 2D editor gets the input.
+		// A click that would paint does nothing, so the layer stays selected and the note with the reason visible.
+		// The 2D editor gets all other input, like for a layer that cannot be edited.
+		const Ref<InputEventMouseButton> mb = p_event;
+		return mb.is_valid() && mb->is_pressed() && mb->get_button_index() == MouseButton::LEFT && tabs_plugins[tabs_bar->get_current_tab()]->is_paint_tool_active();
 	}
 
 	return tabs_plugins[tabs_bar->get_current_tab()]->forward_canvas_gui_input(p_event);

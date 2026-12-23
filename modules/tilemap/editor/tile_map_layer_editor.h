@@ -89,6 +89,7 @@ public:
 	}
 
 	virtual bool forward_canvas_gui_input(const Ref<InputEvent> &p_event) { return false; }
+	virtual bool is_paint_tool_active() const { return false; } // A left click in the 2D view would paint.
 	virtual void forward_canvas_draw_over_viewport(Control *p_overlay) {}
 	virtual void tile_set_changed() {}
 	virtual void edit(ObjectID p_tile_map_layer_id) {}
@@ -268,6 +269,7 @@ protected:
 public:
 	virtual Vector<TabData> get_tabs() const override;
 	virtual bool forward_canvas_gui_input(const Ref<InputEvent> &p_event) override;
+	virtual bool is_paint_tool_active() const override;
 	virtual void forward_canvas_draw_over_viewport(Control *p_overlay) override;
 	virtual void update_layout(EditorDock::DockLayout p_layout, int p_slot) override;
 
@@ -367,6 +369,7 @@ private:
 public:
 	virtual Vector<TabData> get_tabs() const override;
 	virtual bool forward_canvas_gui_input(const Ref<InputEvent> &p_event) override;
+	virtual bool is_paint_tool_active() const override;
 	virtual void forward_canvas_draw_over_viewport(Control *p_overlay) override;
 	virtual void update_layout(EditorDock::DockLayout p_layout, int p_slot) override;
 
