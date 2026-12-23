@@ -36,6 +36,7 @@
 #include "servers/settings/settings_server.h"
 
 class Control;
+class TTSPersona;
 class Window;
 
 // Settings domain `accessibility` (#27): UI scale, font size, color scheme, focus outline and spoken focus
@@ -46,7 +47,7 @@ class Window;
 // - `font_size_factor`, `color_scheme` and `focus_outline_width` go into an overlay theme on the root window:
 //   a copy of the root window's previous theme plus the changed items. The project theme stays untouched.
 // - `speak_focused_controls` speaks the focused Control of the root window with TTSServer (#12), unless a
-//   screen reader is active (it would speak the same control).
+//   screen reader is active (it would speak the same control). `speak_toasts` does the same for the toasts of ToastView.
 // - The game-side values are stored and signaled only; helpers like get_animation_duration() apply them.
 // Defaults: reduced motion, reduced transparency and high contrast come from the OS where DisplayServer knows them.
 class AccessibilitySettingsServer : public SettingsServer {
@@ -81,6 +82,7 @@ private:
 	String pushed_custom_color_scheme_path;
 	int pushed_focus_outline_width = 0;
 	bool pushed_speak_focused_controls = false;
+	bool pushed_speak_toasts = false;
 	String pushed_speech_persona;
 
 	Ref<AccessibilityColorScheme> custom_color_scheme; // Loaded from pushed_custom_color_scheme_path.
@@ -111,6 +113,8 @@ private:
 	int _pull_focus_outline_width();
 	void _push_speak_focused_controls(bool p_enabled);
 	bool _pull_speak_focused_controls();
+	void _push_speak_toasts(bool p_enabled);
+	bool _pull_speak_toasts();
 	void _push_speech_persona(const String &p_persona);
 	String _pull_speech_persona();
 
@@ -120,6 +124,7 @@ private:
 	void _fill_overlay_theme(const Ref<Theme> &p_theme) const;
 	void _update_focus_connection();
 	void _on_gui_focus_changed(Control *p_control);
+	Ref<TTSPersona> _get_speech_persona() const;
 
 protected:
 	static void _bind_methods();
@@ -150,6 +155,8 @@ public:
 	int get_focus_outline_width() const;
 	void set_speak_focused_controls(bool p_enabled);
 	bool is_speaking_focused_controls() const;
+	void set_speak_toasts(bool p_enabled);
+	bool is_speaking_toasts() const;
 	void set_speech_persona(const String &p_persona);
 	String get_speech_persona() const;
 
@@ -178,6 +185,8 @@ public:
 	bool is_screen_reader_active() const;
 	static String get_control_speech_text(Control *p_control);
 	int64_t speak_control(Control *p_control);
+	// C++ only, for ToastView: reads a new toast if the player wants it, after other speech.
+	void speak_toast(const String &p_text);
 
 	AccessibilitySettingsServer();
 	~AccessibilitySettingsServer();

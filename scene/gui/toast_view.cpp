@@ -593,8 +593,14 @@ void ToastView::_show_toasts(const LocalVector<Ref<ToastMessage>> &p_toasts) {
 			const Ref<ToastMessage> &toast = item->toast;
 			const String title = atr(toast->get_title());
 			const String text = atr(toast->get_text());
-			item->set_accessibility_name(title.is_empty() || text.is_empty() ? title + text : title + "\n" + text);
+			const String speech = title.is_empty() || text.is_empty() ? title + text : title + "\n" + text;
+			item->set_accessibility_name(speech);
 			item->set_accessibility_live(toast->get_kind() == ToastMessage::KIND_ERROR ? AccessibilityServerEnums::LIVE_ASSERTIVE : AccessibilityServerEnums::LIVE_POLITE);
+			// Not again if it comes back from the queue or from another view. The samples of the editor are not in the queue.
+			AccessibilitySettingsServer *accessibility = AccessibilitySettingsServer::get_singleton();
+			if (accessibility && ToastServer::get_singleton() && ToastServer::get_singleton()->announce_toast(toast)) {
+				accessibility->speak_toast(speech);
+			}
 		}
 	}
 }
