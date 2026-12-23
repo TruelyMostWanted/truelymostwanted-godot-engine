@@ -100,8 +100,20 @@
 		</signal>
 	</signals>
 	<theme_items>
-		<theme_item name="buttons_height" data_type="constant" type="int" default="32">
+		<theme_item name="day_picked_font_color" data_type="color" type="Color" default="Color(0.1, 0.1, 0.1, 1)">
+			The color of the number of the picked day.
+		</theme_item>
+		<theme_item name="buttons_height" data_type="constant" type="int" default="24">
 			The minimum height of the days, the arrows and the buttons of the month in pixels. Use 44 for touch, this also makes the buttons AM/PM, Now and Clear higher. A negative number counts as 0, the buttons are then as high as their text or icon needs.
+		</theme_item>
+		<theme_item name="weekday_font_size" data_type="font_size" type="int" default="13">
+			The font size of the weekdays above the days.
+		</theme_item>
+		<theme_item name="day_picked" data_type="style" type="StyleBox">
+			The background of the picked day.
+		</theme_item>
+		<theme_item name="day_today" data_type="style" type="StyleBox">
+			The frame of the current day.
 		</theme_item>
 	</theme_items>
 </class>

@@ -569,6 +569,7 @@ class EditorPropertyDateTime : public EditorProperty {
 	DateTimePickerButton *button = nullptr;
 	DateTime shown; // While the popup is open, still the date from before.
 
+	void _value_changed();
 	void _popup_closed();
 	void _update_colors(); // In dark themes, this row has its own colors, as EditorPropertyTimeSpan.
 
@@ -577,6 +578,8 @@ protected:
 	void _notification(int p_what);
 
 public:
+	// The format of the longest text that fits into the width, so no date is cut.
+	static String get_fitting_format(const DateTime &p_date, const Ref<Font> &p_font, int p_font_size, float p_width, int64_t p_offset_minutes);
 	virtual void update_property() override;
 	virtual Control *make_custom_tooltip(const String &p_text) const override;
 	EditorPropertyDateTime();

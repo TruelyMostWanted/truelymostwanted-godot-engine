@@ -1057,7 +1057,14 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 
 	// DateTimePicker (fork, #2430).
 
-	theme->set_constant("buttons_height", "DateTimePicker", Math::round(32 * scale));
+	theme->set_constant("buttons_height", "DateTimePicker", Math::round(24 * scale));
+	theme->set_constant("separation", "DateTimePicker", Math::round(8 * scale)); // Above the line with the limit.
+	theme->set_font_size("weekday_font_size", "DateTimePicker", Math::round(13 * scale));
+	theme->set_stylebox("day_picked", "DateTimePicker", make_flat_stylebox(control_font_color));
+	theme->set_color("day_picked_font_color", "DateTimePicker", Color(0.1, 0.1, 0.1));
+	const Ref<StyleBoxFlat> day_today = make_flat_stylebox(Color(0, 0, 0, 0), default_margin, default_margin, default_margin, default_margin, default_corner_radius, false, 1);
+	day_today->set_border_color(Color(1, 1, 1, 0.5));
+	theme->set_stylebox("day_today", "DateTimePicker", day_today);
 
 	// TimeSpanPickerButton (fork, #2109). Looks like an OptionButton.
 

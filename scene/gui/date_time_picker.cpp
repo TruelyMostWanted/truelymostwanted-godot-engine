@@ -187,25 +187,24 @@ void DateTimePicker::_update_visibility() {
 void DateTimePicker::_update_layout() {
 	const int font_size = now->get_theme_font_size(SceneStringName(font_size));
 	content->add_theme_constant_override("gap", Math::round(font_size * 1.25f)); // 20
-	time_gap->set_custom_minimum_size(Size2(Math::round(font_size * 0.25f), 0)); // 4
 
 	// As high as the numbers, only the size for touch makes them higher.
 	const float number_height = fields[UNIT_HOUR]->get_number_height();
 	const int height = theme_cache.buttons_height > number_height * 1.25f ? theme_cache.buttons_height : 0;
 	for (Button *button : { am_pm, now, clear }) {
-		button->set_custom_minimum_size(Size2());
-		const float text_width = button->get_combined_minimum_size().width + Math::round(font_size * 0.5f); // 8
-		button->set_custom_minimum_size(Size2(MAX(text_width, Math::round(font_size * (button == am_pm ? 2.75f : 3.5f))), height)); // 44 or 56
+		button->set_custom_minimum_size(Size2(Math::round(font_size * (button == am_pm ? 2.75f : 3.5f)), height)); // 44 or 56
 	}
 
 	for (VBoxContainer *colon_box : colon_boxes) {
-		Object::cast_to<Control>(colon_box->get_child(1))->set_custom_minimum_size(Size2(Math::round(font_size * 0.25f), 0));
+		Control *colon = Object::cast_to<Control>(colon_box->get_child(1));
+		const Size2 colon_size = Size2(Math::round(font_size * 0.25f), 0); // 4
+		colon->set_custom_minimum_size(colon_size);
+		colon->set_custom_maximum_size(Size2(colon_size.width, -1)); // Else it takes the width of its text if there is room.
 	}
 	for (VBoxContainer *box : { colon_boxes[0], colon_boxes[1], am_pm_box, buttons_box }) {
-		const int separation = box->get_theme_constant(SNAME("separation"));
-		const float center = fields[UNIT_HOUR]->get_buttons_height() + separation + number_height / 2;
+		const float center = fields[UNIT_HOUR]->get_buttons_height() + number_height / 2;
 		const float box_height = Object::cast_to<Control>(box->get_child(1))->get_combined_minimum_size().height;
-		Object::cast_to<Control>(box->get_child(0))->set_custom_minimum_size(Size2(0, MAX(Math::floor(center - box_height / 2) - separation, 0)));
+		Object::cast_to<Control>(box->get_child(0))->set_custom_minimum_size(Size2(0, MAX(Math::floor(center - box_height / 2), 0)));
 	}
 
 	// Below the calendar the time is as wide as it, so the buttons end at the same edge.
@@ -360,6 +359,8 @@ void DateTimePicker::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_THEME_CHANGED: {
 			calendar->set_buttons_height(theme_cache.buttons_height);
+			calendar->set_look(theme_cache.day_picked, theme_cache.day_picked_font_color, theme_cache.day_today, theme_cache.weekday_font_size);
+			content->add_theme_constant_override("line_gap", Math::round(8 * get_theme_default_base_scale()));
 			for (PickerNumberField *field : fields) {
 				field->set_buttons_height(theme_cache.buttons_height);
 			}
@@ -428,6 +429,10 @@ void DateTimePicker::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("value_changed", PropertyInfo(Variant::DATE_TIME, "value")));
 
 	BIND_THEME_ITEM(Theme::DATA_TYPE_CONSTANT, DateTimePicker, buttons_height);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_FONT_SIZE, DateTimePicker, weekday_font_size);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_STYLEBOX, DateTimePicker, day_picked);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_STYLEBOX, DateTimePicker, day_today);
+	BIND_THEME_ITEM(Theme::DATA_TYPE_COLOR, DateTimePicker, day_picked_font_color);
 }
 
 void DateTimePicker::set_value(const DateTime &p_value) {
@@ -648,6 +653,7 @@ DateTimePicker::DateTimePicker() {
 	const auto add_column = [this](const String &p_name) {
 		VBoxContainer *column = memnew(VBoxContainer);
 		column->set_name(p_name);
+		column->add_theme_constant_override("separation", 0); // As in the fields.
 		Control *space = memnew(Control);
 		space->set_name("Space");
 		space->set_mouse_filter(MOUSE_FILTER_IGNORE);
@@ -671,6 +677,7 @@ DateTimePicker::DateTimePicker() {
 		fields[i]->set_name(names[i]);
 		fields[i]->set_two_digits(true);
 		fields[i]->set_max_number(59);
+		fields[i]->set_name_visible(false); // The colon says it already.
 		fields[i]->connect("number_submitted", callable_mp(this, &DateTimePicker::_number_submitted).bind(i));
 		fields[i]->connect("stepped", callable_mp(this, &DateTimePicker::_stepped).bind(i));
 		fields[i]->connect("accepted", callable_mp(this, &DateTimePicker::_accepted));

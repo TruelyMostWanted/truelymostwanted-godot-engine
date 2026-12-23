@@ -38,6 +38,7 @@ class GridContainer;
 class Label;
 class OptionButton;
 class SpinBox;
+class StyleBox;
 
 // Internal: one month of days with its header, a part of DateTimePicker (#2428).
 // A day the player picks is the new day at once, `day_picked` reports it, also if it is the old one. The arrows, the month
@@ -74,6 +75,10 @@ class PickerCalendar : public VBoxContainer {
 	int64_t offset_minutes = DateTime::LOCAL_TIME;
 	int first_weekday = 1;
 	bool editable = true;
+
+	Ref<StyleBox> picked_style;
+	Ref<StyleBox> today_style;
+	Color picked_font_color;
 
 	// Days are counted from 1 January 1970 on the calendar of the zone, a page is year * 12 + month - 1.
 	int64_t picked_day = NO_DAY;
@@ -123,6 +128,8 @@ public:
 	void set_editable(bool p_editable);
 	// Below 0 counts as 0: the buttons are as high as their text needs.
 	void set_buttons_height(int p_height);
+	// From the theme of the picker. The days have no look before.
+	void set_look(const Ref<StyleBox> &p_day_picked, const Color &p_day_picked_font_color, const Ref<StyleBox> &p_day_today, int p_weekday_font_size);
 	// Without a date: the current month.
 	void show_month_of(const DateTime &p_date);
 	// The picked day, or today.

@@ -193,30 +193,35 @@ TEST_CASE("[SceneTree][DateTimePickerButton] Look and places as in the mockup") 
 	CHECK(test.play("button") == "");
 	CHECK(test.is_open());
 	CHECK(test.button->is_pressed());
-	CHECK(test.get_popup_rect() == Rect2i(177, 131, 295, 405)); // In the middle below the button, without a gap.
-	CHECK(test.button->get_picker()->get_size() == Size2(287, 397));
+	CHECK(test.get_popup_rect() == Rect2i(192, 131, 265, 312)); // In the middle below the button, without a gap.
+	CHECK(test.button->get_picker()->get_size() == Size2(249, 296));
 	CHECK(test.get_cell(24)->has_focus());
 	CHECK_FALSE(test.get_scroll()->is_clipping_contents());
 
 	test.button->set_max_value(_utc(24, 20, 0));
 	CHECK(test.play("h 23 Enter") == "24|20:00:00");
-	CHECK(test.get_popup_rect().size.width == 295);
-	CHECK(test.get_popup_rect().size.height > 405); // With the line.
+	CHECK(test.get_popup_rect().size.width == 265);
+	CHECK(test.get_popup_rect().size.height > 312); // With the line.
 	CHECK(test.play("h-") == "24|19:00:00");
-	CHECK(test.get_popup_rect() == Rect2i(177, 131, 295, 405));
+	CHECK(test.get_popup_rect() == Rect2i(192, 131, 265, 312));
 }
 
 TEST_CASE("[SceneTree][DateTimePickerButton] Above the button, in a low and in a small window") {
 	TestButton test;
 	test.button->set_position(Point2(200, 560));
 	CHECK(test.play("button") == "");
-	CHECK(test.get_popup_rect() == Rect2i(177, 155, 295, 405));
+	CHECK(test.get_popup_rect() == Rect2i(192, 248, 265, 312));
 	CHECK(test.play("Escape") == "closed");
 
-	test.root->set_size(Size2i(640, 360)); // The time beside the calendar.
+	test.root->set_size(Size2i(640, 360)); // Just high enough.
 	test.button->set_position(Point2(195, 10));
 	CHECK(test.play("button") == "");
-	CHECK(test.get_popup_rect() == Rect2i(58, 41, 523, 271));
+	CHECK(test.get_popup_rect() == Rect2i(187, 41, 265, 312));
+	CHECK(test.play("Escape") == "closed");
+
+	test.root->set_size(Size2i(640, 300)); // The time beside the calendar.
+	CHECK(test.play("button") == "");
+	CHECK(test.get_popup_rect() == Rect2i(93, 41, 453, 225));
 	CHECK(test.get_field(0)->get_global_position().y == test.get_content()->get_global_position().y);
 	CHECK_FALSE(test.get_scroll()->is_clipping_contents());
 	CHECK(test.play("Escape") == "closed");
@@ -233,7 +238,7 @@ TEST_CASE("[SceneTree][DateTimePickerButton] Above the button, in a low and in a
 
 	test.root->set_size(Size2i(800, 600)); // Large again.
 	CHECK(test.play("button") == "");
-	CHECK(test.get_popup_rect().size == Size2i(295, 405));
+	CHECK(test.get_popup_rect().size == Size2i(265, 312));
 	CHECK_FALSE(test.get_scroll()->is_clipping_contents());
 }
 

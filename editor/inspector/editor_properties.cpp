@@ -2483,23 +2483,52 @@ class EditorPropertyDateTimeButton : public DateTimePickerButton {
 
 protected:
 	void _notification(int p_what) {
-		// The focus frame also shows after a mouse click, as long as the popup is open.
-		if (p_what == NOTIFICATION_DRAW && is_pressed() && !has_focus(true)) {
-			draw_style_box(get_theme_stylebox(SNAME("focus")), Rect2(Point2(), get_size()));
+		switch (p_what) {
+			case NOTIFICATION_DRAW: {
+				// The focus frame also shows after a mouse click, as long as the popup is open.
+				if (is_pressed() && !has_focus(true)) {
+					draw_style_box(get_theme_stylebox(SNAME("focus")), Rect2(Point2(), get_size()));
+				}
+			} break;
+
+			case NOTIFICATION_RESIZED:
+			case NOTIFICATION_THEME_CHANGED: {
+				fit_text();
+			} break;
 		}
 	}
 
-	virtual void pressed() override {
-		// The default theme does not know the scale of the editor.
-		get_picker()->add_theme_constant_override("buttons_height", 32 * EDSCALE);
-		DateTimePickerButton::pressed();
+public:
+	// Has to follow each new date, the text of another month may be longer.
+	void fit_text() {
+		if (!is_inside_tree() || get_value().is_empty()) {
+			return;
+		}
+		// Without the text, a clipped button needs only its margins and its icon.
+		const float width = get_size().width - get_minimum_size_for_text_and_icon(String(), get_theme_icon(SNAME("icon"))).width;
+		const String format = EditorPropertyDateTime::get_fitting_format(get_value(), get_theme_font(SceneStringName(font)), get_theme_font_size(SceneStringName(font_size)), width, get_offset_minutes());
+		if (format != get_text_format()) {
+			set_text_format(format);
+		}
 	}
 
-public:
 	virtual Control *make_custom_tooltip(const String &p_text) const override {
 		return _editor_property_date_time_make_tooltip(this, p_text);
 	}
 };
+
+String EditorPropertyDateTime::get_fitting_format(const DateTime &p_date, const Ref<Font> &p_font, int p_font_size, float p_width, int64_t p_offset_minutes) {
+	for (const char *format : { "d MMMM yyyy, HH:mm", "yyyy-MM-dd HH:mm" }) { // The seconds are in the popup and the tooltip.
+		if (p_font->get_string_size(p_date.format(format, p_offset_minutes), HORIZONTAL_ALIGNMENT_LEFT, -1, p_font_size).width <= p_width) {
+			return format;
+		}
+	}
+	return "yyyy-MM-dd";
+}
+
+void EditorPropertyDateTime::_value_changed() {
+	static_cast<EditorPropertyDateTimeButton *>(button)->fit_text();
+}
 
 void EditorPropertyDateTime::_set_read_only(bool p_read_only) {
 	button->set_disabled(p_read_only);
@@ -2525,6 +2554,7 @@ void EditorPropertyDateTime::update_property() {
 	}
 	shown = get_edited_property_value();
 	button->set_value(shown);
+	static_cast<EditorPropertyDateTimeButton *>(button)->fit_text();
 
 	String tooltip = String(get_edited_property()) + ": " + Variant::get_type_name(Variant::DATE_TIME);
 	if (!shown.is_empty()) {
@@ -2601,11 +2631,11 @@ EditorPropertyDateTime::EditorPropertyDateTime() {
 	button->set_flat(true);
 	button->set_theme_type_variation(SNAME("EditorInspectorButton"));
 	button->set_clip_text(true);
-	button->set_text_format("d MMMM yyyy, HH:mm"); // The seconds are in the popup and the tooltip.
 	button->set_seconds_visible(true);
 	button->set_clear_button_visible(true);
 	add_child(button);
 	add_focusable(button);
+	button->connect(SceneStringName(value_changed), callable_mp(this, &EditorPropertyDateTime::_value_changed).unbind(1));
 	button->connect("popup_closed", callable_mp(this, &EditorPropertyDateTime::_popup_closed));
 }
 
