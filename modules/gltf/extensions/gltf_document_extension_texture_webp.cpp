@@ -89,11 +89,9 @@ PackedByteArray GLTFDocumentExtensionTextureWebP::serialize_image_to_bytes(Ref<G
 
 Error GLTFDocumentExtensionTextureWebP::save_image_at_path(Ref<GLTFState> p_state, Ref<Image> p_image, const String &p_file_path, const String &p_image_format, float p_lossy_quality) {
 	if (p_image_format == "Lossless WebP") {
-		p_image->save_webp(p_file_path, false);
-		return OK;
+		return pick_specific_error(p_image->save_webp(p_file_path, false), OK);
 	} else if (p_image_format == "Lossy WebP") {
-		p_image->save_webp(p_file_path, true, p_lossy_quality);
-		return OK;
+		return pick_specific_error(p_image->save_webp(p_file_path, true, p_lossy_quality), OK);
 	}
 	return ERR_INVALID_PARAMETER;
 }

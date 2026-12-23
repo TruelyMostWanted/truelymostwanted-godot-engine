@@ -108,7 +108,7 @@ Error PCKPackage::_open_pack(const String &p_path, const Vector<uint8_t> &p_key,
 	const uint32_t ver_major = f->get_32();
 	const uint32_t ver_minor = f->get_32();
 	const uint32_t ver_patch = f->get_32();
-	ERR_FAIL_COND_V_MSG(version != PACK_FORMAT_VERSION_V2 && version != PACK_FORMAT_VERSION_V3 && version != PACK_FORMAT_VERSION_V4, ERR_FILE_UNRECOGNIZED, vformat("Pack \"%s\" uses the unsupported format version %d (supported: 2 to %d).", p_path, version, PACK_FORMAT_VERSION));
+	ERR_FAIL_COND_V_MSG(version != PACK_FORMAT_VERSION_V2 && version != PACK_FORMAT_VERSION_V3 && version != PACK_FORMAT_VERSION_V4, version > PACK_FORMAT_VERSION ? pick_specific_error(ERR_TOO_NEW, ERR_FILE_UNRECOGNIZED) : ERR_FILE_UNRECOGNIZED, vformat("Pack \"%s\" uses the unsupported format version %d (supported: 2 to %d).", p_path, version, PACK_FORMAT_VERSION));
 
 	const uint32_t pack_flags = f->get_32();
 	const bool enc_directory = pack_flags & PACK_DIR_ENCRYPTED;

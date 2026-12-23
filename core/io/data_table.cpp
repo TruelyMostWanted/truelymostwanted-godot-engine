@@ -167,7 +167,7 @@ static bool _data_table_convert(Variant::Type p_type, const Variant &p_value, Va
 }
 
 static bool _data_field_is_array_type(Variant::Type p_type) {
-	return p_type == Variant::ARRAY || (p_type >= Variant::PACKED_BYTE_ARRAY && p_type < Variant::VARIANT_MAX);
+	return p_type == Variant::ARRAY || (p_type >= Variant::PACKED_BYTE_ARRAY && p_type <= Variant::PACKED_VECTOR4_ARRAY);
 }
 
 String DataTable::value_to_text(const Variant &p_value) {
@@ -2288,17 +2288,16 @@ Error DataTable::_write_file(const String &p_path, DataTableCodecContext &r_cont
 	Ref<FileAccess> file = FileAccess::open(temp_path, FileAccess::WRITE, &err);
 	ERR_FAIL_COND_V_MSG(file.is_null(), err, vformat("Cannot open \"%s\" for writing.", temp_path));
 	file->store_buffer(bytes);
-	file->flush();
-	const Error file_error = file->get_error();
+	err = file->get_write_error(ERR_FILE_CANT_WRITE);
 	file.unref();
-	if (file_error != OK && file_error != ERR_FILE_EOF) {
+	if (err != OK) {
 		DirAccess::remove_absolute(temp_path);
-		ERR_FAIL_V_MSG(ERR_FILE_CANT_WRITE, vformat("Cannot write \"%s\".", temp_path));
+		ERR_FAIL_V_MSG(err, vformat("Cannot write \"%s\".", temp_path));
 	}
 	Ref<DirAccess> dir = DirAccess::create_for_path(p_path);
 	if (dir->rename(temp_path, p_path) != OK) {
 		DirAccess::remove_absolute(temp_path);
-		ERR_FAIL_V_MSG(ERR_FILE_CANT_WRITE, vformat("Cannot rename \"%s\" to \"%s\".", temp_path, p_path));
+		ERR_FAIL_V_MSG(FileAccess::get_replace_error(p_path, ERR_FILE_CANT_WRITE), vformat("Cannot rename \"%s\" to \"%s\".", temp_path, p_path));
 	}
 	return OK;
 }

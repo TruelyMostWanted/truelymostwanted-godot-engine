@@ -46,7 +46,7 @@
 			The share of the uncompressed bytes the worker has written, from [code]0.0[/code] to [code]1.0[/code]. It is [code]0.0[/code] while the request waits and [code]1.0[/code] once [member state] is [constant STATE_FINISHED]. [signal changed] is emitted when it moves. It stays [code]0.0[/code] while running for savers that write by path.
 		</member>
 		<member name="result" type="ResourceSaveResult" setter="" getter="get_result">
-			[code]null[/code] while [constant STATE_RUNNING]; set when the request ends. [member ResourceSaveResult.path] is the target path. A canceled request holds [constant ERR_SKIP]. If writing succeeded but the target could not be replaced, [member ResourceSaveResult.error_message] names the kept temporary file.
+			[code]null[/code] while [constant STATE_RUNNING]; set when the request ends. [member ResourceSaveResult.path] is the target path. A canceled request holds [constant ERR_SKIP], or [constant ERR_CANCELED] if [member ProjectSettings.application/run/specific_errors] is on. A failed one then holds the exact cause of the file if the system names it, see [member ResourceSaveResult.error]. If writing succeeded but the target could not be replaced, [member ResourceSaveResult.error_message] names the kept temporary file.
 		</member>
 		<member name="state" type="int" setter="" getter="get_state" enum="SaveRequest.State">
 			The state of the request. It changes only on the main thread, in the same flush that emits [signal finished] or [signal failed].

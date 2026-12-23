@@ -86,6 +86,9 @@ enum {
 	VARIANT_VECTOR4I = 51,
 	VARIANT_PROJECTION = 52,
 	VARIANT_PACKED_VECTOR4_ARRAY = 53,
+	// Own types of this fork count from 128, so they never meet a new number of Godot. `FORMAT_VERSION` stays the one of
+	// Godot: it stands in every file, a higher one would lock Godot out of files without these types too.
+	VARIANT_TIME_SPAN = 128,
 	OBJECT_EMPTY = 0,
 	OBJECT_EXTERNAL_RESOURCE = 1,
 	OBJECT_INTERNAL_RESOURCE = 2,
@@ -604,6 +607,9 @@ Error ResourceLoaderBinary::parse_variant(Variant &r_v) {
 			r_v = array;
 
 		} break;
+		case VARIANT_TIME_SPAN: {
+			r_v = TimeSpan::from_microseconds(int64_t(f->get_64()));
+		} break;
 		default: {
 			ERR_FAIL_V(ERR_FILE_CORRUPT);
 		} break;
@@ -961,6 +967,7 @@ void ResourceLoaderBinary::open(Ref<FileAccess> p_file, bool p_no_resources, boo
 	ver_format = f->get_32();
 
 	if (ver_format > FORMAT_VERSION || ver_major > GODOT_VERSION_MAJOR) {
+		error = pick_specific_error(ERR_TOO_NEW, error);
 		f.unref();
 		ERR_FAIL_MSG(vformat("File '%s' can't be loaded, as it uses a format version (%d) or engine version (%d.%d) which are not supported by your engine version (%s).",
 				local_path, ver_format, ver_major, ver_minor, GODOT_VERSION_BRANCH));
@@ -1968,6 +1975,12 @@ void ResourceFormatSaverBinaryInstance::write_variant(Ref<FileAccess> r_file, co
 			}
 
 		} break;
+		case Variant::TIME_SPAN: {
+			r_file->store_32(VARIANT_TIME_SPAN);
+			const TimeSpan val = p_property;
+			r_file->store_64(uint64_t(val.total_microseconds));
+
+		} break;
 		default: {
 			ERR_FAIL_MSG("Invalid variant.");
 		}
@@ -2169,7 +2182,7 @@ Error ResourceFormatSaverBinaryInstance::save_to_file(const Ref<FileAccess> &p_f
 	f->store_32(FORMAT_VERSION);
 
 	if (f->get_error() != OK && f->get_error() != ERR_FILE_EOF) {
-		return ERR_CANT_CREATE;
+		return pick_file_error(f->get_error(), ERR_CANT_CREATE);
 	}
 
 	save_unicode_string(f, _resource_get_class(p_resource));
@@ -2356,11 +2369,7 @@ Error ResourceFormatSaverBinaryInstance::save_to_file(const Ref<FileAccess> &p_f
 
 	f->store_buffer((const uint8_t *)"RSRC", 4); //magic at end
 
-	if (f->get_error() != OK && f->get_error() != ERR_FILE_EOF) {
-		return ERR_CANT_CREATE;
-	}
-
-	return OK;
+	return f->get_write_error(ERR_CANT_CREATE);
 }
 
 Error ResourceFormatSaverBinaryInstance::set_uid(const String &p_path, ResourceUID::ID p_uid) {

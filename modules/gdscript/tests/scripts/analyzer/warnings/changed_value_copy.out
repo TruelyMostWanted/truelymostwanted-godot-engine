@@ -1,0 +1,14 @@
+GDTEST_OK
+~~ WARNING at line 12: (CHANGED_VALUE_COPY) "add_minutes()" changes only a copy of "inline_time". Use "+=" or "-=" instead.
+~~ WARNING at line 23: (CHANGED_VALUE_COPY) "add_minutes()" changes only a copy of "waits". Use "+=" or "-=" instead.
+~~ WARNING at line 24: (CHANGED_VALUE_COPY) "add_minutes()" changes only a copy of "shared_time". Use "+=" or "-=" instead.
+~~ WARNING at line 25: (CHANGED_VALUE_COPY) "add_minutes()" changes only a copy of "shared_time". Use "+=" or "-=" instead.
+~~ WARNING at line 26: (CHANGED_VALUE_COPY) "add_minutes()" changes only a copy of "inline_time". Use "+=" or "-=" instead.
+~~ WARNING at line 27: (CHANGED_VALUE_COPY) "add_minutes()" changes only a copy of "inline_time". Use "+=" or "-=" instead.
+~~ WARNING at line 28: (CHANGED_VALUE_COPY) "subtract_hours()" changes only a copy of "named_time". Use "+=" or "-=" instead.
+~~ WARNING at line 34: (CHANGED_VALUE_COPY) "add_minutes()" changes only a copy of "named_time". Use "+=" or "-=" instead.
+~~ WARNING at line 37: (CHANGED_VALUE_COPY) "subtract_minutes()" changes only a copy of "wait_time". Use "+=" or "-=" instead.
+~~ WARNING at line 38: (CHANGED_VALUE_COPY) "add_seconds()" changes only a copy of "waits". Use "+=" or "-=" instead.
+~~ WARNING at line 39: (CHANGED_VALUE_COPY) "add_days()" changes only a copy of "waits_by_name". Use "+=" or "-=" instead.
+~~ WARNING at line 40: (CHANGED_VALUE_COPY) "add_microseconds()" changes only a copy of "shared_time". Use "+=" or "-=" instead.
+~~ WARNING at line 55: (CHANGED_VALUE_COPY) "add_minutes()" changes only a copy of "waits". Use "+=" or "-=" instead.

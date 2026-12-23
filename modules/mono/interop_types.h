@@ -171,6 +171,12 @@ typedef struct {
 	uint8_t _dont_touch_that[GODOT_COLOR_SIZE];
 } godot_color;
 
+#define GODOT_TIME_SPAN_SIZE sizeof(int64_t)
+
+typedef struct {
+	uint8_t _dont_touch_that[GODOT_TIME_SPAN_SIZE];
+} godot_time_span;
+
 #define GODOT_NODE_PATH_SIZE sizeof(void *)
 
 typedef struct {

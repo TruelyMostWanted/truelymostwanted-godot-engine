@@ -55,6 +55,7 @@
 #include "editor/settings/editor_settings.h"
 #include "editor/settings/project_settings_editor.h"
 #include "editor/themes/editor_scale.h"
+#include "editor/themes/editor_theme_manager.h"
 #include "scene/2d/gpu_particles_2d.h"
 #include "scene/3d/fog_volume.h"
 #include "scene/3d/gpu_particles_3d.h"
@@ -67,6 +68,7 @@
 #include "scene/resources/font.h"
 #include "scene/resources/mesh.h"
 #include "scene/resources/sky.h"
+#include "scene/resources/style_box_flat.h"
 #include "servers/audio/audio_server.h"
 #include "servers/display/display_server.h"
 
@@ -1114,7 +1116,7 @@ void EditorPropertyLayersGrid::_rename_operation_confirm() {
 	}
 
 	names.set(renamed_layer_index, new_name);
-	tooltips.set(renamed_layer_index, new_name + "\n" + vformat(TTR("Bit %d, Value %d"), renamed_layer_index, 1u << renamed_layer_index));
+	tooltips.set(renamed_layer_index, new_name + "\n" + vformat(TTR("Bit %d, value %d"), renamed_layer_index, uint64_t(1) << renamed_layer_index));
 	emit_signal(SNAME("rename_confirmed"), renamed_layer_index, new_name);
 }
 
@@ -1142,6 +1144,9 @@ Size2 EditorPropertyLayersGrid::get_grid_size() const {
 
 void EditorPropertyLayersGrid::set_read_only(bool p_read_only) {
 	read_only = p_read_only;
+	if (read_only) {
+		_on_hover_exit();
+	}
 }
 
 Size2 EditorPropertyLayersGrid::get_minimum_size() const {
@@ -1174,7 +1179,8 @@ void EditorPropertyLayersGrid::_update_hovered(const Vector2 &p_position) {
 		queue_redraw();
 	}
 
-	if (!expand_hovered) {
+	// A read-only grid has no hovered square, so no input can change or rename one. Its arrow still works.
+	if (!expand_hovered && !read_only) {
 		for (int i = 0; i < flag_rects.size(); i++) {
 			if (flag_rects[i].has_point(p_position)) {
 				// Used to highlight the hovered flag in the layers grid.
@@ -1213,15 +1219,15 @@ void EditorPropertyLayersGrid::_update_flag(bool p_replace) {
 		if (p_replace) {
 			// Replace all flags with the hovered flag ("solo mode"),
 			// instead of toggling the hovered flags while preserving other flags' state.
-			if (value == 1u << hovered_index) {
+			if (value == uint64_t(1) << hovered_index) {
 				// If the flag is already enabled, enable all other items and disable the current flag.
 				// This allows for quicker toggling.
-				value = ~value;
+				value = layer_count > 32 ? ~value : uint32_t(~value);
 			} else {
-				value = 1u << hovered_index;
+				value = uint64_t(1) << hovered_index;
 			}
 		} else {
-			value ^= 1u << hovered_index;
+			value ^= uint64_t(1) << hovered_index;
 		}
 
 		emit_signal(SNAME("flag_changed"), value);
@@ -1234,14 +1240,11 @@ void EditorPropertyLayersGrid::_update_flag(bool p_replace) {
 }
 
 void EditorPropertyLayersGrid::gui_input(const Ref<InputEvent> &p_ev) {
-	if (read_only) {
-		return;
-	}
 	const Ref<InputEventMouseMotion> mm = p_ev;
 	if (mm.is_valid()) {
 		_update_hovered(mm->get_position());
-		if (dragging && hovered_index != HOVERED_INDEX_NONE && dragging_value_to_set != bool(value & (1u << hovered_index))) {
-			value ^= 1u << hovered_index;
+		if (dragging && hovered_index != HOVERED_INDEX_NONE && dragging_value_to_set != bool(value & (uint64_t(1) << hovered_index))) {
+			value ^= uint64_t(1) << hovered_index;
 			emit_signal(SNAME("flag_changed"), value);
 			queue_redraw();
 		}
@@ -1255,7 +1258,7 @@ void EditorPropertyLayersGrid::gui_input(const Ref<InputEvent> &p_ev) {
 		_update_flag(replace_mode);
 		if (!replace_mode && hovered_index != HOVERED_INDEX_NONE) {
 			dragging = true;
-			dragging_value_to_set = bool(value & (1u << hovered_index));
+			dragging_value_to_set = bool(value & (uint64_t(1) << hovered_index));
 		}
 	}
 	if (mb.is_valid() && mb->get_button_index() == MouseButton::LEFT && !mb->is_pressed()) {
@@ -1306,7 +1309,7 @@ void EditorPropertyLayersGrid::_notification(int p_what) {
 
 				for (int i = 0; i < 2; i++) {
 					for (int j = 0; j < layer_group_size; j++) {
-						const bool on = value & (1u << layer_index);
+						const bool on = value & (uint64_t(1) << layer_index);
 						Rect2 rect2 = Rect2(ofs, Size2(bsize, bsize));
 
 						color.a = on ? 0.6 : 0.2;
@@ -1399,8 +1402,8 @@ void EditorPropertyLayersGrid::_notification(int p_what) {
 	}
 }
 
-void EditorPropertyLayersGrid::set_flag(uint32_t p_flag) {
-	value = p_flag;
+void EditorPropertyLayersGrid::set_flag(uint64_t p_flag) {
+	value = layer_count > 32 ? p_flag : uint32_t(p_flag);
 	queue_redraw();
 }
 
@@ -1424,12 +1427,12 @@ void EditorPropertyLayers::_set_read_only(bool p_read_only) {
 	grid->set_read_only(p_read_only);
 }
 
-void EditorPropertyLayers::_grid_changed(uint32_t p_grid) {
+void EditorPropertyLayers::_grid_changed(uint64_t p_grid) {
 	emit_changed(get_edited_property(), p_grid);
 }
 
 void EditorPropertyLayers::update_property() {
-	uint32_t value = get_edited_property_value();
+	uint64_t value = get_edited_property_value();
 
 	grid->set_flag(value);
 }
@@ -1480,6 +1483,12 @@ void EditorPropertyLayers::setup(LayerType p_layer_type) {
 			layer_group_size = 4;
 			layer_count = 32;
 		} break;
+
+		case LAYER_NODE_TAGS: {
+			basename = "layer_names/node_tags";
+			layer_group_size = 4;
+			layer_count = Node::MAX_NODE_TAGS;
+		} break;
 	}
 
 	Vector<String> names;
@@ -1496,7 +1505,7 @@ void EditorPropertyLayers::setup(LayerType p_layer_type) {
 		}
 
 		names.push_back(name);
-		tooltips.push_back(name + "\n" + vformat(TTR("Bit %d, value %d"), i, 1u << i));
+		tooltips.push_back(name + "\n" + vformat(TTR("Bit %d, value %d"), i, uint64_t(1) << i));
 	}
 
 	grid->names = names;
@@ -1531,7 +1540,7 @@ void EditorPropertyLayers::_button_pressed() {
 		}
 		layers->add_check_item(name, i);
 		int idx = layers->get_item_index(i);
-		layers->set_item_checked(idx, grid->value & (1u << i));
+		layers->set_item_checked(idx, grid->value & (uint64_t(1) << i));
 	}
 
 	if (layers->get_item_count() == 0) {
@@ -1553,9 +1562,9 @@ void EditorPropertyLayers::_menu_pressed(int p_menu) {
 		ProjectSettingsEditor::get_singleton()->popup_project_settings(true);
 		ProjectSettingsEditor::get_singleton()->set_general_page(basename);
 	} else {
-		grid->value ^= 1u << p_menu;
+		grid->value ^= uint64_t(1) << p_menu;
 		grid->queue_redraw();
-		layers->set_item_checked(layers->get_item_index(p_menu), grid->value & (1u << p_menu));
+		layers->set_item_checked(layers->get_item_index(p_menu), grid->value & (uint64_t(1) << p_menu));
 		_grid_changed(grid->value);
 	}
 }
@@ -2213,6 +2222,217 @@ EditorPropertyRect2i::EditorPropertyRect2i(bool p_force_wide) {
 
 	if (!horizontal) {
 		set_label_reference(spin[0]); //show text and buttons around this
+	}
+}
+
+///////////////////// TIME SPAN /////////////////////////
+
+void EditorPropertyTimeSpan::_set_read_only(bool p_read_only) {
+	for (EditorSpinSlider *part : spin) {
+		part->set_read_only(p_read_only);
+	}
+}
+
+void EditorPropertyTimeSpan::_show_value(const TimeSpan &p_value, bool p_update_text) {
+	shown = p_value;
+	const double parts[PART_COUNT] = {
+		double(p_value.get_days()),
+		double(p_value.get_hours()),
+		double(p_value.get_minutes()),
+		double(p_value.get_seconds()),
+		p_value.get_milliseconds() + p_value.get_microseconds() / 1000.0,
+	};
+	for (int i = 0; i < PART_COUNT; i++) {
+		if (spin[i]->is_grabbing()) {
+			continue; // A refresh must not move the number away from the mouse.
+		}
+		spin[i]->set_value_no_signal(parts[i]);
+		if (!p_update_text || !has_text_field[i]) {
+			continue;
+		}
+		LineEdit *text_field = spin[i]->get_line_edit();
+		const String text = spin[i]->get_text_value();
+		if (text_field->get_text() != text) {
+			const bool all_selected = text_field->has_selection() && text_field->get_selected_text() == text_field->get_text();
+			text_field->set_text(text);
+			if (all_selected) {
+				text_field->select_all();
+			}
+		}
+	}
+}
+
+void EditorPropertyTimeSpan::_value_changed(double p_val, int p_part) {
+	static const char *part_names[PART_COUNT] = { "days", "hours", "minutes", "seconds", "milliseconds" };
+
+	TimeSpan new_value = shown;
+	if (Math::is_finite(p_val)) {
+		new_value = TimeSpan::from_days(spin[0]->get_value()) + TimeSpan::from_hours(spin[1]->get_value()) + TimeSpan::from_minutes(spin[2]->get_value()) + TimeSpan::from_seconds(spin[3]->get_value()) + TimeSpan::from_milliseconds(spin[4]->get_value());
+	}
+	const bool changed = new_value != shown;
+
+	// The spin slider reads its number and its text again before the inspector refreshes this row. Without the
+	// carried parts in all fields, 90 minutes would count twice.
+	_show_value(new_value, true);
+
+	if (changed) {
+		own_change = true;
+		// With several nodes, each one carries over by itself and needs the number as it was typed.
+		emit_changed(get_edited_property(), new_value, vformat("%s=%s", part_names[p_part], String::num(p_val, 3)));
+	}
+}
+
+void EditorPropertyTimeSpan::_text_field_opened(int p_part) {
+	has_text_field[p_part] = true;
+	_update_text_field_color(p_part);
+}
+
+void EditorPropertyTimeSpan::update_property() {
+	// A setter may have limited an own change. Any other refresh leaves the text alone that is being typed.
+	const bool update_text = own_change;
+	own_change = false;
+	_show_value(get_edited_property_value(), update_text);
+}
+
+void EditorPropertyTimeSpan::_update_text_field_color(int p_part) {
+	LineEdit *text_field = spin[p_part]->get_line_edit();
+	if (spin[p_part]->has_theme_color_override(SceneStringName(font_color))) {
+		text_field->add_theme_color_override(SceneStringName(font_color), spin[p_part]->get_theme_color(SceneStringName(font_color)));
+	} else {
+		text_field->remove_theme_color_override(SceneStringName(font_color));
+	}
+}
+
+void EditorPropertyTimeSpan::_update_colors() {
+	Ref<StyleBoxFlat> field = theme_cache.child_background;
+	Ref<StyleBoxFlat> label_box = get_theme_stylebox(SNAME("label_bg"), SNAME("EditorSpinSlider"));
+	if (!EditorThemeManager::is_dark_theme() || field.is_null() || label_box.is_null()) {
+		for (EditorSpinSlider *part : spin) {
+			part->set_label_box_inset(0);
+			part->set_label_box_min_width(below_each_other ? 36 * EDSCALE : 0);
+			part->remove_theme_style_override("label_bg");
+			part->remove_theme_color_override("label_color");
+			part->remove_theme_color_override("read_only_label_color");
+			part->remove_theme_color_override(SceneStringName(font_color));
+			part->remove_theme_color_override("font_uneditable_color");
+			part->remove_theme_color_override("updown_disabled_modulate");
+		}
+		return;
+	}
+
+	// Copies, because all other rows share the originals.
+	field = field->duplicate();
+	field->set_bg_color(Color::hex(0x1d1d1dff));
+	theme_cache.child_background = field;
+	label_box = label_box->duplicate();
+	label_box->set_bg_color(Color::hex(0x161616ff));
+	// Smaller than the field and only rounded at its outer side.
+	const int inset = 2 * EDSCALE;
+	const int corner_radius = MAX(0, label_box->get_corner_radius(CORNER_TOP_LEFT) - int(EDSCALE));
+	const bool rtl = is_layout_rtl();
+	label_box->set_corner_radius(CORNER_TOP_LEFT, rtl ? 0 : corner_radius);
+	label_box->set_corner_radius(CORNER_BOTTOM_LEFT, rtl ? 0 : corner_radius);
+	label_box->set_corner_radius(CORNER_TOP_RIGHT, rtl ? corner_radius : 0);
+	label_box->set_corner_radius(CORNER_BOTTOM_RIGHT, rtl ? corner_radius : 0);
+
+	// The spin slider draws its label with half the alpha.
+	Color label_color = Color::hex(0x8d8d8dff);
+	label_color.a = 2.0;
+	Color read_only_label_color = Color::hex(0x575757ff);
+	read_only_label_color.a = 2.0;
+	for (EditorSpinSlider *part : spin) {
+		part->set_label_box_inset(inset);
+		part->set_label_box_min_width(below_each_other ? 36 * EDSCALE + inset : 0);
+		part->add_theme_style_override("label_bg", label_box);
+		part->add_theme_color_override("label_color", label_color);
+		part->add_theme_color_override("read_only_label_color", read_only_label_color);
+		part->add_theme_color_override(SceneStringName(font_color), Color::hex(0xc9c9c9ff));
+		part->add_theme_color_override("font_uneditable_color", Color::hex(0x5c5c5cff));
+		part->add_theme_color_override("updown_disabled_modulate", Color(0.54, 0.54, 0.54)); // The gray icon becomes #535353 on the field.
+	}
+}
+
+void EditorPropertyTimeSpan::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_THEME_CHANGED: {
+			_update_colors();
+			for (int i = 0; i < PART_COUNT; i++) {
+				if (has_text_field[i]) {
+					_update_text_field_color(i);
+				}
+			}
+			// The margin of the theme fits a label with one narrow letter, not "m" or "ms".
+			const Ref<Font> font = get_theme_font(SceneStringName(font), SNAME("LineEdit"));
+			const int font_size = get_theme_font_size(SceneStringName(font_size), SNAME("LineEdit"));
+			const float label_margin = get_theme_stylebox(CoreStringName(normal), SNAME("LineEdit"))->get_offset().x;
+			for (EditorSpinSlider *part : spin) {
+				const int label_width = font->get_string_size(part->get_label(), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).width;
+				const int box_width = MAX(part->get_label_box_min_width(), int(label_margin * 2 + label_width));
+				part->add_theme_constant_override("line_edit_margin", box_width + part->get_label_box_inset() / 2 + 4 * EDSCALE);
+			}
+		} break;
+
+		case NOTIFICATION_LAYOUT_DIRECTION_CHANGED: {
+			_update_colors();
+		} break;
+
+		case NOTIFICATION_SORT_CHILDREN: {
+			if (below_each_other) {
+				// The name and its buttons are centered in the height of this container. Next to the first field, they are at the top.
+				HBoxContainer *name_container = get_inline_container(INLINE_CONTROL_LEFT);
+				const Size2 size(name_container->get_size().width, spin[0]->get_combined_minimum_size().height);
+				fit_child_in_rect(name_container, Rect2(name_container->get_position(), size));
+			}
+		} break;
+	}
+}
+
+EditorPropertyTimeSpan::EditorPropertyTimeSpan() {
+	const bool horizontal = EDITOR_GET("interface/inspector/horizontal_vector_types_editing");
+	BoxContainer *bc;
+	if (horizontal) {
+		bc = memnew(HBoxContainer);
+	} else {
+		bc = memnew(VBoxContainer);
+		bc->add_theme_constant_override("separation", 0);
+	}
+	add_child(bc);
+	if (horizontal) {
+		set_bottom_editor(bc);
+	}
+
+	below_each_other = !horizontal;
+
+	static const char *labels[PART_COUNT] = { "d", "h", "m", "s", "ms" };
+	static const char *accessibility_names[PART_COUNT] = { TTRC("Days"), TTRC("Hours"), TTRC("Minutes"), TTRC("Seconds"), TTRC("Milliseconds") };
+	for (int i = 0; i < PART_COUNT; i++) {
+		spin[i] = memnew(EditorSpinSlider);
+		spin[i]->set_flat(true);
+		spin[i]->set_label(labels[i]);
+		spin[i]->set_accessibility_name(accessibility_names[i]);
+		spin[i]->set_label_visible_while_typing(true);
+		spin[i]->set_allow_greater(true);
+		spin[i]->set_allow_lesser(true);
+		if (i < PART_COUNT - 1) {
+			spin[i]->set_step(1);
+			spin[i]->set_editing_integer(true);
+		} else {
+			spin[i]->set_step(0.001); // One microsecond.
+			spin[i]->set_control_state(EditorSpinSlider::CONTROL_STATE_HIDE);
+		}
+		// While dragging, each step beyond 59 minutes would add one more hour.
+		spin[i]->set_deferred_drag_mode_enabled(true);
+		if (horizontal) {
+			spin[i]->set_h_size_flags(SIZE_EXPAND_FILL);
+		}
+		bc->add_child(spin[i]);
+		add_focusable(spin[i]);
+		spin[i]->connect(SceneStringName(value_changed), callable_mp(this, &EditorPropertyTimeSpan::_value_changed).bind(i));
+		spin[i]->connect("value_focus_entered", callable_mp(this, &EditorPropertyTimeSpan::_text_field_opened).bind(i));
+	}
+
+	if (!horizontal) {
+		set_label_reference(spin[0]); // Show text and buttons around this.
 	}
 }
 
@@ -4042,7 +4262,8 @@ EditorProperty *EditorInspectorDefaultPlugin::get_editor_for_property(Object *p_
 					p_hint == PROPERTY_HINT_LAYERS_3D_PHYSICS ||
 					p_hint == PROPERTY_HINT_LAYERS_3D_RENDER ||
 					p_hint == PROPERTY_HINT_LAYERS_3D_NAVIGATION ||
-					p_hint == PROPERTY_HINT_LAYERS_AVOIDANCE) {
+					p_hint == PROPERTY_HINT_LAYERS_AVOIDANCE ||
+					p_hint == PROPERTY_HINT_LAYERS_NODE_TAGS) {
 				EditorPropertyLayers::LayerType lt = EditorPropertyLayers::LAYER_RENDER_2D;
 				switch (p_hint) {
 					case PROPERTY_HINT_LAYERS_2D_RENDER:
@@ -4065,6 +4286,9 @@ EditorProperty *EditorInspectorDefaultPlugin::get_editor_for_property(Object *p_
 						break;
 					case PROPERTY_HINT_LAYERS_AVOIDANCE:
 						lt = EditorPropertyLayers::LAYER_AVOIDANCE;
+						break;
+					case PROPERTY_HINT_LAYERS_NODE_TAGS:
+						lt = EditorPropertyLayers::LAYER_NODE_TAGS;
 						break;
 					default: {
 					} //compiler could be smarter here and realize this can't happen
@@ -4232,6 +4456,9 @@ EditorProperty *EditorInspectorDefaultPlugin::get_editor_for_property(Object *p_
 			editor->setup(hint, p_hint == PROPERTY_HINT_LINK, true);
 			return editor;
 
+		} break;
+		case Variant::TIME_SPAN: {
+			return memnew(EditorPropertyTimeSpan);
 		} break;
 		case Variant::TRANSFORM2D: {
 			EditorPropertyTransform2D *editor = memnew(EditorPropertyTransform2D);
