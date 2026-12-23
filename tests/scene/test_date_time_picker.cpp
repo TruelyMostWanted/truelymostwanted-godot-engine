@@ -236,7 +236,7 @@ TEST_CASE("[SceneTree][DateTimePicker] Sizes and places as in the mockup") {
 	}
 	SUBCASE("The line with the limit") {
 		test.picker->set_min_value(_utc(24, 18, 0));
-		test.play("h 17 Enter");
+		CHECK(test.play("h 17 Enter") == "2026-12-24|18:00:00");
 		CHECK(test.picker->get_size() == Size2(287, 424));
 	}
 }
@@ -312,9 +312,9 @@ TEST_CASE("[SceneTree][DateTimePicker] REQ-25: empty and Clear") {
 	const DateTime today = DateTime::now().start_of_day(UTC);
 	CHECK(test.play("h 0 Enter") == TestPicker::_to_text(today)); // A time without a day is today.
 	CHECK(test.get_numbers() == "00 00");
-	test.play("clear");
+	CHECK(test.play("clear") == "-");
 	CHECK(test.play("m+") == TestPicker::_to_text(today)); // The first step only fills the fields.
-	test.play("clear");
+	CHECK(test.play("clear") == "-");
 	CHECK(test.play("d15").ends_with("|00:00:00")); // A picked day starts at 00:00.
 }
 
@@ -439,11 +439,11 @@ TEST_CASE("[SceneTree][DateTimePicker] Clock changes") {
 	DateTime::set_test_offset_rule(_berlin_rule);
 	test.picker->set_offset_minutes(DateTime::LOCAL_TIME);
 	test.picker->set_value(DateTime::from_parts(2026, 3, 29, 1, 30));
-	test.play("h 2 Enter"); // The clock jumps from 02:00 to 03:00.
+	CHECK(test.play("h 2 Enter") == "2026-03-29|01:30:00"); // The clock jumps from 02:00 to 03:00.
 	CHECK(test.get_numbers() == "03 30");
-	test.play("h-");
+	CHECK(test.play("h-") == "2026-03-29|00:30:00");
 	CHECK(test.get_numbers() == "01 30");
-	test.play("h+");
+	CHECK(test.play("h+") == "2026-03-29|01:30:00");
 	CHECK(test.get_numbers() == "03 30");
 
 	test.picker->set_value(DateTime::from_unix_time(1792890000 + 1800)); // The second 02:30 of the night in October.
@@ -502,8 +502,9 @@ TEST_CASE("[SceneTree][DateTimePicker] REQ-23: the Now button") {
 	TestPicker test;
 	test.picker->set_value(DateTime());
 	const int64_t before = DateTime::now().get_unix_microseconds();
-	test.play("now");
+	const String first_report = test.play("now");
 	const int64_t picked = test.picker->get_value().get_unix_microseconds();
+	CHECK(first_report == TestPicker::_to_text(test.picker->get_value()));
 	CHECK(picked % 60000000 == 0); // No field shows the seconds.
 	CHECK(picked > before - 60000000);
 	CHECK(picked <= DateTime::now().get_unix_microseconds());
@@ -511,7 +512,9 @@ TEST_CASE("[SceneTree][DateTimePicker] REQ-23: the Now button") {
 	test.picker->set_date_visible(false);
 	test.picker->set_value(_utc(1, 0, 0));
 	test.update();
-	test.play("now");
+	const String report = test.play("now");
+	// At 00:00 the time of now is the one already set, then nothing changes.
+	CHECK(report == (test.picker->get_value() == _utc(1, 0, 0) ? String() : TestPicker::_to_text(test.picker->get_value())));
 	CHECK(test.get_value().begins_with("2026-12-01")); // Without the calendar the day stays.
 	test.picker->set_date_visible(true);
 	test.picker->set_time_visible(false);
@@ -520,7 +523,7 @@ TEST_CASE("[SceneTree][DateTimePicker] REQ-23: the Now button") {
 	CHECK(test.play("now") == today);
 	test.picker->set_max_value(DateTime::from_parts(2020, 1, 1, 0, 0, 0, UTC));
 	test.picker->set_value(DateTime());
-	test.play("now");
+	CHECK(test.play("now") == "2020-01-01|00:00:00"); // Today is later, the limit counts.
 	CHECK(test.picker->get_value() == test.picker->get_max_value());
 	CHECK(test.get_line().begins_with("Latest: "));
 	test.picker->set_now_button_visible(false);
@@ -608,7 +611,7 @@ TEST_CASE("[SceneTree][DateTimePicker] REQ-29: German and right to left") {
 	translation_server->add_translation(german);
 	translation_server->set_locale("de");
 	test.picker->set_min_value(_utc(24, 18, 0));
-	test.play("h 17 Enter");
+	CHECK(test.play("h 17 Enter") == "2026-12-24|18:00:00");
 	CHECK(test.get_line() == String::utf8("Frühestens: 24 Dezember 2026, 18:00")); // codespell:ignore dezember
 	const Label *unit = Object::cast_to<Label>(test.get_field(0)->get_node(NodePath("Unit")));
 	const Label *weekday = Object::cast_to<Label>(test.get_calendar()->get_child(1)->get_child(3));
