@@ -52,6 +52,9 @@ class ApplicationParameterServer : public Object {
 	static bool _has_name(const Ref<ApplicationParameter> &p_parameter, const String &p_name);
 	Ref<ApplicationParameter> _find_last(const String &p_name, BitField<ApplicationParameter::ParameterKind> p_kinds) const;
 
+	static bool _is_hidden(const Ref<ApplicationParameter> &p_parameter, const PackedStringArray &p_hidden_names);
+	static PackedStringArray _format(const LocalVector<Ref<ApplicationParameter>> &p_parameters, BitField<ApplicationParameter::ParameterKind> p_kinds, const String &p_start_folder, bool p_is_line, const PackedStringArray &p_hidden_names);
+
 protected:
 	static void _bind_methods();
 
@@ -60,6 +63,11 @@ public:
 
 	// Splits the words of a command line into parameters, in their order. It has no state: the editor calls it for a game that does not run yet.
 	static void parse(const List<String> &p_words, LocalVector<Ref<ApplicationParameter>> &r_parameters);
+	// The opposite of `parse()`. With `p_start_folder`, a relative `--path` becomes a full one.
+	static PackedStringArray format_arguments(const LocalVector<Ref<ApplicationParameter>> &p_parameters, BitField<ApplicationParameter::ParameterKind> p_kinds, const String &p_start_folder = String());
+	static String format_command_line(const LocalVector<Ref<ApplicationParameter>> &p_parameters, BitField<ApplicationParameter::ParameterKind> p_kinds, const PackedStringArray &p_hidden_names = PackedStringArray(), const String &p_start_folder = String());
+	// Puts quotes around a word if the command line of this system needs them.
+	static String quote_word(const String &p_word);
 	// Takes the words of this start as the system passed them, without the program.
 	void set_start(const List<String> &p_words, const String &p_start_folder);
 
@@ -68,6 +76,9 @@ public:
 	bool has_parameter(const String &p_name, BitField<ApplicationParameter::ParameterKind> p_kinds = ApplicationParameter::KIND_ALL) const;
 	Variant get_value(const String &p_name, const Variant &p_default_value = Variant(), BitField<ApplicationParameter::ParameterKind> p_kinds = ApplicationParameter::KIND_ALL) const;
 	PackedStringArray get_values(const String &p_name, BitField<ApplicationParameter::ParameterKind> p_kinds = ApplicationParameter::KIND_ALL) const;
+
+	PackedStringArray to_arguments(BitField<ApplicationParameter::ParameterKind> p_kinds = ApplicationParameter::ParameterKind(ApplicationParameter::KIND_GAME | ApplicationParameter::KIND_ENGINE)) const;
+	String to_command_line(BitField<ApplicationParameter::ParameterKind> p_kinds = ApplicationParameter::ParameterKind(ApplicationParameter::KIND_GAME | ApplicationParameter::KIND_ENGINE), const PackedStringArray &p_hidden_names = PackedStringArray()) const;
 
 	ApplicationParameterServer();
 	~ApplicationParameterServer();

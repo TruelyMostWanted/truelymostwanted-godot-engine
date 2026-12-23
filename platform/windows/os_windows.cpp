@@ -39,6 +39,7 @@
 #include "core/config/engine.h"
 #include "core/debugger/engine_debugger.h"
 #include "core/debugger/script_debugger.h"
+#include "core/os/application_parameter_server.h"
 #include "core/os/main_loop.h"
 #include "core/profiling/profiling.h"
 #include "core/version_generated.gen.h"
@@ -1604,7 +1605,20 @@ Error OS_Windows::create_process(const String &p_path, const List<String> &p_arg
 	for (const String &E : p_arguments) {
 		command += " " + _quote_command_line_argument(E);
 	}
+	return _start_process(p_path, command, r_child_id, p_open_console);
+}
 
+Error OS_Windows::create_instance(const List<String> &p_arguments, ProcessID *r_child_id) {
+	// Unlike `create_process()`, it keeps a `"`, an empty value and a `\` at the end. Projects rely on the quotes there.
+	const String path = get_executable_path();
+	String command = _quote_command_line_argument(path.is_absolute_path() ? fix_path(path) : path);
+	for (const String &argument : p_arguments) {
+		command += " " + ApplicationParameterServer::quote_word(argument);
+	}
+	return _start_process(path, command, r_child_id, false);
+}
+
+Error OS_Windows::_start_process(const String &p_path, const String &p_command, ProcessID *r_child_id, bool p_open_console) {
 	ProcessInfo pi;
 	ZeroMemory(&pi.si, sizeof(pi.si));
 	pi.si.StartupInfo.cb = sizeof(pi.si.StartupInfo);
@@ -1640,8 +1654,8 @@ Error OS_Windows::create_process(const String &p_path, const List<String> &p_arg
 		current_dir_name = current_short_dir_name;
 	}
 
-	int ret = CreateProcessW(nullptr, (LPWSTR)(command.utf16().ptrw()), nullptr, nullptr, false, creation_flags, nullptr, (LPWSTR)current_dir_name.ptr(), si_w, &pi.pi);
-	ERR_FAIL_COND_V_MSG(ret == 0, ERR_CANT_FORK, "Could not create child process: " + command);
+	int ret = CreateProcessW(nullptr, (LPWSTR)(p_command.utf16().ptrw()), nullptr, nullptr, false, creation_flags, nullptr, (LPWSTR)current_dir_name.ptr(), si_w, &pi.pi);
+	ERR_FAIL_COND_V_MSG(ret == 0, ERR_CANT_FORK, "Could not create child process: " + p_command);
 
 	ProcessID pid = pi.pi.dwProcessId;
 	if (r_child_id) {
