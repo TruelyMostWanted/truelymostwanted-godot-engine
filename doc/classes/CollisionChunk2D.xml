@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="CollisionChunk2D" inherits="Node2D" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Finds the static walls inside its area, to merge them into one collider.
+	</brief_description>
+	<description>
+		Put the node next to the walls and set its [member size]. It looks at every [StaticBody2D] below its parent. A body belongs to the chunk if the center of its outline is in the area. It is never cut. An [AnimatableBody2D] is never taken, because it moves. If two areas overlap, the chunk that comes first in the scene tree takes the body.
+		[codeblocks]
+		[gdscript]
+		@onready var chunk: CollisionChunk2D = $CollisionChunk2D
+
+		func _ready() -&gt; void:
+			await chunk.baked
+			for body in chunk.get_skipped_bodies():
+				print(body.name, " stays single: ", chunk.get_skip_reason(body))
+		[/gdscript]
+		[csharp]
+		public override async void _Ready()
+		{
+			var chunk = GetNode&lt;CollisionChunk2D&gt;(path: "CollisionChunk2D");
+			await ToSignal(source: chunk, signal: CollisionChunk2D.SignalName.Baked);
+			foreach (StaticBody2D body in chunk.GetSkippedBodies())
+			{
+				GD.Print($"{body.Name} stays single: {chunk.GetSkipReason(body: body)}");
+			}
+		}
+		[/csharp]
+		[/codeblocks]
+		It works the same on all platforms and on the web. Use it from the main thread only.
+	</description>
+	<tutorials>
+		<link title="Collision Chunks">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Collision-Chunks</link>
+	</tutorials>
+	<methods>
+		<method name="bake">
+			<return type="void" />
+			<description>
+				Looks at all bodies again and builds the chunk before the next physics step. Takes in new bodies and bodies with [constant SKIP_REASON_CHANGED]. Also call it after a merged wall got a joint, or after groups changed. Several calls in one frame build once.
+				Outside the tree it does nothing, the chunk is built when it enters.
+			</description>
+		</method>
+		<method name="get_skip_reason" qualifiers="const">
+			<return type="int" enum="CollisionChunk2D.SkipReason" />
+			<param index="0" name="body" type="StaticBody2D" />
+			<description>
+				Returns why [param body] keeps its own collider. The first reason that fits counts, in the order of [enum SkipReason]. If [param body] is [code]null[/code], it gives an error and returns [constant SKIP_REASON_OUTSIDE].
+			</description>
+		</method>
+		<method name="get_skipped_bodies" qualifiers="const">
+			<return type="StaticBody2D[]" />
+			<description>
+				Returns the bodies in the area that keep their own collider. Freed bodies are not in it.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
+			If [code]false[/code], every body has its own collider. Switch it to compare, or to find out if a problem comes from merging. Changed in the game, it takes effect before the next physics step.
+		</member>
+		<member name="size" type="Vector2" setter="set_size" getter="get_size" default="Vector2(1024, 1024)">
+			Width and height of the area in pixels, around the position of the node. The area turns and scales with the node. Changed in the game, it takes effect with the next [method bake]. A negative number gives an error and the old value stays. With a zero, nothing is merged.
+		</member>
+	</members>
+	<signals>
+		<signal name="baked">
+			<description>
+				Emitted after the chunk was built: at the start, after [method bake], and after a body left it. Also emitted when nothing was merged.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="SKIP_REASON_NONE" value="0" enum="SkipReason">
+			The body is merged.
+		</constant>
+		<constant name="SKIP_REASON_OUTSIDE" value="1" enum="SkipReason">
+			The body is not in the area, not below the parent, new since the last build, or an [AnimatableBody2D].
+		</constant>
+		<constant name="SKIP_REASON_OTHER_CHUNK" value="2" enum="SkipReason">
+			Another chunk has the body.
+		</constant>
+		<constant name="SKIP_REASON_TAGGED" value="3" enum="SkipReason">
+			The body or one of its shapes has a script, metadata, a node tag or a connected signal, one of its shapes is in a group, the body can be picked with the mouse, or it has a collision exception. A joint makes one, unless [member Joint2D.disable_collision] is off. Metadata that starts with [code]_[/code] does not count, so walls that are locked or grouped in the editor are merged.
+		</constant>
+		<constant name="SKIP_REASON_SHAPE" value="4" enum="SkipReason">
+			A shape is round, a line, or crosses itself, or there is no shape.
+		</constant>
+		<constant name="SKIP_REASON_ONE_WAY" value="5" enum="SkipReason">
+			A shape lets bodies through from one side.
+		</constant>
+		<constant name="SKIP_REASON_DISABLED" value="6" enum="SkipReason">
+			A shape is switched off, so the game may want to switch it on.
+		</constant>
+		<constant name="SKIP_REASON_SURFACE_VELOCITY" value="7" enum="SkipReason">
+			The body is a conveyor belt: it has a constant velocity.
+		</constant>
+		<constant name="SKIP_REASON_CHANGED" value="8" enum="SkipReason">
+			The body moved or changed in the game, or a script freed the collider of its group.
+		</constant>
+		<constant name="SKIP_REASON_NO_GAIN" value="9" enum="SkipReason">
+			Merging would not save a shape.
+		</constant>
+		<constant name="SKIP_REASON_GROUP" value="10" enum="SkipReason">
+			The body is in a group that is not listed, or in two that are.
+		</constant>
+	</constants>
+</class>

@@ -1,0 +1,89 @@
+/**************************************************************************/
+/*  collision_chunk_2d.h                                                  */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#pragma once
+
+#include "scene/2d/physics/static_body_2d.h"
+
+class CollisionChunk2D : public Node2D {
+	GDCLASS(CollisionChunk2D, Node2D);
+
+public:
+	// The order is also the order of the checks: the first reason that fits counts.
+	enum SkipReason {
+		SKIP_REASON_NONE,
+		SKIP_REASON_OUTSIDE,
+		SKIP_REASON_OTHER_CHUNK,
+		SKIP_REASON_TAGGED,
+		SKIP_REASON_SHAPE,
+		SKIP_REASON_ONE_WAY,
+		SKIP_REASON_DISABLED,
+		SKIP_REASON_SURFACE_VELOCITY,
+		SKIP_REASON_CHANGED,
+		SKIP_REASON_NO_GAIN,
+		SKIP_REASON_GROUP,
+	};
+
+private:
+	HashSet<ObjectID> merged;
+	HashMap<ObjectID, SkipReason> skipped;
+
+	Vector2 size = Vector2(1024, 1024);
+	bool enabled = true;
+	bool dirty = false; // A build is queued.
+
+	static Vector2 _get_body_center(const StaticBody2D *p_body);
+
+	bool _is_area_empty() const;
+	bool _has_body(const StaticBody2D *p_body, const Vector2 &p_center) const;
+	bool _is_taken_before(const StaticBody2D *p_body, const Vector2 &p_center, const Vector<Node *> &p_chunks) const;
+	void _find_bodies(Node *p_parent, const Vector<Node *> &p_chunks);
+	void _deferred_bake();
+
+protected:
+	static void _bind_methods();
+	void _notification(int p_what);
+
+public:
+	void set_enabled(bool p_enabled);
+	bool is_enabled() const;
+
+	void set_size(const Vector2 &p_size);
+	Vector2 get_size() const;
+
+	void bake();
+
+	SkipReason get_skip_reason(const StaticBody2D *p_body) const;
+	TypedArray<StaticBody2D> get_skipped_bodies() const;
+
+	CollisionChunk2D();
+};
+
+VARIANT_ENUM_CAST(CollisionChunk2D::SkipReason);
