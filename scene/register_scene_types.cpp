@@ -233,6 +233,7 @@
 #include "scene/resources/portable_compressed_texture.h"
 #include "scene/resources/progress_bar_style.h"
 #include "scene/resources/resource_format_text.h"
+#include "scene/resources/responsive_rule.h"
 #include "scene/resources/shader_include.h"
 #include "scene/resources/shader_include_resource_format.h"
 #include "scene/resources/shader_resource_format.h"
@@ -686,6 +687,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(ScrollContainer);
 	GDREGISTER_CLASS(PanelContainer);
 	GDREGISTER_CLASS(FlexContainer);
+	GDREGISTER_CLASS(ResponsiveRule);
 	GDREGISTER_CLASS(FlowContainer);
 	GDREGISTER_CLASS(HFlowContainer);
 	GDREGISTER_CLASS(VFlowContainer);
