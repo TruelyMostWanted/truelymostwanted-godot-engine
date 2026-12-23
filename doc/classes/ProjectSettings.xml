@@ -839,6 +839,9 @@
 			Path to a [PerformanceRecordingProfile] resource used when recording starts at startup. If empty, a new [PerformanceRecordingProfile] with its default columns is used.
 			This can be specified on the command line with [code]--record-performance-profile &lt;file&gt;[/code].
 		</member>
+		<member name="debug/safe_area/test_margins" type="Vector4i" setter="" getter="" default="Vector4i(0, 0, 0, 0)">
+			A notch to test [SafeAreaContainer] without a phone: the pixels that are covered at the left, top, right and bottom of the window. It counts in the 2D editor and in a game started from the editor on a computer, never on a phone and never in an exported game. Negative numbers count as [code]0[/code].
+		</member>
 		<member name="debug/settings/crash_handler/message" type="String" setter="" getter="" default="&quot;Please include this when reporting the bug to the project developer.&quot;">
 			Message to be displayed before the backtrace when the engine crashes. By default, this message is only used in exported projects due to the editor-only override applied to this setting.
 		</member>
