@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PaintLayerPanel" inherits="VBoxContainer" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		The list of layers of a picture, with buttons to change it.
+	</brief_description>
+	<description>
+		Put it next to a [PaintCanvas] when you want your own layout. The highest layer is at the top of the list. Every row has an eye, a small preview, the name and the opacity. A click or the arrow keys choose [member PaintCanvas.active_layer].
+		Below the list stand the size and the memory of the picture.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="canvas" type="PaintCanvas" setter="set_canvas" getter="get_canvas">
+			The canvas whose picture is shown, and whose active layer is chosen here. [code]null[/code] shows an empty list, also after the canvas was freed.
+		</member>
+	</members>
+	<theme_items>
+		<theme_item name="row_height" data_type="constant" type="int" default="40">
+			The height of a layer in pixels. Use 48 for touch. A negative number counts as 0.
+		</theme_item>
+		<theme_item name="hidden" data_type="icon" type="Texture2D">
+			The closed eye of a hidden layer.
+		</theme_item>
+		<theme_item name="visible" data_type="icon" type="Texture2D">
+			The open eye of a visible layer.
+		</theme_item>
+	</theme_items>
+</class>
