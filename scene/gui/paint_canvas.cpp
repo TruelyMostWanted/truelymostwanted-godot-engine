@@ -30,13 +30,17 @@
 
 #include "paint_canvas.h"
 
+#include "core/input/input.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/resources/drawable_texture_2d.h"
 #include "scene/resources/image_texture.h"
 #include "scene/resources/paint_step.h"
 #include "scene/theme/theme_db.h"
+#include "servers/display/accessibility_server.h"
 #include "servers/rendering/rendering_server.h"
+
+static constexpr float ZOOM_STEP = 1.2f; // Of one turn of the wheel or one key press.
 
 // Every setting ends here, by the player or by a script. Listeners may change everything in it, so it comes last.
 void PaintCanvas::_settings_changed() {
@@ -92,6 +96,18 @@ void PaintCanvas::_set_view(float p_zoom, const Point2 &p_offset) {
 	if (zoom != old_zoom) {
 		_settings_changed();
 	}
+}
+
+// The pixel at the position stays where it is.
+void PaintCanvas::_zoom_at(float p_factor, const Point2 &p_canvas_position) {
+	const float new_zoom = CLAMP(zoom * p_factor, MIN_ZOOM, MAX_ZOOM);
+	whole_picture_shown = false;
+	_set_view(new_zoom, p_canvas_position - (p_canvas_position - picture_offset) * (new_zoom / zoom));
+}
+
+void PaintCanvas::_move_view(const Vector2 &p_distance) {
+	whole_picture_shown = false;
+	_set_view(zoom, picture_offset + p_distance);
 }
 
 Vector2 PaintCanvas::_get_picture_point(const Vector2 &p_canvas_position) const {
@@ -198,6 +214,7 @@ void PaintCanvas::_finish_stroke() {
 
 void PaintCanvas::_clear_stroke() {
 	painting = false;
+	stroke_by_keys = false;
 	if (growing_stroke) {
 		memdelete(growing_stroke);
 		growing_stroke = nullptr;
@@ -286,8 +303,331 @@ void PaintCanvas::_set_hidden_message_time(double p_time) {
 		return;
 	}
 	hidden_message_time = p_time;
-	set_process_internal(p_time > 0.0);
+	_update_processing();
 	queue_redraw();
+}
+
+// Returns whether the event was used, as all functions for one kind of input.
+bool PaintCanvas::_mouse_input(const Ref<InputEventMouse> &p_event) {
+	if (p_event->get_device() == InputEvent::DEVICE_ID_EMULATION) {
+		return true; // Comes from a finger, which is read as a touch.
+	}
+	const Ref<InputEventMouseMotion> motion = p_event;
+	if (motion.is_valid() || input_kind == INPUT_TOUCH) {
+		input_kind = INPUT_POINTER;
+	}
+	pointer_position = p_event->get_position();
+	queue_redraw();
+	if (motion.is_valid()) {
+		if (moving_view) {
+			_move_view(motion->get_relative());
+		} else if (painting && !stroke_by_keys) {
+			_move_stroke(_get_picture_point(pointer_position), motion->is_shift_pressed());
+		}
+		return moving_view || painting;
+	}
+
+	const Ref<InputEventMouseButton> button = p_event;
+	if (button.is_null()) {
+		return false;
+	}
+	switch (button->get_button_index()) {
+		case MouseButton::WHEEL_UP:
+		case MouseButton::WHEEL_DOWN: {
+			if (button->is_pressed()) {
+				const float amount = button->get_factor() > 0.0f ? button->get_factor() : 1.0f;
+				_zoom_at(Math::pow(ZOOM_STEP, button->get_button_index() == MouseButton::WHEEL_UP ? amount : -amount), pointer_position);
+			}
+			return true;
+		}
+		case MouseButton::MIDDLE: {
+			moving_view = button->is_pressed();
+			return true;
+		}
+		case MouseButton::LEFT: {
+			if (button->is_canceled()) {
+				moving_view = false;
+				cancel_stroke();
+			} else if (!button->is_pressed()) {
+				moving_view = false;
+				if (!stroke_by_keys) {
+					_finish_stroke();
+				}
+			} else if (Input::get_singleton()->is_key_pressed(Key::SPACE)) {
+				moving_view = true; // Asked here, because Space may belong to a button that was clicked before.
+			} else {
+				_begin_stroke(_get_picture_point(pointer_position), button->is_shift_pressed());
+			}
+			return true;
+		}
+		default:
+			return false;
+	}
+}
+
+bool PaintCanvas::_touch_pressed(const Ref<InputEventScreenTouch> &p_event) {
+	if (p_event->get_device() == InputEvent::DEVICE_ID_EMULATION) {
+		return false; // Comes from the mouse.
+	}
+	input_kind = INPUT_TOUCH;
+	const Vector2 point = _get_picture_point(p_event->get_position());
+	if (p_event->is_pressed()) {
+		touches[p_event->get_index()] = p_event->get_position();
+		if (touches.size() > 1) {
+			touch_blocked = true;
+			touch_click = false;
+			cancel_stroke();
+		} else if (tool == TOOL_FILL || tool == TOOL_PICK_COLOR) {
+			touch_click = true;
+		} else {
+			_begin_stroke(point, false);
+		}
+		return true;
+	}
+
+	touches.erase(p_event->get_index());
+	if (p_event->is_canceled()) {
+		cancel_stroke();
+	} else if (touch_click) {
+		_begin_stroke(point, false);
+		_finish_stroke();
+	} else if (!touch_blocked && !stroke_by_keys) {
+		_finish_stroke();
+	}
+	touch_click = false;
+	touch_blocked = !touches.is_empty();
+	return true;
+}
+
+bool PaintCanvas::_touch_dragged(const Ref<InputEventScreenDrag> &p_event) {
+	Point2 *finger = touches.getptr(p_event->get_index());
+	if (p_event->get_device() == InputEvent::DEVICE_ID_EMULATION || !finger) {
+		return false;
+	}
+	if (touches.size() < 2) {
+		*finger = p_event->get_position();
+		if (!touch_blocked && !stroke_by_keys) {
+			_move_stroke(_get_picture_point(*finger), false);
+		}
+		return true;
+	}
+
+	// The first two fingers hold the picture, more are ignored.
+	HashMap<int, Point2>::Iterator first = touches.begin();
+	HashMap<int, Point2>::Iterator second = first;
+	++second;
+	const Point2 old_middle = (first->value + second->value) * 0.5;
+	const float old_distance = first->value.distance_to(second->value);
+	*finger = p_event->get_position();
+	const Point2 new_middle = (first->value + second->value) * 0.5;
+	const float new_distance = first->value.distance_to(second->value);
+	_move_view(new_middle - old_middle);
+	if (old_distance > 1.0f && new_distance > 1.0f) {
+		_zoom_at(new_distance / old_distance, new_middle);
+	}
+	return true;
+}
+
+// Two fingers on a touchpad.
+bool PaintCanvas::_gesture_input(const Ref<InputEventGesture> &p_event) {
+	const Ref<InputEventMagnifyGesture> magnify = p_event;
+	if (magnify.is_valid()) {
+		_zoom_at(magnify->get_factor(), magnify->get_position());
+		return true;
+	}
+	const Ref<InputEventPanGesture> pan = p_event;
+	if (pan.is_valid()) {
+		_move_view(-pan->get_delta() * 16);
+		return true;
+	}
+	return false;
+}
+
+bool PaintCanvas::_stick_input(const Ref<InputEventJoypadMotion> &p_event) {
+	constexpr float DEAD_ZONE = 0.2f;
+
+	const float value = Math::abs(p_event->get_axis_value()) < DEAD_ZONE ? 0.0f : p_event->get_axis_value();
+	switch (p_event->get_axis()) {
+		case JoyAxis::LEFT_X:
+			left_stick.x = value;
+			break;
+		case JoyAxis::LEFT_Y:
+			left_stick.y = value;
+			break;
+		case JoyAxis::RIGHT_X:
+			right_stick.x = value;
+			break;
+		case JoyAxis::RIGHT_Y:
+			right_stick.y = value;
+			break;
+		default:
+			return false;
+	}
+	if (value != 0.0f) {
+		_use_keys();
+	}
+	_update_processing();
+	return true;
+}
+
+// Keys and the buttons of a gamepad.
+bool PaintCanvas::_button_input(const Ref<InputEvent> &p_event) {
+	static const StringName directions[4] = { "ui_left", "ui_right", "ui_up", "ui_down" };
+	static const Vector2 direction_vectors[4] = { Vector2(-1, 0), Vector2(1, 0), Vector2(0, -1), Vector2(0, 1) };
+
+	const Ref<InputEventKey> key = p_event;
+	const Ref<InputEventJoypadButton> joy_button = p_event;
+	const bool has_command = key.is_valid() && (key->is_ctrl_pressed() || key->is_meta_pressed());
+	const bool has_shift = key.is_valid() && key->is_shift_pressed();
+
+	if (key.is_valid() && key->get_keycode() == Key::SPACE) {
+		return true; // For moving with the mouse, not for painting.
+	}
+	for (int i = 0; i < 4; i++) {
+		if (!p_event->is_action(directions[i])) {
+			continue;
+		}
+		if (!p_event->is_pressed()) {
+			held_directions[i] = false;
+		} else if (!p_event->is_echo()) {
+			// The first press is one exact step, holding goes on in _process_keys().
+			_use_keys();
+			held_directions[i] = true;
+			held_directions_move_view = has_command;
+			held_time = 0.0;
+			if (has_command) {
+				_move_view(-direction_vectors[i] * 16);
+			} else {
+				_move_crosshair(direction_vectors[i] * MAX(1.0f, Math::ceil(1.0f / zoom)));
+			}
+		}
+		_update_processing();
+		return true;
+	}
+	if (p_event->is_action("ui_accept")) {
+		if (!editable) {
+			return false;
+		}
+		if (!p_event->is_pressed()) {
+			if (stroke_by_keys) {
+				_finish_stroke();
+			}
+		} else if (!p_event->is_echo() && !painting) {
+			_use_keys();
+			stroke_by_keys = true;
+			_begin_stroke(crosshair, has_shift);
+			stroke_by_keys = painting; // A fill is done already.
+		}
+		return true;
+	}
+	if (!p_event->is_pressed()) {
+		return false;
+	}
+	if (p_event->is_action("ui_cancel")) {
+		if (painting) {
+			cancel_stroke();
+			return true;
+		}
+		Control *previous = joy_button.is_valid() ? find_prev_valid_focus() : nullptr;
+		if (!previous || previous == this) {
+			return false; // Escape may close a window.
+		}
+		previous->grab_focus();
+		return true;
+	}
+
+	int zoom_direction = 0;
+	if (joy_button.is_valid()) {
+		zoom_direction = int(joy_button->get_button_index() == JoyButton::RIGHT_SHOULDER) - int(joy_button->get_button_index() == JoyButton::LEFT_SHOULDER);
+	} else if (key.is_valid() && !has_command && !key->is_alt_pressed()) {
+		const char32_t character = key->get_unicode();
+		zoom_direction = int(character == '+' || key->get_keycode() == Key::PLUS || key->get_keycode() == Key::KP_ADD) - int(character == '-' || key->get_keycode() == Key::MINUS || key->get_keycode() == Key::KP_SUBTRACT);
+	}
+	if (zoom_direction != 0) {
+		_zoom_at(Math::pow(ZOOM_STEP, float(zoom_direction)), get_size() * 0.5);
+		return true;
+	}
+	return false;
+}
+
+void PaintCanvas::_release_keys() {
+	if (stroke_by_keys) {
+		cancel_stroke(); // The end of the key press goes somewhere else.
+	}
+	for (bool &held_direction : held_directions) {
+		held_direction = false;
+	}
+	left_stick = Vector2();
+	right_stick = Vector2();
+	_update_processing();
+}
+
+void PaintCanvas::_update_processing() {
+	bool has_held_direction = false;
+	for (const bool held_direction : held_directions) {
+		has_held_direction = has_held_direction || held_direction;
+	}
+	set_process_internal(hidden_message_time > 0.0 || has_held_direction || left_stick != Vector2() || right_stick != Vector2());
+}
+
+// Speeds are pixels of the screen per second, so they feel the same at every zoom.
+void PaintCanvas::_process_keys(double p_delta) {
+	constexpr double DELAY = 0.25; // Before a held key goes on.
+
+	if (picture.is_null()) {
+		return;
+	}
+	const float scale = get_theme_default_base_scale();
+	const Vector2 held_direction = Vector2(int(held_directions[1]) - int(held_directions[0]), int(held_directions[3]) - int(held_directions[2])).normalized();
+	Vector2 crosshair_distance = left_stick * left_stick.length() * 400 * scale * p_delta;
+	Vector2 view_distance = right_stick * right_stick.length() * 600 * scale * p_delta;
+	if (held_direction != Vector2()) {
+		held_time += p_delta;
+		if (held_time > DELAY) {
+			const Vector2 distance = held_direction * (80 + 400 * MIN(held_time - DELAY, 1.0)) * scale * p_delta;
+			if (held_directions_move_view) {
+				view_distance += distance;
+			} else {
+				crosshair_distance += distance;
+			}
+		}
+	}
+	if (view_distance != Vector2()) {
+		_move_view(-view_distance);
+	}
+	if (crosshair_distance != Vector2()) {
+		_move_crosshair(crosshair_distance / zoom);
+	}
+}
+
+// From now on, the crosshair is shown. It begins in the middle of what is visible.
+void PaintCanvas::_use_keys() {
+	input_kind = INPUT_KEYS;
+	queue_redraw();
+	if (picture.is_null()) {
+		return;
+	}
+	const bool is_visible = Rect2(Point2(), get_size()).has_point(picture_offset + crosshair * zoom);
+	if (crosshair.x < 0 || (!is_visible && !painting)) {
+		crosshair = (_get_picture_point(get_size() * 0.5).floor() + Vector2(0.5, 0.5)).clamp(Vector2(0.5, 0.5), Vector2(picture->get_size()) - Vector2(0.5, 0.5));
+	}
+	queue_accessibility_update();
+}
+
+void PaintCanvas::_move_crosshair(const Vector2 &p_distance) {
+	crosshair = (crosshair + p_distance).clamp(Vector2(0.5, 0.5), Vector2(picture->get_size()) - Vector2(0.5, 0.5));
+	// The view follows.
+	const Point2 position = picture_offset + crosshair * zoom;
+	const Point2 margin = (get_size() * 0.25).min(Size2(32, 32));
+	const Vector2 missing = position.clamp(margin, get_size() - margin) - position;
+	if (missing != Vector2()) {
+		_move_view(missing);
+	}
+	if (stroke_by_keys) {
+		_move_stroke(crosshair, Input::get_singleton()->is_key_pressed(Key::SHIFT));
+	}
+	queue_redraw();
+	queue_accessibility_update();
 }
 
 void PaintCanvas::gui_input(const Ref<InputEvent> &p_event) {
@@ -297,32 +637,21 @@ void PaintCanvas::gui_input(const Ref<InputEvent> &p_event) {
 		return;
 	}
 
-	const Ref<InputEventMouse> mouse = p_event;
-	if (mouse.is_valid()) {
-		pointer_position = mouse->get_position();
-		queue_redraw();
+	bool is_used = false;
+	if (Ref<InputEventMouse>(p_event).is_valid()) {
+		is_used = _mouse_input(p_event);
+	} else if (Ref<InputEventScreenTouch>(p_event).is_valid()) {
+		is_used = _touch_pressed(p_event);
+	} else if (Ref<InputEventScreenDrag>(p_event).is_valid()) {
+		is_used = _touch_dragged(p_event);
+	} else if (Ref<InputEventGesture>(p_event).is_valid()) {
+		is_used = _gesture_input(p_event);
+	} else if (Ref<InputEventJoypadMotion>(p_event).is_valid()) {
+		is_used = _stick_input(p_event);
+	} else {
+		is_used = _button_input(p_event);
 	}
-
-	const Ref<InputEventMouseButton> mouse_button = p_event;
-	if (mouse_button.is_valid() && mouse_button->get_button_index() == MouseButton::LEFT) {
-		if (mouse_button->is_pressed()) {
-			_begin_stroke(_get_picture_point(pointer_position), mouse_button->is_shift_pressed());
-		} else {
-			_finish_stroke();
-		}
-		accept_event();
-		return;
-	}
-
-	const Ref<InputEventMouseMotion> mouse_motion = p_event;
-	if (mouse_motion.is_valid() && painting) {
-		_move_stroke(_get_picture_point(pointer_position), mouse_motion->is_shift_pressed());
-		accept_event();
-		return;
-	}
-
-	if (painting && p_event->is_action_pressed(SNAME("ui_cancel"))) {
-		cancel_stroke();
+	if (is_used && is_inside_tree()) { // A listener may have taken the canvas away.
 		accept_event();
 	}
 }
@@ -360,13 +689,47 @@ void PaintCanvas::_draw_ring(const Point2 &p_center, float p_radius) {
 	RS::get_singleton()->canvas_item_add_polyline(overlay_item, points, colors, 1.0, true);
 }
 
+void PaintCanvas::_draw_crosshair() {
+	const float scale = get_theme_default_base_scale();
+	const float length = 64 * scale;
+	const float width = MAX(1.0f, Math::round(scale));
+	const Point2 center = (picture_offset + crosshair * zoom).floor();
+	const Rect2 horizontal = Rect2(center - Vector2(length, 0), Size2(length * 2 + width, width));
+	const Rect2 vertical = Rect2(center - Vector2(0, length), Size2(width, length * 2 + width));
+	RS::get_singleton()->canvas_item_add_rect(overlay_item, horizontal.grow(width), theme_cache.outline_shadow_color);
+	RS::get_singleton()->canvas_item_add_rect(overlay_item, vertical.grow(width), theme_cache.outline_shadow_color);
+	RS::get_singleton()->canvas_item_add_rect(overlay_item, horizontal, theme_cache.outline_color);
+	RS::get_singleton()->canvas_item_add_rect(overlay_item, vertical, theme_cache.outline_color);
+}
+
+// For a screen reader: the tool, the position of the crosshair and the visible color there.
+String PaintCanvas::_get_state_text() const {
+	if (picture.is_null()) {
+		return atr(ETR("No picture"));
+	}
+	if (hidden_message_time > 0.0) {
+		return atr(ETR("This layer is hidden."));
+	}
+	const String tool_name = atr(get_tool_name(tool));
+	if (crosshair.x < 0) {
+		return tool_name;
+	}
+	const Vector2i pixel = Vector2i(crosshair.floor());
+	const Ref<Image> image = picture->get_region_image(Rect2i(pixel, Size2i(1, 1)));
+	const Color pixel_color = image->is_empty() ? Color(0, 0, 0, 0) : image->get_pixel(0, 0);
+	const String color_text = pixel_color.a > 0.0f ? "#" + pixel_color.to_html(pixel_color.a < 1.0f) : atr(ETR("Transparent"));
+	return vformat("%s, %d, %d, %s", tool_name, pixel.x, pixel.y, color_text);
+}
+
 void PaintCanvas::_draw_overlay() {
 	RS::get_singleton()->canvas_item_clear(overlay_item);
 	if (picture.is_null()) {
 		_draw_message(atr(ETR("No picture")), false);
 	} else {
 		const bool has_outline = tool <= TOOL_LINE || (tool <= TOOL_ELLIPSE && !shapes_filled);
-		if (pointer_inside && editable && has_outline && !(painting && stroke_straight)) {
+		if (input_kind == INPUT_KEYS && crosshair.x >= 0 && has_focus()) {
+			_draw_crosshair();
+		} else if (input_kind == INPUT_POINTER && pointer_inside && !moving_view && editable && has_outline && !(painting && stroke_straight)) {
 			_draw_ring(pointer_position, brush->get_size() * 0.5f * zoom);
 		}
 		if (hidden_message_time > 0.0) {
@@ -399,6 +762,7 @@ void PaintCanvas::_notification(int p_what) {
 
 		case NOTIFICATION_INTERNAL_PROCESS: {
 			_set_hidden_message_time(MAX(0.0, hidden_message_time - get_process_delta_time()));
+			_process_keys(get_process_delta_time());
 		} break;
 
 		case NOTIFICATION_MOUSE_ENTER:
@@ -408,19 +772,44 @@ void PaintCanvas::_notification(int p_what) {
 		} break;
 
 		case NOTIFICATION_VISIBILITY_CHANGED: {
-			if (!is_visible_in_tree()) {
-				cancel_stroke();
+			if (is_visible_in_tree()) {
+				break;
 			}
-		} break;
-
+			[[fallthrough]];
+		}
 		case NOTIFICATION_EXIT_TREE: {
 			cancel_stroke();
+			_release_keys();
+			moving_view = false;
+			touches.clear();
+			touch_click = false;
+			touch_blocked = false;
 		} break;
 
-		case NOTIFICATION_TRANSLATION_CHANGED:
-		case NOTIFICATION_FOCUS_ENTER:
-		case NOTIFICATION_FOCUS_EXIT: {
+		case NOTIFICATION_FOCUS_ENTER: {
+			if (has_focus(true)) {
+				_use_keys(); // Reached with keys, not with a click.
+			}
 			queue_redraw();
+		} break;
+
+		case NOTIFICATION_FOCUS_EXIT:
+		case NOTIFICATION_WM_WINDOW_FOCUS_OUT: {
+			_release_keys();
+			queue_redraw();
+		} break;
+
+		case NOTIFICATION_TRANSLATION_CHANGED: {
+			queue_redraw();
+		} break;
+
+		case NOTIFICATION_ACCESSIBILITY_UPDATE: {
+			RID ae = get_accessibility_element();
+			ERR_FAIL_COND(ae.is_null());
+
+			AccessibilityServer::get_singleton()->update_set_role(ae, AccessibilityServerEnums::AccessibilityRole::ROLE_IMAGE);
+			AccessibilityServer::get_singleton()->update_set_value(ae, _get_state_text());
+			AccessibilityServer::get_singleton()->update_set_live(ae, AccessibilityServerEnums::AccessibilityLiveMode::LIVE_POLITE);
 		} break;
 
 		case NOTIFICATION_DRAW: {
@@ -455,6 +844,7 @@ void PaintCanvas::set_picture(const Ref<PaintPicture> &p_picture) {
 	}
 	cancel_stroke();
 	_set_hidden_message_time(0.0);
+	crosshair = Vector2(-1, -1);
 	if (picture.is_valid()) {
 		picture->disconnect(SNAME("layers_changed"), callable_mp(this, &PaintCanvas::_layers_changed));
 	}
@@ -549,6 +939,34 @@ void PaintCanvas::set_zoom(float p_zoom) {
 	whole_picture_shown = false;
 	const Point2 middle = get_size() * 0.5;
 	_set_view(new_zoom, middle - (middle - picture_offset) * (new_zoom / zoom)); // The middle stays where it is.
+}
+
+String PaintCanvas::get_tool_name(Tool p_tool) {
+	switch (p_tool) {
+		case TOOL_BRUSH:
+			return ETR("Brush");
+		case TOOL_ERASER:
+			return ETR("Eraser");
+		case TOOL_LINE:
+			return ETR("Line");
+		case TOOL_RECTANGLE:
+			return ETR("Rectangle");
+		case TOOL_ELLIPSE:
+			return ETR("Ellipse");
+		case TOOL_FILL:
+			return ETR("Fill");
+		case TOOL_PICK_COLOR:
+			return ETR("Pick Color");
+		default:
+			return String();
+	}
+}
+
+Control::CursorShape PaintCanvas::get_cursor_shape(const Point2 &p_pos) const {
+	if (picture.is_valid() && (moving_view || (has_focus() && Input::get_singleton()->is_key_pressed(Key::SPACE)))) {
+		return CURSOR_DRAG;
+	}
+	return Control::get_cursor_shape(p_pos);
 }
 
 Vector2i PaintCanvas::get_picture_position(const Vector2 &p_canvas_position) const {

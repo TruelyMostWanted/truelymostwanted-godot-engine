@@ -516,6 +516,235 @@ TEST_CASE("[SceneTree][PaintCanvas] REQ-13: a hidden layer is not painted on") {
 	memdelete(canvas);
 }
 
+static void _touch(int p_index, const Point2 &p_position, bool p_pressed) {
+	Ref<InputEventScreenTouch> event;
+	event.instantiate();
+	event->set_index(p_index);
+	event->set_position(p_position);
+	event->set_pressed(p_pressed);
+	_SEND_DISPLAYSERVER_EVENT(event);
+	MessageQueue::get_singleton()->flush();
+}
+
+static void _drag_finger(int p_index, const Point2 &p_position) {
+	Ref<InputEventScreenDrag> event;
+	event.instantiate();
+	event->set_index(p_index);
+	event->set_position(p_position);
+	_SEND_DISPLAYSERVER_EVENT(event);
+	MessageQueue::get_singleton()->flush();
+}
+
+static void _send_joy_button(JoyButton p_button, bool p_pressed) {
+	Ref<InputEventJoypadButton> event;
+	event.instantiate();
+	event->set_button_index(p_button);
+	event->set_pressed(p_pressed);
+	_SEND_DISPLAYSERVER_EVENT(event);
+	MessageQueue::get_singleton()->flush();
+}
+
+static void _send_stick(JoyAxis p_axis, float p_value) {
+	Ref<InputEventJoypadMotion> event;
+	event.instantiate();
+	event->set_axis(p_axis);
+	event->set_axis_value(p_value);
+	_SEND_DISPLAYSERVER_EVENT(event);
+	MessageQueue::get_singleton()->flush();
+}
+
+TEST_CASE("[SceneTree][PaintCanvas] REQ-18, REQ-19: the wheel zooms at the pointer, also when read-only") {
+	PaintCanvas *canvas = _make_painting_canvas();
+	canvas->set_editable(false);
+	const Point2 position = _at(30, 40);
+	SEND_GUI_MOUSE_MOTION_EVENT(position, MouseButtonMask::NONE, Key::NONE);
+	SEND_GUI_MOUSE_BUTTON_EVENT(position, MouseButton::WHEEL_UP, MouseButtonMask::NONE, Key::NONE);
+	CHECK(canvas->get_zoom() == doctest::Approx(2.4));
+	CHECK(canvas->get_picture_position(position) == Vector2i(30, 40));
+	SEND_GUI_MOUSE_BUTTON_EVENT(position, MouseButton::WHEEL_DOWN, MouseButtonMask::NONE, Key::NONE);
+	CHECK(canvas->get_zoom() == doctest::Approx(2.0));
+	memdelete(canvas);
+}
+
+TEST_CASE("[SceneTree][PaintCanvas] REQ-19: the middle button and Space with a drag move the picture") {
+	PaintCanvas *canvas = _make_painting_canvas();
+	const Vector<uint8_t> old_pixels = _get_pixels(canvas);
+	Ref<InputEventMouseMotion> motion;
+	motion.instantiate();
+	motion->set_position(Point2(70, 60));
+	motion->set_relative(Vector2(20, 10));
+	SEND_GUI_MOUSE_MOTION_EVENT(Point2(50, 50), MouseButtonMask::NONE, Key::NONE);
+	SUBCASE("Middle button") {
+		SEND_GUI_MOUSE_BUTTON_EVENT(Point2(50, 50), MouseButton::MIDDLE, MouseButtonMask::MIDDLE, Key::NONE);
+		motion->set_button_mask(MouseButtonMask::MIDDLE);
+		_SEND_DISPLAYSERVER_EVENT(motion);
+		SEND_GUI_MOUSE_BUTTON_RELEASED_EVENT(Point2(70, 60), MouseButton::MIDDLE, MouseButtonMask::NONE, Key::NONE);
+	}
+	SUBCASE("Space") {
+		canvas->grab_focus();
+		SEND_GUI_KEY_EVENT(Key::SPACE);
+		SEND_GUI_MOUSE_BUTTON_EVENT(Point2(50, 50), MouseButton::LEFT, MouseButtonMask::LEFT, Key::NONE);
+		motion->set_button_mask(MouseButtonMask::LEFT);
+		_SEND_DISPLAYSERVER_EVENT(motion);
+		SEND_GUI_MOUSE_BUTTON_RELEASED_EVENT(Point2(70, 60), MouseButton::LEFT, MouseButtonMask::NONE, Key::NONE);
+		SEND_GUI_KEY_UP_EVENT(Key::SPACE);
+	}
+	CHECK(canvas->get_picture_position(Point2(20, 10)) == Vector2i(0, 0));
+	CHECK(canvas->get_zoom() == doctest::Approx(2.0));
+	CHECK(_get_pixels(canvas) == old_pixels);
+	CHECK(received_steps.is_empty());
+	memdelete(canvas);
+}
+
+TEST_CASE("[SceneTree][PaintCanvas] REQ-20: one finger paints, a second one takes the stroke back and zooms") {
+	PaintCanvas *canvas = _make_painting_canvas();
+	const Vector<uint8_t> old_pixels = _get_pixels(canvas);
+	_touch(0, _at(10, 10), true);
+	_drag_finger(0, _at(20, 10));
+	_touch(0, _at(20, 10), false);
+	CHECK(_get_pixel(canvas, 15, 10) == RED);
+	CHECK(_is_step_complete(canvas, old_pixels));
+
+	const Vector<uint8_t> painted_pixels = _get_pixels(canvas);
+	received_steps.clear();
+	_touch(0, Point2(80, 100), true);
+	_drag_finger(0, Point2(90, 100));
+	_touch(1, Point2(110, 100), true);
+	CHECK_MESSAGE(_get_pixels(canvas) == painted_pixels, "No dot stays.");
+	_drag_finger(0, Point2(80, 100));
+	_drag_finger(1, Point2(120, 100));
+	CHECK(canvas->get_zoom() == doctest::Approx(4.0));
+	CHECK(canvas->get_picture_position(Point2(102, 102)) == Vector2i(50, 50));
+
+	_drag_finger(0, Point2(100, 100));
+	_drag_finger(1, Point2(140, 100));
+	CHECK(canvas->get_picture_position(Point2(122, 102)) == Vector2i(50, 50));
+	_touch(1, Point2(140, 100), false);
+	_drag_finger(0, Point2(10, 10));
+	_touch(0, Point2(10, 10), false);
+	CHECK_MESSAGE(_get_pixels(canvas) == painted_pixels, "The last finger does not paint either.");
+	CHECK(received_steps.is_empty());
+
+	_touch(0, Point2(100, 100), true);
+	_touch(0, Point2(100, 100), false);
+	CHECK_MESSAGE(received_steps.size() == 1, "The next touch paints again.");
+	memdelete(canvas);
+}
+
+TEST_CASE("[SceneTree][PaintCanvas] REQ-20: a fill waits until the finger is lifted") {
+	PaintCanvas *canvas = _make_painting_canvas();
+	canvas->set_tool(PaintCanvas::TOOL_FILL);
+	const Vector<uint8_t> old_pixels = _get_pixels(canvas);
+	_touch(0, _at(10, 10), true);
+	CHECK(_get_pixels(canvas) == old_pixels);
+	_touch(1, _at(50, 50), true);
+	_touch(0, _at(10, 10), false);
+	_touch(1, _at(50, 50), false);
+	CHECK_MESSAGE(_get_pixels(canvas) == old_pixels, "Two fingers do not fill.");
+	_touch(0, _at(10, 10), true);
+	_touch(0, _at(10, 10), false);
+	CHECK(_is_step_complete(canvas, old_pixels));
+	memdelete(canvas);
+}
+
+TEST_CASE("[SceneTree][PaintCanvas] REQ-21: arrow keys move the crosshair, Enter paints") {
+	PaintCanvas *canvas = _make_painting_canvas();
+	const Vector<uint8_t> old_pixels = _get_pixels(canvas);
+	canvas->grab_focus();
+	SEND_GUI_KEY_EVENT(Key::ENTER);
+	CHECK_MESSAGE(_get_pixel(canvas, 50, 50) == RED, "The crosshair begins in the middle.");
+	for (int i = 0; i < 3; i++) {
+		SEND_GUI_KEY_EVENT(Key::RIGHT);
+		SEND_GUI_KEY_UP_EVENT(Key::RIGHT);
+	}
+	SEND_GUI_KEY_EVENT(Key::UP);
+	SEND_GUI_KEY_UP_EVENT(Key::UP);
+	CHECK(received_steps.is_empty());
+	SEND_GUI_KEY_UP_EVENT(Key::ENTER);
+	CHECK(_get_pixel(canvas, 53, 50) == RED);
+	CHECK(_get_pixel(canvas, 53, 49) == RED);
+	CHECK(_get_pixel(canvas, 54, 50) == WHITE);
+	CHECK(canvas->has_focus());
+	CHECK(_is_step_complete(canvas, old_pixels));
+
+	// Held, it goes on by itself.
+	SEND_GUI_KEY_EVENT(Key::DOWN);
+	SceneTree::get_singleton()->process(0.5);
+	SEND_GUI_KEY_UP_EVENT(Key::DOWN);
+	SEND_GUI_KEY_EVENT(Key::ENTER);
+	SEND_GUI_KEY_UP_EVENT(Key::ENTER);
+	REQUIRE(received_steps.size() == 2);
+	received_steps.write[1]->revert();
+	CHECK(_get_pixel(canvas, 53, 50) == RED);
+
+	// Escape takes a stroke back.
+	const Vector<uint8_t> painted_pixels = _get_pixels(canvas);
+	SEND_GUI_KEY_EVENT(Key::ENTER);
+	CHECK(canvas->is_painting());
+	SEND_GUI_KEY_EVENT(Key::ESCAPE);
+	SEND_GUI_KEY_UP_EVENT(Key::ENTER);
+	CHECK(_get_pixels(canvas) == painted_pixels);
+	CHECK(received_steps.size() == 2);
+	memdelete(canvas);
+}
+
+TEST_CASE("[SceneTree][PaintCanvas] REQ-19, REQ-21: Ctrl and arrows move the view, plus and minus zoom") {
+	PaintCanvas *canvas = _make_painting_canvas();
+	canvas->grab_focus();
+	const Vector2i old_position = canvas->get_picture_position(Point2(100, 100));
+	SEND_GUI_KEY_EVENT(Key::RIGHT | KeyModifierMask::CTRL);
+	SEND_GUI_KEY_UP_EVENT(Key::RIGHT | KeyModifierMask::CTRL);
+	CHECK(canvas->get_picture_position(Point2(100, 100)) == old_position + Vector2i(8, 0));
+	SEND_GUI_KEY_EVENT(Key::KP_ADD);
+	CHECK(canvas->get_zoom() == doctest::Approx(2.4));
+	SEND_GUI_KEY_EVENT(Key::KP_SUBTRACT);
+	CHECK(canvas->get_zoom() == doctest::Approx(2.0));
+	CHECK(received_steps.is_empty());
+	memdelete(canvas);
+}
+
+TEST_CASE("[SceneTree][PaintCanvas] REQ-21: a gamepad paints, cancels, zooms and leaves the canvas") {
+	Control *button = memnew(Control);
+	button->set_focus_mode(Control::FOCUS_ALL);
+	button->set_size(Size2(10, 10));
+	SceneTree::get_singleton()->get_root()->add_child(button);
+	PaintCanvas *canvas = _make_painting_canvas();
+	const Vector<uint8_t> old_pixels = _get_pixels(canvas);
+	canvas->grab_focus();
+
+	_send_joy_button(JoyButton::A, true);
+	_send_stick(JoyAxis::LEFT_X, 1.0);
+	SceneTree::get_singleton()->process(0.1);
+	_send_stick(JoyAxis::LEFT_X, 0.0);
+	CHECK(_get_pixel(canvas, 60, 50) == RED);
+	CHECK(canvas->has_focus());
+	_send_joy_button(JoyButton::B, true);
+	_send_joy_button(JoyButton::B, false);
+	CHECK_MESSAGE(_get_pixels(canvas) == old_pixels, "B takes the stroke back.");
+	CHECK(canvas->has_focus());
+	_send_joy_button(JoyButton::A, false);
+	CHECK(received_steps.is_empty());
+
+	_send_joy_button(JoyButton::RIGHT_SHOULDER, true);
+	_send_joy_button(JoyButton::RIGHT_SHOULDER, false);
+	CHECK(canvas->get_zoom() == doctest::Approx(2.4));
+	_send_joy_button(JoyButton::LEFT_SHOULDER, true);
+	_send_joy_button(JoyButton::LEFT_SHOULDER, false);
+	CHECK(canvas->get_zoom() == doctest::Approx(2.0));
+
+	const Vector2i old_position = canvas->get_picture_position(Point2(100, 100));
+	_send_stick(JoyAxis::RIGHT_X, 1.0);
+	SceneTree::get_singleton()->process(0.1);
+	_send_stick(JoyAxis::RIGHT_X, 0.0);
+	CHECK(canvas->get_picture_position(Point2(100, 100)).x > old_position.x);
+
+	_send_joy_button(JoyButton::B, true);
+	_send_joy_button(JoyButton::B, false);
+	CHECK_FALSE(canvas->has_focus());
+	memdelete(canvas);
+	memdelete(button);
+}
+
 } // namespace TestPaintCanvas
 
 #endif // ADVANCED_GUI_DISABLED

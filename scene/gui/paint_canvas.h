@@ -58,6 +58,12 @@ public:
 	static constexpr float MAX_ZOOM = 64.0f;
 
 private:
+	enum InputKind {
+		INPUT_POINTER, // Mouse or pen, with the ring.
+		INPUT_TOUCH,
+		INPUT_KEYS, // Keyboard or gamepad, with the crosshair.
+	};
+
 	Ref<PaintPicture> picture;
 	Ref<PaintBrush> brush;
 	Color color = Color(0, 0, 0, 1);
@@ -83,6 +89,7 @@ private:
 	Tool stroke_tool = TOOL_BRUSH;
 	bool stroke_straight = false; // Drawn again as a whole with every move: all shapes, and a brush with Shift.
 	bool stroke_even = false;
+	bool stroke_by_keys = false;
 	Vector2 stroke_start; // In pixels of the picture, as `stroke_end`.
 	Vector2 stroke_end;
 	Ref<PaintLayer> stroke_layer;
@@ -93,6 +100,19 @@ private:
 	Point2 pointer_position;
 	bool pointer_inside = false;
 	double hidden_message_time = 0.0; // Seconds until it disappears.
+
+	InputKind input_kind = INPUT_POINTER;
+	bool moving_view = false; // With the middle button, or Space and the left one.
+	HashMap<int, Point2> touches;
+	bool touch_click = false; // Fill and pick color wait until the finger is lifted, a second one may still come.
+	bool touch_blocked = false; // After a second finger, until all are lifted.
+
+	Vector2 crosshair = Vector2(-1, -1); // In pixels of the picture, negative until it is needed.
+	bool held_directions[4] = {}; // Left, right, up, down.
+	bool held_directions_move_view = false;
+	double held_time = 0.0;
+	Vector2 left_stick;
+	Vector2 right_stick;
 
 	struct ThemeCache {
 		Ref<StyleBox> panel_style;
@@ -110,6 +130,8 @@ private:
 	void _texture_changed();
 	void _update_checker_texture();
 	void _set_view(float p_zoom, const Point2 &p_offset);
+	void _zoom_at(float p_factor, const Point2 &p_canvas_position);
+	void _move_view(const Vector2 &p_distance);
 	Vector2 _get_picture_point(const Vector2 &p_canvas_position) const;
 
 	void _begin_stroke(const Vector2 &p_point, bool p_shift);
@@ -121,8 +143,22 @@ private:
 	void _pick_color(const Vector2 &p_point);
 	void _set_hidden_message_time(double p_time);
 
+	bool _mouse_input(const Ref<InputEventMouse> &p_event);
+	bool _touch_pressed(const Ref<InputEventScreenTouch> &p_event);
+	bool _touch_dragged(const Ref<InputEventScreenDrag> &p_event);
+	bool _gesture_input(const Ref<InputEventGesture> &p_event);
+	bool _stick_input(const Ref<InputEventJoypadMotion> &p_event);
+	bool _button_input(const Ref<InputEvent> &p_event);
+	void _release_keys();
+	void _update_processing();
+	void _process_keys(double p_delta);
+	void _use_keys();
+	void _move_crosshair(const Vector2 &p_distance);
+	String _get_state_text() const;
+
 	void _draw_message(const String &p_text, bool p_box);
 	void _draw_ring(const Point2 &p_center, float p_radius);
+	void _draw_crosshair();
 	void _draw_overlay();
 
 protected:
@@ -156,7 +192,10 @@ public:
 	void cancel_stroke();
 	bool is_painting() const { return painting; } // For PaintEditor, not bound.
 
+	static String get_tool_name(Tool p_tool); // In English, for PaintToolbar too.
+
 	virtual Size2 get_minimum_size() const override;
+	virtual CursorShape get_cursor_shape(const Point2 &p_pos = Point2()) const override;
 
 	PaintCanvas();
 	~PaintCanvas();
