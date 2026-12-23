@@ -1065,6 +1065,9 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_color("title_color", "AxisChart", Color(1, 1, 1));
 	theme->set_constant("grid_separation", "AxisChart", Math::round(46 * scale));
 
+	theme->set_constant("fill_opacity", "LineChart", 25);
+	theme->set_constant("line_width", "LineChart", Math::round(2 * scale));
+
 	theme->set_color(SceneStringName(font_color), "ChartLegend", Color(1, 1, 1));
 	theme->set_font(SceneStringName(font), "ChartLegend", Ref<Font>());
 	theme->set_font_size(SceneStringName(font_size), "ChartLegend", -1);

@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="LineChart" inherits="AxisChart" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A chart that draws data as lines, with or without a filled area.
+	</brief_description>
+	<description>
+		Use [LineChart] to show data that goes on, such as money over time or damage per second. It has everything of [AxisChart]: both axes and the corner they start in.
+		[b]Lines:[/b] straight, curved or in steps, see [member ChartSeries.line_shape]. The last series is on top.
+		[b]Area:[/b] with [member filled], the area between each line and 0 has the color of the line and lets the others shine through. All lines are drawn over all areas.
+		[b]Range:[/b] the x axis goes from the first to the last point.
+		[b]One point[/b] is a dot. If all values are equal, the range goes 10 % further up and down, at least by 1.
+		[b]Gaps:[/b] where a value is [constant @GDScript.NAN] or [constant @GDScript.INF], the line stops and goes on at the next point. The area stops too.
+		[b]Curve:[/b] a series can show a [Curve] instead of its points.
+		[b]Many points[/b] cost little: one column of pixels draws only its lowest and highest point.
+		Like every control in the scene tree, use it only on the main thread. From another thread, use [code]call_deferred()[/code]. It works the same on all platforms and on the web.
+		[codeblocks]
+		[gdscript]
+		@onready var chart: LineChart = $MoneyChart
+
+		func _ready() -&gt; void:
+			var anna := ChartSeries.new()
+			anna.title = "Anna"
+			anna.values = [100, 120, 90, 160]
+			chart.add_series(anna)
+
+			chart.x_axis.title = "Day"
+			chart.y_axis.title = "Money"
+			chart.y_axis.suffix = " G"
+		[/gdscript]
+		[csharp]
+		public override void _Ready()
+		{
+			var chart = GetNode&lt;LineChart&gt;(path: "MoneyChart");
+			var anna = new ChartSeries();
+			anna.Title = "Anna";
+			anna.Values = new double[] { 100, 120, 90, 160 };
+			chart.AddSeries(series: anna);
+
+			chart.XAxis.Title = "Day";
+			chart.YAxis.Title = "Money";
+			chart.YAxis.Suffix = " G";
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+		<link title="Charts">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Charts</link>
+	</tutorials>
+	<members>
+		<member name="filled" type="bool" setter="set_filled" getter="is_filled" default="false">
+			If [code]true[/code], the area between each line and 0 is filled, also below 0. From a [member AxisChart.coordinate_anchor] at the top, it goes up to 0. An automatic range then always has 0 in it. With a fixed range without 0, the area goes to the edge. Areas are not added up: for a sum, use a stacked [code]BarChart[/code]. No input is invalid.
+		</member>
+	</members>
+	<theme_items>
+		<theme_item name="fill_opacity" data_type="constant" type="int" default="25">
+			How strongly an area is filled, in percent from 0 to 100. Outside counts as the nearest end.
+		</theme_item>
+		<theme_item name="line_width" data_type="constant" type="int" default="2">
+			Width of the lines in pixels. Below 1 counts as 1.
+		</theme_item>
+	</theme_items>
+</class>

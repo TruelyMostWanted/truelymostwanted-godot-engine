@@ -39,7 +39,7 @@
 			If [code]true[/code], the upper end follows the data, and the inspector hides [member max_value]. No input is invalid.
 		</member>
 		<member name="auto_min" type="bool" setter="set_auto_min" getter="is_auto_min" default="true">
-			If [code]true[/code], the lower end follows the data, and the inspector hides [member min_value]. In a [code]BarChart[/code], a filled [code]LineChart[/code] and a [code]RadarChart[/code], 0 is always part of an automatic range. No input is invalid.
+			If [code]true[/code], the lower end follows the data, and the inspector hides [member min_value]. In a [code]BarChart[/code], a filled [LineChart] and a [code]RadarChart[/code], 0 is always part of an automatic range. No input is invalid.
 		</member>
 		<member name="grid_visible" type="bool" setter="set_grid_visible" getter="is_grid_visible" default="true">
 			Shows the grid lines of this axis. No input is invalid.

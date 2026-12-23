@@ -4,7 +4,7 @@
 		Abstract base class for charts with an x axis and a y axis.
 	</brief_description>
 	<description>
-		[AxisChart] is what all charts with an x axis and a y axis share. You cannot add it to a scene. Use [code]LineChart[/code], [code]BarChart[/code] or [code]ScatterChart[/code]. Do not mix it up with [ChartAxis], which holds the settings of one axis.
+		[AxisChart] is what all charts with an x axis and a y axis share. You cannot add it to a scene. Use [LineChart], [code]BarChart[/code] or [code]ScatterChart[/code]. Do not mix it up with [ChartAxis], which holds the settings of one axis.
 		[b]Corner:[/b] both axes start in [member coordinate_anchor], at their lower ends. Labels and titles go along, see the list below. Text is never mirrored.
 		[b]Range:[/b] an automatic end of an axis follows the data. The y axis goes on to the next round number, so nothing touches the edge.
 		[b]Fixed range:[/b] what is outside is cut off.

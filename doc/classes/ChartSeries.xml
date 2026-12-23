@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		Make one [ChartSeries] for each line, row of bars, group of points, slice or shape, and add it to a chart. Every chart that shows it follows each change. The same series can be a line in one chart and bars in another.
-		- [code]LineChart[/code], [code]BarChart[/code], [code]ScatterChart[/code]: each one is a point or a bar at its x
+		- [LineChart], [code]BarChart[/code], [code]ScatterChart[/code]: each one is a point or a bar at its x
 		- [code]PieChart[/code]: their sum is the size of the one slice
 		- [code]RadarChart[/code]: the first one is on the first axis, the second one on the second
 		[b]Points:[/b] [member values] is enough for data with even steps. The points are then at 0, 1, 2 and so on. For uneven steps, [member x_values] says where each one is.
@@ -13,7 +13,7 @@
 		[b]Order:[/b] with an x axis, points are drawn in the order of x, also if the list is not sorted. The places you use in a script are always those of the list.
 		[b]Same x twice:[/b] a line goes straight up or down there. Of two bars, the later one is drawn over the other.
 		[b]Gap:[/b] a value that is [constant @GDScript.NAN] or [constant @GDScript.INF].
-		[b]Only for lines:[/b] [member line_shape] and [member curve]. If [member curve] is set, a [code]LineChart[/code] draws it instead of the points. Other kinds still draw the points, and the scene dock shows a warning.
+		[b]Only for lines:[/b] [member line_shape] and [member curve]. If [member curve] is set, a [LineChart] draws it instead of the points. Other kinds still draw the points, and the scene dock shows a warning.
 		You can fill a resource on another thread as long as no chart shows it yet. After that, use the main thread. It works the same on all platforms and on the web.
 		[codeblocks]
 		[gdscript]
@@ -97,10 +97,10 @@
 			Own color of the series. Setting it turns [member automatic_color] off. The inspector shows it only then. No input is invalid.
 		</member>
 		<member name="curve" type="Curve" setter="set_curve" getter="get_curve" default="null">
-			A [Curve] that a [code]LineChart[/code] shows instead of the points, with its own shape. The chart follows its changes. An automatic axis takes the range of the curve: [code]min_domain[/code] to [code]max_domain[/code] and [code]min_value[/code] to [code]max_value[/code]. The points stay in the series, but are not shown. No input is invalid: [code]null[/code] shows the points again.
+			A [Curve] that a [LineChart] shows instead of the points, with its own shape. The chart follows its changes. An automatic axis takes the range of the curve: [code]min_domain[/code] to [code]max_domain[/code] and [code]min_value[/code] to [code]max_value[/code]. The points stay in the series, but are not shown. No input is invalid: [code]null[/code] shows the points again.
 		</member>
 		<member name="line_shape" type="int" enum="ChartSeries.LineShape" setter="set_line_shape" getter="get_line_shape" default="0">
-			How the line of a [code]LineChart[/code] goes from one point to the next. Not used for a [member curve] and by other kinds. On invalid input: an unknown number gives an error in the console and changes nothing.
+			How the line of a [LineChart] goes from one point to the next. Not used for a [member curve] and by other kinds. On invalid input: an unknown number gives an error in the console and changes nothing.
 		</member>
 		<member name="marker" type="int" enum="ChartSeries.Marker" setter="set_marker" getter="get_marker" default="0">
 			The sign at each point, inside each bar near its end, or inside a slice. Where points of a line are closer than a marker, only some of them get one. A bar or slice that is too small has none. A [code]ScatterChart[/code] draws every point. On invalid input: an unknown number gives an error in the console and changes nothing.
