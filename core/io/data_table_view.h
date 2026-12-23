@@ -215,7 +215,7 @@ private:
 	Ref<DataTable> table;
 	Ref<DataTable> scratch; // The rows of a page in file order.
 	State state = STATE_CLOSED;
-	bool read_only = false; // A text file (CSV, JSON): paged, sorted, filtered and searched, never edited or saved.
+	bool read_only = false; // A CSV, JSON or Parquet file: paged, sorted, filtered and searched, never edited or saved.
 	int page_size = DEFAULT_PAGE_SIZE;
 	int page = 0;
 	int32_t source_rows = 0; // The rows of the file.
@@ -278,7 +278,7 @@ public:
 	static int64_t get_memory_budget();
 	// What the file costs as a DataTable, by its size and format; -1 if the file does not exist.
 	static int64_t estimate_table_bytes(const String &p_path);
-	// Whether a file of this format is paged: CSV and the other text records, and the binary rows layout.
+	// Whether a file of this format is paged: CSV and the other text records, Parquet, and the binary rows layout.
 	static bool is_pageable(const String &p_path);
 	// True when the file is pageable and its estimate is above the budget (a budget of 0 never pages).
 	static bool needs_view(const String &p_path);
@@ -289,7 +289,7 @@ public:
 	void close();
 	String get_path() const { return path; }
 	State get_state() const { return state; }
-	// True for a CSV or JSON file: its edit calls and save() answer ERR_UNAVAILABLE. A .gdtable view is editable.
+	// True for a CSV, JSON or Parquet file: its edit calls and save() answer ERR_UNAVAILABLE. A .gdtable view is editable.
 	bool is_read_only() const { return read_only; }
 	bool is_loading() const { return state == STATE_INDEXING || state == STATE_SCANNING; }
 	float get_progress() const;
