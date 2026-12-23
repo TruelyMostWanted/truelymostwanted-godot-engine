@@ -104,6 +104,7 @@ private:
 		ChunkBodyKey key;
 		Transform2D place; // Against the parent of the chunk.
 		uint32_t painted_hash = 0; // Of the painted outlines.
+		int shape_count = 0; // Its own shapes, that rest now.
 	};
 
 	// A wall during a build.
@@ -131,10 +132,15 @@ private:
 	bool painted_baked = false; // `bake_polygons` during the last full build.
 	bool dirty = false; // All walls have to be looked at again.
 	bool is_build_queued = false;
+	bool is_built = false; // At least once since it is in the tree.
+#ifdef TOOLS_ENABLED
+	PackedStringArray shown_warnings; // Of the last build.
+#endif // TOOLS_ENABLED
 
 	static Vector2 _get_body_center(StaticBody2D *p_body, bool p_with_painted);
 
 	bool _is_area_empty() const;
+	bool _has_ignored_group() const;
 	bool _has_body(const StaticBody2D *p_body, const Vector2 *p_centers) const;
 	bool _is_taken_before(const StaticBody2D *p_body, const Vector2 *p_centers, const Vector<Node *> &p_chunks) const;
 	Node *_get_scene_root() const;
@@ -178,6 +184,7 @@ private:
 protected:
 	static void _bind_methods();
 	void _notification(int p_what);
+	void _validate_property(PropertyInfo &p_property) const;
 
 public:
 #ifdef DEBUG_ENABLED
@@ -205,9 +212,16 @@ public:
 	TypedArray<StaticBody2D> get_merged_bodies() const;
 	int get_shape_count() const;
 
+	// For the editor. An empty name is "without a group".
+	int get_single_shape_count() const; // The shapes that the merged walls have on their own.
+	int get_group_wall_count(const StringName &p_group) const;
+	int get_group_shape_count(const StringName &p_group) const;
+
 	SkipReason get_skip_reason(const StaticBody2D *p_body) const;
 	SkipDetail get_skip_detail(const StaticBody2D *p_body) const;
 	TypedArray<StaticBody2D> get_skipped_bodies() const;
+
+	virtual PackedStringArray get_configuration_warnings() const override;
 
 	CollisionChunk2D();
 };
