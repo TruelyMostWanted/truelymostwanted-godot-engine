@@ -53,11 +53,36 @@ bool PickerNumberField::_text_to_number(const String &p_text, int64_t &r_number)
 	return !text.is_empty() && text.lstrip("0123456789").is_empty();
 }
 
+String PickerNumberField::_get_shown_text() const {
+	if (empty) {
+		return "--";
+	}
+	return two_digits ? _number_to_text(number).lpad(2, "0") : _number_to_text(number);
+}
+
 void PickerNumberField::_write_number() {
 	value->set_value_no_signal(number);
 	line_edit->set_text(_number_to_text(number));
+	const String shown_text = _get_shown_text();
+	if (line_edit->get_text() != shown_text) {
+		value->apply(); // SpinBox remembers its own text now, else it writes that text while drawing.
+		line_edit->set_text(shown_text);
+	}
 	if (changing || line_edit->is_editing()) {
 		line_edit->select_all(); // The next digit replaces the number, as after focusing the field.
+	}
+}
+
+// SpinBox writes its number without `--` and the leading zero when it enters the tree and after the typing starts or ends.
+void PickerNumberField::_restore_shown_text() {
+	const String shown_text = _get_shown_text();
+	if (line_edit->get_text() == shown_text || line_edit->get_text() != _number_to_text(number)) {
+		return;
+	}
+	const bool selected = line_edit->has_selection();
+	line_edit->set_text(shown_text);
+	if (selected) {
+		line_edit->select_all();
 	}
 }
 
@@ -68,11 +93,11 @@ bool PickerNumberField::_take_typed_number(int64_t &r_number) {
 		line_edit->apply_ime();
 	}
 	const String text = line_edit->get_text();
-	if (text == _number_to_text(number)) {
+	if (text == _get_shown_text()) {
 		return false;
 	}
 	_write_number();
-	return _text_to_number(text, r_number) && r_number != number;
+	return _text_to_number(text, r_number) && (empty || r_number != number);
 }
 
 void PickerNumberField::_submit_typed_number() {
@@ -380,15 +405,31 @@ void PickerNumberField::set_unit(const String &p_name, const String &p_full_name
 }
 
 void PickerNumberField::set_number(int64_t p_number) {
-	if (number == p_number) {
+	if (number == p_number && !empty) {
 		return; // Leaves a half typed text alone.
 	}
 	number = p_number;
+	empty = false;
 	_write_number();
 }
 
 int64_t PickerNumberField::get_number() const {
 	return number;
+}
+
+void PickerNumberField::clear_number() {
+	if (!empty) {
+		number = 0;
+		empty = true;
+		_write_number();
+	}
+}
+
+void PickerNumberField::set_two_digits(bool p_enabled) {
+	if (two_digits != p_enabled) {
+		two_digits = p_enabled;
+		_write_number();
+	}
 }
 
 void PickerNumberField::set_max_number(int64_t p_max_number) {
@@ -426,6 +467,10 @@ void PickerNumberField::set_buttons_height(int p_height) {
 
 float PickerNumberField::get_buttons_height() const {
 	return up->get_combined_minimum_size().height;
+}
+
+float PickerNumberField::get_number_height() const {
+	return value->get_combined_minimum_size().height;
 }
 
 void PickerNumberField::set_instant_keys(bool p_enabled) {
@@ -468,6 +513,10 @@ PickerNumberField::PickerNumberField() {
 	line_edit->connect(SceneStringName(gui_input), callable_mp(this, &PickerNumberField::_number_gui_input));
 	line_edit->connect("editing_toggled", callable_mp(this, &PickerNumberField::_editing_toggled)); // Not deferred, see _take_typed_number().
 	line_edit->connect(SceneStringName(focus_exited), callable_mp(this, &PickerNumberField::_focus_exited));
+	// Behind the calls of SpinBox, which are deferred too.
+	line_edit->connect(SceneStringName(text_submitted), callable_mp(this, &PickerNumberField::_restore_shown_text).unbind(1), CONNECT_DEFERRED);
+	line_edit->connect("editing_toggled", callable_mp(this, &PickerNumberField::_restore_shown_text).unbind(1), CONNECT_DEFERRED);
+	value->connect(SceneStringName(tree_entered), callable_mp(this, &PickerNumberField::_restore_shown_text));
 	value->connect(SceneStringName(value_changed), callable_mp(this, &PickerNumberField::_range_value_changed));
 
 	down = memnew(Button);
