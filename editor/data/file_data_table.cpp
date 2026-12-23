@@ -1484,6 +1484,25 @@ bool FileDataTable::is_view_column_type(Variant::Type p_type) {
 	return p_type == Variant::BOOL || p_type == Variant::INT || p_type == Variant::FLOAT || p_type == Variant::STRING || p_type == Variant::PACKED_BYTE_ARRAY;
 }
 
+String FileDataTable::get_view_file_error(const String &p_path, int64_t p_first, int p_count) {
+#ifdef MODULE_PARQUET_ENABLED
+	const Ref<ParquetReader> reader = ParquetReader::open(p_path);
+	if (reader->is_open()) {
+		reader->leave_out_unreadable_columns();
+		if (p_first > 0) {
+			reader->seek_record(p_first);
+		}
+		LocalVector<Variant> cells;
+		for (int i = 0; i < p_count && reader->read_cells(cells); i++) {
+		}
+	}
+	const Ref<DataResult> result = reader->get_result();
+	return result->is_ok() ? String() : result->get_error_message().trim_prefix(vformat("Reading \"%s\": ", p_path));
+#else
+	return TTR("this engine was built without Parquet.");
+#endif
+}
+
 Error FileDataTable::use_view(const Ref<DataTableView> &p_view) {
 	ERR_FAIL_COND_V(p_view.is_null() || p_view->get_table().is_null(), ERR_INVALID_PARAMETER);
 	cancel_job();
@@ -1506,12 +1525,12 @@ Error FileDataTable::use_view(const Ref<DataTableView> &p_view) {
 	HashSet<StringName> names;
 	for (int i = 0; i < file_columns.size(); i++) {
 		const StringName name = Ref<DataLayoutColumn>(file_columns[i])->get_name();
-		String issue = reader->get_column_issue(i);
-		if (issue.is_empty() && names.has(name)) {
-			issue = vformat(TTR("two columns have the name \"%s\"."), name);
-		}
+		const String issue = reader->get_column_issue(i);
 		if (!issue.is_empty()) {
-			return _fail(ERR_UNAVAILABLE, vformat(TTR("View only: %s Saving would lose its values."), issue));
+			return _fail(ERR_UNAVAILABLE, vformat(TTR("View only: the %s, which the engine cannot read. Saving would lose this column."), issue.trim_suffix(".")));
+		}
+		if (names.has(name)) {
+			return _fail(ERR_UNAVAILABLE, vformat(TTR("View only: two columns have the name \"%s\". Saving would lose one of them."), name));
 		}
 		names.insert(name);
 	}
