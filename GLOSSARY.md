@@ -388,6 +388,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 ### R
 
+**RangeSlider** / **HRangeSlider** / **VRangeSlider** (#2461): slider with two handles on an `Interval`, lying or standing. Mouse, touch and wheel move one handle or the whole span; `drag_started`, `drag_ended`, `is_dragging()`. A theme item that no theme sets for it comes from `HSlider` or `VSlider`; own are `focus` and `grab_area_size`. Files: `scene/gui/range_slider.*`. Wiki: [Class-RangeSlider](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-RangeSlider).
+
 **Record** (#537): one entry of a table file as a `Dictionary` of the present cells: a CSV row, an INI section, a JSON/YAML/TOML list entry, a child element of the XML root. Files: `modules/*/*_reader.*`, `modules/*/*_writer.*`.
   Details: the reader of a format module (`JSONReader`, ...) reads them, its writer writes them.
 
@@ -598,6 +600,7 @@ One table per feature area; the first column is the term to search for.
 | Button for a duration (#2109) | `TimeSpanPickerButton` | `scene/gui/time_span_picker.*` | `tests/scene/test_time_span_picker.cpp` |
 | Dialog for a duration (#2112) | `TimeSpanDialog` | `scene/gui/time_span_dialog.*` | `tests/scene/test_time_span_dialog.cpp` |
 | Two values in one range (#2460) | `Interval` | `scene/gui/interval.*` | `tests/scene/test_interval.cpp` |
+| Slider with two handles (#2461) | `RangeSlider`, `HRangeSlider`, `VRangeSlider` | `scene/gui/range_slider.*` | `tests/scene/test_range_slider.cpp` |
 | Audio bus sliders | `AudioBusHSlider`, `AudioBusVSlider` | `scene/gui/audio_bus_slider.*` (shared `AudioBusSliderImpl`), used by `editor/inspector/audio_bus_settings_editor_plugin.cpp`; `AudioWaveform` draws the Subtitles dock timeline waveform (`editor/audio/subtitles_dock.cpp`) | `tests/scene/test_audio_bus_slider.cpp` |
 | Project settings migration | `ProjectSettingsMigration` | `core/config/project_settings_migration.*` | `tests/core/config/test_project_settings_migration.cpp` |
 | Project Settings tabs | `LocalizationSettingsEditor`, `PreloadsSettingsEditor` | `editor/settings/localization_settings_editor.*`, `editor/settings/preloads_settings_editor.*` | `tests/editor/settings/test_project_settings_tabs.cpp` |
