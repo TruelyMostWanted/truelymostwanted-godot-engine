@@ -504,6 +504,39 @@ TEST_CASE("[SceneTree][Interval] REQ-29: What was set before counts only until t
 	memdelete(interval);
 }
 
+TEST_CASE("[SceneTree][Interval] REQ-5, REQ-29: Before the scene tree, a too small distance moves the upper value up") {
+	for (int order = 0; order < 3; order++) {
+		CAPTURE(order);
+		Interval *interval = memnew(Interval);
+		if (order == 0) {
+			interval->set_min_distance(10.0);
+		}
+		interval->set_upper_value(50.0);
+		interval->set_lower_value(48.0);
+		if (order == 1) {
+			interval->set_min_distance(10.0);
+		}
+		if (order == 2) {
+			interval->set_lower_value(10.0);
+			interval->set_min_distance(10.0);
+			interval->set_lower_value(48.0);
+		}
+		check_values(interval, 48.0, 58.0);
+
+		// At the end of the range, the lower value moves down.
+		interval->set_upper_value(98.0);
+		interval->set_lower_value(95.0);
+		check_values(interval, 90.0, 100.0);
+
+		// In the scene tree, the value that is set stops, and the other one stays.
+		SceneTree::get_singleton()->get_root()->add_child(interval);
+		interval->set_values(20.0, 60.0);
+		interval->set_lower_value(55.0);
+		check_values(interval, 50.0, 60.0);
+		memdelete(interval);
+	}
+}
+
 #ifdef TOOLS_ENABLED
 // Sets a property and brings it back as the inspector does: first the property, then the linked ones.
 static void check_undo(Interval *p_interval, const StringName &p_property, double p_value) {

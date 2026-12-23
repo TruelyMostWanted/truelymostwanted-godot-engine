@@ -81,6 +81,7 @@ double Interval::_get_curve_start() const {
 
 // Makes two values valid: inside the range, on steps, in order and far enough from each other.
 // If they are too close, one stays and the other one moves away. At the end of the range, both move.
+// Before the scene tree, the order of setting must not matter, so there it is always the upper value that moves away.
 void Interval::_fit(double &r_lower, double &r_upper, bool p_keep_upper) const {
 	r_lower = _snap(r_lower);
 	r_upper = _snap(r_upper);
@@ -106,7 +107,7 @@ void Interval::_fit(double &r_lower, double &r_upper, bool p_keep_upper) const {
 		return;
 	}
 
-	if (p_keep_upper) {
+	if (p_keep_upper && !requested.active) {
 		r_lower = r_upper - distance;
 		if (r_lower < min_value + tolerance) {
 			r_lower = min_value;
