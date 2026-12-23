@@ -85,6 +85,7 @@
 #include "scene/main/window.h"
 #include "scene/property_list_helper.h"
 #include "scene/register_scene_types.h"
+#include "scene/resources/color_token_theme.h"
 #include "scene/resources/packed_scene.h"
 #include "scene/theme/theme_db.h"
 #include "servers/audio/audio_driver_dummy.h"
@@ -4143,6 +4144,11 @@ Error Main::setup2(bool p_show_boot_logo) {
 		rendering_server->global_shader_parameters_load_settings(!editor);
 		// Truely (#938): the colors of `gui/colors/tokens`, also in the editor.
 		ColorTokenServer::get_singleton()->start();
+		// Loaded before the default theme and the colors. Built now, it is right in the first _ready().
+		const Ref<ColorTokenTheme> project_theme = theme_db->get_project_theme();
+		if (project_theme.is_valid()) {
+			project_theme->update();
+		}
 	}
 
 	OS::get_singleton()->benchmark_end_measure("Startup", "Finalize Setup");
