@@ -427,6 +427,7 @@ void EditorData::paste_object_params(Object *p_object) {
 		String name = E.name;
 		undo_redo_manager->add_do_property(p_object, name, E.value);
 		undo_redo_manager->add_undo_property(p_object, name, p_object->get(name));
+		call_property_undo_callbacks(p_object, name, E.value);
 	}
 	undo_redo_manager->commit_action();
 }
@@ -492,6 +493,16 @@ void EditorData::remove_undo_redo_inspector_hook_callback(Callable p_callable) {
 
 const Vector<Callable> EditorData::get_undo_redo_inspector_hook_callback() {
 	return undo_redo_callbacks;
+}
+
+void EditorData::add_property_undo_callback(const Callable &p_callable) {
+	property_undo_callbacks.push_back(p_callable);
+}
+
+void EditorData::call_property_undo_callbacks(Object *p_object, const String &p_property, const Variant &p_new_value) {
+	for (const Callable &callback : property_undo_callbacks) {
+		callback.call(undo_redo_manager, p_object, p_property, p_new_value);
+	}
 }
 
 void EditorData::add_move_array_element_function(const StringName &p_class, Callable p_callable) {
