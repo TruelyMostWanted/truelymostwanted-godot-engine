@@ -34,6 +34,7 @@
 #include "core/os/time.h"
 #include "scene/gui/box_container.h"
 
+class Button;
 class FlexContainer;
 class Label;
 class PickerCalendar;
@@ -70,6 +71,13 @@ class DateTimePicker : public VBoxContainer {
 	PickerNumberField *fields[UNIT_MAX] = {};
 	// The columns beside the fields start with a space that brings the rest to the height of the numbers.
 	VBoxContainer *colon_boxes[UNIT_MAX - 1] = {};
+	VBoxContainer *am_pm_box = nullptr;
+	Button *am_pm = nullptr;
+	Control *time_gap = nullptr;
+	VBoxContainer *buttons_box = nullptr;
+	BoxContainer *buttons = nullptr;
+	Button *now = nullptr;
+	Button *clear = nullptr;
 	Label *limit_label = nullptr;
 
 	DateTime value;
@@ -77,10 +85,13 @@ class DateTimePicker : public VBoxContainer {
 	DateTime max_value;
 	int64_t offset_minutes = DateTime::LOCAL_TIME;
 	Weekday first_weekday = WEEKDAY_MONDAY;
+	bool twelve_hour_clock = false;
 	bool editable = true;
 	bool date_visible = true;
 	bool time_visible = true;
 	bool seconds_visible = false;
+	bool now_button_visible = true;
+	bool clear_button_visible = false;
 
 	bool changing_visibility = false; // A field that is hidden while the player types reports its number.
 	Limit shown_limit = LIMIT_NONE;
@@ -100,6 +111,7 @@ class DateTimePicker : public VBoxContainer {
 	Limit _apply_limits(int64_t p_wanted, DateTime &r_value) const;
 
 	void _update_value();
+	void _update_buttons();
 	void _update_visibility();
 	void _update_layout();
 	void _update_limit_label();
@@ -110,6 +122,9 @@ class DateTimePicker : public VBoxContainer {
 	void _day_picked();
 	void _number_submitted(int64_t p_number, int p_unit);
 	void _stepped(int p_direction, int p_unit);
+	void _am_pm_pressed();
+	void _now_pressed();
+	void _clear_pressed();
 	void _accepted();
 
 protected:
@@ -127,6 +142,8 @@ public:
 	int64_t get_offset_minutes() const;
 	void set_first_weekday(Weekday p_weekday);
 	Weekday get_first_weekday() const;
+	void set_twelve_hour_clock(bool p_enabled);
+	bool is_twelve_hour_clock() const;
 	void set_editable(bool p_editable);
 	bool is_editable() const;
 	void set_date_visible(bool p_visible);
@@ -135,6 +152,10 @@ public:
 	bool is_time_visible() const;
 	void set_seconds_visible(bool p_visible);
 	bool are_seconds_visible() const;
+	void set_now_button_visible(bool p_visible);
+	bool is_now_button_visible() const;
+	void set_clear_button_visible(bool p_visible);
+	bool is_clear_button_visible() const;
 
 	void focus_first_field();
 
