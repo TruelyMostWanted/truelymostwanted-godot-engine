@@ -110,6 +110,9 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 **Clip** / **ClipRecordingOptions** (#958, #2594): a short recording of the running game, saved as WebM or GIF. The resource holds format, pictures per second, height, longest time, quality and sound; the project settings `display/clips/*` hold the same for clips without options. Files: `scene/resources/clip_recording_options.*`. Wiki: [Record-Clips](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Record-Clips).
   Details: 0 pictures per second or 0 pixels fit the format. C++ only: `ClipRecordingOptions::create_from_project_settings()`. Not a movie of Movie Maker (`MovieWriter`): that one makes the game wait.
 
+**Clip writer** (`ClipWriter`, `ClipWriterGIF`, `ClipWriterWebM`, `ClipPicture`, #958): writes the pictures of a clip with their times, and the sound, to a file. C++ only. Files: `servers/movie_writer/clip_writer*.*`, `modules/webm/clip_writer_webm.*`. Tests: `tests/servers/test_clip_writer_gif.cpp`, `modules/webm/tests/test_clip_writer_webm.h`.
+  Details: `ClipWriter::add_format()` puts a writer into the list by format, so a module can add its own. The data goes to `<path>.part`, only `close()` replaces the target. A GIF stores 256 colors per picture and only the changed part. A WebM has VP8 pictures and Opus sound at 48 kHz.
+
 **CommandConsole** / **CommandLine** (#650, concept #643): UI of `CommandServer`. Files: `scene/gui/command_line.*`, `scene/gui/command_console.*`. Wiki: [Commands](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Commands), [Class-CommandLine](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-CommandLine), [Class-CommandConsole](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-CommandConsole).
   Details: `CommandLine` (LineEdit): `command_prefix` (default `/`); a line with the prefix runs through `CommandServer.run(line, true)` (signal `executed(result)`), any other line emits `text_submitted_plain(text)` (chat); Up/Down walk `CommandServer.history`; Tab completes the last word (names, subcommands, enum values, `{` placeholders, `/help <domain>`) and emits `completions_listed`. `CommandConsole` (Control): a `CommandLine` plus a log of `output_added` (commands, results, engine log); `open()`/`close()`/`toggle()`, `open_action`, `touch_open_enabled` (three-finger tap), `max_lines`; always available in debug builds, in release builds only with `application/commands/console`; theme type `CommandConsole`.
 
@@ -356,6 +359,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 **Mono build**: engine build with `module_mono_enabled=yes` (`./truely/build.ps1 module_mono_enabled=yes`), followed by glue generation and `build_assemblies.py`, so C# checks can run. Files: `truely/build.ps1`.
   Details: Required for every feature check.
+
+**Movie Maker formats** (`MovieWriterGIF`, `MovieWriterWebM`, #958): `.gif` and `.webm` for Movie Maker, thin around the clip writers. C++ only, also in exported games. Settings `editor/movie_writer/gif/*`. Files: `servers/movie_writer/movie_writer_gif.*`, `modules/webm/movie_writer_webm.*`. Test: `tests/servers/test_movie_writer_gif.cpp`.
 
 ### N
 
@@ -619,6 +624,9 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 **VideoStreamWebm** (#200): WebM (VP8/VP9, alpha, seeking) video stream loadable at run time, carried from godotengine/godot#119299, experimental. Files: `modules/webm/`. Wiki: [WebM-Video](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/WebM-Video), [Video-Files](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Video-Files).
 
 ### W
+
+**WebM encoder** (`webm_encoder`, `WEBM_ENCODER_ENABLED`, #958): build option, on by default, that adds the VP8 encoder of libvpx and the WebM file writer `mkvmuxer`; C++ code checks the define. Files: `modules/webm/config.py`, `modules/webm/libvpx/SCsub`, `thirdparty/libvpx/vpx_config.h`. Tests: `modules/webm/tests/test_vp8_encoder.h`.
+  Details: Only the live mode of the encoder, plain C. `thirdparty/README.md` says how the function tables are made again.
 
 **Wiki**: public documentation of all features: a guide per feature and `Class-<Class>` per class, with a numbered table of contents (`python truely/wiki-toc.py <wiki-folder>`) and examples in GDScript, C# and C++ (GDExtension).
   Details: Mandatory for every issue.

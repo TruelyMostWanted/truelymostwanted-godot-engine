@@ -12,6 +12,7 @@ thirdparty_obj = []
 
 if not env["webm_vp8"]:
     env_webm.Append(CPPDEFINES=["LIBSIMPLEWEBM_DISABLE_VP8"])
+    env.Append(CPPDEFINES=["LIBSIMPLEWEBM_DISABLE_VP8"])  # For the tests: without VP8 they cannot play a clip.
 
 env_webm.Prepend(
     CPPPATH=[
@@ -21,6 +22,9 @@ env_webm.Prepend(
         "#thirdparty/libsimplewebm/libwebm/webm_parser/include",
     ]
 )
+
+if env["webm_encoder"]:
+    env_webm.Prepend(CPPPATH=["#thirdparty/libvpx/third_party/libwebm"])
 
 # also requires libogg, libvorbis and libopus
 if env["builtin_libogg"]:
@@ -69,6 +73,16 @@ thirdparty_sources = [
 
 thirdparty_sources = [thirdparty_dir + file for file in thirdparty_sources]
 env_thirdparty.add_source_files(thirdparty_obj, thirdparty_sources)
+
+if env["webm_encoder"]:
+    # The file writer comes with libvpx, libsimplewebm only has the reader.
+    muxer_dir = "#thirdparty/libvpx/third_party/libwebm/mkvmuxer/"
+    muxer_sources = [
+        "mkvmuxer.cc",
+        "mkvmuxerutil.cc",
+        "mkvwriter.cc",
+    ]
+    env_thirdparty.add_source_files(thirdparty_obj, [muxer_dir + file for file in muxer_sources])
 
 env.modules_sources += thirdparty_obj
 
