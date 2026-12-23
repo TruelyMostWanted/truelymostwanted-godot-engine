@@ -194,6 +194,8 @@ public:
 	// keeps the changes of all pages until start_save(). Else the file can only be looked at; get_last_error_message() says why.
 	Error use_view(const Ref<DataTableView> &p_view);
 	Ref<DataTableView> get_view() const { return view; }
+	// Why a page of a Parquet file cannot be read, as the end of a sentence; empty: it can. Reads up to `p_count` records.
+	static String get_view_file_error(const String &p_path, int64_t p_first, int p_count);
 	// A column of a Parquet file holds whole numbers, floats, yes or no, text or bytes.
 	static bool is_view_column_type(Variant::Type p_type);
 	Error insert_column(int p_at, const StringName &p_name, Variant::Type p_type);

@@ -36,7 +36,16 @@
 #include "core/io/data_table_view.h"
 
 #ifdef TOOLS_ENABLED
+#include "core/io/resource_loader.h"
+#include "core/object/message_queue.h"
+#include "core/object/undo_redo.h"
+#include "editor/data/editor_data_document.h"
 #include "editor/data/file_data_table.h"
+#include "editor/data/file_data_tables_dock.h"
+#include "editor/settings/editor_command_palette.h"
+#include "scene/gui/button.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
 #endif
 
 // The rows of a .parquet file through DataTableReader and DataTableView (parquet_row_cursor.cpp, #2225).
@@ -234,5 +243,43 @@ TEST_CASE("[Parquet][RowCursor] The view warns once, also after a sort (REQ-19, 
 	CHECK(printed.texts.size() == 1);
 	view->close();
 }
+
+#ifdef TOOLS_ENABLED
+TEST_CASE("[Parquet][FileDataTablesDock][SceneTree][Editor] A column that cannot be read is view only, a bar says why (REQ-26)") {
+	const ParquetRowFile file(TestParquet::make_unreadable_file({ "tags", true, 6, 0, 0, "" }));
+	PrintedTexts printed;
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	EditorDataDocument::test_undo_redo = undo_redo;
+	FileDataTablesDock *dock = memnew(FileDataTablesDock);
+	SceneTree::get_singleton()->get_root()->add_child(dock);
+	dock->edit_paged(ResourceLoader::load(file.path, "", ResourceFormatLoader::CACHE_MODE_IGNORE));
+	MessageQueue::get_singleton()->flush();
+
+	const String reason = "View only: the column \"tags\" holds nested values, which the engine cannot read. Saving would lose this column.";
+	CHECK(dock->get_alert_text() == reason);
+	CHECK(dock->get_page_text() == "Page 1 of 1 | 2 rows");
+	const Ref<FileDataTable> table = dock->get_shown_table();
+	REQUIRE(table.is_valid());
+	CHECK(table->get_cell(1, 0) == Variant(7)); // The other columns are shown.
+	const int tags = table->find_column("tags");
+	REQUIRE(tags >= 0);
+	CHECK_FALSE(table->has_cell(0, tags));
+	const TypedArray<Node> buttons = dock->find_children("*", "Button", true, false);
+	int locked = 0;
+	for (int i = 0; i < buttons.size(); i++) {
+		const Button *button = Object::cast_to<Button>(buttons[i]);
+		locked += button->get_tooltip_text() == reason && button->is_disabled(); // Edit Mode.
+	}
+	CHECK(locked == 1);
+
+	memdelete(dock);
+	MessageQueue::get_singleton()->flush();
+	if (EditorCommandPalette::get_singleton()) {
+		memdelete(EditorCommandPalette::get_singleton()); // Made by the dock shortcut.
+	}
+	EditorDataDocument::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+#endif // TOOLS_ENABLED
 
 } // namespace TestParquetDataTable

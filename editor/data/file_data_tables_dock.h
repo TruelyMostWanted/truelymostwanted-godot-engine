@@ -54,6 +54,8 @@ class LocalizationCatalog;
 class MenuButton;
 class PanelContainer;
 class PopupMenu;
+class TextureRect;
+class Timer;
 class Tree;
 class VBoxContainer;
 class VSeparator;
@@ -70,6 +72,7 @@ protected:
 	virtual Ref<Texture2D> _get_column_type_icon(int p_column) const override;
 	virtual String _get_cell_text(int p_row, int p_column) const override;
 	virtual bool _is_cell_italic(int p_row, int p_column) const override;
+	virtual Color _get_cell_background_color(int p_row, int p_column) const override;
 	virtual Color _get_cell_font_color(int p_row, int p_column) const override;
 
 public:
@@ -164,6 +167,13 @@ private:
 		String layout_path;
 		bool layout_dirty = false; // Change Type changed a column of the layout: it is saved with this file (#823).
 		bool imported_translation = false; // A CSV whose import settings make it a translation.
+		// A Parquet file (ParquetTableFile of the parquet module, #2229) instead of `file`: no text, no document. A DataTableView
+		// reads it page by page, sorts and filters the whole file; the dock keeps the mode.
+		Ref<Resource> paged;
+		Ref<DataTableView> view; // Null: the file is broken, `paged_error` says why.
+		String paged_error;
+		String view_only; // Why the file can only be looked at; empty: Edit Mode is possible.
+		bool paged_edit = false;
 		bool too_large = false; // FileDataTable::is_too_large(): listed with a notice, never read into a table.
 	};
 
@@ -185,6 +195,7 @@ private:
 	int menu_column = -1; // Of `catalog_column_menu`.
 	bool adding_note = false; // `column_dialog` asks for a translator note column.
 	ObjectID shown_document;
+	ObjectID shown_view; // The view the filter field belongs to.
 	HashMap<String, Ref<Texture2D>> kind_icons; // Per file kind, until the theme changes.
 
 	// Left.
@@ -207,6 +218,21 @@ private:
 	PanelContainer *notice_bar = nullptr;
 	PanelContainer *status_bar = nullptr;
 	Label *notice_label = nullptr;
+	PanelContainer *alert_bar = nullptr; // Why a Parquet file is view only (amber) or broken (red).
+	TextureRect *alert_icon = nullptr;
+	Label *alert_label = nullptr;
+	// The page bar of a file that is read in pages: first, back, page number, next, last, the rows of the file.
+	PanelContainer *page_panel = nullptr;
+	Button *page_first_button = nullptr;
+	Button *page_previous_button = nullptr;
+	LineEdit *page_edit = nullptr;
+	Label *page_count_label = nullptr;
+	Button *page_next_button = nullptr;
+	Button *page_last_button = nullptr;
+	Label *page_rows_label = nullptr;
+	Label *page_size_label = nullptr;
+	Label *no_rows_label = nullptr; // Below the titles of a table without records.
+	Timer *filter_timer = nullptr; // Filtering a whole file waits until the typing pauses.
 	Label *status_label = nullptr;
 	Label *status_issues_label = nullptr;
 	FileDataModeSwitch *mode_switch = nullptr;
@@ -248,6 +274,22 @@ private:
 	static bool _is_binary_changed_on_disk(const OpenFile &p_file);
 	// Writes the records of the shown table with the layout of the file; the reason when it does not, else empty.
 	String _save_binary(OpenFile &p_file);
+	void _open_paged(OpenFile &p_file);
+	void _release_paged(OpenFile &p_file);
+	Ref<DataTableView> _get_view() const;
+	void _view_state_changed(int p_state);
+	void _paged_mode_changed(bool p_edit);
+	void _go_to_page(int p_page);
+	void _page_step(int p_direction);
+	void _page_last();
+	void _page_submitted(const String &p_text);
+	void _page_input(const Ref<InputEvent> &p_event);
+	void _filter_whole_file();
+	void _filter_submitted(const String &p_text);
+	void _sort_changed();
+	void _build_page_bar(VBoxContainer *p_right);
+	void _update_page_bar();
+	void _update_alert();
 	OpenFile *_get_file();
 	const OpenFile *_get_file() const;
 	Ref<FileDataTable> _get_table() const;
@@ -395,6 +437,9 @@ public:
 	// A binary layout file (`.bin`, #819): its records once a BinaryLayout is assigned, else its size.
 	static bool is_binary_file(const Object *p_object);
 	void edit_binary(const Ref<Resource> &p_file);
+	// A Parquet file (#2229): its table in pages of 1000 rows, at any size.
+	static bool is_paged_file(const Object *p_object);
+	void edit_paged(const Ref<Resource> &p_file);
 	// Writes the binary files with edits (Ctrl+S, Save All); a file that cannot be written keeps its edits and says why.
 	void save_binary_files();
 	PackedStringArray get_unsaved_binary_paths() const;
@@ -417,6 +462,9 @@ public:
 	Ref<FileDataTable> get_shown_table() const { return _get_table(); }
 	String get_status_text() const;
 	String get_empty_text() const;
+	String get_alert_text() const; // The bar of a view only or broken Parquet file; empty while hidden.
+	String get_page_text() const; // The page bar as `Page 1 of 100 | 100,000 rows`; empty while hidden.
+	String get_no_rows_text() const;
 	String get_files_empty_text() const; // The text of the Files list while it lists no file.
 
 	FileDataTablesDock();

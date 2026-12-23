@@ -37,6 +37,7 @@ TEST_FORCE_LINK(test_file_data_tables_dock)
 #include "core/config/project_settings.h"
 #include "core/io/data_table.h"
 #include "core/io/data_table_load_task.h"
+#include "core/io/data_table_view.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
@@ -57,6 +58,7 @@ TEST_FORCE_LINK(test_file_data_tables_dock)
 #include "editor/data/file_data_tree_dock.h"
 #include "editor/settings/editor_command_palette.h"
 #include "scene/gui/button.h"
+#include "scene/gui/line_edit.h"
 #include "scene/gui/popup_menu.h"
 #include "scene/gui/tree.h"
 #include "scene/main/scene_tree.h"
@@ -68,6 +70,10 @@ TEST_FORCE_LINK(test_file_data_tables_dock)
 
 #include "modules/modules_enabled.gen.h" // For binary_layout, freetype.
 
+#ifdef MODULE_PARQUET_ENABLED
+#include "modules/parquet/editor/parquet_table_file.h"
+#include "modules/parquet/parquet_serializer.h"
+#endif
 #ifdef MODULE_BINARY_LAYOUT_ENABLED
 #include "modules/binary_layout/binary_layout.h"
 #include "modules/binary_layout/binary_record_reader.h"
@@ -1785,6 +1791,188 @@ static Array read_binary(const String &p_path, const Ref<BinaryLayout> &p_layout
 	const Ref<BinaryRecordReader> reader = BinaryRecordReader::open(p_path, p_layout);
 	return reader.is_valid() && reader->is_open() ? reader->read_records(int(reader->get_record_count())) : Array();
 }
+
+#ifdef MODULE_PARQUET_ENABLED
+// A Parquet file with `p_rows` drops, every tenth without a level, shown in a dock.
+struct ParquetDock {
+	const String path = TestUtils::get_temp_path("tables_dock_drops.parquet");
+	DockScope scope = DockScope("JSON", ITEMS);
+	FileDataTablesDock *dock = scope.dock;
+	LineEdit *filter = nullptr;
+
+	explicit ParquetDock(int p_rows, int p_cut = 0) {
+		Array records;
+		for (int i = 0; i < p_rows; i++) {
+			Dictionary record({ { "item_name", vformat("Item %d", i) }, { "level", i % 50 }, { "price", p_rows - i } });
+			if (i % 10 == 2) {
+				record.erase("level");
+			}
+			records.push_back(record);
+		}
+		Ref<ParquetOptions> options;
+		if (p_rows == 0) { // Without a record only a layout names the columns.
+			options.instantiate();
+			options->set_layout(make_layout("item_name", Variant::STRING));
+		}
+		const PackedByteArray bytes = ParquetSerializer::serialize(records, options);
+		write(bytes.slice(0, bytes.size() - p_cut));
+		const Ref<Resource> file = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		REQUIRE(FileDataTablesDock::is_paged_file(file.ptr()));
+		CHECK(FileDataTablesDock::can_open_automatically(file.ptr()));
+		CHECK_FALSE(FileDataTreeDock::can_open_automatically(file.ptr()));
+		dock->edit_paged(file);
+		DockScope::flush();
+		filter = find_edit(dock, "Filter the whole file");
+		REQUIRE(filter);
+	}
+	void write(const PackedByteArray &p_bytes) const {
+		const Ref<FileAccess> access = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(access.is_valid());
+		access->store_buffer(p_bytes);
+	}
+	static LineEdit *find_edit(Node *p_parent, const String &p_placeholder) {
+		for (Node *node : p_parent->iterate_children()) {
+			LineEdit *edit = Object::cast_to<LineEdit>(node);
+			if (edit && edit->get_placeholder() == p_placeholder) {
+				return edit;
+			}
+			edit = find_edit(node, p_placeholder);
+			if (edit) {
+				return edit;
+			}
+		}
+		return nullptr;
+	}
+	// The button of the mode switch or of the page bar with this start of its tooltip.
+	Button *button(const String &p_tooltip, Node *p_parent = nullptr) const {
+		for (Node *node : (p_parent ? p_parent : dock)->iterate_children()) {
+			Button *found = Object::cast_to<Button>(node);
+			if (found && found->get_tooltip_text().begins_with(p_tooltip)) {
+				return found;
+			}
+			found = button(p_tooltip, node);
+			if (found) {
+				return found;
+			}
+		}
+		return nullptr;
+	}
+	void press(const String &p_tooltip) const {
+		Button *found = button(p_tooltip);
+		REQUIRE(found);
+		REQUIRE_FALSE(found->is_disabled());
+		found->emit_signal(SceneStringName(pressed));
+		DockScope::flush();
+	}
+	Ref<DataTableView> view() const { return dock->get_shown_table()->get_view(); }
+	// Runs a started sort or filter to its end.
+	void finish() const {
+		for (int i = 0; i < 10000 && view()->is_loading(); i++) {
+			view()->step();
+		}
+		REQUIRE(view()->get_state() == DataTableView::STATE_READY);
+		DockScope::flush();
+	}
+	void filter_rows(const String &p_text) const {
+		view()->set_threaded(false);
+		filter->set_text(p_text);
+		filter->emit_signal(SceneStringName(text_submitted), p_text);
+		finish();
+	}
+	~ParquetDock() { DirAccess::remove_absolute(path); }
+};
+
+TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] A Parquet file opens in pages, without any setup (REQ-19)") {
+	const ParquetDock parquet(2500);
+	FileDataTablesDock *dock = parquet.dock;
+	REQUIRE(dock->get_shown_table().is_valid());
+	CHECK(dock->get_page_text() == "Page 1 of 3 | 2,500 rows");
+	CHECK(dock->get_shown_table()->get_row_count() == 1000);
+	CHECK(dock->get_alert_text() == "");
+	CHECK(dock->get_empty_text() == "");
+	CHECK(dock->get_no_rows_text() == "");
+	CHECK_FALSE(dock->get_grid()->is_editable());
+	CHECK_FALSE(parquet.button("Edit Mode: the dock edits the file.")->is_disabled());
+	CHECK_FALSE(dock->get_tool_button(FileDataTablesDock::TOOL_ADD_ROW)->is_visible());
+
+	// A missing value is empty, not 0.
+	CHECK(dock->get_grid()->get_shown_text(0, 1) == "0");
+	CHECK_FALSE(dock->get_shown_table()->has_cell(2, 1));
+	CHECK(dock->get_grid()->get_absent_text() == " ");
+
+	// Every button of the page bar.
+	CHECK(parquet.button("First page")->is_disabled());
+	CHECK(parquet.button("Previous page")->is_disabled());
+	parquet.press("Next page");
+	CHECK(dock->get_page_text() == "Page 2 of 3 | 2,500 rows");
+	CHECK(dock->get_shown_table()->get_cell(0, 0) == Variant("Item 1000"));
+	CHECK(dock->get_grid()->get_row_number_offset() == 1000);
+	parquet.press("Last page");
+	CHECK(dock->get_page_text() == "Page 3 of 3 | 2,500 rows");
+	CHECK(dock->get_shown_table()->get_row_count() == 500);
+	CHECK(parquet.button("Next page")->is_disabled());
+	CHECK(parquet.button("Last page")->is_disabled());
+	parquet.press("Previous page");
+	CHECK(dock->get_page_text() == "Page 2 of 3 | 2,500 rows");
+	parquet.press("First page");
+	CHECK(dock->get_page_text() == "Page 1 of 3 | 2,500 rows");
+
+	// The other files have no page bar, and their missing values keep the dash.
+	dock->edit(parquet.scope.file);
+	DockScope::flush();
+	CHECK(dock->get_page_text() == "");
+	CHECK(dock->get_grid()->get_absent_text() == "");
+	CHECK(dock->get_grid()->get_row_number_offset() == 0);
+	CHECK(dock->get_tool_button(FileDataTablesDock::TOOL_ADD_ROW)->is_visible());
+}
+
+TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] Sort and filter look at the whole file (REQ-19)") {
+	const ParquetDock parquet(2500);
+	FileDataTablesDock *dock = parquet.dock;
+	parquet.view()->set_threaded(false);
+	dock->get_grid()->set_sort_column(2);
+	parquet.finish();
+	CHECK(dock->get_shown_table()->get_cell(0, 0) == Variant("Item 2499")); // The lowest price is on the last page.
+
+	parquet.filter_rows("Item 249");
+	CHECK(dock->get_page_text() == "Page 1 of 1 | 11 of 2,500 rows"); // 249 and 2490 to 2499.
+	parquet.filter_rows("nothing like this");
+	CHECK(dock->get_shown_table()->get_row_count() == 0);
+	CHECK(dock->get_no_rows_text() == ""); // The file has rows.
+	CHECK(dock->get_empty_text() == "No row matches the filter.");
+	CHECK_FALSE(dock->get_grid()->is_visible());
+	CHECK(dock->get_page_text() == "Page 1 of 1 | 0 of 2,500 rows"); // The page bar stays.
+	parquet.filter_rows("");
+	CHECK(dock->get_empty_text() == "");
+	CHECK(dock->get_grid()->is_visible());
+	CHECK(dock->get_page_text() == "Page 1 of 3 | 2,500 rows");
+}
+
+TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] A file without records shows its columns and says so (REQ-19)") {
+	const ParquetDock parquet(0);
+	REQUIRE(parquet.dock->get_shown_table().is_valid());
+	CHECK(parquet.dock->get_shown_table()->get_column_count() == 1);
+	CHECK(parquet.dock->get_no_rows_text() == "This table has no rows.");
+	CHECK(parquet.dock->get_page_text() == "Page 1 of 1 | 0 rows");
+}
+
+TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] A cut file shows the reason, the dock goes on (REQ-15)") {
+	ERR_PRINT_OFF;
+	const ParquetDock parquet(20, 9);
+	ERR_PRINT_ON;
+	FileDataTablesDock *dock = parquet.dock;
+	CHECK(dock->get_alert_text() == "tables_dock_drops.parquet is broken: the end of the file is missing.");
+	CHECK(dock->get_shown_table().is_null());
+	CHECK(dock->get_page_text() == "");
+	const Button *edit = parquet.button("tables_dock_drops.parquet is broken");
+	REQUIRE(edit);
+	CHECK(edit->is_disabled());
+	dock->edit(parquet.scope.file);
+	DockScope::flush();
+	CHECK(dock->get_alert_text() == "");
+	CHECK(dock->get_shown_table().is_valid());
+}
+#endif // MODULE_PARQUET_ENABLED
 
 TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A binary layout file opens as a table, edits through its layout and saves its records (#874 T7)") {
 	const String path = TestUtils::get_temp_path("tables_dock_items.bin");
