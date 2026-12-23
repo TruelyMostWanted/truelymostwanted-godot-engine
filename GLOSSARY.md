@@ -315,6 +315,9 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 **Memory budget** (`filesystem/data_tables/memory_budget_mb`, #557): project setting in MiB (256, `.web` and `.mobile` 64, `0` = never page, like `rendering/textures/streaming/memory_budget_mb`); a pageable table file whose estimate as a `DataTable` (file size x 8, binary x 3) is above it opens as a `DataTableView`. Files: `core/io/data_table_view.*`. Wiki: [Large-Data-Tables](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Large-Data-Tables).
   Details: `DataTableView.needs_view()` decides.
 
+**Missing export file** (`MissingExportFile`, #948): internal C++ helper that prints one warning when a script of an exported game reads a `res://` file or folder the game does not have, with the reason (other spelling, converted copy, not exported) and the fix. Files: `core/io/missing_export_file.*`.
+  Details: Called only by the methods of `FileAccess`, `ConfigFile` and `DirAccess.open()` that are bound for scripts; the C++ functions stay quiet. Speaks only with a main pack, once per path, for at most 256 paths. `PackedData` answers `has_main_pack()`, `find_other_spelling()` and `get_converted_type()`.
+
 **Mono build**: engine build with `module_mono_enabled=yes` (`./truely/build.ps1 module_mono_enabled=yes`), followed by glue generation and `build_assemblies.py`, so C# checks can run. Files: `truely/build.ps1`.
   Details: Required for every feature check.
 
@@ -605,6 +608,7 @@ One table per feature area; the first column is the term to search for.
 | Load requests | `LoadRequest`, `LoadRequestObserver` | `scene/main/load_request.*`, `scene/main/load_request_observer.*`, `scene/resources/scene_instantiation.*` (loop state of `SceneState::_instantiate()`), hooks in `core/io/resource_loader.*`, `resource_format_binary.cpp`, `scene/resources/resource_format_text.cpp` | `tests/scene/test_load_request.cpp`, `tests/scene/test_load_request_observer.cpp` |
 | Threaded resource save | `SaveRequest`, `ResourceSaver.save_threaded_request()`, `ResourceFormatSaver::save_to_file()` (C++ only) | `core/io/save_request.*`, `core/io/resource_saver.*`, `core/io/file_access_compressed.*` | `tests/core/io/test_save_request.cpp` |
 | Memory file, safe replace | `FileAccessBuffer`, `DirAccess::replace_file()` (C++ only) | `core/io/file_access_buffer.*`, `core/io/dir_access.h`, `drivers/windows/dir_access_windows.*` | `tests/core/io/test_file_access_buffer.cpp` |
+| Missing export files | `MissingExportFile` (C++ only) | `core/io/missing_export_file.*`, hooks in `core/io/file_access.*`, `core/io/config_file.*`, `core/io/dir_access.cpp`, `core/io/file_access_pack.*` | `tests/core/io/test_missing_export_file.cpp` |
 | Runtime file formats | image, audio, video, scene and font loaders and savers, `sysfont://` | `scene/resources/*_resource_format.*`, `modules/mp3/`, `modules/vorbis/`, `modules/theora/`, `modules/opus/`, `modules/webm/`, `modules/gltf/`, `modules/fbx/` | `modules/*/tests/` |
 | User values | `UserValues`, `UserValuesServer`, `UserValuesDebuggerPlugin` (editor) | `servers/user_values/*`, `editor/debugger/user_values_debugger_plugin.*`, hooks in `main/main.cpp` | `tests/servers/test_user_values_server.cpp` |
 
