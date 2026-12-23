@@ -72,6 +72,8 @@ public:
 	Vector2i get_size() const { return size; }
 	int get_layer_count() const { return layers.size(); }
 	Ref<PaintLayer> get_layer(int p_index) const;
+	const Vector<Ref<PaintLayer>> &get_layers() const { return layers; }
+	void set_layers(const Vector<Ref<PaintLayer>> &p_layers); // Not checked: for a list that this picture had before.
 
 	Ref<PaintLayer> add_layer(const Ref<PaintLayer> &p_layer = Ref<PaintLayer>(), int p_index = -1);
 	void move_layer(int p_from_index, int p_to_index);

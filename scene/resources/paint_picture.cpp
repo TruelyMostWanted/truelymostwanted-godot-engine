@@ -164,15 +164,18 @@ void PaintPicture::_set_layers(const TypedArray<PaintLayer> &p_layers) {
 		new_size = layer_size;
 		new_layers.push_back(layer);
 	}
-	if (new_layers == layers) {
+	set_layers(new_layers);
+}
+
+void PaintPicture::set_layers(const Vector<Ref<PaintLayer>> &p_layers) {
+	if (p_layers == layers) {
 		return;
 	}
-
 	for (const Ref<PaintLayer> &layer : layers) {
 		_disconnect_layer(layer);
 	}
-	layers = new_layers;
-	size = new_size;
+	layers = p_layers;
+	size = layers.is_empty() ? Vector2i() : _get_layer_size(layers[0]);
 	for (const Ref<PaintLayer> &layer : layers) {
 		_connect_layer(layer);
 	}
