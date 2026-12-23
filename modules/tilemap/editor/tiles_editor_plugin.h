@@ -135,9 +135,6 @@ class EditorTileMapCellsPicker : public EditorResourcePicker {
 
 	void _resource_menu_about_to_popup();
 
-protected:
-	virtual void _update_resource() override;
-
 public:
 	virtual void set_create_options(Object *p_menu_node) override;
 	virtual bool handle_menu_selected(int p_which) override;

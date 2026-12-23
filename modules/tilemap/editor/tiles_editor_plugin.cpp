@@ -367,13 +367,6 @@ void EditorTileMapCellsPicker::_resource_menu_about_to_popup() {
 	}
 }
 
-void EditorTileMapCellsPicker::_update_resource() {
-	EditorResourcePicker::_update_resource();
-	if (get_edited_resource().is_valid()) {
-		get_assign_button()->set_button_icon(get_editor_theme_icon(SNAME("TileMapLayer")));
-	}
-}
-
 void EditorTileMapCellsPicker::set_create_options(Object *p_menu_node) {
 	PopupMenu *menu_node = Object::cast_to<PopupMenu>(p_menu_node);
 	if (!menu_node) {
@@ -384,7 +377,7 @@ void EditorTileMapCellsPicker::set_create_options(Object *p_menu_node) {
 		resource_menu->connect("about_to_popup", callable_mp(this, &EditorTileMapCellsPicker::_resource_menu_about_to_popup));
 	}
 
-	menu_node->add_icon_item(get_editor_theme_icon(SNAME("TileMapLayer")), TTR("New TileMapCells"), OBJ_MENU_NEW_TILE_MAP_CELLS);
+	menu_node->add_icon_item(get_editor_theme_icon(SNAME("TileMapCells")), TTR("New TileMapCells"), OBJ_MENU_NEW_TILE_MAP_CELLS);
 }
 
 bool EditorTileMapCellsPicker::handle_menu_selected(int p_which) {
