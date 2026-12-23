@@ -324,14 +324,14 @@ Vector<AudioFrame> AudioStreamPlayer3D::_update_panning() {
 		AudioSpeakerInternal::ListenerVolumes listener_volume_vector;
 		linear_attenuation = MAX(linear_attenuation, AudioSpeakerInternal::calculate_volumes_3d(place, listener_node->get_global_transform().origin, local_pos, listener_volume_vector));
 
-		AudioSpeakerInternal::apply_max_volumes(output_volume_vector, listener_volume_vector);
+		AudioSpeakerInternal::apply_max_volumes(output_volume_vector.ptrw(), listener_volume_vector);
 
 #ifndef PHYSICS_3D_DISABLED
 
 		if (area && area->is_using_reverb_bus()) {
 			FixedVector<AudioFrame, VOLUME_VECTOR_SIZE> listener_reverb_vector;
 			_calc_reverb_vol(area, listener_area_pos, listener_volume_vector, listener_reverb_vector);
-			AudioSpeakerInternal::apply_max_volumes(output_reverb_vector, listener_reverb_vector);
+			AudioSpeakerInternal::apply_max_volumes(output_reverb_vector.ptrw(), listener_reverb_vector);
 		}
 #endif
 

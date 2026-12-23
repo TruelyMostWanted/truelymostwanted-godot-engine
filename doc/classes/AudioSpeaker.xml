@@ -4,7 +4,7 @@
 		Plays an audio bus equally loud everywhere.
 	</brief_description>
 	<description>
-		Use it for a sound that is sometimes at a place and sometimes everywhere. Examples: a car radio when the player gets in, or a headset. For music that is always everywhere, no speaker is needed.
+		Use it together with speakers that have a place, [AudioSpeaker2D] and [AudioSpeaker3D], for a sound that is sometimes at a place and sometimes everywhere. Examples: a car radio when the player gets in, or a headset. For music that is always everywhere, no speaker is needed.
 		The speaker plays its [member bus] behind the effects, volume, mute and solo of that bus. As long as a speaker is switched on, the bus is heard only through its speakers. [method AudioServer.set_bus_output_mode] can change that. The sound goes where the bus goes, so a feedback loop is not possible. Speakers of [code]Master[/code] go to the device and are not seen by the effects of [code]Master[/code].
 		A speaker has no method to play: the player starts and stops the song, and all speakers of a bus are exactly together. Left, right and all other channels of the bus stay as they are.
 		[codeblocks]

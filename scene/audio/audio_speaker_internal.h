@@ -145,7 +145,7 @@ public:
 	// The volumes for one listener. Does not check the range. Returns the gain of the filter for distance and emission angle.
 	static float calculate_volumes_3d(const AudioPlace3D &p_place, const Vector3 &p_listener_position, const Vector3 &p_local_position, ListenerVolumes &r_volumes);
 	// Several listeners: the loudest one counts.
-	static void apply_max_volumes(Vector<AudioFrame> &r_tgt_volume_vector, const ListenerVolumes &p_src_volume_vector);
+	static void apply_max_volumes(AudioFrame *r_volumes, const ListenerVolumes &p_listener_volumes);
 #endif // _3D_DISABLED
 
 	AudioSpeakerInternal(Node *p_node, VolumesCallback p_volumes_callback, bool p_positioned);
