@@ -1042,6 +1042,10 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 
 	theme->set_constant("buttons_height", "TimeSpanPicker", Math::round(32 * scale));
 
+	// DateTimePicker (fork, #2430).
+
+	theme->set_constant("buttons_height", "DateTimePicker", Math::round(32 * scale));
+
 	// TimeSpanPickerButton (fork, #2109). Looks like an OptionButton.
 
 	theme->set_stylebox(CoreStringName(normal), "TimeSpanPickerButton", sb_optbutton_normal);
