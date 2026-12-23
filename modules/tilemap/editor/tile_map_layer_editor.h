@@ -54,6 +54,8 @@ class TileMapPathGraphEditor;
 class TileSetSourceItemList;
 class GridContainer;
 class ConfirmationDialog;
+class Label;
+class TextureRect;
 
 class SwitchSeparator : public MarginContainer {
 	GDCLASS(SwitchSeparator, MarginContainer);
@@ -399,6 +401,16 @@ private:
 	void _find_tile_map_layers_in_scene(Node *p_current, const Node *p_owner, Vector<TileMapLayer *> &r_list) const;
 	void _update_tile_map_layers_in_scene_list_cache();
 	void _node_change(Node *p_node);
+
+	// truely-godot-engine: note left of the layer list that says who else shows the painted cells (#786).
+	BoxContainer *shared_cells_note = nullptr;
+	TextureRect *shared_cells_note_icon = nullptr;
+	Label *shared_cells_note_text = nullptr;
+	bool shared_cells_note_needs_update = false;
+	bool painting_blocked = false; // The cells belong to another scene: a change would not be saved here.
+	void _queue_shared_cells_note_update();
+	void _update_shared_cells_note();
+	void _set_painting_blocked(bool p_blocked);
 
 	Control *custom_overlay = nullptr;
 	void _draw_overlay();

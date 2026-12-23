@@ -289,7 +289,9 @@ bool TileMapPathGraphEditor::forward_canvas_gui_input(TileMapLayer *p_layer, con
 	if (neighbors_mode) {
 		// Neighbors mode: a click toggles the exit towards the clicked edge, Shift+click both directions.
 		// Every left click is consumed here, so the tile tools do not paint while the mode is on.
-		_toggle_exit(p_layer, local, mb->is_shift_pressed());
+		if (!exits_locked) {
+			_toggle_exit(p_layer, local, mb->is_shift_pressed());
+		}
 		left_press_consumed = true;
 		return true;
 	}
