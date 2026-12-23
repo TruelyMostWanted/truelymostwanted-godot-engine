@@ -57,6 +57,7 @@
 #include "scene/gui/achievement_progress_bar.h"
 #include "scene/gui/achievement_view.h"
 #include "scene/gui/aspect_ratio_container.h"
+#include "scene/gui/audio_bus_mute_button.h"
 #include "scene/gui/audio_bus_slider.h"
 #include "scene/gui/audio_device_option_button.h"
 #include "scene/gui/audio_waveform.h"
@@ -76,6 +77,9 @@
 #include "scene/gui/control.h"
 #include "scene/gui/data_table_container.h"
 #include "scene/gui/data_table_grid.h"
+#include "scene/gui/date_time_dialog.h"
+#include "scene/gui/date_time_picker.h"
+#include "scene/gui/date_time_picker_button.h"
 #include "scene/gui/dialogs.h"
 #include "scene/gui/file_dialog.h"
 #include "scene/gui/flex_container.h"
@@ -88,6 +92,7 @@
 #include "scene/gui/grid_container.h"
 #include "scene/gui/input_action_option_button.h"
 #include "scene/gui/input_device_option_button.h"
+#include "scene/gui/interval.h"
 #include "scene/gui/item_list.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
@@ -102,8 +107,11 @@
 #include "scene/gui/option_button.h"
 #include "scene/gui/panel.h"
 #include "scene/gui/panel_container.h"
+#include "scene/gui/picker_calendar.h"
+#include "scene/gui/picker_number_field.h"
 #include "scene/gui/popup_menu.h"
 #include "scene/gui/progress_bar.h"
+#include "scene/gui/range_slider.h"
 #include "scene/gui/reference_rect.h"
 #include "scene/gui/resolution_option_button.h"
 #include "scene/gui/rich_text_effect.h"
@@ -125,6 +133,8 @@
 #include "scene/gui/texture_button.h"
 #include "scene/gui/texture_progress_bar.h"
 #include "scene/gui/texture_rect.h"
+#include "scene/gui/time_span_dialog.h"
+#include "scene/gui/time_span_picker.h"
 #include "scene/gui/timer_label.h"
 #include "scene/gui/tree.h"
 #include "scene/gui/tts_voice_option_button.h"
@@ -132,6 +142,7 @@
 #include "scene/gui/virtual_joystick.h"
 #include "scene/gui/window_option_button.h"
 #include "scene/main/achievements_server.h"
+#include "scene/main/application_server.h"
 #include "scene/main/canvas_item.h"
 #include "scene/main/canvas_layer.h"
 #include "scene/main/clock_alarm.h"
@@ -149,6 +160,7 @@
 #include "scene/main/node_records.h"
 #include "scene/main/progress_bar_server.h"
 #include "scene/main/resource_preloader.h"
+#include "scene/main/scene_notification_server.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/screenshot_server.h"
 #include "scene/main/shader_globals_override.h"
@@ -459,9 +471,11 @@ static ViewportServer *viewport_server = nullptr;
 static InputIconServer *input_icon_server = nullptr;
 static ProgressBarServer *progress_bar_server = nullptr;
 static TimeServer *time_server = nullptr;
+static SceneNotificationServer *scene_notification_server = nullptr;
 static StatisticsServer *statistics_server = nullptr;
 static AchievementsServer *achievements_server = nullptr;
 static AudioStreamPlayerServer *audio_stream_player_server = nullptr;
+static ApplicationServer *application_server = nullptr;
 
 static Ref<ResourceFormatSaverAudioStreamWAV> resource_saver_audio_stream_wav;
 static Ref<ResourceFormatLoaderAudioStreamWAV> resource_loader_audio_stream_wav;
@@ -640,6 +654,10 @@ void register_scene_types() {
 	GDREGISTER_ABSTRACT_CLASS(Slider);
 	GDREGISTER_CLASS(HSlider);
 	GDREGISTER_CLASS(VSlider);
+	GDREGISTER_VIRTUAL_CLASS(Interval); // Fork: two values in one range, the base of the range sliders (#1316).
+	GDREGISTER_ABSTRACT_CLASS(RangeSlider);
+	GDREGISTER_CLASS(HRangeSlider);
+	GDREGISTER_CLASS(VRangeSlider);
 	GDREGISTER_CLASS(Popup);
 	GDREGISTER_CLASS(PopupPanel);
 	GDREGISTER_CLASS(CheckBox);
@@ -681,6 +699,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(AudioWaveform);
 	GDREGISTER_CLASS(AudioBusHSlider);
 	GDREGISTER_CLASS(AudioBusVSlider);
+	GDREGISTER_CLASS(AudioBusMuteButton);
 	GDREGISTER_CLASS(ItemList);
 
 	GDREGISTER_CLASS(LineEdit);
@@ -726,6 +745,14 @@ void register_scene_types() {
 	GDREGISTER_CLASS(InputActionOptionButton);
 	GDREGISTER_CLASS(TTSVoiceOptionButton);
 	GDREGISTER_CLASS(SpinBox);
+	GDREGISTER_INTERNAL_CLASS(PickerNumberField); // Fork: number with arrows and unit, a part of TimeSpanPicker (#2100).
+	GDREGISTER_CLASS(TimeSpanPicker); // Fork: a duration with one number field per unit (#2103).
+	GDREGISTER_CLASS(TimeSpanPickerButton); // Fork: a button that opens the TimeSpanPicker in a popup (#2109).
+	GDREGISTER_CLASS(TimeSpanDialog); // Fork: ConfirmationDialog around TimeSpanPicker (#2112).
+	GDREGISTER_INTERNAL_CLASS(PickerCalendar); // Fork: one month of days, a part of DateTimePicker (#2428).
+	GDREGISTER_CLASS(DateTimePicker); // Fork: a date and a time with a calendar and number fields (#2430).
+	GDREGISTER_CLASS(DateTimePickerButton); // Fork: a button that opens the DateTimePicker in a popup (#2431).
+	GDREGISTER_CLASS(DateTimeDialog); // Fork: ConfirmationDialog around DateTimePicker (#2432).
 	GDREGISTER_CLASS(ColorPicker);
 	GDREGISTER_CLASS(ColorPickerButton);
 	GDREGISTER_CLASS(RichTextLabel);
@@ -782,6 +809,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(MethodTweener);
 	GDREGISTER_CLASS(SubtweenTweener);
 	GDREGISTER_CLASS(AwaitTweener);
+	GDREGISTER_CLASS(TransitionScreenTweener);
 
 	GDREGISTER_ABSTRACT_CLASS(AnimationMixer);
 	GDREGISTER_CLASS(AnimationPlayer);
@@ -1553,6 +1581,11 @@ void register_scene_types() {
 		GLOBAL_DEF_BASIC(vformat("%s/layer_%d", PNAME("layer_names/avoidance"), i + 1), "");
 	}
 
+	for (int i = 0; i < Node::MAX_NODE_TAGS; i++) {
+		GLOBAL_DEF_BASIC(vformat("%s/layer_%d", PNAME("layer_names/node_tags"), i + 1), "");
+	}
+	Node::update_node_tag_names();
+
 	if (RenderingServer::get_singleton()) {
 		// RenderingServer needs to exist for this to succeed.
 		ColorPickerShape::init_shaders();
@@ -1579,6 +1612,7 @@ void unregister_scene_types() {
 	OS::get_singleton()->benchmark_begin_measure("Scene", "Unregister Types");
 
 	NodeRecords::unregister_hooks();
+	Node::clear_node_tag_names();
 
 	SceneDebugger::deinitialize();
 	LoadRequest::finalize();
@@ -1608,6 +1642,10 @@ void unregister_scene_types() {
 		memdelete(time_server);
 		time_server = nullptr;
 	}
+	if (scene_notification_server) {
+		memdelete(scene_notification_server);
+		scene_notification_server = nullptr;
+	}
 	if (achievements_server) {
 		memdelete(achievements_server); // Before StatisticsServer: it disconnects from its signals.
 		achievements_server = nullptr;
@@ -1619,6 +1657,10 @@ void unregister_scene_types() {
 	if (audio_stream_player_server) {
 		memdelete(audio_stream_player_server);
 		audio_stream_player_server = nullptr;
+	}
+	if (application_server) {
+		memdelete(application_server);
+		application_server = nullptr;
 	}
 	LocalizedText::finish();
 
@@ -1746,6 +1788,10 @@ void register_scene_singletons() {
 	time_server = memnew(TimeServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("TimeServer", TimeServer::get_singleton()));
 
+	GDREGISTER_ABSTRACT_CLASS(SceneNotificationServer); // Fork: numbers for own notifications (#1116).
+	scene_notification_server = memnew(SceneNotificationServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("SceneNotificationServer", SceneNotificationServer::get_singleton()));
+
 	GDREGISTER_ABSTRACT_CLASS(StatisticsServer); // Fork: statistic values and their save file (#651).
 	statistics_server = memnew(StatisticsServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("StatisticsServer", StatisticsServer::get_singleton()));
@@ -1757,6 +1803,9 @@ void register_scene_singletons() {
 	GDREGISTER_ABSTRACT_CLASS(AudioStreamPlayerServer); // Fork: lists and finds the audio players of the game (#927).
 	audio_stream_player_server = memnew(AudioStreamPlayerServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("AudioStreamPlayerServer", AudioStreamPlayerServer::get_singleton()));
+	GDREGISTER_ABSTRACT_CLASS(ApplicationServer); // Fork: focus and background of the whole game (#944).
+	application_server = memnew(ApplicationServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("ApplicationServer", ApplicationServer::get_singleton()));
 
 	OS::get_singleton()->benchmark_end_measure("Scene", "Register Singletons");
 }

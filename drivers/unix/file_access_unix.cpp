@@ -45,8 +45,28 @@
 #include <cerrno>
 #include <cstdlib>
 
+// Whether the last write, flush or seek failed because the disk or the quota is full. Set `errno` to 0 before it, the
+// error of the file stays set after the first failure.
+static bool is_disk_full(FILE *p_file) {
+	const int system_error = errno;
+	return is_specific_errors_enabled() && ferror(p_file) && (system_error == ENOSPC || system_error == EDQUOT);
+}
+
+// Error of a failed open: the cause if the system names it, else `p_before`.
+static Error get_open_failure(int p_system_error, Error p_before) {
+	if (p_system_error == EACCES || p_system_error == EPERM) {
+		return pick_specific_error(ERR_FILE_NO_PERMISSION, p_before);
+	}
+	return p_before;
+}
+
 void FileAccessUnix::check_errors(bool p_write) const {
 	ERR_FAIL_NULL_MSG(f, "File must be opened before use.");
+
+	if (is_disk_full(f) || (last_error == ERR_FILE_DISK_FULL && ferror(f))) {
+		last_error = ERR_FILE_DISK_FULL;
+		return;
+	}
 
 	last_error = OK;
 	if (ferror(f)) {
@@ -94,6 +114,8 @@ Error FileAccessUnix::open_internal(const String &p_path, int p_mode_flags) {
 			case S_IFLNK:
 			case S_IFREG:
 				break;
+			case S_IFDIR:
+				return pick_specific_error(ERR_FILE_IS_DIRECTORY, ERR_FILE_CANT_OPEN);
 			default:
 				return ERR_FILE_CANT_OPEN;
 		}
@@ -115,6 +137,7 @@ Error FileAccessUnix::open_internal(const String &p_path, int p_mode_flags) {
 	}
 #endif
 
+	int open_error = 0;
 	if (is_backup_save_enabled() && (p_mode_flags == WRITE)) {
 		// Set save path to the symlink target, not the link itself.
 		String link;
@@ -144,7 +167,7 @@ Error FileAccessUnix::open_internal(const String &p_path, int p_mode_flags) {
 		CharString cs = path.utf8();
 		int fd = mkstemp(cs.ptrw());
 		if (fd == -1) {
-			last_error = ERR_FILE_CANT_OPEN;
+			last_error = get_open_failure(errno, ERR_FILE_CANT_OPEN);
 			return last_error;
 		}
 
@@ -160,23 +183,25 @@ Error FileAccessUnix::open_internal(const String &p_path, int p_mode_flags) {
 
 		f = fdopen(fd, mode_string);
 		if (f == nullptr) {
+			last_error = get_open_failure(errno, ERR_FILE_CANT_OPEN);
 			// Delete temp file and close descriptor if open failed.
 			::unlink(cs.ptr());
 			::close(fd);
-			last_error = ERR_FILE_CANT_OPEN;
 			return last_error;
 		}
 	} else {
-		f = fopen(path.utf8().get_data(), mode_string);
+		const CharString cs = path.utf8();
+		f = fopen(cs.get_data(), mode_string);
+		open_error = errno;
 	}
 
 	if (f == nullptr) {
-		switch (errno) {
+		switch (open_error) {
 			case ENOENT: {
 				last_error = ERR_FILE_NOT_FOUND;
 			} break;
 			default: {
-				last_error = ERR_FILE_CANT_OPEN;
+				last_error = get_open_failure(open_error, ERR_FILE_CANT_OPEN);
 			} break;
 		}
 		return last_error;
@@ -254,7 +279,8 @@ String FileAccessUnix::get_real_path() const {
 void FileAccessUnix::seek(uint64_t p_position) {
 	ERR_FAIL_NULL_MSG(f, "File must be opened before use.");
 
-	if (fseeko(f, p_position, SEEK_SET)) {
+	errno = 0;
+	if (fseeko(f, p_position, SEEK_SET) || is_disk_full(f)) { // Writes the buffer, too.
 		check_errors();
 	}
 }
@@ -262,7 +288,8 @@ void FileAccessUnix::seek(uint64_t p_position) {
 void FileAccessUnix::seek_end(int64_t p_position) {
 	ERR_FAIL_NULL_MSG(f, "File must be opened before use.");
 
-	if (fseeko(f, p_position, SEEK_END)) {
+	errno = 0;
+	if (fseeko(f, p_position, SEEK_END) || is_disk_full(f)) { // Writes the buffer, too.
 		check_errors();
 	}
 }
@@ -270,6 +297,7 @@ void FileAccessUnix::seek_end(int64_t p_position) {
 uint64_t FileAccessUnix::get_position() const {
 	ERR_FAIL_NULL_V_MSG(f, 0, "File must be opened before use.");
 
+	errno = 0;
 	int64_t pos = ftello(f);
 	if (pos < 0) {
 		check_errors();
@@ -283,7 +311,12 @@ uint64_t FileAccessUnix::get_length() const {
 
 	int64_t pos = ftello(f);
 	ERR_FAIL_COND_V(pos < 0, 0);
-	ERR_FAIL_COND_V(fseeko(f, 0, SEEK_END), 0);
+	errno = 0;
+	const int seek_result = fseeko(f, 0, SEEK_END); // Writes the buffer, too.
+	if (is_disk_full(f)) {
+		last_error = ERR_FILE_DISK_FULL;
+	}
+	ERR_FAIL_COND_V(seek_result, 0);
 	int64_t size = ftello(f);
 	ERR_FAIL_COND_V(size < 0, 0);
 	ERR_FAIL_COND_V(fseeko(f, pos, SEEK_SET), 0);
@@ -299,6 +332,7 @@ uint64_t FileAccessUnix::get_buffer(uint8_t *p_dst, uint64_t p_length) const {
 	ERR_FAIL_NULL_V_MSG(f, -1, "File must be opened before use.");
 	ERR_FAIL_COND_V(!p_dst && p_length > 0, -1);
 
+	errno = 0;
 	uint64_t read = fread(p_dst, 1, p_length, f);
 	check_errors();
 
@@ -328,12 +362,16 @@ Error FileAccessUnix::resize(int64_t p_length) {
 
 void FileAccessUnix::flush() {
 	ERR_FAIL_NULL_MSG(f, "File must be opened before use.");
-	fflush(f);
+	errno = 0;
+	if (fflush(f) != 0 && ferror(f) && is_specific_errors_enabled()) {
+		check_errors(true);
+	}
 }
 
 bool FileAccessUnix::store_buffer(const uint8_t *p_src, uint64_t p_length) {
 	ERR_FAIL_NULL_V_MSG(f, false, "File must be opened before use.");
 	ERR_FAIL_COND_V(!p_src && p_length > 0, false);
+	errno = 0;
 	bool res = fwrite(p_src, 1, p_length, f) == p_length;
 	check_errors(true);
 	return res;

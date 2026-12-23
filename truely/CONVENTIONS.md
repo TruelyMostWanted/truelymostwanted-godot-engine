@@ -19,7 +19,7 @@ Rules for code and issues in this engine fork. Read this before writing code or 
 | **The C++ object is the API** | Methods, properties, signals and enums are bound in `_bind_methods()`. GDScript sees them directly. C# gets them through the generated glue. |
 | **Documentation is part of the work** | Every class has a class reference in `doc/classes/<Class>.xml` or `modules/<module>/doc_classes/`. The pre-commit hooks `doc-status` and `make-rst` must pass. Usage is described in the [wiki](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki). |
 | **Two languages** | Every feature is tested in **GDScript and C#**, with a **Mono build** (test project [truelymostwanted-godot-engine-testing](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine-testing)). |
-| **Cross-platform and web** | Design every feature for Windows, Linux, macOS, Android, iOS **and the web export**. Think about usability and performance per platform.<br>The web export is single-threaded by default. It has files only in `user://` (IndexedDB, saved asynchronously) and in the PCK. It has no executable folder, no processes and little memory.<br>What works differently, runs slower or is missing on a platform goes in the issue under "Platforms". |
+| **Cross-platform and web** | Design every feature for Windows, Linux, macOS, Android, iOS **and the web export**. Think about usability and performance per platform.<br>The web export is single-threaded by default. It has files only in `user://` (IndexedDB, saved asynchronously) and in the PCK. It has no executable folder, no processes and little memory.<br>What works differently, runs slower or is missing on a platform stands in the CONCEPT of the feature under "Platforms". |
 | **Engine code style** | Tabs, clang-format, `p_` for parameters, `r_` for return parameters, no exceptions (`disable_exceptions=yes`), C++17. |
 | **Text formats** | One module per format (`modules/ini`, `csv`, `xml`, `yaml`, `toml`, `json`) with the same class names: `<Format>Serializer`, `<Format>Deserializer`, `<Format>Reader`, `<Format>Writer`, `<Format>Options`.<br>Value -> text: `TOMLSerializer.serialize(value, options = null) -> String`, `serialize_to_file(path, value, options = null)`. Text -> value: `TOMLDeserializer.deserialize(text, type, options = null)`, `deserialize_from_file(path, type, options = null)`, `deserialize_into(text, target)`. `try_...` gives a `DataResult` with the error and its line, `request_...` works on a thread.<br>The file as a resource is the class `INI`, `CSV`, `XML`, `YAML` or `TOML`: a `TextFile` with `text` and the read-only `data` (#879). `JSON` is Godot's class.<br>No names like `resource_to_x` or `x_to_resource` (#68, #73). |
 | **Thread safety** | Where loader threads or OS callbacks are involved, use locks (`Mutex`, `RWLock`). Emit signals on the main thread (`call_deferred`).<br>**Never** call `ERR_*`, `WARN_*` or `print_*` while holding a lock: printing takes the global lock (TSAN error #60). Collect errors under the lock and print them after releasing it.<br>No `ResourceLoader::load()` in a `WorkerThreadPool` task that waits for itself (#9: use its own `Thread`). |
@@ -51,7 +51,7 @@ Check this table before the first commit of a new API.
 | **Acronyms** | Uppercase in class names, like in Godot (`JSON`, `XMLParser`, `PCKPacker`, `HTTPRequest`). C# turns them into `Tts...`, `Pck...` automatically. | `TTSServer`, `PCKPackage` |
 | **Reuse engine names** | If Godot already has the concept, use the same name. | `max_polyphony`, `switch_to_clip`, `filter_clip`, `is_bus_mute` |
 | **No name conflicts** | No class name that equals or is easily confused with an engine class. Run `grep -rn "class <Name>\b" core scene servers modules editor` first. | not `TextureAtlas` next to `AtlasTexture` |
-| **No data type in the name** | One element is singular, a collection is plural, whether it is a list, array or dictionary. Never append the container type (`List`, `Array`, `Dict`, `Set`). | `TtsPersona` / `TtsPersonas` instead of `TtsPersonaList`<br>Existing names with such a suffix are renamed with a deprecated alias, not silently (owner, 2026-11-28). | |
+| **No data type in the name** | One element is singular, a collection is plural, whether it is a list, array or dictionary. Never append the container type (`List`, `Array`, `Dict`, `Set`). | `TtsPersona` / `TtsPersonas` instead of `TtsPersonaList`<br>Existing names with such a suffix are renamed with a deprecated alias, not silently. | |
 | **Enums instead of strings/bools** | A fixed choice is an enum: type `PascalCase`, values with prefix `UPPER_SNAKE_CASE`, `*_MAX` at the end, never renumber values. | `SettingsServer.TextFormat.TEXT_FORMAT_JSON`, `resolve_safe(path, ACCESS_WRITE)`<br>A bool parameter whose meaning is not readable at the call site becomes an enum. |<br>Bind enum values also in signal arguments and virtual methods. | |
 | **No magic numbers** | Special values like `-1` get an enum value. | `APPLY_PHASE_NONE = -1` |
 | **Constants vs. enum prefix** | A constant must not look like a value of an enum in the same class. | `TEXT_LAYOUT_VERSION` instead of `FORMAT_VERSION` next to `Format` |
@@ -114,7 +114,7 @@ For every singleton the C# generator creates two types (`modules/mono/editor/bin
 
 ### 1.5 Glossary
 
-- New terms (classes, servers, workflow terms) get an entry in [`GLOSSARY.md`](../GLOSSARY.md) in the same issue.
+- New terms (classes, servers, workflow terms) get an entry in [`GLOSSARY.md`](../GLOSSARY.md) in the same pull request.
 - If the term is a feature area, also add a line to the file index.
 
 ---
@@ -125,38 +125,48 @@ For every singleton the C# generator creates two types (`modules/mono/editor/bin
   - Issue #1 -> `01-feature-resource-paths-retrieval`
   - Issue #3 -> `03-feature-path-prefix-server`
   - Issue #123 -> `123-feature-...`
-  - `<kind>` follows the issue type: `feature`, `refactoring`, `bug`, `concept`; for tasks `code`, `art`, `ui`, `files`.
+  - `<kind>` follows the issue type: `feature`, `bug`; for tasks `code`, `art`, `ui`, `files`, `bugfix`.
 - The test project folder and the wiki guide are named after the topic, not the branch. Example: guide `Path-Prefixes`, folder `res://path-prefixes/` (Example + Test, see `FEATURE-WORKFLOW.md` 4.5).
-- Feature branches start from `truely-godot-engine`, task branches from their feature branch. None is ever deleted (`FEATURE-WORKFLOW.md` 2.5).
+- Feature branches start from `truely-godot-engine`, task branches from their feature branch. A feature branch is never deleted, a task branch goes after its merge (`FEATURE-WORKFLOW.md` 2.5).
 - PR branches for contributions to Godot start from `master` (see `README.md`).
 
 ---
 
 ## 3. Issues
 
-The model is [godot-proposals](https://github.com/godotengine/godot-proposals/issues/7082): first the problem, then the proposal. An issue contains both the **proposal** and the **plan for the pull request**.
+Every piece of work has an issue. The plan of a feature stands in its FEATURE issue, the API and the guide stand in the wiki.
 
-- **Language:** issues, titles, commits and code comments are in **English**. Chat with the user is in German.
-- **Templates:** `.github/ISSUE_TEMPLATE/`. On the CLI, write the body as Markdown with exactly the headings of the template (`### <heading>`).
+- **Language:** issues, titles, commits and code comments are in **English**. Chat with the person is in German.
+- **Forms:** [`.github/ISSUE_TEMPLATE/`](../.github/ISSUE_TEMPLATE), one per issue type. On the CLI, write the body as Markdown with exactly the headings of the form (`## <heading>`).
 
-| Kind | Template | Title | Label | Headings |
-|---|---|---|---|---|
-| New feature | `feature_request.yml` | `FEATURE 📦 Add ...` | `type: feature` | Describe the problem or limitation you are having · Describe the feature / enhancement and how it helps to overcome the problem or limitation · Describe how your proposal will work, with code, pseudo-code, mock-ups, and/or diagrams · Describe the implementation plan · If this enhancement will not be used often, can it be worked around with a few lines of script? · Is there a reason why this should be core and not an add-on in the asset library? · Acceptance criteria · Area · Platforms |
-| Refactoring | `refactoring.yml` | `CODE 💻 Rework ...` | `type: refactoring` | Describe the problem with the current code · Describe the target structure and how it solves the problem · Describe how it will look, with code, pseudo-code and/or diagrams · Describe the implementation plan · Does the behavior or the API change? · Acceptance criteria · Area |
-| Concept | `concept.yml` | `CONCEPT 💡 Design ...` | `type: concept` | Describe the problem or limitation you are having · Which questions must the concept answer? · Describe the options, with code, pseudo-code, mock-ups, and/or diagrams · Recommendation and the features it leads to · Acceptance criteria · Area |
-| Bug | `bug_report.yml` | `BUGFIX 🔨 Fix ...` / `ERROR ❌ Fix ...` | `type: bug` | Tested versions · System information · Issue description · Steps to reproduce · Cause and fix · Logs · Area |
-| Organization, tracker | `task.yml` | `TRACKER ⏱️ Track ...` / `CODE 💻 ...` | `type: task` | Goal · Checklist · References |
+| Type | Form | Label | Child of |
+|---|---|---|---|
+| `TRACKER ⏱️` | `tracker.yml` | `type: tracker`, `flag: tracker` | - |
+| `EPIC 🧩` | `epic.yml` | `type: epic` | tracker |
+| `FEATURE 📦` | `feature.yml` | `type: feature` | tracker or epic |
+| `MOCKUP 📐` | `mockup.yml` | `type: mockup` | feature |
+| `DOCS 📚` | `docs.yml` | `type: docs` | feature |
+| `APPROVE FEATURE 📝` | `approve-feature.yml` | `type: review` | feature |
+| `CODE 💻` | `code.yml` | `type: code` | feature |
+| `UI/UX 🎨` | `ui.yml` | `type: ui` | feature |
+| `ART 🧱` | `asset.yml` | `type: asset` | feature |
+| `FILES 📁` | `files.yml` | `type: files` | feature |
+| `BUGFIX 🔨` | `bug.yml` | `type: bug` | feature (none: it belongs to no feature) |
+| `PLAYTEST 🎮` | `playtest.yml` | `type: playtest` | feature |
+| `PERFORMANCE ⚡` | `performance.yml` | `type: performance` | feature |
+| `FINALIZE 🏁` | `finalize.yml` | `type: finalize` | feature |
 
-### 3.0 Issue title prefixes
+- **BRAINSTORM, RESEARCH, REQUIREMENTS and CONCEPT** are the first four comments of the FEATURE, not issues. They are edited in place.
+- **The data** stands in the CONCEPT, **the names** on the class pages of the wiki, **the files** in the tasks. There are no issues for them.
+- **A refactoring** is a FEATURE when users notice it, else a CODE task.
+- Older issues may carry other words. What they mean: wiki [Issue-Symbols](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Issue-Symbols).
 
-Legend: wiki [Issue-Symbols](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Issue-Symbols).
+### 3.0 Issue titles
 
-- **Prefix:** every title starts with a role word and its symbol, then the title: `TRACKER ⏱️` · `MILESTONE 🎯` · `FEATURE 📦` (parent) · `CONCEPT 💡` · `CODE 💻` (implementation) · `PERF ⚡` (measurement, optimization) · `TESTS ✅` (unit tests, test-project checks) · `REVIEW 📝` · `PLAYTEST 🎮` · `BUGFIX 🔨` (wrong behaviour) · `ERROR ❌` (error message, exception, crash). All but tracker, milestone and feature are children of a feature and/or concept.
-- **Children are real sub-issues** of their parent and are done in the parent's order.
-- **Title:** prefix, a verb, the user-visible thing: `FEATURE 📦 Support large data tables in the editor`, `CODE 💻 Load tables in the background in the Data Table dock`, `BUGFIX 🔨 Fix duplicate keys not shown in the row header`, `ERROR ❌ Fix "UndoRedo history mismatch" when setting a row header`.
-- **Tag line:** the first line of the body repeats the prefix and links the parent and the legend: `> CODE 💻 · child of #551 · [what the symbols mean](…/wiki/Issue-Symbols)`.
+- **Title:** type and symbol, an imperative verb, the user-visible thing, no period: `FEATURE 📦 Support large data tables in the editor`, `CODE 💻 Load tables in the background in the Data Table dock`, `BUGFIX 🔨 Fix duplicate keys not shown in the row header`.
+- **Children are real sub-issues** of their parent, in working order.
+- **Tag line:** the first line of the body repeats the type and links the parent and the legend: `> CODE 💻 · child of #551 · [what the symbols mean](…/wiki/Issue-Symbols)`.
 - **Release posts** group by label, not by title: ✨ `type: feature` · 🔧 `type: enhancement` · 🛠️ `area: editor` · ⚡ `topic: performance` · ⚠️ `flag: breaking`.
-- **Headings** in issues and comments: `Open Questions`, `Follow-up Questions`, `Thinking`; measurements as `Expected | Measured`.
 
 ### 3.1 Writing
 
@@ -164,61 +174,24 @@ Legend: wiki [Issue-Symbols](https://github.com/TruelyMostWanted/truelymostwante
 - **Concrete:** put classes, methods and settings in `code`.
   - Link files and lines: `https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/blob/<commit>/<path>#L10-L20`.
   - Use the commit, not the branch, so the link stays correct.
-- **"How it will work"** shows the API as users write it (GDScript, C# if needed). For editor parts add mock-ups or Mermaid diagrams.
-- **Sketches:** every issue with editor parts (inspector, dock, dialog, menu, node in the viewport) gets a rough sketch like in [godot-proposals#7082](https://github.com/godotengine/godot-proposals/issues/7082).
-  - Use an SVG or PNG image in the wiki repository at `images/concepts/<nr>-<name>.svg`.
-  - Embed it in the issue as `![Dock sketch](https://raw.githubusercontent.com/wiki/TruelyMostWanted/truelymostwanted-godot-engine/images/concepts/<nr>-<name>.svg)`.
-  - Use grays like the Godot editor, English labels, and only what is needed.
-- **"Implementation plan"** lists:
-  - **New** (files, classes).
-  - **Changed** (files and methods, with a link to the lines).
-  - **Steps** in order.
-  - What was checked (feasibility) and what does not work per platform (web: one thread, files only in `user://` and in the PCK).
-- **Decisions and scope changes** go in the body (the body is always the current state). A comment says briefly what changed.
+- **One source:** signatures and behavior stand on the class page in the wiki. Issues and pull requests link them and copy nothing.
+- **Pictures:** every feature with a screen has a MOCKUP: a finished picture (PNG, never ASCII) of every screen in every state, in the style of the Godot editor, with English labels. The images lie in the wiki repository under `images/<Guide>/`.
+- **Requirements** are numbered `REQ-<n>`, each with its values and its proof (unit, project, playtest, measure). Tasks, tests and the playtest name the same numbers.
+- **Decisions** are rows in the table `## Questions and decisions` of the FEATURE. The body is always the current state.
+- **Measurements** as `Expected | Measured`, with machine and build type.
 
 ### 3.2 Comments
 
-- All comments come from the owner's account. **Write in the first person**, like review comments and additions under Godot issues and PRs.
+- **Write in the first person**, like review comments and additions under Godot issues and PRs.
 - **No prefixes** like "(Owner, 2026-11-28)", "Decision (orchestrator, ...)" or "Agent:". GitHub shows the date.
-- A comment has one purpose:
-  - Result: "Implemented in #123: ..."
-  - Decision: "I went with B, because ..."
-  - Finding: "The table rebuilds every row on each change: 104 ms with 2000 segments."
-  - Question.
-- Write results with measurements and checks as bullets. Put long logs in `<details>`.
+- Comments are for talking. Results, decisions and logs go into the body: `## Log` of the tracker, the table of the FEATURE, `## Report` of FINALIZE.
 
 ### 3.3 Pull requests
 
-The template for every description is [`.github/PULL_REQUEST_TEMPLATE.md`](../.github/PULL_REQUEST_TEMPLATE.md).
+The template for every description is [`.github/PULL_REQUEST_TEMPLATE.md`](../.github/PULL_REQUEST_TEMPLATE.md): Changes, API, Tests, Measurements, Not in this PR. A PR shows the **result**. The issue stays the place for the plan.
 
-The model is [godot#99404](https://github.com/godotengine/godot/pull/99404), with a somewhat stricter structure. A PR shows the **result**. The issue stays the place for problem and plan.
-
-```markdown
-<One or two sentences: what this PR adds or changes.>
-
-Closes #<nr>
-
-<Main screenshot of the result>
-
-## Changes
-- <user-visible change>, with a screenshot below the point if it is a UI change
-  - <detail>
-
-## API
-<New and changed classes, methods, properties, signals, settings; GDScript snippet.>
-
-## Tests
-- Unit tests: <n>/<n>
-- Test project: `res://<guide>/` Example and Test in GDScript and C#
-- Editor playtest: `pt_<nr>` <n> checks, no ERROR lines
-
-## Measurements
-| Action | Before | After |
-
-## Not in this PR
-- <what is left out, and why> (empty for release mandates: everything goes in)
-```
-
+- **Task:** one task, one pull request into the feature branch, `Task #<nr> of #<feature>`. It says what was not compiled or not run, and lists what the common build must prove.
+- **Feature:** one pull request into `truely-godot-engine`, `Closes #<nr>`.
 - **Screenshots** come from the playtests and the wiki (`images/<page>/...` in the wiki repository).
   - Embed them with the full URL `https://raw.githubusercontent.com/wiki/TruelyMostWanted/truelymostwanted-godot-engine/images/<page>/<file>.png`.
   - Every UI change has at least one image.
@@ -228,21 +201,10 @@ Closes #<nr>
 
 - **Public and self-contained:** this repository, the wiki and the test project are public.
   - **No references to private repositories:** no names, links, paths or class names from them.
-  - An issue justifies itself only through the state of the engine (problem with code locations) and the proposal.
-- **Labels:** exactly one `type:`, at least one `area:`, 0-3 `topic:`.
+  - An issue justifies itself only through the state of the engine and the goal.
+- **Labels:** exactly one `type:`, at least one `area:`, 0-3 `topic:`. A task also has its planned size (`merge-request: xs` to `l`).
   - Engine areas for `area:`: `core`, `scene`, `servers`, `editor`, `modules`, `dotnet`, `platform`, `thirdparty`, `build`, `tests`, `docs`.
-- **Feasibility:** the "Implementation plan" of every feature issue says what works in the engine and what does not. The result is in the issue before implementation starts.
-- **Acceptance:** every feature and refactoring issue ends with these five acceptance checks:
-
-```markdown
-- [ ] C++ data structures and API created
-- [ ] C#/GDScript bindings created and registered
-- [ ] Documentation written (class reference in `doc/classes/` and wiki page: GDScript, C#, GDExtension)
-- [ ] Test build on the current platform done (no errors or warnings)
-- [ ] Tested in the test project (`res://<guide>/`: Example and Test) with a Mono build, in GDScript and in C#
-```
-
-- **Wiki:** class reference pages (`Class-<Class>`) and guide pages (by topic, for example `Path-Prefixes`), built after the official Godot docs.
-  - Examples in GDScript, C# and C++ (GDExtension).
-  - Details: `FEATURE-WORKFLOW.md`, section 5.
-- **Tracker:** bigger efforts get a `[Task] Tracker: ...` with `flag: tracker`. It lists the issues in order and with dependencies.
+- **Feasibility and platforms:** the CONCEPT says what works in the engine, what does not, and what differs per platform (web: one thread, files only in `user://` and in the PCK). It stands there before the plan is approved.
+- **Acceptance:** every feature passes the five checks of `FEATURE-WORKFLOW.md`, section 6.
+- **Wiki:** class pages (`Class-<Class>`) and guide pages (by topic, for example `Path-Prefixes`), built after the official Godot docs and written before the code. Details: `FEATURE-WORKFLOW.md`, section 5.
+- **Tracker:** every version has one TRACKER with `flag: tracker`. It lists the features in working order.

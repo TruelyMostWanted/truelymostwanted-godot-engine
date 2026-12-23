@@ -34,6 +34,7 @@
 @export_flags_3d_render var test_bit_flag_3d_render_packed_byte: PackedByteArray
 @export_flags_3d_render var test_bit_flag_3d_render_packed32: PackedInt32Array
 @export_flags_3d_render var test_bit_flag_3d_render_packed64: PackedInt64Array
+@export_flags_node_tags var test_bit_flag_node_tags: Array[int]
 @export_multiline var test_multiline: Array[String]
 @export_multiline var test_multiline_packed: PackedStringArray
 @export_placeholder("Placeholder") var test_placeholder: Array[String]

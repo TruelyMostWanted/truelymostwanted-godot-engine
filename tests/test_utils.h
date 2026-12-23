@@ -46,6 +46,7 @@ class TestProjectSettingsInternalsAccessor {
 public:
 	static String &resource_path();
 	static bool &using_datapack();
+	static String &project_data_dir_name();
 };
 
 // Mounting a pack through ProjectSettings (PCKPackageServer::mount()) switches `res://` directory access to DirAccessPack

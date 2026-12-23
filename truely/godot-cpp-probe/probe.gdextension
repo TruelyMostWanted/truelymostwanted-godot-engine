@@ -1,0 +1,9 @@
+[configuration]
+
+entry_symbol = "probe_init"
+compatibility_minimum = "4.5"
+
+[libraries]
+
+linux.debug.x86_64 = "res://bin/probe.linux.template_debug.x86_64.so"
+linux.editor.x86_64 = "res://bin/probe.linux.template_debug.x86_64.so"

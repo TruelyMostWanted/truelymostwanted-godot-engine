@@ -2,7 +2,7 @@
 
 Rules that come from CI (GitHub Actions). Read this before you push C++ code, tests or release changes.
 
-- Locally we build on Windows with MSVC. CI also builds with GCC, Clang, clang-cl, MinGW, Emscripten (web), the Android NDK and Apple Clang.
+- Locally we build only on Windows with MSVC and .NET. The development pipeline (`truely/dev-pipeline.py`, after every batch) and the full CI also build with GCC, Clang, clang-cl, MinGW, Emscripten (web), the Android NDK and Apple Clang.
 - CI uses `dev_mode=yes` (`warnings=extra werror=yes`), SCU, sanitizers and a minimal template. What MSVC accepts can fail there.
 - Every rule below stands for a real CI failure of this fork (issue or commit in brackets).
 
@@ -12,20 +12,24 @@ Workflow and branches: [`FEATURE-WORKFLOW.md`](FEATURE-WORKFLOW.md). Code rules:
 
 ## 1. Check locally before CI does
 
+A task needs the pre-commit hooks, a batch the Windows .NET build. The rest of the table runs in the development pipeline or is for a single doubt.
+
 | Step | Command | What it covers |
 |---|---|---|
 | **pre-commit hooks** | automatic, or `pre-commit run --files <files>` / `pre-commit run --all-files` | `clang-format`, `codespell`, `file-format` (line endings, trailing spaces, newline at end of file), `header-guards`, `copyright-headers`, `validate-includes`, `actionlint` (workflows), `gitleaks` (secrets in the staged changes), `validate-xml`, `make-rst`/`doc-status` (doc XML), `dotnet-format` (C#), `ruff`/`mypy` (Python), `eslint` (web), `svgo` (icons), **`truely-pipeline-lint`**<br>The hooks run on every commit. CI runs the **same** configuration as "Static checks" over the changed files. | |
-| **Pipeline lint** | `python truely/pipeline_lint.py <files>` | Patterns P1-P5, P12-P32 from section 2 (static, no compiler)<br>Whole branch: `python truely/pipeline_lint.py --base truely-godot-engine $(git diff --name-only truely-godot-engine -- '*.cpp' '*.h')` | |
+| **Pipeline lint** | `python truely/pipeline_lint.py <files>` | Patterns P1-P5, P12-P32, P35, P36 from section 2 (static, no compiler)<br>Whole branch: `python truely/pipeline_lint.py --base truely-godot-engine $(git diff --name-only truely-godot-engine -- '*.cpp' '*.h')` | |
 | **MinGW compile check (quick)** | automatic as the pre-commit hook `truely-ci-local`, or `python truely/ci_local.py <files>` | Compiles each changed `.cpp` (and each fork `.cpp` that includes a changed header) with the CI flags (`dev_mode=yes`: `warnings=extra werror=yes`) in two configurations: MinGW GCC `template_release` (release-only unused symbols, GCC warnings) and MinGW Clang `editor dev_build=yes` (Clang warnings such as `-Wunused-const-variable`). Seconds per file, no link.<br>Needs Windows, SCons and MinGW with GCC and Clang (e.g. WinLibs POSIX UCRT with LLVM): set `TRUELY_MINGW_PREFIX` (or `MINGW_PREFIX`) to the folder that contains `bin/`, or put it on `PATH`. Without them the hook skips with a note.<br>A changed file under `modules/mono/glue/` or `modules/mono/editor/Godot.NET.Sdk/` also runs `build_assemblies.py --werror` when a Mono editor is in `bin/` (P27). |
-| **MinGW full check** | `python truely/ci_local.py --full` (hours the first time, then incremental) | **Run it before pushing `truely-godot-engine-releases`.** Builds HEAD in one worktree per build under `.ci-local/full/`: MinGW GCC template with `--test` (link errors such as P25), the minimal template of `linux_builds.yml` with `--headless --test` (P24, P26, P29), a MinGW GCC editor with `precision=double scu_build=yes` and `--headless --test`, a MinGW Clang editor; then, in the checkout, the C# glue with the Mono editor of `bin/` and `build_assemblies.py --werror` (P27, skipped without a Mono editor). Summary on the console, logs in `.ci-local/logs/`. |
+| **MinGW full check** | `python truely/ci_local.py --full` (hours the first time, then incremental) | **Not part of the workflow any more (#895):** the development pipeline covers these builds, except the MinGW Clang editor, without loading the PC. Only to reproduce a red job by hand. Builds HEAD in one worktree per build under `.ci-local/full/`: MinGW GCC template with `--test` (link errors such as P25), the minimal template of `linux_builds.yml` with `--headless --test` (P24, P26, P29), a MinGW GCC editor with `precision=double scu_build=yes` and `--headless --test`, a MinGW Clang editor; then, in the checkout, the C# glue with the Mono editor of `bin/` and `build_assemblies.py --werror` (P27, skipped without a Mono editor). Summary on the console, logs in `.ci-local/logs/`. |
 | **Syntax check (CI stage)** | automatic in `runner.yml` after the static checks; by hand on Linux: `python truely/ci_syntax_check.py --config editor\|minimal --compiler gcc\|clang --base <ref>` | Changed `.cpp` files (and fork `.cpp` files that include a changed header) with `-fsyntax-only -Werror` and the flags of `dev_mode=yes`, GCC and Clang, default modules and the Linux minimal template (#805). Needs the compile database of `scons ... compiledb=yes compiledb_gen_only=yes`. Clang runs `-fsyntax-only`; GCC runs `-c -O0 -o /dev/null` (no link), because GCC reports `-Wunused-function` only after the front end and `-fsyntax-only` never shows it. Before the compile it builds every generated `*.gen.h` (`scons ... -n` lists them, then `scons ... <targets>` builds only those: no objects, about 8 s locally); a compile without them fails with `gdvirtual.gen.h: not found`. | |
 | **Workflow lint** | automatic as the pre-commit hook `actionlint`, or `python truely/run_actionlint.py [.github/workflows/<file>.yml]` | actionlint and shellcheck over every `run:` script of `.github/workflows/*.yml` (SC2086 unquoted `$VAR`, SC2166 `-a`/`-o` in `[ ]`, SC2069 `2>&1 > file`). The hook installs both (`actionlint-py`, `shellcheck-py`) and fails when one is missing: actionlint alone skips the scripts silently, which let 13 findings through to the CI "Static checks" (#805). Keep a flag string that must split in an array (`read -ra flags <<< "$SCONS_FLAGS"`, `"${flags[@]}"`). | |
 | **Build with warnings as errors** | `./truely/build.ps1 module_mono_enabled=yes tests=yes dev_mode=yes` | MSVC with `/W4 /WX`: catches some of the GCC/Clang warnings |
-| **Unit tests** | `bin/<exe> --headless --test` | same as the CI step "Unit tests" |
+| **Unit tests of the features** | `bin/<exe> --headless --test --test-case="*[Tag]*"` | Locally only the tests of the features in the batch, 0 matches count as red. The complete suite is the CI step "Unit tests". |
 | **doctool** | `bin/<exe> --headless --doctool .` -> `git status` must be empty | same as the CI step "Check for class reference updates" |
 | **C# glue + assemblies** | `--generate-mono-glue modules/mono/glue`, then `build_assemblies.py` | C# warnings (CS0108, CS1570, ...) |
 | **Pre-release subset** | `gh workflow run runner.yml --ref <branch> -f pre-release=true` | static checks, syntax check and five builds: Linux minimal template, ThreadSanitizer, clang ASAN+UBSAN, GCC doubles with sanitizers, Windows Template w/ GCC. It never starts a release. Jobs marked `pre-release: true` in `.github/matrix/*.yml`. | |
-| **Full CI on the branch** | `gh workflow run runner.yml --ref <branch>` | all compilers and platforms<br>Use it for C++ in `core/`, `servers/`, platform or thread code, and before every release. | |
+| **Development pipeline** | `python truely/dev-pipeline.py --out <folder>` | after every batch: all compilers and platforms, the complete unit suite, the released godot-cpp with a probe extension (`truely/godot-cpp-probe/`), builds to download. Jobs: every entry of `.github/matrix/*.yml` without `development: false`. | |
+| **Feature tests** | `python truely/dev-pipeline.py --ref <branch> --features <N> --feature-tests "*[Tag]*"` | Linux editor with .NET, minimal template, Windows Template w/ GCC (`feature: true`), only the unit tests of the filter. 0 matching test cases are red in the editor (`truely/ci_feature_tests.py`), a warning in the templates. | |
+| **Full CI on the branch** | `gh workflow run runner.yml --ref <branch>` | the jobs of a release, without the release | |
 
 - Never bypass hooks with `--no-verify`.
 - If a hook fails, fix the cause. clang-format reformats the file itself: stage it again.
@@ -69,6 +73,8 @@ Workflow and branches: [`FEATURE-WORKFLOW.md`](FEATURE-WORKFLOW.md). Code rules:
 | P33 | A new class or method of ours must not have the name of a Godot 3 entry in `editor/project_upgrade/renames_map_3_to_4.cpp` (`class_renames`, `gdscript_function_renames` and the C# lists). If it has, remove that entry with a comment that names our class, never rename a Godot type. | CI step "Test project converter" (`--validate-conversion-3to4` in an empty project) fails: `Class "TextFile" exists in Godot 4, so it cannot be renamed to something else` (release CI round 8, 2026-12-08). `ci_local.py --full` runs the same check after the glue. | no (`--full`) |
 | P31 | A test that names or creates a class which `register_core_types.cpp`, `register_server_types.cpp` or `register_scene_types.cpp` registers only inside `#ifdef MODULE_<X>_ENABLED` wraps that part in the same guard (and includes `modules/modules_enabled.gen.h`). | The minimal template builds without modules: `TextureStreamingSettings` is not registered, so `ClassDB::get_parent_class()` is empty (0.3.1 release CI, `test_settings_base.cpp`, #751). | yes |
 | P32 | A `static` helper function that is only called inside an `#if`/`#ifdef`/`#ifndef` block stands inside the same block. | GCC/Clang: `-Werror=unused-function` when the guard is off, for example in the Linux minimal template (`test_clock_label.cpp`, #790, release CI 0.3.2) or in the web builds without threads (`csv_request.cpp`, #879, release CI 0.3.3). The same stage "Syntax check" of the CI finds it with the compiler. | yes |
+| P35 | The size of a C array is `std_size(array)` of `core/typedefs.h`, never `std::size()`. Any other `std::` name that `core/typedefs.h` does not bring along gets its own `#include` in the file or in its own header, or the engine's own type (`LocalVector`, `SortArray`, `MIN`, `Callable` ...). | GCC/Clang on Linux: `'size' is not a member of 'std'`. On Windows MSVC and MinGW get `<iterator>` through other headers, so no local build shows it (`test_extension_api_dump.cpp`, all six red jobs of `Truely0.4.0-Dev1`, 2026-12-23). | yes (`std::size()` and its family in the whole file, other names in new lines) |
+| P36 | In `tests/` and `modules/*/tests/`, `set_editor_hint(true)` stands inside `#ifdef TOOLS_ENABLED`, and checks of argument names (`get_builtin_method_argument_name()`, `arguments[0].name`) inside `#ifdef DEBUG_ENABLED`. Guard only these lines when the rest of the test works without them. | Linux minimal template (`target=template_release`): argument names are `arg1`, `arg2`, and `is_editor_hint()` stays `false` (`test_array.cpp`, `test_transition_screen_tweener.cpp`, #2718, `Truely0.4.0-Dev2`, 2026-12-23). The local test build is an editor and has both. | yes |
 
 ---
 
@@ -101,7 +107,7 @@ Workflow and branches: [`FEATURE-WORKFLOW.md`](FEATURE-WORKFLOW.md). Code rules:
 
 | Rule | Reason (evidence) |
 |---|---|
-| Before `truely/release.ps1`: full CI is green on the commit of `truely-godot-engine` to be released (`gh workflow run runner.yml --ref truely-godot-engine`). | On 2026-11-28 the release CI on `truely-godot-engine-releases` found a Clang error (P5) that nobody saw locally. |
+| Before `truely/release.ps1`: the development pipeline is green on the commit of `truely-godot-engine` to be released. | On 2026-11-28 the release CI on `truely-godot-engine-releases` found a Clang error (P5) that nobody saw locally. |
 | The version commit (`truely/version.txt`) has no `[skip ci]`. Otherwise CI does not start after `release.ps1`, and you must start it with `gh workflow run runner.yml --ref truely-godot-engine-releases`. | 0.2.2 (2026-11-28): push to `truely-godot-engine-releases` without a CI run. |
 | Very large debug builds (ASan + UBSan, double, dev) can push `.text` over 2 GB (mold: "relocation ... out of range"). Use `optimize=debug` (-Og) in the sanitizer job. | 0.2.2 (2026-11-28): release CI, job "Editor with doubles and GCC sanitizers", twice. |
 | `cxxflags=-fno-sanitize=...` does not work. | `detect.py` appends the sanitizer flags after the user flags, and the last flag wins. |
@@ -111,3 +117,34 @@ Workflow and branches: [`FEATURE-WORKFLOW.md`](FEATURE-WORKFLOW.md). Code rules:
 | The `workflow_run` of "Truely Release" reports the default branch as `headSha`, not the release commit. | Match runs by time, not by SHA (0.2.0). |
 | Set up cross toolchains (arm32: `gcc` -> `arm-linux-gnueabihf-gcc` via `PATH`) only **after** `godot-deps`. | pip builds `zstandard` for new Python versions from source with the `gcc` from `PATH`. The cross gcc does not know `-mno-omit-leaf-frame-pointer` (#419, dry run 2026-11-28). |
 | Every job that calls `gradlew` in `platform/android/java` needs `godot-deps` (SCons in `PATH`), even if it only packs finished libraries. | `lib/build.gradle` looks for `scons` at configure time: "Unable to find executable path for the 'scons' command" (#419). The log line `digest-mismatch: error` is only a parameter of `download-artifact`, not the error. |
+
+---
+
+## 6. Runs and caches
+
+| No. | Rule | Reason |
+|---|---|---|
+| P34 | **Every run is named `Truely<version>-<kind> (<what>)`,** also after a push or another run. No emoji, no commit hash of 40 characters. `pipeline_lint.py` checks the `run-name` of every workflow that is not only called by another one. | The list of runs showed "🔗 GHA" or the last commit message. |
+| P34 | The version in the workflows is the one of `truely/version.txt`. Raise both with `python truely/pipeline_lint.py --set-version <x.y.z>`. | A `run-name` can read no file. The lint stops an old number, also when only `version.txt` changes. |
+| - | Development pipeline: `Truely<version>-Dev<N> (#<issue> #<issue>)`, for example `Truely0.4.0-Dev1 (#123 #193 #207 #238)`. `dev-pipeline.py` makes it: version of `truely/version.txt`, highest Dev number of that version + 1 (red runs count, a run after a fix is a new number), issues merged since the last development run. | One look shows the build and its features. |
+| - | The engine of a development run shows the name of the run plus the commit: `Truely0.4.0-Dev4 (Godot 4.8.0-stable-dotnet) [837078339]`. The action `godot-build` sets `TRUELY_STAGE` for it. The name of the run has no commit. | A build says which run it comes from (#2719). |
+| - | Other runs by hand: `-f name="#944"` fills the brackets. Without it they show the branch. | GitHub expressions cannot cut a text, so a commit hash would have 40 characters. |
+| - | Only the full CI is named `-FullCI (`. A typed name cannot make another kind of run look like it. | `truely_release.yml` starts on the workflow **name** (`🔗 GHA`, never rename it) and then reads the **run name**: only `-FullCI (` releases. |
+| - | A macOS or iOS job of a development run that got no runner is "not tested", not red. The full CI and the release stay strict. | GitHub cancels a job that waits 15 minutes for a runner (2026-12-18, 2026-12-23). The next run tries it again. |
+| - | A run reads caches of its own branch and of the default branch, never of another one. | [GitHub docs](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching). The development pipeline runs on `truely-godot-engine`, so its caches help every branch. |
+| - | All caches together stay below 10 GB. Runs of one feature save none, delete the caches of finished branches. | GitHub removes the oldest ones, then a build starts from zero (Windows editor: 5 min with a cache, 99 min without). |
+
+**Names by start**
+
+| Start | Name |
+|---|---|
+| `dev-pipeline.py` | `Truely0.4.0-Dev1 (#123 #193)` |
+| `dev-pipeline.py --feature-tests` | `Truely0.4.0-Tests (#944 *[Tag]*)` |
+| Push to `truely-godot-engine-releases` | `Truely0.4.0-FullCI (truely-godot-engine-releases)` |
+| `runner.yml` by hand, without input or with `pre-release` | `Truely0.4.0-FullCI (<branch>)`, `Truely0.4.0-PreRelease (<branch>)` |
+| Release after a full CI | `Truely0.4.0-Release (Truely0.4.0-FullCI (truely-godot-engine-releases))` |
+| The same after any other or a red run, builds nothing | `Truely0.4.0-ReleaseSkipped (<name of that run>)` |
+| The same when `truely-godot-engine` has the next version already | `Truely0.4.0-FullCI (truely-godot-engine-releases), Release` |
+| Release by hand | `Truely0.4.0-Release (<ref>)`, `-ReleaseDraft`, `-ReleaseDryRun`; input `version` for a `ref` of another version, `name` instead of a commit hash |
+| Release update | `Truely0.4.0-ReleaseUpdate (run 123)`; input `version` for an older release |
+| One platform by hand | `Truely0.4.0-Web (<branch>)`, also `-Android`, `-iOS`, `-macOS`, `-visionOS`, `-StaticChecks` |

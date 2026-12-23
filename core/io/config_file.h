@@ -43,6 +43,11 @@ class ConfigFile : public RefCounted {
 	Error _internal_load(const String &p_path, Ref<FileAccess> p_file);
 	Error _internal_save(Ref<FileAccess> p_file);
 
+	// Bound for scripts: they warn when an exported game does not have the file. The engine's own calls stay quiet.
+	Error _load(const String &p_path);
+	Error _load_encrypted(const String &p_path, const Vector<uint8_t> &p_key);
+	Error _load_encrypted_pass(const String &p_path, const String &p_pass);
+
 	Error _parse(const String &p_path, VariantParser::Stream *p_stream);
 
 protected:

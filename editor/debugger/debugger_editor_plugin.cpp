@@ -36,6 +36,8 @@
 #include "editor/debugger/editor_debugger_node.h"
 #include "editor/debugger/editor_debugger_server.h"
 #include "editor/debugger/editor_file_server.h"
+#include "editor/debugger/events_debugger_plugin.h"
+#include "editor/debugger/scene_notifications_debugger_plugin.h"
 #include "editor/debugger/time_debugger_plugin.h"
 #include "editor/debugger/user_values_debugger_plugin.h"
 #include "editor/docks/editor_dock_manager.h"
@@ -72,6 +74,14 @@ DebuggerEditorPlugin::DebuggerEditorPlugin(PopupMenu *p_debug_menu) {
 	Ref<AudioPlayersDebuggerPlugin> audio_players_debugger;
 	audio_players_debugger.instantiate();
 	debugger->add_debugger_plugin(audio_players_debugger);
+	// Truely (#921, #2196): "Events" tab with the events of EventServer in the running game.
+	Ref<EventsDebuggerPlugin> events_debugger;
+	events_debugger.instantiate();
+	debugger->add_debugger_plugin(events_debugger);
+	// Truely (#1116, #1830): "Scene Notifications" tab with the sendings of SceneNotificationServer in the running game.
+	Ref<SceneNotificationsDebuggerPlugin> scene_notifications_debugger;
+	scene_notifications_debugger.instantiate();
+	debugger->add_debugger_plugin(scene_notifications_debugger);
 
 	// Main editor debug menu.
 	debug_menu = p_debug_menu;

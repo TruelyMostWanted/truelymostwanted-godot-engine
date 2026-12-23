@@ -37,6 +37,7 @@
 #include "core/os/thread_safe.h"
 #include "core/templates/hash_set.h"
 #include "core/templates/safe_refcount.h"
+#include "editor/file_system/global_class_scanner.h"
 #include "scene/main/node.h"
 
 class ResourceFormatImporter;
@@ -67,13 +68,7 @@ class EditorFileSystemDirectory : public Object {
 		Vector<String> deps;
 		bool verified = false; //used for checking changes
 		// This is for script resources only.
-		struct ScriptClassInfo {
-			String name;
-			String extends;
-			String icon_path;
-			bool is_abstract = false;
-			bool is_tool = false;
-		};
+		using ScriptClassInfo = GlobalClassScanner::ScriptClassInfo;
 		ScriptClassInfo class_info;
 	};
 
@@ -165,14 +160,7 @@ class EditorFileSystem : public Node {
 		EditorFileSystemDirectory::FileInfo *new_file = nullptr;
 	};
 
-	struct ScannedDirectory {
-		String name;
-		String full_path;
-		Vector<ScannedDirectory *> subdirs;
-		List<String> files;
-
-		~ScannedDirectory();
-	};
+	using ScannedDirectory = GlobalClassScanner::ScannedDirectory;
 
 	bool is_case_sensitive = true;
 	bool use_threads = false;
@@ -195,7 +183,8 @@ class EditorFileSystem : public Node {
 	void _notify_filesystem_changed();
 	void _scan_filesystem();
 	void _first_scan_filesystem();
-	void _first_scan_process_scripts(const ScannedDirectory *p_scan_dir, List<String> &p_gdextension_extensions, HashSet<String> &p_existing_class_names, HashSet<String> &p_extensions);
+	static void _first_scan_find_extensions(const ScannedDirectory *p_scan_dir, const List<String> &p_gdextension_extensions, HashSet<String> &r_extensions);
+	static bool _is_before_first_scan() { return singleton == nullptr || singleton->first_scan; }
 
 	static void _scan_for_uid_directory(const ScannedDirectory *p_scan_dir, const HashSet<String> &p_import_extensions);
 
@@ -257,7 +246,6 @@ class EditorFileSystem : public Node {
 	HashSet<String> valid_extensions;
 	HashSet<String> import_extensions;
 
-	static int _scan_new_dir(ScannedDirectory *p_dir, Ref<DirAccess> &da);
 	void _process_file_system(const ScannedDirectory *p_scan_dir, EditorFileSystemDirectory *p_dir, ScanProgress &p_progress, HashSet<String> *p_processed_files);
 
 	Thread thread_sources;
@@ -330,8 +318,6 @@ class EditorFileSystem : public Node {
 	void _update_pending_scene_groups();
 	void _get_all_scenes(EditorFileSystemDirectory *p_dir, HashSet<String> &r_list);
 
-	ScriptClassInfo _get_global_script_class(const String &p_type, const String &p_path) const;
-
 	static Error _resource_import(const String &p_path);
 	static Ref<Resource> _load_resource_on_startup(ResourceFormatImporter *p_importer, const String &p_path, Error *r_error, bool p_use_sub_threads, float *r_progress, ResourceLoaderConstants::CacheMode p_cache_mode);
 
@@ -369,10 +355,10 @@ class EditorFileSystem : public Node {
 
 	void _update_file_icon_path(EditorFileSystemDirectory::FileInfo *file_info);
 	void _update_files_icon_path(EditorFileSystemDirectory *edp = nullptr);
-	bool _remove_invalid_global_class_names(const HashSet<String> &p_existing_class_names);
 	String _get_file_by_class_name(EditorFileSystemDirectory *p_dir, const String &p_class_name, EditorFileSystemDirectory::FileInfo *&r_file_info);
 
 	void _register_global_class_script(const String &p_search_path, const String &p_target_path, const ScriptClassInfoUpdate &p_script_update);
+	void _set_script_class_icon(const String &p_path, const ScriptClassInfo &p_info);
 
 protected:
 	void _notification(int p_what);
