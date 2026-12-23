@@ -9,6 +9,8 @@ def configure(env):
 def get_doc_classes():
     return [
         "OpenStreetMap",
+        "OpenStreetMapStyle",
+        "OpenStreetMapStyleRule",
     ]
 
 

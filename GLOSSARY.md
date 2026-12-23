@@ -377,6 +377,9 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 **OpenStreetMap** (#936): the streets, areas and places of a map file as a resource, in meters from the center; finds features by their tags and turns latitude and longitude into positions. Files: `modules/open_street_map/open_street_map.*`. Wiki: [City-Maps](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/City-Maps).
   Details: The lists stand in `OpenStreetMapData` (C++); a reader fills one and swaps it in with `fill()`. `OpenStreetMapProjection` is Mercator on the WGS84 ellipsoid with the scale of the center and never changes, saved maps depend on it.
 
+**OpenStreetMapStyle** / **OpenStreetMapStyleRule** (#936): the look of a map as a background and rules from bottom to top; a rule looks at one tag and has the colors and widths in meters. Files: `modules/open_street_map/open_street_map_style*.*`. Wiki: [City-Maps](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/City-Maps).
+  Details: The last rule that fits draws a feature. `OpenStreetMapStyle::Matcher` (C++) turns the texts of the rules into places in the text list of one map, so no text is compared per feature.
+
 **Opus audio** (`AudioStreamOpus`, `ResourceImporterOpus`, #199): Opus audio import and runtime loading, carried from the Godot PR godotengine/godot#117921. Files: `modules/opus/`. Wiki: [Opus-Audio](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Opus-Audio).
 
 ### P
@@ -689,7 +692,7 @@ One table per feature area; the first column is the term to search for.
 | Text serialization | `ResourceTreeMapper`, `TextFile` (`core/io/text_file.*`), `JSON`, `INI`, `CSV`, `XML`, `TOML`, `YAML` | `core/io/resource_tree_mapper.*`, `core/io/resource_format_text_data.*`, `modules/csv/`, `modules/ini/`, `modules/xml/`, `modules/toml/`, `modules/yaml/` | `tests/core/io/test_resource_tree_mapper*.cpp`, `modules/toml/tests/`, `modules/yaml/tests/` |
 | Data mapping | `DataMapper`, `DataMapperOptions`, `DataResult`, `PropertySelection` | `core/io/data_mapper.*`, `core/io/data_mapper_tables.cpp`, `core/io/data_mapper_options.*`, `core/io/data_result.*`, `core/io/property_selection.*` | `tests/core/io/test_data_mapper.cpp` (#831) |
 | CSV module | `CSV`, `CSVReader`, `CSVWriter`, `CSVSerializer`, `CSVDeserializer`, `CSVOptions` | `modules/csv/` | `modules/csv/tests/` (#845) |
-| Maps of real places | `OpenStreetMap` | `modules/open_street_map/` | `modules/open_street_map/tests/` (#936) |
+| Maps of real places | `OpenStreetMap`, `OpenStreetMapStyle`, `OpenStreetMapStyleRule` | `modules/open_street_map/` | `modules/open_street_map/tests/` (#936) |
 | INI module | `INI`, `INIOptions`, `INIReader`, `INIWriter`, `INISerializer`, `INIDeserializer` | `modules/ini/` | `modules/ini/tests/test_ini.h` (#848) |
 | XML module | `XML`, `XMLOptions`, `XMLReader`, `XMLWriter`, `XMLSerializer`, `XMLDeserializer` | `modules/xml/` | `modules/xml/tests/test_xml.h` (#851) |
 | YAML module | `YAMLOptions`, `YAMLReader`, `YAMLWriter`, `YAMLSerializer`, `YAMLDeserializer` | `modules/yaml/` | `modules/yaml/tests/` (#854) |
