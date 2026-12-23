@@ -30,9 +30,10 @@
 
 #include "path_graph_2d.h"
 
+#include "core/math/geometry_2d.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
-#include "core/templates/local_vector.h"
+#include "core/templates/hash_set.h"
 
 void PathGraph2D::_graph_changed() {
 	dirty = true;
@@ -59,6 +60,7 @@ void PathGraph2D::_update_astar() const {
 		astar.instantiate();
 	}
 	astar->clear();
+	connections.clear();
 
 	const PackedInt64Array ids = graph->get_point_ids();
 	for (const int64_t id : ids) {
@@ -71,7 +73,169 @@ void PathGraph2D::_update_astar() const {
 			astar->connect_points(id, to_id, false);
 		}
 	}
+	for (const int64_t id : ids) {
+		for (const int64_t to_id : astar->get_point_connections(id)) {
+			const bool bidirectional = astar->are_points_connected(to_id, id, false);
+			if (bidirectional && to_id < id) {
+				continue; // Already there from the other point.
+			}
+			Connection connection;
+			connection.from_position = astar->get_point_position(id);
+			connection.to_position = astar->get_point_position(to_id);
+			connection.from_id = (int32_t)id;
+			connection.to_id = (int32_t)to_id;
+			connection.bidirectional = bidirectional;
+			connections.push_back(connection);
+		}
+	}
 	dirty = false;
+}
+
+// False if the graph has no connection with an open end.
+bool PathGraph2D::_find_nearest_place(const Transform2D &p_transform, const Vector2 &p_global_position, Place &r_place) const {
+	real_t nearest_distance = Math::INF;
+	for (const Connection &connection : connections) {
+		const Vector2 from = p_transform.xform(connection.from_position);
+		const Vector2 to = p_transform.xform(connection.to_position);
+		const Vector2 closest = Geometry2D::get_closest_point_to_segment(p_global_position, from, to);
+		const real_t distance = closest.distance_squared_to(p_global_position);
+		if (distance >= nearest_distance || (astar->is_point_disabled(connection.from_id) && astar->is_point_disabled(connection.to_id))) {
+			continue;
+		}
+		nearest_distance = distance;
+		r_place.connection = &connection;
+		r_place.global_position = closest;
+	}
+	if (r_place.connection == nullptr) {
+		return false;
+	}
+
+	// At the end of a connection, the place is the point itself, with all its other connections.
+	const Connection &connection = *r_place.connection;
+	const Vector2 from = p_transform.xform(connection.from_position);
+	const Vector2 to = p_transform.xform(connection.to_position);
+	if (r_place.global_position.is_equal_approx(from)) {
+		r_place.point_id = connection.from_id;
+		r_place.position = connection.from_position;
+		r_place.global_position = from;
+	} else if (r_place.global_position.is_equal_approx(to)) {
+		r_place.point_id = connection.to_id;
+		r_place.position = connection.to_position;
+		r_place.global_position = to;
+	} else {
+		r_place.position = p_transform.affine_inverse().xform(r_place.global_position);
+	}
+	return true;
+}
+
+// The open points where a way that leaves the place goes on, or from where a way comes to it.
+void PathGraph2D::_get_place_links(const Place &p_place, bool p_leaving, LocalVector<PlaceLink> &r_links) const {
+	if (p_place.point_id != 0 && !astar->is_point_disabled(p_place.point_id)) {
+		PlaceLink link;
+		link.point_id = p_place.point_id;
+		r_links.push_back(link);
+		return;
+	}
+
+	// Between two points these are the ends of the connection, at a closed point its neighbors.
+	for (const Connection &connection : connections) {
+		const bool at_place = p_place.point_id == 0 ? &connection == p_place.connection : (connection.from_id == p_place.point_id || connection.to_id == p_place.point_id);
+		if (!at_place) {
+			continue;
+		}
+		// A piece counts the weight of the point it leads to.
+		if (connection.from_id != p_place.point_id && !astar->is_point_disabled(connection.from_id) && (connection.bidirectional || !p_leaving)) {
+			PlaceLink link;
+			link.point_id = connection.from_id;
+			link.cost = p_place.position.distance_to(connection.from_position) * astar->get_point_weight_scale(p_leaving ? connection.from_id : connection.to_id);
+			r_links.push_back(link);
+		}
+		if (connection.to_id != p_place.point_id && !astar->is_point_disabled(connection.to_id) && (connection.bidirectional || p_leaving)) {
+			PlaceLink link;
+			link.point_id = connection.to_id;
+			link.cost = p_place.position.distance_to(connection.to_position) * astar->get_point_weight_scale(p_leaving ? connection.to_id : connection.from_id);
+			r_links.push_back(link);
+		}
+	}
+}
+
+// Straight along one connection. False if the places do not share one, or if its direction forbids it.
+bool PathGraph2D::_get_direct_cost(const Place &p_from, const Place &p_to, real_t &r_cost) const {
+	if (p_from.point_id != 0 && p_to.point_id != 0) {
+		// Between two different points the search finds the way. With both closed, their connection does not count.
+		if (p_from.point_id != p_to.point_id) {
+			return false;
+		}
+		r_cost = 0.0;
+		return true;
+	}
+
+	const Connection &connection = p_from.point_id == 0 ? *p_from.connection : *p_to.connection;
+	for (const Place *place : { &p_from, &p_to }) {
+		const bool on_connection = place->point_id == 0 ? place->connection == &connection : (place->point_id == connection.from_id || place->point_id == connection.to_id);
+		if (!on_connection) {
+			return false;
+		}
+	}
+	const bool forward = connection.from_position.distance_squared_to(p_from.position) <= connection.from_position.distance_squared_to(p_to.position);
+	if (!forward && !connection.bidirectional) {
+		return false;
+	}
+	r_cost = p_from.position.distance_to(p_to.position) * astar->get_point_weight_scale(forward ? connection.to_id : connection.from_id);
+	return true;
+}
+
+// Changes the results only for a way that costs less than `r_cost`.
+bool PathGraph2D::_find_cheapest_path(const LocalVector<PlaceLink> &p_from_links, const LocalVector<PlaceLink> &p_to_links, PackedInt64Array &r_ids, real_t &r_cost) const {
+	bool found = false;
+	for (const PlaceLink &from_link : p_from_links) {
+		for (const PlaceLink &to_link : p_to_links) {
+			const PackedInt64Array ids = astar->get_id_path(from_link.point_id, to_link.point_id);
+			if (ids.is_empty()) {
+				continue;
+			}
+			real_t cost = from_link.cost + to_link.cost;
+			for (int64_t i = 1; i < ids.size(); i++) {
+				cost += astar->get_point_position(ids[i - 1]).distance_to(astar->get_point_position(ids[i])) * astar->get_point_weight_scale(ids[i]);
+			}
+			if (cost < r_cost) {
+				r_cost = cost;
+				r_ids = ids;
+				found = true;
+			}
+		}
+	}
+	return found;
+}
+
+// 0 if no point can be reached.
+int32_t PathGraph2D::_find_nearest_reachable_point(const Transform2D &p_transform, const LocalVector<PlaceLink> &p_from_links, const Vector2 &p_global_position) const {
+	LocalVector<int32_t> reachable_ids;
+	HashSet<int32_t> visited;
+	for (const PlaceLink &link : p_from_links) {
+		if (!visited.has(link.point_id)) {
+			visited.insert(link.point_id);
+			reachable_ids.push_back(link.point_id);
+		}
+	}
+
+	int32_t nearest_id = 0;
+	real_t nearest_distance = Math::INF;
+	for (uint32_t i = 0; i < reachable_ids.size(); i++) {
+		const int32_t id = reachable_ids[i];
+		const real_t distance = p_transform.xform(astar->get_point_position(id)).distance_squared_to(p_global_position);
+		if (distance < nearest_distance) {
+			nearest_distance = distance;
+			nearest_id = id;
+		}
+		for (const int64_t to_id : astar->get_point_connections(id)) {
+			if (!visited.has((int32_t)to_id) && !astar->is_point_disabled(to_id)) {
+				visited.insert((int32_t)to_id);
+				reachable_ids.push_back((int32_t)to_id);
+			}
+		}
+	}
+	return nearest_id;
 }
 
 void PathGraph2D::set_graph(const Ref<WaypointGraph2D> &p_graph) {
@@ -98,6 +262,58 @@ Ref<AStar2D> PathGraph2D::get_astar() const {
 	ERR_FAIL_COND_V_MSG(graph.is_null(), Ref<AStar2D>(), vformat("The node \"%s\" has no graph.", get_description()));
 	_update_astar();
 	return astar;
+}
+
+PackedVector2Array PathGraph2D::get_global_path(const Vector2 &p_from, const Vector2 &p_to, bool p_allow_partial_path) const {
+	ERR_FAIL_COND_V_MSG(graph.is_null(), PackedVector2Array(), vformat("The node \"%s\" has no graph.", get_description()));
+	ERR_FAIL_COND_V_MSG(!p_from.is_finite() || !p_to.is_finite(), PackedVector2Array(), vformat("The node \"%s\" cannot find a way from %s to %s, both positions must be finite.", get_description(), p_from, p_to));
+	const Transform2D global_xform = get_global_transform();
+	// Node2D stores CMP_EPSILON instead of a scale of 0.
+	const Size2 node_scale = global_xform.get_scale().abs();
+	ERR_FAIL_COND_V_MSG(global_xform.determinant() == 0 || MIN(node_scale.x, node_scale.y) < 2 * CMP_EPSILON, PackedVector2Array(), vformat("The node \"%s\" is scaled to 0.", get_description()));
+
+	_update_astar();
+	Place from;
+	Place to;
+	if (!_find_nearest_place(global_xform, p_from, from) || !_find_nearest_place(global_xform, p_to, to)) {
+		return PackedVector2Array();
+	}
+
+	LocalVector<PlaceLink> from_links;
+	LocalVector<PlaceLink> to_links;
+	_get_place_links(from, true, from_links);
+	_get_place_links(to, false, to_links);
+
+	PackedInt64Array ids;
+	real_t cost = Math::INF;
+	const bool direct = _get_direct_cost(from, to, cost);
+	const bool reached = _find_cheapest_path(from_links, to_links, ids, cost) || direct;
+	if (!reached) {
+		if (!p_allow_partial_path) {
+			return PackedVector2Array();
+		}
+		PlaceLink nearest;
+		nearest.point_id = _find_nearest_reachable_point(global_xform, from_links, p_to);
+		if (nearest.point_id == 0) {
+			return PackedVector2Array();
+		}
+		LocalVector<PlaceLink> nearest_links;
+		nearest_links.push_back(nearest);
+		_find_cheapest_path(from_links, nearest_links, ids, cost);
+	}
+
+	PackedVector2Array path;
+	path.push_back(from.global_position);
+	for (const int64_t id : ids) {
+		const Vector2 point_position = global_xform.xform(astar->get_point_position(id));
+		if (!point_position.is_equal_approx(path[path.size() - 1])) {
+			path.push_back(point_position);
+		}
+	}
+	if (reached && !to.global_position.is_equal_approx(path[path.size() - 1])) {
+		path.push_back(to.global_position);
+	}
+	return path;
 }
 
 void PathGraph2D::set_point_disabled(int64_t p_id, bool p_disabled) {
@@ -135,6 +351,7 @@ void PathGraph2D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_graph"), &PathGraph2D::get_graph);
 
 	ClassDB::bind_method(D_METHOD("get_astar"), &PathGraph2D::get_astar);
+	ClassDB::bind_method(D_METHOD("get_global_path", "from", "to", "allow_partial_path"), &PathGraph2D::get_global_path, DEFVAL(false));
 	ClassDB::bind_method(D_METHOD("set_point_disabled", "id", "disabled"), &PathGraph2D::set_point_disabled, DEFVAL(true));
 	ClassDB::bind_method(D_METHOD("is_point_disabled", "id"), &PathGraph2D::is_point_disabled);
 
