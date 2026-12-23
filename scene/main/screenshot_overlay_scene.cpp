@@ -67,6 +67,34 @@ public:
 	}
 };
 
+// All viewports of the game rest while the scene is drawn: the root window, the other windows and every `SubViewport`.
+class RestingViewports {
+	LocalVector<ObjectID> viewports; // A method that is called while drawing can free one of them.
+
+public:
+	RestingViewports(SceneTree *p_tree, const Viewport *p_hidden_viewport) {
+		for (Node *node : p_tree->get_nodes_in_group("_viewports")) {
+			const Window *window = Object::cast_to<Window>(node);
+			if (node == p_hidden_viewport || p_hidden_viewport->is_ancestor_of(node) || (window && !window->is_visible())) {
+				continue;
+			}
+			viewports.push_back(node->get_instance_id());
+			RenderingServer::get_singleton()->viewport_set_active(Object::cast_to<Viewport>(node)->get_viewport_rid(), false);
+		}
+	}
+	~RestingViewports() {
+		for (const ObjectID &id : viewports) {
+			const Viewport *viewport = ObjectDB::get_instance<Viewport>(id);
+			const Window *window = Object::cast_to<Window>(viewport);
+			if (viewport == nullptr || !viewport->is_inside_tree() || (window && !window->is_visible())) {
+				continue;
+			}
+			RenderingServer::get_singleton()->viewport_set_active(viewport->get_viewport_rid(), false); // It can be active again.
+			RenderingServer::get_singleton()->viewport_set_active(viewport->get_viewport_rid(), true);
+		}
+	}
+};
+
 bool ScreenshotOverlayScene::is_usable_root(const Node *p_root) {
 	return Object::cast_to<Control>(p_root) || Object::cast_to<Node2D>(p_root);
 }
@@ -111,7 +139,6 @@ void ScreenshotOverlayScene::fill_texts(Node *p_root, const ScreenshotOverlaySer
 
 bool ScreenshotOverlayScene::draw(const Ref<Image> &p_image, Node *p_root) {
 	SceneTree *tree = SceneTree::get_singleton();
-	RenderingServer *rendering_server = RenderingServer::get_singleton();
 	Window *window = tree->get_root();
 	const Size2i image_size = p_image->get_size();
 	const Size2i scene_size = get_scene_size(image_size);
@@ -126,6 +153,8 @@ bool ScreenshotOverlayScene::draw(const Ref<Image> &p_image, Node *p_root) {
 		OverlayMessageQueue message_queue;
 
 		SubViewport *viewport = memnew(SubViewport);
+		viewport->set_process_mode(Node::PROCESS_MODE_PAUSABLE); // Without a parent, it cannot inherit these two.
+		viewport->set_auto_translate_mode(window->can_auto_translate() ? Node::AUTO_TRANSLATE_MODE_ALWAYS : Node::AUTO_TRANSLATE_MODE_DISABLED);
 		viewport->set_size(image_size);
 		viewport->set_size_2d_override(scene_size);
 		viewport->set_size_2d_override_stretch(true);
@@ -158,12 +187,9 @@ bool ScreenshotOverlayScene::draw(const Ref<Image> &p_image, Node *p_root) {
 		tree->set_hidden_viewport_inside_tree(viewport, true);
 		message_queue.flush();
 
-		// The window and all viewports below it rest. The hidden one has no parent, so it does not.
-		const bool is_window_active = window->is_visible();
-		rendering_server->viewport_set_active(window->get_viewport_rid(), false);
-		rendering_server->draw(false);
-		if (is_window_active) {
-			rendering_server->viewport_set_active(window->get_viewport_rid(), true);
+		{
+			const RestingViewports resting_viewports(tree, viewport);
+			RenderingServer::get_singleton()->draw(false);
 		}
 		result = viewport->get_texture()->get_image();
 
