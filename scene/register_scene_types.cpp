@@ -1558,6 +1558,11 @@ void register_scene_types() {
 		GLOBAL_DEF_BASIC(vformat("%s/layer_%d", PNAME("layer_names/avoidance"), i + 1), "");
 	}
 
+	for (int i = 0; i < Node::MAX_NODE_TAGS; i++) {
+		GLOBAL_DEF_BASIC(vformat("%s/layer_%d", PNAME("layer_names/node_tags"), i + 1), "");
+	}
+	Node::update_node_tag_names();
+
 	if (RenderingServer::get_singleton()) {
 		// RenderingServer needs to exist for this to succeed.
 		ColorPickerShape::init_shaders();
@@ -1584,6 +1589,7 @@ void unregister_scene_types() {
 	OS::get_singleton()->benchmark_begin_measure("Scene", "Unregister Types");
 
 	NodeRecords::unregister_hooks();
+	Node::clear_node_tag_names();
 
 	SceneDebugger::deinitialize();
 	LoadRequest::finalize();

@@ -203,6 +203,41 @@ void SceneTree::remove_from_group(const StringName &p_group, Node *p_node) {
 	}
 }
 
+void SceneTree::add_tagged_node(Node *p_node) {
+	_THREAD_SAFE_METHOD_
+
+	p_node->data.tagged_index = tagged_nodes.size();
+	tagged_nodes.push_back(p_node);
+	tagged_nodes_changed = true;
+}
+
+void SceneTree::remove_tagged_node(Node *p_node) {
+	_THREAD_SAFE_METHOD_
+
+	const uint32_t index = p_node->data.tagged_index;
+	if (index >= tagged_nodes.size() || tagged_nodes[index] != p_node) {
+		return; // A node that leaves the tree is out of the list before the last signal.
+	}
+
+	tagged_nodes.remove_at_unordered(index); // The last node takes the place.
+	if (index < tagged_nodes.size()) {
+		tagged_nodes[index]->data.tagged_index = index;
+		tagged_nodes_changed = true;
+	}
+}
+
+void SceneTree::change_node_tags(Node *p_node, uint64_t p_tags) {
+	_THREAD_SAFE_METHOD_
+
+	const bool was_tagged = p_node->data.node_tags != 0;
+	p_node->data.node_tags = p_tags;
+	if (was_tagged && !p_tags) {
+		remove_tagged_node(p_node);
+	} else if (!was_tagged && p_tags) {
+		add_tagged_node(p_node);
+	}
+}
+
 void SceneTree::flush_transform_notifications() {
 	_THREAD_SAFE_METHOD_
 
@@ -1580,6 +1615,9 @@ void SceneTree::_call_input_pause(const StringName &p_group, CallInputType p_cal
 
 void SceneTree::_project_settings_changed() {
 	gui_theme_bus = GLOBAL_GET("audio/buses/gui_theme_bus");
+	if (Engine::get_singleton()->is_editor_hint() && ProjectSettings::get_singleton()->check_changed_settings_in_group("layer_names/node_tags/")) {
+		Node::update_node_tag_names();
+	}
 }
 
 void SceneTree::_call_group_flags(const Variant **p_args, int p_argcount, Callable::CallError &r_error) {
@@ -1683,6 +1721,42 @@ Vector<Node *> SceneTree::get_nodes_in_group(const StringName &p_group) {
 	}
 
 	return E->value.nodes;
+}
+
+TypedArray<Node> SceneTree::_get_nodes_with_tags(uint64_t p_mask, bool p_all) {
+	_THREAD_SAFE_METHOD_
+	TypedArray<Node> ret;
+	if (p_mask == 0 || tagged_nodes.is_empty()) {
+		return ret;
+	}
+
+	if (tagged_nodes_changed) {
+		tagged_nodes.sort_custom<Node::Comparator>();
+		for (uint32_t i = 0; i < tagged_nodes.size(); i++) {
+			tagged_nodes[i]->data.tagged_index = i;
+		}
+		tagged_nodes_changed = false;
+	}
+
+	ret.resize(tagged_nodes.size());
+	int count = 0;
+	for (Node *node : tagged_nodes) {
+		const uint64_t found = node->data.node_tags & p_mask;
+		if (p_all ? found == p_mask : found != 0) {
+			ret[count++] = node;
+		}
+	}
+	ret.resize(count);
+
+	return ret;
+}
+
+TypedArray<Node> SceneTree::get_nodes_with_any_tag(uint64_t p_mask) {
+	return _get_nodes_with_tags(p_mask, false);
+}
+
+TypedArray<Node> SceneTree::get_nodes_with_all_tags(uint64_t p_mask) {
+	return _get_nodes_with_tags(p_mask, true);
 }
 
 void SceneTree::_flush_delete_queue() {
@@ -2023,6 +2097,8 @@ void SceneTree::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_nodes_in_group", "group"), &SceneTree::_get_nodes_in_group);
 	ClassDB::bind_method(D_METHOD("get_first_node_in_group", "group"), &SceneTree::get_first_node_in_group);
 	ClassDB::bind_method(D_METHOD("get_node_count_in_group", "group"), &SceneTree::get_node_count_in_group);
+	ClassDB::bind_method(D_METHOD("get_nodes_with_any_tag", "mask"), &SceneTree::get_nodes_with_any_tag);
+	ClassDB::bind_method(D_METHOD("get_nodes_with_all_tags", "mask"), &SceneTree::get_nodes_with_all_tags);
 
 	ClassDB::bind_method(D_METHOD("set_current_scene", "child_node"), &SceneTree::set_current_scene);
 	ClassDB::bind_method(D_METHOD("get_current_scene"), &SceneTree::get_current_scene);
