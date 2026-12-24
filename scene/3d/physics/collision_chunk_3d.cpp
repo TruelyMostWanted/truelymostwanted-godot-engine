@@ -1,0 +1,978 @@
+/**************************************************************************/
+/*  collision_chunk_3d.cpp                                                */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "collision_chunk_3d.h"
+
+#include "core/config/engine.h"
+#include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
+#include "core/variant/typed_array.h"
+#include "scene/3d/physics/animatable_body_3d.h"
+#include "scene/3d/physics/joints/joint_3d.h"
+#include "scene/3d/physics/soft_body_3d.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
+#include "scene/resources/3d/world_3d.h"
+#include "scene/resources/physics_material.h"
+#include "servers/physics_3d/physics_server_3d.h"
+
+// All chunks of a scene tree. `SceneTree` keeps them in the order of the tree.
+static const char *COLLISION_CHUNKS_GROUP = "_collision_chunks_3d";
+
+// Jolt builds the whole body again for every shape that comes or goes. From this number on, the body leaves the space for it.
+static const uint32_t MAX_CHANGES_IN_SPACE = 64;
+
+// The engine itself connects signals with `callable_mp()`, for example for a joint or the Scene dock.
+static bool _is_engine_callable(const Callable &p_callable) {
+	const Callable *callable = &p_callable;
+	while (callable && callable->is_custom()) {
+		const CallableCustom *custom = callable->get_custom();
+		if (dynamic_cast<const CallableCustomMethodPointerBase *>(custom)) {
+			return true;
+		}
+		callable = custom->get_base_comparator(); // The callable inside `bind()` and `unbind()`.
+	}
+	return false;
+}
+
+static void _add_exceptions(const RID &p_body, const List<RID> &p_others, HashSet<RID> &r_exceptions) {
+	if (!p_others.is_empty()) {
+		r_exceptions.insert(p_body);
+	}
+	for (const RID &other : p_others) {
+		r_exceptions.insert(other);
+	}
+}
+
+// All bodies that another one passes through. The server stores it only at the body that asked for it, but it counts for both.
+static void _find_exceptions(const Node *p_node, HashSet<RID> &r_exceptions) {
+	const PhysicsBody3D *body = Object::cast_to<PhysicsBody3D>(p_node);
+	const SoftBody3D *soft_body = Object::cast_to<SoftBody3D>(p_node);
+	const Joint3D *joint = Object::cast_to<Joint3D>(p_node);
+	if (body) {
+		List<RID> others;
+		PhysicsServer3D::get_singleton()->body_get_collision_exceptions(body->get_rid(), &others);
+		_add_exceptions(body->get_rid(), others, r_exceptions);
+	} else if (soft_body) {
+		List<RID> others;
+		PhysicsServer3D::get_singleton()->soft_body_get_collision_exceptions(soft_body->get_physics_rid(), &others);
+		_add_exceptions(soft_body->get_physics_rid(), others, r_exceptions);
+	} else if (joint && joint->get_exclude_nodes_from_collision()) {
+		// Only Godot Physics makes exceptions of it.
+		const PhysicsBody3D *body_a = Object::cast_to<PhysicsBody3D>(joint->get_node_or_null(joint->get_node_a()));
+		const PhysicsBody3D *body_b = Object::cast_to<PhysicsBody3D>(joint->get_node_or_null(joint->get_node_b()));
+		if (body_a && body_b) {
+			r_exceptions.insert(body_a->get_rid());
+			r_exceptions.insert(body_b->get_rid());
+		}
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		_find_exceptions(p_node->get_child(i), r_exceptions);
+	}
+}
+
+static Vector3i _get_cell(const BoxJoiner3D::Box &p_box) {
+	return Vector3i((p_box.transform.origin * 100).round());
+}
+
+// The numbers can differ a little, because the first wall gives the rotation of a larger box.
+static bool _is_same_box(const BoxJoiner3D::Box &p_a, const BoxJoiner3D::Box &p_b) {
+	const real_t tolerance = 0.0001;
+	if (p_a.transform.origin.distance_to(p_b.transform.origin) > tolerance || (p_a.size - p_b.size).length() > tolerance) {
+		return false;
+	}
+	const real_t half = p_a.size[p_a.size.max_axis_index()] * real_t(0.5);
+	for (int i = 0; i < 3; i++) {
+		if (p_a.transform.basis.get_column(i).distance_to(p_b.transform.basis.get_column(i)) * half > tolerance) {
+			return false;
+		}
+	}
+	return true;
+}
+
+uint32_t CollisionChunk3D::ChunkBodyKey::hash(const ChunkBodyKey &p_key) {
+	uint32_t h = hash_murmur3_one_32(p_key.collision_layer);
+	h = hash_murmur3_one_32(p_key.collision_mask, h);
+	h = hash_murmur3_one_real(p_key.collision_priority, h);
+	h = hash_murmur3_one_real(p_key.friction, h);
+	h = hash_murmur3_one_real(p_key.bounce, h);
+	h = hash_murmur3_one_real(p_key.margin, h);
+	h = hash_murmur3_one_real(p_key.solver_bias, h);
+	h = hash_murmur3_one_32(p_key.ray_pickable, h);
+	return hash_fmix32(h);
+}
+
+bool CollisionChunk3D::ChunkBodyKey::operator==(const ChunkBodyKey &p_key) const {
+	return collision_layer == p_key.collision_layer && collision_mask == p_key.collision_mask && collision_priority == p_key.collision_priority && friction == p_key.friction && bounce == p_key.bounce && margin == p_key.margin && solver_bias == p_key.solver_bias && ray_pickable == p_key.ray_pickable;
+}
+
+// The center of the box around all shapes.
+Vector3 CollisionChunk3D::_get_body_center(StaticBody3D *p_body) {
+	AABB bounds;
+	bool is_first = true;
+	const auto expand = [&](const Vector3 &p_point) {
+		if (is_first) {
+			bounds.position = p_point;
+			is_first = false;
+		} else {
+			bounds.expand_to(p_point);
+		}
+	};
+
+	List<uint32_t> owners;
+	p_body->get_shape_owners(&owners);
+	for (const uint32_t owner : owners) {
+		const Transform3D shape_transform = p_body->shape_owner_get_transform(owner);
+		for (int i = 0; i < p_body->shape_owner_get_shape_count(owner); i++) {
+			const Ref<Shape3D> shape = p_body->shape_owner_get_shape(owner, i);
+			const BoxShape3D *box = Object::cast_to<BoxShape3D>(shape.ptr());
+			if (box) {
+				const AABB local(box->get_size() * real_t(-0.5), box->get_size());
+				for (int j = 0; j < 8; j++) {
+					expand(shape_transform.xform(local.get_endpoint(j)));
+				}
+				continue;
+			}
+			for (const Vector3 &point : shape->get_debug_mesh_lines()) {
+				expand(shape_transform.xform(point));
+			}
+		}
+	}
+	return p_body->get_global_transform().xform(bounds.get_center());
+}
+
+Transform3D CollisionChunk3D::_get_frame(const Transform3D &p_transform) {
+	Transform3D result(Basis(), p_transform.origin);
+	const real_t determinant = p_transform.basis.determinant();
+	if (!Math::is_zero_approx(determinant)) {
+		result.basis = p_transform.basis.orthonormalized();
+		if (determinant < 0) {
+			result.basis = result.basis * real_t(-1.0);
+		}
+	}
+	return result;
+}
+
+bool CollisionChunk3D::_is_area_empty() const {
+	return size.x <= 0 || size.y <= 0 || size.z <= 0 || Math::is_zero_approx(get_global_transform().basis.determinant());
+}
+
+bool CollisionChunk3D::_has_body(const StaticBody3D *p_body, const Vector3 &p_center) const {
+	if (!enabled || !is_inside_tree() || _is_area_empty()) {
+		return false;
+	}
+	const Node *parent = get_parent();
+	if (!parent || !parent->is_ancestor_of(p_body)) {
+		return false;
+	}
+	// In another world, the same position is another place.
+	if (p_body->get_world_3d() != get_world_3d()) {
+		return false;
+	}
+	return AABB(size * real_t(-0.5), size).has_point(get_global_transform().affine_inverse().xform(p_center));
+}
+
+bool CollisionChunk3D::_is_taken_before(const StaticBody3D *p_body, const Vector3 &p_center, const Vector<Node *> &p_chunks) const {
+	for (const Node *node : p_chunks) {
+		if (node == this) {
+			return false;
+		}
+		const CollisionChunk3D *chunk = Object::cast_to<CollisionChunk3D>(node);
+		if (chunk && chunk->_has_body(p_body, p_center)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+Node *CollisionChunk3D::_get_scene_root() const {
+#ifdef TOOLS_ENABLED
+	// Not the nodes of the editor itself.
+	if (Engine::get_singleton()->is_editor_hint() && get_tree()->get_edited_scene_root()) {
+		return get_tree()->get_edited_scene_root();
+	}
+#endif // TOOLS_ENABLED
+	return get_tree()->get_root();
+}
+
+Transform3D CollisionChunk3D::_get_parent_transform() const {
+	const Node3D *parent = Object::cast_to<Node3D>(get_parent());
+	return parent ? parent->get_global_transform() : Transform3D();
+}
+
+CollisionChunk3D::SkipDetail CollisionChunk3D::_find_tag(const Node *p_node, bool p_with_groups) {
+	if (!p_node->get_script().is_null()) {
+		return SKIP_DETAIL_SCRIPT;
+	}
+
+	List<StringName> metadata;
+	p_node->get_meta_list(&metadata);
+	for (const StringName &meta : metadata) {
+		if (!String(meta).begins_with("_")) {
+			return SKIP_DETAIL_METADATA;
+		}
+	}
+
+	if (p_node->get_node_tags() != 0) {
+		return SKIP_DETAIL_NODE_TAG;
+	}
+
+	List<Connection> connections;
+	p_node->get_all_signal_connections(&connections);
+	for (const Connection &connection : connections) {
+		if (!_is_engine_callable(connection.callable)) {
+			return SKIP_DETAIL_SIGNAL;
+		}
+	}
+
+	if (p_with_groups) {
+		List<Node::GroupInfo> groups;
+		p_node->get_groups(&groups);
+		for (const Node::GroupInfo &group : groups) {
+			if (!String(group.name).begins_with("_")) {
+				return SKIP_DETAIL_IN_GROUP;
+			}
+		}
+	}
+
+	return SKIP_DETAIL_NONE;
+}
+
+// The boxes of a body with its values. Every shape has to be a box.
+CollisionChunk3D::SkipDetail CollisionChunk3D::_get_wall(StaticBody3D *p_body, Wall &r_wall) const {
+	if (Math::is_zero_approx(parent_transform.basis.determinant())) {
+		return SKIP_DETAIL_BROKEN;
+	}
+	r_wall.place = parent_transform.affine_inverse() * p_body->get_global_transform();
+	r_wall.boxes.clear();
+
+	WallBox wall_box;
+	ChunkBodyKey &key = wall_box.key;
+	key.collision_layer = p_body->get_collision_layer();
+	key.collision_mask = p_body->get_collision_mask();
+	key.collision_priority = p_body->get_collision_priority();
+	const Ref<PhysicsMaterial> physics_material = p_body->get_physics_material_override();
+	key.friction = physics_material.is_valid() ? physics_material->computed_friction() : real_t(1.0);
+	key.bounce = physics_material.is_valid() ? physics_material->computed_bounce() : real_t(0.0);
+	key.ray_pickable = p_body->is_ray_pickable() && p_body->is_visible_in_tree();
+
+	const Transform3D body_transform = frame.affine_inverse() * p_body->get_global_transform();
+	SkipDetail detail = SKIP_DETAIL_NONE;
+	List<uint32_t> owners;
+	p_body->get_shape_owners(&owners);
+	for (const uint32_t owner : owners) {
+		for (int i = 0; i < p_body->shape_owner_get_shape_count(owner); i++) {
+			const Ref<Shape3D> shape = p_body->shape_owner_get_shape(owner, i);
+			const BoxShape3D *box_shape = Object::cast_to<BoxShape3D>(shape.ptr());
+			if (!box_shape) {
+				return SKIP_DETAIL_NO_BOX;
+			}
+			wall_box.box.transform = body_transform * p_body->shape_owner_get_transform(owner);
+			wall_box.box.size = box_shape->get_size();
+			if (!BoxJoiner3D::normalize(wall_box.box)) {
+				detail = SKIP_DETAIL_BROKEN;
+				continue;
+			}
+			key.margin = box_shape->get_margin();
+			key.solver_bias = box_shape->get_custom_solver_bias();
+			r_wall.boxes.push_back(wall_box);
+		}
+	}
+	return detail == SKIP_DETAIL_NONE && r_wall.boxes.is_empty() ? SKIP_DETAIL_NO_SHAPE : detail;
+}
+
+// The first reason in the order of `SkipReason` counts. `r_wall` is only valid without a reason.
+CollisionChunk3D::Skip CollisionChunk3D::_check_body(StaticBody3D *p_body, const HashSet<RID> &p_exceptions, Wall &r_wall) const {
+	SkipDetail detail = _find_tag(p_body, true);
+	if (detail != SKIP_DETAIL_NONE) {
+		return { SKIP_REASON_TAGGED, detail };
+	}
+	if (p_exceptions.has(p_body->get_rid())) {
+		return { SKIP_REASON_TAGGED, SKIP_DETAIL_EXCEPTION };
+	}
+
+	bool is_disabled = !p_body->is_enabled() && p_body->get_disable_mode() == CollisionObject3D::DISABLE_MODE_REMOVE;
+	List<uint32_t> owners;
+	p_body->get_shape_owners(&owners);
+	for (const uint32_t owner : owners) {
+		is_disabled = is_disabled || p_body->is_shape_owner_disabled(owner);
+		const Node *node = Object::cast_to<Node>(p_body->shape_owner_get_owner(owner));
+		// A script can also add shapes to the body itself.
+		if (!node || node == p_body) {
+			continue;
+		}
+		detail = _find_tag(node, true);
+		if (detail != SKIP_DETAIL_NONE) {
+			return { SKIP_REASON_TAGGED, detail };
+		}
+	}
+
+	detail = _get_wall(p_body, r_wall);
+	if (detail != SKIP_DETAIL_NONE) {
+		return { SKIP_REASON_SHAPE, detail };
+	}
+	if (is_disabled) {
+		return { SKIP_REASON_DISABLED, SKIP_DETAIL_NONE };
+	}
+	if (p_body->get_constant_linear_velocity() != Vector3() || p_body->get_constant_angular_velocity() != Vector3()) {
+		return { SKIP_REASON_SURFACE_VELOCITY, SKIP_DETAIL_NONE };
+	}
+	return Skip();
+}
+
+void CollisionChunk3D::_find_walls(Node *p_parent, const Vector<Node *> &p_chunks, const HashSet<RID> &p_exceptions, Walls &r_walls) {
+	for (int i = 0; i < p_parent->get_child_count(); i++) {
+		Node *child = p_parent->get_child(i);
+		_find_walls(child, p_chunks, p_exceptions, r_walls);
+
+		StaticBody3D *body = Object::cast_to<StaticBody3D>(child);
+		if (!body || Object::cast_to<AnimatableBody3D>(body)) {
+			continue;
+		}
+		const Vector3 center = _get_body_center(body);
+		if (!_has_body(body, center)) {
+			continue;
+		}
+		if (_is_taken_before(body, center, p_chunks)) {
+			skipped.insert(body->get_instance_id(), { SKIP_REASON_OTHER_CHUNK, SKIP_DETAIL_NONE });
+			continue;
+		}
+		Wall wall;
+		const Skip skip = _check_body(body, p_exceptions, wall);
+		if (skip.reason != SKIP_REASON_NONE) {
+			skipped.insert(body->get_instance_id(), skip);
+			continue;
+		}
+		r_walls.insert(body->get_instance_id(), wall);
+	}
+}
+
+// Joins the boxes of all walls. A wall without a box that was joined with another one stays single.
+void CollisionChunk3D::_merge(const Walls &p_walls) {
+	struct Kind {
+		LocalVector<Box> boxes;
+		LocalVector<uint32_t> walls; // Of the boxes, by their place in `p_walls`.
+		LocalVector<Box> joined;
+		LocalVector<uint32_t> targets; // Of the boxes in `joined`.
+	};
+	HashMap<ChunkBodyKey, Kind, ChunkBodyKey> kinds;
+	uint32_t wall_count = 0;
+	for (const KeyValue<ObjectID, Wall> &E : p_walls) {
+		for (const WallBox &wall_box : E.value.boxes) {
+			Kind &kind = kinds[wall_box.key];
+			kind.boxes.push_back(wall_box.box);
+			kind.walls.push_back(wall_count);
+		}
+		wall_count++;
+	}
+
+	LocalVector<bool> has_gain;
+	has_gain.resize(wall_count);
+	for (bool &wall_has_gain : has_gain) {
+		wall_has_gain = false;
+	}
+	for (KeyValue<ChunkBodyKey, Kind> &E : kinds) {
+		Kind &kind = E.value;
+		BoxJoiner3D::join(kind.boxes, kind.joined, kind.targets);
+		LocalVector<uint32_t> box_counts;
+		box_counts.resize(kind.joined.size());
+		for (uint32_t &box_count : box_counts) {
+			box_count = 0;
+		}
+		for (const uint32_t target : kind.targets) {
+			box_counts[target]++;
+		}
+		for (uint32_t i = 0; i < kind.targets.size(); i++) {
+			if (box_counts[kind.targets[i]] > 1) {
+				has_gain[kind.walls[i]] = true;
+			}
+		}
+	}
+
+	merged.clear();
+	uint32_t wall_index = 0;
+	for (const KeyValue<ObjectID, Wall> &E : p_walls) {
+		if (has_gain[wall_index++]) {
+			merged.insert(E.key, E.value);
+		} else {
+			skipped.insert(E.key, { SKIP_REASON_NO_GAIN, SKIP_DETAIL_NONE });
+		}
+	}
+
+	for (ChunkBody &E : bodies) {
+		E.is_used = false;
+	}
+	for (const KeyValue<ChunkBodyKey, Kind> &E : kinds) {
+		const Kind &kind = E.value;
+		LocalVector<bool> is_used;
+		is_used.resize(kind.joined.size());
+		for (bool &box_is_used : is_used) {
+			box_is_used = false;
+		}
+		for (uint32_t i = 0; i < kind.targets.size(); i++) {
+			is_used[kind.targets[i]] = is_used[kind.targets[i]] || has_gain[kind.walls[i]];
+		}
+		LocalVector<Box> boxes;
+		for (uint32_t i = 0; i < kind.joined.size(); i++) {
+			if (is_used[i]) {
+				boxes.push_back(kind.joined[i]);
+			}
+		}
+		if (!boxes.is_empty()) {
+			_set_boxes(E.key, boxes);
+		}
+	}
+}
+
+void CollisionChunk3D::_create_body(ChunkBody &r_body) {
+	PhysicsServer3D *ps = PhysicsServer3D::get_singleton();
+	r_body.body = ps->body_create();
+	ps->body_set_mode(r_body.body, PS3DE::BODY_MODE_STATIC);
+	ps->body_set_state(r_body.body, PS3DE::BODY_STATE_TRANSFORM, frame);
+	ps->body_attach_object_instance_id(r_body.body, get_instance_id());
+	ps->body_set_collision_layer(r_body.body, r_body.key.collision_layer);
+	ps->body_set_collision_mask(r_body.body, r_body.key.collision_mask);
+	ps->body_set_collision_priority(r_body.body, r_body.key.collision_priority);
+	ps->body_set_param(r_body.body, PS3DE::BODY_PARAM_FRICTION, r_body.key.friction);
+	ps->body_set_param(r_body.body, PS3DE::BODY_PARAM_BOUNCE, r_body.key.bounce);
+	ps->body_set_ray_pickable(r_body.body, r_body.key.ray_pickable);
+}
+
+void CollisionChunk3D::_add_shape(ChunkBody &r_body, const Box &p_box) {
+	ChunkShape chunk_shape;
+	chunk_shape.box = p_box;
+	if (r_body.body.is_valid()) {
+		chunk_shape.shape.instantiate();
+		chunk_shape.shape->set_size(p_box.size);
+		chunk_shape.shape->set_margin(r_body.key.margin);
+		chunk_shape.shape->set_custom_solver_bias(r_body.key.solver_bias);
+		PhysicsServer3D::get_singleton()->body_add_shape(r_body.body, chunk_shape.shape->get_rid(), p_box.transform);
+	}
+	r_body.shapes.push_back(chunk_shape);
+}
+
+void CollisionChunk3D::_remove_shape(ChunkBody &r_body, uint32_t p_index) {
+	if (r_body.body.is_valid()) {
+		PhysicsServer3D::get_singleton()->body_remove_shape(r_body.body, p_index);
+	}
+	r_body.shapes.remove_at(p_index);
+}
+
+// The same body goes on and keeps the boxes that did not change, so an area does not report that it left and came back.
+void CollisionChunk3D::_set_boxes(const ChunkBodyKey &p_key, const LocalVector<Box> &p_boxes) {
+	ChunkBody *chunk_body = nullptr;
+	for (ChunkBody &E : bodies) {
+		if (E.key == p_key) {
+			chunk_body = &E;
+			break;
+		}
+	}
+	const bool is_new = !chunk_body;
+	if (is_new) {
+		bodies.push_back(ChunkBody());
+		chunk_body = &bodies[bodies.size() - 1];
+		chunk_body->key = p_key;
+		if (!Engine::get_singleton()->is_editor_hint()) {
+			_create_body(*chunk_body);
+		}
+	}
+	chunk_body->is_used = true;
+
+	HashMap<Vector3i, LocalVector<uint32_t>> old_shapes; // By their place.
+	LocalVector<bool> is_kept;
+	for (uint32_t i = 0; i < chunk_body->shapes.size(); i++) {
+		old_shapes[_get_cell(chunk_body->shapes[i].box)].push_back(i);
+		is_kept.push_back(false);
+	}
+	LocalVector<Box> added;
+	for (const Box &box : p_boxes) {
+		const LocalVector<uint32_t> *found = old_shapes.getptr(_get_cell(box));
+		bool is_found = false;
+		for (uint32_t i = 0; found && !is_found && i < found->size(); i++) {
+			const uint32_t index = (*found)[i];
+			if (!is_kept[index] && _is_same_box(chunk_body->shapes[index].box, box)) {
+				is_kept[index] = true;
+				is_found = true;
+			}
+		}
+		if (!is_found) {
+			added.push_back(box);
+		}
+	}
+
+	PhysicsServer3D *ps = PhysicsServer3D::get_singleton();
+	const uint32_t change_count = added.size() + chunk_body->shapes.size() - (p_boxes.size() - added.size());
+	const bool is_outside = is_new || change_count > MAX_CHANGES_IN_SPACE;
+	if (is_outside && !is_new && chunk_body->body.is_valid()) {
+		ps->body_set_space(chunk_body->body, RID());
+	}
+	for (uint32_t i = is_kept.size(); i > 0; i--) {
+		if (!is_kept[i - 1]) {
+			_remove_shape(*chunk_body, i - 1);
+		}
+	}
+	for (const Box &box : added) {
+		_add_shape(*chunk_body, box);
+	}
+	if (is_outside && chunk_body->body.is_valid()) {
+		ps->body_set_space(chunk_body->body, get_world_3d()->get_space());
+	}
+}
+
+void CollisionChunk3D::_free_body(ChunkBody &p_body) {
+	if (p_body.body.is_valid()) {
+		PhysicsServer3D::get_singleton()->free_rid(p_body.body);
+	}
+}
+
+void CollisionChunk3D::_free_unused_bodies() {
+	LocalVector<ChunkBody> unused;
+	for (uint32_t i = bodies.size(); i > 0; i--) {
+		if (!bodies[i - 1].is_used) {
+			unused.push_back(bodies[i - 1]);
+			bodies.remove_at(i - 1);
+		}
+	}
+	for (ChunkBody &E : unused) {
+		_free_body(E);
+	}
+}
+
+void CollisionChunk3D::_follow_parent() {
+	const Transform3D new_transform = _get_parent_transform();
+	if (parent_transform == new_transform) {
+		return;
+	}
+	const Basis old_scale = frame.basis.transposed() * parent_transform.basis;
+	parent_transform = new_transform;
+	frame = _get_frame(parent_transform);
+	if (!old_scale.is_equal_approx(frame.basis.transposed() * parent_transform.basis)) {
+		has_old_boxes = true;
+		if (!merged.is_empty()) {
+			_queue_build();
+		}
+	}
+	for (const ChunkBody &E : bodies) {
+		if (E.body.is_valid()) {
+			PhysicsServer3D::get_singleton()->body_set_state(E.body, PS3DE::BODY_STATE_TRANSFORM, frame);
+		}
+	}
+}
+
+// The shapes of a merged body rest. Another chunk that had it gives it up.
+void CollisionChunk3D::_take_body(StaticBody3D *p_body, const Vector<Node *> &p_chunks) {
+	if (p_body->has_chunk_hook()) {
+		for (Node *node : p_chunks) {
+			CollisionChunk3D *chunk = Object::cast_to<CollisionChunk3D>(node);
+			if (chunk && chunk != this) {
+				chunk->_drop_body(p_body->get_instance_id(), { SKIP_REASON_OTHER_CHUNK, SKIP_DETAIL_NONE });
+			}
+		}
+	}
+	// In the editor, the walls stay solid, because it places nodes on them.
+	p_body->set_chunk_hook(callable_mp(this, &CollisionChunk3D::_on_body_changed), !Engine::get_singleton()->is_editor_hint());
+}
+
+// The chunk is built again without it. Only `bake()` takes it in again.
+void CollisionChunk3D::_drop_body(ObjectID p_body, const Skip &p_skip) {
+	if (merged.erase(p_body)) {
+		skipped.insert(p_body, p_skip);
+		_queue_build();
+	}
+}
+
+// The shapes of a wall no longer rest.
+void CollisionChunk3D::_release_body(StaticBody3D *p_body) {
+	if (PhysicsServer3D::get_singleton()->is_flushing_queries()) {
+		// The physics server refuses it now. Static, because the chunk may be gone by then.
+		callable_mp_static(&CollisionChunk3D::_release_late_body).call_deferred(p_body->get_instance_id());
+	} else {
+		p_body->set_chunk_hook(Callable());
+	}
+}
+
+void CollisionChunk3D::_release_late_body(ObjectID p_body) {
+	StaticBody3D *body = ObjectDB::get_instance<StaticBody3D>(p_body);
+	if (!body) {
+		return;
+	}
+	if (body->is_inside_tree()) {
+		// A build may have taken it in again since then.
+		for (const Node *node : body->get_tree()->get_nodes_in_group(COLLISION_CHUNKS_GROUP)) {
+			const CollisionChunk3D *chunk = Object::cast_to<CollisionChunk3D>(node);
+			if (chunk && chunk->merged.has(p_body)) {
+				return;
+			}
+		}
+	}
+	body->set_chunk_hook(Callable());
+}
+
+void CollisionChunk3D::_release_all() {
+	for (ChunkBody &E : bodies) {
+		_free_body(E);
+	}
+	bodies.clear();
+	for (const KeyValue<ObjectID, Wall> &E : merged) {
+		StaticBody3D *body = ObjectDB::get_instance<StaticBody3D>(E.key);
+		if (body) {
+			_release_body(body);
+		}
+	}
+	merged.clear();
+	skipped.clear();
+	dirty = false;
+	has_old_boxes = false;
+	is_build_queued = false;
+	is_built = false;
+#ifdef TOOLS_ENABLED
+	shown_warnings.clear();
+#endif // TOOLS_ENABLED
+}
+
+// A level that moves as a whole does not move its walls against the parent of the chunk.
+bool CollisionChunk3D::_is_in_place(const StaticBody3D *p_body, const Transform3D &p_place) const {
+	const Transform3D expected = parent_transform * p_place;
+	const Transform3D actual = p_body->get_global_transform();
+	// Far away from the origin, the numbers are less exact.
+	const real_t tolerance = real_t(0.0005) + real_t(0.000001) * MAX(expected.origin.length(), parent_transform.origin.length());
+	if (expected.origin.distance_to(actual.origin) > tolerance) {
+		return false;
+	}
+	for (int i = 0; i < 3; i++) {
+		const Vector3 axis = expected.basis.get_column(i);
+		if (axis.distance_to(actual.basis.get_column(i)) > real_t(0.00001) * MAX(real_t(1.0), axis.length())) {
+			return false;
+		}
+	}
+	return true;
+}
+
+void CollisionChunk3D::_on_body_changed(Object *p_body, int p_change) {
+	StaticBody3D *body = Object::cast_to<StaticBody3D>(p_body);
+	Wall *wall = body ? merged.getptr(body->get_instance_id()) : nullptr;
+	if (!wall) {
+		return;
+	}
+	if (p_change == CollisionObject3D::CHUNK_CHANGE_TRANSFORM) {
+		// The wall may hear of a moved parent before the chunk does.
+		_follow_parent();
+		if (_is_in_place(body, wall->place)) {
+			return;
+		}
+	}
+	if (p_change == CollisionObject3D::CHUNK_CHANGE_SHAPE || p_change == CollisionObject3D::CHUNK_CHANGE_VISIBILITY) {
+		Wall now;
+		const bool is_wall = _get_wall(body, now) == SKIP_DETAIL_NONE && now.boxes.size() == wall->boxes.size();
+		bool is_same = is_wall;
+		for (uint32_t i = 0; is_same && i < now.boxes.size(); i++) {
+			is_same = now.boxes[i].key == wall->boxes[i].key && _is_same_box(now.boxes[i].box, wall->boxes[i].box);
+		}
+		if (is_same) {
+			return; // For example only the color of the shape.
+		}
+		if (is_wall && p_change == CollisionObject3D::CHUNK_CHANGE_VISIBILITY) {
+			// Hidden walls are solid too, but the mouse goes through them. So they only change their kind.
+			wall->boxes = now.boxes;
+			_queue_build();
+			return;
+		}
+	}
+
+	// In the editor, no wall stays out.
+	if (Engine::get_singleton()->is_editor_hint()) {
+		bake();
+		return;
+	}
+
+	_release_body(body);
+	_drop_body(body->get_instance_id(), { SKIP_REASON_CHANGED, SKIP_DETAIL_NONE });
+}
+
+void CollisionChunk3D::_queue_build() {
+	if (is_build_queued || !is_inside_tree()) {
+		return;
+	}
+	is_build_queued = true;
+	// The deferred calls run before the next physics step.
+	callable_mp(this, &CollisionChunk3D::_deferred_build).call_deferred();
+}
+
+void CollisionChunk3D::_deferred_build() {
+	if (!is_build_queued || !is_inside_tree()) {
+		return;
+	}
+
+	const bool is_full = dirty;
+	dirty = false;
+	_follow_parent();
+	is_build_queued = false;
+	if (is_full) {
+		_build_all();
+	} else {
+		_build_changed();
+	}
+	is_built = true;
+	update_gizmos();
+#ifdef TOOLS_ENABLED
+	if (Engine::get_singleton()->is_editor_hint()) {
+		const PackedStringArray warnings = get_configuration_warnings();
+		if (warnings != shown_warnings) {
+			shown_warnings = warnings;
+			update_configuration_warnings();
+		}
+	}
+#endif // TOOLS_ENABLED
+
+	emit_signal(SNAME("baked"));
+}
+
+void CollisionChunk3D::_build_all() {
+	const Walls old_merged(merged);
+	skipped.clear();
+	has_old_boxes = false;
+
+	const Vector<Node *> chunks = get_tree()->get_nodes_in_group(COLLISION_CHUNKS_GROUP);
+	Walls walls;
+	if (enabled && !_is_area_empty() && get_parent()) {
+		HashSet<RID> exceptions;
+		_find_exceptions(_get_scene_root(), exceptions);
+		_find_walls(get_parent(), chunks, exceptions, walls);
+	}
+	_merge(walls);
+
+	// In the same step in which the chunk takes over, so no wall is ever missing.
+	for (const KeyValue<ObjectID, Wall> &E : merged) {
+		if (!old_merged.has(E.key)) {
+			_take_body(ObjectDB::get_instance<StaticBody3D>(E.key), chunks);
+		}
+	}
+	for (const KeyValue<ObjectID, Wall> &E : old_merged) {
+		StaticBody3D *body = merged.has(E.key) ? nullptr : ObjectDB::get_instance<StaticBody3D>(E.key);
+		if (body) {
+			_release_body(body);
+		}
+	}
+	_free_unused_bodies();
+}
+
+// Only the walls that are still merged count. New ones and a new size wait for `bake()`.
+void CollisionChunk3D::_build_changed() {
+	LocalVector<ObjectID> gone;
+	for (const KeyValue<ObjectID, Skip> &E : skipped) {
+		const StaticBody3D *body = ObjectDB::get_instance<StaticBody3D>(E.key);
+		if (!body || !body->is_inside_tree()) {
+			gone.push_back(E.key);
+		}
+	}
+	for (const ObjectID &id : gone) {
+		skipped.erase(id);
+	}
+
+	const Walls old_merged(merged);
+	Walls walls(merged);
+	if (has_old_boxes) {
+		has_old_boxes = false;
+		walls.clear();
+		for (const KeyValue<ObjectID, Wall> &E : old_merged) {
+			StaticBody3D *body = ObjectDB::get_instance<StaticBody3D>(E.key);
+			Wall wall;
+			const SkipDetail detail = body ? _get_wall(body, wall) : SKIP_DETAIL_NO_SHAPE;
+			if (detail == SKIP_DETAIL_NONE) {
+				walls.insert(E.key, wall);
+			} else {
+				skipped.insert(E.key, { SKIP_REASON_SHAPE, detail }); // For example scaled to 0.
+			}
+		}
+	}
+	_merge(walls);
+	for (const KeyValue<ObjectID, Wall> &E : old_merged) {
+		StaticBody3D *body = merged.has(E.key) ? nullptr : ObjectDB::get_instance<StaticBody3D>(E.key);
+		if (body) {
+			_release_body(body); // Without the lost wall, merging saves nothing.
+		}
+	}
+	_free_unused_bodies();
+}
+
+void CollisionChunk3D::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_ENTER_TREE: {
+			add_to_group(COLLISION_CHUNKS_GROUP);
+		} break;
+
+		case NOTIFICATION_ENTER_WORLD: {
+			// Also when the viewport gets another world.
+			for (const ChunkBody &E : bodies) {
+				if (E.body.is_valid()) {
+					PhysicsServer3D::get_singleton()->body_set_space(E.body, get_world_3d()->get_space());
+				}
+			}
+			bake();
+		} break;
+
+		case NOTIFICATION_TRANSFORM_CHANGED: {
+			_follow_parent();
+			if (Engine::get_singleton()->is_editor_hint()) {
+				bake();
+			}
+		} break;
+
+		case NOTIFICATION_EXIT_TREE: {
+			remove_from_group(COLLISION_CHUNKS_GROUP);
+			_release_all();
+		} break;
+	}
+}
+
+void CollisionChunk3D::set_enabled(bool p_enabled) {
+	if (enabled == p_enabled) {
+		return;
+	}
+	enabled = p_enabled;
+	bake();
+	update_gizmos();
+}
+
+bool CollisionChunk3D::is_enabled() const {
+	return enabled;
+}
+
+void CollisionChunk3D::set_size(const Vector3 &p_size) {
+	ERR_FAIL_COND_MSG(!p_size.is_finite() || p_size.x < 0 || p_size.y < 0 || p_size.z < 0, "The size of a CollisionChunk3D can't be negative.");
+	if (size == p_size) {
+		return;
+	}
+	size = p_size;
+	// In the game, a new size waits for `bake()`.
+	if (Engine::get_singleton()->is_editor_hint()) {
+		bake();
+	}
+	update_gizmos();
+}
+
+Vector3 CollisionChunk3D::get_size() const {
+	return size;
+}
+
+void CollisionChunk3D::bake() {
+	if (is_inside_tree()) {
+		dirty = true;
+		_queue_build();
+	}
+}
+
+TypedArray<StaticBody3D> CollisionChunk3D::get_merged_bodies() const {
+	TypedArray<StaticBody3D> merged_bodies;
+	if (!enabled) {
+		return merged_bodies; // The next build gives the walls back.
+	}
+	for (const KeyValue<ObjectID, Wall> &E : merged) {
+		StaticBody3D *body = ObjectDB::get_instance<StaticBody3D>(E.key);
+		if (body) {
+			merged_bodies.push_back(body);
+		}
+	}
+	return merged_bodies;
+}
+
+int CollisionChunk3D::get_shape_count() const {
+	int count = 0;
+	for (const ChunkBody &E : bodies) {
+		count += E.shapes.size();
+	}
+	return count;
+}
+
+CollisionChunk3D::SkipReason CollisionChunk3D::get_skip_reason(const StaticBody3D *p_body) const {
+	ERR_FAIL_NULL_V(p_body, SKIP_REASON_OUTSIDE);
+	if (merged.has(p_body->get_instance_id())) {
+		return SKIP_REASON_NONE;
+	}
+	const Skip *skip = skipped.getptr(p_body->get_instance_id());
+	return skip ? skip->reason : SKIP_REASON_OUTSIDE;
+}
+
+CollisionChunk3D::SkipDetail CollisionChunk3D::get_skip_detail(const StaticBody3D *p_body) const {
+	ERR_FAIL_NULL_V(p_body, SKIP_DETAIL_NONE);
+	const Skip *skip = skipped.getptr(p_body->get_instance_id());
+	return skip ? skip->detail : SKIP_DETAIL_NONE;
+}
+
+TypedArray<StaticBody3D> CollisionChunk3D::get_skipped_bodies() const {
+	TypedArray<StaticBody3D> skipped_bodies;
+	for (const KeyValue<ObjectID, Skip> &E : skipped) {
+		StaticBody3D *body = ObjectDB::get_instance<StaticBody3D>(E.key);
+		if (body) {
+			skipped_bodies.push_back(body);
+		}
+	}
+	return skipped_bodies;
+}
+
+PackedStringArray CollisionChunk3D::get_configuration_warnings() const {
+	PackedStringArray warnings = Node3D::get_configuration_warnings();
+	if (enabled && is_built && merged.is_empty()) {
+		warnings.push_back(RTR("No wall is merged. Move the area over static bodies with box shapes that are below the parent of this node."));
+	}
+	return warnings;
+}
+
+void CollisionChunk3D::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("set_enabled", "enabled"), &CollisionChunk3D::set_enabled);
+	ClassDB::bind_method(D_METHOD("is_enabled"), &CollisionChunk3D::is_enabled);
+	ClassDB::bind_method(D_METHOD("set_size", "size"), &CollisionChunk3D::set_size);
+	ClassDB::bind_method(D_METHOD("get_size"), &CollisionChunk3D::get_size);
+
+	ClassDB::bind_method(D_METHOD("bake"), &CollisionChunk3D::bake);
+	ClassDB::bind_method(D_METHOD("get_merged_bodies"), &CollisionChunk3D::get_merged_bodies);
+	ClassDB::bind_method(D_METHOD("get_shape_count"), &CollisionChunk3D::get_shape_count);
+	ClassDB::bind_method(D_METHOD("get_skip_reason", "body"), &CollisionChunk3D::get_skip_reason);
+	ClassDB::bind_method(D_METHOD("get_skipped_bodies"), &CollisionChunk3D::get_skipped_bodies);
+
+	ADD_PROPERTY(PropertyInfo(Variant::VECTOR3, "size", PROPERTY_HINT_NONE, "suffix:m"), "set_size", "get_size");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "enabled"), "set_enabled", "is_enabled");
+
+	ADD_SIGNAL(MethodInfo("baked"));
+
+	BIND_ENUM_CONSTANT(SKIP_REASON_NONE);
+	BIND_ENUM_CONSTANT(SKIP_REASON_OUTSIDE);
+	BIND_ENUM_CONSTANT(SKIP_REASON_OTHER_CHUNK);
+	BIND_ENUM_CONSTANT(SKIP_REASON_TAGGED);
+	BIND_ENUM_CONSTANT(SKIP_REASON_SHAPE);
+	BIND_ENUM_CONSTANT(SKIP_REASON_DISABLED);
+	BIND_ENUM_CONSTANT(SKIP_REASON_SURFACE_VELOCITY);
+	BIND_ENUM_CONSTANT(SKIP_REASON_CHANGED);
+	BIND_ENUM_CONSTANT(SKIP_REASON_NO_GAIN);
+}
+
+CollisionChunk3D::CollisionChunk3D() {
+	set_notify_transform(true);
+}
