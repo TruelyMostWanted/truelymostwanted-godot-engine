@@ -74,12 +74,7 @@ private:
 		STATE_ENDED,
 	};
 
-	struct FormatInfo {
-		const char *extension = nullptr;
-		CreateFunc create = nullptr;
-	};
-
-	static FormatInfo formats[FORMAT_MAX];
+	static CreateFunc create_functions[FORMAT_MAX];
 
 	Settings settings;
 	String path;
@@ -105,10 +100,8 @@ protected:
 
 public:
 	// The list of formats. Fill it while the engine registers its types, from then on every thread may read it.
-	static void add_format(Format p_format, const char *p_extension, CreateFunc p_create);
+	static void add_format(Format p_format, CreateFunc p_create);
 	static bool has_format(Format p_format);
-	static String get_format_extension(Format p_format); // Without a dot, empty if the format is missing.
-	static Format find_format_for_file(const String &p_path); // `FORMAT_MAX` if no writer has this ending.
 	static ClipWriter *create(Format p_format); // Free it with `memdelete()`. `nullptr` if the format is missing.
 
 	Error open(const String &p_path, const Settings &p_settings);

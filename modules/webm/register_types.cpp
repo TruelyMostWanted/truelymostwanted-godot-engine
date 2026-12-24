@@ -59,7 +59,7 @@ void initialize_webm_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(VideoStreamWebm);
 		ResourceOwnFormats::add_class("VideoStreamWebm", ResourceOwnFormats::SCOPE_EDITOR_DIALOGS, false);
 #ifdef WEBM_ENCODER_ENABLED
-		ClipWriter::add_format(ClipWriter::FORMAT_WEBM, "webm", ClipWriterWebM::create_webm);
+		ClipWriter::add_format(ClipWriter::FORMAT_WEBM, ClipWriterWebM::create_webm);
 #endif
 	}
 }

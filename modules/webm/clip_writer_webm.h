@@ -41,7 +41,8 @@
 // - The first picture is shown from the start of the clip, so the clip never starts without one.
 // - A player can start at a key picture only. There is one at least every two seconds, if there are pictures.
 // - A WebM is ordered by time. So a picture waits in memory, encoded, until the sound has reached it, and the other way around:
-//   with sound, give both to the writer side by side.
+//   with sound, give both to the writer side by side. If no picture comes for four seconds of sound, as from a minimized
+//   window, the last one is repeated. So never more than that waits.
 class ClipWriterWebM : public ClipWriter {
 	// The encoders and the file format. Only the .cpp knows them, because only this module finds their headers.
 	struct Encoders;
@@ -52,6 +53,7 @@ class ClipWriterWebM : public ClipWriter {
 	Error _open_sound_encoder();
 	Error _open_tracks();
 	void _convert_picture(const uint8_t *p_pixels);
+	Error _encode_picture(uint64_t p_time_msec);
 	Error _encode_sound(bool p_last);
 	Error _store_packets(bool p_last, uint64_t p_end_msec);
 

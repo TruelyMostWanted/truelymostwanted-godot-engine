@@ -67,16 +67,12 @@ namespace TestClipWriterWebM {
 TEST_CASE("[ClipRecording][ClipWriterWebM] REQ-24: the list of writers tells whether this build writes WebM") {
 #ifdef WEBM_ENCODER_ENABLED
 	CHECK(ClipWriter::has_format(ClipWriter::FORMAT_WEBM));
-	CHECK(ClipWriter::get_format_extension(ClipWriter::FORMAT_WEBM) == "webm");
-	CHECK(ClipWriter::find_format_for_file("user://Clip.WEBM") == ClipWriter::FORMAT_WEBM);
 	ClipWriter *writer = ClipWriter::create(ClipWriter::FORMAT_WEBM);
 	REQUIRE(writer != nullptr);
 	CHECK_FALSE(writer->is_open());
 	memdelete(writer);
 #else
 	CHECK_FALSE(ClipWriter::has_format(ClipWriter::FORMAT_WEBM));
-	CHECK(ClipWriter::get_format_extension(ClipWriter::FORMAT_WEBM).is_empty());
-	CHECK(ClipWriter::find_format_for_file("user://clip.webm") == ClipWriter::FORMAT_MAX);
 	CHECK(ClipWriter::create(ClipWriter::FORMAT_WEBM) == nullptr);
 #endif
 	CHECK_MESSAGE(ClipWriter::has_format(ClipWriter::FORMAT_GIF), "The GIF does not need the WebM module.");
@@ -421,6 +417,73 @@ TEST_CASE("[ClipRecording][ClipWriterWebM] REQ-22: a player can seek with the ta
 static int count_frames(void *p_count, const float *p_data, int p_frames) {
 	*static_cast<int *>(p_count) += p_frames;
 	return p_frames;
+}
+
+TEST_CASE("[ClipRecording][ClipWriterWebM] REQ-14: a window without pictures does not let the sound pile up") {
+	// A minimized window draws nothing. 40 seconds are also more than one block of a WebM can be away from the next.
+	bool has_first_picture = false;
+	SUBCASE("Minimized during the clip") {
+		has_first_picture = true;
+	}
+	SUBCASE("Minimized from the start") {
+		has_first_picture = false;
+	}
+	const String path = TestUtils::get_temp_path("clip_minimized.webm");
+	const Size2i size(64, 48);
+	ClipWriter::Settings settings;
+	settings.size = size;
+	settings.mix_rate = 48000;
+	ClipWriterWebM writer;
+	REQUIRE(writer.open(path, settings) == OK);
+	if (has_first_picture) {
+		CHECK(writer.add_picture({ make_picture(size, 0), 0 }) == OK);
+	}
+	LocalVector<AudioFrame> frames;
+	frames.resize_initialized(4800);
+	for (int i = 0; i < 400; i++) {
+		CHECK(writer.add_audio(frames.ptr(), frames.size()) == OK);
+	}
+	CHECK(writer.add_picture({ make_picture(size, 1), 40000000 }) == OK);
+	CHECK(writer.close(40100000) == OK);
+	const WebMContent webm = read_webm(path);
+	DirAccess::remove_absolute(path);
+
+	CHECK(webm.valid);
+	CHECK(webm.ordered);
+	CHECK(webm.length == doctest::Approx(40100.0));
+	REQUIRE(webm.tracks.size() == 2);
+	const LocalVector<WebMPacket> &pictures = webm.tracks[0].packets;
+	REQUIRE(pictures.size() >= 2);
+	CHECK(pictures[0].time == 0);
+	CHECK(pictures[pictures.size() - 1].time == 40000);
+	int64_t longest_gap = 0;
+	for (uint32_t i = 1; i < pictures.size(); i++) {
+		longest_gap = MAX(longest_gap, pictures[i].time - pictures[i - 1].time);
+	}
+	CHECK_MESSAGE(longest_gap <= 4000, "The sound waits for the next picture, so this is how much of it was in memory.");
+	CHECK(webm.tracks[1].packets.size() >= 2000); // 40 seconds in packets of 0.02 seconds.
+}
+
+TEST_CASE("[ClipRecording][ClipWriterWebM] REQ-14: a WebM without sound may have more than 32 seconds between two pictures") {
+	const String path = TestUtils::get_temp_path("clip_long_gap.webm");
+	const Size2i size(64, 48);
+	ClipWriter::Settings settings;
+	settings.size = size;
+	ClipWriterWebM writer;
+	REQUIRE(writer.open(path, settings) == OK);
+	for (int i = 0; i < 3; i++) {
+		CHECK(writer.add_picture({ make_picture(size, i), uint64_t(i) * 40000000 }) == OK);
+	}
+	CHECK(writer.close(80100000) == OK);
+	const WebMContent webm = read_webm(path);
+	DirAccess::remove_absolute(path);
+
+	CHECK(webm.valid);
+	REQUIRE(webm.tracks.size() == 1);
+	REQUIRE(webm.tracks[0].packets.size() == 3);
+	for (int i = 0; i < 3; i++) {
+		CHECK(webm.tracks[0].packets[i].time == i * 40000);
+	}
 }
 
 TEST_CASE("[SceneTree][ClipRecording][ClipWriterWebM] REQ-22: VideoStreamWebm plays a clip") {

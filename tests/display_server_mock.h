@@ -48,6 +48,7 @@ private:
 	bool window_over = false;
 	Callable event_callback;
 
+	String name = "mock";
 	String clipboard_text;
 	String primary_clipboard_text;
 
@@ -61,7 +62,8 @@ private:
 public:
 	bool has_feature(DisplayServerEnums::Feature p_feature) const override;
 
-	String get_name() const override { return "mock"; }
+	String get_name() const override { return name; }
+	void set_name(const String &p_name) { name = p_name; } // To test code that asks for the name, such as "headless".
 
 	// You can simulate DisplayServer-events by calling this function.
 	// The events will be delivered to Godot's Input-system.

@@ -77,7 +77,9 @@ public:
 	static constexpr uint32_t MAX_WAITING_PICTURES = 4;
 	static constexpr uint32_t MAX_WAITING_SOUND_BLOCKS = 128; // 1.4 seconds at 48 kHz.
 	static constexpr int SOUND_BLOCK_FRAMES = 512;
-	static constexpr uint64_t MAX_SOUND_SHIFT_USEC = 100000; // More than one step of a driver, hard to notice.
+	static constexpr uint64_t MAX_SOUND_SHIFT_USEC = 100000; // Hard to notice.
+	static constexpr uint64_t MAX_SOUND_AHEAD_USEC = 1000000; // For so long the sound may run ahead: longer than one step of a driver.
+	static constexpr uint64_t MAX_PICTURE_WAIT_USEC = 250000; // After the end, for the last pictures. Then they are fetched.
 
 private:
 	// The running clip, or the last one. All times are real time in microseconds, never the time of the game.
@@ -97,17 +99,20 @@ private:
 		uint32_t id = 0; // A picture that arrives late does not get into the next clip.
 		uint32_t picture_count = 0; // With those left out.
 		uint32_t dropped_picture_count = 0;
+		uint32_t expected_picture_count = 0; // On their way from the graphics card.
+		Error picture_error = OK; // The graphics card did not give a picture.
 		Error error = OK;
 		State state = STATE_IDLE;
 		bool uses_platform = false; // `platform_recorder` writes it: no pictures, no sound and no thread here.
-		bool ending = false; // The writer thread writes what waits and closes the file.
+		bool ending = false; // No more pictures come. The writer thread writes what waits and closes the file.
 		bool canceled = false;
 		bool written = false; // The writer thread is done, `error` is final.
 	};
 
 	struct SoundBlock {
-		uint64_t first_frame = 0; // Since the start of the clip.
-		int frame_count = 0;
+		uint64_t first_frame = 0; // Since the start of the clip, in the mix rate of the clip.
+		int frame_count = 0; // In the mix rate of the driver.
+		int clip_frame_count = 0; // The same time in the mix rate of the clip.
 		AudioFrame frames[SOUND_BLOCK_FRAMES];
 	};
 
@@ -118,9 +123,13 @@ private:
 		SafeNumeric<uint32_t> written_count; // Only the audio thread changes it.
 		SafeNumeric<uint32_t> read_count; // Only the writer thread changes it.
 		uint64_t start_usec = 0;
-		uint64_t next_frame = 0; // Belongs to the audio thread, as the next one.
+		uint64_t next_frame = 0; // Belongs to the audio thread, as the next four.
+		uint64_t in_step_usec = 0; // When the sound was last not too far ahead of the clock.
+		uint64_t rate_rest = 0; // What is left of a frame when the driver has another rate.
+		int driver_mix_rate = 0;
 		bool has_started = false;
-		int mix_rate = 0;
+		AudioFrame last_frame; // Of the block before. Belongs to the writer thread.
+		int mix_rate = 0; // Of the clip. It never changes, a driver may.
 
 		uint64_t usec_to_frames(uint64_t p_usec) const { return p_usec * mix_rate / 1000000; }
 		uint32_t get_waiting_count() const { return written_count.get() - read_count.get(); }
@@ -155,16 +164,26 @@ private:
 
 	void _create_view(Viewport *p_viewport);
 	void _free_view();
+	bool _update_view();
 	void _request_picture(uint64_t p_time_usec);
 	void _view_drawn(uint32_t p_clip_id, bool p_read);
 	static void _read_on_render_thread(RID p_texture, const Size2i &p_size, uint32_t p_clip_id, uint64_t p_time_usec);
 	static void _picture_read(const PackedByteArray &p_data, const Size2i &p_size, uint32_t p_clip_id, uint64_t p_time_usec);
 	void _add_picture(uint32_t p_clip_id, const ClipPicture &p_picture);
+	void _fail_picture(uint32_t p_clip_id, Error p_error);
+	uint32_t _get_clip_id() const;
+
+	void _look_for_pictures(bool &r_expected, bool &r_arrived) const;
+	void _wait_for_last_pictures();
+	void _fetch_last_pictures();
+	void _end_pictures();
+	void _viewport_exiting();
 
 	void _start_sound(int p_mix_rate);
 	void _stop_sound();
 	static void _sound_mixed(void *p_server, const AudioFrame *p_frames, int p_frame_count);
 	Error _write_silence(uint64_t p_end_frame);
+	Error _write_block(const SoundBlock &p_block, uint64_t p_end_frame);
 	Error _write_sound(uint64_t p_filled_frame, uint64_t p_end_frame);
 
 	static void _writer_thread_func(void *p_server);
@@ -196,9 +215,15 @@ public:
 	// For `ClipWriter::Settings`: 0 if the clip gets no sound.
 	static int get_sound_mix_rate(ClipRecordingOptions::Format p_format, bool p_record_audio);
 
+	// Even numbers, never larger than the view. Zero if the view has no size.
+	static Size2i get_clip_size(const Size2i &p_source, ClipRecordingOptions::Format p_format, int p_max_height);
+
 	// Starts a clip with a writer, which it frees at the end. Without a viewport the pictures come from `add_picture()`.
 	Error start_clip(ClipWriter *p_writer, const String &p_path, const ClipWriter::Settings &p_settings, int p_frames_per_second, double p_max_length, Viewport *p_viewport = nullptr);
+	void expect_picture(); // One is on its way: a clip that stops waits for its `add_picture()` or `fail_picture()`.
 	void add_picture(const ClipPicture &p_picture); // From any thread. Leaves the picture out if too many wait.
+	void fail_picture(Error p_error); // From any thread. The clip cannot be saved.
+	void add_sound(const AudioFrame *p_frames, int p_frame_count, uint64_t p_time_usec, int p_mix_rate); // From one thread, only for a clip with sound. The time is that since the start.
 	void process(); // Once per frame.
 	void finish(); // Saves the clip and waits for it, at the end of the game.
 

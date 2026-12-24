@@ -615,7 +615,7 @@ void register_server_types() {
 		writer_gif = memnew(MovieWriterGIF);
 		MovieWriter::add_writer(writer_gif);
 	}
-	ClipWriter::add_format(ClipWriter::FORMAT_GIF, "gif", ClipWriterGIF::create_gif);
+	ClipWriter::add_format(ClipWriter::FORMAT_GIF, ClipWriterGIF::create_gif);
 
 	OS::get_singleton()->benchmark_end_measure("Servers", "Register Extensions");
 }

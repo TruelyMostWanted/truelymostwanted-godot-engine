@@ -8,7 +8,8 @@ def get_opts(platform):
 
     return [
         BoolVariable("webm_vp8", "Decode VP8 video in WebM files (in addition to VP9)", True),
-        BoolVariable("webm_encoder", "Write WebM files with VP8 video", True),
+        # On the web, the browser writes the video.
+        BoolVariable("webm_encoder", "Write WebM files with VP8 video", platform != "web"),
     ]
 
 

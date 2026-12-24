@@ -220,9 +220,6 @@ protected:
 
 TEST_CASE("[ClipRecording][ClipWriter] The GIF format is in the list of writers") {
 	CHECK(ClipWriter::has_format(ClipWriter::FORMAT_GIF));
-	CHECK(ClipWriter::get_format_extension(ClipWriter::FORMAT_GIF) == "gif");
-	CHECK(ClipWriter::find_format_for_file("user://Clip.GIF") == ClipWriter::FORMAT_GIF);
-	CHECK(ClipWriter::find_format_for_file("user://clip.txt") == ClipWriter::FORMAT_MAX);
 
 	ClipWriter *writer = ClipWriter::create(ClipWriter::FORMAT_GIF);
 	REQUIRE(writer != nullptr);

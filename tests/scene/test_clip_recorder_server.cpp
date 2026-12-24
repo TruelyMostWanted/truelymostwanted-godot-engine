@@ -36,11 +36,16 @@ TEST_FORCE_LINK(test_clip_recorder_server)
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/object/callable_mp.h"
 #include "core/os/os.h"
 #include "core/os/semaphore.h"
 #include "core/os/time.h"
 #include "scene/main/clip_recorder_server.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/viewport.h"
+#include "scene/main/window.h"
 #include "servers/audio/audio_server.h"
+#include "tests/display_server_mock.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
 
@@ -85,11 +90,11 @@ public:
 
 static constexpr uint64_t PICTURE_USEC = 100000;
 
-static Error start_slow_clip(WrittenClip *p_written, const String &p_path, int p_mix_rate = 0) {
+static Error start_slow_clip(WrittenClip *p_written, const String &p_path, int p_mix_rate = 0, Viewport *p_viewport = nullptr) {
 	ClipWriter::Settings settings;
 	settings.size = Size2i(4, 2);
 	settings.mix_rate = p_mix_rate;
-	return ClipRecorderServer::get_singleton()->start_clip(memnew(SlowClipWriter(p_written)), p_path, settings, 10, 60.0);
+	return ClipRecorderServer::get_singleton()->start_clip(memnew(SlowClipWriter(p_written)), p_path, settings, 10, 60.0, p_viewport);
 }
 
 static void add_pictures(int p_first, int p_count) {
@@ -167,6 +172,45 @@ static void check_sound_length(const WrittenClip &p_written) {
 	CHECK(sound_length >= length - 0.001);
 	CHECK(sound_length <= length + ClipRecorderServer::MAX_SOUND_SHIFT_USEC / 1000000.0 + 0.02);
 }
+
+static constexpr int BLOCK_FRAMES = ClipRecorderServer::SOUND_BLOCK_FRAMES;
+
+// As a driver does it: one block of a tone of 100 Hz that goes on from `r_angle`.
+static void add_tone_block(uint64_t p_time_usec, int p_mix_rate, double &r_angle) {
+	AudioFrame frames[BLOCK_FRAMES];
+	for (AudioFrame &frame : frames) {
+		const float value = float(0.5 * Math::sin(r_angle));
+		frame = AudioFrame(value, value);
+		r_angle += Math::TAU * 100.0 / p_mix_rate;
+	}
+	ClipRecorderServer::get_singleton()->add_sound(frames, BLOCK_FRAMES, p_time_usec, p_mix_rate);
+}
+
+// The writer takes all sound that has arrived before it writes the picture.
+static void write_sound_with_picture(WrittenClip &p_written, int p_number) {
+	p_written.picture_allowed.post();
+	add_pictures(p_number, 1);
+	p_written.picture_started.wait();
+}
+
+// A recorder of the platform, such as that of a browser, which ends the clip when the test wants it.
+class TestPlatformRecorder : public ClipPlatformRecorder {
+public:
+	static inline TestPlatformRecorder *last = nullptr;
+	bool done = false;
+
+	virtual String get_extension() const override { return "webm"; }
+	virtual Error start(const String &p_path, const ClipWriter::Settings &p_settings, int p_frames_per_second, double p_max_length) override { return OK; }
+	virtual void stop() override {}
+	virtual bool is_done() const override { return done; }
+	virtual Error finish() override { return OK; }
+	virtual void cancel() override {}
+
+	static ClipPlatformRecorder *create() {
+		last = memnew(TestPlatformRecorder);
+		return last;
+	}
+};
 
 static Array make_states(const LocalVector<int> &p_states) {
 	Array states;
@@ -282,6 +326,157 @@ TEST_CASE("[ClipRecording][ClipRecorderServer][Audio] REQ-13: The sound stays in
 	const double max_shift_usec = ClipRecorderServer::MAX_SOUND_SHIFT_USEC + 20000;
 	CHECK(sound_usec >= double(tone.start_usec.get() - started_usec) - max_shift_usec);
 	CHECK(sound_usec <= double(tone.start_usec.get() - start_usec) + max_shift_usec);
+	remove_file(path);
+}
+
+TEST_CASE("[ClipRecording][ClipRecorderServer] REQ-3: A driver may change its mix rate during a clip") {
+	const String path = TestUtils::get_temp_path("clip_mix_rate.webm");
+	remove_file(path);
+	WrittenClip written;
+	REQUIRE(start_slow_clip(&written, path, 48000) == OK);
+	double angle = 0.0;
+	uint64_t time_usec = 0;
+	for (int i = 0; i < 71; i++) {
+		const int mix_rate = i < 47 ? 48000 : 24000; // About 0.5 seconds each.
+		add_tone_block(time_usec, mix_rate, angle);
+		time_usec += uint64_t(BLOCK_FRAMES) * 1000000 / mix_rate;
+	}
+	write_sound_with_picture(written, 0);
+	ClipRecorderServer::get_singleton()->stop_recording();
+	REQUIRE(wait_until_idle());
+
+	REQUIRE_MESSAGE(written.sound.size() == (47 + 24 * 2) * BLOCK_FRAMES, "The sound is as long as before.");
+	double largest_error = 0.0;
+	for (uint32_t i = 0; i < written.sound.size(); i++) {
+		largest_error = MAX(largest_error, Math::abs(written.sound[i].left - 0.5 * Math::sin(Math::TAU * 100.0 * i / 48000.0)));
+	}
+	CHECK_MESSAGE(largest_error < 0.02, "The tone keeps its height and has no click.");
+	remove_file(path);
+}
+
+TEST_CASE("[ClipRecording][ClipRecorderServer] REQ-3: A driver that mixes 0.3 seconds at once loses no sound") {
+	const String path = TestUtils::get_temp_path("clip_large_steps.webm");
+	remove_file(path);
+	WrittenClip written;
+	REQUIRE(start_slow_clip(&written, path, 48000) == OK);
+	static constexpr int STEP_BLOCKS = 28;
+	double angle = 0.0;
+	for (int step = 0; step < 4; step++) {
+		for (int i = 0; i < STEP_BLOCKS; i++) {
+			add_tone_block(uint64_t(step) * STEP_BLOCKS * BLOCK_FRAMES * 1000000 / 48000, 48000, angle);
+		}
+	}
+	write_sound_with_picture(written, 0);
+	ClipRecorderServer::get_singleton()->stop_recording();
+	REQUIRE(wait_until_idle());
+
+	REQUIRE(written.sound.size() == 4 * STEP_BLOCKS * BLOCK_FRAMES);
+	double largest_error = 0.0;
+	for (uint32_t i = 0; i < written.sound.size(); i++) {
+		largest_error = MAX(largest_error, Math::abs(written.sound[i].left - 0.5 * Math::sin(Math::TAU * 100.0 * i / 48000.0)));
+	}
+	CHECK(largest_error < 0.001);
+	remove_file(path);
+}
+
+TEST_CASE("[ClipRecording][ClipRecorderServer] REQ-13: Sound that stays ahead of the clock comes back in step") {
+	const String path = TestUtils::get_temp_path("clip_fast_driver.webm");
+	remove_file(path);
+	WrittenClip written;
+	REQUIRE(start_slow_clip(&written, path, 48000) == OK);
+	double angle = 0.0;
+	for (int i = 0; i < 40; i++) {
+		add_tone_block(0, 48000, angle); // 0.43 seconds too much.
+	}
+	write_sound_with_picture(written, 0);
+	static constexpr int BLOCK_COUNT = 188; // 2 seconds.
+	for (int i = 1; i <= BLOCK_COUNT; i++) {
+		add_tone_block(uint64_t(i) * BLOCK_FRAMES * 1000000 / 48000, 48000, angle);
+		if (i % 47 == 0) {
+			write_sound_with_picture(written, i / 47);
+		}
+	}
+	ClipRecorderServer::get_singleton()->stop_recording();
+	REQUIRE(wait_until_idle());
+
+	const double length = double(BLOCK_COUNT) * BLOCK_FRAMES / 48000;
+	const double sound_length = written.sound.size() / 48000.0;
+	CHECK(sound_length >= length);
+	CHECK(sound_length <= length + ClipRecorderServer::MAX_SOUND_SHIFT_USEC / 1000000.0 + 0.02);
+	remove_file(path);
+}
+
+TEST_CASE("[ClipRecording][ClipRecorderServer] REQ-1: A clip that stops waits for the pictures on their way") {
+	ClipRecorderServer *server = ClipRecorderServer::get_singleton();
+	const String path = TestUtils::get_temp_path("clip_last_pictures.gif");
+	remove_file(path);
+	WrittenClip written;
+	written.picture_allowed.post(3);
+	SIGNAL_WATCH(server, "recording_saved");
+	SIGNAL_WATCH(server, "recording_failed");
+
+	SUBCASE("Stopped before the first one arrived") {
+		REQUIRE(start_slow_clip(&written, path) == OK);
+		server->expect_picture();
+		server->expect_picture();
+		server->stop_recording();
+		CHECK(server->get_state() == ClipRecorderServer::STATE_SAVING);
+		server->process();
+		CHECK(server->get_state() == ClipRecorderServer::STATE_SAVING);
+		add_pictures(0, 2);
+		add_pictures(2, 1); // Not asked for before the stop.
+		REQUIRE(wait_until_idle());
+		REQUIRE(written.times_usec.size() == 2);
+		CHECK(written.times_usec[0] == 0);
+		CHECK(written.times_usec[1] == PICTURE_USEC);
+	}
+	SUBCASE("One never arrives") {
+		REQUIRE(start_slow_clip(&written, path) == OK);
+		server->expect_picture();
+		server->expect_picture();
+		add_pictures(0, 1);
+		server->stop_recording();
+		REQUIRE(wait_until_idle());
+		CHECK(written.times_usec.size() == 1);
+	}
+
+	CHECK(FileAccess::exists(path));
+	CHECK_FALSE(FileAccess::exists(path + ".part"));
+	Array saved;
+	saved.push_back(Array({ path }));
+	SIGNAL_CHECK("recording_saved", saved);
+	SIGNAL_CHECK_FALSE("recording_failed");
+	SIGNAL_UNWATCH(server, "recording_saved");
+	SIGNAL_UNWATCH(server, "recording_failed");
+	remove_file(path);
+}
+
+TEST_CASE("[SceneTree][ClipRecording][ClipRecorderServer] REQ-18: When the game quits or the view is removed, the clip is saved") {
+	ClipRecorderServer *server = ClipRecorderServer::get_singleton();
+	const String path = TestUtils::get_temp_path("clip_quit.gif");
+	remove_file(path);
+	Window *root = SceneTree::get_singleton()->get_root();
+	SubViewport *view = memnew(SubViewport);
+	root->add_child(view);
+	WrittenClip written;
+	written.picture_allowed.post(3);
+	REQUIRE(start_slow_clip(&written, path, 0, view) == OK);
+	CHECK_MESSAGE(root->is_connected("tree_exiting", callable_mp(server, &ClipRecorderServer::finish)), "The end of the game ends the clip.");
+	add_pictures(0, 3);
+
+	SUBCASE("The game quits") {
+		server->finish();
+		CHECK_MESSAGE(server->get_state() == ClipRecorderServer::STATE_IDLE, "The game waits for the file.");
+	}
+	SUBCASE("The view is removed") {
+		root->remove_child(view);
+		CHECK_FALSE(server->is_recording());
+		REQUIRE(wait_until_idle());
+	}
+	CHECK(FileAccess::exists(path));
+	CHECK_FALSE(FileAccess::exists(path + ".part"));
+	CHECK(written.times_usec.size() == 3);
+	memdelete(view);
 	remove_file(path);
 }
 
@@ -413,6 +608,26 @@ TEST_CASE("[ClipRecording][ClipRecorderServer] REQ-17: A clip that cannot be wri
 	SIGNAL_UNWATCH(server, "recording_saved");
 	SIGNAL_UNWATCH(server, "recording_failed");
 
+	// The graphics card gives no picture.
+	WrittenClip unread;
+	unread.picture_allowed.post(1);
+	SIGNAL_WATCH(server, "recording_saved");
+	SIGNAL_WATCH(server, "recording_failed");
+	REQUIRE(start_slow_clip(&unread, path) == OK);
+	add_pictures(0, 1);
+	server->fail_picture(ERR_CANT_CREATE);
+	ERR_PRINT_OFF;
+	REQUIRE(wait_until_idle());
+	ERR_PRINT_ON;
+	CHECK_FALSE(FileAccess::exists(path));
+	CHECK_FALSE(FileAccess::exists(path + ".part"));
+	Array not_read;
+	not_read.push_back(Array({ path, ERR_CANT_CREATE }));
+	SIGNAL_CHECK("recording_failed", not_read);
+	SIGNAL_CHECK_FALSE("recording_saved");
+	SIGNAL_UNWATCH(server, "recording_saved");
+	SIGNAL_UNWATCH(server, "recording_failed");
+
 	// A file cannot be a folder, so this one does not even start.
 	const String no_folder = TestUtils::get_temp_path("clip_no_folder");
 	FileAccess::open(no_folder, FileAccess::WRITE)->store_8(0);
@@ -433,7 +648,8 @@ TEST_CASE("[ClipRecording][ClipRecorderServer] REQ-19: A wrong call gives an err
 	ERR_PRINT_OFF;
 	CHECK(server->start_recording(nullptr, Ref<ClipRecordingOptions>(), "jump.mp4") == ERR_FILE_UNRECOGNIZED);
 	CHECK(server->start_recording(nullptr, Ref<ClipRecordingOptions>(), "jump") == ERR_FILE_UNRECOGNIZED);
-	CHECK(server->start_recording(nullptr, Ref<ClipRecordingOptions>(), "jump.gif") == ERR_UNAVAILABLE); // No picture here.
+	CHECK(server->start_recording(nullptr, Ref<ClipRecordingOptions>(), "jump.gif") == ERR_UNAVAILABLE); // No viewport here.
+	CHECK(server->start_recording(nullptr, Ref<ClipRecordingOptions>(), "Jump.GIF") == ERR_UNAVAILABLE); // The ending is known.
 	ERR_PRINT_ON;
 	CHECK(server->get_state() == ClipRecorderServer::STATE_IDLE);
 	CHECK_FALSE(FileAccess::exists("jump.gif.part"));
@@ -460,11 +676,71 @@ TEST_CASE("[ClipRecording][ClipRecorderServer] REQ-19: A wrong call gives an err
 	SIGNAL_UNWATCH(server, "recording_failed");
 }
 
+TEST_CASE("[SceneTree][ClipRecording][ClipRecorderServer] REQ-19: Without a picture no clip starts") {
+	ClipRecorderServer *server = ClipRecorderServer::get_singleton();
+	const String path = TestUtils::get_temp_path("clip_headless.gif");
+	remove_file(path);
+	SubViewport *view = memnew(SubViewport);
+	SceneTree::get_singleton()->get_root()->add_child(view);
+	DisplayServerMock *display = static_cast<DisplayServerMock *>(DisplayServer::get_singleton());
+
+	display->set_name("headless");
+	ERR_PRINT_OFF;
+	CHECK(server->start_recording(view, Ref<ClipRecordingOptions>(), path) == ERR_UNAVAILABLE);
+	ERR_PRINT_ON;
+	display->set_name("mock");
+	CHECK(server->get_state() == ClipRecorderServer::STATE_IDLE);
+	CHECK_FALSE(FileAccess::exists(path + ".part"));
+
+	// Only the name was in the way.
+	CHECK(server->start_recording(view, Ref<ClipRecordingOptions>(), path) == OK);
+	server->cancel_recording();
+	CHECK_FALSE(FileAccess::exists(path + ".part"));
+	memdelete(view);
+}
+
+TEST_CASE("[ClipRecording][ClipRecorderServer] A view without a size gives no clip size") {
+	CHECK(ClipRecorderServer::get_clip_size(Size2i(100, 0), ClipRecordingOptions::FORMAT_WEBM, 0) == Size2i());
+	CHECK(ClipRecorderServer::get_clip_size(Size2i(0, 100), ClipRecordingOptions::FORMAT_GIF, 0) == Size2i());
+	CHECK(ClipRecorderServer::get_clip_size(Size2i(1920, 1080), ClipRecordingOptions::FORMAT_WEBM, 0) == Size2i(1280, 720));
+	CHECK(ClipRecorderServer::get_clip_size(Size2i(641, 361), ClipRecordingOptions::FORMAT_WEBM, 0) == Size2i(640, 360));
+}
+
+TEST_CASE("[SceneTree][ClipRecording][ClipRecorderServer] REQ-11: A clip that the platform ends by itself is saving before it is ready") {
+	const ClipRecorderServer::CreatePlatformRecorderFunc old_create = ClipRecorderServer::create_platform_recorder;
+	ClipRecorderServer::create_platform_recorder = &TestPlatformRecorder::create;
+	ClipRecorderServer *server = memnew(ClipRecorderServer); // Beside that of the engine, which stays the singleton.
+	ClipRecorderServer::create_platform_recorder = old_create;
+	SIGNAL_WATCH(server, "state_changed");
+	SIGNAL_WATCH(server, "recording_saved");
+
+	const String path = TestUtils::get_temp_path("clip_platform.webm");
+	REQUIRE(server->start_recording(nullptr, Ref<ClipRecordingOptions>(), path) == OK);
+	server->process();
+	CHECK(server->is_recording());
+	TestPlatformRecorder::last->done = true;
+	server->process();
+	CHECK(server->get_state() == ClipRecorderServer::STATE_IDLE);
+	const Array states = make_states({ ClipRecorderServer::STATE_RECORDING, ClipRecorderServer::STATE_SAVING, ClipRecorderServer::STATE_IDLE });
+	SIGNAL_CHECK("state_changed", states);
+	Array saved;
+	saved.push_back(Array({ path }));
+	SIGNAL_CHECK("recording_saved", saved);
+
+	SIGNAL_UNWATCH(server, "state_changed");
+	SIGNAL_UNWATCH(server, "recording_saved");
+	memdelete(server);
+	CHECK(ClipRecorderServer::get_singleton() != nullptr);
+}
+
 TEST_CASE("[ClipRecording][ClipRecorderServer] REQ-24: The game can ask whether a format works") {
 	const ClipRecorderServer *server = ClipRecorderServer::get_singleton();
 	CHECK(server->is_format_supported(ClipRecordingOptions::FORMAT_GIF));
-	// Only a build with the WebM writer has it.
-	CHECK(server->is_format_supported(ClipRecordingOptions::FORMAT_WEBM) == ClipWriter::has_format(ClipWriter::FORMAT_WEBM));
+#ifdef WEBM_ENCODER_ENABLED
+	CHECK(server->is_format_supported(ClipRecordingOptions::FORMAT_WEBM));
+#else
+	CHECK_FALSE(server->is_format_supported(ClipRecordingOptions::FORMAT_WEBM)); // The build option `webm_encoder=no`.
+#endif
 	CHECK_FALSE(server->is_format_supported(ClipRecordingOptions::FORMAT_MAX));
 	// As a script passes it.
 	for (int value : { -1, 2, 99, 256 }) {

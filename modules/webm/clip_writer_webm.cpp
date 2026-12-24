@@ -241,7 +241,16 @@ Error ClipWriterWebM::_open_picture_encoder() {
 			vpx_codec_control(&encoders->picture_encoder, VP8E_SET_TOKEN_PARTITIONS, int(VP8_FOUR_TOKENPARTITION)) != VPX_CODEC_OK) {
 		return ERR_CANT_CREATE;
 	}
-	return vpx_img_alloc(&encoders->converted, VPX_IMG_FMT_I420, config.g_w, config.g_h, 16) ? OK : ERR_OUT_OF_MEMORY;
+	vpx_image_t &converted = encoders->converted;
+	if (!vpx_img_alloc(&converted, VPX_IMG_FMT_I420, config.g_w, config.g_h, 16)) {
+		return ERR_OUT_OF_MEMORY;
+	}
+	// Black, in case the sound has to go on before the first picture.
+	const size_t chroma_height = (converted.d_h + 1) / 2;
+	memset(converted.planes[VPX_PLANE_Y], 16, size_t(converted.stride[VPX_PLANE_Y]) * converted.d_h);
+	memset(converted.planes[VPX_PLANE_U], 128, converted.stride[VPX_PLANE_U] * chroma_height);
+	memset(converted.planes[VPX_PLANE_V], 128, converted.stride[VPX_PLANE_V] * chroma_height);
+	return OK;
 }
 
 Error ClipWriterWebM::_open_sound_encoder() {
@@ -327,6 +336,33 @@ void ClipWriterWebM::_convert_picture(const uint8_t *p_pixels) {
 			v[x / 2] = (28784 * red - 24103 * green - 4681 * blue + (128 << 18) + (1 << 17)) >> 18;
 		}
 	}
+}
+
+// Encodes the picture in `converted`.
+Error ClipWriterWebM::_encode_picture(uint64_t p_time_msec) {
+	const bool force_key = p_time_msec - encoders->last_key_msec >= MAX_KEY_DISTANCE_MSEC;
+	if (vpx_codec_encode(&encoders->picture_encoder, &encoders->converted, p_time_msec, USUAL_PICTURE_MSEC, force_key ? VPX_EFLAG_FORCE_KF : 0, VPX_DL_REALTIME) != VPX_CODEC_OK) {
+		return FAILED;
+	}
+	encoders->has_picture = true;
+	encoders->last_picture_msec = p_time_msec;
+
+	vpx_codec_iter_t iterator = nullptr;
+	while (const vpx_codec_cx_pkt_t *encoded = vpx_codec_get_cx_data(&encoders->picture_encoder, &iterator)) {
+		if (encoded->kind != VPX_CODEC_CX_FRAME_PKT) {
+			continue;
+		}
+		Encoders::Packet packet;
+		packet.data.resize(encoded->data.frame.sz);
+		memcpy(packet.data.ptrw(), encoded->data.frame.buf, encoded->data.frame.sz);
+		packet.time_msec = p_time_msec;
+		packet.key = encoded->data.frame.flags & VPX_FRAME_IS_KEY;
+		if (packet.key) {
+			encoders->last_key_msec = p_time_msec;
+		}
+		encoders->picture_packets.push_back(packet);
+	}
+	return OK;
 }
 
 // Encodes all full packets, with `p_last` also the rest.
@@ -416,34 +452,18 @@ Error ClipWriterWebM::write_picture(const ClipPicture &p_picture) {
 	}
 	_convert_picture(image->ptr());
 
-	const bool force_key = time - encoders->last_key_msec >= MAX_KEY_DISTANCE_MSEC;
-	if (vpx_codec_encode(&encoders->picture_encoder, &encoders->converted, time, USUAL_PICTURE_MSEC, force_key ? VPX_EFLAG_FORCE_KF : 0, VPX_DL_REALTIME) != VPX_CODEC_OK) {
-		return FAILED;
-	}
-	encoders->has_picture = true;
-	encoders->last_picture_msec = time;
-
-	vpx_codec_iter_t iterator = nullptr;
-	while (const vpx_codec_cx_pkt_t *encoded = vpx_codec_get_cx_data(&encoders->picture_encoder, &iterator)) {
-		if (encoded->kind != VPX_CODEC_CX_FRAME_PKT) {
-			continue;
-		}
-		Encoders::Packet packet;
-		packet.data.resize(encoded->data.frame.sz);
-		memcpy(packet.data.ptrw(), encoded->data.frame.buf, encoded->data.frame.sz);
-		packet.time_msec = time;
-		packet.key = encoded->data.frame.flags & VPX_FRAME_IS_KEY;
-		if (packet.key) {
-			encoders->last_key_msec = time;
-		}
-		encoders->picture_packets.push_back(packet);
-	}
-	return _store_packets(false, 0);
+	const Error err = _encode_picture(time);
+	return err == OK ? _store_packets(false, 0) : err;
 }
 
 Error ClipWriterWebM::write_audio(const AudioFrame *p_frames, int p_frame_count) {
 	encoders->rate_changer.convert(p_frames, p_frame_count, encoders->sound);
-	const Error err = _encode_sound(false);
+	Error err = _encode_sound(false);
+	// Without a picture the sound would wait in memory. Half of the distance stays free for pictures that come late.
+	const uint64_t sound_msec = encoders->sound_packet_count * OPUS_PACKET_MSEC;
+	while (err == OK && sound_msec >= encoders->last_picture_msec + 2 * MAX_KEY_DISTANCE_MSEC) {
+		err = _encode_picture(encoders->has_picture ? encoders->last_picture_msec + MAX_KEY_DISTANCE_MSEC : 0);
+	}
 	return err == OK ? _store_packets(false, 0) : err;
 }
 

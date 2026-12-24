@@ -32,37 +32,21 @@
 
 #include "core/io/dir_access.h"
 
-ClipWriter::FormatInfo ClipWriter::formats[ClipWriter::FORMAT_MAX];
+ClipWriter::CreateFunc ClipWriter::create_functions[ClipWriter::FORMAT_MAX] = {};
 
-void ClipWriter::add_format(Format p_format, const char *p_extension, CreateFunc p_create) {
+void ClipWriter::add_format(Format p_format, CreateFunc p_create) {
 	ERR_FAIL_INDEX(p_format, FORMAT_MAX);
-	ERR_FAIL_NULL(p_extension);
 	ERR_FAIL_NULL(p_create);
-	formats[p_format].extension = p_extension;
-	formats[p_format].create = p_create;
+	create_functions[p_format] = p_create;
 }
 
 bool ClipWriter::has_format(Format p_format) {
 	ERR_FAIL_INDEX_V(p_format, FORMAT_MAX, false);
-	return formats[p_format].create != nullptr;
-}
-
-String ClipWriter::get_format_extension(Format p_format) {
-	return has_format(p_format) ? String(formats[p_format].extension) : String();
-}
-
-ClipWriter::Format ClipWriter::find_format_for_file(const String &p_path) {
-	const String extension = p_path.get_extension().to_lower();
-	for (int i = 0; i < FORMAT_MAX; i++) {
-		if (formats[i].create && extension == formats[i].extension) {
-			return Format(i);
-		}
-	}
-	return FORMAT_MAX;
+	return create_functions[p_format] != nullptr;
 }
 
 ClipWriter *ClipWriter::create(Format p_format) {
-	return has_format(p_format) ? formats[p_format].create() : nullptr;
+	return has_format(p_format) ? create_functions[p_format]() : nullptr;
 }
 
 void ClipWriter::_remove_part() {
