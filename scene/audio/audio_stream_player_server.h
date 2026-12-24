@@ -60,12 +60,10 @@ class AudioStreamPlayerServer : public Object {
 
 	int64_t _find_entry(ObjectID p_player_id) const;
 	static bool _is_playing(Node *p_player);
-	static bool _is_paused(Node *p_player);
 	// Empty if the pattern can fit a player.
 	static String _get_pattern_error(const String &p_pattern);
 	static bool _fits_pattern(const Node *p_player, const String &p_pattern);
 
-	void _set_player_volume(Node *p_player, float p_volume_db, float p_fade_time);
 	void _on_volume_tween_finished(ObjectID p_player_id);
 	// ERR_DOES_NOT_EXIST if no player fits; r_message explains every other failure.
 	Error _run_command(const AudioCommand &p_command, String &r_message);
@@ -143,6 +141,7 @@ public:
 	void remove_player(Node *p_player);
 	void ignore_player(Node *p_player); // Before the player enters the tree.
 	void notify_playing_changed(Node *p_player, bool p_playing);
+	void set_player_volume(Node *p_player, float p_volume_db, float p_fade_time); // For audio commands: a new one replaces the running one.
 
 	AudioStreamPlayerServer();
 	~AudioStreamPlayerServer();

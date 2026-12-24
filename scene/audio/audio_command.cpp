@@ -460,7 +460,7 @@ void AudioCommandRegistry::_ensure_default_commands() {
 
 Error AudioCommandRegistry::_dispatch(const AudioCommand &p_command, String &r_message) {
 	const AudioCommand::Command type = p_command.get_command();
-	if ((int)type < 0 || (int)type > (int)AudioCommand::COMMAND_STOP_ALL) {
+	if ((int)type < 0 || (int)type > (int)AudioCommand::COMMAND_FINISH_TRACK) {
 		r_message = vformat("%d is not a valid command.", (int)type);
 		return ERR_INVALID_PARAMETER;
 	}
@@ -509,11 +509,12 @@ Error AudioCommandRegistry::_dispatch(const AudioCommand &p_command, String &r_m
 	}
 
 	const int queue_size = (int)server->get_queue(channel_name).size();
-	const bool starts_playback = (type == AudioCommand::COMMAND_TOGGLE && !stops) || type == AudioCommand::COMMAND_PLAY || type == AudioCommand::COMMAND_FADE_IN || type == AudioCommand::COMMAND_CROSS_FADE || type == AudioCommand::COMMAND_SET_QUEUE_INDEX || type == AudioCommand::COMMAND_PLAY_NEXT || type == AudioCommand::COMMAND_PLAY_PREVIOUS;
+	const bool starts_playback = (type == AudioCommand::COMMAND_TOGGLE && !stops) || type == AudioCommand::COMMAND_PLAY || type == AudioCommand::COMMAND_FADE_IN || type == AudioCommand::COMMAND_CROSS_FADE || type == AudioCommand::COMMAND_SET_QUEUE_INDEX || type == AudioCommand::COMMAND_PLAY_NEXT || type == AudioCommand::COMMAND_PLAY_PREVIOUS || type == AudioCommand::COMMAND_RESTART_TRACK || type == AudioCommand::COMMAND_FINISH_TRACK;
 	if (starts_playback && stream.is_null() && queue_size == 0 && !(type == AudioCommand::COMMAND_FADE_IN && playing)) {
 		r_message = vformat("the command has no stream_path and the queue of the audio mixer channel \"%s\" is empty.", channel_name);
 		return ERR_DOES_NOT_EXIST;
 	}
+	const bool was_looping = config.is_valid() && config->is_loop_current_entry();
 	if (starts_playback && p_command.get_loop_mode() != AudioCommand::LOOP_MODE_CHANNEL && config.is_valid()) {
 		config->set_loop_current_entry(p_command.get_loop_mode() == AudioCommand::LOOP_MODE_ON);
 	}
@@ -626,6 +627,13 @@ Error AudioCommandRegistry::_dispatch(const AudioCommand &p_command, String &r_m
 		} break;
 		case AudioCommand::COMMAND_STOP_ALL: {
 			// Handled above: it has no channel.
+		} break;
+		case AudioCommand::COMMAND_RESTART_TRACK: {
+			server->play(channel_name);
+		} break;
+		case AudioCommand::COMMAND_FINISH_TRACK: {
+			// Turning the loop on counts for the entry that comes, as with Play Next; turning it off counts at once.
+			server->finish_entry(channel_name, was_looping && config->is_loop_current_entry(), fade);
 		} break;
 	}
 	return OK;

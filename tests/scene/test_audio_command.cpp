@@ -46,6 +46,8 @@ TEST_FORCE_LINK(test_audio_command)
 #include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
 
+#include "modules/modules_enabled.gen.h" // For csv.
+
 namespace TestAudioCommand {
 
 // Removes all channels and registered commands at the end of a test case, also when a REQUIRE fails.
@@ -347,6 +349,80 @@ TEST_CASE("[Audio][AudioCommand] Queue commands without playback") {
 	DirAccess::remove_absolute(track_a);
 	DirAccess::remove_absolute(track_b);
 }
+
+TEST_CASE("[AudioCommand] REQ-9: Command lists of older versions load in every format") {
+	Vector<String> extensions = { "tres", "json" };
+#ifdef MODULE_CSV_ENABLED
+	extensions.push_back("csv");
+#endif // MODULE_CSV_ENABLED
+#ifdef MODULE_INI_ENABLED
+	extensions.push_back("ini");
+#endif // MODULE_INI_ENABLED
+	Ref<AudioCommands> list;
+	list.instantiate();
+	for (int i = 0; i <= (int)AudioCommand::COMMAND_STOP_ALL; i++) {
+		const Ref<AudioCommand> command = make_command(vformat("c%d", i), AudioCommand::Command(i), "music");
+		command->set_queue_index(i);
+		command->set_fade_time(0.5f);
+		list->add_command(command);
+	}
+	for (const String &extension : extensions) {
+		const String path = TestUtils::get_temp_path("audio_command_old." + extension);
+		REQUIRE(ResourceSaver::save(list, path) == OK);
+		const Ref<AudioCommands> loaded = ResourceLoader::load(path, "AudioCommands", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		DirAccess::remove_absolute(path);
+		REQUIRE_MESSAGE(loaded.is_valid(), extension);
+		REQUIRE(loaded->get_commands().size() == 20);
+		for (int i = 0; i < 20; i++) {
+			const Ref<AudioCommand> command = loaded->get_commands()[i];
+			CHECK_MESSAGE((int)command->get_command() == i, extension);
+			CHECK(command->get_command_name() == StringName(vformat("c%d", i)));
+			CHECK(command->get_channel() == StringName("music"));
+			CHECK(command->get_queue_index() == i);
+			CHECK(command->get_fade_time() == doctest::Approx(0.5));
+		}
+	}
+
+	// A file as 0.3 wrote it, with a number.
+	const String path = TestUtils::get_temp_path("audio_command_old_numbers.tres");
+	Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file->store_string("[gd_resource type=\"AudioCommands\" format=3]\n\n[sub_resource type=\"AudioCommand\" id=\"1\"]\ncommand_name = &\"next\"\nchannel = &\"music\"\ncommand = 9\n\n[resource]\ncommands = [SubResource(\"1\")]\n");
+	file.unref();
+	const Ref<AudioCommands> old = ResourceLoader::load(path, "AudioCommands", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	DirAccess::remove_absolute(path);
+	REQUIRE(old.is_valid());
+	REQUIRE(old->find_command("next").is_valid());
+	CHECK(old->find_command("next")->get_command() == AudioCommand::COMMAND_PLAY_NEXT);
+}
+
+#ifdef MODULE_CSV_ENABLED
+TEST_CASE("[AudioCommand] REQ-10: Text files write the track commands by their names and read names and numbers") {
+	const String path = TestUtils::get_temp_path("audio_command_tracks.csv");
+	Ref<AudioCommands> list;
+	list.instantiate();
+	list->add_command(make_command("restart", AudioCommand::COMMAND_RESTART_TRACK, "Radio"));
+	list->add_command(make_command("finish", AudioCommand::COMMAND_FINISH_TRACK, "Radio"));
+	REQUIRE(ResourceSaver::save(list, path) == OK);
+	const String text = FileAccess::get_file_as_string(path);
+	CHECK(text.contains("Restart Track"));
+	CHECK(text.contains("Finish Track"));
+
+	for (const String &saved : { text, text.replace("Restart Track", "20").replace("Finish Track", "21") }) {
+		{
+			Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+			REQUIRE(file.is_valid());
+			file->store_string(saved);
+		}
+		const Ref<AudioCommands> loaded = ResourceLoader::load(path, "AudioCommands", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		REQUIRE(loaded.is_valid());
+		REQUIRE(loaded->get_commands().size() == 2);
+		CHECK(loaded->find_command("restart")->get_command() == AudioCommand::COMMAND_RESTART_TRACK);
+		CHECK(loaded->find_command("finish")->get_command() == AudioCommand::COMMAND_FINISH_TRACK);
+	}
+	DirAccess::remove_absolute(path);
+}
+#endif // MODULE_CSV_ENABLED
 
 TEST_CASE("[Audio][AudioCommand] A soundboard of five toggles") {
 	MixerReset reset;
