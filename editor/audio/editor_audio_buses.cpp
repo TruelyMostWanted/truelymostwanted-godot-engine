@@ -56,6 +56,31 @@
 #include "scene/resources/style_box_flat.h"
 #include "servers/audio/audio_server.h"
 
+// The names follow the enum. They say "Nodes" because the panel already calls the output device "Speakers".
+static String _get_output_mode_name(AuSE::BusOutputMode p_mode) {
+	switch (p_mode) {
+		case AuSE::BUS_OUTPUT_MODE_AUTO:
+			return TTR("Auto");
+		case AuSE::BUS_OUTPUT_MODE_DIRECT_AND_SPEAKERS:
+			return TTR("Direct And Speaker Nodes");
+		case AuSE::BUS_OUTPUT_MODE_SPEAKERS_ONLY:
+			return TTR("Speaker Nodes Only");
+	}
+	return String();
+}
+
+static String _get_output_mode_tooltip(AuSE::BusOutputMode p_mode) {
+	switch (p_mode) {
+		case AuSE::BUS_OUTPUT_MODE_AUTO:
+			return TTR("Output: directly, or only through AudioSpeaker nodes while one is switched on");
+		case AuSE::BUS_OUTPUT_MODE_DIRECT_AND_SPEAKERS:
+			return TTR("Output: directly and through AudioSpeaker nodes");
+		case AuSE::BUS_OUTPUT_MODE_SPEAKERS_ONLY:
+			return TTR("Output: only through AudioSpeaker nodes");
+	}
+	return String();
+}
+
 void EditorAudioBus::_update_visible_channels() {
 	int i = 0;
 	for (; i < cc; i++) {
@@ -117,6 +142,16 @@ void EditorAudioBus::_notification(int p_what) {
 			bypass->set_button_icon(get_editor_theme_icon(SNAME("AudioBusBypass")));
 			bypass->add_theme_color_override("icon_pressed_color", bypass_color);
 			bypass->add_theme_color_override("icon_hover_pressed_color", bypass_color_darkened);
+
+			// The sign always looks like a pressed button: it is only visible when the mode is set.
+			const Color sign_color = get_theme_color(SNAME("icon_pressed_color"), SNAME("Button"));
+			output_sign->set_button_icon(get_editor_theme_icon(SNAME("AudioSpeaker")));
+			output_sign->add_theme_color_override("icon_normal_color", sign_color);
+			output_sign->add_theme_color_override("icon_hover_color", sign_color);
+			output_sign->add_theme_color_override("icon_focus_color", sign_color);
+			output_sign->add_theme_color_override("icon_pressed_color", sign_color);
+			output_sign->add_theme_color_override("icon_hover_pressed_color", sign_color);
+			Ref<StyleBoxFlat>(output_sign->get_theme_stylebox(SceneStringName(pressed)))->set_border_color(get_theme_color(SNAME("accent_color"), EditorStringName(Editor)));
 
 			bus_options->set_button_icon(get_editor_theme_icon(SNAME("GuiTabMenuHl")));
 
@@ -336,6 +371,7 @@ void EditorAudioBus::update_bus() {
 	solo->set_pressed(AudioServer::get_singleton()->is_bus_solo(index));
 	mute->set_pressed(AudioServer::get_singleton()->is_bus_mute(index));
 	bypass->set_pressed(AudioServer::get_singleton()->is_bus_bypassing_effects(index));
+	_update_output_mode();
 	// effects..
 	effects->clear();
 
@@ -579,6 +615,40 @@ void EditorAudioBus::_bypass_toggled() {
 	ur->commit_action();
 
 	updating_bus = false;
+}
+
+void EditorAudioBus::_output_mode_selected(int p_mode) {
+	const int current = AudioServer::get_singleton()->get_bus_output_mode(get_index());
+	if (p_mode == current) {
+		return;
+	}
+
+	EditorUndoRedoManager *ur = EditorUndoRedoManager::get_singleton();
+	ur->create_action(TTR("Change Audio Bus Output"));
+	ur->add_do_method(AudioServer::get_singleton(), "set_bus_output_mode", get_index(), p_mode);
+	ur->add_undo_method(AudioServer::get_singleton(), "set_bus_output_mode", get_index(), current);
+	ur->add_do_method(buses, "_update_bus", get_index());
+	ur->add_undo_method(buses, "_update_bus", get_index());
+	ur->commit_action();
+}
+
+void EditorAudioBus::_add_output_modes(PopupMenu *p_popup) {
+	for (int i = 0; i <= AuSE::BUS_OUTPUT_MODE_SPEAKERS_ONLY; i++) {
+		const AuSE::BusOutputMode mode = AuSE::BusOutputMode(i);
+		p_popup->add_radio_check_item(_get_output_mode_name(mode), i);
+		p_popup->set_item_tooltip(i, _get_output_mode_tooltip(mode));
+	}
+	p_popup->connect(SceneStringName(id_pressed), callable_mp(this, &EditorAudioBus::_output_mode_selected));
+}
+
+void EditorAudioBus::_update_output_mode() {
+	const AuSE::BusOutputMode mode = AudioServer::get_singleton()->get_bus_output_mode(get_index());
+	for (int i = 0; i <= AuSE::BUS_OUTPUT_MODE_SPEAKERS_ONLY; i++) {
+		output_popup->set_item_checked(i, i == mode);
+		output_sign->get_popup()->set_item_checked(i, i == mode);
+	}
+	output_sign->set_tooltip_text(_get_output_mode_tooltip(mode));
+	output_sign->set_visible(mode != AuSE::BUS_OUTPUT_MODE_AUTO);
 }
 
 void EditorAudioBus::_send_selected(int p_which) {
@@ -949,6 +1019,13 @@ EditorAudioBus::EditorAudioBus(EditorAudioBuses *p_buses, bool p_is_master) {
 	bypass->set_focus_mode(FOCUS_ACCESSIBILITY);
 	bypass->connect(SceneStringName(pressed), callable_mp(this, &EditorAudioBus::_bypass_toggled));
 	hbc->add_child(bypass);
+	output_sign = memnew(MenuButton);
+	output_sign->set_theme_type_variation(SceneStringName(FlatButton));
+	output_sign->set_flat(false); // Otherwise the border is only drawn while the list is open.
+	output_sign->set_accessibility_name(TTRC("Output"));
+	output_sign->hide();
+	_add_output_modes(output_sign->get_popup());
+	hbc->add_child(output_sign);
 	hbc->add_spacer();
 
 	Ref<StyleBoxEmpty> sbempty = memnew(StyleBoxEmpty);
@@ -972,6 +1049,14 @@ EditorAudioBus::EditorAudioBus(EditorAudioBuses *p_buses, bool p_is_master) {
 
 		child->end_bulk_theme_override();
 	}
+
+	Ref<StyleBox> sign_style = output_sign->get_theme_stylebox(SceneStringName(pressed));
+	output_sign->begin_bulk_theme_override();
+	output_sign->add_theme_style_override(CoreStringName(normal), sign_style);
+	output_sign->add_theme_style_override("normal_mirrored", sign_style);
+	output_sign->add_theme_style_override(SceneStringName(hover), sign_style);
+	output_sign->add_theme_style_override("hover_mirrored", sign_style);
+	output_sign->end_bulk_theme_override();
 
 	HSeparator *separator = memnew(HSeparator);
 	separator->set_mouse_filter(MOUSE_FILTER_PASS);
@@ -1183,6 +1268,10 @@ EditorAudioBus::EditorAudioBus(EditorAudioBuses *p_buses, bool p_is_master) {
 	bus_popup->add_shortcut(ED_SHORTCUT("audio_bus_editor/delete_selected_bus", TTRC("Delete Bus"), Key::KEY_DELETE));
 	bus_popup->set_item_disabled(1, is_master);
 	bus_popup->add_item(TTR("Reset Volume"));
+	bus_popup->add_separator();
+	output_popup = memnew(PopupMenu);
+	_add_output_modes(output_popup);
+	bus_popup->add_submenu_node_item(TTR("Output"), output_popup);
 	bus_popup->connect("index_pressed", callable_mp(this, &EditorAudioBus::_bus_popup_pressed));
 
 	delete_effect_popup = memnew(PopupMenu);
@@ -1378,10 +1467,12 @@ void EditorAudioBuses::_delete_bus(Object *p_which) {
 	ur->add_undo_method(AudioServer::get_singleton(), "set_bus_solo", index, AudioServer::get_singleton()->is_bus_solo(index));
 	ur->add_undo_method(AudioServer::get_singleton(), "set_bus_mute", index, AudioServer::get_singleton()->is_bus_mute(index));
 	ur->add_undo_method(AudioServer::get_singleton(), "set_bus_bypass_effects", index, AudioServer::get_singleton()->is_bus_bypassing_effects(index));
+	ur->add_undo_method(AudioServer::get_singleton(), "set_bus_output_mode", index, AudioServer::get_singleton()->get_bus_output_mode(index));
 	for (int i = 0; i < AudioServer::get_singleton()->get_bus_effect_count(index); i++) {
 		ur->add_undo_method(AudioServer::get_singleton(), "add_bus_effect", index, AudioServer::get_singleton()->get_bus_effect(index, i));
 		ur->add_undo_method(AudioServer::get_singleton(), "set_bus_effect_enabled", index, i, AudioServer::get_singleton()->is_bus_effect_enabled(index, i));
 	}
+	ur->add_undo_method(this, "_update_bus", index); // `add_bus` builds the panel before the values are back.
 	ur->commit_action();
 }
 
@@ -1396,6 +1487,7 @@ void EditorAudioBuses::_duplicate_bus(int p_which) {
 	ur->add_do_method(AudioServer::get_singleton(), "set_bus_solo", add_at_pos, AudioServer::get_singleton()->is_bus_solo(p_which));
 	ur->add_do_method(AudioServer::get_singleton(), "set_bus_mute", add_at_pos, AudioServer::get_singleton()->is_bus_mute(p_which));
 	ur->add_do_method(AudioServer::get_singleton(), "set_bus_bypass_effects", add_at_pos, AudioServer::get_singleton()->is_bus_bypassing_effects(p_which));
+	ur->add_do_method(AudioServer::get_singleton(), "set_bus_output_mode", add_at_pos, AudioServer::get_singleton()->get_bus_output_mode(p_which));
 	for (int i = 0; i < AudioServer::get_singleton()->get_bus_effect_count(p_which); i++) {
 		ur->add_do_method(AudioServer::get_singleton(), "add_bus_effect", add_at_pos, AudioServer::get_singleton()->get_bus_effect(p_which, i));
 		ur->add_do_method(AudioServer::get_singleton(), "set_bus_effect_enabled", add_at_pos, i, AudioServer::get_singleton()->is_bus_effect_enabled(p_which, i));

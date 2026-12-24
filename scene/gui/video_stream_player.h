@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/templates/local_vector.h"
+#include "core/templates/safe_refcount.h"
 #include "scene/gui/control.h"
 #include "scene/resources/drawable_texture_2d.h"
 #include "scene/resources/video_stream.h"
@@ -75,6 +76,7 @@ private:
 
 	AudioRBResampler resampler;
 	Vector<AudioFrame> mix_buffer;
+	SafeFlag mixing; // The film plays and is not paused. The audio thread asks only this, not the playback.
 	int wait_resampler = 0;
 	int wait_resampler_limit = 2;
 
@@ -120,6 +122,8 @@ private:
 
 	void _play(bool p_new_start);
 	void _update_playing_state();
+	void _update_mixing();
+	void _flush_sound();
 	void _mix_audio();
 	static int _audio_mix_callback(void *p_udata, const float *p_data, int p_frames);
 	static void _mix_audios(void *p_self);
