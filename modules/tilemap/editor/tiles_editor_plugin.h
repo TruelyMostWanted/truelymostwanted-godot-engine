@@ -34,6 +34,9 @@
 #include "tile_set_editor.h"
 
 #include "core/os/semaphore.h"
+#include "editor/inspector/editor_inspector.h"
+#include "editor/inspector/editor_properties.h"
+#include "editor/inspector/editor_resource_picker.h"
 #include "editor/plugins/editor_plugin.h"
 
 class TilesEditorUtils : public Object {
@@ -117,6 +120,56 @@ public:
 	virtual String get_tooltip(const Point2 &p_pos) const override;
 
 	TileSetSourceItemList();
+};
+
+// The resource field of TileMapLayer.shared_cells: "New TileMapCells" takes the painted cells along (#786).
+class EditorTileMapCellsPicker : public EditorResourcePicker {
+	GDCLASS(EditorTileMapCellsPicker, EditorResourcePicker);
+
+	enum ExtraMenuOption {
+		OBJ_MENU_NEW_TILE_MAP_CELLS = 50,
+	};
+
+	TileMapLayer *edited_layer = nullptr;
+	PopupMenu *resource_menu = nullptr;
+
+	void _resource_menu_about_to_popup();
+
+public:
+	virtual void set_create_options(Object *p_menu_node) override;
+	virtual bool handle_menu_selected(int p_which) override;
+
+	void set_edited_layer(TileMapLayer *p_layer) { edited_layer = p_layer; }
+};
+
+// Godot's resource property with the picker above. The picker of the base class is hidden and only passes signals on.
+class EditorPropertyTileMapCells : public EditorPropertyResource {
+	GDCLASS(EditorPropertyTileMapCells, EditorPropertyResource);
+
+	EditorTileMapCellsPicker *cells_picker = nullptr;
+
+	void _cells_selected(const Ref<Resource> &p_resource, bool p_inspect);
+	void _cells_changed(const Ref<Resource> &p_resource);
+
+protected:
+	virtual void _set_read_only(bool p_read_only) override;
+
+public:
+	virtual void make_passthrough(bool p_passthrough) override;
+	virtual void update_property() override;
+	void setup_layer(TileMapLayer *p_layer);
+};
+
+class EditorInspectorPluginTileMapCells : public EditorInspectorPlugin {
+	GDCLASS(EditorInspectorPluginTileMapCells, EditorInspectorPlugin);
+
+	void _undo_redo_inspector_callback(Object *p_undo_redo, Object *p_edited, const String &p_property, const Variant &p_new_value);
+
+public:
+	virtual bool can_handle(Object *p_object) override;
+	virtual bool parse_property(Object *p_object, const Variant::Type p_type, const String &p_path, const PropertyHint p_hint, const String &p_hint_text, const BitField<PropertyUsageFlags> p_usage, const bool p_wide = false) override;
+
+	EditorInspectorPluginTileMapCells();
 };
 
 class TileMapEditorPlugin : public EditorPlugin {
