@@ -1079,6 +1079,13 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_color("empty_color", "PieChart", Color::hex(0x3e3e3eff));
 	theme->set_constant("slice_separation", "PieChart", Math::round(2 * scale));
 
+	theme->set_color("grid_color", "RadarChart", Color::hex(0x3e3e3eff));
+	theme->set_color("axis_color", "RadarChart", Color::hex(0x959595ff));
+	theme->set_color("title_color", "RadarChart", Color(1, 1, 1));
+	theme->set_constant("grid_separation", "RadarChart", Math::round(16 * scale));
+	theme->set_constant("fill_opacity", "RadarChart", 25);
+	theme->set_constant("line_width", "RadarChart", Math::round(2 * scale));
+
 	theme->set_color(SceneStringName(font_color), "ChartLegend", Color(1, 1, 1));
 	theme->set_font(SceneStringName(font), "ChartLegend", Ref<Font>());
 	theme->set_font_size(SceneStringName(font_size), "ChartLegend", -1);

@@ -4,7 +4,7 @@
 		The settings of one axis of a chart: range, grid and labels.
 	</brief_description>
 	<description>
-		Every [AxisChart] has two of them, [code]x_axis[/code] and [code]y_axis[/code]. A [code]RadarChart[/code] has one, [code]value_axis[/code], for the range of all its axes. You only change what you need.
+		Every [AxisChart] has two of them, [code]x_axis[/code] and [code]y_axis[/code]. A [RadarChart] has one, [code]value_axis[/code], for the range of all its axes. You only change what you need.
 		[b]Range:[/b] both ends follow the data until you turn [member auto_min] or [member auto_max] off. For money, a fixed lower end of 0 and an automatic upper end fit well.
 		[b]Wrong range:[/b] if [member min_value] is not below [member max_value], the chart uses the automatic range and the scene dock shows a warning.
 		[b]Unit:[/b] [member prefix] and [member suffix] stand at every label, as in [SpinBox].
@@ -39,7 +39,7 @@
 			If [code]true[/code], the upper end follows the data, and the inspector hides [member max_value]. No input is invalid.
 		</member>
 		<member name="auto_min" type="bool" setter="set_auto_min" getter="is_auto_min" default="true">
-			If [code]true[/code], the lower end follows the data, and the inspector hides [member min_value]. In a [BarChart], a filled [LineChart] and a [code]RadarChart[/code], 0 is always part of an automatic range. No input is invalid.
+			If [code]true[/code], the lower end follows the data, and the inspector hides [member min_value]. In a [BarChart], a filled [LineChart] and a [RadarChart], 0 is always part of an automatic range. No input is invalid.
 		</member>
 		<member name="grid_visible" type="bool" setter="set_grid_visible" getter="is_grid_visible" default="true">
 			Shows the grid lines of this axis. No input is invalid.
@@ -66,7 +66,7 @@
 			Distance between two labels, such as [code]30[/code] for half minutes. [code]0[/code] finds a round step, or takes the places of the bars in a [BarChart]. If the labels do not fit, only every second, fifth or tenth one is shown. On invalid input: a negative number, [constant @GDScript.NAN] or [constant @GDScript.INF] gives an error in the console and changes nothing.
 		</member>
 		<member name="title" type="String" setter="set_title" getter="get_title" default="&quot;&quot;">
-			Name of the axis, such as [code]Money[/code]. Empty shows none and needs no room. A [code]RadarChart[/code] does not show it. No input is invalid.
+			Name of the axis, such as [code]Money[/code]. Empty shows none and needs no room. A [RadarChart] does not show it. No input is invalid.
 		</member>
 	</members>
 </class>

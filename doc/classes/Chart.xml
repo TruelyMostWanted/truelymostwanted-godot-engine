@@ -9,7 +9,7 @@
 		- Single things, such as what each item earned: [BarChart]
 		- How two numbers belong together, such as price and damage: [ScatterChart]
 		- Parts of a whole, such as where the income came from: [PieChart]
-		- Several abilities of a few things, such as two heroes: [code]RadarChart[/code]
+		- Several abilities of a few things, such as two heroes: [RadarChart]
 		[b]Data:[/b] each [ChartSeries] is one line, one row of bars, one group of points, one slice or one shape. The first one is drawn first.
 		[b]Change the kind:[/b] "Change Type" in the scene dock keeps the series. The axes stay only between kinds with an x axis and a y axis.
 		[b]Colors:[/b] the first eight series get eight colors of the theme. With several series, each one also has its own [member ChartSeries.marker].
