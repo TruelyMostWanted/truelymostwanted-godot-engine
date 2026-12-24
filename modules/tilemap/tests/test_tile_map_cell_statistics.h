@@ -44,6 +44,8 @@
 #include "editor/settings/editor_settings.h"
 #include "scene/2d/node_2d.h"
 #include "scene/gui/button.h"
+#include "scene/gui/label.h"
+#include "scene/gui/progress_bar.h"
 #include "scene/gui/tree.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/time_server.h"
@@ -495,6 +497,39 @@ TEST_CASE("[Editor][EditorTileMapCellStatistics] REQ-12: the missing tiles stand
 
 	memdelete(section);
 	memdelete(layer);
+}
+
+TEST_CASE("[Editor][EditorTileMapCellStatistics] REQ-1, REQ-3, REQ-5: values and names have room in a narrow inspector") {
+	EditorTileMapCellStatistics *section = memnew(EditorTileMapCellStatistics);
+	section->edit_cells(make_level(), nullptr);
+	SceneTree::get_singleton()->get_root()->add_child(section);
+	section->set_size(Size2(268, 600)); // What an inspector 284 px wide leaves for a section.
+	SceneTree::get_singleton()->process(0.0);
+
+	const TypedArray<Node> bars = section->find_children("*", "ProgressBar", true, false);
+	REQUIRE(bars.size() == 1);
+	const ProgressBar *bar = Object::cast_to<ProgressBar>(bars[0]);
+	const Label *filled = Object::cast_to<Label>(bar->get_child(0));
+	REQUIRE(filled);
+	CHECK(filled->get_text() == "83.3 % of 50 x 30");
+	CHECK(bar->get_size().height >= filled->get_minimum_size().height);
+	CHECK(bar->get_size().width >= filled->get_minimum_size().width);
+
+	const Tree *list = get_list(section);
+	REQUIRE(list);
+	CHECK(section->get_size().width == 268);
+	REQUIRE(list->get_root()->get_child_count() == 2);
+	TreeItem *source = list->get_root()->get_child(0);
+	const Ref<Font> font = list->get_theme_font(SceneStringName(font));
+	const int font_size = list->get_theme_font_size(SceneStringName(font_size));
+	const int indent = list->get_theme_constant("item_margin");
+	CHECK(source->get_text(0) == "Source 0");
+	// The minimum size of a cell with "..." is all but its text.
+	CHECK(list->get_column_width(0) >= indent + source->get_minimum_size(0).width + source->get_custom_font(0)->get_string_size("Source 0", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).width);
+	TreeItem *tile = source->get_child(0);
+	CHECK(tile->get_text(0) == "(0, 0)");
+	CHECK(list->get_column_width(0) >= 2 * indent + tile->get_minimum_size(0).width + font->get_string_size("(0, 0)", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).width);
+	memdelete(section);
 }
 
 TEST_CASE("[Editor][EditorTileMapCellStatistics] REQ-19: more than 12 rows scroll") {

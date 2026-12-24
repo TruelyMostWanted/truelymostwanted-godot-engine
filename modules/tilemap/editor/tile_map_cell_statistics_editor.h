@@ -68,6 +68,7 @@ private:
 	static constexpr uint64_t COUNT_INTERVAL_MSEC = 500;
 	static constexpr int MAX_VISIBLE_ROWS = 12;
 	static constexpr int PICTURE_SIZE = 32;
+	static constexpr int FILLED_MARGIN = 4; // Around the text on the bar.
 
 	struct Picture {
 		Ref<Texture2D> texture;
@@ -125,6 +126,7 @@ private:
 	void _update_values();
 	void _update_list();
 	void _update_list_height();
+	void _list_resized();
 	void _add_tile_row(TreeItem *p_parent, const TileMapCellStatistics::Tile &p_tile, bool p_missing);
 	TreeItem *_add_row(TreeItem *p_parent, const String &p_key, const String &p_text, int p_cell_count, bool p_bold, bool p_missing);
 	Picture _get_picture(const TileMapCell &p_cell);

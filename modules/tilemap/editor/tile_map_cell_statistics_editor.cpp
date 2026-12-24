@@ -51,6 +51,7 @@
 #include "scene/main/timer.h"
 #include "scene/resources/packed_scene.h"
 #include "scene/resources/placeholder_textures.h"
+#include "scene/resources/style_box_flat.h"
 
 // What a row is about, also after the list was built again.
 static String _get_source_key(int p_source_id) {
@@ -314,6 +315,7 @@ void EditorTileMapCellStatistics::_update_values() {
 	largest_value->set_text(vformat("(%d, %d)", largest.x, largest.y));
 	filled_bar->set_value(statistics.get_filled_share());
 	filled_value->set_text(vformat(TTR("%s of %s x %s"), format_share(statistics.get_filled_share()), format_number(rect.size.x), format_number(rect.size.y)));
+	filled_bar->set_custom_minimum_size(filled_value->get_combined_minimum_size() + Size2(2, 2) * FILLED_MARGIN * EDSCALE);
 	path_exits_value->set_text(vformat(TTRN("%s cell", "%s cells", statistics.path_exit_count), format_number(statistics.path_exit_count)));
 
 	_show_value(smallest_value, has_cells);
@@ -375,7 +377,7 @@ TreeItem *EditorTileMapCellStatistics::_add_row(TreeItem *p_parent, const String
 	TreeItem *item = tree->create_item(p_parent);
 	item->set_metadata(0, p_key);
 	item->set_text(0, p_text);
-	item->set_text_overrun_behavior(0, TextServer::OVERRUN_TRIM_ELLIPSIS);
+	item->set_text_overrun_behavior(0, TextServer::OVERRUN_TRIM_ELLIPSIS_FORCE); // Without FORCE a short name is cut without "...".
 	item->set_text(1, format_number(p_cell_count));
 	item->set_text_alignment(1, HORIZONTAL_ALIGNMENT_RIGHT);
 	item->set_cell_mode(2, TreeItem::CELL_MODE_CUSTOM);
@@ -503,6 +505,11 @@ void EditorTileMapCellStatistics::_update_list_height() {
 	tree->set_v_scroll_enabled(item != nullptr);
 }
 
+void EditorTileMapCellStatistics::_list_resized() {
+	// Narrow: Share only takes the width of its text, so that names have room. Wide: its bar grows.
+	tree->set_column_custom_minimum_width(2, MIN(tree->get_size().width * 0.28, 112 * EDSCALE));
+}
+
 void EditorTileMapCellStatistics::_draw_picture(TreeItem *p_item, const Rect2 &p_rect) {
 	const Picture *picture = pictures.getptr(p_item->get_metadata(0));
 	if (!picture || picture->region.size.x <= 0 || picture->region.size.y <= 0) {
@@ -625,6 +632,7 @@ void EditorTileMapCellStatistics::_add_value(const String &p_name, Control *p_va
 	name_label->set_clip_text(true);
 	name_label->set_self_modulate(Color(1, 1, 1, 0.7));
 	p_value->set_h_size_flags(SIZE_EXPAND_FILL);
+	p_value->set_v_size_flags(SIZE_FILL); // A ProgressBar shrinks by default.
 	p_value->set_accessibility_name(p_name);
 	if (!p_tooltip.is_empty()) {
 		name_label->set_tooltip_text(p_tooltip);
@@ -681,8 +689,20 @@ void EditorTileMapCellStatistics::_notification(int p_what) {
 			pictures_button->set_button_icon(get_editor_theme_icon(SNAME("FileThumbnail")));
 			names_button->set_button_icon(get_editor_theme_icon(SNAME("FileList")));
 			hint_icon->set_texture(get_editor_theme_icon(SNAME("NodeInfo")));
-			tree->set_column_custom_minimum_width(1, 72 * EDSCALE);
-			tree->set_column_custom_minimum_width(2, 112 * EDSCALE);
+			// The icon has the height of the first line, which centers it there.
+			const real_t line_height = get_theme_font(SceneStringName(font), SNAME("Label"))->get_height(get_theme_font_size(SceneStringName(font_size), SNAME("Label")));
+			hint_icon->set_custom_minimum_size(Size2(0, line_height + 2 * get_theme_stylebox(CoreStringName(normal), SNAME("Label"))->get_margin(SIDE_TOP)));
+
+			const Ref<StyleBoxFlat> theme_fill = get_theme_stylebox(SNAME("fill"), SNAME("ProgressBar"));
+			Ref<StyleBoxFlat> fill;
+			if (theme_fill.is_valid()) {
+				fill = theme_fill->duplicate();
+			} else {
+				fill.instantiate(); // The classic theme has a texture.
+			}
+			// Translucent, so that the text on the bar can be read in a light and in a dark theme.
+			fill->set_bg_color(get_theme_color(SNAME("accent_color"), EditorStringName(Editor)) * Color(1, 1, 1, 0.45));
+			filled_bar->add_theme_style_override("fill", fill);
 			_queue_count(); // Icons, fonts and colors of the rows.
 		} break;
 	}
@@ -751,14 +771,15 @@ EditorTileMapCellStatistics::EditorTileMapCellStatistics() {
 	filled_value->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
 	filled_value->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
 	filled_value->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
-	filled_value->set_clip_text(true);
+	filled_value->set_theme_type_variation("LabelNoMargin");
 	filled_bar->add_child(filled_value);
-	filled_value->set_anchors_and_offsets_preset(PRESET_FULL_RECT);
+	filled_value->set_anchors_and_offsets_preset(PRESET_FULL_RECT, PRESET_MODE_MINSIZE, FILLED_MARGIN * EDSCALE);
 	path_exits_value = _add_text_value(TTRC("Path Exits"));
 	shown_with_button = memnew(OptionButton);
 	shown_with_button->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
 	shown_with_button->set_fit_to_longest_item(false);
 	shown_with_button->set_clip_text(true);
+	shown_with_button->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS_FORCE);
 	shown_with_button->connect(SceneStringName(item_selected), callable_mp(this, &EditorTileMapCellStatistics::_shown_with_selected));
 	_add_value(TTRC("Shown With"), shown_with_button, TTRC("The TileSet that gives pictures and names. Each layer that shows these cells can have its own."));
 	_show_value(shown_with_button, false);
@@ -778,6 +799,7 @@ EditorTileMapCellStatistics::EditorTileMapCellStatistics() {
 	tree->set_column_expand(1, false);
 	tree->set_column_expand(2, false);
 	tree->set_texture_filter(TEXTURE_FILTER_NEAREST);
+	tree->connect(SceneStringName(resized), callable_mp(this, &EditorTileMapCellStatistics::_list_resized));
 	tree->connect("item_collapsed", callable_mp(this, &EditorTileMapCellStatistics::_item_collapsed));
 	tree->connect("item_mouse_selected", callable_mp(this, &EditorTileMapCellStatistics::_row_clicked));
 	tree->connect("item_activated", callable_mp(this, &EditorTileMapCellStatistics::_row_activated)); // Enter.
