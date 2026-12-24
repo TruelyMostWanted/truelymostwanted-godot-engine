@@ -178,8 +178,12 @@ TEST_CASE("[SceneTree][CallablePad] REQ-1: A press calls the function, a new pad
 	CallablePad *pad = make_pad(Ref<NamedCalls>());
 	CHECK(Object::cast_to<Pad>(pad) != nullptr);
 	CHECK(ClassDB::can_instantiate("CallablePad"));
-	CHECK(pad->get("calls") == Variant());
-	CHECK(pad->get("calls_when_off") == Variant());
+	for (const StringName &property : { StringName("calls"), StringName("calls_when_off") }) {
+		bool valid = false;
+		const Variant value = pad->get(property, &valid);
+		CHECK(valid);
+		CHECK(value.is_null()); // An empty `Ref` is a null object, not `Variant()`.
+	}
 	{
 		MessageRecorder messages;
 		pad->press();
