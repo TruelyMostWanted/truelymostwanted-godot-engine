@@ -38,6 +38,7 @@
 #include "scene/resources/mesh.h"
 
 class Path3D;
+class TriangleMesh;
 
 // A texture band along the Path3D above it, with a mesh of its own from the baked points of the curve.
 class TexturePath3D : public GeometryInstance3D {
@@ -53,7 +54,7 @@ class TexturePath3D : public GeometryInstance3D {
 		real_t corner = 1.0; // The outside of a corner is longer by this factor.
 	};
 
-	static inline Ref<Shader> shaders[2]; // Index: shaded.
+	static inline Ref<Shader> shaders[2][2]; // Index: faces the camera, shaded.
 
 	double scroll_offset = 0.0;
 	double autoscroll = 0.0;
@@ -94,6 +95,8 @@ public:
 	// The mesh arrays of the band, empty if there is nothing to draw.
 	Array build_arrays() const;
 	Ref<ArrayMesh> get_band_mesh() const;
+	// The faces that a click hits. A band that faces the camera is as wide as a tube around the path, from every side.
+	Ref<TriangleMesh> generate_triangle_mesh() const;
 
 	void set_width(float p_width);
 	float get_width() const;

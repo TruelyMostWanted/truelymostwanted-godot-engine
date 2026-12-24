@@ -31,6 +31,7 @@
 #include "texture_path_3d.h"
 
 #include "core/config/engine.h"
+#include "core/math/triangle_mesh.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/3d/path_3d.h"
@@ -38,9 +39,11 @@
 #include "scene/resources/texture.h"
 
 void TexturePath3D::init_shaders() {
-	for (int i = 0; i < 2; i++) {
+	for (int i = 0; i < 4; i++) {
+		const bool faces_camera = i / 2;
+		const bool is_lit = i % 2;
 		String code = "shader_type spatial;\nrender_mode blend_mix, depth_prepass_alpha, cull_disabled";
-		if (i == 0) {
+		if (!is_lit) {
 			code += ", unshaded";
 		}
 		code += R"(;
@@ -55,7 +58,21 @@ void vertex() {
 				COLOR.rgb * (1.0 / 12.92),
 				lessThan(COLOR.rgb, vec3(0.04045)));
 	}
-}
+)";
+		if (faces_camera) {
+			code += R"(
+	// CUSTOM0: direction of the path, distance to the side.
+	mat4 view_to_model = inverse(MODELVIEW_MATRIX);
+	vec3 view_direction = VERTEX - view_to_model[3].xyz;
+	if (PROJECTION_MATRIX[3][3] != 0.0) {
+		view_direction = -view_to_model[2].xyz; // Orthogonal: the same for the whole band.
+	}
+	vec3 side = normalize(cross(view_direction, CUSTOM0.xyz));
+	VERTEX += CUSTOM0.w * side;
+	NORMAL = normalize(cross(side, CUSTOM0.xyz));
+)";
+		}
+		code += R"(}
 
 void fragment() {
 	vec4 albedo = texture(texture_albedo, UV) * COLOR;
@@ -63,14 +80,15 @@ void fragment() {
 	ALPHA = albedo.a;
 }
 )";
-		shaders[i].instantiate();
-		shaders[i]->set_code(code);
+		Ref<Shader> &shader = shaders[faces_camera][is_lit];
+		shader.instantiate();
+		shader->set_code(code);
 	}
 }
 
 void TexturePath3D::finish_shaders() {
-	for (Ref<Shader> &shader : shaders) {
-		shader.unref();
+	for (int i = 0; i < 4; i++) {
+		shaders[i / 2][i % 2].unref();
 	}
 }
 
@@ -100,12 +118,27 @@ void TexturePath3D::_update_mesh() {
 	}
 	dirty = false;
 
+	AABB custom_aabb; // Empty: the mesh knows its size.
 	mesh->clear_surfaces();
 	const Array arrays = build_arrays();
 	if (!arrays.is_empty()) {
-		mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays);
+		const PackedFloat32Array direction_and_side = arrays[Mesh::ARRAY_CUSTOM0]; // Empty for a flat band.
+		mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays, TypedArray<Array>(), Dictionary(), direction_and_side.is_empty() ? 0 : (Mesh::ARRAY_CUSTOM_RGBA_FLOAT << Mesh::ARRAY_FORMAT_CUSTOM0_SHIFT));
 		mesh->surface_set_material(0, material.is_valid() ? material : _get_default_material());
+
+		// The shader moves the corners away from the path, so the mesh does not know its size.
+		float widest = 0.0;
+		for (int i = 3; i < direction_and_side.size(); i += 4) {
+			widest = MAX(widest, direction_and_side[i]);
+		}
+		if (widest > 0.0) {
+			custom_aabb = mesh->get_aabb().grow(widest);
+		}
 	}
+	if (custom_aabb != mesh->get_custom_aabb()) {
+		mesh->set_custom_aabb(custom_aabb);
+	}
+	update_gizmos();
 }
 
 void TexturePath3D::_update_processing() {
@@ -116,7 +149,7 @@ Ref<Material> TexturePath3D::_get_default_material() {
 	if (default_material.is_null()) {
 		Ref<ShaderMaterial> built_in;
 		built_in.instantiate();
-		built_in->set_shader(shaders[shaded]);
+		built_in->set_shader(shaders[mesh_alignment == LineBase3D::MESH_ALIGNMENT_BILLBOARD][shaded]);
 		if (texture.is_valid()) {
 			built_in->set_shader_parameter("texture_albedo", texture);
 		}
@@ -194,8 +227,13 @@ bool TexturePath3D::_build_sections(LocalVector<Section> &r_sections) const {
 		section.normal = section.tangent.cross(section.left);
 
 		// Both neighbors keep their full width at a corner, up to twice the width.
-		const real_t along = section.left.dot(before.is_zero_approx() ? after : before);
-		section.corner = 1.0 / Math::sqrt(MAX(1.0 - along * along, 0.25));
+		const Vector3 neighbor = before.is_zero_approx() ? after : before;
+		real_t across = section.tangent.dot(neighbor); // Facing the camera: as if the bend is seen from above.
+		if (mesh_alignment == LineBase3D::MESH_ALIGNMENT_LOCAL) {
+			const real_t along = section.left.dot(neighbor);
+			across = Math::sqrt(MAX(1.0 - along * along, 0.0));
+		}
+		section.corner = 1.0 / MAX(across, (real_t)0.5);
 	}
 	return closed;
 }
@@ -227,6 +265,7 @@ Array TexturePath3D::build_arrays() const {
 		return Array();
 	}
 
+	const bool faces_camera = mesh_alignment == LineBase3D::MESH_ALIGNMENT_BILLBOARD;
 	const int count = sections.size();
 	const double total = sections[count - 1].distance;
 	const double tile = _get_tile_length(total, closed);
@@ -236,18 +275,21 @@ Array TexturePath3D::build_arrays() const {
 	PackedVector3Array vertices;
 	PackedVector3Array normals;
 	PackedFloat32Array tangents;
+	PackedFloat32Array direction_and_side;
 	PackedColorArray colors;
 	PackedVector2Array uvs;
 	PackedInt32Array indices;
 	vertices.resize(count * 2);
 	normals.resize(count * 2);
 	tangents.resize(count * 8);
+	direction_and_side.resize(faces_camera ? count * 8 : 0);
 	colors.resize(count * 2);
 	uvs.resize(count * 2);
 	indices.resize((count - 1) * 6);
 	Vector3 *vertices_ptrw = vertices.ptrw();
 	Vector3 *normals_ptrw = normals.ptrw();
 	float *tangents_ptrw = tangents.ptrw();
+	float *direction_and_side_ptrw = direction_and_side.ptrw();
 	Color *colors_ptrw = colors.ptrw();
 	Vector2 *uvs_ptrw = uvs.ptrw();
 	int32_t *indices_ptrw = indices.ptrw();
@@ -265,7 +307,16 @@ Array TexturePath3D::build_arrays() const {
 		// The left corner first, seen along the path from above.
 		for (int side = 0; side < 2; side++) {
 			const int vertex = i * 2 + side;
-			vertices_ptrw[vertex] = section.position + section.left * (side == 0 ? half_width : -half_width);
+			if (faces_camera) {
+				// Both corners lie on the path. The shader moves them to the side.
+				vertices_ptrw[vertex] = section.position;
+				direction_and_side_ptrw[vertex * 4 + 0] = section.tangent.x;
+				direction_and_side_ptrw[vertex * 4 + 1] = section.tangent.y;
+				direction_and_side_ptrw[vertex * 4 + 2] = section.tangent.z;
+				direction_and_side_ptrw[vertex * 4 + 3] = side == 0 ? -half_width : half_width;
+			} else {
+				vertices_ptrw[vertex] = section.position + section.left * (side == 0 ? half_width : -half_width);
+			}
 			normals_ptrw[vertex] = section.normal;
 			tangents_ptrw[vertex * 4 + 0] = section.tangent.x;
 			tangents_ptrw[vertex * 4 + 1] = section.tangent.y;
@@ -292,11 +343,60 @@ Array TexturePath3D::build_arrays() const {
 	arrays[Mesh::ARRAY_COLOR] = colors;
 	arrays[Mesh::ARRAY_TEX_UV] = uvs;
 	arrays[Mesh::ARRAY_INDEX] = indices;
+	if (faces_camera) {
+		arrays[Mesh::ARRAY_CUSTOM0] = direction_and_side;
+	}
 	return arrays;
 }
 
 Ref<ArrayMesh> TexturePath3D::get_band_mesh() const {
 	return mesh;
+}
+
+Ref<TriangleMesh> TexturePath3D::generate_triangle_mesh() const {
+	const Array arrays = build_arrays();
+	if (arrays.is_empty()) {
+		return Ref<TriangleMesh>();
+	}
+	const PackedVector3Array vertices = arrays[Mesh::ARRAY_VERTEX];
+	const PackedInt32Array indices = arrays[Mesh::ARRAY_INDEX];
+
+	Vector<Vector3> faces;
+	if (mesh_alignment == LineBase3D::MESH_ALIGNMENT_LOCAL) {
+		faces.resize(indices.size());
+		Vector3 *faces_ptrw = faces.ptrw();
+		for (int i = 0; i < indices.size(); i++) {
+			faces_ptrw[i] = vertices[indices[i]];
+		}
+	} else {
+		constexpr int TUBE_SIDES = 6;
+		const PackedVector3Array normals = arrays[Mesh::ARRAY_NORMAL];
+		const PackedFloat32Array direction_and_side = arrays[Mesh::ARRAY_CUSTOM0];
+		const auto get_tube_point = [&](int p_section, int p_side) {
+			const int vertex = p_section * 2 + 1;
+			const float *custom = direction_and_side.ptr() + vertex * 4;
+			return vertices[vertex] + normals[vertex].rotated(Vector3(custom[0], custom[1], custom[2]), Math::TAU * p_side / TUBE_SIDES) * custom[3];
+		};
+		const int segment_count = vertices.size() / 2 - 1;
+		faces.resize(segment_count * TUBE_SIDES * 6);
+		Vector3 *faces_ptrw = faces.ptrw();
+		for (int i = 0; i < segment_count; i++) {
+			for (int side = 0; side < TUBE_SIDES; side++) {
+				const Vector3 a = get_tube_point(i, side);
+				const Vector3 b = get_tube_point(i + 1, side);
+				const Vector3 c = get_tube_point(i, side + 1);
+				const Vector3 d = get_tube_point(i + 1, side + 1);
+				for (const Vector3 &corner : { a, b, c, c, b, d }) {
+					*faces_ptrw++ = corner;
+				}
+			}
+		}
+	}
+
+	Ref<TriangleMesh> triangle_mesh;
+	triangle_mesh.instantiate();
+	triangle_mesh->create(faces);
+	return triangle_mesh;
 }
 
 void TexturePath3D::_notification(int p_what) {
@@ -465,6 +565,7 @@ void TexturePath3D::set_mesh_alignment(LineBase3D::MeshAlignment p_alignment) {
 		return;
 	}
 	mesh_alignment = p_alignment;
+	default_material.unref();
 	_queue_update();
 	update_configuration_warnings();
 }
@@ -501,7 +602,8 @@ Ref<Material> TexturePath3D::get_material() const {
 }
 
 AABB TexturePath3D::get_aabb() const {
-	return mesh->get_aabb();
+	const AABB custom = mesh->get_custom_aabb();
+	return custom.has_surface() ? custom : mesh->get_aabb();
 }
 
 PackedStringArray TexturePath3D::get_configuration_warnings() const {
@@ -519,6 +621,10 @@ PackedStringArray TexturePath3D::get_configuration_warnings() const {
 
 	if (Object::cast_to<AtlasTexture>(texture.ptr())) {
 		warnings.push_back(RTR("This texture is a part of an atlas, and the band would show the whole atlas. Use a texture of its own."));
+	}
+
+	if (mesh_alignment == LineBase3D::MESH_ALIGNMENT_BILLBOARD && material.is_valid() && !Object::cast_to<ShaderMaterial>(material.ptr())) {
+		warnings.push_back(RTR("This material cannot face the camera. Use a ShaderMaterial with the code from the help, or set \"Mesh Alignment\" to Local."));
 	}
 
 	return warnings;

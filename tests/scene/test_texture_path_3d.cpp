@@ -36,6 +36,7 @@ TEST_FORCE_LINK(test_texture_path_3d)
 
 #include "core/config/engine.h"
 #include "core/math/geometry_2d.h"
+#include "core/math/triangle_mesh.h"
 #include "core/object/callable_mp.h"
 #include "core/object/message_queue.h"
 #include "scene/3d/path_3d.h"
@@ -426,6 +427,83 @@ TEST_CASE("[SceneTree][TexturePath3D] The built-in material and an own one") { /
 	scene.band->set_material(Ref<Material>());
 	scene.draw();
 	CHECK(mesh->surface_get_material(0) == bright);
+}
+
+TEST_CASE("[SceneTree][TexturePath3D] Flat or facing the camera") { // REQ-18
+	BandScene scene(make_straight());
+	const Ref<ArrayMesh> mesh = scene.band->get_band_mesh();
+	const uint64_t custom_mask = uint64_t(Mesh::ARRAY_FORMAT_CUSTOM0);
+	CHECK(scene.band->build_arrays()[Mesh::ARRAY_CUSTOM0].get_type() == Variant::NIL);
+	CHECK((uint64_t(mesh->surface_get_format(0)) & custom_mask) == 0);
+	CHECK(scene.band->get_aabb().position.distance_to(Vector3(-1, 0, -10)) < 0.001);
+	CHECK(scene.band->get_aabb().size.distance_to(Vector3(2, 0, 10)) < 0.001);
+
+	scene.band->set_mesh_alignment(LineBase3D::MESH_ALIGNMENT_BILLBOARD);
+	scene.draw();
+	const BandArrays arrays = scene.build();
+	const PackedFloat32Array direction_and_side = scene.band->build_arrays()[Mesh::ARRAY_CUSTOM0];
+	const int count = arrays.vertices.size();
+	REQUIRE(direction_and_side.size() == count * 4);
+	bool on_path = true;
+	bool along_path = true;
+	bool full_width = true;
+	for (int i = 0; i < count; i++) {
+		const float *custom = direction_and_side.ptr() + i * 4;
+		on_path = on_path && Math::is_zero_approx(arrays.vertices[i].x) && Math::is_zero_approx(arrays.vertices[i].y);
+		along_path = along_path && Vector3(custom[0], custom[1], custom[2]).is_equal_approx(Vector3(0, 0, -1));
+		full_width = full_width && Math::is_equal_approx(custom[3], i % 2 == 0 ? -1.0f : 1.0f);
+	}
+	CHECK(on_path);
+	CHECK(along_path);
+	CHECK(full_width);
+	CHECK((uint64_t(mesh->surface_get_format(0)) & custom_mask) != 0);
+
+	// The band is as large as it can get from any side.
+	CHECK(scene.band->get_aabb().position.distance_to(Vector3(-1, -1, -11)) < 0.001);
+	CHECK(scene.band->get_aabb().size.distance_to(Vector3(2, 2, 12)) < 0.001);
+
+	const Ref<ShaderMaterial> built_in = mesh->surface_get_material(0);
+	REQUIRE(built_in.is_valid());
+	CHECK(built_in->get_shader()->get_code().contains("CUSTOM0"));
+
+	// Without a line nothing is left of its size.
+	scene.path->set_curve(Ref<Curve3D>());
+	scene.draw();
+	CHECK_FALSE(scene.band->get_aabb().has_surface());
+}
+
+TEST_CASE("[SceneTree][TexturePath3D] An own material that cannot face the camera gives a warning") { // REQ-18
+	BandScene scene(make_straight());
+	scene.band->set_material(memnew(StandardMaterial3D));
+	CHECK(scene.band->get_configuration_warnings().is_empty());
+	scene.band->set_mesh_alignment(LineBase3D::MESH_ALIGNMENT_BILLBOARD);
+	CHECK(scene.band->get_configuration_warnings().size() == 1);
+	scene.band->set_material(memnew(ShaderMaterial));
+	CHECK(scene.band->get_configuration_warnings().is_empty());
+}
+
+TEST_CASE("[SceneTree][TexturePath3D] A click hits the band") { // REQ-23
+	BandScene scene(make_straight());
+	Vector3 position;
+	Vector3 normal;
+
+	const Ref<TriangleMesh> flat = scene.band->generate_triangle_mesh();
+	REQUIRE(flat.is_valid());
+	CHECK(flat->intersect_ray(Vector3(0.9, 5, -5), Vector3(0, -1, 0), position, normal));
+	CHECK_FALSE(flat->intersect_ray(Vector3(1.1, 5, -5), Vector3(0, -1, 0), position, normal));
+	CHECK_FALSE(flat->intersect_ray(Vector3(5, 0.5, -5), Vector3(-1, 0, 0), position, normal));
+
+	// Facing the camera, it has its width from above and from the side.
+	scene.band->set_mesh_alignment(LineBase3D::MESH_ALIGNMENT_BILLBOARD);
+	const Ref<TriangleMesh> facing = scene.band->generate_triangle_mesh();
+	REQUIRE(facing.is_valid());
+	CHECK(facing->intersect_ray(Vector3(0.8, 5, -5), Vector3(0, -1, 0), position, normal));
+	CHECK(facing->intersect_ray(Vector3(5, 0.8, -5), Vector3(-1, 0, 0), position, normal));
+	CHECK_FALSE(facing->intersect_ray(Vector3(1.1, 5, -5), Vector3(0, -1, 0), position, normal));
+	CHECK_FALSE(facing->intersect_ray(Vector3(5, 1.1, -5), Vector3(-1, 0, 0), position, normal));
+
+	scene.path->set_curve(Ref<Curve3D>());
+	CHECK(scene.band->generate_triangle_mesh().is_null());
 }
 
 TEST_CASE("[SceneTree][TexturePath3D] Without up directions the Y axis is up") { // REQ-20
