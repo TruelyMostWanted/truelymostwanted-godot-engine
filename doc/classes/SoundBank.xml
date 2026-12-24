@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SoundBank" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A file that maps names to sounds.
+	</brief_description>
+	<description>
+		Use a [SoundBank] for a set of sounds that belong together, such as a drum kit. Many pads and scripts share it. Swap the file and the same pads play another kit. All sounds are loaded together with the bank, so the first hit does not wait for the disk. Keep long music out of it, above all on the web.
+		A [SoundBank] does not play. A script can play one of its sounds with [method AudioMixerServer.play_one_shot]:
+		[codeblocks]
+		[gdscript]
+		var drums: SoundBank = load("res://audio/drums.tres")
+
+		func play_without_pad():
+			AudioMixerServer.play_one_shot(&amp;"sfx", drums.sounds[&amp;"drum_1"])
+		[/gdscript]
+		[csharp]
+		private SoundBank _drums = ResourceLoader.Load&lt;SoundBank&gt;(path: "res://audio/drums.tres");
+
+		public void PlayWithoutPad()
+		{
+			AudioMixerServer.PlayOneShot(channel: "sfx", stream: _drums.Sounds["drum_1"]);
+		}
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] Change it from the main thread only.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="sounds" type="Dictionary[StringName, AudioStream]" setter="set_sounds" getter="get_sounds" default="{}">
+			The sounds by name. Upper and lower case matter. A script can add and remove entries, pads look at the next press. Use [method Dictionary.has] and [method Dictionary.get] to ask for a name that may be missing.
+			An entry without a sound, or with an empty name, can be saved, because the inspector creates it first. A pad that plays it gives an error. A value that is no [AudioStream] is refused by the dictionary with an error.
+		</member>
+	</members>
+</class>
