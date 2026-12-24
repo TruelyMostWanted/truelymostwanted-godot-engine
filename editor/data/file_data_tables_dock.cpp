@@ -182,7 +182,7 @@ bool FileDataTablesDock::can_open_automatically(const Object *p_object) {
 	if (EditorDataDocument::is_table_resource(p_object)) {
 		// A catalog at any size; the Subtitles dock edits subtitles; the others are converted to a table, so not a large one.
 		const String path = Object::cast_to<Resource>(p_object)->get_path();
-		const bool large = !Object::cast_to<LocalizationCatalog>(p_object) && path.is_resource_file() && FileAccess::exists(path) && int64_t(FileAccess::get_size(path)) > EditorDataDocument::get_max_file_size();
+		const bool large = !Object::cast_to<LocalizationCatalog>(p_object) && path.is_resource_file() && FileAccess::exists(path) && int64_t(FileAccess::get_size(path)) > EditorDataDocument::get_max_file_size(EditorDataDocument::get_limit_format_of_path(path));
 		return !large && !Object::cast_to<Subtitle>(p_object);
 	}
 	if (!EditorDataDocument::is_text_resource(p_object)) {
@@ -946,7 +946,7 @@ void FileDataTablesDock::_reload_binary(OpenFile &p_file) {
 	p_file.table_id = String();
 	EditorDataDocument::release_history(p_file.history_id);
 	p_file.history_id = EditorDataDocument::create_history_id(); // No document: the dock owns the history of a binary file.
-	p_file.too_large = FileAccess::exists(_get_path(p_file)) && int64_t(FileAccess::get_size(_get_path(p_file))) > EditorDataDocument::get_max_file_size();
+	p_file.too_large = FileAccess::exists(_get_path(p_file)) && int64_t(FileAccess::get_size(_get_path(p_file))) > EditorDataDocument::get_max_file_size("Binary");
 	p_file.binary_read = false;
 	p_file.binary_error = String();
 	p_file.binary_saved.clear();
@@ -1510,7 +1510,8 @@ void FileDataTablesDock::_update_grid() {
 	grid->set_visible(false);
 	empty_box->set_visible(true);
 	if (!file && !elsewhere_path.is_empty() && EditorDataDocument::is_above_document_limit(elsewhere_path)) {
-		_show_empty(vformat(TTR("%s is too large to show here (%s)."), elsewhere_path.get_file(), String::humanize_size(FileAccess::get_size(elsewhere_path))), EditorDataDocument::get_too_large_hint(), false);
+		const int64_t size = FileAccess::get_size(elsewhere_path);
+		_show_empty(vformat(TTR("%s is too large to show here (%s)."), elsewhere_path.get_file(), String::humanize_size(size)), EditorDataDocument::get_too_large_hint(EditorDataDocument::get_limit_format_of_path(elsewhere_path), size), false);
 		return;
 	}
 	if (!file && !elsewhere_path.is_empty()) {
@@ -1524,7 +1525,8 @@ void FileDataTablesDock::_update_grid() {
 	if (file->too_large) {
 		const String path = _get_path(*file);
 		const int64_t size = file->binary.is_valid() || (path.is_resource_file() && FileAccess::exists(path)) ? FileAccess::get_size(path) : int64_t(EditorDataDocument::get_text_of(file->file.ptr()).utf8().length());
-		_show_empty(vformat(TTR("This file is too large to show here (%s)."), String::humanize_size(size)), EditorDataDocument::get_too_large_hint(), false);
+		const String format = file->binary.is_valid() ? String("Binary") : EditorDataDocument::get_limit_format_of(file->file);
+		_show_empty(vformat(TTR("This file is too large to show here (%s)."), String::humanize_size(size)), EditorDataDocument::get_too_large_hint(format, size), false);
 		return;
 	}
 	if (file->binary.is_valid()) {
