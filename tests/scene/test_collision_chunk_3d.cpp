@@ -50,6 +50,7 @@ TEST_FORCE_LINK(test_collision_chunk_3d)
 #include "scene/resources/3d/box_shape_3d.h"
 #include "scene/resources/3d/sphere_shape_3d.h"
 #include "scene/resources/3d/world_3d.h"
+#include "scene/resources/packed_scene.h"
 #include "scene/resources/physics_material.h"
 #include "servers/physics_3d/physics_server_3d.h"
 #include "servers/physics_3d/physics_server_3d_dummy.h"
@@ -148,6 +149,15 @@ TEST_CASE("[SceneTree][CollisionChunk3D] Properties of the node") {
 	CollisionChunk3D *chunk = memnew(CollisionChunk3D);
 	CHECK(chunk->is_enabled());
 	CHECK(chunk->get_size() == Vector3(20, 20, 20));
+	CHECK(chunk->get_collider_groups().is_empty());
+
+	TypedArray<StringName> groups;
+	groups.push_back(StringName("wood"));
+	chunk->set_collider_groups(groups);
+	groups.push_back(StringName("stone"));
+	CHECK(chunk->get_collider_groups().size() == 1);
+	chunk->get_collider_groups().push_back(StringName("stone"));
+	CHECK_MESSAGE(chunk->get_collider_groups().size() == 1, "The returned list is a copy.");
 
 	chunk->set_size(Vector3(6, 3, 2));
 	ERR_PRINT_OFF;
@@ -366,7 +376,7 @@ TEST_CASE("[SceneTree][CollisionChunk3D] REQ-5 A wall that a script may know sta
 		CHECK_MESSAGE(test.bake() == CollisionChunk3D::SKIP_REASON_NONE, "Groups of the engine do not count.");
 		test.box->add_to_group("wood");
 		CHECK(test.bake() == CollisionChunk3D::SKIP_REASON_TAGGED);
-		CHECK(test.detail() == CollisionChunk3D::SKIP_DETAIL_IN_GROUP);
+		CHECK(test.detail() == CollisionChunk3D::SKIP_DETAIL_SHAPE_IN_GROUP);
 	}
 }
 
@@ -849,6 +859,470 @@ TEST_CASE("[SceneTree][CollisionChunk3D] REQ-20 A wall that cannot be joined wit
 	CHECK(chunk->get_shape_count() == 1);
 
 	memdelete(level);
+}
+
+// Five walls in a row, all merged.
+struct ChangeLevel {
+	Node3D *level = nullptr;
+	StaticBody3D *walls[5] = {};
+	CollisionChunk3D *chunk = nullptr;
+
+	// Returns the hit object at the place of a wall.
+	Object *hit(int p_wall) const {
+		SceneTree::get_singleton()->flush_transform_notifications();
+		return _get_collider(level->to_global(Vector3(p_wall + 0.1, 0.1, 0.1)));
+	}
+
+	int count_reason(CollisionChunk3D::SkipReason p_reason) const {
+		int count = 0;
+		for (const Variant &body : chunk->get_skipped_bodies()) {
+			count += chunk->get_skip_reason(Object::cast_to<StaticBody3D>(body)) == p_reason ? 1 : 0;
+		}
+		return count;
+	}
+
+	ChangeLevel() {
+		level = _add_level();
+		for (int i = 0; i < 5; i++) {
+			walls[i] = _add_wall(level, Vector3(i, 0, 0));
+		}
+		chunk = _add_chunk(level, Vector3(), Vector3(20, 20, 20));
+		_flush();
+		CHECK(chunk->get_shape_count() == 1);
+		chunk->connect("baked", callable_mp_static(&_on_baked));
+		baked_calls = 0;
+	}
+
+	~ChangeLevel() {
+		memdelete(level);
+	}
+};
+
+TEST_CASE("[SceneTree][CollisionChunk3D] REQ-11 A wall that changes gets its own collider back and leaves nothing behind") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	ChangeLevel test;
+
+	SUBCASE("Moved") {
+		test.walls[2]->set_position(Vector3(2, 5, 0));
+		CHECK_MESSAGE(_get_collider(Vector3(2.1, 5.1, 0.1)) == test.walls[2], "It is solid at once, before the build.");
+		_flush();
+		CHECK(baked_calls == 1);
+		CHECK(test.hit(2) == nullptr);
+		CHECK(test.hit(1) == test.chunk);
+		CHECK(test.hit(3) == test.chunk);
+		CHECK(test.chunk->get_shape_count() == 2);
+		CHECK(test.chunk->get_merged_bodies().size() == 4);
+		CHECK(test.chunk->get_skip_reason(test.walls[2]) == CollisionChunk3D::SKIP_REASON_CHANGED);
+	}
+
+	SUBCASE("Other layer") {
+		test.walls[4]->set_collision_layer(2);
+		CHECK_FALSE(test.walls[4]->is_chunk_resting());
+		_flush();
+		CHECK(test.hit(4) == test.walls[4]);
+		CHECK(test.hit(3) == test.chunk);
+		CHECK(test.count_reason(CollisionChunk3D::SKIP_REASON_CHANGED) == 1);
+	}
+
+	SUBCASE("Larger box") {
+		const Ref<BoxShape3D> box = Object::cast_to<CollisionShape3D>(test.walls[4]->get_child(0))->get_shape();
+		box->set_size(Vector3(1, 5, 1));
+		_flush();
+		CHECK(_get_collider(Vector3(4.1, 2.1, 0.1)) == test.walls[4]);
+		CHECK(test.hit(3) == test.chunk);
+	}
+
+	SUBCASE("Switched off shape") {
+		Object::cast_to<CollisionShape3D>(test.walls[0]->get_child(0))->set_disabled(true);
+		_flush();
+		CHECK(test.hit(0) == nullptr);
+		CHECK(test.hit(1) == test.chunk);
+	}
+
+	SUBCASE("Deleted") {
+		memdelete(test.walls[2]);
+		_flush();
+		CHECK(test.hit(2) == nullptr);
+		CHECK(test.hit(1) == test.chunk);
+		CHECK(test.chunk->get_merged_bodies().size() == 4);
+		CHECK_MESSAGE(test.chunk->get_skipped_bodies().is_empty(), "Freed bodies are not in the list.");
+	}
+
+	SUBCASE("Taken out of the tree and put back") {
+		test.level->remove_child(test.walls[2]);
+		_flush();
+		CHECK(test.hit(2) == nullptr);
+		test.level->add_child(test.walls[2]);
+		_flush();
+		CHECK(test.hit(2) == test.walls[2]);
+		CHECK(baked_calls == 1);
+	}
+
+	SUBCASE("Without a neighbor, the walls left are single again") {
+		memdelete(test.walls[0]);
+		memdelete(test.walls[4]);
+		test.walls[2]->set_collision_mask(3);
+		_flush();
+		CHECK_MESSAGE(baked_calls == 1, "Several walls in one frame cause one build.");
+		CHECK(test.chunk->get_shape_count() == 0);
+		CHECK(test.count_reason(CollisionChunk3D::SKIP_REASON_NO_GAIN) == 2);
+		CHECK(test.hit(1) == test.walls[1]);
+		CHECK(test.hit(2) == test.walls[2]);
+		CHECK(test.hit(3) == test.walls[3]);
+	}
+}
+
+TEST_CASE("[SceneTree][CollisionChunk3D] REQ-12 A wall that moves in every frame causes one build") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	ChangeLevel test;
+	for (int i = 1; i <= 10; i++) {
+		test.walls[4]->set_position(Vector3(4, i * 0.2, 0));
+		_flush();
+		CHECK(_get_collider(Vector3(4.1, i * 0.2 + 0.1, 0.1)) == test.walls[4]);
+	}
+	CHECK(baked_calls == 1);
+	CHECK(test.chunk->get_merged_bodies().size() == 4);
+}
+
+TEST_CASE("[SceneTree][CollisionChunk3D] REQ-12 A level that moves as a whole builds nothing again") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	ChangeLevel test;
+	for (int i = 1; i <= 10; i++) {
+		test.level->set_position(Vector3(i * 12.34, i * -7.3, i));
+		test.level->set_rotation(Vector3(0, i * 0.37, 0.2));
+		_flush();
+		CHECK(test.hit(0) == test.chunk);
+		CHECK(test.hit(4) == test.chunk);
+	}
+	CHECK(baked_calls == 0);
+	CHECK(test.chunk->get_merged_bodies().size() == 5);
+
+	// One wall moves in the same frame as the level.
+	test.level->set_position(Vector3(10, 10, 10));
+	test.walls[4]->set_position(Vector3(4, 5, 0));
+	_flush();
+	CHECK(baked_calls == 1);
+	CHECK(test.chunk->get_skip_reason(test.walls[4]) == CollisionChunk3D::SKIP_REASON_CHANGED);
+	CHECK(test.chunk->get_merged_bodies().size() == 4);
+	CHECK(test.hit(4) == nullptr);
+}
+
+TEST_CASE("[SceneTree][CollisionChunk3D] REQ-13 bake() takes in new walls, changed walls and a new size") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	ChangeLevel test;
+	StaticBody3D *added = _add_wall(test.level, Vector3(5, 0, 0));
+	test.walls[2]->set_position(Vector3(2, 5, 0));
+	_flush();
+	test.walls[2]->set_position(Vector3(2, 0, 0));
+	_flush();
+	CHECK_MESSAGE(baked_calls == 1, "It stays out, also back at its place.");
+	CHECK(test.hit(2) == test.walls[2]);
+	CHECK(test.chunk->get_skip_reason(added) == CollisionChunk3D::SKIP_REASON_OUTSIDE);
+
+	test.chunk->bake();
+	test.chunk->bake();
+	_flush();
+	CHECK_MESSAGE(baked_calls == 2, "Several calls in one frame build once.");
+	CHECK(test.chunk->get_merged_bodies().size() == 6);
+	CHECK(test.chunk->get_shape_count() == 1);
+	CHECK(test.chunk->get_skipped_bodies().is_empty());
+	CHECK(test.hit(2) == test.chunk);
+	CHECK(test.hit(5) == test.chunk);
+
+	test.chunk->set_size(Vector3(5, 5, 5));
+	_flush();
+	CHECK_MESSAGE(baked_calls == 2, "A new size waits for the next call.");
+	test.chunk->bake();
+	_flush();
+	CHECK(test.chunk->get_merged_bodies().size() == 3);
+	CHECK(test.hit(5) == added);
+}
+
+static TypedArray<StringName> _make_groups(const Vector<String> &p_names) {
+	TypedArray<StringName> groups;
+	for (const String &name : p_names) {
+		groups.push_back(StringName(name));
+	}
+	return groups;
+}
+
+// The hidden colliders of the groups.
+static Vector<StaticBody3D *> _get_colliders(const Node *p_chunk) {
+	Vector<StaticBody3D *> colliders;
+	for (int i = 0; i < p_chunk->get_child_count(true); i++) {
+		StaticBody3D *collider = Object::cast_to<StaticBody3D>(p_chunk->get_child(i, true));
+		if (collider) {
+			colliders.push_back(collider);
+		}
+	}
+	return colliders;
+}
+
+// Three rows of three walls that all touch: wood at z = 0, stone at z = 1, and z = 2 without a group.
+struct GroupLevel {
+	Node3D *level = nullptr;
+	StaticBody3D *walls[3][3] = {};
+	CollisionChunk3D *chunk = nullptr;
+
+	Object *hit(int p_row, int p_column) const {
+		SceneTree::get_singleton()->flush_transform_notifications();
+		return _get_collider(level->to_global(Vector3(p_column + 0.1, 0.1, p_row + 0.1)));
+	}
+
+	StaticBody3D *hit_body(int p_row, int p_column) const {
+		return Object::cast_to<StaticBody3D>(hit(p_row, p_column));
+	}
+
+	GroupLevel() {
+		level = _add_level();
+		for (int row = 0; row < 3; row++) {
+			for (int column = 0; column < 3; column++) {
+				walls[row][column] = _add_wall(level, Vector3(column, 0, row));
+				if (row < 2) {
+					walls[row][column]->add_to_group(row == 0 ? "wood" : "stone");
+				}
+			}
+		}
+		chunk = _add_chunk(level, Vector3(), Vector3(20, 20, 20));
+		chunk->set_collider_groups(_make_groups({ "wood", "stone" }));
+		_flush();
+		CHECK(chunk->get_shape_count() == 3);
+		CHECK(chunk->get_merged_bodies().size() == 9);
+		chunk->connect("baked", callable_mp_static(&_on_baked));
+		baked_calls = 0;
+	}
+
+	~GroupLevel() {
+		memdelete(level);
+	}
+};
+
+TEST_CASE("[SceneTree][CollisionChunk3D] REQ-16 The hidden colliders are neither saved nor duplicated") {
+	GroupLevel test;
+	CHECK(_get_colliders(test.chunk).size() == 2);
+	CHECK(test.chunk->get_child_count(false) == 0);
+
+	test.chunk->set_owner(test.level);
+	Ref<PackedScene> scene;
+	scene.instantiate();
+	REQUIRE(scene->pack(test.level) == OK);
+	CHECK_MESSAGE(scene->get_state()->get_node_count() == 2, "The level and the chunk.");
+
+	Node *copy = test.chunk->duplicate();
+	REQUIRE(copy != nullptr);
+	CHECK(_get_colliders(copy).is_empty());
+	memdelete(copy);
+}
+
+TEST_CASE("[SceneTree][CollisionChunk3D] REQ-25 Each listed group gets a collider that tells the group") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	GroupLevel test;
+	StaticBody3D *wood = test.hit_body(0, 0);
+	StaticBody3D *stone = test.hit_body(1, 0);
+	REQUIRE(wood != nullptr);
+	REQUIRE(stone != nullptr);
+	CHECK(wood->get_parent() == test.chunk);
+	CHECK(wood->is_in_group("wood"));
+	CHECK_FALSE(wood->is_in_group("stone"));
+	CHECK(stone->get_parent() == test.chunk);
+	CHECK(stone->is_in_group("stone"));
+	CHECK(test.hit(0, 2) == wood);
+	CHECK(test.hit(1, 2) == stone);
+	CHECK(test.hit(2, 0) == test.chunk);
+
+	SUBCASE("They follow the parent, not the chunk") {
+		test.level->set_position(Vector3(30, 10, 0));
+		CHECK(test.hit(0, 0) == wood);
+		test.chunk->set_position(Vector3(5, 5, 5));
+		CHECK(test.hit(0, 0) == wood);
+		CHECK(baked_calls == 0);
+	}
+
+	SUBCASE("A lost wall and bake() keep the same collider") {
+		test.walls[0][2]->set_position(Vector3(2, 5, 0));
+		_flush();
+		CHECK(test.hit(0, 0) == wood);
+		CHECK(test.hit(0, 2) == nullptr);
+		CHECK(test.chunk->get_skip_reason(test.walls[0][2]) == CollisionChunk3D::SKIP_REASON_CHANGED);
+
+		test.walls[0][2]->set_position(Vector3(2, 0, 0));
+		test.chunk->bake();
+		_flush();
+		CHECK(test.hit(0, 2) == wood);
+		CHECK(_get_colliders(test.chunk).size() == 2);
+	}
+
+	SUBCASE("A new list waits for bake()") {
+		test.chunk->set_collider_groups(_make_groups({ "stone" }));
+		_flush();
+		CHECK(baked_calls == 0);
+		CHECK(test.hit(0, 0) == wood);
+		test.chunk->bake();
+		_flush();
+		CHECK(test.hit(0, 0) == test.walls[0][0]);
+		CHECK(test.hit(1, 0) == stone);
+		CHECK(_get_colliders(test.chunk).size() == 1);
+	}
+
+	SUBCASE("Switched off, every wall has its own collider again") {
+		test.chunk->set_enabled(false);
+		_flush();
+		CHECK(test.hit(0, 0) == test.walls[0][0]);
+		CHECK(_get_colliders(test.chunk).is_empty());
+	}
+
+	SUBCASE("Taken out of the tree and put back") {
+		test.level->remove_child(test.chunk);
+		CHECK(_get_colliders(test.chunk).is_empty());
+		CHECK(test.hit(0, 0) == test.walls[0][0]);
+		test.level->add_child(test.chunk);
+		_flush();
+		CHECK(_get_colliders(test.chunk).size() == 2);
+		REQUIRE(test.hit_body(0, 0) != nullptr);
+		CHECK(test.hit_body(0, 0)->get_parent() == test.chunk);
+	}
+
+	SUBCASE("Deleted with the chunk") {
+		memdelete(test.chunk);
+		CHECK(test.hit(0, 0) == test.walls[0][0]);
+	}
+}
+
+TEST_CASE("[SceneTree][CollisionChunk3D] REQ-26 A wall in a group that is not listed, or in two listed ones, stays single") {
+	SkipLevel test;
+	test.wall->add_to_group("wood");
+	CHECK_MESSAGE(test.bake() == CollisionChunk3D::SKIP_REASON_GROUP, "The list is empty.");
+	CHECK(test.detail() == CollisionChunk3D::SKIP_DETAIL_GROUP_NOT_LISTED);
+
+	test.wall->add_to_group("stone");
+	test.chunk->set_collider_groups(_make_groups({ "stone" }));
+	CHECK_MESSAGE(test.bake() == CollisionChunk3D::SKIP_REASON_GROUP, "One group is listed, the other one is not.");
+	CHECK(test.detail() == CollisionChunk3D::SKIP_DETAIL_GROUP_NOT_LISTED);
+
+	test.chunk->set_collider_groups(_make_groups({ "stone", "wood" }));
+	CHECK(test.bake() == CollisionChunk3D::SKIP_REASON_GROUP);
+	CHECK(test.detail() == CollisionChunk3D::SKIP_DETAIL_TWO_GROUPS);
+
+	test.wall->set_meta("damage", 3);
+	CHECK_MESSAGE(test.bake() == CollisionChunk3D::SKIP_REASON_TAGGED, "The first reason counts.");
+	test.wall->remove_meta("damage");
+
+	test.wall->remove_from_group("wood");
+	test.wall->remove_from_group("stone");
+	test.wall->add_to_group("_engine");
+	test.level->add_to_group("metal");
+	CHECK_MESSAGE(test.bake() == CollisionChunk3D::SKIP_REASON_NONE, "Reserved groups and groups of the parent do not count.");
+}
+
+TEST_CASE("[SceneTree][CollisionChunk3D] REQ-27 Walls of one group with other values keep them and still tell the group") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	GroupLevel test;
+	Ref<PhysicsMaterial> ice;
+	ice.instantiate();
+	ice->set_friction(0.1);
+	for (StaticBody3D *wall : test.walls[1]) {
+		wall->remove_from_group("stone");
+		wall->add_to_group("wood");
+		wall->set_collision_layer(4);
+		wall->set_collision_mask(2);
+		wall->set_collision_priority(2.0);
+		wall->set_physics_material_override(ice);
+	}
+	test.chunk->bake();
+	_flush();
+
+	StaticBody3D *plain = test.hit_body(0, 0);
+	StaticBody3D *slippery = test.hit_body(1, 0);
+	REQUIRE(plain != nullptr);
+	REQUIRE(slippery != nullptr);
+	CHECK(plain != slippery);
+	CHECK(plain->get_parent() == test.chunk);
+	CHECK(slippery->get_parent() == test.chunk);
+	CHECK(plain->is_in_group("wood"));
+	CHECK(slippery->is_in_group("wood"));
+	CHECK(plain->get_collision_layer() == 1);
+	CHECK(plain->get_physics_material_override().is_null());
+	CHECK(slippery->get_collision_layer() == 4);
+	CHECK(slippery->get_collision_mask() == 2);
+	CHECK(slippery->get_collision_priority() == doctest::Approx(2.0));
+	CHECK(slippery->get_physics_material_override() == ice);
+	CHECK(_get_colliders(test.chunk).size() == 2);
+}
+
+TEST_CASE("[SceneTree][CollisionChunk3D] REQ-28 The walls of a group are solid again if a script frees its collider") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	GroupLevel test;
+	StaticBody3D *wood = test.hit_body(0, 0);
+	StaticBody3D *stone = test.hit_body(1, 0);
+	REQUIRE(wood != nullptr);
+	REQUIRE(wood->get_parent() == test.chunk);
+
+	SUBCASE("Freed") {
+		memdelete(wood);
+	}
+	SUBCASE("Taken away") {
+		test.chunk->remove_child(wood); // The chunk frees it.
+	}
+	_flush();
+	CHECK(baked_calls == 1);
+	for (int column = 0; column < 3; column++) {
+		CHECK(test.hit(0, column) == test.walls[0][column]);
+		CHECK(test.chunk->get_skip_reason(test.walls[0][column]) == CollisionChunk3D::SKIP_REASON_CHANGED);
+	}
+	CHECK(test.hit(1, 0) == stone);
+	CHECK(test.hit(2, 0) == test.chunk);
+	CHECK(test.chunk->get_shape_count() == 2);
+
+	test.chunk->bake();
+	_flush();
+	REQUIRE(test.hit_body(0, 0) != nullptr);
+	CHECK(test.hit_body(0, 0)->get_parent() == test.chunk);
+	CHECK(test.hit_body(0, 0)->is_in_group("wood"));
+	CHECK(test.chunk->get_shape_count() == 3);
+}
+
+TEST_CASE("[SceneTree][CollisionChunk3D] REQ-29 Empty, double and reserved names in the list do no harm") {
+	GroupLevel test;
+	CHECK(test.chunk->get_configuration_warnings().is_empty());
+	test.walls[2][0]->add_to_group("_reserved");
+	const Vector<Vector<String>> lists = { { "", "wood", "stone" }, { "wood", "stone", "wood" }, { "wood", "_reserved", "stone" } };
+	for (const Vector<String> &list : lists) {
+		test.chunk->set_collider_groups(_make_groups(list));
+		test.chunk->bake();
+		_flush();
+		CHECK(test.chunk->get_merged_bodies().size() == 9);
+		CHECK(test.chunk->get_shape_count() == 3);
+		CHECK(_get_colliders(test.chunk).size() == 2);
+		REQUIRE(test.chunk->get_configuration_warnings().size() == 1);
+		CHECK(test.chunk->get_configuration_warnings()[0].begins_with("Collider Groups has"));
+	}
+
+	test.chunk->set_collider_groups(_make_groups({ "wood", "stone", "nobody" }));
+	test.chunk->bake();
+	_flush();
+	CHECK_MESSAGE(test.chunk->get_configuration_warnings().is_empty(), "A group without walls is no mistake.");
+	CHECK(test.chunk->get_merged_bodies().size() == 9);
 }
 
 } // namespace TestCollisionChunk3D

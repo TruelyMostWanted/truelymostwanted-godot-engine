@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/variant/typed_array.h"
 #include "scene/3d/physics/box_joiner_3d.h"
 #include "scene/3d/physics/static_body_3d.h"
 #include "scene/resources/3d/box_shape_3d.h"
@@ -50,6 +51,7 @@ public:
 		SKIP_REASON_SURFACE_VELOCITY,
 		SKIP_REASON_CHANGED,
 		SKIP_REASON_NO_GAIN,
+		SKIP_REASON_GROUP,
 	};
 
 	// What exactly the reason is, for the texts of the editor. Not exposed to scripts.
@@ -60,10 +62,12 @@ public:
 		SKIP_DETAIL_NODE_TAG,
 		SKIP_DETAIL_SIGNAL,
 		SKIP_DETAIL_EXCEPTION,
-		SKIP_DETAIL_IN_GROUP,
+		SKIP_DETAIL_SHAPE_IN_GROUP,
 		SKIP_DETAIL_NO_BOX,
 		SKIP_DETAIL_BROKEN,
 		SKIP_DETAIL_NO_SHAPE,
+		SKIP_DETAIL_GROUP_NOT_LISTED,
+		SKIP_DETAIL_TWO_GROUPS,
 	};
 
 private:
@@ -84,6 +88,7 @@ private:
 		real_t margin = 0;
 		real_t solver_bias = 0;
 		bool ray_pickable = false; // A hidden wall is not.
+		StringName group; // Empty for walls without a group.
 
 		static uint32_t hash(const ChunkBodyKey &p_key);
 		bool operator==(const ChunkBodyKey &p_key) const;
@@ -103,12 +108,15 @@ private:
 	struct ChunkShape {
 		Box box; // In the space of `frame`.
 		Ref<BoxShape3D> shape; // Not in the editor.
+		uint32_t shape_owner = 0; // Only of the collider of a group.
+		RID debug_instance; // For "Visible Collision Shapes". The collider of a group draws its own shapes.
 	};
 
 	// The collider of all boxes with one key.
 	struct ChunkBody {
 		ChunkBodyKey key;
 		RID body; // Not in the editor, there the boxes are only shown.
+		ObjectID collider; // The hidden node of a group. It owns `body` then.
 		LocalVector<ChunkShape> shapes; // In the order of the physics server.
 		bool is_used = false; // By the current build.
 	};
@@ -122,6 +130,7 @@ private:
 	Transform3D frame; // Place and rotation of the parent, without its scale. The colliders are in this space.
 
 	Vector3 size = Vector3(20, 20, 20);
+	TypedArray<StringName> collider_groups;
 	bool enabled = true;
 	bool dirty = false; // All walls have to be looked at again.
 	bool has_old_boxes = false; // The scale of the parent changed.
@@ -134,6 +143,7 @@ private:
 	static Vector3 _get_body_center(StaticBody3D *p_body);
 	static Transform3D _get_frame(const Transform3D &p_transform);
 
+	bool _has_ignored_group() const;
 	bool _is_area_empty() const;
 	bool _has_body(const StaticBody3D *p_body, const Vector3 &p_center) const;
 	bool _is_taken_before(const StaticBody3D *p_body, const Vector3 &p_center, const Vector<Node *> &p_chunks) const;
@@ -141,17 +151,24 @@ private:
 	Transform3D _get_parent_transform() const;
 
 	static SkipDetail _find_tag(const Node *p_node, bool p_with_groups);
+	Skip _check_groups(const StaticBody3D *p_body, StringName &r_group) const;
 	Skip _check_body(StaticBody3D *p_body, const HashSet<RID> &p_exceptions, Wall &r_wall) const;
-	SkipDetail _get_wall(StaticBody3D *p_body, Wall &r_wall) const;
+	SkipDetail _get_wall(StaticBody3D *p_body, const StringName &p_group, Wall &r_wall) const;
 	void _find_walls(Node *p_parent, const Vector<Node *> &p_chunks, const HashSet<RID> &p_exceptions, Walls &r_walls);
 
 	void _merge(const Walls &p_walls);
 	void _create_body(ChunkBody &r_body);
-	void _set_boxes(const ChunkBodyKey &p_key, const LocalVector<Box> &p_boxes);
+	StaticBody3D *_create_collider(ChunkBody &r_body);
+	StaticBody3D *_get_collider(const ChunkBody &p_body) const;
+	void _set_boxes(const ChunkBodyKey &p_key, const LocalVector<Box> &p_boxes, const StaticBody3D *p_wall);
 	void _add_shape(ChunkBody &r_body, const Box &p_box);
 	void _remove_shape(ChunkBody &r_body, uint32_t p_index);
 	void _free_body(ChunkBody &p_body);
 	void _free_unused_bodies();
+	void _release_lost_colliders();
+	void _update_collider_picking();
+	void _update_debug_shapes();
+	void _clear_debug_shape(ChunkShape &r_shape);
 	void _follow_parent();
 
 	void _take_body(StaticBody3D *p_body, const Vector<Node *> &p_chunks);
@@ -168,9 +185,13 @@ private:
 
 protected:
 	static void _bind_methods();
+	void _validate_property(PropertyInfo &p_property) const;
 	void _notification(int p_what);
 
 public:
+	void set_collider_groups(const TypedArray<StringName> &p_groups);
+	TypedArray<StringName> get_collider_groups() const;
+
 	void set_enabled(bool p_enabled);
 	bool is_enabled() const;
 
