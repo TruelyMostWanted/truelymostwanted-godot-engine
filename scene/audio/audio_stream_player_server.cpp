@@ -36,6 +36,7 @@
 #include "core/os/thread.h"
 #include "scene/audio/audio_command.h"
 #include "scene/audio/audio_stream_player.h"
+#include "scene/audio/audio_stream_player_internal.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
 #include "scene/resources/audio/audio_stream.h"
@@ -88,6 +89,15 @@ static int _change_players(const TypedArray<Node> &p_players, F p_function) {
 		}
 	}
 	return changed;
+}
+
+// Calls `p_function` with the shared code of every player whose stream is a playlist. The others are passed over.
+template <typename F>
+static int _change_playlists(const TypedArray<Node> &p_players, F p_function) {
+	return _change_players(p_players, [p_function](auto *p_player) {
+		AudioStreamPlayerInternal *internal = p_player->get_internal();
+		return internal->is_playlist() && p_function(internal);
+	});
 }
 
 template <typename T>
@@ -240,6 +250,43 @@ int AudioStreamPlayerServer::resume(const String &p_pattern) {
 		p_player->set_stream_paused(false);
 		return true;
 	});
+}
+
+int AudioStreamPlayerServer::restart_track(const String &p_pattern) {
+	AUDIO_PLAYERS_MAIN_THREAD_V(0);
+	const String error = _get_pattern_error(p_pattern);
+	ERR_FAIL_COND_V_MSG(!error.is_empty(), 0, error);
+	return _change_playlists(find_players(p_pattern), [](AudioStreamPlayerInternal *p_internal) { return p_internal->move_track(AudioStreamPlayback::TRACK_MOVE_RESTART); });
+}
+
+int AudioStreamPlayerServer::play_previous_track(const String &p_pattern, int p_amount) {
+	AUDIO_PLAYERS_MAIN_THREAD_V(0);
+	const String error = _get_pattern_error(p_pattern);
+	ERR_FAIL_COND_V_MSG(!error.is_empty(), 0, error);
+	ERR_FAIL_COND_V_MSG(p_amount < 0, 0, "The amount must not be negative.");
+	return _change_playlists(find_players(p_pattern), [p_amount](AudioStreamPlayerInternal *p_internal) { return p_internal->step_tracks(p_amount, false); });
+}
+
+int AudioStreamPlayerServer::play_next_track(const String &p_pattern, int p_amount) {
+	AUDIO_PLAYERS_MAIN_THREAD_V(0);
+	const String error = _get_pattern_error(p_pattern);
+	ERR_FAIL_COND_V_MSG(!error.is_empty(), 0, error);
+	ERR_FAIL_COND_V_MSG(p_amount < 0, 0, "The amount must not be negative.");
+	return _change_playlists(find_players(p_pattern), [p_amount](AudioStreamPlayerInternal *p_internal) { return p_internal->step_tracks(p_amount, true); });
+}
+
+int AudioStreamPlayerServer::finish_track(const String &p_pattern) {
+	AUDIO_PLAYERS_MAIN_THREAD_V(0);
+	const String error = _get_pattern_error(p_pattern);
+	ERR_FAIL_COND_V_MSG(!error.is_empty(), 0, error);
+	return _change_playlists(find_players(p_pattern), [](AudioStreamPlayerInternal *p_internal) { return p_internal->move_track(AudioStreamPlayback::TRACK_MOVE_FINISH); });
+}
+
+int AudioStreamPlayerServer::play_track(const String &p_pattern, int p_index) {
+	AUDIO_PLAYERS_MAIN_THREAD_V(0);
+	const String error = _get_pattern_error(p_pattern);
+	ERR_FAIL_COND_V_MSG(!error.is_empty(), 0, error);
+	return _change_playlists(find_players(p_pattern), [p_index](AudioStreamPlayerInternal *p_internal) { return p_internal->move_track(AudioStreamPlayback::TRACK_MOVE_TO, p_index); });
 }
 
 AudioStreamPlayer *AudioStreamPlayerServer::get_or_add_global_player(const StringName &p_name) {
@@ -629,6 +676,11 @@ void AudioStreamPlayerServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("stop", "pattern", "fade_time"), &AudioStreamPlayerServer::stop, DEFVAL(0.0));
 	ClassDB::bind_method(D_METHOD("pause", "pattern"), &AudioStreamPlayerServer::pause);
 	ClassDB::bind_method(D_METHOD("resume", "pattern"), &AudioStreamPlayerServer::resume);
+	ClassDB::bind_method(D_METHOD("restart_track", "pattern"), &AudioStreamPlayerServer::restart_track);
+	ClassDB::bind_method(D_METHOD("play_previous_track", "pattern", "amount"), &AudioStreamPlayerServer::play_previous_track, DEFVAL(1));
+	ClassDB::bind_method(D_METHOD("play_next_track", "pattern", "amount"), &AudioStreamPlayerServer::play_next_track, DEFVAL(1));
+	ClassDB::bind_method(D_METHOD("finish_track", "pattern"), &AudioStreamPlayerServer::finish_track);
+	ClassDB::bind_method(D_METHOD("play_track", "pattern", "index"), &AudioStreamPlayerServer::play_track);
 	ClassDB::bind_method(D_METHOD("get_or_add_global_player", "name"), &AudioStreamPlayerServer::get_or_add_global_player);
 	ClassDB::bind_method(D_METHOD("execute", "command"), &AudioStreamPlayerServer::execute);
 	ClassDB::bind_method(D_METHOD("execute_commands", "commands"), &AudioStreamPlayerServer::execute_commands);

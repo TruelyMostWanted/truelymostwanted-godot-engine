@@ -125,6 +125,13 @@ public:
 	int pause(const String &p_pattern);
 	int resume(const String &p_pattern);
 
+	// The playlist calls of the players. Players without a playlist are passed over.
+	int restart_track(const String &p_pattern);
+	int play_previous_track(const String &p_pattern, int p_amount = 1);
+	int play_next_track(const String &p_pattern, int p_amount = 1);
+	int finish_track(const String &p_pattern);
+	int play_track(const String &p_pattern, int p_index);
+
 	AudioStreamPlayer *get_or_add_global_player(const StringName &p_name);
 
 	// `AudioCommand.channel` is the pattern.
