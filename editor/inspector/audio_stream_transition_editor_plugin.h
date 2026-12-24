@@ -31,12 +31,13 @@
 #pragma once
 
 #include "editor/inspector/editor_inspector.h"
+#include "editor/inspector/editor_resource_picker.h"
 #include "editor/plugins/editor_plugin.h"
 #include "scene/gui/box_container.h"
+#include "scene/gui/button.h"
 #include "scene/resources/audio/audio_stream_transition.h"
 #include "scene/resources/audio/audio_stream_transitions.h"
 
-class Button;
 class EditorFileDialog;
 class PopupMenu;
 class StyleBoxFlat;
@@ -74,6 +75,25 @@ protected:
 
 public:
 	AudioStreamTransitionSide(const String &p_path, bool p_read_only, const Callable &p_pressed, const Callable &p_can_drop, const Callable &p_drop);
+};
+
+// The transition of a rule: with the dark box that the inspector draws only behind its own rows (#2990).
+class AudioStreamTransitionPicker : public EditorResourcePicker {
+	GDCLASS(AudioStreamTransitionPicker, EditorResourcePicker);
+
+protected:
+	void _notification(int p_what);
+
+public:
+	AudioStreamTransitionPicker();
+};
+
+// As wide as the rules, with the icon beside the text. A plain button puts the icon at its edge.
+class AudioStreamTransitionAddButton : public Button {
+	GDCLASS(AudioStreamTransitionAddButton, Button);
+
+protected:
+	void _notification(int p_what);
 };
 
 // Edits `rules` of an `AudioStreamTransitions` (#1875): one box per rule with both streams, the transition and what is wrong

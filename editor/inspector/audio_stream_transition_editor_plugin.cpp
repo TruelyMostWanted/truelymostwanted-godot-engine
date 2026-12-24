@@ -40,11 +40,9 @@
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/gui/editor_file_dialog.h"
-#include "editor/inspector/editor_resource_picker.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/audio/audio_fade.h"
-#include "scene/gui/button.h"
 #include "scene/gui/label.h"
 #include "scene/gui/panel_container.h"
 #include "scene/gui/popup_menu.h"
@@ -253,7 +251,7 @@ void AudioStreamTransitionSide::_notification(int p_what) {
 			}
 		} break;
 		case NOTIFICATION_DRAW: {
-			draw_style_box(get_theme_stylebox(SceneStringName(panel), SNAME("Tree")), Rect2(Point2(), get_size()));
+			draw_style_box(get_theme_stylebox(SNAME("child_bg"), SNAME("EditorProperty")), Rect2(Point2(), get_size())); // As behind the value of every other row.
 		} break;
 	}
 }
@@ -271,6 +269,7 @@ AudioStreamTransitionSide::AudioStreamTransitionSide(const String &p_path, bool 
 	file_button->set_tooltip_text(path.is_empty() ? TTR("Fits any stream. Drop a sound file here to choose one.") : _get_shown_path(path));
 	file_button->set_text_alignment(HORIZONTAL_ALIGNMENT_LEFT);
 	file_button->set_clip_text(true);
+	file_button->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS_FORCE);
 	file_button->set_h_size_flags(SIZE_EXPAND_FILL);
 	file_button->set_disabled(p_read_only);
 	file_button->set_drag_forwarding(Callable(), p_can_drop, p_drop);
@@ -284,6 +283,32 @@ AudioStreamTransitionSide::AudioStreamTransitionSide(const String &p_path, bool 
 	arrow_button->set_drag_forwarding(Callable(), p_can_drop, p_drop);
 	arrow_button->connect(SceneStringName(pressed), p_pressed.bind(this));
 	add_child(arrow_button);
+}
+
+void AudioStreamTransitionPicker::_notification(int p_what) {
+	if (p_what == NOTIFICATION_DRAW) {
+		draw_style_box(get_theme_stylebox(SNAME("child_bg"), SNAME("EditorProperty")), Rect2(Point2(), get_size()));
+	}
+}
+
+AudioStreamTransitionPicker::AudioStreamTransitionPicker() {
+	get_assign_button()->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS_FORCE);
+}
+
+void AudioStreamTransitionAddButton::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_THEME_CHANGED:
+			set_button_icon(get_editor_theme_icon(SNAME("Add")));
+			[[fallthrough]];
+		case NOTIFICATION_TRANSLATION_CHANGED:
+		case NOTIFICATION_RESIZED: {
+			// The same space on both sides moves icon and text to the middle. The button adds the separation to it.
+			const float space = (get_size().x - get_minimum_size().x) * 0.5f - get_theme_constant(SNAME("h_separation"));
+			_set_internal_margin(SIDE_LEFT, MAX(0.0f, space));
+			_set_internal_margin(SIDE_RIGHT, MAX(0.0f, space));
+			queue_redraw();
+		} break;
+	}
 }
 
 Vector<String> EditorPropertyAudioStreamTransitionRules::get_warnings(const TypedArray<AudioStreamTransitionRule> &p_rules) {
@@ -516,7 +541,7 @@ void EditorPropertyAudioStreamTransitionRules::_add_row(const Ref<AudioStreamTra
 	with_label->add_theme_color_override(SceneStringName(font_color), faint_color);
 	with->add_child(with_label);
 
-	EditorResourcePicker *picker = memnew(EditorResourcePicker);
+	AudioStreamTransitionPicker *picker = memnew(AudioStreamTransitionPicker);
 	picker->set_base_type(AudioStreamTransition::get_class_static());
 	picker->set_edited_resource(p_rule.is_valid() ? p_rule->get_transition() : Ref<AudioStreamTransition>());
 	picker->set_editable(!locked);
@@ -593,7 +618,6 @@ void EditorPropertyAudioStreamTransitionRules::_notification(int p_what) {
 		row_style->set_bg_color(get_theme_color(SNAME("bg"), SNAME("EditorInspectorArray")).darkened(-0.1)); // As the boxes of other arrays.
 		row_style->set_corner_radius_all(EDITOR_GET("interface/theme/corner_radius").operator int() * EDSCALE);
 		row_style->set_content_margin_all(6 * EDSCALE);
-		add_button->set_button_icon(get_editor_theme_icon(SNAME("Add")));
 		shown_state.clear(); // The rows hold colors and icons of the old theme.
 		update_property();
 	}
@@ -609,7 +633,7 @@ EditorPropertyAudioStreamTransitionRules::EditorPropertyAudioStreamTransitionRul
 	rows = memnew(VBoxContainer);
 	box->add_child(rows);
 
-	add_button = memnew(Button);
+	add_button = memnew(AudioStreamTransitionAddButton);
 	add_button->set_text(TTRC("Add Rule"));
 	add_button->set_tooltip_text(TTRC("Add a rule for two streams at the end of the list."));
 	add_button->connect(SceneStringName(pressed), callable_mp(this, &EditorPropertyAudioStreamTransitionRules::_add));
