@@ -206,6 +206,14 @@ public:
 	SkipDetail get_skip_detail(const StaticBody3D *p_body) const; // For the editor.
 	TypedArray<StaticBody3D> get_skipped_bodies() const;
 
+	// For the 3D view and the inspector. The empty group stands for the walls without a group.
+	static Color get_group_color(int p_index); // The place in `collider_groups`, -1 without a group.
+	static void bake_all(SceneTree *p_tree);
+	int get_single_shape_count() const; // The shapes of the merged walls before.
+	int get_group_wall_count(const StringName &p_group) const;
+	int get_group_shape_count(const StringName &p_group) const;
+	LocalVector<BoxJoiner3D::Box> get_group_boxes(const StringName &p_group) const; // In global space, without scale.
+
 	virtual PackedStringArray get_configuration_warnings() const override;
 
 	CollisionChunk3D();

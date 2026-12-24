@@ -326,6 +326,7 @@ const HashMap<EditorBuildProfile::BuildOption, LocalVector<String>> EditorBuildP
 			"TouchScreenButton",
 	} },
 	{ BUILD_OPTION_PHYSICS_3D, {
+			"CollisionChunk3D",
 			"CollisionObject3D",
 			"CollisionPolygon3D",
 			"CollisionShape3D",

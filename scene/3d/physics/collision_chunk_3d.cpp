@@ -1155,6 +1155,60 @@ TypedArray<StaticBody3D> CollisionChunk3D::get_skipped_bodies() const {
 	return skipped_bodies;
 }
 
+Color CollisionChunk3D::get_group_color(int p_index) {
+	if (p_index < 0) {
+		return Color::hex(0x4ade80ff);
+	}
+	static constexpr uint32_t colors[] = { 0xc084fcff, 0xfacc15ff, 0x60a5faff, 0xf472b6ff, 0x22d3eeff, 0xf87171ff, 0x2dd4bfff, 0xe5e7ebff };
+	return Color::hex(colors[p_index % std_size(colors)]);
+}
+
+void CollisionChunk3D::bake_all(SceneTree *p_tree) {
+	for (Node *node : p_tree->get_nodes_in_group(COLLISION_CHUNKS_GROUP)) {
+		CollisionChunk3D *chunk = Object::cast_to<CollisionChunk3D>(node);
+		if (chunk) {
+			chunk->bake();
+		}
+	}
+}
+
+int CollisionChunk3D::get_single_shape_count() const {
+	int count = 0;
+	for (const KeyValue<ObjectID, Wall> &E : merged) {
+		count += E.value.boxes.size();
+	}
+	return count;
+}
+
+int CollisionChunk3D::get_group_wall_count(const StringName &p_group) const {
+	int count = 0;
+	for (const KeyValue<ObjectID, Wall> &E : merged) {
+		count += E.value.boxes[0].key.group == p_group ? 1 : 0;
+	}
+	return count;
+}
+
+int CollisionChunk3D::get_group_shape_count(const StringName &p_group) const {
+	int count = 0;
+	for (const ChunkBody &E : bodies) {
+		count += E.key.group == p_group ? E.shapes.size() : 0;
+	}
+	return count;
+}
+
+LocalVector<BoxJoiner3D::Box> CollisionChunk3D::get_group_boxes(const StringName &p_group) const {
+	LocalVector<Box> boxes;
+	for (const ChunkBody &E : bodies) {
+		if (E.key.group != p_group) {
+			continue;
+		}
+		for (const ChunkShape &shape : E.shapes) {
+			boxes.push_back({ frame * shape.box.transform, shape.box.size });
+		}
+	}
+	return boxes;
+}
+
 PackedStringArray CollisionChunk3D::get_configuration_warnings() const {
 	PackedStringArray warnings = Node3D::get_configuration_warnings();
 	if (enabled && is_built && merged.is_empty()) {

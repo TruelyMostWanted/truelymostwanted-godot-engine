@@ -1325,6 +1325,76 @@ TEST_CASE("[SceneTree][CollisionChunk3D] REQ-29 Empty, double and reserved names
 	CHECK(test.chunk->get_merged_bodies().size() == 9);
 }
 
+// The only box of a group, as the 3D view draws it.
+static AABB _get_group_bounds(const CollisionChunk3D *p_chunk, const StringName &p_group) {
+	const LocalVector<BoxJoiner3D::Box> boxes = p_chunk->get_group_boxes(p_group);
+	CHECK(boxes.size() == 1);
+	return boxes.size() == 1 ? boxes[0].transform.xform(AABB(boxes[0].size * real_t(-0.5), boxes[0].size)) : AABB();
+}
+
+TEST_CASE("[SceneTree][CollisionChunk3D] REQ-18 REQ-30 The editor gets the numbers of every group") {
+	GroupLevel test;
+	CHECK(test.chunk->get_single_shape_count() == 9);
+	for (const StringName &group : { StringName("wood"), StringName("stone"), StringName() }) {
+		CHECK(test.chunk->get_group_wall_count(group) == 3);
+		CHECK(test.chunk->get_group_shape_count(group) == 1);
+	}
+	CHECK_MESSAGE(test.chunk->get_group_wall_count("nobody") == 0, "A listed name without walls.");
+	CHECK(test.chunk->get_group_shape_count("nobody") == 0);
+	CHECK(test.chunk->get_group_boxes("nobody").is_empty());
+
+	// The third row becomes stone of another kind, so stone has two colliders.
+	for (StaticBody3D *wall : test.walls[2]) {
+		wall->add_to_group("stone");
+		wall->set_collision_layer(4);
+	}
+	test.chunk->bake();
+	_flush();
+	CHECK(test.chunk->get_group_wall_count("stone") == 6);
+	CHECK(test.chunk->get_group_shape_count("stone") == 2);
+	CHECK(test.chunk->get_group_boxes("stone").size() == 2);
+	CHECK(test.chunk->get_group_wall_count(StringName()) == 0);
+	CHECK(test.chunk->get_group_shape_count(StringName()) == 0);
+
+	// Alone with its layer, the wall stays single.
+	test.walls[0][2]->set_collision_layer(8);
+	test.chunk->bake();
+	_flush();
+	CHECK(test.chunk->get_skip_reason(test.walls[0][2]) == CollisionChunk3D::SKIP_REASON_NO_GAIN);
+	CHECK(test.chunk->get_group_wall_count("wood") == 2);
+	CHECK(test.chunk->get_single_shape_count() == 8);
+
+	test.chunk->set_enabled(false);
+	_flush();
+	CHECK(test.chunk->get_single_shape_count() == 0);
+	CHECK(test.chunk->get_group_wall_count("wood") == 0);
+	CHECK(test.chunk->get_group_shape_count("wood") == 0);
+}
+
+TEST_CASE("[SceneTree][CollisionChunk3D] REQ-17 REQ-30 The 3D view gets the merged boxes where the walls are") {
+	GroupLevel test;
+	CHECK(_get_group_bounds(test.chunk, "wood").is_equal_approx(AABB(Vector3(-0.5, -0.5, -0.5), Vector3(3, 1, 1))));
+	CHECK(_get_group_bounds(test.chunk, "stone").is_equal_approx(AABB(Vector3(-0.5, -0.5, 0.5), Vector3(3, 1, 1))));
+	CHECK(_get_group_bounds(test.chunk, StringName()).is_equal_approx(AABB(Vector3(-0.5, -0.5, 1.5), Vector3(3, 1, 1))));
+
+	test.level->set_position(Vector3(30, 10, 0));
+	_flush();
+	CHECK(_get_group_bounds(test.chunk, "stone").is_equal_approx(AABB(Vector3(29.5, 9.5, 0.5), Vector3(3, 1, 1))));
+
+	test.level->set_scale(Vector3(2, 2, 2));
+	_flush();
+	CHECK_MESSAGE(_get_group_bounds(test.chunk, "stone").is_equal_approx(AABB(Vector3(29, 9, 1), Vector3(6, 2, 2))), "The boxes have their real size.");
+}
+
+TEST_CASE("[SceneTree][CollisionChunk3D] REQ-30 The first eight groups and the walls without a group have different colors") {
+	HashSet<Color> colors;
+	for (int i = -1; i < 8; i++) {
+		colors.insert(CollisionChunk3D::get_group_color(i));
+	}
+	CHECK(colors.size() == 9);
+	CHECK_MESSAGE(CollisionChunk3D::get_group_color(8) == CollisionChunk3D::get_group_color(0), "Then they repeat.");
+}
+
 } // namespace TestCollisionChunk3D
 
 #endif // PHYSICS_3D_DISABLED
