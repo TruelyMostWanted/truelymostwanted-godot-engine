@@ -39,8 +39,10 @@
 #include "scene/resources/audio/audio_stream_transitions.h"
 
 class EditorFileDialog;
+class Label;
 class PopupMenu;
 class StyleBoxFlat;
+class TextureRect;
 class VBoxContainer;
 
 // The picture of an `AudioStreamTransition` in the Inspector (#1871): the volume of the old stream (dashed) and of the
@@ -94,6 +96,20 @@ class AudioStreamTransitionAddButton : public Button {
 
 protected:
 	void _notification(int p_what);
+};
+
+// The yellow line of a rule: what is wrong with it. The sign stands in the middle of the first line of the text (#2992).
+class AudioStreamTransitionWarning : public HBoxContainer {
+	GDCLASS(AudioStreamTransitionWarning, HBoxContainer);
+
+	TextureRect *icon = nullptr;
+	Label *text = nullptr;
+
+protected:
+	void _notification(int p_what);
+
+public:
+	AudioStreamTransitionWarning(const String &p_text);
 };
 
 // Edits `rules` of an `AudioStreamTransitions` (#1875): one box per rule with both streams, the transition and what is wrong

@@ -34,6 +34,7 @@ TEST_FORCE_LINK(test_audio_stream_transitions)
 
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/image.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/io/resource_uid.h"
@@ -45,6 +46,13 @@ TEST_FORCE_LINK(test_audio_stream_transitions)
 
 #ifdef TOOLS_ENABLED
 #include "editor/inspector/audio_stream_transition_editor_plugin.h"
+#include "scene/gui/label.h"
+#include "scene/gui/texture_rect.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
+#include "scene/resources/image_texture.h"
+#include "scene/resources/style_box.h"
+#include "scene/resources/theme.h"
 #endif // TOOLS_ENABLED
 
 namespace TestAudioStreamTransitions {
@@ -647,6 +655,46 @@ TEST_CASE("[AudioStreamTransitions] Inspector: of several mistakes in one rule t
 	CHECK(get_warnings({ make_rule("", "", false) })[0] == "Choose a stream, or use Default Transition.");
 	CHECK(get_warnings({ make_rule(songs.calm, songs.calm, false) })[0] == "Never used. The same stream goes on.");
 	CHECK(get_warnings({ make_rule(songs.calm, songs.fight), make_rule(songs.calm, songs.fight, false) })[1] == "No transition. This rule is skipped.");
+}
+
+TEST_CASE("[SceneTree][AudioStreamTransitions] Inspector: the warning sign stands in the middle of the first line (REQ-39)") {
+	const String message = "No transition. This rule is skipped.";
+	for (const int scale : { 1, 2 }) {
+		CAPTURE(scale);
+		// Sizes and margins as in the editor, at 100 % and 200 %.
+		Ref<Theme> theme;
+		theme.instantiate();
+		theme->set_icon("NodeWarning", "EditorIcons", ImageTexture::create_from_image(Image::create_empty(16 * scale, 16 * scale, false, Image::FORMAT_RGBA8)));
+		Ref<StyleBoxEmpty> margins;
+		margins.instantiate();
+		margins->set_content_margin_individual(8 * scale, 4 * scale, 8 * scale, 4 * scale);
+		theme->set_stylebox("normal", "Label", margins);
+		theme->set_font_size("font_size", "Label", 14 * scale);
+
+		AudioStreamTransitionWarning *warning = memnew(AudioStreamTransitionWarning(message));
+		warning->set_theme(theme);
+		SceneTree::get_singleton()->get_root()->add_child(warning);
+		const TextureRect *icon = Object::cast_to<TextureRect>(warning->get_child(0));
+		const Label *text = Object::cast_to<Label>(warning->get_child(1));
+		REQUIRE(icon);
+		REQUIRE(text);
+		const float text_width = text->get_theme_font("font")->get_string_size(message, HORIZONTAL_ALIGNMENT_LEFT, -1, 14 * scale).x;
+
+		for (const int line_count : { 1, 2, 1 }) { // The inspector gets narrower and wider again.
+			CAPTURE(line_count);
+			warning->set_size(Size2((line_count == 1 ? 1.2f : 0.7f) * text_width + 40 * scale, 0));
+			SceneTree::get_singleton()->process(0);
+			SceneTree::get_singleton()->process(0); // The height of the text follows its width.
+			REQUIRE(text->get_line_count() == line_count);
+
+			const Rect2 first_letter = text->get_character_bounds(0);
+			REQUIRE(first_letter.has_area());
+			const float text_middle = text->get_position().y + first_letter.get_center().y;
+			const float icon_middle = icon->get_position().y + icon->get_size().y * 0.5f;
+			CHECK(Math::abs(icon_middle - text_middle) <= 1.0f); // Whole pixels.
+		}
+		memdelete(warning);
+	}
 }
 
 static Array get_shown_state(const Vector<Ref<AudioStreamTransitionRule>> &p_rules, bool p_read_only = false) {

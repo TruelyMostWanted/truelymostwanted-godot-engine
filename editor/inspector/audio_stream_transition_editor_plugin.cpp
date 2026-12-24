@@ -30,6 +30,7 @@
 
 #include "audio_stream_transition_editor_plugin.h"
 
+#include "core/core_string_names.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_uid.h"
@@ -293,6 +294,33 @@ void AudioStreamTransitionPicker::_notification(int p_what) {
 
 AudioStreamTransitionPicker::AudioStreamTransitionPicker() {
 	get_assign_button()->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS_FORCE);
+}
+
+void AudioStreamTransitionWarning::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_THEME_CHANGED: {
+			icon->set_texture(get_editor_theme_icon(SNAME("NodeWarning")));
+			text->add_theme_color_override(SceneStringName(font_color), get_theme_color(SNAME("warning_color"), EditorStringName(Editor)));
+		} break;
+		case NOTIFICATION_SORT_CHILDREN: {
+			// The container has placed both at the top. A line is higher than the sign, and the label has a margin above it.
+			const float middle = text->get_theme_stylebox(CoreStringName(normal))->get_offset().y + text->get_line_height(0) * 0.5f;
+			icon->set_position(Point2(icon->get_position().x, Math::round(text->get_position().y + middle - icon->get_size().y * 0.5f)));
+		} break;
+	}
+}
+
+AudioStreamTransitionWarning::AudioStreamTransitionWarning(const String &p_text) {
+	icon = memnew(TextureRect);
+	icon->set_stretch_mode(TextureRect::STRETCH_KEEP_CENTERED);
+	icon->set_v_size_flags(SIZE_SHRINK_BEGIN);
+	add_child(icon);
+
+	text = memnew(Label(p_text));
+	text->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
+	text->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	text->set_h_size_flags(SIZE_EXPAND_FILL);
+	add_child(text);
 }
 
 void AudioStreamTransitionAddButton::_notification(int p_what) {
@@ -571,22 +599,9 @@ void EditorPropertyAudioStreamTransitionRules::_add_row(const Ref<AudioStreamTra
 		with->add_child(button);
 	}
 
-	if (p_warning.is_empty()) {
-		return;
+	if (!p_warning.is_empty()) {
+		lines->add_child(memnew(AudioStreamTransitionWarning(p_warning)));
 	}
-	HBoxContainer *warning = memnew(HBoxContainer);
-	lines->add_child(warning);
-	TextureRect *icon = memnew(TextureRect);
-	icon->set_texture(get_editor_theme_icon(SNAME("NodeWarning")));
-	icon->set_stretch_mode(TextureRect::STRETCH_KEEP_CENTERED);
-	icon->set_v_size_flags(SIZE_SHRINK_BEGIN);
-	warning->add_child(icon);
-	Label *text = memnew(Label(p_warning));
-	text->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
-	text->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	text->set_h_size_flags(SIZE_EXPAND_FILL);
-	text->add_theme_color_override(SceneStringName(font_color), get_theme_color(SNAME("warning_color"), EditorStringName(Editor)));
-	warning->add_child(text);
 }
 
 void EditorPropertyAudioStreamTransitionRules::update_property() {
