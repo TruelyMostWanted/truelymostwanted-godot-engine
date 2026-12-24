@@ -49,6 +49,7 @@
 #include "core/os/os.h"
 #include "core/variant/typed_dictionary.h"
 #include "scene/main/load_request_data.h"
+#include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "tests/core/io/test_failed_saves.h"
@@ -110,10 +111,33 @@ public:
 	PackedStringArray get_tags() const { return tags; }
 };
 
+class JsonTestNode : public Node {
+	GDCLASS(JsonTestNode, Node);
+
+	int price = 0;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_price", "value"), &JsonTestNode::set_price);
+		ClassDB::bind_method(D_METHOD("get_price"), &JsonTestNode::get_price);
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "price"), "set_price", "get_price");
+	}
+
+public:
+	static inline int alive = 0;
+
+	void set_price(int p_value) { price = p_value; }
+	int get_price() const { return price; }
+
+	JsonTestNode() { alive++; }
+	~JsonTestNode() { alive--; }
+};
+
 static void register_test_classes() {
 	static bool registered = false;
 	if (!registered) {
 		GDREGISTER_CLASS(JsonTestItem);
+		GDREGISTER_CLASS(JsonTestNode);
 		registered = true;
 	}
 }
@@ -791,6 +815,60 @@ TEST_CASE("[SceneTree][JSON] Request: a load that fails names the line and leave
 	CHECK(load(list)->get_error() == ERR_FILE_NOT_FOUND);
 	REQUIRE(list.size() == 1);
 	CHECK(Ref<JsonTestItem>(list[0])->get_item_name() == "old");
+}
+
+TEST_CASE("[SceneTree][JSON] Request: the nodes of a typed dictionary are freed when the load fails or is canceled") {
+	register_test_classes();
+	const String path = TestUtils::get_temp_path("json_request_nodes.json");
+	TypedDictionary<String, JsonTestNode> by_name;
+
+	write_file(path, "{ \"a\": { \"price\": 1 }, \"b\": { \"price\": 2 }, \"c\": { \"price\": \"many\" } }");
+	const Ref<LoadRequest> failed = JSONDeserializer::request_deserialize_from_file_into(path, by_name);
+	ERR_PRINT_OFF;
+	wait_for_request(failed);
+	ERR_PRINT_ON;
+	CHECK(failed->get_state() == LoadRequest::STATE_FAILED);
+	REQUIRE(failed->get_result().is_valid());
+	CHECK(failed->get_result()->get_error_line() == 1);
+	CHECK(failed->get_result()->get_error_variable() == "[c].price");
+	CHECK(by_name.is_empty());
+	CHECK(JsonTestNode::alive == 0);
+
+	// A load that ends well keeps its nodes, in the order of the file.
+	write_file(path, "{ \"b\": { \"price\": 1 }, \"a\": { \"price\": 2 } }");
+	const Ref<LoadRequest> done = JSONDeserializer::request_deserialize_from_file_into(path, by_name);
+	wait_for_request(done);
+	CHECK(done->is_finished());
+	CHECK(JsonTestNode::alive == 2);
+	REQUIRE(by_name.size() == 2);
+	CHECK(by_name.keys() == Array{ "b", "a" });
+	for (const Variant &value : by_name.values()) {
+		JsonTestNode *node = Object::cast_to<JsonTestNode>(value);
+		REQUIRE(node != nullptr);
+		CHECK(node->get_price() > 0);
+		memdelete(node);
+	}
+	by_name.clear();
+
+	const NoWorker no_worker; // The cancel comes in the middle of the build, for certain.
+	Dictionary entries;
+	for (int i = 0; i < 20000; i++) {
+		entries[vformat("node_%d", i)] = Dictionary{ { "price", i } };
+	}
+	REQUIRE(JSONSerializer::serialize_to_file(path, entries) == OK);
+	const Ref<LoadRequest> canceled = JSONDeserializer::request_deserialize_from_file_into(path, by_name);
+	canceled->set_frame_budget_msec(1);
+	for (int frame = 0; frame < 100 && JsonTestNode::alive == 0; frame++) {
+		next_frame(); // Reading the file may take the whole budget.
+	}
+	CHECK(canceled->is_running());
+	CHECK(JsonTestNode::alive > 0);
+	canceled->cancel();
+	next_frame();
+	CHECK(canceled->get_state() == LoadRequest::STATE_CANCELED);
+	CHECK(by_name.is_empty());
+	CHECK(JsonTestNode::alive == 0);
+	DirAccess::remove_file_or_error(path);
 }
 
 TEST_CASE("[SceneTree][JSON] Request: a save that fails halfway leaves the old file and says why (REQ-21)") {

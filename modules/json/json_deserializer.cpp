@@ -74,13 +74,20 @@ static Ref<DataResult> _fill_object(const Variant &p_values, const Variant &p_ta
 	return result;
 }
 
-// Builds the records of a list for a typed Array. The target takes them at the end; objects without a reference count
-// (nodes) are freed again when that does not happen.
+// Builds the records of a list for a typed Array, or the entries for a typed Dictionary. The target takes them at the end;
+// objects without a reference count (nodes) are freed again when that does not happen.
 class JSONRecordBuilder {
 	Variant type; // Null: plain values.
 	Ref<DataMapperOptions> mapping;
 	bool counted = true;
 	LocalVector<ObjectID> uncounted;
+
+	void _note(const Variant &p_value) {
+		const Object *object = p_value.get_validated_object();
+		if (object && !object->is_ref_counted()) {
+			uncounted.push_back(object->get_instance_id());
+		}
+	}
 
 public:
 	bool is_plain() const { return type.get_type() == Variant::NIL; }
@@ -88,21 +95,23 @@ public:
 	Ref<DataResult> build(const Variant &p_record, Variant &r_object) {
 		const Ref<DataResult> result = DataMapper::get_singleton()->try_from_values(p_record, type, mapping);
 		r_object = result->get_value();
-		if (!counted) {
-			const Object *object = r_object.get_validated_object();
-			if (object && !object->is_ref_counted()) {
-				uncounted.push_back(object->get_instance_id());
+		if (!counted && r_object.get_type() == Variant::DICTIONARY) {
+			for (const Variant &value : Dictionary(r_object).values()) {
+				_note(value);
 			}
+		} else if (!counted) {
+			_note(r_object);
 		}
 		return result;
 	}
 
 	void keep_objects() { uncounted.clear(); }
 
-	JSONRecordBuilder(const Variant &p_type, const Ref<DataMapperOptions> &p_mapping) :
+	// `p_type`: of one record. `p_object_type`: of the values of an entry; the same as `p_type` for a list.
+	JSONRecordBuilder(const Variant &p_type, const Variant &p_object_type, const Ref<DataMapperOptions> &p_mapping) :
 			type(p_type), mapping(p_mapping) {
 		// A converter may return an object that belongs to the game.
-		counted = (type.get_type() != Variant::STRING && type.get_type() != Variant::OBJECT) || DataMapper::get_singleton()->has_converter(type);
+		counted = (p_object_type.get_type() != Variant::STRING && p_object_type.get_type() != Variant::OBJECT) || DataMapper::get_singleton()->has_converter(p_object_type);
 	}
 
 	~JSONRecordBuilder() {
@@ -137,6 +146,7 @@ class JSONReadFormat : public DataFormat {
 	Ref<JSONReader> reader;
 	JSONRecordBuilder builder;
 	bool list_target = false;
+	bool dictionary_target = false;
 	// The line of every record of the waiting blocks, by `byte_start`. Only for errors.
 	Mutex lines_mutex;
 	HashMap<int64_t, PackedInt32Array> lines;
@@ -169,6 +179,17 @@ public:
 				return DataResult::create(Variant(), ERR_INVALID_DATA, "The file holds one value, the target is a list.", value_line);
 			}
 			r_block.records = value.get_type() == Variant::NIL ? Array() : DataMapper::text_to_list(value);
+			block_lines.resize(r_block.records.size());
+			block_lines.fill(value_line);
+		} else if (dictionary_target && !r_block.records.is_empty() && r_block.records[0].get_type() == Variant::DICTIONARY) {
+			// One record per entry: the mapper does not free the nodes of the entries in front of a broken one.
+			const Dictionary entries = r_block.records[0];
+			r_block.records = Array();
+			for (const Variant &key : entries.get_key_list()) {
+				Dictionary entry;
+				entry[key] = entries[key];
+				r_block.records.push_back(entry);
+			}
 			block_lines.resize(r_block.records.size());
 			block_lines.fill(value_line);
 		}
@@ -204,6 +225,15 @@ public:
 			const Array built = p_job.built;
 			result = _with_line(_fill_object(built[0], p_job.target, options->get_mapping()), value_line, PackedStringArray());
 		} else {
+			if (dictionary_target) {
+				Array built = p_job.built;
+				Dictionary merged;
+				for (const Variant &entry : built) {
+					merged.merge(entry, true);
+				}
+				built.clear();
+				built.push_back(merged);
+			}
 			result = DataFormat::fill_target(p_job);
 		}
 		if (result.is_null() || result->is_ok()) {
@@ -212,8 +242,8 @@ public:
 		return result;
 	}
 
-	JSONReadFormat(const Ref<JSONOptions> &p_options, const Variant &p_type, bool p_list_target) :
-			options(p_options), builder(p_type, p_options->get_mapping()), list_target(p_list_target) {}
+	JSONReadFormat(const Ref<JSONOptions> &p_options, const Variant &p_type, const Variant &p_object_type, Variant::Type p_target_type) :
+			options(p_options), builder(p_type, p_object_type, p_options->get_mapping()), list_target(p_target_type == Variant::ARRAY), dictionary_target(p_target_type == Variant::DICTIONARY) {}
 };
 
 Ref<DataResult> JSONDeserializer::_deserialize(const String *p_path, const String *p_text, const Variant &p_type, const Variant &p_target, bool p_into, const Ref<JSONOptions> &p_options) {
@@ -228,7 +258,8 @@ Ref<DataResult> JSONDeserializer::_deserialize(const String *p_path, const Strin
 	if (p_into && p_target.get_type() == Variant::ARRAY && reader->is_list()) {
 		Array target = p_target;
 		if (target.is_typed() && target.get_typed_builtin() == Variant::OBJECT) {
-			JSONRecordBuilder builder(_get_element_type(target.get_typed_builtin(), target.get_typed_class_name(), target.get_typed_script()), options->get_mapping());
+			const Variant type = _get_element_type(target.get_typed_builtin(), target.get_typed_class_name(), target.get_typed_script());
+			JSONRecordBuilder builder(type, type, options->get_mapping());
 			PackedStringArray warnings;
 			Array objects; // The target stays as it is when a record fails.
 			while (!reader->is_eof()) {
@@ -349,7 +380,7 @@ Ref<LoadRequest> JSONDeserializer::request_deserialize_from_file_into(const Stri
 		type = prototype;
 	}
 	const bool build_on_worker = options->is_build_on_worker() && _can_build_on_worker(element_type);
-	return DataRequests::start_read(memnew(JSONReadFormat(options, type, p_target.get_type() == Variant::ARRAY)), { p_path }, p_target, options, Ref<DataLayout>(), build_on_worker);
+	return DataRequests::start_read(memnew(JSONReadFormat(options, type, element_type, p_target.get_type())), { p_path }, p_target, options, Ref<DataLayout>(), build_on_worker);
 }
 
 Ref<DataLayout> JSONDeserializer::load_layout(const String &p_data_path, const String &p_table) {
