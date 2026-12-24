@@ -202,12 +202,9 @@ Error PCKPackageServer::build(const Ref<PCKPackage> &p_package, const String &p_
 	if (same_file || same_base) {
 		// The cached directory of the base pack points into the old file.
 		p_package->release_base_pack();
-		if (DirAccess::rename_absolute(write_path, p_destination_path) != OK) {
-			// Some platforms don't replace an existing file on rename.
-			DirAccess::remove_absolute(p_destination_path);
-			err = FileAccess::get_replace_error(p_destination_path, DirAccess::rename_absolute(write_path, p_destination_path));
-			ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Can't replace pack \"%s\" with the new pack \"%s\".", p_destination_path, write_path));
-		}
+		// On an error the old pack stays, and the package still reads from it.
+		err = FileAccess::replace_with_temp(write_path, p_destination_path);
+		ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Can't replace pack \"%s\" with the new pack \"%s\".", p_destination_path, write_path));
 		if (same_file) {
 			// The offsets of the package point into the old file: read the new one.
 			err = p_package->open_pack(p_destination_path, key_hex);

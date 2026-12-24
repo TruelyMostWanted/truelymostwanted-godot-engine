@@ -47,6 +47,7 @@ TEST_FORCE_LINK(test_pck_package_server)
 #include "core/object/message_queue.h"
 #include "core/os/os.h"
 #include "core/os/thread.h"
+#include "tests/core/io/test_failed_saves.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
 
@@ -166,6 +167,56 @@ TEST_CASE("[PCKPackageServer] Edit in memory and build") {
 	CHECK(empty->add_file_from_buffer("x.txt", _bytes("X")) == OK);
 	CHECK(server->build(empty, TestUtils::get_temp_path("pck_package_new.pck")) == OK);
 	CHECK(server->open(TestUtils::get_temp_path("pck_package_new.pck"))->get_file_count() == 1);
+}
+
+TEST_CASE("[PCKPackageServer] A rebuild in place that fails keeps the old pack") {
+	PCKPackageServer *server = PCKPackageServer::get_singleton();
+	TestFailedSaves::check_failed_save("pck_package_failed_base.pck", [&](const String &p_path) {
+		Ref<PCKPackage> package;
+		package.instantiate();
+		package->set_base_pack(p_path);
+		CHECK(package->add_file_from_buffer("res://new.txt", _bytes("New")) == OK);
+		return server->build(package, p_path);
+	});
+
+	const String pack_path = TestUtils::get_temp_path("pck_package_failed.pck");
+	Dictionary files;
+	files["a.txt"] = "Alpha";
+	files["sub/b.txt"] = "Beta";
+	_write_pack(pack_path, files);
+	Ref<PCKPackage> package = server->open(pack_path);
+	REQUIRE(package.is_valid());
+	CHECK(package->add_file_from_buffer("res://c.txt", _bytes("Gamma")) == OK);
+
+#ifdef WINDOWS_ENABLED
+	// Windows does not move a file that is open.
+	const String temp = pack_path + ".tmp";
+	TestFailedSaves::store_text(temp, "");
+	{
+		const Ref<FileAccess> holder = FileAccess::open(temp, FileAccess::READ);
+		REQUIRE(holder.is_valid());
+		ERR_PRINT_OFF;
+		CHECK(server->build(package, pack_path) != OK);
+		ERR_PRINT_ON;
+	}
+	if (FileAccess::exists(temp)) { // Nobody can delete it while it is held.
+		DirAccess::remove_absolute(temp);
+	}
+	const Ref<PCKPackage> old = server->open(pack_path);
+	REQUIRE(old.is_valid());
+	CHECK(old->get_file_paths() == PackedStringArray({ "res://a.txt", "res://sub/b.txt" }));
+	CHECK(_text(server->read_file(old, "res://a.txt")) == "Alpha");
+	CHECK(server->verify(old) == OK);
+	// The package keeps its edits and still reads the old file.
+	CHECK(_text(server->read_file(package, "res://sub/b.txt")) == "Beta");
+#endif
+
+	CHECK(server->build(package, pack_path) == OK);
+	CHECK_FALSE(FileAccess::exists(pack_path + ".tmp"));
+	CHECK(package->get_file_paths() == PackedStringArray({ "res://a.txt", "res://sub/b.txt", "res://c.txt" }));
+	CHECK(_text(server->read_file(package, "res://sub/b.txt")) == "Beta");
+	CHECK(_text(server->read_file(package, "res://c.txt")) == "Gamma");
+	DirAccess::remove_absolute(pack_path);
 }
 
 TEST_CASE("[PCKPackageServer] Encrypted packs") {
