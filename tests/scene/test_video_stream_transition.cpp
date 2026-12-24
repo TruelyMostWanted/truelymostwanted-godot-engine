@@ -40,6 +40,10 @@ TEST_FORCE_LINK(test_video_stream_transition)
 #include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
 
+#ifdef TOOLS_ENABLED
+#include "editor/inspector/video_stream_transition_editor_plugin.h"
+#endif // TOOLS_ENABLED
+
 namespace TestVideoStreamTransition {
 
 // Counts the errors and warnings while it lives and keeps the text of the last one. The console stays quiet.
@@ -262,5 +266,25 @@ TEST_CASE("[VideoStreamTransition] Each change emits changed") {
 	SIGNAL_CHECK("changed", emissions);
 	SIGNAL_UNWATCH(*transition, "changed");
 }
+
+#ifdef TOOLS_ENABLED
+TEST_CASE("[VideoStreamTransition][Editor] The Inspector says why a crossfade is used") {
+	Ref<VideoStreamTransition> transition;
+	transition.instantiate();
+	// Without a material, but this mode uses none.
+	CHECK(VideoStreamTransitionWarning::get_warning(transition).is_empty());
+
+	transition->set_mode(VideoStreamTransition::MODE_SHADER);
+	CHECK(VideoStreamTransitionWarning::get_warning(transition) == "Choose a material. A crossfade is used.");
+	transition->set_material(make_material("shader_type canvas_item;"));
+	CHECK(VideoStreamTransitionWarning::get_warning(transition) == "This shader is no texture_blit shader. A crossfade is used.");
+	transition->get_material()->get_shader()->set_code("shader_type texture_blit;");
+	CHECK(VideoStreamTransitionWarning::get_warning(transition).is_empty());
+
+	transition->set_material(make_material("shader_type canvas_item;"));
+	transition->set_mode(VideoStreamTransition::MODE_CROSSFADE);
+	CHECK(VideoStreamTransitionWarning::get_warning(transition).is_empty());
+}
+#endif // TOOLS_ENABLED
 
 } // namespace TestVideoStreamTransition
