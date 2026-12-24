@@ -33,6 +33,8 @@
 #include "open_street_map.h"
 #include "open_street_map_style.h"
 #include "open_street_map_style_rule.h"
+#include "osm_deserializer.h"
+#include "osm_options.h"
 
 #include "core/object/class_db.h"
 
@@ -44,6 +46,8 @@ void initialize_open_street_map_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(OpenStreetMap);
 	GDREGISTER_CLASS(OpenStreetMapStyle);
 	GDREGISTER_CLASS(OpenStreetMapStyleRule);
+	GDREGISTER_ABSTRACT_CLASS(OSMDeserializer);
+	GDREGISTER_CLASS(OSMOptions);
 }
 
 void uninitialize_open_street_map_module(ModuleInitializationLevel p_level) {

@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="OSMDeserializer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Reads OpenStreetMap files into an [OpenStreetMap].
+	</brief_description>
+	<description>
+		Use it for files that arrive while the game runs, for example one that the player has chosen. Files in the project are imported, so [method @GDScript.load] is enough for them.
+		[b]Where files come from:[/b] The export button of [url=https://www.openstreetmap.org/export]openstreetmap.org[/url] saves a small part as [code].osm[/code]. [url=https://download.geofabrik.de/]Geofabrik[/url] has countries and cities as [code].osm.pbf[/code].
+		[b]A part of the file:[/b] Set a center and a size in [OSMOptions]. The rest of the file is read past and never kept.
+		[b]The edge:[/b] A street or house with at least one point in this square is there as a whole. A very large forest that only surrounds the square is missing.
+		[b]Closed lines:[/b] A house, a lake or a park is an area. A street or a wall stays a line, also if it ends where it began.
+		[b]Which one to take:[/b] [code].osm.pbf[/code] is more than ten times smaller than [code].osm[/code], and much faster.
+		[codeblocks]
+		[gdscript]
+		var options := OSMOptions.new()
+		options.center_latitude = 47.1392
+		options.center_longitude = 9.5215
+		options.size = Vector2(2000, 2000)
+		var city := OSMDeserializer.deserialize_from_file("user://liechtenstein.osm.pbf", options)
+		if city:
+			$City.map = city
+		[/gdscript]
+		[csharp]
+		var options = new OsmOptions
+		{
+		    CenterLatitude = 47.1392,
+		    CenterLongitude = 9.5215,
+		    Size = new Vector2(2000, 2000),
+		};
+		OpenStreetMap city = OsmDeserializer.DeserializeFromFile("user://liechtenstein.osm.pbf", options);
+		if (city != null)
+		{
+		    GetNode&lt;OpenStreetMap2D&gt;("City").Map = city;
+		}
+		[/csharp]
+		[/codeblocks]
+		All calls give the same errors:
+		- [constant @GlobalScope.ERR_FILE_NOT_FOUND]: The file is missing.
+		- [constant @GlobalScope.ERR_FILE_UNRECOGNIZED]: It is no map file, or has map tiles with the same ending [code].pbf[/code].
+		- [constant @GlobalScope.ERR_FILE_CORRUPT]: The file is damaged, or a block is larger than the format allows.
+		- [constant @GlobalScope.ERR_UNAVAILABLE]: It is packed with LZMA or LZ4, or needs something that is not supported, such as old versions of the map.
+		- [constant @GlobalScope.ERR_DOES_NOT_EXIST]: Nothing is at the chosen center. The text names the part of the world that is in the file.
+		- [constant @GlobalScope.ERR_OUT_OF_MEMORY]: The map has more points than [member OSMOptions.max_points]. The text says to set [member OSMOptions.size].
+		- [constant @GlobalScope.ERR_INVALID_PARAMETER]: The options are wrong, such as a latitude of 200.
+		Parts that are missing in the file are no error. Every file cuts through a border or a river somewhere. The rest loads, with one warning that counts the missing parts. Points beyond 85 degrees north or south are left out and counted too.
+		The direct calls can run on any thread.
+	</description>
+	<tutorials>
+		<link title="City maps">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/City-Maps</link>
+	</tutorials>
+	<methods>
+		<method name="deserialize_from_file" qualifiers="static">
+			<return type="OpenStreetMap" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="OSMOptions" default="null" />
+			<description>
+				Reads a file and returns the map. The game waits until it is done. Without [param options], the whole file is read. On an error, prints it and returns [code]null[/code].
+			</description>
+		</method>
+		<method name="try_deserialize_from_file" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="OSMOptions" default="null" />
+			<description>
+				Like [method deserialize_from_file], but returns a [DataResult] with the map or the error, and the warnings. Prints nothing.
+			</description>
+		</method>
+	</methods>
+</class>

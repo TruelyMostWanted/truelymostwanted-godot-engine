@@ -11,6 +11,8 @@ def get_doc_classes():
         "OpenStreetMap",
         "OpenStreetMapStyle",
         "OpenStreetMapStyleRule",
+        "OSMDeserializer",
+        "OSMOptions",
     ]
 
 

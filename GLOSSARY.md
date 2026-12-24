@@ -382,6 +382,9 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 **Opus audio** (`AudioStreamOpus`, `ResourceImporterOpus`, #199): Opus audio import and runtime loading, carried from the Godot PR godotengine/godot#117921. Files: `modules/opus/`. Wiki: [Opus-Audio](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Opus-Audio).
 
+**OSMDeserializer** / **OSMOptions** (#936): static calls that read a map file of OpenStreetMap into an `OpenStreetMap`; the options hold the center, the size and the largest number of points. Files: `modules/open_street_map/osm_deserializer.*`, `modules/open_street_map/osm_options.*`. Wiki: [City-Maps](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/City-Maps).
+  Details: An `OSMSource` (C++, one per file format) gives the elements of a file, as often as asked. `OSMMapBuilder` makes the lists of the map from it in passes and in steps, so a request can work between frames. `OSMDeserializer::Job` holds both.
+
 ### P
 
 **Packed array capacity** (#662, concept #644): all ten `Packed*Array` expose `get_capacity()`, `reserve(n)` (int64, negative or above `INT32_MAX` is `ERR_INVALID_PARAMETER`) and `trim_excess()`, GDScript and GDExtension only (C# marshals packed arrays to `T[]`). Files: `core/variant/variant_call.cpp` (`func_packed_get_capacity()`, `func_packed_reserve()`, `BIND_PACKED_CAPACITY`), `tests/core/variant/test_packed_array_capacity.cpp`. Wiki: [Array-Capacity](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Array-Capacity).
@@ -692,7 +695,7 @@ One table per feature area; the first column is the term to search for.
 | Text serialization | `ResourceTreeMapper`, `TextFile` (`core/io/text_file.*`), `JSON`, `INI`, `CSV`, `XML`, `TOML`, `YAML` | `core/io/resource_tree_mapper.*`, `core/io/resource_format_text_data.*`, `modules/csv/`, `modules/ini/`, `modules/xml/`, `modules/toml/`, `modules/yaml/` | `tests/core/io/test_resource_tree_mapper*.cpp`, `modules/toml/tests/`, `modules/yaml/tests/` |
 | Data mapping | `DataMapper`, `DataMapperOptions`, `DataResult`, `PropertySelection` | `core/io/data_mapper.*`, `core/io/data_mapper_tables.cpp`, `core/io/data_mapper_options.*`, `core/io/data_result.*`, `core/io/property_selection.*` | `tests/core/io/test_data_mapper.cpp` (#831) |
 | CSV module | `CSV`, `CSVReader`, `CSVWriter`, `CSVSerializer`, `CSVDeserializer`, `CSVOptions` | `modules/csv/` | `modules/csv/tests/` (#845) |
-| Maps of real places | `OpenStreetMap`, `OpenStreetMapStyle`, `OpenStreetMapStyleRule` | `modules/open_street_map/` | `modules/open_street_map/tests/` (#936) |
+| Maps of real places | `OpenStreetMap`, `OpenStreetMapStyle`, `OpenStreetMapStyleRule`, `OSMDeserializer`, `OSMOptions` | `modules/open_street_map/` | `modules/open_street_map/tests/` (#936) |
 | INI module | `INI`, `INIOptions`, `INIReader`, `INIWriter`, `INISerializer`, `INIDeserializer` | `modules/ini/` | `modules/ini/tests/test_ini.h` (#848) |
 | XML module | `XML`, `XMLOptions`, `XMLReader`, `XMLWriter`, `XMLSerializer`, `XMLDeserializer` | `modules/xml/` | `modules/xml/tests/test_xml.h` (#851) |
 | YAML module | `YAMLOptions`, `YAMLReader`, `YAMLWriter`, `YAMLSerializer`, `YAMLDeserializer` | `modules/yaml/` | `modules/yaml/tests/` (#854) |
