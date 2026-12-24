@@ -1152,7 +1152,13 @@ void SQLiteDatabaseDock::_delete_column_requested() {
 }
 
 void SQLiteDatabaseDock::_show_delete_column() {
-	delete_column_dialog->set_text(vformat(TTR("Delete the column %s of the table %s with its values? This cannot be undone."), pending_delete_column, _get_table()));
+	String text = vformat(TTR("Delete the column %s of the table %s with its values? This cannot be undone."), pending_delete_column, _get_table());
+	for (const SQLiteDatabaseDockSchema::ColumnSpec &spec : column_specs) {
+		if (spec.name == pending_delete_column && spec.is_primary()) {
+			text += "\n" + vformat(TTR("This rebuilds the table %s. UNIQUE, CHECK and FOREIGN KEY clauses of the table are lost."), _get_table());
+		}
+	}
+	delete_column_dialog->set_text(text);
 	DataTransferStyle::popup_in_editor(delete_column_dialog, Size2());
 }
 

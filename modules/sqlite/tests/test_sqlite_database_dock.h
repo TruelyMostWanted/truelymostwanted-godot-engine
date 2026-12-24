@@ -754,6 +754,91 @@ TEST_CASE("[SQLiteDatabaseDock] A failed rebuild of a table with UNIQUE, CHECK a
 	database->close();
 }
 
+static int _count(const Ref<SQLiteDatabase> &p_database, const String &p_sql) {
+	const TypedArray<Dictionary> rows = p_database->query(p_sql);
+	REQUIRE_MESSAGE(p_database->get_last_error() == OK, p_database->get_last_error_message());
+	return rows.size();
+}
+
+// Moves the last column to the front, as the arrow buttons of the Columns tab do step by step.
+static Error _move_last_column(const Ref<SQLiteDatabase> &p_database, const String &p_table, String &r_message) {
+	Vector<SQLiteDatabaseDockSchema::ColumnSpec> columns = SQLiteDatabaseDockSchema::get_columns(p_database, p_table);
+	REQUIRE(columns.size() > 1);
+	const SQLiteDatabaseDockSchema::ColumnSpec last = columns[columns.size() - 1];
+	columns.remove_at(columns.size() - 1);
+	columns.insert(0, last);
+	PackedStringArray old_names;
+	for (const SQLiteDatabaseDockSchema::ColumnSpec &column : columns) {
+		old_names.push_back(column.name);
+	}
+	return SQLiteDatabaseDockSchema::rebuild_table(p_database, p_table, columns, old_names, r_message);
+}
+
+TEST_CASE("[SQLiteDatabaseDock] A column moves while a view reads the table (#1687)") {
+	Ref<SQLiteDatabase> database = _open_fresh("dock_1687_view.db");
+	REQUIRE(database->execute("CREATE TABLE swords (id INTEGER PRIMARY KEY, name, price); CREATE VIEW cheap AS SELECT name FROM swords WHERE price < 10; INSERT INTO swords VALUES (1, 'Dagger', 5);") == OK);
+	String message;
+	REQUIRE_MESSAGE(_move_last_column(database, "swords", message) == OK, message);
+	CHECK(SQLiteDatabaseDockSchema::get_columns(database, "swords")[0].name == "price");
+	CHECK(_count(database, "SELECT name FROM cheap WHERE name = 'Dagger';") == 1);
+	CHECK(_count(database, "SELECT 1 FROM sqlite_master WHERE sql = 'CREATE VIEW cheap AS SELECT name FROM swords WHERE price < 10';") == 1);
+	CHECK(int64_t(Dictionary(database->query("PRAGMA legacy_alter_table;")[0])["legacy_alter_table"]) == 0);
+	CHECK(int64_t(Dictionary(database->query("PRAGMA foreign_keys;")[0])["foreign_keys"]) == 1);
+	database->close();
+}
+
+TEST_CASE("[SQLiteDatabaseDock] A column moves while a trigger of another table uses it (#1687)") {
+	Ref<SQLiteDatabase> database = _open_fresh("dock_1687_trigger.db");
+	REQUIRE(database->execute("CREATE TABLE swords (id INTEGER PRIMARY KEY, name, price); CREATE TABLE loot (sword_id); CREATE TRIGGER found AFTER INSERT ON loot BEGIN UPDATE swords SET price = 7 WHERE id = new.sword_id; END; INSERT INTO swords VALUES (1, 'Dagger', 5);") == OK);
+	String message;
+	REQUIRE_MESSAGE(_move_last_column(database, "swords", message) == OK, message);
+	REQUIRE(database->execute("INSERT INTO loot VALUES (1);") == OK);
+	CHECK(_count(database, "SELECT 1 FROM swords WHERE price = 7;") == 1);
+	database->close();
+}
+
+TEST_CASE("[SQLiteDatabaseDock] A column moves in a table whose default is an expression (#1687)") {
+	Ref<SQLiteDatabase> database = _open_fresh("dock_1687_default.db");
+	REQUIRE(database->execute("CREATE TABLE log (id INTEGER PRIMARY KEY, made TEXT DEFAULT (datetime('now')), level DEFAULT -1, word DEFAULT 'a b', at DEFAULT CURRENT_TIMESTAMP, note);") == OK);
+	const Vector<SQLiteDatabaseDockSchema::ColumnSpec> before = SQLiteDatabaseDockSchema::get_columns(database, "log");
+	CHECK(before[1].default_sql == "(datetime('now'))");
+	CHECK(before[2].default_sql == "-1");
+	CHECK(before[3].default_sql == "'a b'");
+	CHECK(before[4].default_sql == "CURRENT_TIMESTAMP");
+	String message;
+	REQUIRE_MESSAGE(_move_last_column(database, "log", message) == OK, message);
+	REQUIRE(database->execute("INSERT INTO log (note) VALUES ('x');") == OK);
+	CHECK(_count(database, "SELECT 1 FROM log WHERE made LIKE '____-__-__ __:__:__' AND level = -1 AND word = 'a b';") == 1);
+	database->close();
+}
+
+// Deleting the key `id` of `swords` has to fail, to name p_named and to change nothing.
+static void _check_key_stays(const String &p_file, const String &p_sql, const String &p_named) {
+	Ref<SQLiteDatabase> database = _open_fresh(p_file);
+	REQUIRE(database->execute("CREATE TABLE swords (id INTEGER PRIMARY KEY, name, price); INSERT INTO swords VALUES (1, 'Dagger', 5);" + p_sql) == OK);
+	const Array before = database->query("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY name;");
+	String message;
+	CHECK(SQLiteDatabaseDockSchema::delete_column(database, "swords", "id", message) != OK);
+	CHECK_MESSAGE(message.contains(p_named), message);
+	CHECK_FALSE(database->is_in_transaction());
+	CHECK(Array(database->query("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY name;")) == before);
+	CHECK(_count(database, "SELECT 1 FROM swords WHERE id = 1;") == 1);
+	CHECK(database->execute("INSERT INTO swords (name) VALUES ('Axe');") == OK);
+	database->close();
+}
+
+TEST_CASE("[SQLiteDatabaseDock] A key an index uses is not deleted, the message names the index (#1687)") {
+	_check_key_stays("dock_1687_key_index.db", "CREATE INDEX by_id ON swords (id, name);", "by_id");
+}
+
+TEST_CASE("[SQLiteDatabaseDock] A key a trigger of the table uses is not deleted, the message names the trigger (#1687)") {
+	_check_key_stays("dock_1687_key_trigger.db", "CREATE TRIGGER priced AFTER INSERT ON swords BEGIN UPDATE swords SET price = 1 WHERE id = new.id; END;", "priced");
+}
+
+TEST_CASE("[SQLiteDatabaseDock] A key another table points to is not deleted, the message names the table (#1687)") {
+	_check_key_stays("dock_1687_key_reference.db", "CREATE TABLE loot (sword_id REFERENCES swords(id));", "loot");
+}
+
 TEST_CASE("[SQLiteDatabaseDock] Only a script that changes data asks first (#877 Y3)") {
 	using Schema = SQLiteDatabaseDockSchema;
 	CHECK_FALSE(Schema::script_changes_data(Schema::split_statements("SELECT * FROM t;")));
