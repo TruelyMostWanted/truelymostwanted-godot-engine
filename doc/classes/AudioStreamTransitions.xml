@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AudioStreamTransitions" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		All transitions of a game or of one player, in one file.
+	</brief_description>
+	<description>
+		Holds rules for two streams and a general transition for streams without a rule, and finds the rule that fits two streams.
+		Make one list for your game and name it in [member ProjectSettings.audio/transitions/default_list]. Every player then uses it for [method AudioStreamPlayer.transition_to], without a script. A player that needs something else gets its own list in [member AudioStreamPlayer.transitions].
+		The first one found is used: the rule of the player, the rule of the project, the general transition of the player, the general transition of the project. A list that is edited while the game runs counts for the next change.
+		The closest rule counts: one for both streams, then one for only the old stream, then one for only the new stream. If two fit equally, the upper one is used. A rule from a stream to itself is never used. The list names streams by their files and loads none of them.
+		[codeblocks]
+		[gdscript]
+		var rule := AudioStreamTransitionRule.new()
+		rule.to_path = "res://music/victory.ogg"
+		rule.transition = preload("res://music/cut.tres")
+
+		var radio_transitions := AudioStreamTransitions.new()
+		radio_transitions.default_transition = preload("res://music/gentle.tres")
+		radio_transitions.add_rule(rule)
+		$Radio.transitions = radio_transitions
+		[/gdscript]
+		[csharp]
+		var rule = new AudioStreamTransitionRule
+		{
+			ToPath = "res://music/victory.ogg",
+			Transition = GD.Load&lt;AudioStreamTransition&gt;(path: "res://music/cut.tres"),
+		};
+
+		var radioTransitions = new AudioStreamTransitions
+		{
+			DefaultTransition = GD.Load&lt;AudioStreamTransition&gt;(path: "res://music/gentle.tres"),
+		};
+		radioTransitions.AddRule(rule: rule);
+		GetNode&lt;AudioStreamPlayer&gt;("Radio").Transitions = radioTransitions;
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_rule">
+			<return type="void" />
+			<param index="0" name="rule" type="AudioStreamTransitionRule" />
+			<description>
+				Adds [param rule] at the end. [code]null[/code] gives an error and changes nothing.
+			</description>
+		</method>
+		<method name="find_rule" qualifiers="const">
+			<return type="AudioStreamTransitionRule" />
+			<param index="0" name="from" type="AudioStream" />
+			<param index="1" name="to" type="AudioStream" />
+			<description>
+				Returns the closest rule of this list, or [code]null[/code] if none fits. It does not look at [member default_transition], the list of the project or the stream that plays. [code]null[/code] as a stream fits only an empty side.
+			</description>
+		</method>
+		<method name="remove_rule">
+			<return type="void" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Removes the rule at [param index]. An index outside the list gives an error and changes nothing.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="default_transition" type="AudioStreamTransition" setter="set_default_transition" getter="get_default_transition">
+			The general transition, for two streams without a rule. [code]null[/code] means that this list has none.
+		</member>
+		<member name="rules" type="AudioStreamTransitionRule[]" setter="set_rules" getter="get_rules" default="[]">
+			All rules. The order counts only if two rules fit equally. In a script you get a copy, so use [method add_rule] and [method remove_rule] to change the list. A [code]null[/code] entry is kept and skipped.
+		</member>
+	</members>
+</class>

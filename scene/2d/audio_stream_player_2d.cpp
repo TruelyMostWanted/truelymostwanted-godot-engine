@@ -34,7 +34,7 @@
 #include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
-#include "scene/2d/audio_listener_2d.h"
+#include "scene/audio/audio_speaker_internal.h"
 #include "scene/audio/audio_stream_player_internal.h"
 #include "scene/main/viewport.h"
 #include "scene/resources/audio/audio_stream.h"
@@ -68,13 +68,16 @@ void AudioStreamPlayer2D::_notification(int p_what) {
 			}
 
 			if (setplayback.is_valid() && setplay.get() >= 0) {
-				internal->active.set();
-				AudioServer::get_singleton()->start_playback_stream(setplayback, _get_actual_bus(), internal->get_faded_volumes(volume_vector), setplay.get(), internal->pitch_scale);
+				// A change that was turned around in the same frame has dropped it.
+				if (internal->stream_playbacks.has(setplayback)) {
+					internal->active.set();
+					AudioServer::get_singleton()->start_playback_stream(setplayback, _get_actual_bus(), internal->get_faded_volumes(volume_vector), setplay.get(), internal->pitch_scale, internal->fades_paused);
+				}
 				setplayback.unref();
 				setplay.set(-1);
 			}
 
-			if (!internal->stream_playbacks.is_empty() && internal->active.is_set()) {
+			if (internal->active.is_set()) {
 				internal->process();
 			}
 			internal->ensure_playback_limit();
@@ -135,7 +138,12 @@ void AudioStreamPlayer2D::_update_panning() {
 	Ref<World2D> world_2d = get_world_2d();
 	ERR_FAIL_COND(world_2d.is_null());
 
-	Vector2 global_pos = get_global_position();
+	AudioPlace2D place;
+	place.position = get_global_position();
+	place.volume_db = internal->volume_db;
+	place.max_distance = max_distance;
+	place.attenuation = attenuation;
+	place.panning_strength = panning_strength * cached_global_panning_strength;
 
 	HashSet<Viewport *> viewports(world_2d->get_viewports());
 
@@ -148,51 +156,7 @@ void AudioStreamPlayer2D::_update_panning() {
 	StringName actual_bus = _get_actual_bus();
 
 	for (Viewport *vp : viewports) {
-		if (!vp->is_audio_listener_2d()) {
-			continue;
-		}
-		//compute matrix to convert to screen
-		Vector2 screen_size = vp->get_visible_rect().size;
-		Vector2 listener_in_global;
-		Vector2 relative_to_listener;
-
-		//screen in global is used for attenuation
-		AudioListener2D *listener = vp->get_audio_listener_2d();
-		Transform2D full_canvas_transform = vp->get_global_canvas_transform() * vp->get_canvas_transform();
-		if (listener) {
-			listener_in_global = listener->get_global_position();
-			relative_to_listener = (global_pos - listener_in_global).rotated(-listener->get_global_rotation());
-			relative_to_listener *= full_canvas_transform.get_scale(); // Default listener scales with canvas size, do the same here.
-		} else {
-			listener_in_global = full_canvas_transform.affine_inverse().xform(screen_size * 0.5);
-			relative_to_listener = full_canvas_transform.xform(global_pos) - screen_size * 0.5;
-		}
-
-		float dist = global_pos.distance_to(listener_in_global); // Distance to listener, or screen if none.
-
-		if (dist > max_distance) {
-			continue; // Can't hear this sound in this viewport.
-		}
-
-		float multiplier = Math::pow(1.0f - dist / max_distance, attenuation);
-		multiplier *= Math::db_to_linear(internal->volume_db); // Also apply player volume!
-
-		float pan = relative_to_listener.x / screen_size.x;
-		// Don't let the panning effect extend (too far) beyond the screen.
-		pan = CLAMP(pan, -1, 1);
-
-		// Bake in a constant factor here to allow the project setting defaults for 2d and 3d to be normalized to 1.0.
-		pan *= panning_strength * cached_global_panning_strength * 0.5f;
-
-		pan = CLAMP(pan + 0.5, 0.0, 1.0);
-
-		float l = 1.0 - pan;
-		float r = pan;
-
-		const AudioFrame &prev_sample = volume_vector[0];
-		AudioFrame new_sample = AudioFrame(l, r) * multiplier;
-
-		volume_vector.write[0] = AudioFrame(MAX(prev_sample[0], new_sample[0]), MAX(prev_sample[1], new_sample[1]));
+		AudioSpeakerInternal::add_volume_2d(place, vp, volume_vector.write[0]);
 	}
 
 	HashMap<StringName, Vector<AudioFrame>> bus_volumes;
@@ -216,6 +180,14 @@ void AudioStreamPlayer2D::set_stream(Ref<AudioStream> p_stream) {
 
 Ref<AudioStream> AudioStreamPlayer2D::get_stream() const {
 	return internal->stream;
+}
+
+void AudioStreamPlayer2D::set_transitions(const Ref<AudioStreamTransitions> &p_transitions) {
+	internal->transitions = p_transitions;
+}
+
+Ref<AudioStreamTransitions> AudioStreamPlayer2D::get_transitions() const {
+	return internal->transitions;
 }
 
 void AudioStreamPlayer2D::set_subtitle_path(const String &p_subtitle_path) {
@@ -265,7 +237,7 @@ void AudioStreamPlayer2D::play(float p_from_pos) {
 		sample_playback->offset = p_from_pos;
 		sample_playback->bus = _get_actual_bus();
 
-		AudioServer::get_singleton()->start_sample_playback(sample_playback, !can_process());
+		AudioServer::get_singleton()->start_sample_playback(sample_playback, !can_process() || internal->fades_paused);
 	}
 	internal->update_playing_state(); // After the start, so is_playing() is true in handlers.
 }
@@ -403,6 +375,10 @@ void AudioStreamPlayer2D::crossfade_to(const Ref<AudioStream> &p_stream, float p
 	internal->crossfade_to(p_stream, p_duration, p_curve);
 }
 
+void AudioStreamPlayer2D::transition_to(const Ref<AudioStream> &p_stream, const Ref<AudioStreamTransition> &p_transition) {
+	internal->transition_to(p_stream, p_transition);
+}
+
 bool AudioStreamPlayer2D::is_fading() const {
 	return internal->is_fading();
 }
@@ -438,6 +414,8 @@ float AudioStreamPlayer2D::get_position_signal_interval() const {
 void AudioStreamPlayer2D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_stream", "stream"), &AudioStreamPlayer2D::set_stream);
 	ClassDB::bind_method(D_METHOD("get_stream"), &AudioStreamPlayer2D::get_stream);
+	ClassDB::bind_method(D_METHOD("set_transitions", "value"), &AudioStreamPlayer2D::set_transitions);
+	ClassDB::bind_method(D_METHOD("get_transitions"), &AudioStreamPlayer2D::get_transitions);
 	ClassDB::bind_method(D_METHOD("set_subtitle_path", "subtitle_path"), &AudioStreamPlayer2D::set_subtitle_path);
 	ClassDB::bind_method(D_METHOD("get_subtitle_path"), &AudioStreamPlayer2D::get_subtitle_path);
 
@@ -492,6 +470,7 @@ void AudioStreamPlayer2D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("fade_in", "duration", "curve"), &AudioStreamPlayer2D::fade_in, DEFVAL(AudioMixerServer::FADE_CURVE_LINEAR));
 	ClassDB::bind_method(D_METHOD("fade_out", "duration", "curve", "stop_at_end"), &AudioStreamPlayer2D::fade_out, DEFVAL(AudioMixerServer::FADE_CURVE_LINEAR), DEFVAL(true));
 	ClassDB::bind_method(D_METHOD("crossfade_to", "stream", "duration", "curve"), &AudioStreamPlayer2D::crossfade_to, DEFVAL(AudioMixerServer::FADE_CURVE_EQUAL_POWER));
+	ClassDB::bind_method(D_METHOD("transition_to", "stream", "transition"), &AudioStreamPlayer2D::transition_to, DEFVAL(Ref<AudioStreamTransition>()));
 	ClassDB::bind_method(D_METHOD("is_fading"), &AudioStreamPlayer2D::is_fading);
 	ClassDB::bind_method(D_METHOD("get_fade_gain"), &AudioStreamPlayer2D::get_fade_gain);
 	ClassDB::bind_method(D_METHOD("get_current_track_index"), &AudioStreamPlayer2D::get_current_track_index);
@@ -502,6 +481,7 @@ void AudioStreamPlayer2D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_position_signal_interval"), &AudioStreamPlayer2D::get_position_signal_interval);
 
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "stream", PROPERTY_HINT_RESOURCE_TYPE, AudioStream::get_class_static()), "set_stream", "get_stream");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "transitions", PROPERTY_HINT_RESOURCE_TYPE, AudioStreamTransitions::get_class_static()), "set_transitions", "get_transitions");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "subtitle_path", PROPERTY_HINT_FILE, SUBTITLE_PATH_HINT), "set_subtitle_path", "get_subtitle_path");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "volume_db", PROPERTY_HINT_RANGE, "-80,24,or_greater,suffix:dB"), "set_volume_db", "get_volume_db");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "volume_linear", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "set_volume_linear", "get_volume_linear");
