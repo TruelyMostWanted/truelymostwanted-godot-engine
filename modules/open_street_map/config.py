@@ -13,6 +13,7 @@ def get_doc_classes():
         "OpenStreetMapStyleRule",
         "OSMDeserializer",
         "OSMOptions",
+        "ResourceImporterOSM",
     ]
 
 

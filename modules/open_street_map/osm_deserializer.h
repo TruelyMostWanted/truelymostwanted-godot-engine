@@ -35,6 +35,7 @@
 
 #include "core/io/data_result.h"
 
+class LoadRequest;
 class OSMMapBuilder;
 class OSMSource;
 
@@ -58,6 +59,8 @@ public:
 	public:
 		// True as long as there is more to do.
 		bool step(uint64_t p_max_usec = UINT64_MAX);
+		// How much of the file is read, over all passes, from 0 to 1.
+		float get_progress() const;
 		// Null if everything went well.
 		Ref<DataResult> get_failure() const { return failure; }
 		// Puts the finished lists into the map and gives the result. Without a failure only.
@@ -72,4 +75,5 @@ public:
 
 	static Ref<OpenStreetMap> deserialize_from_file(const String &p_path, const Ref<OSMOptions> &p_options = Ref<OSMOptions>());
 	static Ref<DataResult> try_deserialize_from_file(const String &p_path, const Ref<OSMOptions> &p_options = Ref<OSMOptions>());
+	static Ref<LoadRequest> request_deserialize_from_file_into(const String &p_path, const Ref<OpenStreetMap> &p_target, const Ref<OSMOptions> &p_options = Ref<OSMOptions>());
 };

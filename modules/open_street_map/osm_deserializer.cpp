@@ -32,6 +32,7 @@
 
 #include "osm_map_builder.h"
 #include "osm_pbf_source.h"
+#include "osm_request.h"
 #include "osm_xml_source.h"
 
 #include "core/io/file_access.h"
@@ -40,7 +41,7 @@
 static constexpr const char32_t *ATTRIBUTION = U"© OpenStreetMap contributors, openstreetmap.org/copyright";
 
 void OSMDeserializer::Job::_fail(Error p_error, const String &p_message, int p_line, const String &p_variable) {
-	failure = DataResult::create(Variant(), p_error, vformat("\"%s\": %s", path, p_message), p_line, 0, p_variable);
+	failure = DataResult::create(Variant(), p_error, vformat("%s: %s", path, p_message), p_line, 0, p_variable);
 }
 
 bool OSMDeserializer::Job::step(uint64_t p_max_usec) {
@@ -54,12 +55,16 @@ bool OSMDeserializer::Job::step(uint64_t p_max_usec) {
 	return more;
 }
 
+float OSMDeserializer::Job::get_progress() const {
+	return builder ? builder->get_progress() : 0.0f;
+}
+
 Ref<DataResult> OSMDeserializer::Job::finish(const Ref<OpenStreetMap> &p_target) {
 	p_target->fill(builder->get_data(), String(ATTRIBUTION));
 	PackedStringArray warnings;
 	const String warning = builder->get_warning();
 	if (!warning.is_empty()) {
-		warnings.push_back(vformat("\"%s\": %s", path, warning));
+		warnings.push_back(vformat("%s: %s", path, warning));
 	}
 	return DataResult::create(p_target, OK, String(), 0, 0, String(), warnings);
 }
@@ -137,7 +142,12 @@ Ref<OpenStreetMap> OSMDeserializer::deserialize_from_file(const String &p_path, 
 	return result->get_value();
 }
 
+Ref<LoadRequest> OSMDeserializer::request_deserialize_from_file_into(const String &p_path, const Ref<OpenStreetMap> &p_target, const Ref<OSMOptions> &p_options) {
+	return OSMRequest::start(p_path, p_target, p_options);
+}
+
 void OSMDeserializer::_bind_methods() {
 	ClassDB::bind_static_method("OSMDeserializer", D_METHOD("deserialize_from_file", "path", "options"), &OSMDeserializer::deserialize_from_file, DEFVAL(Ref<OSMOptions>()));
 	ClassDB::bind_static_method("OSMDeserializer", D_METHOD("try_deserialize_from_file", "path", "options"), &OSMDeserializer::try_deserialize_from_file, DEFVAL(Ref<OSMOptions>()));
+	ClassDB::bind_static_method("OSMDeserializer", D_METHOD("request_deserialize_from_file_into", "path", "target", "options"), &OSMDeserializer::request_deserialize_from_file_into, DEFVAL(Ref<OSMOptions>()));
 }

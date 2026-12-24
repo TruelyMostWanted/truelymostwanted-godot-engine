@@ -38,7 +38,26 @@
 
 #include "core/object/class_db.h"
 
+#ifdef TOOLS_ENABLED
+#include "core/io/resource_importer.h"
+#include "editor/editor_node.h"
+#include "editor/resource_importer_osm.h"
+
+static void _editor_init() {
+	Ref<ResourceImporterOSM> importer;
+	importer.instantiate();
+	ResourceFormatImporter::get_singleton()->add_importer(importer);
+}
+#endif // TOOLS_ENABLED
+
 void initialize_open_street_map_module(ModuleInitializationLevel p_level) {
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		GDREGISTER_CLASS(ResourceImporterOSM);
+		EditorNode::add_init_callback(_editor_init);
+		return;
+	}
+#endif // TOOLS_ENABLED
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}

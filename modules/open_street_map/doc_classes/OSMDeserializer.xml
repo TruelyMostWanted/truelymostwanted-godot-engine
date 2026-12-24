@@ -57,6 +57,15 @@
 				Reads a file and returns the map. The game waits until it is done. Without [param options], the whole file is read. On an error, prints it and returns [code]null[/code].
 			</description>
 		</method>
+		<method name="request_deserialize_from_file_into" qualifiers="static">
+			<return type="LoadRequest" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="target" type="OpenStreetMap" />
+			<param index="2" name="options" type="OSMOptions" default="null" />
+			<description>
+				Reads a file in the background and returns a running [LoadRequest], with progress and [method LoadRequest.cancel]. [param target] is filled in the last step, then [signal LoadRequest.finished] comes. A map node that shows [param target] changes by itself. On an error, the request fails, [method LoadRequest.get_result] has the reason, and [param target] stays as it was. Without a [param target], it fails with [constant @GlobalScope.ERR_INVALID_PARAMETER].
+			</description>
+		</method>
 		<method name="try_deserialize_from_file" qualifiers="static">
 			<return type="DataResult" />
 			<param index="0" name="path" type="String" />
