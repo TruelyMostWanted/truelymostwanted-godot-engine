@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		An [AudioCommand] describes one audio action, such as playing a stream, toggling a soundboard pad, fading in ambience or jumping to a queue entry, as a resource. Run it with [method AudioMixerServer.execute], or collect many in an [AudioCommands] and register them with [method AudioMixerServer.register_commands], so they run by name ([method AudioMixerServer.execute_named]) or by group ([method AudioMixerServer.execute_group]). A sound designer or modder can then change what plays when by editing data instead of scripts.
-		A command can also run on audio players of the scene tree, with [method AudioStreamPlayerServer.execute]. That method lists what each command does with a player.
+		A command can also run on audio players of the scene tree, with [method AudioStreamPlayerServer.execute] or with [method AudioStreamPlayer.execute] of one player. The first method lists what each command does with a player. A speaker runs only [constant COMMAND_SET_VOLUME], see [method AudioSpeaker.execute].
 		All stored properties are flat values (the stream is a path in [member stream_path], not an [AudioStream]), so a set of commands saves as [code].tres[/code], JSON, INI or CSV with one row per command. In text formats, [member command], [member fade_curve] and [member loop_mode] are written as names (for example [code]Toggle[/code], [code]Fade In[/code]); numbers are accepted when loading.
 		Each command uses only the properties it needs; the others are ignored:
 		- [constant COMMAND_PLAY]: [member stream_path] (empty: the queue entry at the cursor), [member position], [member loop_mode].
@@ -57,7 +57,7 @@
 	<members>
 		<member name="channel" type="StringName" setter="set_channel" getter="get_channel" default="&amp;&quot;&quot;">
 			The name of the [AudioMixerServer] channel the command acts on (see [member AudioMixerChannel.channel_name]). Required by every command except [constant COMMAND_STOP_ALL].
-			For [method AudioStreamPlayerServer.execute], the name, path or pattern of the audio players, such as [code]Steps[/code] or [code]/root/Level/House/Radio[/code].
+			For [method AudioStreamPlayerServer.execute], the name, path or pattern of the audio players, such as [code]Steps[/code] or [code]/root/Level/House/Radio[/code]. A player or speaker that runs the command itself does not read it.
 		</member>
 		<member name="clip_name" type="StringName" setter="set_clip_name" getter="get_clip_name" default="&amp;&quot;&quot;">
 			The clip that [constant COMMAND_SWITCH_TO_CLIP] switches to, in the [AudioStreamInteractive] that the channel plays.
@@ -87,7 +87,7 @@
 			The position in seconds where [constant COMMAND_PLAY] and [constant COMMAND_TOGGLE] start, and where [constant COMMAND_SEEK] jumps to.
 		</member>
 		<member name="queue_index" type="int" setter="set_queue_index" getter="get_queue_index" default="-1">
-			The queue entry for [constant COMMAND_SET_QUEUE_INDEX] and [constant COMMAND_DEQUEUE], or the insert position of [constant COMMAND_ENQUEUE]. [code]-1[/code] means the end of the queue (enqueue) or the last entry (dequeue).
+			The queue entry for [constant COMMAND_SET_QUEUE_INDEX] and [constant COMMAND_DEQUEUE], or the insert position of [constant COMMAND_ENQUEUE]. [code]-1[/code] means the end of the queue (enqueue) or the last entry (dequeue). On a player with a playlist, the index of the track for [constant COMMAND_SET_QUEUE_INDEX].
 		</member>
 		<member name="stream_path" type="String" setter="set_stream_path" getter="get_stream_path" default="&quot;&quot;">
 			The path of the [AudioStream] to play, cross-fade to or enqueue. The stream is loaded on the first [method AudioMixerServer.execute] (see [method AudioCommands.preload_streams] to load it earlier) and freed when nothing plays it any more.
@@ -122,13 +122,13 @@
 			Removes all queue entries. See [method AudioMixerServer.clear_queue].
 		</constant>
 		<constant name="COMMAND_SET_QUEUE_INDEX" value="8" enum="Command">
-			Moves the queue cursor to [member queue_index]. See [method AudioMixerServer.set_queue_index].
+			Moves the queue cursor to [member queue_index]. See [method AudioMixerServer.set_queue_index]. On a player: plays this track of its playlist.
 		</constant>
 		<constant name="COMMAND_PLAY_NEXT" value="9" enum="Command">
-			Moves to the next queue entry. See [method AudioMixerServer.play_next].
+			Moves to the next queue entry. See [method AudioMixerServer.play_next]. On a player: the next track of its playlist.
 		</constant>
 		<constant name="COMMAND_PLAY_PREVIOUS" value="10" enum="Command">
-			Moves to the previous queue entry. See [method AudioMixerServer.play_previous].
+			Moves to the previous queue entry. See [method AudioMixerServer.play_previous]. On a player: the previous track of its playlist.
 		</constant>
 		<constant name="COMMAND_FADE_IN" value="11" enum="Command">
 			Fades the channel in. With a [member stream_path], cross-fades to that stream instead (on a silent channel this fades the new stream in). See [method AudioMixerServer.fade_in].
@@ -155,7 +155,7 @@
 			Switches the [AudioStreamInteractive] of the channel to [member clip_name]. See [method AudioMixerServer.switch_to_clip].
 		</constant>
 		<constant name="COMMAND_STOP_ALL" value="19" enum="Command">
-			Stops all channels. See [method AudioMixerServer.stop_all].
+			Stops all channels. See [method AudioMixerServer.stop_all]. With [method AudioStreamPlayerServer.execute]: all players.
 		</constant>
 		<constant name="COMMAND_RESTART_TRACK" value="20" enum="Command">
 			Plays the current track again from its start. On a channel: the current queue entry.

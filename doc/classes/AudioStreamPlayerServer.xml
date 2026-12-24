@@ -72,13 +72,15 @@
 				- [constant AudioCommand.COMMAND_SET_VOLUME] moves the volume of the player to [member AudioCommand.volume_db] in [member AudioCommand.fade_time] seconds. It waits while the player is paused by the scene tree.
 				- [constant AudioCommand.COMMAND_SET_PITCH] sets the pitch, [constant AudioCommand.COMMAND_SEEK] jumps to [member AudioCommand.position].
 				- [constant AudioCommand.COMMAND_SWITCH_TO_CLIP] switches the clip of an [AudioStreamInteractive].
+				- [constant AudioCommand.COMMAND_PLAY_NEXT], [constant AudioCommand.COMMAND_PLAY_PREVIOUS], [constant AudioCommand.COMMAND_SET_QUEUE_INDEX], [constant AudioCommand.COMMAND_RESTART_TRACK] and [constant AudioCommand.COMMAND_FINISH_TRACK] do the same as [method play_next_track], [method play_previous_track], [method play_track] with [member AudioCommand.queue_index], [method restart_track] and [method finish_track]. Players without an [AudioStreamPlaylist] are passed over, and [member AudioCommand.fade_time] is not read.
 				- [constant AudioCommand.COMMAND_STOP_ALL] needs no [member AudioCommand.channel] and stops all players, not the channels of [AudioMixerServer].
 				A negative [member AudioCommand.fade_time] acts at once. [member AudioCommand.loop_mode] is not used, because the stream of the player decides. Any other value than [constant AudioCommand.LOOP_MODE_CHANNEL] gives a warning.
 				On invalid input, nothing changes:
 				- [constant ERR_INVALID_PARAMETER] and an error if [param command] is [code]null[/code], has no [member AudioCommand.channel] or a pattern that can never fit, if a needed [member AudioCommand.stream_path] or [member AudioCommand.clip_name] is missing, or if [member AudioCommand.pitch_scale] is not above 0.
 				- [constant ERR_DOES_NOT_EXIST] and one warning per pattern if no player fits.
 				- [constant ERR_FILE_NOT_FOUND] or [constant ERR_FILE_UNRECOGNIZED] and an error if the stream file is missing or is no audio.
-				- [constant ERR_UNAVAILABLE] and an error if players fit, but none can do it, such as [constant AudioCommand.COMMAND_SEEK] while nothing plays. The same for the queue commands and [constant AudioCommand.COMMAND_PLAY_ONE_SHOT], they work only with [method AudioMixerServer.execute].
+				- [constant ERR_UNAVAILABLE] and an error if players fit, but none can do it, such as [constant AudioCommand.COMMAND_SEEK] while nothing plays or a playlist move without a playlist. The same for [constant AudioCommand.COMMAND_ENQUEUE], [constant AudioCommand.COMMAND_DEQUEUE], [constant AudioCommand.COMMAND_CLEAR] and [constant AudioCommand.COMMAND_PLAY_ONE_SHOT], they work only with [method AudioMixerServer.execute].
+				A single player runs a command with its own [method AudioStreamPlayer.execute].
 			</description>
 		</method>
 		<method name="execute_commands">

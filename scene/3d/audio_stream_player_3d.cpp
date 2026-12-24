@@ -37,6 +37,7 @@
 #include "scene/3d/audio_listener_3d.h"
 #include "scene/3d/camera_3d.h"
 #include "scene/3d/velocity_tracker_3d.h"
+#include "scene/audio/audio_command.h"
 #include "scene/audio/audio_speaker_internal.h"
 #include "scene/audio/audio_stream_player_internal.h"
 #include "scene/main/viewport.h"
@@ -751,6 +752,14 @@ void AudioStreamPlayer3D::play_track(int p_index) {
 	internal->move_track(AudioStreamPlayback::TRACK_MOVE_TO, p_index);
 }
 
+Error AudioStreamPlayer3D::execute(const Ref<AudioCommand> &p_command) {
+	return internal->execute(p_command);
+}
+
+Error AudioStreamPlayer3D::execute_commands(const Ref<AudioCommands> &p_commands) {
+	return internal->execute_commands(p_commands);
+}
+
 void AudioStreamPlayer3D::set_position_signal_interval(float p_interval) {
 	internal->position_signal_interval = MAX(p_interval, 0.0f);
 }
@@ -854,6 +863,8 @@ void AudioStreamPlayer3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("play_next_track", "amount"), &AudioStreamPlayer3D::play_next_track, DEFVAL(1));
 	ClassDB::bind_method(D_METHOD("finish_track"), &AudioStreamPlayer3D::finish_track);
 	ClassDB::bind_method(D_METHOD("play_track", "index"), &AudioStreamPlayer3D::play_track);
+	ClassDB::bind_method(D_METHOD("execute", "command"), &AudioStreamPlayer3D::execute);
+	ClassDB::bind_method(D_METHOD("execute_commands", "commands"), &AudioStreamPlayer3D::execute_commands);
 	ClassDB::bind_method(D_METHOD("set_position_signal_interval", "interval"), &AudioStreamPlayer3D::set_position_signal_interval);
 	ClassDB::bind_method(D_METHOD("get_position_signal_interval"), &AudioStreamPlayer3D::get_position_signal_interval);
 

@@ -37,6 +37,8 @@
 #include "scene/resources/audio/audio_stream.h"
 #include "servers/audio/audio_server_enums.h"
 
+class AudioCommand;
+class AudioCommands;
 class AudioStreamTransition;
 class AudioStreamTransitions;
 class AudioSamplePlayback;
@@ -184,6 +186,25 @@ public:
 	bool is_playlist() const;
 	bool step_tracks(int p_amount, bool p_forward);
 	bool move_track(AudioStreamPlayback::TrackMove p_move, int p_value = 0);
+
+	// The calls of AudioStreamPlayerServer for one player. They return whether something changed.
+	bool has_sound(); // Something sounds, is paused, or waits for the old stream to get silent (`transition_to()`).
+	bool try_play(float p_from_position);
+	bool try_stop(float p_fade_time);
+	bool try_pause();
+	bool try_resume();
+
+	// Audio commands. execute() is the call of the nodes, AudioStreamPlayerServer uses the steps below it for each player that fits.
+	Error execute(const Ref<AudioCommand> &p_command);
+	Error execute_commands(const Ref<AudioCommands> &p_commands);
+	// Looks for values that no player can use; r_message explains the failure.
+	static Error check_command(const AudioCommand &p_command, String &r_message);
+	static bool is_playlist_command(const AudioCommand &p_command);
+	// What a player must be like for the command. Completes "a player that ...".
+	static String get_command_need(const AudioCommand &p_command);
+	bool takes_command_stream(const AudioCommand &p_command);
+	// `p_stream` is the loaded `stream_path` or null. Returns whether the player could do it.
+	bool run_command(const AudioCommand &p_command, const Ref<AudioStream> &p_stream);
 
 	AudioStreamPlayerInternal(Node *p_node, const Callable &p_play_callable, const Callable &p_stop_callable, bool p_physical);
 };

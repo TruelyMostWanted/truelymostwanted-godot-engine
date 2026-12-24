@@ -216,6 +216,8 @@ public:
 	void set_queue_index(const StringName &p_channel, int p_index, float p_fade_time = -1.0f);
 	void play_next(const StringName &p_channel, float p_fade_time = -1.0f);
 	void play_previous(const StringName &p_channel, float p_fade_time = -1.0f);
+	// C++ only: ends the current entry now; what comes then is as at its end. With p_repeat, the same entry starts again.
+	void finish_entry(const StringName &p_channel, bool p_repeat, float p_fade_time = -1.0f);
 	int get_queue_index(const StringName &p_channel) const;
 
 	// Mixing.

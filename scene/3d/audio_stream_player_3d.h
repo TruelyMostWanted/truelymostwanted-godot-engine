@@ -43,6 +43,8 @@ class Area3D;
 #endif // PHYSICS_3D_DISABLED
 struct AudioFrame;
 struct AudioPlace3D;
+class AudioCommand;
+class AudioCommands;
 class AudioStream;
 class AudioStreamPlayback;
 class AudioStreamPlayerInternal;
@@ -239,7 +241,10 @@ public:
 	void finish_track();
 	void play_track(int p_index);
 
-	// For AudioStreamPlayerServer, which counts the players where a playlist call worked. Not bound.
+	Error execute(const Ref<AudioCommand> &p_command);
+	Error execute_commands(const Ref<AudioCommands> &p_commands);
+
+	// For AudioStreamPlayerServer, which counts the players where a call worked. Not bound.
 	AudioStreamPlayerInternal *get_internal() const { return internal; }
 	void set_position_signal_interval(float p_interval);
 	float get_position_signal_interval() const;
