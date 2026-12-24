@@ -49,10 +49,11 @@ static Ref<DataResult> _failure(Error p_error, const String &p_message, int p_li
 	return DataResult::create(Variant(), p_error, p_message, p_line, 0, String(), p_warnings);
 }
 
-static Ref<DataResult> _failure_of(const Ref<DataResult> &p_result, const PackedStringArray &p_warnings = PackedStringArray()) {
+// `p_line`: where the broken record starts, when the error has no line of its own.
+static Ref<DataResult> _failure_of(const Ref<DataResult> &p_result, const PackedStringArray &p_warnings = PackedStringArray(), int p_line = 0) {
 	PackedStringArray warnings = p_warnings;
 	warnings.append_array(p_result->get_warnings());
-	return DataResult::create(Variant(), p_result->get_error(), p_result->get_error_message(), p_result->get_error_line(), p_result->get_error_column(), p_result->get_error_variable(), warnings);
+	return DataResult::create(Variant(), p_result->get_error(), p_result->get_error_message(), p_result->get_error_line() > 0 ? p_result->get_error_line() : p_line, p_result->get_error_column(), p_result->get_error_variable(), warnings);
 }
 
 // Plain calls print the error and return null.
@@ -253,8 +254,40 @@ Ref<DataResult> INISerializer::try_serialize_to_file(const String &p_path, const
 
 // ---- Reading ----
 
+// The plain values of a file, and where they start in it for the errors of the mapper.
+struct INIRead {
+	Ref<DataResult> result;
+	int value_line = 0; // The first line of the whole value.
+	PackedInt32Array record_lines; // Of every element of a list or entry of a dictionary.
+
+	int get_line(int p_record) const { return p_record >= 0 && p_record < record_lines.size() ? record_lines[p_record] : value_line; }
+
+	// The line of the record that an error names (`[2].price`, `[sword].price`), else the line of the whole value.
+	int find_line(const Ref<DataResult> &p_error) const {
+		const String variable = p_error->get_error_variable();
+		const Variant values = result->get_value();
+		int found = -1;
+		if (variable.begins_with("[") && values.get_type() == Variant::ARRAY) {
+			found = variable.substr(1).get_slicec(']', 0).to_int();
+		} else if (variable.begins_with("[") && values.get_type() == Variant::DICTIONARY) {
+			int idx = 0;
+			int length = -1;
+			for (const Variant &key : Dictionary(values).get_key_list()) {
+				const String text = key;
+				if (text.length() > length && variable.begins_with("[" + text + "]")) { // A key may hold a bracket.
+					found = idx;
+					length = text.length();
+				}
+				idx++;
+			}
+		}
+		return get_line(found);
+	}
+};
+
 // The records of a reader: one Dictionary for a file without sections, else an Array of records.
-static Ref<DataResult> _read_values(const Ref<INIReader> &p_reader) {
+static INIRead _read_values(const Ref<INIReader> &p_reader) {
+	INIRead read;
 	Array records;
 	while (p_reader->is_open()) {
 		const Variant record = p_reader->read_record();
@@ -262,13 +295,17 @@ static Ref<DataResult> _read_values(const Ref<INIReader> &p_reader) {
 			break;
 		}
 		records.push_back(record);
+		read.record_lines.push_back(p_reader->get_record_line());
 	}
 	const Ref<DataResult> status = p_reader->get_result();
 	if (!status->is_ok()) {
-		return _failure_of(status);
+		read.result = _failure_of(status);
+		return read;
 	}
 	const Variant values = p_reader->is_single() && records.size() == 1 ? records[0] : Variant(records);
-	return DataResult::create(values, OK, String(), 0, 0, String(), status->get_warnings());
+	read.value_line = read.get_line(0);
+	read.result = DataResult::create(values, OK, String(), 0, 0, String(), status->get_warnings());
+	return read;
 }
 
 // True when the caller wants a Dictionary: the type TYPE_DICTIONARY, a typed Dictionary or a Dictionary to fill.
@@ -276,21 +313,30 @@ static bool _wants_dictionary(const Variant &p_type) {
 	return p_type.get_type() == Variant::DICTIONARY || (p_type.get_type() == Variant::INT && int64_t(p_type) == Variant::DICTIONARY);
 }
 
-static Ref<DataResult> _read(const String &p_text_or_path, bool p_file, const Ref<INIOptions> &p_options, bool p_dictionary = false) {
+// The whole text as one Dictionary.
+static INIRead _read_document(const String &p_text) {
+	INIRead read;
+	Dictionary root;
+	String message;
+	int line = 0;
+	if (!INIText::parse_document(p_text, root, message, line, &read.record_lines)) {
+		read.result = _failure(ERR_PARSE_ERROR, message, line);
+		return read;
+	}
+	read.value_line = read.get_line(0);
+	read.result = DataResult::create(root, OK);
+	return read;
+}
+
+static INIRead _read(const String &p_text_or_path, bool p_file, const Ref<INIOptions> &p_options, bool p_dictionary = false) {
 	const bool whole_text = p_options->get_entry_name().is_empty();
 	if (p_dictionary && whole_text && (!p_file || FileAccess::exists(p_text_or_path))) {
 		// `[stats]`-only text is ambiguous: with a Dictionary as the target type it reads as that Dictionary, without one
 		// as records (#815, 2026-12-15). A missing file goes on to the reader, which names it.
-		Dictionary root;
-		String message;
-		int line = 0;
-		if (!INIText::parse_document(p_file ? FileAccess::get_file_as_string(p_text_or_path) : p_text_or_path, root, message, line)) {
-			return _failure(ERR_PARSE_ERROR, message, line);
-		}
-		return DataResult::create(root, OK);
+		return _read_document(p_file ? FileAccess::get_file_as_string(p_text_or_path) : p_text_or_path);
 	}
-	const Ref<DataResult> records = _read_values(p_file ? INIReader::open(p_text_or_path, p_options) : INIReader::open_text(p_text_or_path, p_options));
-	if (records->is_ok() || !whole_text) {
+	const INIRead records = _read_values(p_file ? INIReader::open(p_text_or_path, p_options) : INIReader::open_text(p_text_or_path, p_options));
+	if (records.result->is_ok() || !whole_text) {
 		return records;
 	}
 	// A Dictionary with a list, as INISerializer writes it (`[weapons/0]` without a `[weapons]` record), is no list of
@@ -299,13 +345,7 @@ static Ref<DataResult> _read(const String &p_text_or_path, bool p_file, const Re
 	if (!INIText::is_document(text)) {
 		return records;
 	}
-	Dictionary root;
-	String message;
-	int line = 0;
-	if (!INIText::parse_document(text, root, message, line)) {
-		return _failure(ERR_PARSE_ERROR, message, line);
-	}
-	return DataResult::create(root, OK);
+	return _read_document(text);
 }
 
 // One record in a section (`[0]`) is that record for an object type, like the top keys of a file without sections.
@@ -317,16 +357,16 @@ static Variant _unwrap_records(const Variant &p_values, const Variant &p_type) {
 	return DataMapper::unwrap_value_records(p_values, p_type);
 }
 
-static Ref<DataResult> _with_type(const Ref<DataResult> &p_read, const Variant &p_type, const Ref<INIOptions> &p_options, const String &p_path) {
-	if (!p_read->is_ok()) {
-		return p_read;
+static Ref<DataResult> _with_type(const INIRead &p_read, const Variant &p_type, const Ref<INIOptions> &p_options, const String &p_path) {
+	if (!p_read.result->is_ok()) {
+		return p_read.result;
 	}
 	if (p_type.get_type() != Variant::NIL) {
-		const Ref<DataResult> typed = DataMapper::get_singleton()->try_from_values(_unwrap_records(p_read->get_value(), p_type), p_type, p_options->get_mapping());
-		PackedStringArray warnings = p_read->get_warnings();
+		const Ref<DataResult> typed = DataMapper::get_singleton()->try_from_values(_unwrap_records(p_read.result->get_value(), p_type), p_type, p_options->get_mapping());
+		PackedStringArray warnings = p_read.result->get_warnings();
 		warnings.append_array(typed->get_warnings());
 		if (!typed->is_ok()) {
-			return _failure_of(typed, p_read->get_warnings());
+			return _failure_of(typed, p_read.result->get_warnings(), p_read.find_line(typed));
 		}
 		return DataResult::create(typed->get_value(), OK, String(), 0, 0, String(), warnings);
 	}
@@ -336,21 +376,21 @@ static Ref<DataResult> _with_type(const Ref<DataResult> &p_read, const Variant &
 	}
 	const Ref<DataLayout> layout = layout_result->get_value();
 	if (layout.is_null()) {
-		return p_read;
+		return p_read.result;
 	}
-	const Ref<DataResult> typed = layout->convert_values(p_read->get_value());
-	PackedStringArray warnings = p_read->get_warnings();
+	const Ref<DataResult> typed = layout->convert_values(p_read.result->get_value());
+	PackedStringArray warnings = p_read.result->get_warnings();
 	warnings.append_array(layout_result->get_warnings());
 	warnings.append_array(typed->get_warnings());
 	if (!typed->is_ok()) {
-		return _failure_of(typed, warnings);
+		return _failure_of(typed, warnings, p_read.find_line(typed));
 	}
 	return DataResult::create(typed->get_value(), OK, String(), 0, 0, String(), warnings);
 }
 
-static Ref<DataResult> _with_target(const Ref<DataResult> &p_read, const Variant &p_target, const Ref<INIOptions> &p_options) {
-	if (!p_read->is_ok()) {
-		return p_read;
+static Ref<DataResult> _with_target(const INIRead &p_read, const Variant &p_target, const Ref<INIOptions> &p_options) {
+	if (!p_read.result->is_ok()) {
+		return p_read.result;
 	}
 	// An object that is filled halfway gets its values back.
 	Object *object = p_target.get_type() == Variant::OBJECT ? p_target.get_validated_object() : nullptr;
@@ -362,8 +402,8 @@ static Ref<DataResult> _with_target(const Ref<DataResult> &p_read, const Variant
 			before.push_back({ info.name, object->get(info.name) });
 		}
 	}
-	const Ref<DataResult> filled = DataMapper::get_singleton()->try_from_values_into(_unwrap_records(p_read->get_value(), p_target), p_target, p_options->get_mapping());
-	PackedStringArray warnings = p_read->get_warnings();
+	const Ref<DataResult> filled = DataMapper::get_singleton()->try_from_values_into(_unwrap_records(p_read.result->get_value(), p_target), p_target, p_options->get_mapping());
+	PackedStringArray warnings = p_read.result->get_warnings();
 	warnings.append_array(filled->get_warnings());
 	if (!filled->is_ok()) {
 		for (const Pair<StringName, Variant> &value : before) {
@@ -371,7 +411,7 @@ static Ref<DataResult> _with_target(const Ref<DataResult> &p_read, const Variant
 				object->set(value.first, value.second);
 			}
 		}
-		return _failure_of(filled, p_read->get_warnings());
+		return _failure_of(filled, p_read.result->get_warnings(), p_read.find_line(filled));
 	}
 	return DataResult::create(Variant(), OK, String(), 0, 0, String(), warnings);
 }
@@ -424,6 +464,7 @@ class INIDataFormat : public DataFormat {
 
 	Ref<INIOptions> options; // A copy: the game may change its own while the request runs.
 	Variant type; // Load: an empty list or dictionary typed like the target, null for an object.
+	INIRead source; // Load: only the lines, for errors.
 	HashMap<String, int> warnings; // Load: of all records, with the number of records.
 	Ref<DataLayout> layout; // Save: written next to the data.
 	Ref<INIWriter> writer;
@@ -464,28 +505,30 @@ public:
 
 	virtual Ref<DataResult> read_block(const DataJob &p_job, uint64_t p_max_bytes, DataBlock &r_block, bool &r_last) override {
 		r_last = true;
-		const Ref<DataResult> read = _read(p_job.files[0].path, true, options, type.get_type() == Variant::DICTIONARY);
-		if (!read->is_ok()) {
-			return read;
+		const INIRead read = _read(p_job.files[0].path, true, options, type.get_type() == Variant::DICTIONARY);
+		if (!read.result->is_ok()) {
+			return read.result;
 		}
+		source.value_line = read.value_line;
+		source.record_lines = read.record_lines;
 		r_block.byte_end = p_job.byte_size;
-		Variant values = DataMapper::unwrap_value_records(read->get_value(), type);
+		Variant values = DataMapper::unwrap_value_records(read.result->get_value(), type);
 		if (type.get_type() == Variant::NIL) {
 			r_block.records.push_back(values);
-			return read;
+			return read.result;
 		}
 		if (values.get_type() != type.get_type()) {
 			// One text can be a list. Else the error of the mapper.
 			const Variant untyped = type.get_type() == Variant::ARRAY ? Variant(Array()) : Variant(Dictionary());
 			const Ref<DataResult> converted = DataMapper::get_singleton()->try_from_values(values, untyped);
 			if (!converted->is_ok()) {
-				return _failure_of(converted, read->get_warnings());
+				return _failure_of(converted, read.result->get_warnings(), read.value_line);
 			}
 			values = converted->get_value();
 		}
 		if (type.get_type() == Variant::ARRAY) {
 			r_block.records = values;
-			return read;
+			return read.result;
 		}
 		const Dictionary entries = values;
 		for (const Variant &key : entries.get_key_list()) {
@@ -493,7 +536,7 @@ public:
 			entry[key] = entries[key];
 			r_block.records.push_back(entry);
 		}
-		return read;
+		return read.result;
 	}
 
 	virtual Ref<DataResult> build_record(const DataJob &p_job, const DataBlock &p_block, int p_record, Variant &r_object) override {
@@ -510,14 +553,14 @@ public:
 		const Ref<DataResult> built = DataMapper::get_singleton()->try_from_values(values, type, options->get_mapping());
 		if (!built->is_ok()) {
 			const String variable = built->get_error_variable();
-			return DataResult::create(Variant(), built->get_error(), built->get_error_message(), 0, 0, is_list ? vformat("[%d]", p_record) + variable.trim_prefix("[0]") : variable);
+			return DataResult::create(Variant(), built->get_error(), built->get_error_message(), source.get_line(p_record), 0, is_list ? vformat("[%d]", p_record) + variable.trim_prefix("[0]") : variable);
 		}
 		_count_warnings(built->get_warnings());
 		r_object = built->get_value();
 		if (is_list) {
 			const Array objects = r_object;
 			if (objects.is_empty()) {
-				return _failure(ERR_INVALID_DATA, vformat("Record %d does not fit the type of the target list.", p_record + 1));
+				return _failure(ERR_INVALID_DATA, vformat("Record %d does not fit the type of the target list.", p_record + 1), source.get_line(p_record));
 			}
 			r_object = objects[0];
 		}
@@ -527,7 +570,8 @@ public:
 	virtual Ref<DataResult> fill_target(const DataJob &p_job) override {
 		Array built = p_job.built;
 		if (type.get_type() == Variant::NIL) {
-			return _with_target(DataResult::create(built[0], OK), p_job.target, options);
+			source.result = DataResult::create(built[0], OK);
+			return _with_target(source, p_job.target, options);
 		}
 		if (type.get_type() == Variant::DICTIONARY) {
 			Dictionary merged;

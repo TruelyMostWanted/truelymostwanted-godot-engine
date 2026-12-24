@@ -48,10 +48,11 @@ static Ref<DataResult> _failure(Error p_error, const String &p_message, int p_li
 	return DataResult::create(Variant(), p_error, p_message, p_line, 0, p_variable, p_warnings);
 }
 
-static Ref<DataResult> _failure_of(const Ref<DataResult> &p_result, const PackedStringArray &p_warnings = PackedStringArray()) {
+// `p_line`: where the broken record starts, when the error has no line of its own.
+static Ref<DataResult> _failure_of(const Ref<DataResult> &p_result, const PackedStringArray &p_warnings = PackedStringArray(), int p_line = 0) {
 	PackedStringArray warnings = p_warnings;
 	warnings.append_array(p_result->get_warnings());
-	return DataResult::create(Variant(), p_result->get_error(), p_result->get_error_message(), p_result->get_error_line(), p_result->get_error_column(), p_result->get_error_variable(), warnings);
+	return DataResult::create(Variant(), p_result->get_error(), p_result->get_error_message(), p_result->get_error_line() > 0 ? p_result->get_error_line() : p_line, p_result->get_error_column(), p_result->get_error_variable(), warnings);
 }
 
 // Plain calls print the error and return null.
@@ -300,6 +301,37 @@ Ref<DataResult> XMLSerializer::try_serialize_to_file(const String &p_path, const
 
 // ---- Reading ----
 
+// The plain values of a file, and where they start in it for the errors of the mapper.
+struct XMLRead {
+	Ref<DataResult> result;
+	int value_line = 0; // The first line of the whole value.
+	PackedInt32Array record_lines; // Of every element of a list or entry of a dictionary.
+
+	int get_line(int p_record) const { return p_record >= 0 && p_record < record_lines.size() ? record_lines[p_record] : value_line; }
+
+	// The line of the record that an error names (`[2].price`, `[sword].price`), else the line of the whole value.
+	int find_line(const Ref<DataResult> &p_error) const {
+		const String variable = p_error->get_error_variable();
+		const Variant values = result->get_value();
+		int found = -1;
+		if (variable.begins_with("[") && values.get_type() == Variant::ARRAY) {
+			found = variable.substr(1).get_slicec(']', 0).to_int();
+		} else if (variable.begins_with("[") && values.get_type() == Variant::DICTIONARY) {
+			int idx = 0;
+			int length = -1;
+			for (const Variant &key : Dictionary(values).get_key_list()) {
+				const String text = key;
+				if (text.length() > length && variable.begins_with("[" + text + "]")) { // A key may hold a bracket.
+					found = idx;
+					length = text.length();
+				}
+				idx++;
+			}
+		}
+		return get_line(found);
+	}
+};
+
 // What a call asks for: how the file is read and how the records become the value.
 struct XMLShape {
 	XMLReader::Mode mode = XMLReader::MODE_AUTO;
@@ -359,7 +391,8 @@ static Variant _unwrap(const Variant &p_record) {
 }
 
 // The records of a reader as the value of the shape.
-static Ref<DataResult> _read_values(const Ref<XMLReader> &p_reader, const XMLShape &p_shape) {
+static XMLRead _read_values(const Ref<XMLReader> &p_reader, const XMLShape &p_shape) {
+	XMLRead read;
 	Array records;
 	while (p_reader->is_open()) {
 		const Variant record = p_reader->read_record();
@@ -367,22 +400,37 @@ static Ref<DataResult> _read_values(const Ref<XMLReader> &p_reader, const XMLSha
 			break;
 		}
 		records.push_back(record);
+		read.record_lines.push_back(p_reader->get_record_line());
 	}
+	read.value_line = p_reader->get_top_line();
 	const Ref<DataResult> status = p_reader->get_result();
 	if (!status->is_ok()) {
-		return _failure_of(status);
+		read.result = _failure_of(status);
+		return read;
 	}
 	Variant values;
 	if (p_shape.keyed) {
 		Dictionary entries;
 		for (int i = 0; i < records.size(); i++) {
 			if (records[i].get_type() != Variant::DICTIONARY || !Dictionary(records[i]).has("key")) {
-				return _failure(ERR_INVALID_DATA, vformat("Entry %d of the dictionary has no attribute \"key\".", i + 1), 0, String(), status->get_warnings());
+				read.result = _failure(ERR_INVALID_DATA, vformat("Entry %d of the dictionary has no attribute \"key\".", i + 1), read.get_line(i), String(), status->get_warnings());
+				return read;
 			}
 			Dictionary rest = Dictionary(records[i]).duplicate();
 			const Variant key = rest["key"];
 			rest.erase("key");
 			entries[key] = p_shape.unwrap && rest.size() == 1 && rest.has("value") ? rest["value"] : Variant(rest);
+		}
+		if (entries.size() < records.size()) {
+			// A key is there again: the last one counts.
+			Dictionary last_lines;
+			for (int i = 0; i < records.size(); i++) {
+				last_lines[Dictionary(records[i])["key"]] = read.record_lines[i];
+			}
+			read.record_lines.clear();
+			for (const Variant &key : entries.get_key_list()) {
+				read.record_lines.push_back(last_lines[key]);
+			}
 		}
 		values = entries;
 	} else if (p_shape.mode == XMLReader::MODE_OBJECT || (p_shape.mode == XMLReader::MODE_AUTO && p_reader->is_single())) {
@@ -395,25 +443,26 @@ static Ref<DataResult> _read_values(const Ref<XMLReader> &p_reader, const XMLSha
 	} else {
 		values = records;
 	}
-	return DataResult::create(values, OK, String(), 0, 0, String(), status->get_warnings());
+	read.result = DataResult::create(values, OK, String(), 0, 0, String(), status->get_warnings());
+	return read;
 }
 
-static Ref<DataResult> _read(const String &p_text_or_path, bool p_file, const Ref<XMLOptions> &p_options, const XMLShape &p_shape) {
+static XMLRead _read(const String &p_text_or_path, bool p_file, const Ref<XMLOptions> &p_options, const XMLShape &p_shape) {
 	Ref<XMLReader> reader = p_file ? XMLReader::open(p_text_or_path, p_options) : XMLReader::open_text(p_text_or_path, p_options);
 	reader->set_mode(p_shape.mode);
 	return _read_values(reader, p_shape);
 }
 
-static Ref<DataResult> _with_type(const Ref<DataResult> &p_read, const Variant &p_type, const Ref<XMLOptions> &p_options, const String &p_path) {
-	if (!p_read->is_ok()) {
-		return p_read;
+static Ref<DataResult> _with_type(const XMLRead &p_read, const Variant &p_type, const Ref<XMLOptions> &p_options, const String &p_path) {
+	if (!p_read.result->is_ok()) {
+		return p_read.result;
 	}
 	if (p_type.get_type() != Variant::NIL) {
-		const Ref<DataResult> typed = DataMapper::get_singleton()->try_from_values(p_read->get_value(), p_type, p_options->get_mapping());
-		PackedStringArray warnings = p_read->get_warnings();
+		const Ref<DataResult> typed = DataMapper::get_singleton()->try_from_values(p_read.result->get_value(), p_type, p_options->get_mapping());
+		PackedStringArray warnings = p_read.result->get_warnings();
 		warnings.append_array(typed->get_warnings());
 		if (!typed->is_ok()) {
-			return _failure_of(typed, p_read->get_warnings());
+			return _failure_of(typed, p_read.result->get_warnings(), p_read.find_line(typed));
 		}
 		return DataResult::create(typed->get_value(), OK, String(), 0, 0, String(), warnings);
 	}
@@ -423,21 +472,21 @@ static Ref<DataResult> _with_type(const Ref<DataResult> &p_read, const Variant &
 	}
 	const Ref<DataLayout> layout = layout_result->get_value();
 	if (layout.is_null()) {
-		return p_read;
+		return p_read.result;
 	}
-	const Ref<DataResult> typed = layout->convert_values(p_read->get_value());
-	PackedStringArray warnings = p_read->get_warnings();
+	const Ref<DataResult> typed = layout->convert_values(p_read.result->get_value());
+	PackedStringArray warnings = p_read.result->get_warnings();
 	warnings.append_array(layout_result->get_warnings());
 	warnings.append_array(typed->get_warnings());
 	if (!typed->is_ok()) {
-		return _failure_of(typed, warnings);
+		return _failure_of(typed, warnings, p_read.find_line(typed));
 	}
 	return DataResult::create(typed->get_value(), OK, String(), 0, 0, String(), warnings);
 }
 
-static Ref<DataResult> _with_target(const Ref<DataResult> &p_read, const Variant &p_target, const Ref<XMLOptions> &p_options) {
-	if (!p_read->is_ok()) {
-		return p_read;
+static Ref<DataResult> _with_target(const XMLRead &p_read, const Variant &p_target, const Ref<XMLOptions> &p_options) {
+	if (!p_read.result->is_ok()) {
+		return p_read.result;
 	}
 	// An object that is filled halfway gets its values back.
 	Object *object = p_target.get_type() == Variant::OBJECT ? p_target.get_validated_object() : nullptr;
@@ -449,8 +498,8 @@ static Ref<DataResult> _with_target(const Ref<DataResult> &p_read, const Variant
 			before.push_back({ info.name, object->get(info.name) });
 		}
 	}
-	const Ref<DataResult> filled = DataMapper::get_singleton()->try_from_values_into(p_read->get_value(), p_target, p_options->get_mapping());
-	PackedStringArray warnings = p_read->get_warnings();
+	const Ref<DataResult> filled = DataMapper::get_singleton()->try_from_values_into(p_read.result->get_value(), p_target, p_options->get_mapping());
+	PackedStringArray warnings = p_read.result->get_warnings();
 	warnings.append_array(filled->get_warnings());
 	if (!filled->is_ok()) {
 		for (const Pair<StringName, Variant> &value : before) {
@@ -458,7 +507,7 @@ static Ref<DataResult> _with_target(const Ref<DataResult> &p_read, const Variant
 				object->set(value.first, value.second);
 			}
 		}
-		return _failure_of(filled, p_read->get_warnings());
+		return _failure_of(filled, p_read.result->get_warnings(), p_read.find_line(filled));
 	}
 	return DataResult::create(Variant(), OK, String(), 0, 0, String(), warnings);
 }
@@ -512,6 +561,7 @@ class XMLDataFormat : public DataFormat {
 	Ref<XMLOptions> options; // A copy: the game may change its own while the request runs.
 	Variant type; // Load: an empty list or dictionary typed like the target, null for an object.
 	XMLShape shape;
+	XMLRead source; // Load: only the lines, for errors.
 	HashMap<String, int> warnings; // Load: of all records, with the number of records.
 	Ref<DataLayout> layout; // Save: written next to the data.
 	Ref<XMLWriter> writer;
@@ -552,19 +602,21 @@ public:
 
 	virtual Ref<DataResult> read_block(const DataJob &p_job, uint64_t p_max_bytes, DataBlock &r_block, bool &r_last) override {
 		r_last = true;
-		const Ref<DataResult> read = _read(p_job.files[0].path, true, options, shape);
-		if (!read->is_ok()) {
-			return read;
+		const XMLRead read = _read(p_job.files[0].path, true, options, shape);
+		if (!read.result->is_ok()) {
+			return read.result;
 		}
+		source.value_line = read.value_line;
+		source.record_lines = read.record_lines;
 		r_block.byte_end = p_job.byte_size;
-		const Variant values = read->get_value();
+		const Variant values = read.result->get_value();
 		if (type.get_type() == Variant::NIL) {
 			r_block.records.push_back(values);
-			return read;
+			return read.result;
 		}
 		if (type.get_type() == Variant::ARRAY) {
 			r_block.records = values;
-			return read;
+			return read.result;
 		}
 		const Dictionary entries = values;
 		for (const Variant &key : entries.get_key_list()) {
@@ -572,7 +624,7 @@ public:
 			entry[key] = entries[key];
 			r_block.records.push_back(entry);
 		}
-		return read;
+		return read.result;
 	}
 
 	virtual Ref<DataResult> build_record(const DataJob &p_job, const DataBlock &p_block, int p_record, Variant &r_object) override {
@@ -589,14 +641,14 @@ public:
 		const Ref<DataResult> built = DataMapper::get_singleton()->try_from_values(values, type, options->get_mapping());
 		if (!built->is_ok()) {
 			const String variable = built->get_error_variable();
-			return DataResult::create(Variant(), built->get_error(), built->get_error_message(), 0, 0, is_list ? vformat("[%d]", p_record) + variable.trim_prefix("[0]") : variable);
+			return DataResult::create(Variant(), built->get_error(), built->get_error_message(), source.get_line(p_record), 0, is_list ? vformat("[%d]", p_record) + variable.trim_prefix("[0]") : variable);
 		}
 		_count_warnings(built->get_warnings());
 		r_object = built->get_value();
 		if (is_list) {
 			const Array objects = r_object;
 			if (objects.is_empty()) {
-				return _failure(ERR_INVALID_DATA, vformat("Record %d does not fit the type of the target list.", p_record + 1));
+				return _failure(ERR_INVALID_DATA, vformat("Record %d does not fit the type of the target list.", p_record + 1), source.get_line(p_record));
 			}
 			r_object = objects[0];
 		}
@@ -606,7 +658,8 @@ public:
 	virtual Ref<DataResult> fill_target(const DataJob &p_job) override {
 		Array built = p_job.built;
 		if (type.get_type() == Variant::NIL) {
-			return _with_target(DataResult::create(built[0], OK), p_job.target, options);
+			source.result = DataResult::create(built[0], OK);
+			return _with_target(source, p_job.target, options);
 		}
 		if (type.get_type() == Variant::DICTIONARY) {
 			Dictionary merged;

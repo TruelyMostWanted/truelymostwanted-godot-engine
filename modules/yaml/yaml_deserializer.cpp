@@ -49,6 +49,27 @@ static Ref<DataResult> _with_line(const Ref<DataResult> &p_result, int p_line, c
 	return DataResult::create(Variant(), p_result->get_error(), p_result->get_error_message(), p_result->get_error_line() > 0 ? p_result->get_error_line() : p_line, p_result->get_error_column(), p_result->get_error_variable(), warnings);
 }
 
+// The line of the record that an error of the mapper names (`[2].price`, `[sword].price`), else the line of the whole value.
+static int _find_line(const Ref<YAMLReader> &p_reader, const Variant &p_values, const Ref<DataResult> &p_result) {
+	const String variable = p_result->get_error_variable();
+	int found = -1;
+	if (variable.begins_with("[") && p_values.get_type() == Variant::ARRAY) {
+		found = variable.substr(1).get_slicec(']', 0).to_int();
+	} else if (variable.begins_with("[") && p_values.get_type() == Variant::DICTIONARY) {
+		int idx = 0;
+		int length = -1;
+		for (const Variant &key : Dictionary(p_values).get_key_list()) {
+			const String text = key;
+			if (text.length() > length && variable.begins_with("[" + text + "]")) { // A key may hold a bracket.
+				found = idx;
+				length = text.length();
+			}
+			idx++;
+		}
+	}
+	return p_reader->get_record_line(found);
+}
+
 // Fills an object. When a value does not fit, the variables that were set already get their old values back.
 static Ref<DataResult> _fill_object(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_mapping) {
 	LocalVector<PropertyInfo> properties;
@@ -88,8 +109,8 @@ class YAMLRecordBuilder {
 	}
 
 public:
-	// The place of a list record is in front of the variable of an error: YAML values do not know their line.
-	Ref<DataResult> build(const Variant &p_record, int p_index, Variant &r_object) {
+	// The place of a list record is in front of the variable of an error. `p_line` is the first line of the record.
+	Ref<DataResult> build(const Variant &p_record, int p_index, int p_line, Variant &r_object) {
 		if (type.get_type() == Variant::NIL) {
 			r_object = p_record;
 			return Ref<DataResult>();
@@ -101,7 +122,7 @@ public:
 			if (!is_entry) {
 				variable = vformat("[%d]", p_index) + (variable.is_empty() || variable.begins_with("[") ? variable : "." + variable);
 			}
-			return DataResult::create(Variant(), result->get_error(), result->get_error_message(), 0, 0, variable);
+			return DataResult::create(Variant(), result->get_error(), result->get_error_message(), p_line, 0, variable);
 		}
 		_count_warnings(result->get_warnings());
 		r_object = result->get_value();
@@ -167,15 +188,17 @@ class YAMLReadFormat : public DataFormat {
 	Ref<YAMLOptions> options;
 	YAMLRecordBuilder builder;
 	Variant::Type target_type = Variant::NIL;
+	Ref<YAMLReader> reader; // Only for the lines of errors once the block is read.
 
 public:
 	virtual Ref<DataResult> read_block(const DataJob &p_job, uint64_t p_max_bytes, DataBlock &r_block, bool &r_last) override {
 		r_last = true;
-		const Ref<YAMLReader> reader = YAMLReader::open(p_job.files[0].path, options); // Has closed the file already.
+		reader = YAMLReader::open(p_job.files[0].path, options); // Has closed the file already.
 		Variant values;
 		if (!reader->read_document(values)) {
 			return reader->get_result();
 		}
+		reader->close(); // Lets go of the values.
 		r_block.byte_end = p_job.byte_size;
 		if (target_type != Variant::ARRAY && target_type != Variant::DICTIONARY) {
 			r_block.records.push_back(values);
@@ -185,7 +208,7 @@ public:
 			// A list may come as one text or as null. Else the error of the mapper.
 			const Ref<DataResult> converted = DataMapper::get_singleton()->try_from_values(values, target_type);
 			if (!converted->is_ok()) {
-				return converted;
+				return _with_line(converted, reader->get_value_line(), reader->get_warnings());
 			}
 			values = converted->get_value();
 		}
@@ -203,13 +226,13 @@ public:
 	}
 
 	virtual Ref<DataResult> build_record(const DataJob &p_job, const DataBlock &p_block, int p_record, Variant &r_object) override {
-		return builder.build(p_block.records[p_record], p_record, r_object);
+		return builder.build(p_block.records[p_record], p_record, reader->get_record_line(p_record), r_object);
 	}
 
 	virtual Ref<DataResult> fill_target(const DataJob &p_job) override {
 		Array built = p_job.built;
 		if (target_type == Variant::OBJECT) {
-			return _fill_object(built[0], p_job.target, options->get_mapping());
+			return _with_line(_fill_object(built[0], p_job.target, options->get_mapping()), reader->get_value_line(), PackedStringArray());
 		}
 		if (target_type == Variant::DICTIONARY) {
 			Dictionary merged;
@@ -251,7 +274,7 @@ Ref<DataResult> YAMLDeserializer::_deserialize(const String *p_path, const Strin
 					return reader->get_result();
 				}
 				Variant object;
-				const Ref<DataResult> failed = builder.build(record, objects.size(), object);
+				const Ref<DataResult> failed = builder.build(record, objects.size(), reader->get_record_line(objects.size()), object);
 				if (failed.is_valid()) {
 					return failed;
 				}
@@ -277,10 +300,11 @@ Ref<DataResult> YAMLDeserializer::_deserialize(const String *p_path, const Strin
 	const PackedStringArray reader_warnings = reader->get_warnings();
 	if (p_into) {
 		const Ref<DataResult> filled = p_target.get_type() == Variant::OBJECT ? _fill_object(plain, p_target, options->get_mapping()) : mapper->try_from_values_into(plain, p_target, options->get_mapping());
-		return _with_line(filled, reader->get_line(), reader_warnings);
+		return _with_line(filled, _find_line(reader, plain, filled), reader_warnings);
 	}
 	if (p_type.get_type() != Variant::NIL) {
-		return _with_line(mapper->try_from_values(plain, p_type, options->get_mapping()), reader->get_line(), reader_warnings);
+		const Ref<DataResult> typed = mapper->try_from_values(plain, p_type, options->get_mapping());
+		return _with_line(typed, _find_line(reader, plain, typed), reader_warnings);
 	}
 	// Plain values: typed by the layout of the options, else by the layout file next to the data (the file wins).
 	Ref<DataLayout> layout = options->get_layout();
@@ -293,7 +317,8 @@ Ref<DataResult> YAMLDeserializer::_deserialize(const String *p_path, const Strin
 		}
 	}
 	if (layout.is_valid()) {
-		return _with_line(layout->convert_values(plain), reader->get_line(), reader_warnings);
+		const Ref<DataResult> typed = layout->convert_values(plain);
+		return _with_line(typed, _find_line(reader, plain, typed), reader_warnings);
 	}
 	return DataResult::create(plain, OK, String(), 0, 0, String(), reader_warnings);
 }

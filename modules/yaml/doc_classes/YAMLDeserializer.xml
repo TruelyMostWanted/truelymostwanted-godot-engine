@@ -6,7 +6,7 @@
 	<description>
 		[YAMLDeserializer] reads YAML text or a file with [YAMLReader] and builds the target with [DataMapper]. The file never names its type: the caller passes a class, a script or a typed target. Into a typed [Array] of objects the records are built one by one. A load that fails leaves the target as it was. Only the first document of the file is read. Without a type the plain values come back, typed by [member YAMLOptions.layout] or by the layout file next to the data.
 
-		The [code]try_[/code] forms return a [DataResult]; an error has line and column (YAML syntax) or the variable path (mapping), in a list with the index of the record: [code][1].price[/code].
+		The [code]try_[/code] forms return a [DataResult]; an error has line and column (YAML syntax), or the first line of the record and the variable path (mapping), in a list with the index of the record: [code][1].price[/code].
 		[codeblocks]
 		[gdscript]
 		var entries: Array[Statistic] = []
@@ -72,7 +72,7 @@
 			<param index="2" name="options" type="YAMLOptions" default="null" />
 			<description>
 				Reads a file into [param target] in the background and returns the running [LoadRequest]. The file is read in one piece on a worker thread. Its objects are then built on the main thread within [member LoadRequest.frame_budget_msec], or on the worker with [member YAMLOptions.build_on_worker], except nodes and classes with an own converter. The progress moves only while objects are built. Without threads, as on the Web, the frame can stop for a moment while the file is read.
-				[param target] is set in the last step. After [method LoadRequest.cancel] or an error it is as it was; [method LoadRequest.get_result] has the text of the error and its line or variable. The options are copied before the request starts.
+				[param target] is set in the last step. After [method LoadRequest.cancel] or an error it is as it was; [method LoadRequest.get_result] has the text of the error, its line and its variable. The options are copied before the request starts.
 				[codeblocks]
 				[gdscript]
 				var items: Array[Item] = []

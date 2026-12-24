@@ -699,6 +699,110 @@ TEST_CASE("[SceneTree][TOML] Request: a load that fails keeps the target and nam
 	DirAccess::remove_absolute(path);
 }
 
+TEST_CASE("[SceneTree][TOML] REQ-28: a wrong value fails with the line of its record, in a request and in a direct load") {
+	_register_item();
+	const String path = TestUtils::get_temp_path("record_lines.toml");
+	const Array items(Array(), Variant::OBJECT, "TOMLTestItem", Variant());
+	Array numbers;
+	numbers.set_typed(Variant::INT, StringName(), Variant());
+	Dictionary dictionary;
+	dictionary.set_typed(Variant::STRING, StringName(), Variant(), Variant::OBJECT, "TOMLTestItem", Variant());
+	Ref<TOMLTestItem> object;
+	object.instantiate();
+	struct Case {
+		const char *name; // The entry, or empty.
+		const char *text;
+		Variant target;
+		const char *variable;
+		int line;
+	};
+	const Case cases[] = {
+		{ "", "# Items\n[[items]]\nid = 1\n\n[[items]]\nlabel = \"\"\"\nb\n\"\"\"\nid = \"x\"\n[items.sub]\na = 1\n[[items]]\nid = 3\n", items, "[1].id", 5 },
+		{ "items", "version = 2\nother = [1, 2]\nitems = [\n  { id = 1 },\n  # Here\n  { id = \"x\" },\n]\nlast = [1]\n", items, "[1].id", 6 },
+		{ "items", "[[old]]\nid = 1\n[[items]]\nid = 1\n[[old]]\nid = 2\n\n[[items]]\nid = \"x\"\n", items, "[1].id", 8 },
+		{ "numbers", "numbers = [1,\n  2,\n  \"x\"]\n", numbers, "[2]", 3 },
+		{ "", "[a]\nid = 1\n\n[\"b.c\"]\nlabel = \"b\"\nid = \"x\"\n", dictionary, "[b.c].id", 4 },
+		{ "", "a.id = 1\na.label = \"a\"\nb.label = \"b\"\nb.id = \"x\"\n", dictionary, "[b].id", 3 },
+		{ "shop", "first = 1\n[shop.a]\nid = 1\n[shop.b]\nid = \"x\"\n", dictionary, "[b].id", 4 },
+		{ "shop", "[shop]\na = { id = 1 }\n\nb = { id = \"x\" }\n", dictionary, "[b].id", 4 },
+		{ "", "# One object\n\nlabel = \"axe\"\nid = \"x\"\n", object, "id", 3 },
+		{ "hero", "first = 1\n[hero]\nlabel = \"axe\"\nid = \"x\"\n", object, "id", 2 },
+		// A list is no object: the line where it starts.
+		{ "", "\n[[items]]\nid = 1\n[[items]]\nid = 2\n", object, "", 2 },
+	};
+	for (const Case &c : cases) {
+		CAPTURE(c.text);
+		TestFailedSaves::store_text(path, c.text);
+		const Ref<TOMLOptions> options = _named(c.name);
+		const Ref<DataResult> direct = TOMLDeserializer::try_deserialize_from_file_into(path, c.target, options);
+		CHECK(direct->get_error() == ERR_INVALID_DATA);
+		CHECK(direct->get_error_line() == c.line);
+		CHECK(direct->get_error_variable() == c.variable);
+		CHECK(TOMLDeserializer::try_deserialize_into(c.text, c.target, options)->get_error_line() == c.line);
+		if (c.target.get_type() != Variant::OBJECT) {
+			CHECK(TOMLDeserializer::try_deserialize(c.text, c.target, options)->get_error_line() == c.line);
+		}
+		for (int mode = 0; mode < 3 && _set_request_mode(mode); mode++) {
+			CAPTURE(mode);
+			options->set_build_on_worker(mode == 2);
+			ERR_PRINT_OFF;
+			const Ref<LoadRequest> load = TOMLDeserializer::request_deserialize_from_file_into(path, c.target, options);
+			REQUIRE(_wait(load));
+			ERR_PRINT_ON;
+			CHECK(load->get_error() == ERR_INVALID_DATA);
+			CHECK(load->get_result()->get_error_line() == c.line);
+			CHECK(load->get_result()->get_error_variable() == c.variable);
+		}
+	}
+	_set_request_mode(1);
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[SceneTree][TOML] REQ-19: a wrong value leaves the target as it was, in a request and in a direct load") {
+	_register_item();
+	const String path = TestUtils::get_temp_path("record_kept.toml");
+	Ref<TOMLTestItem> item;
+	item.instantiate();
+	item->set_id(1);
+	Array items(Array(), Variant::OBJECT, "TOMLTestItem", Variant());
+	items.push_back(item);
+	Dictionary dictionary;
+	dictionary.set_typed(Variant::STRING, StringName(), Variant(), Variant::OBJECT, "TOMLTestItem", Variant());
+	dictionary["old"] = item;
+	const Pair<const char *, Variant> cases[] = {
+		{ "[[items]]\nid = 5\n[[items]]\nid = \"x\"\n", items },
+		{ "[new]\nid = 5\n[old]\nid = \"x\"\n", dictionary },
+		{ "id = 5\nlabel = \"axe\"\nposition = \"abc\"\n", item },
+	};
+	const auto check_kept = [&]() {
+		REQUIRE(items.size() == 1);
+		CHECK(items[0] == Variant(item));
+		REQUIRE(dictionary.size() == 1);
+		CHECK(dictionary["old"] == Variant(item));
+		CHECK(item->get_id() == 1);
+		CHECK(item->get_label() == "torch");
+	};
+	for (const Pair<const char *, Variant> &c : cases) {
+		CAPTURE(c.first);
+		TestFailedSaves::store_text(path, c.first);
+		CHECK(TOMLDeserializer::try_deserialize_from_file_into(path, c.second)->get_error() == ERR_INVALID_DATA);
+		check_kept();
+		for (int mode = 0; mode < 3 && _set_request_mode(mode); mode++) {
+			CAPTURE(mode);
+			const Ref<TOMLOptions> options = _named(String());
+			options->set_build_on_worker(mode == 2);
+			ERR_PRINT_OFF;
+			const Ref<LoadRequest> load = TOMLDeserializer::request_deserialize_from_file_into(path, c.second, options);
+			REQUIRE(_wait(load));
+			ERR_PRINT_ON;
+			CHECK(load->get_error() == ERR_INVALID_DATA);
+			check_kept();
+		}
+	}
+	_set_request_mode(1);
+	DirAccess::remove_absolute(path);
+}
+
 TEST_CASE("[SceneTree][TOML] Request: a canceled load or save changes nothing (REQ-18, REQ-20, REQ-43)") {
 	_register_item();
 	const String path = TestUtils::get_temp_path("request_cancel.toml");

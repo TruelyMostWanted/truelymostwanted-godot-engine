@@ -70,7 +70,7 @@
 			<param index="1" name="type" type="Variant" />
 			<param index="2" name="options" type="XMLOptions" default="null" />
 			<description>
-				Like [method deserialize]; the result holds the value, or the error with its line, and the warnings.
+				Like [method deserialize]; the result holds the value, or the error with its line, and the warnings. For a value that does not fit, this is the first line of its record.
 			</description>
 		</method>
 		<method name="try_deserialize_from_file" qualifiers="static">

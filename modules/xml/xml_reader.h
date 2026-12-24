@@ -72,6 +72,9 @@ private:
 	int error_line = 0;
 	PackedStringArray warnings;
 	int64_t record_start = 0;
+	int top_line = 0;
+	int child_line = 0;
+	int record_line = 0;
 	Dictionary top_attributes;
 	bool top_empty = false;
 	bool has_child = false;
@@ -112,6 +115,9 @@ public:
 	void set_mode(Mode p_mode) { mode = p_mode; }
 	// The top element was one record (its attributes and children).
 	bool is_single() const { return single; }
+	// The line of the start tag of the record read last, and of the top element.
+	int get_record_line() const { return record_line; }
+	int get_top_line() const { return top_line; }
 
 	bool is_open() const { return opened; }
 	Variant read_record();

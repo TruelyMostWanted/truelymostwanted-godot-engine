@@ -47,10 +47,11 @@ static Ref<DataResult> _failure(Error p_error, const String &p_message, int p_li
 	return DataResult::create(Variant(), p_error, p_message, p_line, 0, String(), p_warnings);
 }
 
-static Ref<DataResult> _failure_of(const Ref<DataResult> &p_result, const PackedStringArray &p_warnings = PackedStringArray()) {
+// `p_line`: where the broken record starts, when the error has no line of its own.
+static Ref<DataResult> _failure_of(const Ref<DataResult> &p_result, const PackedStringArray &p_warnings = PackedStringArray(), int p_line = 0) {
 	PackedStringArray warnings = p_warnings;
 	warnings.append_array(p_result->get_warnings());
-	return DataResult::create(Variant(), p_result->get_error(), p_result->get_error_message(), p_result->get_error_line(), p_result->get_error_column(), p_result->get_error_variable(), warnings);
+	return DataResult::create(Variant(), p_result->get_error(), p_result->get_error_message(), p_result->get_error_line() > 0 ? p_result->get_error_line() : p_line, p_result->get_error_column(), p_result->get_error_variable(), warnings);
 }
 
 // Plain calls print the error and return null.
@@ -250,6 +251,37 @@ Ref<DataResult> TOMLSerializer::try_serialize_to_file(const String &p_path, cons
 
 // ---- Reading ----
 
+// The plain values of a file, and where they start in it for the errors of the mapper.
+struct TOMLRead {
+	Ref<DataResult> result;
+	int value_line = 0; // The first line of the whole value.
+	PackedInt32Array record_lines; // Of every element of a list or entry of a dictionary.
+
+	int get_line(int p_record) const { return p_record >= 0 && p_record < record_lines.size() ? record_lines[p_record] : value_line; }
+
+	// The line of the record that an error names (`[2].price`, `[sword].price`), else the line of the whole value.
+	int find_line(const Ref<DataResult> &p_error) const {
+		const String variable = p_error->get_error_variable();
+		const Variant values = result->get_value();
+		int found = -1;
+		if (variable.begins_with("[") && values.get_type() == Variant::ARRAY) {
+			found = variable.substr(1).get_slicec(']', 0).to_int();
+		} else if (variable.begins_with("[") && values.get_type() == Variant::DICTIONARY) {
+			int idx = 0;
+			int length = -1;
+			for (const Variant &key : Dictionary(values).get_key_list()) {
+				const String text = key;
+				if (text.length() > length && variable.begins_with("[" + text + "]")) { // A key may hold a bracket.
+					found = idx;
+					length = text.length();
+				}
+				idx++;
+			}
+		}
+		return get_line(found);
+	}
+};
+
 // The records of a reader: one Dictionary for a file that is one record (the top table, or the table of the name), else an Array of records.
 static Ref<DataResult> _read_values(const Ref<TOMLReader> &p_reader) {
 	Array records;
@@ -268,20 +300,25 @@ static Ref<DataResult> _read_values(const Ref<TOMLReader> &p_reader) {
 	return DataResult::create(values, OK, String(), 0, 0, String(), status->get_warnings());
 }
 
-static Ref<DataResult> _read(const String &p_text_or_path, bool p_file, const Ref<TOMLOptions> &p_options) {
-	return _read_values(p_file ? TOMLReader::open(p_text_or_path, p_options) : TOMLReader::open_text(p_text_or_path, p_options));
+static TOMLRead _read(const String &p_text_or_path, bool p_file, const Ref<TOMLOptions> &p_options) {
+	const Ref<TOMLReader> reader = p_file ? TOMLReader::open(p_text_or_path, p_options) : TOMLReader::open_text(p_text_or_path, p_options);
+	TOMLRead read;
+	read.result = _read_values(reader);
+	read.value_line = reader->get_value_line();
+	read.record_lines = reader->get_record_lines();
+	return read;
 }
 
-static Ref<DataResult> _with_type(const Ref<DataResult> &p_read, const Variant &p_type, const Ref<TOMLOptions> &p_options, const String &p_path) {
-	if (!p_read->is_ok()) {
-		return p_read;
+static Ref<DataResult> _with_type(const TOMLRead &p_read, const Variant &p_type, const Ref<TOMLOptions> &p_options, const String &p_path) {
+	if (!p_read.result->is_ok()) {
+		return p_read.result;
 	}
 	if (p_type.get_type() != Variant::NIL) {
-		const Ref<DataResult> typed = DataMapper::get_singleton()->try_from_values(DataMapper::unwrap_value_records(p_read->get_value(), p_type), p_type, p_options->get_mapping());
-		PackedStringArray warnings = p_read->get_warnings();
+		const Ref<DataResult> typed = DataMapper::get_singleton()->try_from_values(DataMapper::unwrap_value_records(p_read.result->get_value(), p_type), p_type, p_options->get_mapping());
+		PackedStringArray warnings = p_read.result->get_warnings();
 		warnings.append_array(typed->get_warnings());
 		if (!typed->is_ok()) {
-			return _failure_of(typed, p_read->get_warnings());
+			return _failure_of(typed, p_read.result->get_warnings(), p_read.find_line(typed));
 		}
 		return DataResult::create(typed->get_value(), OK, String(), 0, 0, String(), warnings);
 	}
@@ -291,21 +328,21 @@ static Ref<DataResult> _with_type(const Ref<DataResult> &p_read, const Variant &
 	}
 	const Ref<DataLayout> layout = layout_result->get_value();
 	if (layout.is_null()) {
-		return p_read;
+		return p_read.result;
 	}
-	const Ref<DataResult> typed = layout->convert_values(p_read->get_value());
-	PackedStringArray warnings = p_read->get_warnings();
+	const Ref<DataResult> typed = layout->convert_values(p_read.result->get_value());
+	PackedStringArray warnings = p_read.result->get_warnings();
 	warnings.append_array(layout_result->get_warnings());
 	warnings.append_array(typed->get_warnings());
 	if (!typed->is_ok()) {
-		return _failure_of(typed, warnings);
+		return _failure_of(typed, warnings, p_read.find_line(typed));
 	}
 	return DataResult::create(typed->get_value(), OK, String(), 0, 0, String(), warnings);
 }
 
-static Ref<DataResult> _with_target(const Ref<DataResult> &p_read, const Variant &p_target, const Ref<TOMLOptions> &p_options) {
-	if (!p_read->is_ok()) {
-		return p_read;
+static Ref<DataResult> _with_target(const TOMLRead &p_read, const Variant &p_target, const Ref<TOMLOptions> &p_options) {
+	if (!p_read.result->is_ok()) {
+		return p_read.result;
 	}
 	// An object that is filled halfway gets its values back.
 	Object *object = p_target.get_type() == Variant::OBJECT ? p_target.get_validated_object() : nullptr;
@@ -317,8 +354,8 @@ static Ref<DataResult> _with_target(const Ref<DataResult> &p_read, const Variant
 			before.push_back({ info.name, object->get(info.name) });
 		}
 	}
-	const Ref<DataResult> filled = DataMapper::get_singleton()->try_from_values_into(DataMapper::unwrap_value_records(p_read->get_value(), p_target), p_target, p_options->get_mapping());
-	PackedStringArray warnings = p_read->get_warnings();
+	const Ref<DataResult> filled = DataMapper::get_singleton()->try_from_values_into(DataMapper::unwrap_value_records(p_read.result->get_value(), p_target), p_target, p_options->get_mapping());
+	PackedStringArray warnings = p_read.result->get_warnings();
 	warnings.append_array(filled->get_warnings());
 	if (!filled->is_ok()) {
 		for (const Pair<StringName, Variant> &value : before) {
@@ -326,7 +363,7 @@ static Ref<DataResult> _with_target(const Ref<DataResult> &p_read, const Variant
 				object->set(value.first, value.second);
 			}
 		}
-		return _failure_of(filled, p_read->get_warnings());
+		return _failure_of(filled, p_read.result->get_warnings(), p_read.find_line(filled));
 	}
 	return DataResult::create(Variant(), OK, String(), 0, 0, String(), warnings);
 }
@@ -374,6 +411,7 @@ class TOMLDataFormat : public DataFormat {
 
 	Ref<TOMLOptions> options; // A copy: the game may change its own while the request runs.
 	Variant type; // Load: an empty list or dictionary typed like the target, null for an object.
+	TOMLRead source; // Load: only the lines, for errors.
 	HashMap<String, int> warnings; // Load: of all records, with the number of records.
 	Ref<DataLayout> layout; // Save: written next to the data.
 	Ref<TOMLWriter> writer;
@@ -414,28 +452,30 @@ public:
 
 	virtual Ref<DataResult> read_block(const DataJob &p_job, uint64_t p_max_bytes, DataBlock &r_block, bool &r_last) override {
 		r_last = true;
-		const Ref<DataResult> read = _read(p_job.files[0].path, true, options);
-		if (!read->is_ok()) {
-			return read;
+		const TOMLRead read = _read(p_job.files[0].path, true, options);
+		if (!read.result->is_ok()) {
+			return read.result;
 		}
+		source.value_line = read.value_line;
+		source.record_lines = read.record_lines;
 		r_block.byte_end = p_job.byte_size;
-		Variant values = DataMapper::unwrap_value_records(read->get_value(), type);
+		Variant values = DataMapper::unwrap_value_records(read.result->get_value(), type);
 		if (type.get_type() == Variant::NIL) {
 			r_block.records.push_back(values);
-			return read;
+			return read.result;
 		}
 		if (values.get_type() != type.get_type()) {
 			// One text can be a list. Else the error of the mapper.
 			const Variant untyped = type.get_type() == Variant::ARRAY ? Variant(Array()) : Variant(Dictionary());
 			const Ref<DataResult> converted = DataMapper::get_singleton()->try_from_values(values, untyped);
 			if (!converted->is_ok()) {
-				return _failure_of(converted, read->get_warnings());
+				return _failure_of(converted, read.result->get_warnings(), read.value_line);
 			}
 			values = converted->get_value();
 		}
 		if (type.get_type() == Variant::ARRAY) {
 			r_block.records = values;
-			return read;
+			return read.result;
 		}
 		const Dictionary entries = values;
 		for (const Variant &key : entries.get_key_list()) {
@@ -443,7 +483,7 @@ public:
 			entry[key] = entries[key];
 			r_block.records.push_back(entry);
 		}
-		return read;
+		return read.result;
 	}
 
 	virtual Ref<DataResult> build_record(const DataJob &p_job, const DataBlock &p_block, int p_record, Variant &r_object) override {
@@ -460,14 +500,14 @@ public:
 		const Ref<DataResult> built = DataMapper::get_singleton()->try_from_values(values, type, options->get_mapping());
 		if (!built->is_ok()) {
 			const String variable = built->get_error_variable();
-			return DataResult::create(Variant(), built->get_error(), built->get_error_message(), 0, 0, is_list ? vformat("[%d]", p_record) + variable.trim_prefix("[0]") : variable);
+			return DataResult::create(Variant(), built->get_error(), built->get_error_message(), source.get_line(p_record), 0, is_list ? vformat("[%d]", p_record) + variable.trim_prefix("[0]") : variable);
 		}
 		_count_warnings(built->get_warnings());
 		r_object = built->get_value();
 		if (is_list) {
 			const Array objects = r_object;
 			if (objects.is_empty()) {
-				return _failure(ERR_INVALID_DATA, vformat("Record %d does not fit the type of the target list.", p_record + 1));
+				return _failure(ERR_INVALID_DATA, vformat("Record %d does not fit the type of the target list.", p_record + 1), source.get_line(p_record));
 			}
 			r_object = objects[0];
 		}
@@ -477,7 +517,8 @@ public:
 	virtual Ref<DataResult> fill_target(const DataJob &p_job) override {
 		Array built = p_job.built;
 		if (type.get_type() == Variant::NIL) {
-			return _with_target(DataResult::create(built[0], OK), p_job.target, options);
+			source.result = DataResult::create(built[0], OK);
+			return _with_target(source, p_job.target, options);
 		}
 		if (type.get_type() == Variant::DICTIONARY) {
 			Dictionary merged;

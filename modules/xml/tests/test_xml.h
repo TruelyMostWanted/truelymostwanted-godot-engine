@@ -935,6 +935,108 @@ TEST_CASE("[SceneTree][XML] Request: a load that fails keeps the target and name
 	DirAccess::remove_absolute(path);
 }
 
+TEST_CASE("[SceneTree][XML] REQ-28: a wrong value fails with the line of its record, in a request and in a direct load") {
+	_register_classes();
+	const String path = TestUtils::get_temp_path("record_lines.xml");
+	const Array items(Array(), Variant::OBJECT, "XMLTestItem", Variant());
+	Array numbers;
+	numbers.set_typed(Variant::INT, StringName(), Variant());
+	Dictionary dictionary;
+	dictionary.set_typed(Variant::STRING, StringName(), Variant(), Variant::OBJECT, "XMLTestItem", Variant());
+	Ref<XMLTestItem> object;
+	object.instantiate();
+	struct Case {
+		const char *name; // The entry, or empty.
+		const char *text;
+		Variant target;
+		const char *variable;
+		int line;
+	};
+	const Case cases[] = {
+		{ "", "<!-- Items -->\n<items>\n<record id=\"1\"/>\n\n<!-- Here -->\n<record\n  label=\"b\"\n  id=\"x\"/>\n<record id=\"3\"/>\n</items>\n", items, "[1].id", 6 },
+		{ "items", "<items><record><id>1</id></record>\n<record>\n<id>x</id>\n</record></items>\n", items, "[1].id", 2 },
+		{ "", "<numbers>\n<record value=\"1\"/>\n<record value=\"x\"/>\n</numbers>\n", numbers, "[1]", 3 },
+		{ "", "<shop>\n<record key=\"a\" id=\"1\"/>\n\n<record key=\"b.c\" id=\"x\"/>\n</shop>\n", dictionary, "[b.c].id", 4 },
+		// The last one of a repeated key counts, and its line.
+		{ "", "<shop>\n<record key=\"a\" id=\"1\"/>\n<record key=\"b\" id=\"2\"/>\n<record key=\"a\" id=\"x\"/>\n</shop>\n", dictionary, "[a].id", 4 },
+		// An entry without a key.
+		{ "", "<shop>\n<record key=\"a\" id=\"1\"/>\n<record id=\"2\"/>\n</shop>\n", dictionary, "", 3 },
+		{ "", "<!-- One object -->\n\n<item\n  label=\"axe\"\n  id=\"x\"/>\n", object, "id", 3 },
+		{ "", "\n<item>\n<label>axe</label>\n<id>x</id>\n</item>\n", object, "id", 2 },
+	};
+	for (const Case &c : cases) {
+		CAPTURE(c.text);
+		TestFailedSaves::store_text(path, c.text);
+		const Ref<XMLOptions> options = _named(c.name);
+		const Ref<DataResult> direct = XMLDeserializer::try_deserialize_from_file_into(path, c.target, options);
+		CHECK(direct->get_error() == ERR_INVALID_DATA);
+		CHECK(direct->get_error_line() == c.line);
+		CHECK(direct->get_error_variable() == c.variable);
+		CHECK(XMLDeserializer::try_deserialize_into(c.text, c.target, options)->get_error_line() == c.line);
+		if (c.target.get_type() != Variant::OBJECT) {
+			CHECK(XMLDeserializer::try_deserialize(c.text, c.target, options)->get_error_line() == c.line);
+		}
+		for (int mode = 0; mode < 3 && _set_request_mode(mode); mode++) {
+			CAPTURE(mode);
+			options->set_build_on_worker(mode == 2);
+			ERR_PRINT_OFF;
+			const Ref<LoadRequest> load = XMLDeserializer::request_deserialize_from_file_into(path, c.target, options);
+			REQUIRE(_wait(load));
+			ERR_PRINT_ON;
+			CHECK(load->get_error() == ERR_INVALID_DATA);
+			CHECK(load->get_result()->get_error_line() == c.line);
+			CHECK(load->get_result()->get_error_variable() == c.variable);
+		}
+	}
+	_set_request_mode(1);
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[SceneTree][XML] REQ-19: a wrong value leaves the target as it was, in a request and in a direct load") {
+	_register_classes();
+	const String path = TestUtils::get_temp_path("record_kept.xml");
+	Ref<XMLTestItem> item;
+	item.instantiate();
+	item->set_id(1);
+	Array items(Array(), Variant::OBJECT, "XMLTestItem", Variant());
+	items.push_back(item);
+	Dictionary dictionary;
+	dictionary.set_typed(Variant::STRING, StringName(), Variant(), Variant::OBJECT, "XMLTestItem", Variant());
+	dictionary["old"] = item;
+	const Pair<const char *, Variant> cases[] = {
+		{ "<items><record id=\"5\"/><record id=\"x\"/></items>", items },
+		{ "<items><record key=\"new\" id=\"5\"/><record key=\"old\" id=\"x\"/></items>", dictionary },
+		{ "<item id=\"5\" label=\"axe\" position=\"abc\"/>", item },
+	};
+	const auto check_kept = [&]() {
+		REQUIRE(items.size() == 1);
+		CHECK(items[0] == Variant(item));
+		REQUIRE(dictionary.size() == 1);
+		CHECK(dictionary["old"] == Variant(item));
+		CHECK(item->get_id() == 1);
+		CHECK(item->get_label() == "torch");
+	};
+	for (const Pair<const char *, Variant> &c : cases) {
+		CAPTURE(c.first);
+		TestFailedSaves::store_text(path, c.first);
+		CHECK(XMLDeserializer::try_deserialize_from_file_into(path, c.second)->get_error() == ERR_INVALID_DATA);
+		check_kept();
+		for (int mode = 0; mode < 3 && _set_request_mode(mode); mode++) {
+			CAPTURE(mode);
+			const Ref<XMLOptions> options = _named(String());
+			options->set_build_on_worker(mode == 2);
+			ERR_PRINT_OFF;
+			const Ref<LoadRequest> load = XMLDeserializer::request_deserialize_from_file_into(path, c.second, options);
+			REQUIRE(_wait(load));
+			ERR_PRINT_ON;
+			CHECK(load->get_error() == ERR_INVALID_DATA);
+			check_kept();
+		}
+	}
+	_set_request_mode(1);
+	DirAccess::remove_absolute(path);
+}
+
 TEST_CASE("[SceneTree][XML] Request: a canceled load or save changes nothing (REQ-18, REQ-20, REQ-43)") {
 	_register_classes();
 	const String path = TestUtils::get_temp_path("request_cancel.xml");

@@ -712,6 +712,7 @@ bool XMLReader::_read_top() {
 	if (!_read_prolog()) {
 		return false;
 	}
+	top_line = source.get_line();
 	String name;
 	bool empty = false;
 	if (!_read_name(name) || !_read_start_tag(name, top_attributes, empty)) {
@@ -790,6 +791,7 @@ void XMLReader::_seek_child() {
 			continue;
 		}
 		has_child = true;
+		child_line = source.get_line();
 		return;
 	}
 }
@@ -820,6 +822,7 @@ bool XMLReader::_next_record(Variant &r_record) {
 		}
 		eof = true;
 		r_record = value;
+		record_line = top_line;
 		return true;
 	}
 	if (!has_child) {
@@ -832,6 +835,7 @@ bool XMLReader::_next_record(Variant &r_record) {
 		return false;
 	}
 	r_record = value;
+	record_line = child_line;
 	_seek_child();
 	return true;
 }

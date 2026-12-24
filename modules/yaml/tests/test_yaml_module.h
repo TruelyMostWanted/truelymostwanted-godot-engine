@@ -961,6 +961,108 @@ TEST_CASE("[SceneTree][YAML] Request: a load that fails says where and leaves th
 	}
 }
 
+TEST_CASE("[SceneTree][YAML] REQ-28: a wrong value fails with the line of its record, in a request and in a direct load") {
+	register_test_classes();
+	const String path = TestUtils::get_temp_path("yaml_record_lines.yaml");
+	TypedArray<YamlTestItem> list;
+	TypedArray<int> numbers;
+	TypedDictionary<String, YamlTestItem> dictionary;
+	const Ref<YamlTestItem> object = make_item("old", 1, 0);
+	struct Case {
+		const char *name; // The entry, or empty.
+		const char *text;
+		Variant target;
+		const char *variable;
+		int line;
+	};
+	const Case cases[] = {
+		{ "", "# Items\n- item_name: a\n  price: 1\n\n-\n  item_name: |\n    b\n    c\n  price: many\n- price: 3\n", list, "[1].price", 5 },
+		{ "", "[{price: 1},\n {price: 2},\n\n {item_name: c,\n  price: many}]\n", list, "[2].price", 4 },
+		{ "", "- 1\n- 2\n# Here\n- many\n", numbers, "[2]", 4 },
+		{ "items", "version: 2\nold:\n  - 1\n  - 2\nitems:\n  - price: 1\n  # Here\n  - item_name: b\n    price: many\nlast: [1, 2]\n", list, "[1].price", 8 },
+		{ "items", "{items: [{price: 1},\n  {price: many}]}\n", list, "[1].price", 2 },
+		{ "", "a:\n  price: 1\n\nb.c:\n  item_name: x\n  price: many\n", dictionary, "[b.c].price", 4 },
+		{ "", "{a: {price: 1},\n b: {price: many}}\n", dictionary, "[b].price", 2 },
+		// The last one of a repeated key counts, and its line.
+		{ "", "a:\n  price: 1\nb:\n  price: 2\na:\n  price: many\n", dictionary, "[a].price", 5 },
+		{ "shop", "a: 1\nshop:\n  a:\n    price: 1\n  b:\n    price: many\n", dictionary, "[b].price", 5 },
+		// An alias has no lines of its own: the line of the key.
+		{ "items", "base: &base\n  - price: many\n\nitems: *base\n", list, "[0].price", 4 },
+		{ "", "# One object\n\nitem_name: new\nprice: many\n", object, "price", 3 },
+		{ "hero", "a: 1\nhero:\n  item_name: new\n  price: many\n", object, "price", 2 },
+		// A list is no object: the line where it starts.
+		{ "", "\n- price: 1\n- price: 2\n", object, "", 2 },
+	};
+	for (const Case &c : cases) {
+		CAPTURE(c.text);
+		write_file(path, c.text);
+		const Ref<YAMLOptions> options = named(c.name);
+		const Ref<DataResult> direct = YAMLDeserializer::try_deserialize_from_file_into(path, c.target, options);
+		CHECK(direct->get_error() == ERR_INVALID_DATA);
+		CHECK(direct->get_error_line() == c.line);
+		CHECK(direct->get_error_variable() == c.variable);
+		CHECK(YAMLDeserializer::try_deserialize_into(c.text, c.target, options)->get_error_line() == c.line);
+		if (c.target.get_type() != Variant::OBJECT) {
+			CHECK(YAMLDeserializer::try_deserialize(c.text, c.target, options)->get_error_line() == c.line);
+		}
+		for (int i = 0; i < RequestMode::COUNT; i++) {
+			CAPTURE(i);
+			const RequestMode mode(i);
+			mode.options->set_entry_name(c.name);
+			ERR_PRINT_OFF;
+			const Ref<LoadRequest> request = YAMLDeserializer::request_deserialize_from_file_into(path, c.target, mode.options);
+			wait_for_request(request);
+			ERR_PRINT_ON;
+			CHECK(request->get_error() == ERR_INVALID_DATA);
+			CHECK(request->get_result()->get_error_line() == c.line);
+			CHECK(request->get_result()->get_error_variable() == c.variable);
+		}
+	}
+	CHECK(YAMLDeserializer::try_deserialize("item_name: a\nprice: many\n", "YamlTestItem")->get_error_line() == 1);
+	DirAccess::remove_file_or_error(path);
+}
+
+TEST_CASE("[SceneTree][YAML] REQ-19: a wrong value leaves the target as it was, in a request and in a direct load") {
+	register_test_classes();
+	const String path = TestUtils::get_temp_path("yaml_record_kept.yaml");
+	TypedArray<YamlTestItem> list;
+	const Ref<YamlTestItem> old_item = make_item("old", 1, 0);
+	list.push_back(old_item);
+	TypedDictionary<String, YamlTestItem> dictionary;
+	dictionary["old"] = old_item;
+	const Ref<YamlTestItem> object = make_item("old", 1, 0);
+	const auto check_kept = [&]() {
+		REQUIRE(list.size() == 1);
+		CHECK(list[0] == Variant(old_item));
+		REQUIRE(dictionary.size() == 1);
+		CHECK(dictionary["old"] == Variant(old_item));
+		CHECK(old_item->get_price() == 1);
+		CHECK(object->get_item_name() == "old");
+		CHECK(object->get_price() == 1);
+	};
+	const Pair<const char *, Variant> cases[] = {
+		{ "- item_name: new\n  price: 5\n- price: many\n", list },
+		{ "new:\n  price: 5\nold:\n  price: many\n", dictionary },
+		{ "item_name: new\nprice: many\n", object },
+	};
+	for (const Pair<const char *, Variant> &c : cases) {
+		CAPTURE(c.first);
+		write_file(path, c.first);
+		CHECK(YAMLDeserializer::try_deserialize_from_file_into(path, c.second)->get_error() == ERR_INVALID_DATA);
+		check_kept();
+		for (int i = 0; i < RequestMode::COUNT; i++) {
+			const RequestMode mode(i);
+			ERR_PRINT_OFF;
+			const Ref<LoadRequest> request = YAMLDeserializer::request_deserialize_from_file_into(path, c.second, mode.options);
+			wait_for_request(request);
+			ERR_PRINT_ON;
+			CHECK(request->get_error() == ERR_INVALID_DATA);
+			check_kept();
+		}
+	}
+	DirAccess::remove_file_or_error(path);
+}
+
 TEST_CASE("[SceneTree][YAML] Request: nodes are built on the main thread and freed when the load fails") {
 	register_test_classes();
 	const String path = TestUtils::get_temp_path("yaml_request_nodes.yaml");
