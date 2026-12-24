@@ -1780,6 +1780,19 @@ TEST_CASE("[SceneTree][AudioPlayersDebuggerPanel] REQ-20: The sizes of the mocku
 		CHECK(tab.tree->get_column_width(column) == int(widths[column] * EDSCALE));
 	}
 }
+
+TEST_CASE("[SceneTree][AudioPlayersDebuggerPanel] REQ-20: The path of a player fits into the smallest column") {
+	PlayersTab tab;
+	tab.panel->set_state(PlayersTab::make_rows(), 7);
+	TreeItem *fridge = tab.get_item(2);
+	REQUIRE(fridge->get_text(0) == "/root/Level/House/Fridge");
+
+	fridge->set_text_overrun_behavior(0, TextServer::OVERRUN_NO_TRIMMING); // The minimum size has the whole text only without trimming.
+	const int indent = tab.tree->get_theme_constant("item_margin") + tab.tree->get_theme_constant("h_separation");
+	const int needed = indent + int(Math::ceil(fridge->get_minimum_size(0).width));
+	CHECK(needed > indent + 100); // The text is measured, not only the icon.
+	CHECK(tab.tree->get_column_minimum_width(0) >= needed);
+}
 #endif // TOOLS_ENABLED
 #endif // DEBUG_ENABLED
 

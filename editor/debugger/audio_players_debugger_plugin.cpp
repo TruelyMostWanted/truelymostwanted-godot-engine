@@ -335,7 +335,8 @@ AudioPlayersDebuggerPanel::AudioPlayersDebuggerPanel(const Ref<EditorDebuggerSes
 	tree->set_column_title(COLUMN_BUS, TTRC("Bus"));
 	tree->set_column_title(COLUMN_POSITION, TTRC("Position"));
 	tree->set_column_title(COLUMN_VOLUME, TTRC("Volume"));
-	const int widths[COLUMN_MAX] = { 100, 96, 210, 80, 130, 90 };
+	// Wide enough for a path such as `/root/Level/House/Fridge`. A tab that is too narrow for all columns scrolls sideways.
+	const int widths[COLUMN_MAX] = { 250, 96, 210, 80, 130, 90 };
 	for (int column = 0; column < COLUMN_MAX; column++) {
 		tree->set_column_title_alignment(column, HORIZONTAL_ALIGNMENT_LEFT);
 		tree->set_column_custom_minimum_width(column, widths[column] * EDSCALE);
