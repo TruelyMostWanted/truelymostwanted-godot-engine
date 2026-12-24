@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="CallablePad" inherits="Pad" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A pad that calls functions by name.
+	</brief_description>
+	<description>
+		Use a [CallablePad] for a board of actions, such as "Next wave" or "Fog". The game registers its functions under a name in [CallableServer]. The pad calls them with the values from its [NamedCalls]. No script is needed. Text, color, key and MIDI note are set on the pad, or in a [PadConfig] that several pads share. For a plain button without color and MIDI, use [CallableButton].
+		- One action, with [member BaseButton.toggle_mode] off: every press runs [member calls].
+		- On and off, with [member BaseButton.toggle_mode] on: [member calls] run when the pad goes on, [member calls_when_off] when it goes off. The pad stays lit while it is on.
+		- Only one, with a [member BaseButton.button_group]: the old pad goes off first and runs its [member calls_when_off]. Then the new one runs its [member calls]. A lit pad that stays lit calls nothing, also when it is pressed again.
+		- With [member BaseButton.toggle_mode] off, the calls run after [method BaseButton._pressed] and before [signal BaseButton.pressed]. With [member BaseButton.toggle_mode] on, they run after [method BaseButton._toggled] and before [signal BaseButton.toggled].
+		- With [member NamedCall.append_source], the function gets the pad as its last value and can call [method Pad.get_press_velocity].
+		If no function has the name, or its object was freed, there is one warning per name. Wrong values and a call without a name give an error on each press. The other calls still run.
+		Nothing is called in the editor, and nothing while the pad is outside of the scene tree. So a pad that is lit when the scene starts calls nothing, and neither does one that leaves the scene. A function may give the pad other calls or remove it with [method Node.queue_free]: the calls of this press still run to the end. To press a pad from a script, call [method BaseButton.press]. [method BaseButton.set_pressed_no_signal] switches it without its calls.
+		[codeblocks]
+		[gdscript]
+		func _ready():
+			CallableServer.register_callable(&amp;"shop/add_gold", _add_gold)
+
+			var gold = NamedCall.new()
+			gold.call_name = &amp;"shop/add_gold"
+			gold.arguments = [100]
+
+			var pad = CallablePad.new()
+			pad.text = "100 gold"
+			pad.color = Color.GOLD
+			pad.calls = NamedCalls.new()
+			pad.calls.calls = [gold]
+			add_child(pad)
+
+		func _add_gold(amount):
+			print("Gold: ", amount)
+		[/gdscript]
+		[csharp]
+		public override void _Ready()
+		{
+			CallableServer.RegisterCallable(name: "shop/add_gold", callable: Callable.From&lt;int&gt;(action: AddGold));
+
+			var gold = new NamedCall { CallName = "shop/add_gold", Arguments = [100] };
+
+			AddChild(node: new CallablePad
+			{
+				Text = "100 gold",
+				Color = Colors.Gold,
+				Calls = new NamedCalls { Calls = [gold] },
+			});
+		}
+
+		private void AddGold(int amount)
+		{
+			GD.Print($"Gold: {amount}");
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="calls" type="NamedCalls" setter="set_calls" getter="get_calls">
+			What the pad calls when it is pressed, or when it goes on with [member BaseButton.toggle_mode]. The calls run in their order. Several pads and buttons can share the file. A change counts from the next press on. Without calls nothing happens, and there is no error.
+		</member>
+		<member name="calls_when_off" type="NamedCalls" setter="set_calls_when_off" getter="get_calls_when_off">
+			What the pad calls when it goes off: by a second press, by another pad of its [member BaseButton.button_group], or by a script. Only with [member BaseButton.toggle_mode]. If it is [code]null[/code], the pad goes off and calls nothing.
+		</member>
+	</members>
+</class>
