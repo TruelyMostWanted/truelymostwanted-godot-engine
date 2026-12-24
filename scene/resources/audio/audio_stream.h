@@ -32,6 +32,8 @@
 
 #include "core/io/resource.h"
 #include "core/object/gdvirtual.gen.h"
+#include "core/templates/local_vector.h"
+#include "core/templates/pair.h"
 #include "core/variant/native_ptr.h"
 #include "core/variant/typed_array.h"
 #include "servers/audio/audio_frame.h"
@@ -51,6 +53,9 @@ public:
 	float pitch_scale = 1.0;
 	Vector<AudioFrame> volume_vector;
 	StringName bus;
+
+	// The last volumes set after the start, for a sample that goes on as a stream.
+	LocalVector<Pair<StringName, Vector<AudioFrame>>> last_bus_volumes;
 };
 
 class AudioSample : public RefCounted {
