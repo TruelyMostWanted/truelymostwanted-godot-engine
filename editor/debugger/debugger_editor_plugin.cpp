@@ -32,6 +32,7 @@
 
 #include "core/object/callable_mp.h"
 #include "core/os/keyboard.h"
+#include "editor/debugger/audio_players_debugger_plugin.h"
 #include "editor/debugger/editor_debugger_node.h"
 #include "editor/debugger/editor_debugger_server.h"
 #include "editor/debugger/editor_file_server.h"
@@ -69,6 +70,10 @@ DebuggerEditorPlugin::DebuggerEditorPlugin(PopupMenu *p_debug_menu) {
 	Ref<TimeDebuggerPlugin> time_debugger;
 	time_debugger.instantiate();
 	debugger->add_debugger_plugin(time_debugger);
+	// Truely (#927): "Audio Players" tab with the audio player nodes of the running game.
+	Ref<AudioPlayersDebuggerPlugin> audio_players_debugger;
+	audio_players_debugger.instantiate();
+	debugger->add_debugger_plugin(audio_players_debugger);
 	// Truely (#921, #2196): "Events" tab with the events of EventServer in the running game.
 	Ref<EventsDebuggerPlugin> events_debugger;
 	events_debugger.instantiate();

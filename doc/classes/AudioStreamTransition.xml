@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AudioStreamTransition" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Describes how an audio player changes from one stream to the next.
+	</brief_description>
+	<description>
+		Holds the kind of the change, its two times and its curve. Use it if music or ambience changes with the game, such as calm music that turns into fight music. Save it as a file and use it for any two streams.
+		It does not know the streams, nor how far a change is. Many players can use the same file at the same time.
+		In the Inspector, values that the [member mode] does not use are hidden. They stay saved.
+		[codeblocks]
+		[gdscript]
+		var to_fight := AudioStreamTransition.new()
+		to_fight.mode = AudioStreamTransition.MODE_FADE_OUT_IN
+		to_fight.fade_out_duration = 1.5
+		to_fight.fade_in_duration = 0.0
+		[/gdscript]
+		[csharp]
+		var toFight = new AudioStreamTransition
+		{
+			Mode = AudioStreamTransition.ModeEnum.FadeOutIn,
+			FadeOutDuration = 1.5f,
+			FadeInDuration = 0.0f,
+		};
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] For a change on the beat, use [AudioStreamInteractive].
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="curve" type="int" setter="set_curve" getter="get_curve" enum="AudioMixerServer.FadeCurve" default="3">
+			How the volume moves between silent and full, for both fades. [constant AudioMixerServer.FADE_CURVE_EQUAL_POWER] fits two different pieces: they stay equally loud in the middle of a crossfade if both times are the same. Use [constant AudioMixerServer.FADE_CURVE_LINEAR] for two versions of the same piece, because they would get louder in the middle. Not used by [constant MODE_CUT]. An unknown number gives an error and changes nothing.
+		</member>
+		<member name="fade_in_duration" type="float" setter="set_fade_in_duration" getter="get_fade_in_duration" default="1.0">
+			Seconds until the new stream is at full volume. With [code]0.0[/code] it starts at full volume, so a drum hit at the beginning is not swallowed. Not used by [constant MODE_CUT]. A negative time or [constant @GDScript.NAN] gives an error and changes nothing.
+		</member>
+		<member name="fade_out_duration" type="float" setter="set_fade_out_duration" getter="get_fade_out_duration" default="1.0">
+			Seconds until the old stream is silent. With [code]0.0[/code] it stops at once. Not used by [constant MODE_CUT]. A negative time or [constant @GDScript.NAN] gives an error and changes nothing.
+		</member>
+		<member name="mode" type="int" setter="set_mode" getter="get_mode" enum="AudioStreamTransition.Mode" default="1">
+			What happens to the two streams. An unknown number gives an error and changes nothing.
+		</member>
+	</members>
+	<constants>
+		<constant name="MODE_CUT" value="0" enum="Mode">
+			The old stream stops, and the new one starts at full volume.
+		</constant>
+		<constant name="MODE_CROSSFADE" value="1" enum="Mode">
+			The new stream starts at once and gets loud while the old one gets quiet.
+		</constant>
+		<constant name="MODE_FADE_OUT_IN" value="2" enum="Mode">
+			The old stream gets quiet. The new one starts when it is silent.
+		</constant>
+		<constant name="MODE_MAX" value="3" enum="Mode">
+			Represents the size of the [enum Mode] enum.
+		</constant>
+	</constants>
+</class>

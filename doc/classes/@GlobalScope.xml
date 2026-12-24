@@ -1588,6 +1588,9 @@
 		<member name="AudioServer" type="AudioServer" setter="" getter="">
 			The [AudioServer] singleton.
 		</member>
+		<member name="AudioStreamPlayerServer" type="AudioStreamPlayerServer" setter="" getter="">
+			The [AudioStreamPlayerServer] singleton.
+		</member>
 		<member name="CallableServer" type="CallableServer" setter="" getter="">
 		</member>
 		<member name="Camera3DSettingsServer" type="Camera3DSettingsServer" setter="" getter="">

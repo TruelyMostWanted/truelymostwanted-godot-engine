@@ -5,6 +5,7 @@
 	</brief_description>
 	<description>
 		An [AudioCommand] describes one audio action, such as playing a stream, toggling a soundboard pad, fading in ambience or jumping to a queue entry, as a resource. Run it with [method AudioMixerServer.execute], or collect many in an [AudioCommands] and register them with [method AudioMixerServer.register_commands], so they run by name ([method AudioMixerServer.execute_named]) or by group ([method AudioMixerServer.execute_group]). A sound designer or modder can then change what plays when by editing data instead of scripts.
+		A command can also run on audio players of the scene tree, with [method AudioStreamPlayerServer.execute]. That method lists what each command does with a player.
 		All stored properties are flat values (the stream is a path in [member stream_path], not an [AudioStream]), so a set of commands saves as [code].tres[/code], JSON, INI or CSV with one row per command. In text formats, [member command], [member fade_curve] and [member loop_mode] are written as names (for example [code]Toggle[/code], [code]Fade In[/code]); numbers are accepted when loading.
 		Each command uses only the properties it needs; the others are ignored:
 		- [constant COMMAND_PLAY]: [member stream_path] (empty: the queue entry at the cursor), [member position], [member loop_mode].
@@ -53,6 +54,7 @@
 	<members>
 		<member name="channel" type="StringName" setter="set_channel" getter="get_channel" default="&amp;&quot;&quot;">
 			The name of the [AudioMixerServer] channel the command acts on (see [member AudioMixerChannel.channel_name]). Required by every command except [constant COMMAND_STOP_ALL].
+			For [method AudioStreamPlayerServer.execute], the name, path or pattern of the audio players, such as [code]Steps[/code] or [code]/root/Level/House/Radio[/code].
 		</member>
 		<member name="clip_name" type="StringName" setter="set_clip_name" getter="get_clip_name" default="&amp;&quot;&quot;">
 			The clip that [constant COMMAND_SWITCH_TO_CLIP] switches to, in the [AudioStreamInteractive] that the channel plays.

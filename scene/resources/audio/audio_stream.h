@@ -32,6 +32,8 @@
 
 #include "core/io/resource.h"
 #include "core/object/gdvirtual.gen.h"
+#include "core/templates/local_vector.h"
+#include "core/templates/pair.h"
 #include "core/variant/native_ptr.h"
 #include "core/variant/typed_array.h"
 #include "servers/audio/audio_frame.h"
@@ -51,6 +53,9 @@ public:
 	float pitch_scale = 1.0;
 	Vector<AudioFrame> volume_vector;
 	StringName bus;
+
+	// The last volumes set after the start, for a sample that goes on as a stream.
+	LocalVector<Pair<StringName, Vector<AudioFrame>>> last_bus_volumes;
 };
 
 class AudioSample : public RefCounted {
@@ -74,6 +79,8 @@ public:
 };
 
 ///////////
+
+struct TrackTransitions;
 
 class AudioStreamPlayback : public RefCounted {
 	GDCLASS(AudioStreamPlayback, RefCounted);
@@ -124,6 +131,12 @@ public:
 		Ref<AudioStream> stream;
 	};
 	virtual bool get_track_info(TrackInfo &r_info) const { return false; }
+
+	// Transitions between the tracks. The stream players ask for the tracks and their lengths in seconds
+	// (0 if unknown) and hand over the table before the playback starts.
+	virtual Vector<Ref<AudioStream>> get_track_streams() const { return Vector<Ref<AudioStream>>(); }
+	virtual double get_track_length(int p_index) const { return 0.0; }
+	virtual void set_track_transitions(const TrackTransitions &p_transitions) {}
 
 	AudioStreamPlayback();
 	~AudioStreamPlayback();
