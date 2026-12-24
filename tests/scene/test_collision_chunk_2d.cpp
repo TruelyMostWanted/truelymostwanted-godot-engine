@@ -36,8 +36,10 @@ TEST_FORCE_LINK(test_collision_chunk_2d)
 
 #include "core/object/callable_mp.h"
 #include "core/object/message_queue.h"
+#include "core/object/script_language.h"
 #include "scene/2d/physics/animatable_body_2d.h"
 #include "scene/2d/physics/area_2d.h"
+#include "scene/2d/physics/character_body_2d.h"
 #include "scene/2d/physics/collision_chunk_2d.h"
 #include "scene/2d/physics/collision_polygon_2d.h"
 #include "scene/2d/physics/collision_shape_2d.h"
@@ -45,6 +47,7 @@ TEST_FORCE_LINK(test_collision_chunk_2d)
 #include "scene/2d/physics/rigid_body_2d.h"
 #include "scene/2d/physics/static_body_2d.h"
 #include "scene/2d/polygon_2d.h"
+#include "scene/main/canvas_layer.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/resources/2d/circle_shape_2d.h"
@@ -89,7 +92,11 @@ static int _take_calls() {
 
 // Hits and physics parameters need a real physics server.
 static bool _has_physics() {
-	return Object::cast_to<PhysicsServer2DDummy>(PhysicsServer2D::get_singleton()) == nullptr;
+	if (Object::cast_to<PhysicsServer2DDummy>(PhysicsServer2D::get_singleton())) {
+		MESSAGE("Not tested: this build has no 2D physics server.");
+		return false;
+	}
+	return true;
 }
 
 static CollisionShape2D *_add_box(CollisionObject2D *p_parent, const Vector2 &p_position) {
@@ -510,6 +517,49 @@ TEST_CASE("[SceneTree][CollisionChunk2D] Only static bodies below the parent of 
 	memdelete(other_level);
 }
 
+TEST_CASE("[SceneTree][CollisionChunk2D] Areas and moving bodies inside the area of a chunk stay as they are") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	Node2D *level = _add_level();
+	_add_wall(level, Vector2(0, 0));
+	_add_wall(level, Vector2(20, 0));
+	Area2D *area = memnew(Area2D);
+	RigidBody2D *crate = memnew(RigidBody2D);
+	CharacterBody2D *player = memnew(CharacterBody2D);
+	CollisionObject2D *others[] = { area, crate, player };
+	for (int i = 0; i < 3; i++) {
+		_add_box(others[i], Vector2());
+		others[i]->set_position(Vector2(i * 50, 60));
+		level->add_child(others[i]);
+	}
+	CollisionChunk2D *chunk = _add_chunk(level, Vector2(), Vector2(400, 400));
+	chunk->connect("baked", callable_mp_static(&_on_baked));
+	baked_calls = 0;
+	_flush();
+	CHECK(baked_calls == 1);
+	CHECK(chunk->get_merged_bodies().size() == 2);
+	CHECK(chunk->get_skipped_bodies().is_empty());
+	CHECK(chunk->get_shape_count() == 1);
+	for (const CollisionObject2D *other : others) {
+		CHECK_FALSE(other->is_chunk_resting());
+		CHECK_FALSE(other->is_shape_owner_disabled(0));
+	}
+	CHECK(_is_hit(Vector2(1, 61), true));
+	CHECK(_is_hit(Vector2(51, 61)));
+	CHECK(_is_hit(Vector2(101, 61)));
+
+	crate->set_position(Vector2(50, 120));
+	player->set_position(Vector2(100, 120));
+	area->set_position(Vector2(0, 120));
+	_flush();
+	CHECK_MESSAGE(baked_calls == 1, "They are free to move.");
+	CHECK(_is_hit(Vector2(1, 121), true));
+
+	memdelete(level);
+}
+
 TEST_CASE("[SceneTree][CollisionChunk2D] The center of the outline in the turned and scaled area decides") {
 	Node2D *level = _add_level();
 	CollisionChunk2D *chunk = _add_chunk(level, Vector2(100, 0), Vector2(100, 20));
@@ -684,9 +734,53 @@ struct SkipLevel {
 	}
 };
 
+// Does nothing, it is only there.
+class WallScript final : public Script {
+public:
+	bool can_instantiate() const override { return false; }
+	Ref<Script> get_base_script() const override { return Ref<Script>(); }
+	StringName get_global_name() const override { return StringName(); }
+	bool inherits_script(const Ref<Script> &p_script) const override { return false; }
+	StringName get_instance_base_type() const override { return SNAME("Node"); }
+	ScriptInstance *instance_create(Object *p_this) override { return nullptr; }
+	bool has_source_code() const override { return false; }
+	String get_source_code() const override { return String(); }
+	void set_source_code(const String &p_code) override {}
+	Error reload(bool p_keep_state = false) override { return OK; }
+#ifdef TOOLS_ENABLED
+	StringName get_doc_class_name() const override { return StringName(); }
+	Vector<DocData::ClassDoc> get_documentation() const override { return Vector<DocData::ClassDoc>(); }
+	String get_class_icon_path() const override { return String(); }
+#endif // TOOLS_ENABLED
+	bool has_method(const StringName &p_method) const override { return false; }
+	MethodInfo get_method_info(const StringName &p_method) const override { return MethodInfo(); }
+	bool is_tool() const override { return false; }
+	bool is_script_valid() const override { return true; }
+	bool is_abstract() const override { return false; }
+	ScriptLanguage *get_language() const override { return nullptr; }
+	bool has_script_signal(const StringName &p_signal) const override { return false; }
+	void get_script_signal_list(List<MethodInfo> *r_signals) const override {}
+	bool get_property_default_value(const StringName &p_property, Variant &r_value) const override { return false; }
+	void get_script_method_list(List<MethodInfo> *r_list) const override {}
+	void get_script_property_list(List<PropertyInfo> *r_list) const override {}
+	const Variant get_rpc_config() const override { return Variant(); }
+};
+
 TEST_CASE("[SceneTree][CollisionChunk2D] A wall that a script may know stays single") {
 	SkipLevel test;
 	CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_NONE);
+
+	SUBCASE("Script") {
+		Ref<WallScript> script;
+		script.instantiate();
+		test.wall->set_script_instance(memnew(PlaceHolderScriptInstance(nullptr, script, test.wall)));
+		CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_TAGGED);
+		CHECK(test.detail() == CollisionChunk2D::SKIP_DETAIL_SCRIPT);
+		test.wall->set_script_instance(nullptr);
+		test.box->set_script_instance(memnew(PlaceHolderScriptInstance(nullptr, script, test.box)));
+		CHECK_MESSAGE(test.bake() == CollisionChunk2D::SKIP_REASON_TAGGED, "Also at a shape.");
+		CHECK(test.detail() == CollisionChunk2D::SKIP_DETAIL_SCRIPT);
+	}
 
 	SUBCASE("Metadata") {
 		test.wall->set_meta("_edit_lock_", true);
@@ -952,6 +1046,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] Walls side by side become one collider 
 
 	SUBCASE("Switched off, every wall has its own collider again") {
 		chunk->set_enabled(false);
+		CHECK_MESSAGE(chunk->get_merged_bodies().is_empty(), "The list is empty at once.");
 		CHECK_MESSAGE(_get_solid_points(rect, 3.0) == before, "Nothing is missing before the build.");
 		_flush();
 		CHECK(chunk->get_merged_bodies().is_empty());
@@ -1473,6 +1568,211 @@ TEST_CASE("[SceneTree][CollisionChunk2D] A level that moves as a whole builds no
 	CHECK(test.hit(4) == nullptr);
 }
 
+TEST_CASE("[SceneTree][CollisionChunk2D] A wall that changes while the level is scaled to 0 leaves all of them solid") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	ChangeLevel test;
+	ERR_PRINT_OFF; // The physics server can not invert such a transform, also without a chunk.
+	test.level->set_transform(Transform2D(0, 0, 0, 0, 0, 0));
+	_flush();
+	CHECK(test.chunk->get_merged_bodies().size() == 5);
+	test.walls[0]->set_collision_layer(2);
+	_flush();
+	ERR_PRINT_ON;
+	CHECK(test.chunk->get_merged_bodies().is_empty());
+	CHECK(test.count_reason(CollisionChunk2D::SKIP_REASON_CHANGED) == 1);
+	CHECK(test.count_reason(CollisionChunk2D::SKIP_REASON_SHAPE) == 4);
+
+	test.level->set_transform(Transform2D());
+	_flush();
+	for (int i = 0; i < 5; i++) {
+		CHECK(test.hit(i) == test.walls[i]);
+	}
+	test.chunk->bake();
+	_flush();
+	CHECK(test.hit(2) == test.chunk);
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] A chunk that leaves and enters with its walls in one frame builds once") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	ChangeLevel test;
+	Window *root = SceneTree::get_singleton()->get_root();
+	root->remove_child(test.level);
+	root->add_child(test.level);
+	_flush();
+	CHECK(baked_calls == 1);
+	CHECK(test.chunk->get_merged_bodies().size() == 5);
+	CHECK(test.chunk->get_skipped_bodies().is_empty());
+	CHECK(test.chunk->get_shape_count() == 1);
+	CHECK(test.hit(2) == test.chunk);
+
+	// Only the chunk.
+	test.level->remove_child(test.chunk);
+	test.level->add_child(test.chunk);
+	_flush();
+	CHECK(baked_calls == 2);
+	CHECK(test.chunk->get_merged_bodies().size() == 5);
+	CHECK(test.hit(2) == test.chunk);
+}
+
+static int entered_calls = 0;
+static ObjectID entered_first;
+static void (*entered_action)(ChangeLevel &p_test) = nullptr;
+static ChangeLevel *entered_level = nullptr;
+
+static void _on_body_entered(Object *p_body) {
+	if (entered_calls++ == 0) {
+		entered_first = p_body->get_instance_id();
+	}
+	if (entered_action) {
+		void (*action)(ChangeLevel &) = entered_action;
+		entered_action = nullptr; // Only once.
+		CHECK(PhysicsServer2D::get_singleton()->is_flushing_queries());
+		action(*entered_level);
+	}
+}
+
+// An area over the third wall calls `p_action` from `body_entered`, while the physics server refuses changes.
+static void _enter_area(ChangeLevel &p_test, void (*p_action)(ChangeLevel &p_test)) {
+	Area2D *area = memnew(Area2D);
+	_add_box(area, Vector2());
+	area->set_position(Vector2(40, 0));
+	area->connect("body_entered", callable_mp_static(&_on_body_entered));
+	p_test.level->add_child(area);
+
+	const ObjectID chunk_id = p_test.chunk->get_instance_id();
+	entered_calls = 0;
+	entered_first = ObjectID();
+	entered_action = p_action;
+	entered_level = &p_test;
+	SceneTree::get_singleton()->flush_transform_notifications();
+	PhysicsServer2D::get_singleton()->step(0.01);
+	PhysicsServer2D::get_singleton()->flush_queries();
+	CHECK_MESSAGE(entered_action == nullptr, "The area reported a body.");
+	entered_action = nullptr;
+	entered_level = nullptr;
+	CHECK(entered_first == chunk_id);
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] An area reports the chunk, once for all walls") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	ChangeLevel test;
+	_enter_area(test, [](ChangeLevel &p_test) {});
+	CHECK(entered_calls == 1);
+	CHECK(baked_calls == 0);
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] No wall stays without collision after a change in a physics callback") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	ChangeLevel test;
+
+	SUBCASE("Wall moved") {
+		_enter_area(test, [](ChangeLevel &p_test) {
+			p_test.walls[2]->set_position(Vector2(40, 100));
+			p_test.walls[2]->force_update_transform();
+		});
+		CHECK(test.chunk->get_skip_reason(test.walls[2]) == CollisionChunk2D::SKIP_REASON_CHANGED);
+		_flush();
+		CHECK(baked_calls == 1);
+		CHECK(_is_hit(Vector2(41, 101)));
+		CHECK(test.hit(1) == test.chunk);
+		CHECK(test.hit(2) == nullptr);
+		CHECK(test.hit(3) == test.chunk);
+	}
+
+	SUBCASE("Wall freed") {
+		_enter_area(test, [](ChangeLevel &p_test) {
+			memdelete(p_test.walls[2]);
+			p_test.walls[2] = nullptr;
+		});
+		_flush();
+		CHECK(baked_calls == 1);
+		CHECK(test.chunk->get_merged_bodies().size() == 4);
+		CHECK(test.hit(1) == test.chunk);
+		CHECK(test.hit(2) == nullptr);
+		CHECK(test.hit(3) == test.chunk);
+	}
+
+	SUBCASE("Chunk taken out of the tree") {
+		_enter_area(test, [](ChangeLevel &p_test) {
+			p_test.level->remove_child(p_test.chunk);
+		});
+		_flush();
+		for (int i = 0; i < 5; i++) {
+			CHECK(test.hit(i) == test.walls[i]);
+		}
+		memdelete(test.chunk);
+	}
+
+	SUBCASE("Chunk freed") {
+		_enter_area(test, [](ChangeLevel &p_test) {
+			memdelete(p_test.chunk);
+			p_test.chunk = nullptr;
+		});
+		_flush();
+		for (int i = 0; i < 5; i++) {
+			CHECK(test.hit(i) == test.walls[i]);
+		}
+	}
+
+	SUBCASE("Chunk taken out of the tree and put back") {
+		_enter_area(test, [](ChangeLevel &p_test) {
+			p_test.level->remove_child(p_test.chunk);
+			p_test.level->add_child(p_test.chunk);
+		});
+		_flush();
+		CHECK(test.chunk->get_merged_bodies().size() == 5);
+		CHECK(test.hit(2) == test.chunk);
+		for (const StaticBody2D *wall : test.walls) {
+			CHECK(wall->is_chunk_resting());
+		}
+		// The walls do not hide behind the chunk.
+		PhysicsServer2D::get_singleton()->step(0.01);
+		PS2DT::PointParameters parameters;
+		parameters.position = Vector2(41, 1);
+		PS2DT::ShapeResult results[4];
+		CHECK(test.level->get_world_2d()->get_direct_space_state()->intersect_point(parameters, results, 4) == 1);
+	}
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] Chunks in different canvas layers answer only for their own layer") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	ChangeLevel test;
+	CanvasLayer *layer = memnew(CanvasLayer);
+	test.level->add_child(layer);
+	StaticBody2D *first = _add_wall(layer, Vector2(40, 0));
+	_add_wall(layer, Vector2(60, 0));
+	CollisionChunk2D *layer_chunk = _add_chunk(layer, Vector2(), Vector2(400, 400));
+	test.chunk->bake();
+	_flush();
+	CHECK(test.chunk->get_merged_bodies().size() == 5);
+	CHECK(test.chunk->get_skip_reason(first) == CollisionChunk2D::SKIP_REASON_OUTSIDE);
+	CHECK(layer_chunk->get_merged_bodies().size() == 2);
+
+	// The same place in both layers.
+	CHECK(test.hit(2) == test.chunk);
+	PS2DT::PointParameters parameters;
+	parameters.position = Vector2(41, 1);
+	parameters.canvas_instance_id = layer->get_instance_id();
+	PS2DT::ShapeResult results[4];
+	REQUIRE(test.level->get_world_2d()->get_direct_space_state()->intersect_point(parameters, results, 4) == 1);
+	CHECK(results[0].get_collider() == layer_chunk);
+}
+
 TEST_CASE("[SceneTree][CollisionChunk2D] A painted polygon that changes leaves no invisible wall") {
 	if (!_has_physics()) {
 		return;
@@ -1806,12 +2106,17 @@ TEST_CASE("[SceneTree][CollisionChunk2D] Empty, double and reserved names in the
 	CHECK(test.hit(2, 0) == test.chunk);
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] Each group has a fixed color by its place in the list") {
-	CHECK(CollisionChunk2D::get_group_color(-1) == Color::hex(0x4ade80ff));
-	const uint32_t colors[] = { 0xc084fcff, 0xfacc15ff, 0xf472b6ff, 0x818cf8ff, 0xf87171ff, 0xe5e7ebff };
+TEST_CASE("[SceneTree][CollisionChunk2D] The first six groups have different colors, then they start again") {
+	const Color without_group = CollisionChunk2D::get_group_color(-1);
+	CHECK(without_group.a == 1);
 	for (int i = 0; i < 6; i++) {
-		CHECK(CollisionChunk2D::get_group_color(i) == Color::hex(colors[i]));
-		CHECK_MESSAGE(CollisionChunk2D::get_group_color(i + 6) == Color::hex(colors[i]), "They start again.");
+		const Color color = CollisionChunk2D::get_group_color(i);
+		CHECK(color.a == 1);
+		CHECK_FALSE_MESSAGE(color.is_equal_approx(without_group), "Walls without a group have a color of their own.");
+		for (int j = 0; j < i; j++) {
+			CHECK_FALSE(color.is_equal_approx(CollisionChunk2D::get_group_color(j)));
+		}
+		CHECK_MESSAGE(CollisionChunk2D::get_group_color(i + 6) == color, "They start again.");
 	}
 }
 

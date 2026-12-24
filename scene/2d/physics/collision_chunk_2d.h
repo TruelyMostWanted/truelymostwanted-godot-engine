@@ -121,7 +121,6 @@ private:
 	HashMap<ObjectID, MergedWall> merged;
 	HashMap<ObjectID, Skip> skipped;
 	HashSet<ChunkBodyKey, ChunkBodyKey> changed_kinds; // They lost a wall and have to be built again.
-	LocalVector<ObjectID> late_bodies; // They changed during a physics callback and get their shapes back with the next build.
 	Transform2D parent_transform; // The colliders are in the space of the parent.
 	RID outline_item; // Draws the merged outlines, above the walls.
 
@@ -168,7 +167,9 @@ private:
 
 	void _take_body(StaticBody2D *p_body, const Vector<Node *> &p_chunks);
 	void _drop_body(ObjectID p_body, SkipReason p_reason);
-	void _release_late_bodies();
+	static void _release_body(StaticBody2D *p_body);
+	static void _release_late_body(ObjectID p_body);
+	void _release_kind(const ChunkBodyKey &p_key, const Skip &p_skip);
 	void _release_all();
 	bool _is_in_place(const StaticBody2D *p_body, const Transform2D &p_place) const;
 	void _on_body_changed(Object *p_body, int p_change);

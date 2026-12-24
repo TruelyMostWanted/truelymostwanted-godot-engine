@@ -372,23 +372,23 @@ Vector2 CollisionChunk2D::_get_body_center(StaticBody2D *p_body, bool p_with_pai
 	List<uint32_t> owners;
 	p_body->get_shape_owners(&owners);
 	for (const uint32_t owner : owners) {
-		const Transform2D transform = p_body->shape_owner_get_transform(owner);
+		const Transform2D shape_transform = p_body->shape_owner_get_transform(owner);
 
 		// A broken polygon has no shapes, but still a place.
 		const CollisionPolygon2D *polygon = Object::cast_to<CollisionPolygon2D>(p_body->shape_owner_get_owner(owner));
 		if (polygon) {
 			for (const Vector2 &point : polygon->get_polygon()) {
-				expand(transform.xform(point));
+				expand(shape_transform.xform(point));
 			}
 			continue;
 		}
 
 		for (int i = 0; i < p_body->shape_owner_get_shape_count(owner); i++) {
 			const Rect2 shape_rect = p_body->shape_owner_get_shape(owner, i)->get_rect();
-			expand(transform.xform(shape_rect.position));
-			expand(transform.xform(shape_rect.get_end()));
-			expand(transform.xform(Vector2(shape_rect.position.x, shape_rect.get_end().y)));
-			expand(transform.xform(Vector2(shape_rect.get_end().x, shape_rect.position.y)));
+			expand(shape_transform.xform(shape_rect.position));
+			expand(shape_transform.xform(shape_rect.get_end()));
+			expand(shape_transform.xform(Vector2(shape_rect.position.x, shape_rect.get_end().y)));
+			expand(shape_transform.xform(Vector2(shape_rect.get_end().x, shape_rect.position.y)));
 		}
 	}
 
@@ -887,6 +887,7 @@ void CollisionChunk2D::_create_body(ChunkBody &r_body) {
 	ps->body_set_mode(r_body.body, PS2DE::BODY_MODE_STATIC);
 	ps->body_set_state(r_body.body, PS2DE::BODY_STATE_TRANSFORM, parent_transform);
 	ps->body_attach_object_instance_id(r_body.body, get_instance_id());
+	ps->body_attach_canvas_instance_id(r_body.body, get_canvas_layer_instance_id());
 	ps->body_set_collision_layer(r_body.body, r_body.key.collision_layer);
 	ps->body_set_collision_mask(r_body.body, r_body.key.collision_mask);
 	ps->body_set_collision_priority(r_body.body, r_body.key.collision_priority);
@@ -1036,26 +1037,57 @@ StaticBody2D *CollisionChunk2D::_get_collider(const ChunkBody &p_body) const {
 	return collider && collider->get_parent() == this && collider->get_internal_mode() == INTERNAL_MODE_BACK ? collider : nullptr;
 }
 
+// The shapes of a wall no longer rest.
+void CollisionChunk2D::_release_body(StaticBody2D *p_body) {
+	if (PhysicsServer2D::get_singleton()->is_flushing_queries()) {
+		// The physics server refuses it now. Static, because the chunk may be gone by then.
+		callable_mp_static(&CollisionChunk2D::_release_late_body).call_deferred(p_body->get_instance_id());
+	} else {
+		p_body->set_chunk_hook(Callable());
+	}
+}
+
+void CollisionChunk2D::_release_late_body(ObjectID p_body) {
+	StaticBody2D *body = ObjectDB::get_instance<StaticBody2D>(p_body);
+	if (!body) {
+		return;
+	}
+	if (body->is_inside_tree()) {
+		// A build may have taken it in again since then.
+		for (const Node *node : body->get_tree()->get_nodes_in_group(COLLISION_CHUNKS_GROUP)) {
+			const CollisionChunk2D *chunk = Object::cast_to<CollisionChunk2D>(node);
+			if (chunk && chunk->merged.has(p_body)) {
+				return;
+			}
+		}
+	}
+	body->set_chunk_hook(Callable());
+}
+
+// All walls with this key have their own collider again.
+void CollisionChunk2D::_release_kind(const ChunkBodyKey &p_key, const Skip &p_skip) {
+	LocalVector<ObjectID> walls;
+	for (const KeyValue<ObjectID, MergedWall> &E : merged) {
+		if (E.value.key == p_key) {
+			walls.push_back(E.key);
+		}
+	}
+	for (const ObjectID &id : walls) {
+		merged.erase(id);
+		skipped.insert(id, p_skip);
+		StaticBody2D *body = ObjectDB::get_instance<StaticBody2D>(id);
+		if (body) {
+			_release_body(body);
+		}
+	}
+}
+
 // The walls of a group whose node is gone are solid again by themselves, until `bake()`.
 void CollisionChunk2D::_release_lost_colliders() {
 	for (ChunkBody &E : bodies) {
 		E.is_used = E.collider.is_null() || _get_collider(E);
-		if (E.is_used) {
-			continue;
-		}
-		LocalVector<ObjectID> walls;
-		for (const KeyValue<ObjectID, MergedWall> &F : merged) {
-			if (F.value.key == E.key) {
-				walls.push_back(F.key);
-			}
-		}
-		for (const ObjectID &id : walls) {
-			merged.erase(id);
-			skipped.insert(id, { SKIP_REASON_CHANGED, SKIP_DETAIL_NONE });
-			StaticBody2D *body = ObjectDB::get_instance<StaticBody2D>(id);
-			if (body) {
-				body->set_chunk_hook(Callable());
-			}
+		if (!E.is_used) {
+			_release_kind(E.key, { SKIP_REASON_CHANGED, SKIP_DETAIL_NONE });
 		}
 	}
 	_free_unused_bodies();
@@ -1094,7 +1126,6 @@ void CollisionChunk2D::_take_body(StaticBody2D *p_body, const Vector<Node *> &p_
 
 // Its kind is built again without it. Only `bake()` takes it in again.
 void CollisionChunk2D::_drop_body(ObjectID p_body, SkipReason p_reason) {
-	late_bodies.erase(p_body);
 	const MergedWall *wall = merged.getptr(p_body);
 	if (wall) {
 		changed_kinds.insert(wall->key);
@@ -1104,26 +1135,15 @@ void CollisionChunk2D::_drop_body(ObjectID p_body, SkipReason p_reason) {
 	}
 }
 
-void CollisionChunk2D::_release_late_bodies() {
-	for (const ObjectID &id : late_bodies) {
-		StaticBody2D *body = ObjectDB::get_instance<StaticBody2D>(id);
-		if (body) {
-			body->set_chunk_hook(Callable());
-		}
-	}
-	late_bodies.clear();
-}
-
 void CollisionChunk2D::_release_all() {
 	for (ChunkBody &E : bodies) {
 		_free_body(E);
 	}
 	bodies.clear();
-	_release_late_bodies();
 	for (const KeyValue<ObjectID, MergedWall> &E : merged) {
 		StaticBody2D *body = ObjectDB::get_instance<StaticBody2D>(E.key);
 		if (body) {
-			body->set_chunk_hook(Callable());
+			_release_body(body);
 		}
 	}
 	merged.clear();
@@ -1177,12 +1197,8 @@ void CollisionChunk2D::_on_body_changed(Object *p_body, int p_change) {
 		return;
 	}
 
+	_release_body(body);
 	_drop_body(body->get_instance_id(), SKIP_REASON_CHANGED);
-	if (PhysicsServer2D::get_singleton()->is_flushing_queries()) {
-		late_bodies.push_back(body->get_instance_id()); // The physics server refuses it now.
-	} else {
-		body->set_chunk_hook(Callable());
-	}
 }
 
 void CollisionChunk2D::_queue_build() {
@@ -1202,7 +1218,6 @@ void CollisionChunk2D::_deferred_build() {
 
 	const bool is_full = dirty;
 	dirty = false;
-	_release_late_bodies();
 	_release_lost_colliders();
 	_follow_parent();
 	if (is_full) {
@@ -1255,7 +1270,7 @@ void CollisionChunk2D::_build_all() {
 	for (const KeyValue<ObjectID, MergedWall> &E : old_merged) {
 		StaticBody2D *body = merged.has(E.key) ? nullptr : ObjectDB::get_instance<StaticBody2D>(E.key);
 		if (body) {
-			body->set_chunk_hook(Callable());
+			_release_body(body);
 		}
 	}
 	_free_unused_bodies();
@@ -1277,7 +1292,13 @@ void CollisionChunk2D::_build_changed_kinds() {
 	for (ChunkBody &E : bodies) {
 		E.is_used = !changed_kinds.has(E.key);
 	}
+	const bool is_flat = Math::is_zero_approx(parent_transform.determinant());
 	for (const ChunkBodyKey &key : changed_kinds) {
+		if (is_flat) {
+			// Scaled to 0, the outlines are lost. As in `_find_bodies()`.
+			_release_kind(key, { SKIP_REASON_SHAPE, SKIP_DETAIL_BROKEN });
+			continue;
+		}
 		LocalVector<Wall> walls;
 		for (const KeyValue<ObjectID, MergedWall> &E : merged) {
 			StaticBody2D *body = E.value.key == key ? ObjectDB::get_instance<StaticBody2D>(E.key) : nullptr;
@@ -1293,7 +1314,7 @@ void CollisionChunk2D::_build_changed_kinds() {
 		}
 		for (const Wall &wall : walls) {
 			if (!merged.has(wall.body->get_instance_id())) {
-				wall.body->set_chunk_hook(Callable()); // Without the lost wall, merging saves nothing.
+				_release_body(wall.body); // Without the lost wall, merging saves nothing.
 			}
 		}
 	}
@@ -1489,6 +1510,9 @@ void CollisionChunk2D::bake_all(SceneTree *p_tree) {
 
 TypedArray<StaticBody2D> CollisionChunk2D::get_merged_bodies() const {
 	TypedArray<StaticBody2D> merged_bodies;
+	if (!enabled) {
+		return merged_bodies; // The next build gives the walls back.
+	}
 	for (const KeyValue<ObjectID, MergedWall> &E : merged) {
 		StaticBody2D *body = ObjectDB::get_instance<StaticBody2D>(E.key);
 		if (body) {
@@ -1546,14 +1570,14 @@ CollisionChunk2D::SkipDetail CollisionChunk2D::get_skip_detail(const StaticBody2
 }
 
 TypedArray<StaticBody2D> CollisionChunk2D::get_skipped_bodies() const {
-	TypedArray<StaticBody2D> bodies;
+	TypedArray<StaticBody2D> skipped_bodies;
 	for (const KeyValue<ObjectID, Skip> &E : skipped) {
 		StaticBody2D *body = ObjectDB::get_instance<StaticBody2D>(E.key);
 		if (body) {
-			bodies.push_back(body);
+			skipped_bodies.push_back(body);
 		}
 	}
-	return bodies;
+	return skipped_bodies;
 }
 
 PackedStringArray CollisionChunk2D::get_configuration_warnings() const {
