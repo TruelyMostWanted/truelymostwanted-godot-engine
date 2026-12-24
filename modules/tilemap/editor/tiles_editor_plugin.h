@@ -203,6 +203,7 @@ public:
 	virtual void forward_canvas_draw_over_viewport(Control *p_overlay) override;
 
 	bool is_editor_visible() const;
+	void select_cells(const TypedArray<Vector2i> &p_cells, ObjectID p_layer_id);
 
 	TileMapEditorPlugin();
 	~TileMapEditorPlugin();

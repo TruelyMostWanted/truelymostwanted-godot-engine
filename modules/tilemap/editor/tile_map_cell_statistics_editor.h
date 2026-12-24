@@ -81,6 +81,7 @@ private:
 	LocalVector<ShownWith> shown_with;
 	ObjectID chosen_tile_set_id;
 	Control *header = nullptr;
+	Callable select_callback;
 
 	TileMapCellStatistics statistics;
 	bool outdated = true;
@@ -134,6 +135,9 @@ private:
 	void _folding_changed(bool p_folded);
 	void _shown_with_selected(int p_index);
 	void _item_collapsed(TreeItem *p_item);
+	bool _can_select_cells() const;
+	void _row_clicked(const Vector2 &p_position, MouseButton p_button);
+	void _row_activated();
 
 protected:
 	void _notification(int p_what);
@@ -142,6 +146,10 @@ public:
 	void edit_layer(TileMapLayer *p_layer);
 	// `p_header` is hidden together with the section inside the unfolded Shared Cells of a layer.
 	void edit_cells(const Ref<TileMapCells> &p_cells, Control *p_header);
+
+	// Gets the cells of a clicked row. Only for a layer: with cells that were opened alone nothing is edited.
+	void set_select_callback(const Callable &p_callback) { select_callback = p_callback; }
+	TypedArray<Vector2i> get_row_cells(const String &p_key) const;
 
 	int get_count_total() const { return count_total; }
 

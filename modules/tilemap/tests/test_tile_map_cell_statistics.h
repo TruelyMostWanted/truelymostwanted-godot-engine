@@ -38,6 +38,7 @@
 #include "../tile_map_layer.h"
 #include "../tile_map_path_graph.h"
 
+#include "core/object/callable_mp.h"
 #include "core/os/os.h"
 #include "editor/settings/editor_settings.h"
 #include "scene/gui/tree.h"
@@ -566,6 +567,80 @@ TEST_CASE("[Editor][EditorTileMapCellStatistics] REQ-6: the fold state is kept i
 	section->expand();
 	memdelete(section);
 	memdelete(layer);
+}
+
+static LocalVector<TypedArray<Vector2i>> selected_cells;
+
+static void record_selected_cells(const TypedArray<Vector2i> &p_cells) {
+	selected_cells.push_back(p_cells);
+}
+
+TEST_CASE("[Editor][EditorTileMapCellStatistics] REQ-15, REQ-16, REQ-18, REQ-21: a row gives its cells to the TileMap editor") {
+	Ref<TileSet> tile_set = make_forest();
+	const Ref<TileSetAtlasSource> forest = tile_set->get_source(0);
+	forest->set_name("Forest");
+	forest->remove_tile(TREE);
+	const Ref<TileMapCells> cells = make_level();
+	TileMapLayer *layer = add_layer(SceneTree::get_singleton()->get_root(), "Ground", cells, tile_set);
+	EditorTileMapCellStatistics *section = memnew(EditorTileMapCellStatistics);
+	section->edit_layer(layer);
+	section->set_select_callback(callable_mp_static(&record_selected_cells));
+	SceneTree::get_singleton()->get_root()->add_child(section);
+
+	Tree *list = get_list(section);
+	REQUIRE(list);
+	REQUIRE(list->get_root()->get_child_count() == 3);
+	TreeItem *missing = list->get_root()->get_child(0);
+	TreeItem *source = list->get_root()->get_child(1);
+	REQUIRE(source->get_child_count() == 2);
+	TreeItem *water = source->get_child(1);
+	CHECK(water->get_tooltip_text(0) == "Forest (ID: 0), tile (2, 0)\n100 cells, 8.0 %\nClick to select these cells in the map.");
+
+	// Enter on the row of the water, of its source and of the missing tiles.
+	selected_cells.clear();
+	for (TreeItem *item : { water, source, missing }) {
+		item->select(0);
+		SceneTree::get_singleton()->process(0.0);
+		list->emit_signal("item_activated");
+		SceneTree::get_singleton()->process(0.0);
+	}
+	REQUIRE(selected_cells.size() == 3); // Only Enter gives cells, not the selection of a row.
+	const TypedArray<Vector2i> water_cells = selected_cells[0];
+	CHECK(water_cells.size() == 100);
+	for (const Variant &coords : water_cells) {
+		CHECK(cells->get_cell_atlas_coords(coords) == WATER);
+	}
+	CHECK(selected_cells[1].size() == 600);
+	const TypedArray<Vector2i> missing_cells = selected_cells[2];
+	CHECK(missing_cells.size() == 300);
+	for (const Variant &coords : missing_cells) {
+		CHECK(cells->get_cell_atlas_coords(coords) == TREE);
+	}
+
+	selected_cells.reset();
+	memdelete(section);
+	memdelete(layer);
+}
+
+TEST_CASE("[Editor][EditorTileMapCellStatistics] REQ-11, REQ-17: in a cells file opened alone a row selects nothing") {
+	EditorTileMapCellStatistics *section = memnew(EditorTileMapCellStatistics);
+	section->edit_cells(make_level(), nullptr);
+	SceneTree::get_singleton()->get_root()->add_child(section);
+
+	Tree *list = get_list(section);
+	REQUIRE(list);
+	REQUIRE(list->get_root()->get_child_count() == 2);
+	TreeItem *source = list->get_root()->get_child(0);
+	CHECK(source->get_text(0) == "Source 0");
+	REQUIRE(source->get_child_count() == 3);
+	TreeItem *water = source->get_child(2);
+	CHECK(water->get_text(0) == "(2, 0)");
+	CHECK(water->get_tooltip_text(0) == "Source 0, tile (2, 0)\n100 cells, 8.0 %");
+	CHECK(section->get_row_cells(water->get_metadata(0)).is_empty());
+
+	water->select(0);
+	list->emit_signal("item_activated"); // Nothing happens.
+	memdelete(section);
 }
 
 } // namespace TestTileMapCellStatistics

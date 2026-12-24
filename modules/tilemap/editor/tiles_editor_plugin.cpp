@@ -496,6 +496,9 @@ bool EditorInspectorPluginTileMapCells::parse_property(Object *p_object, const V
 
 	EditorTileMapCellStatistics *statistics = memnew(EditorTileMapCellStatistics);
 	statistics->edit_layer(layer);
+	if (tile_map_plugin_singleton) { // Not in unit tests.
+		statistics->set_select_callback(callable_mp(tile_map_plugin_singleton, &TileMapEditorPlugin::select_cells).bind(layer->get_instance_id()));
+	}
 	add_custom_control(statistics);
 	return true;
 }
@@ -682,6 +685,17 @@ void TileMapEditorPlugin::forward_canvas_draw_over_viewport(Control *p_overlay) 
 
 bool TileMapEditorPlugin::is_editor_visible() const {
 	return editor->is_visible_in_tree();
+}
+
+void TileMapEditorPlugin::select_cells(const TypedArray<Vector2i> &p_cells, ObjectID p_layer_id) {
+	TileMapLayer *layer = ObjectDB::get_instance<TileMapLayer>(p_layer_id);
+	if (!layer || !layer->is_inside_tree()) {
+		return;
+	}
+	if (tile_map_layer_id != p_layer_id) {
+		edit(layer); // An inspector can still show another layer than the one edited last.
+	}
+	editor->select_cells(p_cells);
 }
 
 TileMapEditorPlugin::TileMapEditorPlugin() {

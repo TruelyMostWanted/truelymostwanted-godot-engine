@@ -52,6 +52,15 @@
 #include "scene/resources/packed_scene.h"
 #include "scene/resources/placeholder_textures.h"
 
+// What a row is about, also after the list was built again.
+static String _get_source_key(int p_source_id) {
+	return vformat("source %d", p_source_id);
+}
+
+static String _get_tile_key(const TileMapCell &p_cell) {
+	return vformat("tile %d %d %d %d", p_cell.source_id, p_cell.coord_x, p_cell.coord_y, p_cell.alternative_tile);
+}
+
 String EditorTileMapCellStatistics::ShownWith::get_text() const {
 	return vformat("%s (%s)", get_tile_set_name(tile_set), String(", ").join(layer_names));
 }
@@ -241,7 +250,7 @@ void EditorTileMapCellStatistics::_count() {
 		}
 		_watch_cells(layer->get_shared_cells());
 		_watch_tile_set(layer->get_tile_set());
-		statistics = TileMapCellStatistics::count_layer(layer);
+		statistics = TileMapCellStatistics::count_layer(layer, _can_select_cells());
 	} else {
 		_update_shown_with();
 		statistics = TileMapCellStatistics::count_cells(cells, tile_set);
@@ -386,7 +395,7 @@ TreeItem *EditorTileMapCellStatistics::_add_row(TreeItem *p_parent, const String
 
 void EditorTileMapCellStatistics::_add_tile_row(TreeItem *p_parent, const TileMapCellStatistics::Tile &p_tile, bool p_missing) {
 	const TileMapCell &cell = p_tile.cell;
-	const String key = vformat("tile %d %d %d %d", cell.source_id, cell.coord_x, cell.coord_y, cell.alternative_tile);
+	const String key = _get_tile_key(cell);
 	const String source_name = get_source_name(p_missing ? Ref<TileSet>() : tile_set, cell.source_id);
 	const String tile_name = get_tile_name(p_missing ? Ref<TileSet>() : tile_set, cell);
 
@@ -413,8 +422,11 @@ void EditorTileMapCellStatistics::_add_tile_row(TreeItem *p_parent, const TileMa
 		item->set_description(0, tile_name);
 	}
 
-	const String tooltip = vformat(TTR("%s, tile %s"), source_name, tile_name) + "\n" +
+	String tooltip = vformat(TTR("%s, tile %s"), source_name, tile_name) + "\n" +
 			vformat(TTRN("%s cell, %s", "%s cells, %s", p_tile.cell_count), format_number(p_tile.cell_count), format_share(statistics.get_share(p_tile.cell_count)));
+	if (_can_select_cells()) {
+		tooltip += "\n" + TTR("Click to select these cells in the map.");
+	}
 	for (int i = 0; i < tree->get_columns(); i++) {
 		item->set_tooltip_text(i, tooltip);
 	}
@@ -446,10 +458,13 @@ void EditorTileMapCellStatistics::_update_list() {
 	}
 	for (const TileMapCellStatistics::Source &source : statistics.sources) {
 		const String source_name = get_source_name(tile_set, source.source_id);
-		TreeItem *group = _add_row(root, vformat("source %d", source.source_id), source_name, source.cell_count, true, false);
+		TreeItem *group = _add_row(root, _get_source_key(source.source_id), source_name, source.cell_count, true, false);
 		group->set_icon(0, get_editor_theme_icon(SNAME("TileSet")));
-		const String tooltip = source_name + "\n" +
+		String tooltip = source_name + "\n" +
 				vformat(TTRN("%s cell, %s", "%s cells, %s", source.cell_count), format_number(source.cell_count), format_share(statistics.get_share(source.cell_count)));
+		if (_can_select_cells()) {
+			tooltip += "\n" + TTR("Click to select these cells in the map.");
+		}
 		for (int i = 0; i < tree->get_columns(); i++) {
 			group->set_tooltip_text(i, tooltip);
 		}
@@ -552,6 +567,44 @@ void EditorTileMapCellStatistics::_item_collapsed(TreeItem *p_item) {
 		collapsed_keys.erase(key);
 	}
 	_update_list_height();
+}
+
+bool EditorTileMapCellStatistics::_can_select_cells() const {
+	// Without a TileSet, and for cells of another scene, the TileMap editor selects nothing by hand either.
+	return select_callback.is_valid() && layer_id.is_valid() && tile_set.is_valid() &&
+			!(cells.is_valid() && EditorNode::get_singleton() && EditorNode::get_singleton()->is_resource_read_only(cells));
+}
+
+TypedArray<Vector2i> EditorTileMapCellStatistics::get_row_cells(const String &p_key) const {
+	TypedArray<Vector2i> result;
+	const auto add_tiles = [&](const LocalVector<TileMapCellStatistics::Tile> &p_tiles, bool p_all) {
+		for (const TileMapCellStatistics::Tile &tile : p_tiles) {
+			if (p_all || _get_tile_key(tile.cell) == p_key) {
+				for (const Vector2i &coords : tile.coords) {
+					result.push_back(coords);
+				}
+			}
+		}
+	};
+	add_tiles(statistics.missing, p_key == "missing");
+	for (const TileMapCellStatistics::Source &source : statistics.sources) {
+		add_tiles(source.tiles, p_key == _get_source_key(source.source_id));
+	}
+	return result;
+}
+
+void EditorTileMapCellStatistics::_row_clicked(const Vector2 &p_position, MouseButton p_button) {
+	if (p_button == MouseButton::LEFT) {
+		_row_activated();
+	}
+}
+
+void EditorTileMapCellStatistics::_row_activated() {
+	const TreeItem *item = tree->get_selected();
+	if (item && _can_select_cells()) {
+		// Later, because the list still handles the click, and the map takes the focus.
+		select_callback.call_deferred(get_row_cells(item->get_metadata(0)));
+	}
 }
 
 void EditorTileMapCellStatistics::_add_value(const String &p_name, Control *p_value, const String &p_tooltip) {
@@ -714,6 +767,8 @@ EditorTileMapCellStatistics::EditorTileMapCellStatistics() {
 	tree->set_column_expand(2, false);
 	tree->set_texture_filter(TEXTURE_FILTER_NEAREST);
 	tree->connect("item_collapsed", callable_mp(this, &EditorTileMapCellStatistics::_item_collapsed));
+	tree->connect("item_mouse_selected", callable_mp(this, &EditorTileMapCellStatistics::_row_clicked));
+	tree->connect("item_activated", callable_mp(this, &EditorTileMapCellStatistics::_row_activated)); // Enter.
 	content->add_child(tree);
 
 	hint = memnew(HBoxContainer);
