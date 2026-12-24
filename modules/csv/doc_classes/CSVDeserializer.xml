@@ -44,7 +44,7 @@
 			<param index="1" name="target" type="Variant" />
 			<param index="2" name="options" type="CSVOptions" default="null" />
 			<description>
-				Fills [param target] from the file at [param path].
+				Fills [param target] from the file at [param path]. A load that fails leaves it as it was.
 			</description>
 		</method>
 		<method name="deserialize_into" qualifiers="static">
@@ -71,7 +71,24 @@
 			<param index="1" name="target" type="Variant" />
 			<param index="2" name="options" type="CSVOptions" default="null" />
 			<description>
-				Like [method deserialize_from_file_into], as a [LoadRequest]. Nodes and script objects are built on the main thread. The outcome is in [method LoadRequest.get_result] (a [DataResult]) and [method LoadRequest.get_error] when the request is done.
+				Reads a file into [param target] in the background and returns the running [LoadRequest]. The file is read on a worker thread in blocks of 1 MiB; with inner tables or one object as the target all files are read first. The objects are built on the main thread within [member LoadRequest.frame_budget_msec], or on the worker with [member CSVOptions.build_on_worker], except nodes and classes with an own converter.
+				[param target] is set in the last step. After [method LoadRequest.cancel] or an error it is as it was; [method LoadRequest.get_result] has the text and the line of the error. The options are copied before the request starts.
+				[codeblocks]
+				[gdscript]
+				var items: Array[Item] = []
+				var request := CSVDeserializer.request_deserialize_from_file_into("user://items.csv", items)
+				request.changed.connect(func(): $Bar.value = request.get_ratio())
+				request.finished.connect(func(): print(items.size()))
+				request.failed.connect(func(_error): print(request.get_result().get_error_message()))
+				[/gdscript]
+				[csharp]
+				var items = new Godot.Collections.Array&lt;Item&gt;();
+				LoadRequest request = CsvDeserializer.RequestDeserializeFromFileInto(path: "user://items.csv", target: items);
+				request.Changed += () =&gt; GetNode&lt;ProgressBar&gt;(path: "Bar").Value = request.GetRatio();
+				request.Finished += () =&gt; GD.Print(items.Count);
+				request.Failed += error =&gt; GD.Print(request.GetResult().GetErrorMessage());
+				[/csharp]
+				[/codeblocks]
 			</description>
 		</method>
 		<method name="try_deserialize" qualifiers="static">

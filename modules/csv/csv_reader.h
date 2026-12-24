@@ -93,6 +93,8 @@ public:
 	Array read_records(int p_count);
 	bool is_eof();
 	int get_line() const { return record_line; }
+	// C++ only: the bytes read so far, 0 after close().
+	int64_t get_byte_position() const { return window.get_position(); }
 	Ref<DataResult> get_result() const;
 	void close();
 

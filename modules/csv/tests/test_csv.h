@@ -45,6 +45,11 @@
 #include "core/io/resource_loader.h"
 #include "core/io/text_file.h"
 #include "core/object/class_db.h"
+#include "core/object/message_queue.h"
+#include "core/os/os.h"
+#include "core/variant/typed_dictionary.h"
+#include "scene/main/load_request_data.h"
+#include "scene/main/scene_tree.h"
 #include "tests/core/io/test_failed_saves.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
@@ -105,12 +110,37 @@ public:
 	PackedStringArray get_tags() const { return tags; }
 };
 
+// A list of objects inside a record: a second file.
+class CsvBag : public Resource {
+	GDCLASS(CsvBag, Resource);
+
+	String bag_name;
+	TypedArray<CsvItem> items;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_bag_name", "value"), &CsvBag::set_bag_name);
+		ClassDB::bind_method(D_METHOD("get_bag_name"), &CsvBag::get_bag_name);
+		ClassDB::bind_method(D_METHOD("set_items", "value"), &CsvBag::set_items);
+		ClassDB::bind_method(D_METHOD("get_items"), &CsvBag::get_items);
+		ADD_PROPERTY(PropertyInfo(Variant::STRING, "bag_name"), "set_bag_name", "get_bag_name");
+		ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "items", PROPERTY_HINT_ARRAY_TYPE, "CsvItem"), "set_items", "get_items");
+	}
+
+public:
+	void set_bag_name(const String &p_value) { bag_name = p_value; }
+	String get_bag_name() const { return bag_name; }
+	void set_items(const TypedArray<CsvItem> &p_value) { items = p_value; }
+	TypedArray<CsvItem> get_items() const { return items; }
+};
+
 static void _register_test_classes() {
 	static bool registered = false;
 	if (!registered) {
 		registered = true;
 		GDREGISTER_CLASS(CsvItem);
 		GDREGISTER_CLASS(CsvTagged);
+		GDREGISTER_CLASS(CsvBag);
 	}
 }
 
@@ -688,6 +718,379 @@ TEST_CASE("[CSV] A save that fails leaves the old file as it was") {
 	TestFailedSaves::check_failed_save("failed_save_serializer.csv", [&](const String &p_path) {
 		return CSVSerializer::serialize_to_file(p_path, Array{ record });
 	});
+}
+
+// ---- Requests: the data job of LoadRequest (#2523) ----
+
+static void _next_frame() {
+	if (SceneTree *tree = SceneTree::get_singleton()) {
+		tree->emit_signal(SNAME("process_frame"));
+	}
+	MessageQueue::get_singleton()->flush();
+}
+
+// Frames until the request ends. Returns how many different values its progress had before 1.0.
+static int _wait_for_request(const Ref<LoadRequest> &p_request) {
+	int steps = 0;
+	float ratio = p_request->get_ratio();
+	const uint64_t start = OS::get_singleton()->get_ticks_msec();
+	while (p_request->is_running() && OS::get_singleton()->get_ticks_msec() - start < 60000) {
+		_next_frame();
+		const float now = p_request->get_ratio();
+		CHECK(now >= ratio);
+		steps += now > ratio && now < 1.0f ? 1 : 0;
+		ratio = now;
+		OS::get_singleton()->delay_usec(100);
+	}
+	REQUIRE_FALSE(p_request->is_running());
+	return steps;
+}
+
+static Ref<DataResult> _wait_for_failure(const Ref<LoadRequest> &p_request) {
+	ERR_PRINT_OFF;
+	_wait_for_request(p_request);
+	ERR_PRINT_ON;
+	CHECK(p_request->get_state() == LoadRequest::STATE_FAILED);
+	REQUIRE(p_request->get_result().is_valid());
+	return p_request->get_result();
+}
+
+// The steps of a build without threads; the worker again at the end.
+struct NoWorker {
+	NoWorker() { DataRequests::set_use_worker(false); }
+	~NoWorker() {
+#ifdef THREADS_ENABLED
+		DataRequests::set_use_worker(true);
+#endif
+	}
+};
+
+// `p_text`: as a file without a type gives them back. Every name holds a line break.
+static Array _make_records(int p_count, bool p_text = false, bool p_effects = false) {
+	Array records;
+	for (int i = 0; i < p_count; i++) {
+		Dictionary record = { { "id", p_text ? Variant(itos(i)) : Variant(i) }, { "name", vformat("Item number %d,\nwith a \"longer\" name", i) } };
+		if (p_effects) {
+			record["effects"] = Array{ Dictionary{ { "kind", "burn" }, { "power", p_text ? Variant(itos(i)) : Variant(i) } } };
+		}
+		records.push_back(record);
+	}
+	return records;
+}
+
+TEST_CASE("[SceneTree][CSV] Request: 100,000 records keep their order, the progress rises in steps (REQ-12, REQ-13, REQ-14)") {
+	const String path = TestUtils::get_temp_path("csv_request_large.csv");
+	const Ref<LoadRequest> save = CSVSerializer::request_serialize_to_file(path, _make_records(100000));
+	CHECK(save->get_kind() == LoadRequest::KIND_DATA_WRITE);
+	CHECK(save->get_total_count() == 100000);
+	CHECK(_wait_for_request(save) > 1);
+	CHECK(save->is_finished());
+	CHECK(save->get_completed_count() == 100000);
+
+	Array target;
+	const Ref<LoadRequest> load = CSVDeserializer::request_deserialize_from_file_into(path, target);
+	CHECK(load->get_kind() == LoadRequest::KIND_DATA_READ);
+	CHECK(_wait_for_request(load) > 1);
+	CHECK(load->is_finished());
+	CHECK(load->get_total_count() == 100000);
+	CHECK(target == _make_records(100000, true));
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[SceneTree][CSV] Request: the values of the start are saved, objects build on both threads (REQ-23)") {
+	_register_test_classes();
+	const String path = TestUtils::get_temp_path("csv_request_objects.csv");
+	for (int mode = 0; mode < 3; mode++) {
+		CAPTURE(mode); // 0: no threads, 1: worker, 2: also builds on the worker.
+#ifndef THREADS_ENABLED
+		if (mode > 0) {
+			break;
+		}
+#endif
+		DataRequests::set_use_worker(mode > 0);
+		TypedArray<CsvItem> items;
+		for (int i = 0; i < 5000; i++) {
+			items.push_back(_make_item(vformat("item\n%d", i), i, i % 3));
+		}
+		const Ref<LoadRequest> save = CSVSerializer::request_serialize_to_file(path, items);
+		Ref<CsvItem>(items[4999])->set_power(-1); // Too late for the file.
+		items.clear();
+		_wait_for_request(save);
+		CHECK(save->is_finished());
+		CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+
+		Ref<CSVOptions> options;
+		options.instantiate();
+		options->set_build_on_worker(mode == 2);
+		TypedArray<CsvItem> target;
+		target.push_back(_make_item("old", 0, 0));
+		const Ref<LoadRequest> load = CSVDeserializer::request_deserialize_from_file_into(path, target, options);
+		CHECK(target.size() == 1); // Set in the last step.
+		_wait_for_request(load);
+		CHECK(load->is_finished());
+		REQUIRE(target.size() == 5000);
+		bool in_order = true;
+		for (int i = 0; i < 5000; i++) {
+			const Ref<CsvItem> item = target[i];
+			in_order = in_order && item.is_valid() && item->get_item_name() == vformat("item\n%d", i) && item->get_power() == i && item->get_rarity() == i % 3;
+		}
+		CHECK(in_order);
+
+		// Records with a list of objects: the rows of two files.
+		TypedArray<CsvBag> bags;
+		for (int i = 0; i < 3000; i++) {
+			Ref<CsvBag> bag;
+			bag.instantiate();
+			bag->set_bag_name(vformat("bag %d", i));
+			TypedArray<CsvItem> content;
+			for (int j = 0; j < i % 3; j++) {
+				content.push_back(_make_item("content", i + j, 0));
+			}
+			bag->set_items(content);
+			bags.push_back(bag);
+		}
+		_wait_for_request(CSVSerializer::request_serialize_to_file(path, bags));
+		TypedArray<CsvBag> bags_back;
+		const Ref<LoadRequest> load_bags = CSVDeserializer::request_deserialize_from_file_into(path, bags_back, options);
+		_wait_for_request(load_bags);
+		CHECK(load_bags->is_finished());
+		REQUIRE(bags_back.size() == 3000);
+		for (int i = 0; i < 3000; i++) {
+			const Ref<CsvBag> bag = bags_back[i];
+			in_order = in_order && bag.is_valid() && bag->get_bag_name() == vformat("bag %d", i) && bag->get_items().size() == i % 3;
+			in_order = in_order && (i % 3 < 2 || Ref<CsvItem>(bag->get_items()[1])->get_power() == i + 1);
+		}
+		CHECK(in_order);
+	}
+#ifdef THREADS_ENABLED
+	DataRequests::set_use_worker(true);
+#endif
+	DirAccess::remove_absolute(path);
+	DirAccess::remove_absolute(TestUtils::get_temp_path("csv_request_objects.items.csv"));
+}
+
+TEST_CASE("[SceneTree][CSV] Request: a dictionary, one object, simple values, warnings and the file name") {
+	_register_test_classes();
+	const String path = TestUtils::get_temp_path("csv_request.v2.tsv");
+	TypedDictionary<int, CsvItem> by_id;
+	by_id[7] = _make_item("sword", 3, 1);
+	by_id[9] = _make_item("bow", 4, 0);
+	_wait_for_request(CSVSerializer::request_serialize_to_file(path, by_id));
+	const String text = FileAccess::get_file_as_string(path);
+	CHECK(text.begins_with("key\titem_name\tpower\trarity\n")); // A .tsv file has tabs.
+	CHECK(CSVSerializer::serialize_to_file(path, by_id) == OK);
+	CHECK(FileAccess::get_file_as_string(path) == text);
+	by_id.clear();
+	_wait_for_request(CSVDeserializer::request_deserialize_from_file_into(path, by_id));
+	REQUIRE(by_id.size() == 2);
+	REQUIRE(by_id.has(9));
+	CHECK(Ref<CsvItem>(by_id[9])->get_item_name() == "bow");
+
+	_wait_for_request(CSVSerializer::request_serialize_to_file(path, _make_item("solo", 7, 1)));
+	const Ref<CsvItem> item = _make_item("old", 0, 0);
+	const Ref<LoadRequest> load = CSVDeserializer::request_deserialize_from_file_into(path, item);
+	_wait_for_request(load);
+	CHECK(load->is_finished());
+	CHECK(item->get_item_name() == "solo");
+	CHECK(item->get_power() == 7);
+
+	_wait_for_request(CSVSerializer::request_serialize_to_file(path, Array{ 5, 6 }));
+	TypedArray<int> numbers;
+	_wait_for_request(CSVDeserializer::request_deserialize_from_file_into(path, numbers));
+	REQUIRE(numbers.size() == 2);
+	CHECK(int(numbers[1]) == 6);
+
+	// One warning per variable, not one per record.
+	TestFailedSaves::store_text(path, "item_name\tpower\trarity\tcolor\na\t1\t0\tred\nb\t2\t0\tblue\nc\t3\t0\tred\n");
+	TypedArray<CsvItem> items;
+	const Ref<LoadRequest> with_warning = CSVDeserializer::request_deserialize_from_file_into(path, items);
+	_wait_for_request(with_warning);
+	REQUIRE(with_warning->get_result().is_valid());
+	const PackedStringArray warnings = with_warning->get_result()->get_warnings();
+	REQUIRE(warnings.size() == 1);
+	CHECK(warnings[0].contains("\"color\""));
+	CHECK(warnings[0].ends_with("in 3 records"));
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[SceneTree][CSV] Request: cancel leaves the target and the old files as they were (REQ-18, REQ-20, REQ-43)") {
+	_register_test_classes();
+	const NoWorker no_worker; // The first frames do a part of the work, for certain.
+	const String path = TestUtils::get_temp_path("csv_request_cancel.csv");
+	REQUIRE(CSVSerializer::serialize_to_file(path, _make_records(20000)) == OK);
+	const String old_text = FileAccess::get_file_as_string(path);
+
+	Array list = { 7 };
+	Ref<LoadRequest> request = CSVDeserializer::request_deserialize_from_file_into(path, list);
+	request->set_frame_budget_msec(1);
+	for (int frame = 0; frame < 100 && request->get_completed_count() == 0; frame++) {
+		_next_frame(); // Reading the first block may take the whole budget.
+	}
+	CHECK(request->is_running());
+	CHECK(request->get_completed_count() > 0);
+	request->cancel();
+	_next_frame();
+	CHECK(request->get_state() == LoadRequest::STATE_CANCELED);
+	CHECK(list == Array{ 7 });
+
+	request = CSVSerializer::request_serialize_to_file(path, _make_records(20000));
+	request->set_frame_budget_msec(1);
+	_next_frame();
+	CHECK(request->is_running());
+	CHECK(request->get_completed_count() > 0);
+	CHECK(FileAccess::exists(path + ".tmp"));
+	request->cancel();
+	_next_frame();
+	CHECK(request->get_state() == LoadRequest::STATE_CANCELED);
+	CHECK(FileAccess::get_file_as_string(path) == old_text);
+	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+
+	TestFailedSaves::store_text(path, "key,item_name,power\nk,new,9\n");
+	Dictionary dictionary = { { "old", 1 } };
+	const Ref<CsvItem> item = _make_item("old", 1, 0);
+	const Ref<LoadRequest> into_dictionary = CSVDeserializer::request_deserialize_from_file_into(path, dictionary);
+	const Ref<LoadRequest> into_object = CSVDeserializer::request_deserialize_from_file_into(path, item);
+	into_dictionary->cancel();
+	into_object->cancel();
+	_next_frame();
+	_next_frame();
+	CHECK(dictionary == Dictionary{ { "old", 1 } });
+	CHECK(item->get_item_name() == "old");
+	CHECK(item->get_power() == 1);
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[SceneTree][CSV] Request: a load that fails names the line and leaves the target as it was (REQ-19, REQ-28, REQ-37, REQ-43)") {
+	_register_test_classes();
+	const String path = TestUtils::get_temp_path("csv_request_broken.csv");
+	TypedArray<CsvItem> list;
+	list.push_back(_make_item("old", 1, 0));
+	const auto load = [&](const Variant &p_target) {
+		return _wait_for_failure(CSVDeserializer::request_deserialize_from_file_into(path, p_target));
+	};
+
+	TestFailedSaves::store_text(path, "item_name,power\nsword,1\nbow,\"2\n");
+	Ref<DataResult> result = load(list);
+	CHECK(result->get_error() == ERR_PARSE_ERROR);
+	CHECK(result->get_error_line() == 3);
+
+	// A value that does not fit, behind an empty line and a cell of two lines.
+	TestFailedSaves::store_text(path, "item_name,power\nsword,1\n\n\"two\nlines\",2\nbow,many\n");
+	result = load(list);
+	CHECK(result->get_error() == ERR_INVALID_DATA);
+	CHECK(result->get_error_line() == 6);
+	CHECK(result->get_error_variable() == "power");
+
+	TestFailedSaves::store_text(path, "power,power\n1,2\n");
+	result = load(list);
+	CHECK(result->get_error() == ERR_DUPLICATE_SYMBOL);
+	CHECK(result->get_error_line() == 1);
+	CHECK(result->get_error_message().contains("\"power\""));
+
+	// The name fits and the power does not: the name goes back, also in the direct call.
+	TestFailedSaves::store_text(path, "item_name,power\nnew,many\n");
+	const Ref<CsvItem> item = _make_item("old", 1, 0);
+	result = load(item);
+	CHECK(result->get_error() == ERR_INVALID_DATA);
+	CHECK(result->get_error_line() == 2);
+	CHECK(result->get_error_variable() == "power");
+	CHECK(item->get_item_name() == "old");
+	CHECK(item->get_power() == 1);
+	CHECK_FALSE(CSVDeserializer::try_deserialize_from_file_into(path, item)->is_ok());
+	CHECK(item->get_item_name() == "old");
+
+	// A key that comes again many blocks later.
+	{
+		const NoWorker no_worker;
+		String text = "key,note\n";
+		for (int i = 0; i < 10000; i++) {
+			text += vformat("k%d,a longer note for the row\n", i);
+		}
+		TestFailedSaves::store_text(path, text + "k0,again\n");
+		Dictionary dictionary = { { "old", 1 } };
+		result = load(dictionary);
+		CHECK(result->get_error() == ERR_DUPLICATE_SYMBOL);
+		CHECK(result->get_error_line() == 10002);
+		CHECK(dictionary == Dictionary{ { "old", 1 } });
+	}
+
+	DirAccess::remove_absolute(path);
+	CHECK(load(list)->get_error() == ERR_FILE_NOT_FOUND);
+	REQUIRE(list.size() == 1);
+	CHECK(Ref<CsvItem>(list[0])->get_item_name() == "old");
+}
+
+TEST_CASE("[SceneTree][CSV] Request: nodes of a load that is canceled are freed") {
+	const NoWorker no_worker;
+	const String path = TestUtils::get_temp_path("csv_request_nodes.csv");
+	TestFailedSaves::store_text(path, "process_priority\n" + String("1\n").repeat(20000));
+	int before = 0;
+	for (int round = 0; round < 2; round++) { // The first round fills the caches.
+		before = ObjectDB::get_object_count();
+		TypedArray<Node> nodes;
+		const Ref<LoadRequest> request = CSVDeserializer::request_deserialize_from_file_into(path, nodes);
+		request->set_frame_budget_msec(1);
+		for (int frame = 0; frame < 100 && request->get_completed_count() == 0; frame++) {
+			_next_frame();
+		}
+		CHECK(request->is_running());
+		CHECK(request->get_completed_count() > 0);
+		request->cancel();
+		_next_frame();
+		CHECK(nodes.is_empty());
+	}
+	CHECK(ObjectDB::get_object_count() == before);
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[SceneTree][CSV] Request: a save of several files that fails says why and which files are new (REQ-21, REQ-22)") {
+	const String path = TestUtils::get_temp_path("csv_request_several.csv");
+	const String inner = TestUtils::get_temp_path("csv_request_several.effects.csv");
+	REQUIRE(CSVSerializer::serialize_to_file(path, _make_records(2, false, true)) == OK);
+	const String old_text = FileAccess::get_file_as_string(path);
+	const String old_inner = FileAccess::get_file_as_string(inner);
+
+	// Halfway: the file of the inner table cannot be written, the main table is complete.
+	REQUIRE(DirAccess::make_dir_recursive_absolute(inner + ".tmp") == OK);
+	const Ref<LoadRequest> halfway = CSVSerializer::request_serialize_to_file(path, _make_records(3, false, true));
+	CHECK(halfway->get_total_count() == 6); // The rows of both files.
+	CHECK(_wait_for_failure(halfway)->get_error_message().contains(inner));
+	CHECK(FileAccess::get_file_as_string(path) == old_text);
+	CHECK(FileAccess::get_file_as_string(inner) == old_inner);
+	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+	DirAccess::remove_absolute(inner + ".tmp");
+
+	// While the files are replaced: a folder stands where the second file goes.
+	DirAccess::remove_absolute(inner);
+	const String kept = inner.path_join("kept.txt");
+	REQUIRE(DirAccess::make_dir_recursive_absolute(inner) == OK);
+	TestFailedSaves::store_text(kept, "old");
+	const String message = _wait_for_failure(CSVSerializer::request_serialize_to_file(path, _make_records(3, false, true)))->get_error_message();
+	CHECK(message.contains(inner));
+	CHECK(message.get_slice("Already replaced", 1).contains(path));
+	CHECK_FALSE(FileAccess::exists(inner + ".tmp"));
+	DirAccess::remove_absolute(kept);
+	DirAccess::remove_absolute(inner);
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[SceneTree][CSV] Request: a direct save of the same file is busy (REQ-48)") {
+	const String path = TestUtils::get_temp_path("csv_request_busy.csv");
+	const String inner = TestUtils::get_temp_path("csv_request_busy.effects.csv");
+	const Ref<LoadRequest> save = CSVSerializer::request_serialize_to_file(path, _make_records(2, false, true));
+	const Array other = { Dictionary{ { "id", 3 } } };
+	ERR_PRINT_OFF;
+	CHECK(CSVSerializer::serialize_to_file(path, other) == ERR_BUSY);
+	ERR_PRINT_ON;
+	CHECK(CSVSerializer::try_serialize_to_file(inner, other)->get_error() == ERR_BUSY);
+	CHECK(CSVWriter::open(path)->write_record(other[0]) == ERR_BUSY);
+	_wait_for_request(save);
+	CHECK(save->is_finished());
+	CHECK(CSVDeserializer::deserialize_from_file(path) == Variant(_make_records(2, true, true)));
+	CHECK(CSVSerializer::serialize_to_file(path, other) == OK);
+	CHECK(FileAccess::get_file_as_string(path) == "id\n3\n");
+	DirAccess::remove_absolute(path);
+	DirAccess::remove_absolute(inner);
 }
 
 } // namespace TestCSV

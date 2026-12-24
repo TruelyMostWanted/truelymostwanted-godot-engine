@@ -32,7 +32,6 @@
 
 #include "csv_layout_file.h"
 #include "csv_reader.h"
-#include "csv_request.h"
 
 #include "core/io/data_mapper.h"
 #include "core/io/dir_access.h"
@@ -41,6 +40,9 @@
 #include "core/object/script_language.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
+#include "core/templates/local_vector.h"
+#include "core/variant/container_type_validate.h"
+#include "scene/main/load_request_data.h"
 
 namespace {
 // What the call asks for: a list of records, a Dictionary keyed by a column, one record, or plain text values.
@@ -56,6 +58,12 @@ struct Request {
 	bool into = false; // A typed target that is filled, not a type that is built.
 	Variant type; // The type or the target.
 	Ref<DataLayout> element_layout; // The layout of one record of the type (null: unknown).
+};
+
+// What is known of the rows of the main table besides their cells.
+struct MainTable {
+	PackedInt32Array lines; // The line of every row, for errors. Empty: unknown.
+	HashSet<String> keys; // The keys so far, also of the blocks before.
 };
 } //namespace
 
@@ -179,43 +187,40 @@ static HashMap<String, Variant> _empty_cell_values(const Ref<DataLayout> &p_layo
 	return values;
 }
 
-// All records of a reader as rows. An empty cell of a text or list column of `p_layout` reads as the empty value;
-// any other empty cell is left out (the variable keeps its class default).
-static Ref<DataResult> _read_rows(const Ref<CSVReader> &p_reader, const Ref<DataLayout> &p_layout, Array &r_rows) {
-	if (p_layout.is_valid() && !p_reader->refuse_similar_names()) {
-		return p_reader->get_result();
-	}
-	const HashMap<String, Variant> empty_values = _empty_cell_values(p_layout);
-	while (true) {
-		const Array batch = p_reader->read_records(1024);
-		if (batch.is_empty()) {
+// The next records of a reader as rows, about `p_max_bytes` of the file. An empty cell of a column in `p_empty_values` reads
+// as that value; any other empty cell is left out (the variable keeps its class default).
+static void _read_rows(const Ref<CSVReader> &p_reader, const HashMap<String, Variant> &p_empty_values, int64_t p_max_bytes, Array &r_rows, PackedInt32Array *r_lines = nullptr) {
+	const int64_t start = p_reader->get_byte_position();
+	while (p_reader->get_byte_position() - start < p_max_bytes) {
+		const Variant value = p_reader->read_record();
+		if (value.get_type() == Variant::NIL) {
 			break;
 		}
-		for (int i = 0; i < batch.size(); i++) {
-			const Dictionary record = batch[i];
-			bool complete = true;
-			for (const KeyValue<Variant, Variant> &kv : record) {
-				if (String(kv.value).is_empty()) {
-					complete = false;
-					break;
-				}
-			}
-			if (complete) {
-				r_rows.push_back(record); // The record of the reader belongs to nobody else.
-				continue;
-			}
-			Dictionary row;
-			for (const Variant &key : record.get_key_list()) {
-				if (!String(record[key]).is_empty()) {
-					row[key] = record[key];
-				} else if (const Variant *empty = empty_values.getptr(String(key))) {
-					row[key] = *empty;
-				}
-			}
-			r_rows.push_back(row);
+		if (r_lines) {
+			r_lines->push_back(p_reader->get_line());
 		}
+		const Dictionary record = value;
+		bool complete = true;
+		for (const KeyValue<Variant, Variant> &kv : record) {
+			if (String(kv.value).is_empty()) {
+				complete = false;
+				break;
+			}
+		}
+		if (complete) {
+			r_rows.push_back(record); // The record of the reader belongs to nobody else.
+			continue;
+		}
+		Dictionary row;
+		for (const Variant &key : record.get_key_list()) {
+			if (!String(record[key]).is_empty()) {
+				row[key] = record[key];
+			} else if (const Variant *empty = p_empty_values.getptr(String(key))) {
+				row[key] = *empty;
+			}
+		}
+		r_rows.push_back(row);
 	}
-	return p_reader->get_result();
 }
 
 // Whether a row with these columns is a plain value already: no object inside and no name the flat tables reserve.
@@ -238,7 +243,10 @@ static Ref<DataResult> _table_rows(const String &p_name, const Variant &p_table,
 		return _fail(ERR_INVALID_DATA, vformat("The table \"%s\" is neither CSV text nor a list of records.", p_name));
 	}
 	const Ref<CSVReader> reader = CSVReader::open_text(p_table, p_options);
-	const Ref<DataResult> result = _read_rows(reader, p_typing, r_rows);
+	if (p_typing.is_null() || reader->refuse_similar_names()) {
+		_read_rows(reader, _empty_cell_values(p_typing), INT64_MAX, r_rows);
+	}
+	const Ref<DataResult> result = reader->get_result();
 	r_flat = _is_flat(reader->get_column_names());
 	r_warnings.append_array(result->get_warnings());
 	if (!result->is_ok()) {
@@ -257,7 +265,7 @@ static bool _has_column(const Array &p_rows, const String &p_column) {
 }
 
 // The plain values of the tables (name -> CSV text or rows). `p_layout` types the text cells of the main table.
-static Ref<DataResult> _values_of(const Dictionary &p_tables, const Request &p_request, const Ref<CSVOptions> &p_options, const Ref<DataLayout> &p_layout) {
+static Ref<DataResult> _values_of(const Dictionary &p_tables, const Request &p_request, const Ref<CSVOptions> &p_options, const Ref<DataLayout> &p_layout, MainTable &r_main) {
 	if (p_tables.is_empty()) {
 		return _fail(ERR_INVALID_PARAMETER, "There is no table.");
 	}
@@ -327,17 +335,17 @@ static Ref<DataResult> _values_of(const Dictionary &p_tables, const Request &p_r
 		key = "key";
 	}
 	if (!key.is_empty()) {
-		HashSet<String> seen;
 		for (int i = 0; i < main_rows.size(); i++) {
 			const Dictionary row = main_rows[i];
+			const int line = i < r_main.lines.size() ? r_main.lines[i] : 0;
 			if (!row.has(key)) {
-				return _fail(generated_key ? ERR_INVALID_DATA : ERR_INVALID_PARAMETER, vformat("The file has no column \"%s\".", key), key);
+				return DataResult::create(Variant(), generated_key ? ERR_INVALID_DATA : ERR_INVALID_PARAMETER, vformat("The file has no column \"%s\".", key), line, 0, key);
 			}
 			const String value = String(row[key]);
-			if (seen.has(value)) {
-				return _fail(ERR_DUPLICATE_SYMBOL, vformat("The key \"%s\" appears twice in the column \"%s\".", value, key), key);
+			if (r_main.keys.has(value)) {
+				return DataResult::create(Variant(), ERR_DUPLICATE_SYMBOL, vformat("The key \"%s\" appears twice in the column \"%s\".", value, key), line, 0, key);
 			}
-			seen.insert(value);
+			r_main.keys.insert(value);
 		}
 	}
 	const bool is_plain = flat && !has_inner && key.is_empty();
@@ -374,6 +382,26 @@ static Ref<DataResult> _values_of(const Dictionary &p_tables, const Request &p_r
 	return DataResult::create(result_value, OK, String(), 0, 0, String(), warnings);
 }
 
+// Fills an object. When a value does not fit, the variables that were set already get their old values back.
+static Ref<DataResult> _fill_object(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_mapping) {
+	LocalVector<PropertyInfo> properties;
+	LocalVector<Variant> old_values;
+	if (const Object *object = p_target.get_validated_object()) {
+		DataMapper::get_stored_properties(object, properties);
+		for (const PropertyInfo &property : properties) {
+			old_values.push_back(object->get(property.name));
+		}
+	}
+	const Ref<DataResult> result = DataMapper::get_singleton()->try_from_values_into(p_values, p_target, p_mapping);
+	Object *object = result->is_ok() ? nullptr : p_target.get_validated_object();
+	for (uint32_t idx = 0; object && idx < properties.size(); idx++) {
+		if (!object->get(properties[idx].name).identity_compare(old_values[idx])) {
+			object->set(properties[idx].name, old_values[idx]);
+		}
+	}
+	return result;
+}
+
 // A mapper call on the values: the type is built, or the target is filled.
 static Ref<DataResult> _apply(const Ref<DataResult> &p_values, const Request &p_request, const Ref<CSVOptions> &p_options) {
 	if (!p_values->is_ok()) {
@@ -384,7 +412,8 @@ static Ref<DataResult> _apply(const Ref<DataResult> &p_values, const Request &p_
 	if (p_request.shape == SHAPE_PLAIN) {
 		converted = p_values;
 	} else if (p_request.into) {
-		converted = mapper->try_from_values_into(DataMapper::unwrap_value_records(p_values->get_value(), p_request.type), p_request.type, p_options->get_mapping());
+		const Variant values = DataMapper::unwrap_value_records(p_values->get_value(), p_request.type);
+		converted = p_request.shape == SHAPE_ONE ? _fill_object(values, p_request.type, p_options->get_mapping()) : mapper->try_from_values_into(values, p_request.type, p_options->get_mapping());
 		if (converted->is_ok()) {
 			converted = DataResult::create(Variant(), OK, String(), 0, 0, String(), converted->get_warnings());
 		}
@@ -418,8 +447,189 @@ static Ref<DataResult> _from_text(const String &p_text, const Variant &p_type, b
 	}
 	Dictionary tables;
 	tables["data"] = p_text;
-	return _apply(_values_of(tables, request, options, request.shape == SHAPE_PLAIN ? options->get_layout() : Ref<DataLayout>()), request, options);
+	MainTable main;
+	return _apply(_values_of(tables, request, options, request.shape == SHAPE_PLAIN ? options->get_layout() : Ref<DataLayout>(), main), request, options);
 }
+
+// The names of the inner tables the type asks for: `<base>.<variable>`.
+static Vector<String> _get_inner_names(const String &p_path, const Request &p_request, const Ref<CSVOptions> &p_options) {
+	Vector<String> names;
+	_collect_inner(p_path.get_file().get_basename(), p_request.element_layout, p_options->get_mapping(), 0, names);
+	return names;
+}
+
+static String _get_inner_path(const String &p_path, const String &p_name) {
+	const String directory = p_path.get_base_dir();
+	return (directory.is_empty() ? String() : directory + "/") + p_name + "." + p_path.get_extension();
+}
+
+namespace {
+// The rows of a CSV file and of the files of its inner tables, read in steps. The functions return null when all is well.
+class TableFiles {
+	String path;
+	String base;
+	Request request;
+	Ref<CSVOptions> options;
+	Ref<DataLayout> layout; // The one assigned to the options, else the layout file next to the data.
+	Vector<String> names; // The inner tables.
+	HashSet<String> found_names; // Those that were only found next to the file.
+	int current = -1; // The inner table that is read now, -1: the main table.
+	Dictionary tables;
+	Array rows; // Of the current table.
+	MainTable main;
+
+	Ref<CSVReader> reader;
+	String reader_path;
+	HashMap<String, Variant> empty_values;
+	int64_t position = 0;
+
+	Ref<DataResult> _get_reader_error() const {
+		const Ref<DataResult> result = reader->get_result();
+		if (result->is_ok()) {
+			return Ref<DataResult>();
+		}
+		return DataResult::create(Variant(), result->get_error(), vformat("\"%s\": %s", reader_path, result->get_error_message()), result->get_error_line(), result->get_error_column());
+	}
+
+	Ref<DataResult> _open_reader(const String &p_path, const Ref<CSVOptions> &p_options, const Ref<DataLayout> &p_typing) {
+		reader_path = p_path;
+		reader = CSVReader::open(p_path, p_options);
+		if (p_typing.is_valid()) {
+			reader->refuse_similar_names();
+		}
+		empty_values = _empty_cell_values(p_typing);
+		return _get_reader_error();
+	}
+
+	// `r_last`: the table is complete, its file is closed.
+	Ref<DataResult> _read_table(int64_t p_max_bytes, bool &r_last) {
+		_read_rows(reader, empty_values, p_max_bytes, rows, current < 0 ? &main.lines : nullptr);
+		r_last = reader->is_eof();
+		position = reader->get_byte_position();
+		if (r_last) {
+			if (current < 0) {
+				warnings.append_array(reader->get_result()->get_warnings());
+			}
+			reader->close();
+		}
+		return _get_reader_error();
+	}
+
+	Ref<DataResult> _open_inner_table() {
+		const String inner_path = _get_inner_path(path, names[current]);
+		if (!FileAccess::exists(inner_path)) {
+			return _fail(ERR_FILE_NOT_FOUND, vformat("The inner table file \"%s\" is missing.", inner_path));
+		}
+		Ref<CSVOptions> inner_options = options->duplicate();
+		inner_options->set_layout(Ref<DataLayout>());
+		inner_options->set_header(true);
+		return _open_reader(inner_path, inner_options, Ref<DataLayout>());
+	}
+
+	// Without a type the inner tables are the files `<base>.<variable>.<ext>` next to the data, when its rows carry an index.
+	void _find_inner_tables() {
+		if (!names.is_empty() || request.element_layout.is_valid() || !_has_column(rows, "index")) {
+			return;
+		}
+		const String directory = path.get_base_dir();
+		for (const String &file : DirAccess::get_files_at(directory.is_empty() ? String(".") : directory)) {
+			if (file != path.get_file() && file.begins_with(base + ".") && file.get_extension() == path.get_extension() && !file.get_basename().ends_with("_data_layout")) {
+				names.push_back(file.get_basename());
+				found_names.insert(file.get_basename());
+			}
+		}
+		names.sort();
+	}
+
+	Ref<DataResult> _add_inner_table() {
+		const String &name = names[current];
+		if (found_names.has(name) && !_has_column(rows, "parent")) {
+			return Ref<DataResult>(); // A file of the same name that is no inner table, such as `data.old.csv`.
+		}
+		if (request.shape == SHAPE_PLAIN && options->get_layout().is_null() && CSVLayoutFile::exists(reader_path)) {
+			// The layout file of the inner table types its cells, as the one of the main table does.
+			const Ref<DataResult> inner_layout = CSVLayoutFile::load(reader_path);
+			if (!inner_layout->is_ok()) {
+				return inner_layout;
+			}
+			const Ref<DataResult> typed = Ref<DataLayout>(inner_layout->get_value())->convert_values(rows);
+			if (!typed->is_ok()) {
+				return _fail(typed->get_error(), vformat("\"%s\": %s", reader_path, typed->get_error_message()), typed->get_error_variable());
+			}
+			warnings.append_array(typed->get_warnings());
+			rows = typed->get_value();
+		}
+		tables[name] = rows;
+		return Ref<DataResult>();
+	}
+
+public:
+	PackedStringArray warnings;
+
+	Ref<DataResult> open() {
+		if (!FileAccess::exists(path)) {
+			return _fail(ERR_FILE_NOT_FOUND, vformat("The file \"%s\" does not exist.", path));
+		}
+		if (layout.is_null() && CSVLayoutFile::exists(path) && (request.shape == SHAPE_PLAIN || !options->has_header())) {
+			const Ref<DataResult> loaded = CSVLayoutFile::load(path);
+			if (!loaded->is_ok()) {
+				return loaded;
+			}
+			layout = loaded->get_value();
+			warnings.append_array(loaded->get_warnings());
+		}
+		Ref<CSVOptions> main_options = options;
+		if (options->get_layout() != layout) {
+			main_options = options->duplicate();
+			main_options->set_layout(layout);
+		}
+		return _open_reader(path, main_options, layout.is_valid() ? layout : request.element_layout);
+	}
+
+	// Whether a part of the rows gives finished records: no inner tables, and the target takes more than one.
+	bool can_split() const {
+		return names.is_empty() && (request.shape == SHAPE_LIST || request.shape == SHAPE_KEYED) && !reader->get_column_names().has("index");
+	}
+
+	// The next rows of the main table; get_values() gives the records of these rows only.
+	Ref<DataResult> read_part(int64_t p_max_bytes, bool &r_last) {
+		rows = Array();
+		main.lines.clear();
+		tables[base] = rows;
+		return _read_table(p_max_bytes, r_last);
+	}
+
+	// The next rows of any table. After the last ones get_values() gives all records.
+	Ref<DataResult> read_all(int64_t p_max_bytes, bool &r_last) {
+		bool table_read = false;
+		Ref<DataResult> error = _read_table(p_max_bytes, table_read);
+		if (error.is_valid() || !table_read) {
+			return error;
+		}
+		if (current < 0) {
+			tables[base] = rows;
+			_find_inner_tables();
+		} else {
+			error = _add_inner_table();
+			if (error.is_valid()) {
+				return error;
+			}
+		}
+		rows = Array();
+		current++;
+		r_last = current == names.size();
+		return r_last ? Ref<DataResult>() : _open_inner_table();
+	}
+
+	Ref<DataResult> get_values() { return _values_of(tables, request, options, request.shape == SHAPE_PLAIN ? layout : Ref<DataLayout>(), main); }
+	int get_line(int p_row) const { return p_row < main.lines.size() ? main.lines[p_row] : 0; }
+	int64_t get_position() const { return position; } // In the file that was read last.
+	int get_table_count() const { return tables.size(); }
+
+	TableFiles(const String &p_path, const Request &p_request, const Ref<CSVOptions> &p_options) :
+			path(p_path), base(p_path.get_file().get_basename()), request(p_request), options(p_options), layout(p_options->get_layout()), names(_get_inner_names(p_path, p_request, p_options)) {}
+};
+} //namespace
 
 static Ref<DataResult> _from_file(const String &p_path, const Variant &p_type, bool p_into, const Ref<CSVOptions> &p_options) {
 	const Ref<CSVOptions> options = p_options.is_valid() ? p_options : CSVOptions::get_default();
@@ -429,89 +639,21 @@ static Ref<DataResult> _from_file(const String &p_path, const Variant &p_type, b
 	if (err != OK) {
 		return _fail(err, message);
 	}
-	if (!FileAccess::exists(p_path)) {
-		return _fail(ERR_FILE_NOT_FOUND, vformat("The file \"%s\" does not exist.", p_path));
+	TableFiles files(p_path, request, options);
+	Ref<DataResult> error = files.open();
+	bool last = false;
+	while (error.is_null() && !last) {
+		error = files.read_all(INT64_MAX, last);
 	}
-	// The layout: the one assigned to the options, else the layout file next to the data.
-	Ref<DataLayout> layout = options->get_layout();
-	PackedStringArray warnings;
-	if (layout.is_null() && CSVLayoutFile::exists(p_path) && (request.shape == SHAPE_PLAIN || !options->has_header())) {
-		const Ref<DataResult> loaded = CSVLayoutFile::load(p_path);
-		if (!loaded->is_ok()) {
-			return loaded;
-		}
-		layout = loaded->get_value();
-		warnings.append_array(loaded->get_warnings());
+	if (error.is_valid()) {
+		return error;
 	}
-	const String base = p_path.get_file().get_basename();
-	const String directory = p_path.get_base_dir();
-	const String extension = p_path.get_extension();
-	Vector<String> names;
-	_collect_inner(base, request.element_layout, options->get_mapping(), 0, names);
-
-	// The main file streams through a reader; inner tables are read whole.
-	Dictionary tables;
-	Ref<CSVOptions> main_options = options;
-	if (options->get_layout() != layout) {
-		main_options = options->duplicate();
-		main_options->set_layout(layout);
-	}
-	const Ref<CSVReader> reader = CSVReader::open(p_path, main_options);
-	Array main_rows;
-	const Ref<DataResult> read = _read_rows(reader, layout.is_valid() ? layout : request.element_layout, main_rows);
-	if (!read->is_ok()) {
-		return DataResult::create(Variant(), read->get_error(), vformat("\"%s\": %s", p_path, read->get_error_message()), read->get_error_line(), read->get_error_column());
-	}
-	tables[base] = main_rows;
-	// Without a type the inner tables are the files `<base>.<variable>.<ext>` next to the data, when its rows carry an index.
-	HashSet<String> found_names;
-	if (names.is_empty() && request.element_layout.is_null() && _has_column(main_rows, "index")) {
-		for (const String &file : DirAccess::get_files_at(directory.is_empty() ? String(".") : directory)) {
-			if (file != p_path.get_file() && file.begins_with(base + ".") && file.get_extension() == extension && !file.get_basename().ends_with("_data_layout")) {
-				names.push_back(file.get_basename());
-				found_names.insert(file.get_basename());
-			}
-		}
-		names.sort();
-	}
-	for (const String &name : names) {
-		const String inner_path = (directory.is_empty() ? String() : directory + "/") + name + "." + extension;
-		if (!FileAccess::exists(inner_path)) {
-			return _fail(ERR_FILE_NOT_FOUND, vformat("The inner table file \"%s\" is missing.", inner_path));
-		}
-		Ref<CSVOptions> inner_options = options->duplicate();
-		inner_options->set_layout(Ref<DataLayout>());
-		inner_options->set_header(true);
-		const Ref<CSVReader> inner_reader = CSVReader::open(inner_path, inner_options);
-		Array inner_rows;
-		const Ref<DataResult> inner_read = _read_rows(inner_reader, Ref<DataLayout>(), inner_rows);
-		if (!inner_read->is_ok()) {
-			return DataResult::create(Variant(), inner_read->get_error(), vformat("\"%s\": %s", inner_path, inner_read->get_error_message()), inner_read->get_error_line(), inner_read->get_error_column());
-		}
-		if (found_names.has(name) && !_has_column(inner_rows, "parent")) {
-			continue; // A file of the same name that is no inner table, such as `data.old.csv`.
-		}
-		if (request.shape == SHAPE_PLAIN && options->get_layout().is_null() && CSVLayoutFile::exists(inner_path)) {
-			// The layout file of the inner table types its cells, as the one of the main table does.
-			const Ref<DataResult> inner_layout = CSVLayoutFile::load(inner_path);
-			if (!inner_layout->is_ok()) {
-				return inner_layout;
-			}
-			const Ref<DataResult> typed = Ref<DataLayout>(inner_layout->get_value())->convert_values(inner_rows);
-			if (!typed->is_ok()) {
-				return _fail(typed->get_error(), vformat("\"%s\": %s", inner_path, typed->get_error_message()), typed->get_error_variable());
-			}
-			warnings.append_array(typed->get_warnings());
-			inner_rows = typed->get_value();
-		}
-		tables[name] = inner_rows;
-	}
-	Ref<DataResult> values = _values_of(tables, request, options, request.shape == SHAPE_PLAIN ? layout : Ref<DataLayout>());
+	Ref<DataResult> values = files.get_values();
 	if (values->is_ok()) {
-		warnings.append_array(read->get_warnings());
+		PackedStringArray warnings = files.warnings;
 		warnings.append_array(values->get_warnings());
 		Variant value = values->get_value();
-		if (request.shape == SHAPE_PLAIN && tables.size() > 1 && value.get_type() == Variant::ARRAY && Array(value).size() == 1 && Array(value)[0].get_type() == Variant::DICTIONARY) {
+		if (request.shape == SHAPE_PLAIN && files.get_table_count() > 1 && value.get_type() == Variant::ARRAY && Array(value).size() == 1 && Array(value)[0].get_type() == Variant::DICTIONARY) {
 			// One row with inner tables, read without a type, is a Dictionary with lists inside (`{ "weapons": [...], "gold": 30 }`).
 			value = Array(value)[0];
 		}
@@ -528,7 +670,8 @@ static Ref<DataResult> _from_tables(const Dictionary &p_tables, const Variant &p
 	if (err != OK) {
 		return _fail(err, message);
 	}
-	return _apply(_values_of(p_tables, request, options, Ref<DataLayout>()), request, options);
+	MainTable main;
+	return _apply(_values_of(p_tables, request, options, Ref<DataLayout>(), main), request, options);
 }
 
 Variant CSVDeserializer::deserialize(const String &p_text, const Variant &p_type, const Ref<CSVOptions> &p_options) {
@@ -593,29 +736,216 @@ Ref<DataResult> CSVDeserializer::try_deserialize_tables_into(const Dictionary &p
 	return _from_tables(p_tables, p_target, p_options);
 }
 
-namespace {
-// The file is read and parsed on the worker; objects are built on the main thread unless `build_on_worker` is set and the
-// target is no Node.
-class DeserializeWork : public CSVRequestWork {
-	String path;
-	Variant target;
-	Ref<CSVOptions> options;
+// The type of the elements of a typed container for DataMapper; null when it is not typed.
+static Variant _get_element_type(const ContainerType &p_type) {
+	if (p_type.variant_type != Variant::OBJECT) {
+		return p_type.variant_type == Variant::NIL ? Variant() : Variant(p_type.variant_type);
+	}
+	return p_type.script.is_valid() ? Variant(p_type.script) : Variant(String(p_type.class_name));
+}
 
-public:
-	virtual bool run_worker() override {
-		result = _from_file(path, target, true, options);
+// Whether a class inside the records has a converter of the game.
+static bool _has_inner_converter(const Ref<DataLayout> &p_layout, HashSet<StringName> &r_seen) {
+	if (p_layout.is_null()) {
 		return false;
 	}
-	DeserializeWork(const String &p_path, const Variant &p_target, const Ref<CSVOptions> &p_options) :
-			path(p_path), target(p_target), options(p_options) {}
+	const TypedArray<DataLayoutColumn> columns = p_layout->get_columns();
+	for (int i = 0; i < columns.size(); i++) {
+		const Ref<DataLayoutColumn> column = columns[i];
+		const StringName name = column.is_valid() ? column->get_object_class() : StringName();
+		if (r_seen.has(name) || !(ClassDB::class_exists(name) || ScriptServer::is_global_class(name))) {
+			continue;
+		}
+		r_seen.insert(name);
+		if (DataMapper::get_singleton()->has_converter(String(name)) || _has_inner_converter(DataLayout::create_from_class(String(name)), r_seen)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// A load in the background: the worker reads blocks of records, the main thread builds the objects. An entry of a block is
+// `[line, record]`; for a Dictionary target the record is `{ key: record }`, for an object its plain values.
+class CSVReadFormat : public DataFormat {
+	Request request;
+	Ref<CSVOptions> options;
+	TableFiles files;
+	bool opened = false;
+	bool split = false;
+
+	Variant element_type; // Of the target. Null: plain values.
+	Variant type; // Of one entry.
+	bool has_converter = false;
+	LocalVector<ObjectID> uncounted; // Built objects without a reference count, freed when the target does not take them.
+	HashMap<String, int> warning_counts;
+	int object_line = 0;
+
+	// The mapper counts the records of one call, here every record is its own call.
+	void _count_warnings(const PackedStringArray &p_warnings) {
+		for (const String &warning : p_warnings) {
+			const int split_at = warning.rfind(" in ");
+			const bool counted = split_at >= 0 && warning.ends_with(" records");
+			warning_counts[counted ? warning.substr(0, split_at) : warning] += counted ? warning.substr(split_at + 4).get_slicec(' ', 0).to_int() : 0;
+		}
+	}
+
+	Ref<DataResult> _fill_dictionary(const DataJob &p_job) const {
+		Dictionary target = p_job.target;
+		if (target.is_read_only()) {
+			return _fail(ERR_INVALID_PARAMETER, "The target dictionary is read-only.");
+		}
+		Dictionary records;
+		records.set_typed(target.get_key_type(), target.get_value_type());
+		const Array built = p_job.built;
+		for (const Variant &entry : built) {
+			records.merge(entry, true);
+		}
+		target.assign(records);
+		return target.size() == records.size() ? Ref<DataResult>() : _fail(ERR_INVALID_DATA, "A value does not fit the type of the target dictionary.");
+	}
+
+public:
+	virtual Ref<DataResult> read_block(const DataJob &p_job, uint64_t p_max_bytes, DataBlock &r_block, bool &r_last) override {
+		if (!opened) {
+			opened = true;
+			const Ref<DataResult> error = files.open();
+			if (error.is_valid()) {
+				return error;
+			}
+			split = files.can_split();
+		} else if (split) {
+			r_block.byte_start = files.get_position();
+		}
+		const Ref<DataResult> error = split ? files.read_part(p_max_bytes, r_last) : files.read_all(p_max_bytes, r_last);
+		if (error.is_valid() || (!split && !r_last)) {
+			return error; // Or an empty block: the records need the rows of all tables.
+		}
+		r_block.byte_end = split ? files.get_position() : p_job.byte_size;
+		r_block.first_line = files.get_line(0);
+
+		const Ref<DataResult> values = files.get_values();
+		if (!values->is_ok()) {
+			return values;
+		}
+		if (request.shape == SHAPE_KEYED) {
+			const Dictionary records = values->get_value();
+			for (const Variant &key : records.get_key_list()) {
+				r_block.records.push_back(Array{ files.get_line(r_block.records.size()), Dictionary{ { key, records[key] } } });
+			}
+		} else if (request.shape == SHAPE_LIST) {
+			const Array records = DataMapper::unwrap_value_records(values->get_value(), request.type);
+			for (int i = 0; i < records.size(); i++) {
+				r_block.records.push_back(Array{ files.get_line(i), records[i] });
+			}
+		} else {
+			r_block.records.push_back(Array{ files.get_line(0), values->get_value() });
+		}
+		return r_last ? DataResult::create(Variant(), OK, String(), 0, 0, String(), files.warnings) : Ref<DataResult>();
+	}
+
+	virtual Ref<DataResult> build_record(const DataJob &p_job, const DataBlock &p_block, int p_record, Variant &r_object) override {
+		const Array entry = p_block.records[p_record];
+		if (type.get_type() == Variant::NIL) {
+			object_line = request.shape == SHAPE_ONE ? int(entry[0]) : 0;
+			r_object = entry[1];
+			return Ref<DataResult>();
+		}
+		const Ref<DataResult> result = DataMapper::get_singleton()->try_from_values(entry[1], type, options->get_mapping());
+		if (!result->is_ok()) {
+			return DataResult::create(Variant(), result->get_error(), result->get_error_message(), entry[0], 0, result->get_error_variable());
+		}
+		_count_warnings(result->get_warnings());
+		r_object = result->get_value();
+		if (!has_converter) { // A converter may return an object that belongs to the game.
+			const Variant value = request.shape == SHAPE_KEYED ? Dictionary(r_object).get_value_at_index(0) : r_object;
+			const Object *object = value.get_validated_object();
+			if (object && !object->is_ref_counted()) {
+				uncounted.push_back(object->get_instance_id());
+			}
+		}
+		return Ref<DataResult>();
+	}
+
+	virtual Ref<DataResult> fill_target(const DataJob &p_job) override {
+		Ref<DataResult> result;
+		if (request.shape == SHAPE_KEYED) {
+			result = _fill_dictionary(p_job);
+		} else if (request.shape == SHAPE_LIST) {
+			result = DataFormat::fill_target(p_job);
+		} else {
+			const Array built = p_job.built;
+			result = _fill_object(built[0], p_job.target, options->get_mapping());
+		}
+		if (result.is_valid() && !result->is_ok()) {
+			return DataResult::create(Variant(), result->get_error(), result->get_error_message(), object_line, 0, result->get_error_variable());
+		}
+		uncounted.clear();
+		PackedStringArray warnings;
+		if (result.is_valid()) {
+			warnings = result->get_warnings();
+		}
+		for (const KeyValue<String, int> &kv : warning_counts) {
+			warnings.push_back(kv.value > 0 ? kv.key + vformat(" in %d records", kv.value) : kv.key);
+		}
+		return DataResult::create(Variant(), OK, String(), 0, 0, String(), warnings);
+	}
+
+	// Nodes and classes with a converter are built on the main thread.
+	bool can_build_on_worker() const {
+		const Ref<Script> script = element_type;
+		const StringName native = script.is_valid() ? script->get_instance_base_type() : StringName(element_type.get_type() == Variant::STRING ? String(element_type) : String());
+		HashSet<StringName> seen;
+		return !has_converter && !(ClassDB::class_exists(native) && ClassDB::is_parent_class(native, SNAME("Node"))) && !_has_inner_converter(request.element_layout, seen);
+	}
+
+	CSVReadFormat(const String &p_path, const Request &p_request, const Ref<CSVOptions> &p_options) :
+			request(p_request), options(p_options), files(p_path, p_request, p_options) {
+		if (request.shape == SHAPE_LIST) {
+			element_type = _get_element_type(Array(request.type).get_element_type());
+			type = element_type;
+		} else if (request.shape == SHAPE_KEYED) {
+			const Dictionary prototype = request.type;
+			element_type = _get_element_type(prototype.get_value_type());
+			type = prototype.is_typed() ? request.type : Variant();
+		}
+		has_converter = DataMapper::get_singleton()->has_converter(element_type);
+	}
+
+	virtual ~CSVReadFormat() {
+		for (const ObjectID &id : uncounted) {
+			if (Object *object = ObjectDB::get_instance(id)) {
+				memdelete(object);
+			}
+		}
+	}
 };
-} //namespace
 
 Ref<LoadRequest> CSVDeserializer::request_deserialize_from_file_into(const String &p_path, const Variant &p_target, const Ref<CSVOptions> &p_options) {
 	const Ref<CSVOptions> options = (p_options.is_valid() ? p_options : CSVOptions::get_default())->duplicate_for_request();
-	// A Node, or a script object, is filled on the main thread; a typed Array or Dictionary may be filled on the worker.
-	const bool worker = options->is_build_on_worker() && (p_target.get_type() == Variant::ARRAY || p_target.get_type() == Variant::DICTIONARY);
-	return CSVRequest::start(p_path, memnew(DeserializeWork(p_path, p_target, options)), worker);
+	Request request;
+	String message;
+	if (p_target.get_type() == Variant::ARRAY || p_target.get_type() == Variant::DICTIONARY || p_target.get_validated_object()) { // Else the request fails.
+		_make_request(p_target, true, options, request, message);
+	}
+	// The worker gets the type of the target, not the target.
+	if (request.shape == SHAPE_LIST) {
+		Array prototype;
+		prototype.set_typed(Array(p_target).get_element_type());
+		request.type = prototype;
+	} else if (request.shape == SHAPE_KEYED) {
+		const Dictionary target = p_target;
+		Dictionary prototype;
+		prototype.set_typed(target.get_key_type(), target.get_value_type());
+		request.type = prototype;
+	} else {
+		request.type = Variant();
+	}
+	Vector<String> paths = { p_path };
+	for (const String &name : _get_inner_names(p_path, request, options)) {
+		paths.push_back(_get_inner_path(p_path, name));
+	}
+	CSVReadFormat *format = memnew(CSVReadFormat(p_path, request, options));
+	return DataRequests::start_read(format, paths, p_target, options, Ref<DataLayout>(), options->is_build_on_worker() && format->can_build_on_worker());
 }
 
 void CSVDeserializer::_bind_methods() {

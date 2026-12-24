@@ -34,6 +34,7 @@
 #include "core/io/dir_access.h"
 #include "core/math/math_funcs.h"
 #include "core/object/class_db.h"
+#include "scene/main/load_request_data.h"
 
 void CSVWriter::_fail(Error p_error, const String &p_message) {
 	if (error == OK) {
@@ -78,19 +79,34 @@ void CSVWriter::_set_columns(const PackedStringArray &p_columns) {
 	columns_known = true;
 }
 
+void CSVWriter::_open(const String &p_path, const Ref<CSVOptions> &p_options) {
+	path = p_path;
+	_begin(p_options, p_path);
+	temp_path = p_path + ".tmp";
+	Error open_error = OK;
+	file = FileAccess::open(temp_path, FileAccess::WRITE, &open_error);
+	if (file.is_null()) {
+		_fail(open_error == OK ? ERR_FILE_CANT_WRITE : open_error, vformat("Cannot open \"%s\" for writing.", temp_path));
+		return;
+	}
+	opened = true;
+}
+
 Ref<CSVWriter> CSVWriter::open(const String &p_path, const Ref<CSVOptions> &p_options) {
 	Ref<CSVWriter> writer;
 	writer.instantiate();
-	writer->path = p_path;
-	writer->_begin(p_options, p_path);
-	writer->temp_path = p_path + ".tmp";
-	Error open_error = OK;
-	writer->file = FileAccess::open(writer->temp_path, FileAccess::WRITE, &open_error);
-	if (writer->file.is_null()) {
-		writer->_fail(open_error == OK ? ERR_FILE_CANT_WRITE : open_error, vformat("Cannot open \"%s\" for writing.", writer->temp_path));
+	if (DataRequests::is_writing(p_path)) {
+		writer->_fail(ERR_BUSY, vformat("\"%s\" is being saved in the background.", p_path));
 		return writer;
 	}
-	writer->opened = true;
+	writer->_open(p_path, p_options);
+	return writer;
+}
+
+Ref<CSVWriter> CSVWriter::open_for_request(const String &p_path, const Ref<CSVOptions> &p_options) {
+	Ref<CSVWriter> writer;
+	writer.instantiate();
+	writer->_open(p_path, p_options);
 	return writer;
 }
 
