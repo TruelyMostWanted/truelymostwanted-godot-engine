@@ -54,8 +54,10 @@
 #include "scene/gui/option_button.h"
 #include "scene/gui/panel_container.h"
 #include "scene/gui/scroll_container.h"
+#include "scene/gui/tree.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "scene/resources/theme.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -2348,6 +2350,46 @@ TEST_CASE("[SQLiteDatabaseDock] The table of a trigger is read from its statemen
 	CHECK(Schema::get_trigger_table("CREATE TRIGGER a AFTER INSERT ON loot BEGIN SELECT 1; END") == "loot");
 	CHECK(Schema::get_trigger_table("CREATE TRIGGER \"on\" /* ON x */ AFTER UPDATE OF a, b ON main.\"my loot\" BEGIN SELECT 1; END") == "my loot");
 	CHECK(Schema::get_trigger_table("CREATE TABLE loot (id)") == "");
+}
+
+TEST_CASE("[SceneTree][Editor][SQLiteDatabaseDock] New Table: a rule and a message keep the window at its planned height (REQ-20, #2965)") {
+	Ref<Theme> theme;
+	theme.instantiate();
+	theme->set_default_font_size(14); // As in the editor.
+	SQLiteTableEditor *editor = memnew(SQLiteTableEditor);
+	editor->set_theme(theme);
+	SceneTree::get_singleton()->get_root()->add_child(editor);
+	// The window is 464 high, 177 of it are its fields and buttons.
+	const int planned = 287;
+	const String long_name = String("a_long_name_").repeat(40);
+	const char *sql = "CREATE TABLE swords (id INTEGER PRIMARY KEY, price REAL, CHECK (%s));";
+	for (const String &rule : { String("price < 100"), "price <> '" + long_name + "'" }) {
+		editor->set_table(_read_table(vformat(sql, rule)));
+		CHECK_FALSE(editor->remove_column(1));
+		CHECK(_shows_label(editor, "A rule still names the column price"));
+		CHECK_MESSAGE(editor->get_combined_minimum_size().height <= planned, "Before the layout: ", editor->get_combined_minimum_size().height);
+		SceneTree::get_singleton()->process(0);
+		CHECK(_shows_label(editor, "Table rules: CHECK (price"));
+		CHECK_MESSAGE(editor->get_combined_minimum_size().height <= planned, "After the layout: ", editor->get_combined_minimum_size().height);
+	}
+	memdelete(editor);
+}
+
+TEST_CASE("[SceneTree][Editor][SQLiteDatabaseDock] New Table: the texts of Data Type and Key end before their arrow (REQ-3, #2965)") {
+	SQLiteTableEditor *editor = memnew(SQLiteTableEditor);
+	SceneTree::get_singleton()->get_root()->add_child(editor);
+	editor->set_table(_read_table("CREATE TABLE swords (id CHARACTER VARYING(255) PRIMARY KEY REFERENCES shops(id));"));
+	SceneTree::get_singleton()->process(0);
+	const Tree *tree = Object::cast_to<Tree>(editor->find_children("*", "Tree", true, false)[0]);
+	REQUIRE(tree);
+	const TreeItem *item = tree->get_root()->get_first_child();
+	CHECK(item->get_text(2) == "CHARACTER VARYING(255)");
+	CHECK(item->get_text(5) == "Primary + Foreign Key");
+	for (const int column : { 2, 5 }) {
+		const int text = tree->get_theme_font(SNAME("font"))->get_string_size(item->get_text(column), HORIZONTAL_ALIGNMENT_LEFT, -1, tree->get_theme_font_size(SNAME("font_size"))).width;
+		CHECK(tree->get_column_minimum_width(column) >= text + tree->get_theme_icon(SNAME("select_arrow"))->get_width());
+	}
+	memdelete(editor);
 }
 
 } // namespace TestSQLiteDatabaseDock

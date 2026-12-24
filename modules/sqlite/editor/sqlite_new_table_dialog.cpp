@@ -316,8 +316,8 @@ void SQLiteNewTableDialog::_confirmed() {
 
 void SQLiteNewTableDialog::_apply_style() {
 	SQLiteDatabaseDockStyle::style_line_edit(database_edit);
-	SQLiteDatabaseDockStyle::style_line_edit(table_edit);
-	SQLiteDatabaseDockStyle::style_line_edit(class_edit);
+	table_edit->set_theme_type_variation(SNAME("FileDataLockableLineEdit")); // Advanced locks both.
+	class_edit->set_theme_type_variation(SNAME("FileDataLockableLineEdit"));
 	SQLiteDatabaseDockStyle::style_option_button(from_option);
 }
 

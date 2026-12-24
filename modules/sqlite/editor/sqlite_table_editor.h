@@ -124,6 +124,7 @@ class SQLiteTableEditor : public VBoxContainer {
 	void _apply_style();
 	void _queue_rebuild();
 	void _rebuild_tree();
+	void _fit_choice_columns();
 	void _build_item(TreeItem *p_item, int p_index);
 	void _cell_selected();
 	void _item_edited();
