@@ -317,6 +317,37 @@ TEST_CASE("[TileMapCellStatistics] REQ-15: the coordinates of a tile are only ke
 	}
 }
 
+TEST_CASE("[TileMapCellStatistics] REQ-22: 3,000 tiles that alternate are counted exactly") {
+	// More tiles than the counting remembers at once, in two sources, and the tile changes with every cell.
+	Ref<TileMapCells> cells;
+	cells.instantiate();
+	for (int i = 0; i < 12000; i++) {
+		const int tile = i % 3000;
+		cells->set_cell(Vector2i(i % 100, i / 100), tile % 2, Vector2i(tile / 2 % 50, tile / 100), 0);
+	}
+	cells->set_cell(Vector2i(-1, 0), 1, Vector2i(49, 29), TileSetAtlasSource::TRANSFORM_FLIP_H); // Turned, the same tile.
+
+	const TileMapCellStatistics statistics = TileMapCellStatistics::count_cells(cells, Ref<TileSet>(), true);
+	CHECK(statistics.cell_count == 12001);
+	CHECK(statistics.used_rect == Rect2i(-1, 0, 101, 120));
+	REQUIRE(statistics.sources.size() == 2);
+	int wrong_tiles = 0;
+	int wrong_coords = 0;
+	for (const TileMapCellStatistics::Source &source : statistics.sources) {
+		CHECK(source.tiles.size() == 1500);
+		CHECK(source.cell_count == (source.source_id == 1 ? 6001 : 6000));
+		for (const TileMapCellStatistics::Tile &tile : source.tiles) {
+			const bool has_turned_cell = source.source_id == 1 && tile.cell.get_atlas_coords() == Vector2i(49, 29);
+			wrong_tiles += tile.cell_count != (has_turned_cell ? 5 : 4) || tile.coords.size() != uint32_t(tile.cell_count);
+			for (const Vector2i &coords : tile.coords) {
+				wrong_coords += cells->get_cell_source_id(coords) != source.source_id || cells->get_cell_atlas_coords(coords) != tile.cell.get_atlas_coords();
+			}
+		}
+	}
+	CHECK(wrong_tiles == 0);
+	CHECK(wrong_coords == 0);
+}
+
 TEST_CASE("[TileMapCellStatistics] REQ-22: 160,000 cells with 214 different tiles") {
 	Ref<TileSet> tile_set;
 	tile_set.instantiate();

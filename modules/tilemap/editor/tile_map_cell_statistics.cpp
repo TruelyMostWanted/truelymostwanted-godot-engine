@@ -43,6 +43,11 @@ static const TileMapCell &_get_tile_cell(const CellData &p_data) {
 	return p_data.cell;
 }
 
+struct RecentTile {
+	uint64_t key = 0;
+	uint32_t index = UINT32_MAX; // In the list of tiles. The maximum: the slot is empty.
+};
+
 template <typename T>
 static TileMapCellStatistics _count_tile_cells(const HashMap<Vector2i, T> &p_cells, const Dictionary &p_exits, const Ref<TileSet> &p_tile_set, bool p_keep_coords) {
 	TileMapCellStatistics statistics;
@@ -50,10 +55,12 @@ static TileMapCellStatistics _count_tile_cells(const HashMap<Vector2i, T> &p_cel
 	AHashMap<uint64_t, uint32_t> tile_indices;
 	Vector2i smallest(INT32_MAX, INT32_MAX);
 	Vector2i largest(INT32_MIN, INT32_MIN);
+	int cell_count = 0;
 
-	// Neighbors in the map are often the same tile: only look it up when it changes.
-	uint64_t last_key = 0;
-	uint32_t last_index = UINT32_MAX;
+	// The tiles seen last, one per slot: a map has far more cells than different tiles, so nearly every cell finds its tile here
+	// and saves the slower lookup in the map above. Two tiles with the same slot only take turns in it.
+	constexpr int RECENT_BITS = 10;
+	RecentTile recent_tiles[1 << RECENT_BITS];
 	for (const KeyValue<Vector2i, T> &E : p_cells) {
 		TileMapCell cell = _get_tile_cell(E.value);
 		if (cell.source_id == TileSet::INVALID_SOURCE) {
@@ -61,32 +68,34 @@ static TileMapCellStatistics _count_tile_cells(const HashMap<Vector2i, T> &p_cel
 		}
 		cell.alternative_tile = TileSetAtlasSource::alternative_no_transform(cell.alternative_tile);
 
-		if (last_index == UINT32_MAX || cell._u64t != last_key) {
-			last_key = cell._u64t;
-			const uint32_t *index = tile_indices.getptr(last_key);
+		RecentTile &recent = recent_tiles[(cell._u64t * 0x9E3779B97F4A7C15) >> (64 - RECENT_BITS)]; // Fibonacci hashing.
+		if (recent.index == UINT32_MAX || recent.key != cell._u64t) {
+			recent.key = cell._u64t;
+			const uint32_t *index = tile_indices.getptr(recent.key);
 			if (index) {
-				last_index = *index;
+				recent.index = *index;
 			} else {
-				last_index = tiles.size();
-				tile_indices.insert(last_key, last_index);
+				recent.index = tiles.size();
+				tile_indices.insert(recent.key, recent.index);
 				TileMapCellStatistics::Tile tile;
 				tile.cell = cell;
 				tiles.push_back(tile);
 			}
 		}
 
-		TileMapCellStatistics::Tile &tile = tiles[last_index];
+		TileMapCellStatistics::Tile &tile = tiles[recent.index];
 		tile.cell_count++;
 		if (p_keep_coords) {
 			tile.coords.push_back(E.key);
 		}
-		statistics.cell_count++;
+		cell_count++;
 		smallest = smallest.min(E.key);
 		largest = largest.max(E.key);
 	}
-	if (statistics.cell_count == 0) {
+	if (cell_count == 0) {
 		return statistics;
 	}
+	statistics.cell_count = cell_count;
 	statistics.used_rect = Rect2i(smallest, largest - smallest + Vector2i(1, 1));
 
 	// Exits stay when their cell is erased, so only those of painted cells count.
