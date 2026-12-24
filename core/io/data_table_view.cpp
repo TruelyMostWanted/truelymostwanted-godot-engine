@@ -947,7 +947,10 @@ void DataTableView::_start_view_scan() {
 	scan->kind = DataTableViewScan::KIND_VIEW;
 	scan->view_id = get_instance_id();
 	scan->path = path;
-	scan->layout = layout;
+	if (layout.is_valid()) {
+		// A copy: a page shown meanwhile adds columns and types to the layout of the table.
+		scan->layout = layout->duplicate_deep(RESOURCE_DEEP_DUPLICATE_ALL);
+	}
 	scan->file_size = FileAccess::get_size(path);
 	scan->column_count = table->get_column_count();
 	for (int i = 0; i < scan->column_count; i++) {

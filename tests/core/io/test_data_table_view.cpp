@@ -33,6 +33,7 @@
 TEST_FORCE_LINK(test_data_table_view)
 
 #include "core/config/project_settings.h"
+#include "core/io/data_layout.h"
 #include "core/io/data_table.h"
 #include "core/io/data_table_view.h"
 #include "core/io/dir_access.h"
@@ -480,6 +481,55 @@ TEST_CASE("[DataTableView] Pages a JSON file, also a dictionary of records") {
 	view->set_page(1);
 	CHECK(view->get_table()->get_key_column() != StringName());
 	CHECK(int(view->get_table()->get_cell(3, view->get_table()->find_column("x"))) == 33);
+}
+
+TEST_CASE("[DataTableView] A sort scan has its own layout while the page changes") {
+	constexpr int ROWS = 20000;
+	const String path = TestUtils::get_temp_path("view_scan_layout.json");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("[\n");
+		for (int row = 0; row < ROWS; row++) {
+			// Only the last rows have the column "late", which the layout does not name.
+			file->store_string(vformat("{\"id\": %d%s}%s\n", row, row < ROWS - 10 ? "" : ", \"late\": \"x\"", row < ROWS - 1 ? "," : ""));
+		}
+		file->store_string("]\n");
+	}
+	for (const bool threaded : { false, true }) {
+		CAPTURE(threaded);
+		Dictionary record;
+		record["id"] = 0;
+		const Ref<DataLayout> layout = DataLayout::create_from_record(record);
+		REQUIRE(layout.is_valid());
+		Ref<DataTableView> view;
+		view.instantiate();
+		view->set_threaded(threaded);
+		view->set_page_size(100);
+		REQUIRE(view->open(path, layout) == OK);
+		wait_ready(view, threaded);
+
+		const int references = layout->get_reference_count();
+		CHECK(view->sort(0, DataTable::SORT_ORDER_DESCENDING) == OK);
+		view->step(1);
+		// The end of the scan arrives with a deferred call: without a flush the view stays in STATE_SCANNING.
+		REQUIRE(view->get_state() == DataTableView::STATE_SCANNING);
+		view->set_page(ROWS / 100 - 1);
+		const int late = view->get_table()->find_column("late");
+		REQUIRE(late != -1);
+		CHECK(String(view->get_table()->get_cell(95, late)) == "x");
+		// Neither the scan nor its reader holds the layout of the view.
+		CHECK(layout->get_reference_count() == references);
+
+		wait_ready(view, threaded);
+		const Vector<int> ids = collect_ids(view);
+		REQUIRE(ids.size() == ROWS);
+		bool ordered = true;
+		for (int i = 0; i < ROWS; i++) {
+			ordered = ordered && ids[i] == ROWS - 1 - i;
+		}
+		CHECK(ordered);
+	}
 }
 #endif // MODULE_JSON_ENABLED
 
