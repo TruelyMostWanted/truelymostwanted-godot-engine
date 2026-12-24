@@ -31,6 +31,7 @@
 #include "osm_deserializer.h"
 
 #include "osm_map_builder.h"
+#include "osm_pbf_source.h"
 #include "osm_xml_source.h"
 
 #include "core/io/file_access.h"
@@ -88,13 +89,17 @@ OSMDeserializer::Job::Job(const String &p_path, const Ref<OSMOptions> &p_options
 		_fail(error, "The file cannot be opened.");
 		return;
 	}
-	if (!OSMXMLSource::is_xml(file)) {
+	// The content decides, not the ending.
+	if (OSMXMLSource::is_xml(file)) {
+		source = memnew(OSMXMLSource);
+	} else if (OSMPBFSource::is_pbf(file)) {
+		source = memnew(OSMPBFSource);
+	} else {
 		_fail(ERR_FILE_UNRECOGNIZED, "The file is no map of OpenStreetMap.");
 		return;
 	}
 	file.unref();
 
-	source = memnew(OSMXMLSource);
 	if (!source->open(p_path)) {
 		_fail(source->get_error(), source->get_error_message(), source->get_error_line());
 		return;
