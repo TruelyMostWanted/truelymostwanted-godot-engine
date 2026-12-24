@@ -55,7 +55,12 @@ bool OSMDeserializer::Job::step(uint64_t p_max_usec) {
 
 Ref<DataResult> OSMDeserializer::Job::finish(const Ref<OpenStreetMap> &p_target) {
 	p_target->fill(builder->get_data(), String(ATTRIBUTION));
-	return DataResult::create(p_target, OK);
+	PackedStringArray warnings;
+	const String warning = builder->get_warning();
+	if (!warning.is_empty()) {
+		warnings.push_back(vformat("\"%s\": %s", path, warning));
+	}
+	return DataResult::create(p_target, OK, String(), 0, 0, String(), warnings);
 }
 
 OSMDeserializer::Job::Job(const String &p_path, const Ref<OSMOptions> &p_options) :
@@ -68,6 +73,9 @@ OSMDeserializer::Job::Job(const String &p_path, const Ref<OSMOptions> &p_options
 			_fail(ERR_INVALID_PARAMETER, problem, 0, property);
 			return;
 		}
+		options.center_latitude = p_options->get_center_latitude();
+		options.center_longitude = p_options->get_center_longitude();
+		options.size = p_options->get_size();
 		options.max_points = p_options->get_max_points();
 	}
 	if (!FileAccess::exists(p_path)) {

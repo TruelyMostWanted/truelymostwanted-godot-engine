@@ -33,6 +33,7 @@
 #include "open_street_map.h"
 
 #include "core/templates/hash_map.h"
+#include "core/templates/hash_set.h"
 #include "core/templates/pair.h"
 
 // One place, line or relation as it stands in a file. The same one is filled again and again.
@@ -44,11 +45,18 @@ struct OSMElement {
 		KIND_ALL = 7,
 	};
 
+	struct Member {
+		int kind = KIND_NODE;
+		int64_t id = 0;
+		String role;
+	};
+
 	int kind = KIND_NODE;
 	int64_t id = 0; // 64 bit, there are more than 14 billion of them.
 	double latitude = 0.0;
 	double longitude = 0.0;
 	LocalVector<int64_t> refs; // The points of a line.
+	LocalVector<Member> members; // The parts of a relation.
 	LocalVector<Pair<String, String>> tags;
 
 	void clear(int p_kind);
@@ -80,6 +88,8 @@ public:
 	virtual bool restart(int p_kinds) = 0;
 	// False at the end of the file or at an error.
 	virtual bool read(OSMElement &r_element) = 0;
+	virtual uint64_t get_position() const = 0;
+	virtual uint64_t get_length() const = 0;
 
 	Error get_error() const { return error; }
 	const String &get_error_message() const { return error_message; }
@@ -92,15 +102,37 @@ public:
 class OSMMapBuilder {
 public:
 	struct Options {
+		double center_latitude = 0.0; // Both 0: the middle of the file.
+		double center_longitude = 0.0;
+		Vector2 size; // Meters. (0, 0): the whole file.
 		int64_t max_points = 2000000;
+	};
+
+	// Closed rings with their points.
+	struct Shape {
+		LocalVector<Vector2> points;
+		LocalVector<OpenStreetMapRing> rings;
 	};
 
 private:
 	enum Phase {
-		PHASE_FEATURES, // The places and lines that become features.
+		PHASE_EXTENT, // Only if the file does not say which part of the world it has.
+		PHASE_FEATURES, // The places, lines and relations that become features.
+		PHASE_LINES, // The missing lines of areas.
 		PHASE_POINTS, // The positions of all their points.
 		PHASE_BUILD,
 		PHASE_DONE,
+	};
+
+	struct Pass {
+		Phase phase = PHASE_DONE;
+		int kinds = 0; // What is read from the file, 0 for nothing.
+	};
+
+	enum PointState : uint8_t {
+		POINT_MISSING,
+		POINT_FOUND,
+		POINT_TOO_FAR, // Beyond 85 degrees.
 	};
 
 	struct Place {
@@ -117,6 +149,21 @@ private:
 		int32_t first_tag = 0;
 		int32_t tag_count = 0;
 		bool area = false;
+		bool feature = false; // False: only a part of an area.
+	};
+
+	// A line of an area.
+	struct Part {
+		int64_t line = 0;
+		bool hole = false;
+	};
+
+	struct Relation {
+		int64_t id = 0;
+		uint32_t first_part = 0;
+		uint32_t part_count = 0;
+		int32_t first_tag = 0;
+		int32_t tag_count = 0;
 	};
 
 	OSMSource *source = nullptr;
@@ -124,53 +171,102 @@ private:
 	OpenStreetMapProjection projection;
 	OSMElement element;
 
-	LocalVector<Phase> phases;
-	uint32_t phase = 0;
+	LocalVector<Pass> passes;
+	uint32_t pass = 0;
 	uint32_t build_index = 0;
+	float progress = 0.0;
 
 	Error error = OK;
 	String error_message;
 	int error_line = 0;
 
 	OSMSource::Bounds extent;
+	double extent_base = 0.0; // Longitude of the first place, so an extent across the date line stays in one piece.
+	bool collect_extent = false; // The extent is not known, but the center is: no pass of its own.
+
+	bool has_center = false;
+	bool has_square = false;
+	double square_min_latitude = 0.0;
+	double square_max_latitude = 0.0;
+	double square_half_width = 0.0; // Degrees.
+	int last_kind = 0;
+	HashSet<int64_t> places_inside; // In the square, with a tag or not.
+	HashSet<int64_t> lines_inside; // With at least one of these places.
 
 	HashMap<String, int32_t> string_places;
 	LocalVector<Place> places;
 	LocalVector<Line> lines;
 	LocalVector<int64_t> refs;
+	LocalVector<Relation> relations;
+	LocalVector<Part> parts;
+	HashMap<int64_t, int32_t> line_places; // For each line of an area its place in `lines`, or -1.
 	int64_t point_count = 0;
+	uint64_t peak_places = 0;
+
+	int64_t missing_parts = 0; // Points and lines.
+	int64_t open_areas = 0;
+	int64_t too_far_points = 0;
 
 	// Sorted ids of the points that are needed, and where they are.
 	LocalVector<int64_t> point_ids;
 	LocalVector<Vector2> point_positions;
-	LocalVector<bool> point_found;
+	LocalVector<uint8_t> point_states;
 
 	OpenStreetMapData data;
 
 	bool _fail(Error p_error, const String &p_message, int p_line = 0); // Always false.
-	bool _start_phase();
-	bool _end_phase();
+	bool _fail_empty(); // Always false.
+	bool _start_pass();
+	bool _end_pass();
+
+	void _read_extent();
+	void _finish_extent();
+	double _get_extent_width() const;
 	void _set_center();
+	void _set_bounds();
+	bool _is_inside(double p_latitude, double p_longitude) const;
+
 	bool _count_points(int64_t p_count);
+	bool _check_points(int64_t p_count);
 	int32_t _add_string(const String &p_text);
 	void _add_tags(int32_t &r_first_tag, int32_t &r_tag_count);
 	bool _is_area() const;
+	bool _add_line(bool p_feature);
+	void _add_relation();
 	bool _read_feature();
-	void _read_point();
+	bool _split_features();
+	bool _finish_features();
+
+	void _find_lines(uint32_t p_first);
+	int64_t _count_missing_lines() const;
+	bool _read_line();
+
 	void _prepare_points();
 	int64_t _find_point(int64_t p_id) const;
+	void _read_point();
+
 	void _add_feature(int64_t p_id, OpenStreetMapFeature::Source p_source, OpenStreetMap::FeatureType p_type, int32_t p_first_tag, int32_t p_tag_count, uint32_t p_first_ring);
+	void _add_line_points(const Line &p_line, bool p_reversed, uint32_t p_skip, LocalVector<Vector2> &r_points) const;
+	bool _join_rings(const LocalVector<int32_t> &p_lines, Shape &r_shape) const;
+	void _add_ring(const Shape &p_shape, uint32_t p_ring);
+	void _build_relation(const Relation &p_relation);
 	bool _build_next();
 
 public:
 	// Works for about this time. True as long as there is more to do.
 	bool step(uint64_t p_max_usec = UINT64_MAX);
+	float get_progress() const { return progress; }
 
 	Error get_error() const { return error; }
 	const String &get_error_message() const { return error_message; }
 	int get_error_line() const { return error_line; }
 	// The finished lists. Valid when step() is done without an error.
 	OpenStreetMapData &get_data() { return data; }
+
+	// What was left out, with its counts, or an empty text.
+	String get_warning() const;
+	// The most places it held at the same time, for the tests.
+	uint64_t get_peak_places() const { return peak_places; }
 
 	OSMMapBuilder(OSMSource *p_source, const Options &p_options);
 };

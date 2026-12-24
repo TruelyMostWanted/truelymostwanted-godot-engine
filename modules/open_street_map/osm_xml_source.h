@@ -38,6 +38,7 @@
 // The elements of an `.osm` file, which is XML.
 class OSMXMLSource : public OSMSource {
 	Ref<XMLParser> parser;
+	uint64_t length = 0;
 	int line_base = 0; // The parser goes on counting when it starts again.
 	int kinds = OSMElement::KIND_ALL;
 	LocalVector<String> open_names; // Every element around the current one.
@@ -66,4 +67,6 @@ public:
 	virtual bool open(const String &p_path) override;
 	virtual bool restart(int p_kinds) override;
 	virtual bool read(OSMElement &r_element) override;
+	virtual uint64_t get_position() const override { return parser->get_node_offset(); }
+	virtual uint64_t get_length() const override { return length; }
 };

@@ -157,6 +157,15 @@ bool OSMXMLSource::_read_child(const String &p_name, OSMElement &r_element) {
 			return false;
 		}
 		r_element.refs.push_back(id);
+	} else if (p_name == "member" && r_element.kind == OSMElement::KIND_RELATION) {
+		OSMElement::Member member;
+		const String type = parser->get_named_attribute_value_safe("type");
+		if (!_get_id("ref", member.id)) {
+			return false;
+		}
+		member.kind = type == "node" ? OSMElement::KIND_NODE : (type == "way" ? OSMElement::KIND_WAY : OSMElement::KIND_RELATION);
+		member.role = parser->get_named_attribute_value_safe("role");
+		r_element.members.push_back(member);
 	}
 	return true;
 }
@@ -177,6 +186,7 @@ bool OSMXMLSource::open(const String &p_path) {
 	if (file.is_null()) {
 		return _fail(open_error, "The file cannot be opened.");
 	}
+	length = file->get_length();
 	UTF8Check check;
 	LocalVector<uint8_t> part;
 	part.resize(65536);
