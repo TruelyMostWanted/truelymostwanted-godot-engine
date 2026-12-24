@@ -58,19 +58,95 @@ static const char *AUDIO_COMMAND_LABELS[] = {
 	"Play One Shot",
 	"Switch To Clip",
 	"Stop All",
+	"Restart Track",
+	"Finish Track",
 };
 
-static_assert(int(sizeof(AUDIO_COMMAND_LABELS) / sizeof(AUDIO_COMMAND_LABELS[0])) == int(AudioCommand::COMMAND_STOP_ALL) + 1, "Every AudioCommand::Command needs a label.");
+static_assert(int(std_size(AUDIO_COMMAND_LABELS)) == int(AudioCommand::COMMAND_FINISH_TRACK) + 1, "Every AudioCommand::Command needs a label.");
+
+// The properties that only some commands read.
+enum AudioCommandField {
+	FIELD_STREAM_PATH = 1 << 0,
+	FIELD_VOLUME_DB = 1 << 1,
+	FIELD_PITCH_SCALE = 1 << 2,
+	FIELD_FADE_TIME = 1 << 3,
+	FIELD_FADE_CURVE = 1 << 4,
+	FIELD_QUEUE_INDEX = 1 << 5,
+	FIELD_POSITION = 1 << 6,
+	FIELD_LOOP_MODE = 1 << 7,
+	FIELD_CLIP_NAME = 1 << 8,
+};
+
+struct AudioCommandUse {
+	uint32_t places;
+	uint32_t fields; // Read at one of the places at least.
+};
+
+static constexpr uint32_t PLACES_PLAYBACK = AudioCommand::PLACE_CHANNEL | AudioCommand::PLACE_PLAYER | AudioCommand::PLACE_PLAYER_SERVER;
+
+// Where a command works and what it reads, in the order of AudioCommand::Command.
+static constexpr AudioCommandUse AUDIO_COMMAND_USES[] = {
+	{ PLACES_PLAYBACK, FIELD_STREAM_PATH | FIELD_POSITION | FIELD_LOOP_MODE }, // Play.
+	{ PLACES_PLAYBACK, FIELD_FADE_TIME }, // Stop.
+	{ PLACES_PLAYBACK, 0 }, // Pause.
+	{ PLACES_PLAYBACK, 0 }, // Resume.
+	{ PLACES_PLAYBACK, FIELD_STREAM_PATH | FIELD_FADE_TIME | FIELD_POSITION | FIELD_LOOP_MODE }, // Toggle.
+	{ AudioCommand::PLACE_CHANNEL, FIELD_STREAM_PATH | FIELD_QUEUE_INDEX }, // Enqueue.
+	{ AudioCommand::PLACE_CHANNEL, FIELD_QUEUE_INDEX }, // Dequeue.
+	{ AudioCommand::PLACE_CHANNEL, 0 }, // Clear.
+	{ PLACES_PLAYBACK, FIELD_QUEUE_INDEX | FIELD_FADE_TIME | FIELD_LOOP_MODE }, // Set Queue Index.
+	{ PLACES_PLAYBACK, FIELD_FADE_TIME | FIELD_LOOP_MODE }, // Play Next.
+	{ PLACES_PLAYBACK, FIELD_FADE_TIME | FIELD_LOOP_MODE }, // Play Previous.
+	{ PLACES_PLAYBACK, FIELD_STREAM_PATH | FIELD_FADE_TIME | FIELD_FADE_CURVE | FIELD_LOOP_MODE }, // Fade In.
+	{ PLACES_PLAYBACK, FIELD_FADE_TIME | FIELD_FADE_CURVE }, // Fade Out.
+	{ PLACES_PLAYBACK, FIELD_STREAM_PATH | FIELD_FADE_TIME | FIELD_FADE_CURVE | FIELD_LOOP_MODE }, // Cross Fade.
+	{ PLACES_PLAYBACK | AudioCommand::PLACE_SPEAKER, FIELD_VOLUME_DB | FIELD_FADE_TIME }, // Set Volume.
+	{ PLACES_PLAYBACK, FIELD_PITCH_SCALE }, // Set Pitch.
+	{ PLACES_PLAYBACK, FIELD_POSITION }, // Seek.
+	{ AudioCommand::PLACE_CHANNEL, FIELD_STREAM_PATH | FIELD_VOLUME_DB | FIELD_PITCH_SCALE }, // Play One Shot.
+	{ PLACES_PLAYBACK, FIELD_CLIP_NAME }, // Switch To Clip.
+	{ AudioCommand::PLACE_CHANNEL | AudioCommand::PLACE_PLAYER_SERVER, FIELD_FADE_TIME }, // Stop All.
+	{ PLACES_PLAYBACK, FIELD_LOOP_MODE }, // Restart Track.
+	{ PLACES_PLAYBACK, FIELD_FADE_TIME | FIELD_LOOP_MODE }, // Finish Track.
+};
+
+static_assert(std_size(AUDIO_COMMAND_USES) == std_size(AUDIO_COMMAND_LABELS), "Every AudioCommand::Command needs its places and fields.");
+
+static uint32_t _get_command_field(const StringName &p_property) {
+	static const char *names[] = { "stream_path", "volume_db", "pitch_scale", "fade_time", "fade_curve", "queue_index", "position", "loop_mode", "clip_name" }; // In the order of AudioCommandField.
+	for (uint32_t i = 0; i < std_size(names); i++) {
+		if (p_property == names[i]) {
+			return 1u << i;
+		}
+	}
+	return 0;
+}
 
 /////////////////////////////////////////////////////////////////////////////
 // AudioCommand.
 
 String AudioCommand::get_command_label(Command p_command) {
 	const int value = (int)p_command;
-	if (value < 0 || value > (int)COMMAND_STOP_ALL) {
+	if (value < 0 || value > (int)COMMAND_FINISH_TRACK) {
 		return itos(value);
 	}
 	return AUDIO_COMMAND_LABELS[value];
+}
+
+uint32_t AudioCommand::get_command_places(Command p_command) {
+	ERR_FAIL_INDEX_V((int)p_command, (int)std_size(AUDIO_COMMAND_USES), 0);
+	return AUDIO_COMMAND_USES[p_command].places;
+}
+
+void AudioCommand::_validate_property(PropertyInfo &p_property) const {
+	if (!Engine::get_singleton()->is_editor_hint() || (int)command < 0 || (int)command > (int)COMMAND_FINISH_TRACK) {
+		return;
+	}
+	// The Inspector shows only what the command reads somewhere; a hidden value is still saved.
+	const uint32_t field = _get_command_field(p_property.name);
+	if (field != 0 && !(AUDIO_COMMAND_USES[command].fields & field)) {
+		p_property.usage &= ~PROPERTY_USAGE_EDITOR;
+	}
 }
 
 void AudioCommand::set_command_name(const StringName &p_name) {
@@ -101,7 +177,11 @@ StringName AudioCommand::get_channel() const {
 }
 
 void AudioCommand::set_command(Command p_command) {
+	const bool is_other = command != p_command;
 	command = p_command;
+	if (is_other) {
+		notify_property_list_changed(); // Another command reads other fields.
+	}
 	emit_changed();
 }
 
@@ -222,7 +302,7 @@ void AudioCommand::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "command_name"), "set_command_name", "get_command_name");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "group"), "set_group", "get_group");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "channel"), "set_channel", "get_channel");
-	ADD_PROPERTY(PropertyInfo(Variant::INT, "command", PROPERTY_HINT_ENUM, "Play,Stop,Pause,Resume,Toggle,Enqueue,Dequeue,Clear,Set Queue Index,Play Next,Play Previous,Fade In,Fade Out,Cross Fade,Set Volume,Set Pitch,Seek,Play One Shot,Switch To Clip,Stop All"), "set_command", "get_command");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "command", PROPERTY_HINT_ENUM, "Play,Stop,Pause,Resume,Toggle,Enqueue,Dequeue,Clear,Set Queue Index,Play Next,Play Previous,Fade In,Fade Out,Cross Fade,Set Volume,Set Pitch,Seek,Play One Shot,Switch To Clip,Stop All,Restart Track,Finish Track"), "set_command", "get_command");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "stream_path", PROPERTY_HINT_FILE), "set_stream_path", "get_stream_path");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "volume_db", PROPERTY_HINT_RANGE, "-80,24,0.01,suffix:dB"), "set_volume_db", "get_volume_db");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "pitch_scale", PROPERTY_HINT_RANGE, "0.01,4,0.01,or_greater"), "set_pitch_scale", "get_pitch_scale");
@@ -253,6 +333,8 @@ void AudioCommand::_bind_methods() {
 	BIND_ENUM_CONSTANT(COMMAND_PLAY_ONE_SHOT);
 	BIND_ENUM_CONSTANT(COMMAND_SWITCH_TO_CLIP);
 	BIND_ENUM_CONSTANT(COMMAND_STOP_ALL);
+	BIND_ENUM_CONSTANT(COMMAND_RESTART_TRACK);
+	BIND_ENUM_CONSTANT(COMMAND_FINISH_TRACK);
 
 	BIND_ENUM_CONSTANT(LOOP_MODE_CHANNEL);
 	BIND_ENUM_CONSTANT(LOOP_MODE_OFF);

@@ -44,6 +44,8 @@
 class Camera3D;
 #endif // _3D_DISABLED
 
+class AudioCommand;
+class AudioCommands;
 class Node;
 
 #ifndef _2D_DISABLED
@@ -101,6 +103,20 @@ private:
 	uint64_t last_mix_count = 0;
 	HashSet<StringName> missing_buses; // One message for each of them.
 
+	// "Set Volume" of an audio command on its way. Runs while the node has its internal process step.
+	struct SpeakerVolumeMove {
+		float from_db = 0.0f;
+		float to_db = 0.0f;
+		float duration = 0.0f; // In seconds.
+		float elapsed = 0.0f;
+	};
+	SpeakerVolumeMove volume_move;
+
+	void _apply_volume_db(float p_volume_db);
+	void _start_volume_move(float p_volume_db, float p_duration);
+	void _advance_volume_move(float p_delta);
+	void _end_volume_move();
+
 	void _start();
 	void _stop();
 	void _warn_missing_bus();
@@ -125,6 +141,10 @@ public:
 
 	void set_volume_linear(float p_volume_linear);
 	float get_volume_linear() const;
+
+	// Runs "Set Volume". Every other command belongs to the player of the bus.
+	Error execute(const Ref<AudioCommand> &p_command);
+	Error execute_commands(const Ref<AudioCommands> &p_commands);
 
 	void set_stereo_side(AuSE::StereoSide p_stereo_side);
 	AuSE::StereoSide get_stereo_side() const { return stereo_side; }
