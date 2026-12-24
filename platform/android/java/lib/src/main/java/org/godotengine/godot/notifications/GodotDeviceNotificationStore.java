@@ -37,8 +37,13 @@ import android.util.Log;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -51,8 +56,10 @@ final class GodotDeviceNotificationStore {
 	private static final String TAG = GodotDeviceNotificationStore.class.getSimpleName();
 
 	private static final String FILE_NAME = "godot_device_notifications";
-	private static final String KEY_ASKED = "asked";
 	private static final String KEY_SCHEDULED = "scheduled";
+	private static final String KEY_TAPS = "taps";
+	private static final int MAX_TAPS = 64;
+	private static final String ASKED_FILE_NAME = "godot_device_notifications_asked";
 
 	/**
 	 * A planned message. The time is in seconds since 1970, in UTC.
@@ -77,13 +84,37 @@ final class GodotDeviceNotificationStore {
 
 	/**
 	 * Whether the player has answered the question of the system. Android itself does not tell "not asked yet" from "no".
+	 * An empty file outside of the backup: on a new phone nobody was asked yet.
 	 */
+	private static File getAskedFile(Context context) {
+		return new File(context.getNoBackupFilesDir(), ASKED_FILE_NAME);
+	}
+
 	static boolean isAsked(Context context) {
-		return getPreferences(context).getBoolean(KEY_ASKED, false);
+		return getAskedFile(context).exists();
 	}
 
 	static void setAsked(Context context) {
-		getPreferences(context).edit().putBoolean(KEY_ASKED, true).apply();
+		try {
+			getAskedFile(context).createNewFile();
+		} catch (IOException e) {
+			Log.e(TAG, "Unable to save that the player was asked", e);
+		}
+	}
+
+	/**
+	 * Remembers a tap, also for the next process of the game. Returns false if it is known already.
+	 */
+	static synchronized boolean addTap(Context context, String tap) {
+		final String saved = getPreferences(context).getString(KEY_TAPS, "");
+		final List<String> taps = new ArrayList<>(Arrays.asList(saved.split(",")));
+		if (taps.contains(tap)) {
+			return false;
+		}
+		taps.add(tap);
+		final List<String> last = taps.subList(Math.max(0, taps.size() - MAX_TAPS), taps.size());
+		getPreferences(context).edit().putString(KEY_TAPS, String.join(",", last)).apply();
+		return true;
 	}
 
 	/**

@@ -67,7 +67,7 @@ private:
 		WAY_EDITOR, // A game started from the editor: plays a phone, shows at once.
 	};
 
-	// A message on the desktop that is still shown.
+	// A message on the desktop, on the screen or in the notification center.
 	struct DesktopNotification {
 		String id;
 		int32_t number = 0; // The one of DisplayServer::send_toast_notification().
@@ -81,6 +81,7 @@ private:
 	String unreported_id; // A tap that waits for the end of the first frame.
 	PermissionState editor_permission = PERMISSION_STATE_NOT_ASKED;
 	bool waits_for_answer = false;
+	bool first_frame_done = false; // Only set by the unit tests, a game asks Engine.
 #ifdef TOOLS_ENABLED
 	bool run_from_editor = true;
 #else
@@ -125,6 +126,8 @@ public:
 
 	// For the unit tests: `false` behaves like an exported game.
 	void set_run_from_editor(bool p_run_from_editor);
+	// For the unit tests: `true` behaves like a game that already runs.
+	void set_first_frame_done(bool p_first_frame_done);
 
 	DeviceNotificationServer();
 	~DeviceNotificationServer();

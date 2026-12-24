@@ -55,6 +55,7 @@ import androidx.annotation.Keep;
 
 import java.util.Arrays;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * Shows the messages of `DeviceNotificationServer` through the {@link NotificationManager}, plans them with the
@@ -69,6 +70,7 @@ public class GodotDeviceNotifications {
 	private static final String CHANNEL_ID = "godot_device_notifications";
 	private static final String TAG_PREFIX = "godot_device_notifications/";
 	static final String EXTRA_ID = "godot_device_notification_id";
+	private static final String EXTRA_TAP = "godot_device_notification_tap"; // Another one each time a message shows.
 	private static final int REQUEST_POST_NOTIFICATIONS_CODE = 1003;
 
 	// Note: These constants must be in sync with DeviceNotificationServer::PermissionState from "servers/device_notification/device_notification_server.h".
@@ -135,8 +137,12 @@ public class GodotDeviceNotifications {
 		final Intent intent = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
 		if (intent != null) {
 			intent.putExtra(EXTRA_ID, id);
+			intent.putExtra(EXTRA_TAP, UUID.randomUUID().toString());
+			// Two names can have the same hash, and Android does not compare the extras.
 			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-				intent.setIdentifier(id); // Two names can have the same hash.
+				intent.setIdentifier(id);
+			} else {
+				intent.addCategory(TAG_PREFIX + id);
 			}
 			builder.setContentIntent(PendingIntent.getActivity(context, id.hashCode(), intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
 		}
@@ -240,11 +246,13 @@ public class GodotDeviceNotifications {
 	 * Called by the engine on the render thread, as all public methods without another note.
 	 */
 	public boolean show(String id, String title, String text) {
-		if (!show(context, id, title, text)) {
-			return false;
+		synchronized (GodotDeviceNotificationStore.class) { // Else the alarm of the planned one could come in between and replace this one.
+			if (!show(context, id, title, text)) {
+				return false;
+			}
+			removePlanned(context, id);
+			return true;
 		}
-		removePlanned(context, id);
-		return true;
 	}
 
 	/**
@@ -397,6 +405,10 @@ public class GodotDeviceNotifications {
 			return;
 		}
 		intent.removeExtra(EXTRA_ID); // Each tap counts once.
+		final String tap = intent.getStringExtra(EXTRA_TAP);
+		if (tap != null && !GodotDeviceNotificationStore.addTap(context, tap)) {
+			return; // Android has built the activity again, with its old intent.
+		}
 
 		synchronized (openedLock) {
 			if (!engineReady) {

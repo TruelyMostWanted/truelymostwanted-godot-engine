@@ -69,6 +69,12 @@ static bool erase_notification(LocalVector<DeviceNotification> &r_list, const St
 	if (self) {
 		scheduled_changes = 0;
 		permission = DeviceNotificationServer::PERMISSION_STATE_NOT_ASKED;
+		permission_known = false;
+		scheduled_known = false;
+		waited_for_first_answers = false;
+		first_answers = dispatch_group_create();
+		dispatch_group_enter(first_answers); // The permission.
+		dispatch_group_enter(first_answers); // The plan.
 
 		UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
 		if (center.delegate == nil) {
@@ -90,6 +96,18 @@ static bool erase_notification(LocalVector<DeviceNotification> &r_list, const St
 	[self refreshScheduled];
 }
 
+// A script may ask right after the start, before the system has answered. The answers come on another thread. A game that does
+// not use the messages never waits, and a system that stays silent stops the game only once and not for long.
+- (void)waitForFirstAnswers {
+	if (waited_for_first_answers) {
+		return;
+	}
+	waited_for_first_answers = true;
+	if (dispatch_group_wait(first_answers, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC)) != 0) {
+		NSLog(@"The system has not told the state of the device notifications yet.");
+	}
+}
+
 - (void)refreshPermissionState {
 	[[UNUserNotificationCenter currentNotificationCenter] getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
 		MutexLock lock(self->mutex);
@@ -103,6 +121,10 @@ static bool erase_notification(LocalVector<DeviceNotification> &r_list, const St
 			default: // Also the quiet and the short permission: the message shows.
 				self->permission = DeviceNotificationServer::PERMISSION_STATE_GRANTED;
 				break;
+		}
+		if (!self->permission_known) {
+			self->permission_known = true;
+			dispatch_group_leave(self->first_answers);
 		}
 	}];
 }
@@ -131,6 +153,10 @@ static bool erase_notification(LocalVector<DeviceNotification> &r_list, const St
 			MutexLock lock(self->mutex);
 			if (self->scheduled_changes == asked_at) {
 				self->scheduled = planned;
+				if (!self->scheduled_known) {
+					self->scheduled_known = true;
+					dispatch_group_leave(self->first_answers);
+				}
 				return;
 			}
 		}
@@ -180,6 +206,7 @@ static bool erase_notification(LocalVector<DeviceNotification> &r_list, const St
 }
 
 - (bool)cancel:(const String &)identifier {
+	[self waitForFirstAnswers]; // Whether an earlier run of the game has planned it.
 	bool planned = false;
 	{
 		MutexLock lock(mutex);
@@ -200,7 +227,24 @@ static bool erase_notification(LocalVector<DeviceNotification> &r_list, const St
 }
 
 - (void)cancelAll {
+	UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
+
+	// The system knows the plan best, also what an earlier run of the game has planned. Waits for it, so that a message the game
+	// plans right after this call stays.
+	NSMutableArray<NSString *> *pending = [NSMutableArray array];
+	dispatch_semaphore_t answered = dispatch_semaphore_create(0);
+	[center getPendingNotificationRequestsWithCompletionHandler:^(NSArray<UNNotificationRequest *> *requests) {
+		for (UNNotificationRequest *request in requests) {
+			if ([request.content.threadIdentifier isEqualToString:kThreadIdentifier]) { // Not a message of a plugin.
+				[pending addObject:request.identifier];
+			}
+		}
+		dispatch_semaphore_signal(answered);
+	}];
 	NSMutableArray<NSString *> *identifiers = [NSMutableArray array];
+	if (dispatch_semaphore_wait(answered, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC)) == 0) {
+		[identifiers addObjectsFromArray:pending];
+	}
 	{
 		MutexLock lock(mutex);
 		for (const DeviceNotification &notification : scheduled) {
@@ -209,7 +253,6 @@ static bool erase_notification(LocalVector<DeviceNotification> &r_list, const St
 		scheduled.clear();
 		scheduled_changes++;
 	}
-	UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
 	[center removePendingNotificationRequestsWithIdentifiers:identifiers];
 
 	NSDate *called_at = [NSDate date];
@@ -226,11 +269,13 @@ static bool erase_notification(LocalVector<DeviceNotification> &r_list, const St
 }
 
 - (LocalVector<DeviceNotification>)getScheduled {
+	[self waitForFirstAnswers];
 	MutexLock lock(mutex);
 	return LocalVector<DeviceNotification>(scheduled);
 }
 
 - (DeviceNotificationServer::PermissionState)getPermissionState {
+	[self waitForFirstAnswers];
 	MutexLock lock(mutex);
 	return permission;
 }

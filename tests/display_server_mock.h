@@ -61,7 +61,7 @@ private:
 public:
 	bool has_feature(DisplayServerEnums::Feature p_feature) const override;
 
-	String get_name() const override { return "mock"; }
+	String get_name() const override { return plays_headless ? "headless" : "mock"; }
 
 	// You can simulate DisplayServer-events by calling this function.
 	// The events will be delivered to Godot's Input-system.
@@ -116,6 +116,7 @@ public:
 		NOTIFICATION_DEVICE_PHONE,
 	};
 	NotificationDevice notification_device = NOTIFICATION_DEVICE_NONE;
+	bool plays_headless = false; // Has the name of a game without a window.
 	DeviceNotificationServer::PermissionState notification_permission = DeviceNotificationServer::PERMISSION_STATE_NOT_ASKED;
 	int notification_questions = 0;
 	LocalVector<DeviceNotification> phone_shown;
@@ -129,6 +130,18 @@ public:
 	};
 	LocalVector<DesktopToast> desktop_toasts; // The ones that are still shown.
 	int next_toast_number = 0;
+
+	// There is one display server per test case: each subcase starts with a new device.
+	void reset_notification_device(NotificationDevice p_device) {
+		notification_device = p_device;
+		plays_headless = false;
+		notification_permission = DeviceNotificationServer::PERMISSION_STATE_NOT_ASKED;
+		notification_questions = 0;
+		phone_shown.clear();
+		phone_scheduled.clear();
+		desktop_toasts.clear();
+		next_toast_number = 0;
+	}
 
 	static bool erase_notification(LocalVector<DeviceNotification> &r_list, const String &p_id) {
 		for (uint32_t i = 0; i < r_list.size(); i++) {

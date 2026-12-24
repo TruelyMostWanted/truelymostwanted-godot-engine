@@ -44,6 +44,11 @@
 	uint64_t scheduled_changes; // How often the game has changed the plan: an answer from before a change is too old.
 	DeviceNotificationServer::PermissionState permission;
 	String opened_id; // A tap from before the engine was ready.
+	bool permission_known;
+	bool scheduled_known;
+
+	dispatch_group_t first_answers; // Empty when the system has told the permission and the plan once.
+	bool waited_for_first_answers; // Main thread only.
 }
 
 // Created when the app has launched, before the first frame: else the tap that started the game is lost.

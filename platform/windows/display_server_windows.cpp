@@ -888,6 +888,10 @@ String DisplayServerWindows::_get_app_name() const {
 	return appname;
 }
 
+static bool _write_app_id(IPropertyStore *p_store, const PROPVARIANT &p_app_id) {
+	return SUCCEEDED(p_store->SetValue(PKEY_AppUserModel_ID, p_app_id)) && SUCCEEDED(p_store->Commit());
+}
+
 // Windows shows messages only for a program with an entry in the start menu that has its app ID. An entry of another version
 // or program (after an update, or after a run from the editor) is corrected, a right one stays untouched.
 bool DisplayServerWindows::_try_create_shortcut() {
@@ -908,7 +912,7 @@ bool DisplayServerWindows::_try_create_shortcut() {
 
 	bool same_program = false;
 	if (exists && SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&shell_link))) &&
-			SUCCEEDED(shell_link.As(&persist_file)) && SUCCEEDED(persist_file->Load((PCWSTR)cs_path.get_data(), STGM_READ)) && SUCCEEDED(shell_link.As(&prop_store))) {
+			SUCCEEDED(shell_link.As(&persist_file)) && SUCCEEDED(persist_file->Load((PCWSTR)cs_path.get_data(), STGM_READWRITE)) && SUCCEEDED(shell_link.As(&prop_store))) {
 		wchar_t link_path[MAX_PATH] = {};
 		same_program = SUCCEEDED(shell_link->GetPath(link_path, ARRAYSIZE(link_path), nullptr, 0)) && _wcsicmp(link_path, exe_path) == 0;
 
@@ -921,27 +925,25 @@ bool DisplayServerWindows::_try_create_shortcut() {
 		}
 	}
 
-	if (!same_program) {
-		// Start anew: icon, folder and arguments of the old entry belong to the other program.
+	PROPVARIANT app_id;
+	if (FAILED(InitPropVariantFromString((PCWSTR)cs_app_id.get_data(), &app_id))) {
+		return exists;
+	}
+	bool written = same_program && _write_app_id(prop_store.Get(), app_id);
+	if (!written) {
+		// Start anew: icon, folder and arguments of the old entry belong to the other program, or the old entry takes no new app ID.
 		prop_store.Reset();
 		persist_file.Reset();
 		shell_link.Reset();
-		if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&shell_link))) || FAILED(shell_link.As(&persist_file)) || FAILED(shell_link.As(&prop_store))) {
-			return exists;
+		if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&shell_link))) && SUCCEEDED(shell_link.As(&persist_file)) && SUCCEEDED(shell_link.As(&prop_store))) {
+			shell_link->SetPath(exe_path);
+			shell_link->SetArguments(L"");
+			written = _write_app_id(prop_store.Get(), app_id);
 		}
-		shell_link->SetPath(exe_path);
-		shell_link->SetArguments(L"");
 	}
+	PropVariantClear(&app_id);
 
-	PROPVARIANT val;
-	if (FAILED(InitPropVariantFromString((PCWSTR)cs_app_id.get_data(), &val))) {
-		return exists;
-	}
-	prop_store->SetValue(PKEY_AppUserModel_ID, val);
-	prop_store->Commit();
-	PropVariantClear(&val);
-
-	return SUCCEEDED(persist_file->Save((PCWSTR)cs_path.get_data(), TRUE)) || exists;
+	return (written && SUCCEEDED(persist_file->Save((PCWSTR)cs_path.get_data(), TRUE))) || exists;
 }
 
 DisplayServerEnums::NotificationID DisplayServerWindows::send_toast_notification(const String &p_title, const String &p_text, const Ref<Texture2D> &p_image, const Callable &p_callback) {

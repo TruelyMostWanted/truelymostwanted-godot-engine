@@ -131,8 +131,11 @@ void DeviceNotificationServer::_hide_on_desktop(const String &p_id) {
 	}
 }
 
-// The system is done with a message on the desktop: tapped, gone or failed.
+// Something happened to a message on the desktop: tapped, gone from the screen or failed.
 void DeviceNotificationServer::_desktop_event(int p_number, int p_status) {
+	if (p_status == DisplayServerEnums::NOTIFICATION_DISMISSED) {
+		return; // It may wait in the notification center: it can still be tapped, replaced and taken back.
+	}
 	for (uint32_t i = 0; i < shown.size(); i++) {
 		if (shown[i].number == p_number) {
 			const String id = shown[i].id;
@@ -327,7 +330,7 @@ void DeviceNotificationServer::_open_notification(const String &p_id) {
 	last_opened_id = p_id;
 
 	RenderingServer *rendering_server = RenderingServer::get_singleton();
-	if (Engine::get_singleton()->get_process_frames() > 0 || rendering_server == nullptr) {
+	if (first_frame_done || Engine::get_singleton()->get_process_frames() > 0 || rendering_server == nullptr) {
 		emit_signal(SNAME("notification_opened"), p_id);
 		return;
 	}
@@ -346,6 +349,10 @@ void DeviceNotificationServer::_report_first_opened() {
 
 void DeviceNotificationServer::set_run_from_editor(bool p_run_from_editor) {
 	run_from_editor = p_run_from_editor;
+}
+
+void DeviceNotificationServer::set_first_frame_done(bool p_first_frame_done) {
+	first_frame_done = p_first_frame_done;
 }
 
 void DeviceNotificationServer::_bind_methods() {

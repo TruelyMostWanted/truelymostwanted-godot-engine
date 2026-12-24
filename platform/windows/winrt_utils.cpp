@@ -91,6 +91,7 @@ class WinRTNotificationData : public RefCounted {
 	ComPtr<ROToastNotification> nt;
 
 	String temp_file;
+	bool in_notification_center = false; // The time on the screen is over.
 
 	DisplayServerEnums::NotificationID nid = DisplayServerEnums::INVALID_NOTIFICATION_ID;
 	Callable cb;
@@ -184,16 +185,25 @@ private:
 	DisplayServerEnums::NotificationID nid = 0;
 
 public:
-	HRESULT STDMETHODCALLTYPE Invoke(ROToastNotification *, ROToastDismissedEventArgs *) {
+	HRESULT STDMETHODCALLTYPE Invoke(ROToastNotification *, ROToastDismissedEventArgs *p_args) {
+		int32_t reason = 0; // ToastDismissalReason.UserCanceled
+		if (p_args == nullptr || FAILED(p_args->get_Reason(&reason))) {
+			reason = 0;
+		}
+
 		MutexLock lock(noti_mutex);
 		if (!notifications.has(nid)) {
 			return S_OK;
 		}
 		Ref<WinRTNotificationData> cur_nd = notifications[nid];
-		if (cur_nd->cb.is_valid()) {
+		if (cur_nd->cb.is_valid() && !cur_nd->in_notification_center) { // Reported once, not again when it leaves the notification center.
 			cur_nd->cb.call_deferred(nid, DisplayServerEnums::NOTIFICATION_DISMISSED);
 		}
-		notifications.erase(nid);
+		if (reason == 2) { // ToastDismissalReason.TimedOut
+			cur_nd->in_notification_center = true; // It can still be tapped and hidden there.
+		} else {
+			notifications.erase(nid);
+		}
 		return S_OK;
 	}
 

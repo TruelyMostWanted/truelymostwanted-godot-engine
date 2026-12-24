@@ -59,7 +59,7 @@ struct Device {
 	// An exported game, unless `p_run_from_editor`.
 	Device(DisplayServerMock::NotificationDevice p_device, bool p_run_from_editor = false) {
 		screen = static_cast<DisplayServerMock *>(DisplayServer::get_singleton());
-		screen->notification_device = p_device;
+		screen->reset_notification_device(p_device);
 		server = memnew(DeviceNotificationServer);
 		server->set_run_from_editor(p_run_from_editor);
 		SIGNAL_WATCH(server, "permission_answered");
@@ -74,6 +74,7 @@ struct Device {
 		SIGNAL_UNWATCH(server, "permission_answered");
 		SIGNAL_UNWATCH(server, "notification_opened");
 		memdelete(server);
+		screen->reset_notification_device(DisplayServerMock::NOTIFICATION_DEVICE_NONE);
 	}
 
 	void allow() {
@@ -302,19 +303,29 @@ TEST_CASE("[SceneTree][DeviceNotificationServer] REQ-10 Without the permission n
 
 TEST_CASE("[SceneTree][DeviceNotificationServer] REQ-11 The script hears which message was tapped") {
 	SUBCASE("Before the end of the first frame the tap waits") {
-		if (Engine::get_singleton()->get_process_frames() == 0) {
-			Device device(DisplayServerMock::NOTIFICATION_DEVICE_PHONE);
-			CHECK(device.server->get_last_opened_id().is_empty());
-			device.server->post_notification_opened("farm/carrots");
-			flush();
-			SIGNAL_CHECK_FALSE("notification_opened");
-			CHECK(device.server->get_last_opened_id() == "farm/carrots");
+		REQUIRE(Engine::get_singleton()->get_process_frames() == 0);
+		Device device(DisplayServerMock::NOTIFICATION_DEVICE_PHONE);
+		CHECK(device.server->get_last_opened_id().is_empty());
+		device.server->post_notification_opened("farm/carrots");
+		flush();
+		SIGNAL_CHECK_FALSE("notification_opened");
+		CHECK(device.server->get_last_opened_id() == "farm/carrots");
 
-			RenderingServer::get_singleton()->emit_signal("frame_post_draw");
-			SIGNAL_CHECK("notification_opened", { { "farm/carrots" } });
-			RenderingServer::get_singleton()->emit_signal("frame_post_draw");
-			SIGNAL_CHECK_FALSE("notification_opened");
-		}
+		RenderingServer::get_singleton()->emit_signal("frame_post_draw");
+		SIGNAL_CHECK("notification_opened", { { "farm/carrots" } });
+		RenderingServer::get_singleton()->emit_signal("frame_post_draw");
+		SIGNAL_CHECK_FALSE("notification_opened");
+	}
+	SUBCASE("In a running game it comes at once") {
+		Device device(DisplayServerMock::NOTIFICATION_DEVICE_PHONE);
+		device.server->set_first_frame_done(true);
+		device.server->post_notification_opened("farm/carrots");
+		SIGNAL_CHECK_FALSE("notification_opened");
+		flush();
+		SIGNAL_CHECK("notification_opened", { { "farm/carrots" } });
+		CHECK(device.server->get_last_opened_id() == "farm/carrots");
+		RenderingServer::get_singleton()->emit_signal("frame_post_draw");
+		SIGNAL_CHECK_FALSE("notification_opened");
 	}
 	SUBCASE("Desktop: the number leads back to the name") {
 		Device device(DisplayServerMock::NOTIFICATION_DEVICE_DESKTOP);
@@ -328,6 +339,38 @@ TEST_CASE("[SceneTree][DeviceNotificationServer] REQ-11 The script hears which m
 		RenderingServer::get_singleton()->emit_signal("frame_post_draw");
 		SIGNAL_CHECK("notification_opened", { { "farm/market" } });
 		CHECK(device.server->get_last_opened_id() == "farm/market");
+	}
+}
+
+TEST_CASE("[SceneTree][DeviceNotificationServer] A message in the notification center of the desktop is not forgotten") {
+	Device device(DisplayServerMock::NOTIFICATION_DEVICE_DESKTOP);
+	device.allow();
+	device.server->set_first_frame_done(true);
+	CHECK(device.server->show_notification("farm/market", "The market opens", "") == OK);
+	REQUIRE(device.screen->desktop_toasts.size() == 1);
+	// Its time on the screen is over.
+	const DisplayServerMock::DesktopToast toast = device.screen->desktop_toasts[0];
+	toast.callback.call(toast.number, DisplayServerEnums::NOTIFICATION_DISMISSED);
+	SIGNAL_CHECK_FALSE("notification_opened");
+
+	SUBCASE("REQ-11 The tap is heard, once") {
+		toast.callback.call(toast.number, DisplayServerEnums::NOTIFICATION_ACTIVATED);
+		SIGNAL_CHECK("notification_opened", { { "farm/market" } });
+		toast.callback.call(toast.number, DisplayServerEnums::NOTIFICATION_ACTIVATED);
+		SIGNAL_CHECK_FALSE("notification_opened");
+	}
+	SUBCASE("REQ-5 The same name replaces it") {
+		CHECK(device.server->show_notification("farm/market", "The market closes", "") == OK);
+		REQUIRE(device.screen->desktop_toasts.size() == 1);
+		CHECK(device.screen->desktop_toasts[0].title == "The market closes");
+	}
+	SUBCASE("REQ-6 It is taken back by its name") {
+		device.server->cancel_notification("farm/market");
+		CHECK(device.screen->desktop_toasts.is_empty());
+	}
+	SUBCASE("REQ-6 It is taken back with all") {
+		device.server->cancel_all_notifications();
+		CHECK(device.screen->desktop_toasts.is_empty());
 	}
 }
 
@@ -473,16 +516,33 @@ TEST_CASE("[SceneTree][DeviceNotificationServer] REQ-18 The editor and another t
 	CHECK(device.screen->phone_shown.is_empty());
 }
 
+TEST_CASE("[SceneTree][DeviceNotificationServer] REQ-18 A headless game sends nothing") {
+	Device device(DisplayServerMock::NOTIFICATION_DEVICE_PHONE);
+	device.allow();
+	CHECK(device.server->is_supported());
+	device.screen->plays_headless = true;
+	CHECK_FALSE(device.server->is_supported());
+	CHECK_FALSE(device.server->is_scheduling_supported());
+	CHECK(device.server->get_permission_state() == DeviceNotificationServer::PERMISSION_STATE_DENIED);
+	CHECK(device.plan("farm/carrots") == ERR_UNAVAILABLE);
+	CHECK(device.server->show_notification("farm/market", "The market opens", "") == ERR_UNAVAILABLE);
+	device.server->request_permission();
+	flush();
+	SIGNAL_CHECK("permission_answered", { { false } });
+	CHECK(device.screen->notification_questions == 0);
+	CHECK(device.screen->phone_scheduled.is_empty());
+	CHECK(device.screen->phone_shown.is_empty());
+}
+
 TEST_CASE("[DeviceNotificationServer] REQ-18 Without a window nothing is supported") {
 	// No display server in this test, as good as no window.
 	DeviceNotificationServer *server = DeviceNotificationServer::get_singleton();
 	REQUIRE(server != nullptr);
-	if (DisplayServer::get_singleton() == nullptr) {
-		CHECK_FALSE(server->is_supported());
-		CHECK(server->show_notification("farm/market", "The market opens", "") == ERR_UNAVAILABLE);
-		CHECK_FALSE(server->cancel_notification("farm/market"));
-		server->cancel_all_notifications();
-	}
+	REQUIRE(DisplayServer::get_singleton() == nullptr);
+	CHECK_FALSE(server->is_supported());
+	CHECK(server->show_notification("farm/market", "The market opens", "") == ERR_UNAVAILABLE);
+	CHECK_FALSE(server->cancel_notification("farm/market"));
+	server->cancel_all_notifications();
 }
 
 } // namespace TestDeviceNotificationServer
