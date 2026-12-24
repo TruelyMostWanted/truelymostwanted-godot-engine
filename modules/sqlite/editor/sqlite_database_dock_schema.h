@@ -166,6 +166,8 @@ public:
 	static PackedStringArray get_view_names(const Ref<SQLiteDatabase> &p_database);
 	static PackedStringArray get_index_names(const Ref<SQLiteDatabase> &p_database, const String &p_table);
 	static PackedStringArray get_trigger_names(const Ref<SQLiteDatabase> &p_database, const String &p_table);
+	// The table or view a CREATE TRIGGER statement belongs to.
+	static String get_trigger_table(const String &p_sql);
 
 	static Error create_table(const Ref<SQLiteDatabase> &p_database, const String &p_table, const Vector<ColumnSpec> &p_columns, String &r_message);
 	static Error rename_table(const Ref<SQLiteDatabase> &p_database, const String &p_table, const String &p_new_name, String &r_message);
@@ -176,15 +178,10 @@ public:
 	static Error delete_table(const Ref<SQLiteDatabase> &p_database, const String &p_table, String &r_message);
 	static Error add_column(const Ref<SQLiteDatabase> &p_database, const String &p_table, const ColumnSpec &p_column, String &r_message);
 	static Error rename_column(const Ref<SQLiteDatabase> &p_database, const String &p_table, const String &p_column, const String &p_new_name, String &r_message);
-	static Error delete_column(const Ref<SQLiteDatabase> &p_database, const String &p_table, const String &p_column, String &r_message);
-	// Builds the table again with `p_columns` (in the new order, with new keys, not empty and defaults) in one transaction. A
-	// column with the `old_names` entry at the same index keeps its values: the old name, empty for a new column. `p_convert`
-	// casts the values to the new type, values that do not convert become NULL.
-	static Error rebuild_table(const Ref<SQLiteDatabase> &p_database, const String &p_table, const Vector<ColumnSpec> &p_columns, const PackedStringArray &p_old_names, String &r_message);
 
 	// Tries a rebuild with `p_columns` on the structure in memory. Nothing is written and no row is read. `p_old_names` holds the
 	// name of each column today, empty for a new one; a column missing there is deleted. Only what differs from get_columns()
-	// changes. A table that is missing or cannot be written back exactly gives a `refusal`.
+	// changes. Values that do not convert to a new type become NULL. A table that is missing or cannot be written back exactly gives a `refusal`.
 	static TableChangePlan plan_rebuild(const Ref<SQLiteDatabase> &p_database, const String &p_table, const Vector<ColumnSpec> &p_columns, const PackedStringArray &p_old_names);
 	static TableChangePlan plan_delete_column(const Ref<SQLiteDatabase> &p_database, const String &p_table, const String &p_column);
 	// Runs a plan in one transaction, an error changes nothing. ERR_UNAVAILABLE: the plan is refused or blocked. ERR_BUSY: the

@@ -1000,6 +1000,17 @@ PackedStringArray SQLiteDatabaseDockSchema::get_trigger_names(const Ref<SQLiteDa
 	return _dock_schema_object_names(p_database, "trigger", p_table);
 }
 
+String SQLiteDatabaseDockSchema::get_trigger_table(const String &p_sql) {
+	const LocalVector<DockSchemaToken> tokens = _dock_schema_tokenize(p_sql);
+	for (uint32_t i = 0; i + 1 < tokens.size(); i++) {
+		if (tokens[i].word == "ON") {
+			const bool has_schema = i + 3 < tokens.size() && tokens[i + 2].kind == '.';
+			return _dock_schema_name_of(p_sql, tokens[has_schema ? i + 3 : i + 1]);
+		}
+	}
+	return String();
+}
+
 // Runs the statements in one transaction; any error rolls everything back.
 static Error _dock_schema_run(const Ref<SQLiteDatabase> &p_database, const PackedStringArray &p_statements, String &r_message) {
 	ERR_FAIL_COND_V(p_database.is_null(), ERR_INVALID_PARAMETER);
@@ -1221,29 +1232,6 @@ Error SQLiteDatabaseDockSchema::rename_column(const Ref<SQLiteDatabase> &p_datab
 	return _dock_schema_run(p_database, statements, r_message);
 }
 
-Error SQLiteDatabaseDockSchema::delete_column(const Ref<SQLiteDatabase> &p_database, const String &p_table, const String &p_column, String &r_message) {
-	Vector<ColumnSpec> specs = get_columns(p_database, p_table);
-	PackedStringArray old_names;
-	bool is_key = false;
-	for (int i = 0; i < specs.size(); i++) {
-		if (specs[i].name == p_column) {
-			is_key = specs[i].is_primary();
-			specs.remove_at(i);
-			break;
-		}
-	}
-	for (const ColumnSpec &spec : specs) {
-		old_names.push_back(spec.name);
-	}
-	if (is_key) {
-		// DROP COLUMN refuses a key column; the table is built again without it.
-		return rebuild_table(p_database, p_table, specs, old_names, r_message);
-	}
-	PackedStringArray statements;
-	statements.push_back("ALTER TABLE " + quote(p_table) + " DROP COLUMN " + quote(p_column) + ";");
-	return _dock_schema_run(p_database, statements, r_message);
-}
-
 static String _dock_schema_affinity_key(const String &p_type) {
 	switch (SQLiteColumn::get_affinity_for_type(p_type)) {
 		case SQLiteColumn::AFFINITY_INTEGER:
@@ -1450,35 +1438,6 @@ static Error _dock_schema_run_plan(const Ref<SQLiteDatabase> &p_database, const 
 static String _dock_schema_source_sql(const SQLiteDatabaseDockSchema::ColumnSpec &p_old, const String &p_type) {
 	const bool same_kind = _dock_schema_affinity_key(p_old.type) == _dock_schema_affinity_key(p_type);
 	return same_kind ? SQLiteDatabaseDockSchema::quote(p_old.name) : SQLiteDatabaseDockSchema::build_conversion_sql(p_old.name, p_type);
-}
-
-Error SQLiteDatabaseDockSchema::rebuild_table(const Ref<SQLiteDatabase> &p_database, const String &p_table, const Vector<ColumnSpec> &p_columns, const PackedStringArray &p_old_names, String &r_message) {
-	ERR_FAIL_COND_V(p_database.is_null() || p_old_names.size() != p_columns.size(), ERR_INVALID_PARAMETER);
-	const Vector<ColumnSpec> old_specs = get_columns(p_database, p_table);
-
-	// Indexes and triggers of the table are created again after the rebuild; one that names a lost column stops it.
-	PackedStringArray extras;
-	const TypedArray<Dictionary> objects = p_database->query("SELECT sql FROM sqlite_master WHERE tbl_name = ? AND type IN ('index', 'trigger') AND sql IS NOT NULL;", varray(p_table));
-	for (int i = 0; i < objects.size(); i++) {
-		extras.push_back(String(Dictionary(objects[i])["sql"]));
-	}
-
-	String temporary = p_table + "__rebuild";
-	while (p_database->has_table(temporary)) {
-		temporary += "_";
-	}
-	TableChangePlan plan;
-	plan.table = p_table;
-	plan.create_sql = build_create_sql(temporary, p_columns);
-	plan.kept_sql = extras;
-	for (int i = 0; i < p_columns.size(); i++) {
-		const int old = p_old_names[i].is_empty() ? -1 : _dock_schema_find_column(old_specs, p_old_names[i]);
-		if (old >= 0) {
-			plan.target_columns.push_back(p_columns[i].name);
-			plan.source_sql.push_back(_dock_schema_source_sql(old_specs[old], p_columns[i].type));
-		}
-	}
-	return _dock_schema_run_plan(p_database, plan, r_message);
 }
 
 // ---- The plan of a rebuild (#1617) ----

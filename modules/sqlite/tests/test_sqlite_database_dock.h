@@ -33,6 +33,7 @@
 #ifdef TOOLS_ENABLED
 
 #include "../editor/data_save_in_sqlite_database_dialog.h"
+#include "../editor/sqlite_database_dock_prompts.h"
 #include "../editor/sqlite_database_dock_rows.h"
 #include "../editor/sqlite_database_dock_schema.h"
 #include "../editor/sqlite_new_table_dialog.h"
@@ -50,6 +51,9 @@
 #include "core/os/os.h"
 #include "scene/gui/data_table_grid.h"
 #include "scene/gui/label.h"
+#include "scene/gui/option_button.h"
+#include "scene/gui/panel_container.h"
+#include "scene/gui/scroll_container.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "tests/test_macros.h"
@@ -120,7 +124,7 @@ TEST_CASE("[SQLiteDatabaseDock] rebuild_table reorders, retypes and keeps the va
 	old_names.push_back("a");
 	old_names.push_back("b");
 	String message;
-	REQUIRE(SQLiteDatabaseDockSchema::rebuild_table(database, "t", rebuilt, old_names, message) == OK);
+	REQUIRE(SQLiteDatabaseDockSchema::rebuild_table(database, SQLiteDatabaseDockSchema::plan_rebuild(database, "t", rebuilt, old_names), message) == OK);
 
 	const Vector<SQLiteDatabaseDockSchema::ColumnSpec> after = SQLiteDatabaseDockSchema::get_columns(database, "t");
 	REQUIRE(after.size() == 3);
@@ -529,7 +533,7 @@ TEST_CASE("[SQLiteDatabaseDock] Columns: add, rename and delete keep the values 
 	String message;
 	REQUIRE_MESSAGE(SQLiteDatabaseDockSchema::add_column(database, "items", weight, message) == OK, message);
 	REQUIRE_MESSAGE(SQLiteDatabaseDockSchema::rename_column(database, "items", "name", "title", message) == OK, message);
-	REQUIRE_MESSAGE(SQLiteDatabaseDockSchema::delete_column(database, "items", "hp", message) == OK, message);
+	REQUIRE_MESSAGE(SQLiteDatabaseDockSchema::rebuild_table(database, SQLiteDatabaseDockSchema::plan_delete_column(database, "items", "hp"), message) == OK, message);
 	const Vector<SQLiteDatabaseDockSchema::ColumnSpec> after = SQLiteDatabaseDockSchema::get_columns(database, "items");
 	REQUIRE(after.size() == 3);
 	CHECK(after[1].name == "title");
@@ -745,7 +749,7 @@ TEST_CASE("[SQLiteDatabaseDock] A failed rebuild of a table with UNIQUE, CHECK a
 		old_names.push_back(column.name);
 	}
 	String message;
-	CHECK(SQLiteDatabaseDockSchema::rebuild_table(database, "t", rebuilt, old_names, message) != OK);
+	CHECK(SQLiteDatabaseDockSchema::rebuild_table(database, SQLiteDatabaseDockSchema::plan_rebuild(database, "t", rebuilt, old_names), message) != OK);
 	CHECK_FALSE(message.is_empty());
 	CHECK_FALSE(database->is_in_transaction());
 	CHECK(Dictionary(database->query("SELECT sql FROM sqlite_master WHERE name = 't';")[0])["sql"] == Variant(sql_before));
@@ -771,7 +775,7 @@ static Error _move_last_column(const Ref<SQLiteDatabase> &p_database, const Stri
 	for (const SQLiteDatabaseDockSchema::ColumnSpec &column : columns) {
 		old_names.push_back(column.name);
 	}
-	return SQLiteDatabaseDockSchema::rebuild_table(p_database, p_table, columns, old_names, r_message);
+	return SQLiteDatabaseDockSchema::rebuild_table(p_database, SQLiteDatabaseDockSchema::plan_rebuild(p_database, p_table, columns, old_names), r_message);
 }
 
 TEST_CASE("[SQLiteDatabaseDock] A column moves while a view reads the table (#1687)") {
@@ -812,14 +816,24 @@ TEST_CASE("[SQLiteDatabaseDock] A column moves in a table whose default is an ex
 	database->close();
 }
 
-// Deleting the key `id` of `swords` has to fail, to name p_named and to change nothing.
-static void _check_key_stays(const String &p_file, const String &p_sql, const String &p_named) {
+// The plan that deletes the key `id` of `swords` has to name p_named and to change nothing. What belongs to the table goes only
+// with the OK (REQ-7, #1617), what belongs to others blocks the plan.
+static void _check_key_stays(const String &p_file, const String &p_sql, const String &p_named, bool p_blocked) {
 	Ref<SQLiteDatabase> database = _open_fresh(p_file);
 	REQUIRE(database->execute("CREATE TABLE swords (id INTEGER PRIMARY KEY, name, price); INSERT INTO swords VALUES (1, 'Dagger', 5);" + p_sql) == OK);
 	const Array before = database->query("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY name;");
-	String message;
-	CHECK(SQLiteDatabaseDockSchema::delete_column(database, "swords", "id", message) != OK);
-	CHECK_MESSAGE(message.contains(p_named), message);
+	const SQLiteDatabaseDockSchema::TableChangePlan plan = SQLiteDatabaseDockSchema::plan_delete_column(database, "swords", "id");
+	CHECK(plan.refusal == "");
+	CHECK(plan.is_possible() != p_blocked);
+	bool named = false;
+	for (const SQLiteDatabaseDockSchema::TablePart &part : p_blocked ? plan.blocked_by : plan.removed) {
+		named = named || part.name == p_named;
+	}
+	CHECK(named);
+	if (p_blocked) {
+		String message;
+		CHECK(SQLiteDatabaseDockSchema::rebuild_table(database, plan, message) == ERR_UNAVAILABLE);
+	}
 	CHECK_FALSE(database->is_in_transaction());
 	CHECK(Array(database->query("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY name;")) == before);
 	CHECK(_count(database, "SELECT 1 FROM swords WHERE id = 1;") == 1);
@@ -827,16 +841,16 @@ static void _check_key_stays(const String &p_file, const String &p_sql, const St
 	database->close();
 }
 
-TEST_CASE("[SQLiteDatabaseDock] A key an index uses is not deleted, the message names the index (#1687)") {
-	_check_key_stays("dock_1687_key_index.db", "CREATE INDEX by_id ON swords (id, name);", "by_id");
+TEST_CASE("[SQLiteDatabaseDock] A key an index uses is not deleted unasked, the plan names the index (#1687)") {
+	_check_key_stays("dock_1687_key_index.db", "CREATE INDEX by_id ON swords (id, name);", "by_id", false);
 }
 
-TEST_CASE("[SQLiteDatabaseDock] A key a trigger of the table uses is not deleted, the message names the trigger (#1687)") {
-	_check_key_stays("dock_1687_key_trigger.db", "CREATE TRIGGER priced AFTER INSERT ON swords BEGIN UPDATE swords SET price = 1 WHERE id = new.id; END;", "priced");
+TEST_CASE("[SQLiteDatabaseDock] A key a trigger of the table uses is not deleted unasked, the plan names the trigger (#1687)") {
+	_check_key_stays("dock_1687_key_trigger.db", "CREATE TRIGGER priced AFTER INSERT ON swords BEGIN UPDATE swords SET price = 1 WHERE id = new.id; END;", "priced", false);
 }
 
-TEST_CASE("[SQLiteDatabaseDock] A key another table points to is not deleted, the message names the table (#1687)") {
-	_check_key_stays("dock_1687_key_reference.db", "CREATE TABLE loot (sword_id REFERENCES swords(id));", "loot");
+TEST_CASE("[SQLiteDatabaseDock] A key another table points to is not deleted, the plan names the table (#1687)") {
+	_check_key_stays("dock_1687_key_reference.db", "CREATE TABLE loot (sword_id REFERENCES swords(id));", "loot", true);
 }
 
 TEST_CASE("[SQLiteDatabaseDock] Only a script that changes data asks first (#877 Y3)") {
@@ -2194,6 +2208,146 @@ TEST_CASE("[SQLiteDatabaseDock] REQ-15 The plan does not wait for the rows (#161
 	}
 	print_line(vformat("REQ-15 plan_rebuild(): Expected (0 rows) | Measured (1,000,000 rows): %d us | %d us", expected, measured));
 	CHECK(measured < expected + 10000); // Reading the rows once takes longer than these 10 ms.
+}
+
+// ---- The question before a rebuild (#1617) ----
+
+static void _add_shown_texts(const Node *p_node, PackedStringArray &r_texts) {
+	for (int i = 0; i < p_node->get_child_count(false); i++) {
+		const Control *control = Object::cast_to<Control>(p_node->get_child(i, false));
+		if (control && control->is_visible()) {
+			const Label *label = Object::cast_to<Label>(control);
+			if (label) {
+				r_texts.push_back(label->get_text());
+			}
+			_add_shown_texts(control, r_texts);
+		}
+	}
+}
+
+// Title, the texts from top to bottom, then the buttons in [].
+static String _get_shown(ConfirmationDialog *p_dialog) {
+	PackedStringArray texts;
+	texts.push_back(p_dialog->get_title());
+	_add_shown_texts(p_dialog, texts);
+	if (p_dialog->get_cancel_button()->is_visible()) {
+		texts.push_back("[Cancel]");
+	}
+	texts.push_back("[" + p_dialog->get_ok_button()->get_text() + "]");
+	return String("\n").join(texts);
+}
+
+static String _ask_delete(const Ref<SQLiteDatabase> &p_database, const String &p_column, const String &p_reason) {
+	SQLiteDatabaseDockRebuildDialog *dialog = memnew(SQLiteDatabaseDockRebuildDialog);
+	dialog->popup_for("Delete Column", p_reason, "Delete Column", SQLiteDatabaseDockSchema::plan_delete_column(p_database, "swords", p_column));
+	const String shown = _get_shown(dialog);
+	memdelete(dialog);
+	return shown;
+}
+
+TEST_CASE("[Editor][SQLiteDatabaseDock] REQ-6 The question says that all rules stay (#1617)") {
+	const Ref<SQLiteDatabase> database = _open_with(SWORDS_SQL);
+	const Array before = _get_structure(database);
+	SQLiteDatabaseDockRebuildDialog *dialog = memnew(SQLiteDatabaseDockRebuildDialog);
+	dialog->popup_for("Rebuild Table", "The column price moves.", "Rebuild Table", _plan_move(database, "swords"));
+	CHECK(_get_shown(dialog) == "Rebuild Table\nThe column price moves.\nThis rebuilds the table swords.\nAll rules stay.\nThis cannot be undone.\n[Cancel]\n[Rebuild Table]");
+	memdelete(dialog);
+	CHECK(_get_structure(database) == before); // The dialog runs nothing.
+}
+
+TEST_CASE("[Editor][SQLiteDatabaseDock] REQ-7 The question names what goes with a deleted column (#1617)") {
+	const Ref<SQLiteDatabase> database = _open_with(String(SWORDS_SQL) + "CREATE INDEX swords_shop ON swords (shop_id); CREATE TRIGGER sold AFTER UPDATE OF shop_id ON swords BEGIN SELECT 1; END;");
+	CHECK(_ask_delete(database, "shop_id", "Delete it?") == "Delete Column\nDelete it?\nThese parts of swords use it and go too:\nRule\nREFERENCES shops(id) ON DELETE CASCADE\nRule\nUNIQUE (price, shop_id)\nIndex\nswords_shop\nTrigger\nsold\nAll other rules stay.\nThis cannot be undone.\n[Cancel]\n[Delete Column]");
+}
+
+TEST_CASE("[Editor][SQLiteDatabaseDock] REQ-9 A blocked change names the view, trigger or table and leaves only Close (#1617)") {
+	const Ref<SQLiteDatabase> database = _open_with(R"(CREATE TABLE swords (id INTEGER PRIMARY KEY, price REAL);
+CREATE TABLE loot (sword_id INTEGER REFERENCES swords(id));
+CREATE VIEW cheap_swords AS SELECT id FROM swords WHERE price < 10;
+CREATE TRIGGER loot_added AFTER INSERT ON "loot" BEGIN UPDATE swords SET price = 0; END;)");
+	const String tail = "\nChange or delete them in the Query tab first.\n[Close]";
+	CHECK(_ask_delete(database, "price", "The column price cannot be deleted.") == "Delete Column\nThe column price cannot be deleted.\nOther parts of the database use it:\nView\ncheap_swords\nTrigger\nloot_added (table loot)" + tail);
+	CHECK(_ask_delete(_open_with("CREATE TABLE swords (id INTEGER PRIMARY KEY, price REAL); CREATE TABLE loot (sword_id INTEGER REFERENCES swords(id));"), "id", "No.") == "Delete Column\nNo.\nOther parts of the database use it:\nForeign key\nREFERENCES swords(id) (table loot)" + tail);
+}
+
+TEST_CASE("[Editor][SQLiteDatabaseDock] REQ-10 A refused table shows the part and leaves only Close (#1617)") {
+	const Ref<SQLiteDatabase> database = _open_with("CREATE VIRTUAL TABLE notes USING fts5(title, body); CREATE TABLE swords (id INTEGER PRIMARY KEY, price REAL);");
+	SQLiteDatabaseDockRebuildDialog *dialog = memnew(SQLiteDatabaseDockRebuildDialog);
+	dialog->popup_for("Rebuild Table", "The column body moves.", "Rebuild Table", _plan_move(database, "notes"));
+	CHECK(_get_shown(dialog) == "Rebuild Table\nThe dock cannot rebuild the table notes.\nIt does not understand this part:\nTable\nCREATE VIRTUAL TABLE ... USING fts5\nNothing was changed. Use the Query tab for this table.\n[Close]");
+	// The same dialog asks again after a refusal.
+	dialog->popup_for("Rebuild Table", "The column price moves.", "Rebuild Table", _plan_move(database, "swords"));
+	CHECK(_get_shown(dialog) == "Rebuild Table\nThe column price moves.\nThis rebuilds the table swords.\nAll rules stay.\nThis cannot be undone.\n[Cancel]\n[Rebuild Table]");
+	memdelete(dialog);
+}
+
+TEST_CASE("[Editor][SQLiteDatabaseDock] REQ-8 REQ-13 Change Type follows the chosen type and gives the plan (#1617)") {
+	const String path = _make_database("dock_1617_change_type.db", "CREATE TABLE swords (id INTEGER PRIMARY KEY AUTOINCREMENT, price TEXT); INSERT INTO swords VALUES (1, '5'), (2, 'much');");
+	Ref<SQLiteDatabase> database;
+	database.instantiate();
+	REQUIRE(database->open(path) == OK);
+	const Vector<SQLiteDatabaseDockSchema::ColumnSpec> columns = SQLiteDatabaseDockSchema::get_columns(database, "swords");
+	SQLiteDatabaseDockChangeTypeDialog *dialog = memnew(SQLiteDatabaseDockChangeTypeDialog);
+	const TypedArray<Node> options = dialog->find_children("*", "OptionButton", true, false);
+	REQUIRE(options.size() == 1);
+	OptionButton *to_option = Object::cast_to<OptionButton>(options[0]);
+	auto choose = [&](const String &p_type) {
+		to_option->select(SQLiteDatabaseDockSchema::get_type_names().find(p_type));
+		to_option->emit_signal(SceneStringName(item_selected), to_option->get_selected());
+	};
+
+	dialog->popup_for(path, "swords", columns, "id");
+	choose("TEXT");
+	CHECK(_get_shown(dialog).ends_with("This rebuilds the table swords.\nAll 2 values convert.\nThis cannot stay:\nRule\nAUTOINCREMENT\nAll other rules stay.\nThis cannot be undone.\n[Cancel]\n[Rebuild Table]"));
+	choose("INTEGER");
+	CHECK(_get_shown(dialog).ends_with("\nAll rules stay.\nThis cannot be undone.\n[Cancel]\n[Rebuild Table]"));
+
+	dialog->popup_for(path, "swords", columns, "price");
+	choose("REAL");
+	CHECK(_get_shown(dialog).contains("1 of 2 values cannot be converted and become NULL: \"much\"."));
+	_run_plan(database, dialog->get_plan());
+	CHECK(_count(database, "SELECT 1 FROM swords WHERE id = 1 AND price = 5.0 AND typeof(price) = 'real';") == 1);
+
+	// A change while the dialog is open: another type makes a new plan, but it is still as old as the dialog.
+	dialog->popup_for(path, "swords", SQLiteDatabaseDockSchema::get_columns(database, "swords"), "price");
+	REQUIRE(database->execute("ALTER TABLE swords ADD COLUMN hp INTEGER;") == OK);
+	choose("TEXT");
+	String message;
+	CHECK(SQLiteDatabaseDockSchema::rebuild_table(database, dialog->get_plan(), message) == ERR_BUSY);
+	CHECK(message == "The database changed in the meantime. Nothing was changed here. Try again.");
+	CHECK(SQLiteDatabaseDockSchema::get_columns(database, "swords").size() == 3);
+	memdelete(dialog);
+	database->close();
+}
+
+TEST_CASE("[Editor][SQLiteDatabaseDock] More than six lines scroll, a line shows its full SQL as tooltip (#1617)") {
+	String sql = "CREATE TABLE swords (id INTEGER PRIMARY KEY, price REAL);";
+	for (int i = 0; i < 9; i++) {
+		sql += vformat("CREATE INDEX by_price_%d ON swords (price, id);", i);
+	}
+	const Ref<SQLiteDatabase> database = _open_with(sql);
+	SQLiteDatabaseDockRebuildDialog *dialog = memnew(SQLiteDatabaseDockRebuildDialog);
+	dialog->popup_for("Delete Column", "Delete it?", "Delete Column", SQLiteDatabaseDockSchema::plan_delete_column(database, "swords", "price"));
+	ScrollContainer *list = nullptr;
+	const TypedArray<Node> scrolls = dialog->find_children("*", "ScrollContainer", true, false);
+	for (int i = 0; i < scrolls.size(); i++) {
+		ScrollContainer *scroll = Object::cast_to<ScrollContainer>(scrolls[i]);
+		list = Object::cast_to<PanelContainer>(scroll->get_parent()) ? scroll : list;
+	}
+	REQUIRE(list != nullptr);
+	const Control *lines = Object::cast_to<Control>(list->get_child(0, false));
+	REQUIRE(lines->get_child_count() == 9);
+	CHECK(list->get_custom_minimum_size().y > 0);
+	CHECK(list->get_custom_minimum_size().y < lines->get_combined_minimum_size().y);
+	CHECK(Object::cast_to<Control>(lines->get_child(8)->get_child(1))->get_tooltip_text() == "CREATE INDEX by_price_8 ON swords (price, id)");
+	memdelete(dialog);
+}
+
+TEST_CASE("[SQLiteDatabaseDock] The table of a trigger is read from its statement (#1617)") {
+	using Schema = SQLiteDatabaseDockSchema;
+	CHECK(Schema::get_trigger_table("CREATE TRIGGER a AFTER INSERT ON loot BEGIN SELECT 1; END") == "loot");
+	CHECK(Schema::get_trigger_table("CREATE TRIGGER \"on\" /* ON x */ AFTER UPDATE OF a, b ON main.\"my loot\" BEGIN SELECT 1; END") == "my loot");
+	CHECK(Schema::get_trigger_table("CREATE TABLE loot (id)") == "");
 }
 
 } // namespace TestSQLiteDatabaseDock
