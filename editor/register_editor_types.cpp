@@ -97,6 +97,7 @@
 #include "editor/inspector/audio_bus_settings_editor_plugin.h"
 #include "editor/inspector/audio_device_property.h"
 #include "editor/inspector/audio_stream_info_editor_plugin.h"
+#include "editor/inspector/audio_stream_transition_editor_plugin.h"
 #include "editor/inspector/clock_inspector_plugin.h"
 #include "editor/inspector/data_file_inspector_plugin.h"
 #include "editor/inspector/editor_context_menu_plugin.h"
@@ -300,6 +301,7 @@ void register_editor_types() {
 	EditorPlugins::add_by_type<InputActionEditorPlugin>();
 	EditorPlugins::add_by_type<AudioStreamRandomizerEditorPlugin>();
 	EditorPlugins::add_by_type<AudioStreamInfoEditorPlugin>();
+	EditorPlugins::add_by_type<AudioStreamTransitionEditorPlugin>();
 	EditorPlugins::add_by_type<BitMapEditorPlugin>();
 	EditorPlugins::add_by_type<ControlEditorPlugin>();
 	EditorPlugins::add_by_type<CurveEditorPlugin>();

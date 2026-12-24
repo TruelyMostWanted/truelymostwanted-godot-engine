@@ -33,6 +33,8 @@ function GodotSampleDriver(audioContext, positionWorkletPath) {
 	let ctx = audioContext;
 	/** @type {?Promise} */
 	let audioPositionWorkletPromise = ctx.audioWorklet ? ctx.audioWorklet.addModule(positionWorkletPath) : null;
+	/** @type {boolean} */
+	const hasPositionWorklet = Boolean(ctx.audioWorklet); // Unavailable outside secure contexts.
 	/** @type {!Array<AudioWorkletNode>} */
 	const audioPositionWorkletNodes = [];
 
@@ -299,12 +301,30 @@ function GodotSampleDriver(audioContext, positionWorkletPath) {
 		/** @type {boolean} */ let started = false;
 		/** @type {boolean} */ let paused = false;
 		/** @type {number} */ let processed = 0;
+		/** @type {number} */ let clockTime = 0;
 		/** @type {number} */ let pitchScale = 1;
 		/** @type {?AudioBufferSourceNode} */ let source = null;
 		/** @type {?AudioWorkletNode} */ let worklet = null;
 		/** @type {number} */ let workletId = 0;
 
 		const node = {};
+		// Without the position worklet, the time of the audio context tells how much was played.
+		// Must be called before the speed changes.
+		function updateClock() {
+			if (hasPositionWorklet || !started) {
+				return;
+			}
+			const elapsed = ctx.currentTime - clockTime;
+			clockTime += elapsed;
+			if (paused) {
+				return;
+			}
+			processed += elapsed * sampleRate * pitchScale;
+			const end = (looping && loopEnd) ? Math.min(loopEnd, length) : length;
+			if (processed > end) {
+				processed = (looping && end > loopBegin) ? loopBegin + ((processed - loopBegin) % (end - loopBegin)) : end;
+			}
+		}
 		function attachWorklet() {
 			if (!source) {
 				return; // Already stopped.
@@ -443,11 +463,13 @@ function GodotSampleDriver(audioContext, positionWorkletPath) {
 			createSource();
 			processed = startPosition * sampleRate;
 			source.start(0, startPosition);
+			clockTime = ctx.currentTime;
 			started = true;
 			paused = false;
 		}
 		/** @param {number} newPitchScale */
 		function setPitchScale(newPitchScale) {
+			updateClock();
 			pitchScale = newPitchScale;
 			if (!source || paused) {
 				return;
@@ -462,6 +484,7 @@ function GodotSampleDriver(audioContext, positionWorkletPath) {
 			if (paused == enable) {
 				return;
 			}
+			updateClock();
 			paused = enable;
 			if (!started || !source) {
 				return;
@@ -477,6 +500,7 @@ function GodotSampleDriver(audioContext, positionWorkletPath) {
 		};
 		/** @return {number} */
 		function getPlaybackPosition() {
+			updateClock();
 			return processed / sampleRate;
 		}
 		node.stop = clearSource;

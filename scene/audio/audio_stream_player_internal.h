@@ -38,6 +38,8 @@
 
 class AudioStream;
 class AudioStreamPlayback;
+class AudioStreamTransition;
+class AudioStreamTransitions;
 class AudioSamplePlayback;
 class Node;
 struct AudioFrame;
@@ -65,14 +67,26 @@ private:
 	void _update_stream_parameters();
 
 	bool _is_sample();
+	bool sample_warned = false; // One message per player.
 
 	// Playbacks of the previous stream of a crossfade; not counted in polyphony, no `finished`.
 	struct FadingPlayback {
 		Ref<AudioStreamPlayback> playback;
-		float gain = 1.0f;
+		Ref<AudioStream> stream; // Finds a stream that comes back while it fades out.
 		AudioFade fade;
+		float gain = 1.0f;
+		float pitch_scale = 1.0f; // Of the player when it started to fade out.
 	};
 	LocalVector<FadingPlayback> fading_out;
+
+	// The stream of transition_to() that starts when all others are silent. No stream: nothing waits.
+	struct WaitingStream {
+		Ref<AudioStream> stream;
+		float fade_in_duration = 0.0f;
+		int32_t curve = 0;
+	};
+	WaitingStream waiting;
+	bool transitioning = false; // The fades belong to transition_to(): seek() keeps them, play() ends them.
 	AudioFade fade;
 	bool fade_stop_at_end = false;
 	bool keep_fade_on_play = false;
@@ -82,12 +96,20 @@ private:
 	bool playing_state = false; // Last value of `playing_changed`.
 	bool restarting = false; // Stop and start of seek() and monophonic restarts: no `playing_changed`.
 
-	void _assign_stream(const Ref<AudioStream> &p_stream);
+	bool _assign_stream(const Ref<AudioStream> &p_stream); // Returns whether the stream is a different one.
+	void _stop_playbacks();
 	void _stop_fading_out();
+	void _move_to_fading_out(float p_duration, int p_curve);
+	bool _has_ended(const Ref<AudioStreamPlayback> &p_playback) const;
+	bool _can_start_waiting() const;
+	void _start_waiting();
+	Ref<AudioStreamTransition> _find_transition_to(const Ref<AudioStream> &p_to) const;
+	void _set_track_transitions(const Ref<AudioStreamPlayback> &p_playback) const;
 
 public:
 	Vector<Ref<AudioStreamPlayback>> stream_playbacks;
 	Ref<AudioStream> stream;
+	Ref<AudioStreamTransitions> transitions; // Asked before the list of the project.
 
 	SafeFlag active;
 
@@ -97,6 +119,7 @@ public:
 	StringName bus;
 	int max_polyphony = 1;
 	float fade_gain = 1.0f; // Multiplies the volume of the current playbacks.
+	bool fades_paused = false; // Fades stand still, and a playback that starts now starts paused.
 	bool volumes_dirty = false; // A fade gain changed; cleared by apply_bus_volumes().
 	float position_signal_interval = 0.0f;
 	String subtitle_path; // Override of `AudioStream.subtitle_path` for `SubtitlePlayer`.
@@ -122,7 +145,7 @@ public:
 	float get_playback_position();
 
 	void set_playing(bool p_enable);
-	// Emits `playing_changed` when "has a running, unpaused playback" changed.
+	// Emits `playing_changed` when "has a running, unpaused playback" changed, then the one of AudioStreamPlayerServer.
 	void update_playing_state();
 	bool is_active() const;
 
@@ -140,8 +163,14 @@ public:
 	void fade_in(float p_duration, int p_curve);
 	void fade_out(float p_duration, int p_curve, bool p_stop_at_end);
 	void crossfade_to(const Ref<AudioStream> &p_stream, float p_duration, int p_curve);
+	void transition_to(const Ref<AudioStream> &p_stream, const Ref<AudioStreamTransition> &p_transition);
+	// The transition of the lists, or null: rule of the player, rule of the project, general one of the player, general
+	// one of the project. `p_from` is the file that plays and `p_from_track` its track, the same if it has no tracks.
+	Ref<AudioStreamTransition> find_transition(const Ref<AudioStream> &p_from, const Ref<AudioStream> &p_from_track, const Ref<AudioStream> &p_to) const;
 	bool is_fading() const;
 	void apply_bus_volumes(const HashMap<StringName, Vector<AudioFrame>> &p_bus_volumes);
+	// For players at a place: streams that transition_to() fades out follow it too. `p_doppler` multiplies their pitch.
+	void update_place_of_fading_out(float p_highshelf_gain, float p_attenuation_cutoff_hz, float p_doppler);
 	Vector<AudioFrame> get_faded_volumes(const Vector<AudioFrame> &p_volumes) const;
 
 	// Track info: playlists report their current track, single streams index 0.
