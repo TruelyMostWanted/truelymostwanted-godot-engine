@@ -4,9 +4,9 @@
 		Reads YAML into objects, typed arrays and values.
 	</brief_description>
 	<description>
-		[YAMLDeserializer] reads YAML text or a file with [YAMLReader] and builds the target with [DataMapper]. The file never names its type: the caller passes a class, a script or a typed target. Into a typed [Array] of objects the records are built one by one. Only the first document of the file is read. Without a type the plain values come back, typed by [member YAMLOptions.layout] or by the layout file next to the data.
+		[YAMLDeserializer] reads YAML text or a file with [YAMLReader] and builds the target with [DataMapper]. The file never names its type: the caller passes a class, a script or a typed target. Into a typed [Array] of objects the records are built one by one. A load that fails leaves the target as it was. Only the first document of the file is read. Without a type the plain values come back, typed by [member YAMLOptions.layout] or by the layout file next to the data.
 
-		The [code]try_[/code] forms return a [DataResult]; an error has line and column (YAML syntax) or the variable path (mapping).
+		The [code]try_[/code] forms return a [DataResult]; an error has line and column (YAML syntax) or the variable path (mapping), in a list with the index of the record: [code][1].price[/code].
 		[codeblocks]
 		[gdscript]
 		var entries: Array[Statistic] = []
@@ -71,7 +71,24 @@
 			<param index="1" name="target" type="Variant" />
 			<param index="2" name="options" type="YAMLOptions" default="null" />
 			<description>
-				Reads a file into [param target] in slices of the frame. The options are copied before the request starts.
+				Reads a file into [param target] in the background and returns the running [LoadRequest]. The file is read in one piece on a worker thread. Its objects are then built on the main thread within [member LoadRequest.frame_budget_msec], or on the worker with [member YAMLOptions.build_on_worker], except nodes and classes with an own converter. The progress moves only while objects are built. Without threads, as on the Web, the frame can stop for a moment while the file is read.
+				[param target] is set in the last step. After [method LoadRequest.cancel] or an error it is as it was; [method LoadRequest.get_result] has the text of the error and its line or variable. The options are copied before the request starts.
+				[codeblocks]
+				[gdscript]
+				var items: Array[Item] = []
+				var request := YAMLDeserializer.request_deserialize_from_file_into("user://items.yaml", items)
+				request.changed.connect(func(): $Bar.value = request.get_ratio())
+				request.finished.connect(func(): print(items.size()))
+				request.failed.connect(func(_error): print(request.get_result().get_error_message()))
+				[/gdscript]
+				[csharp]
+				var items = new Godot.Collections.Array&lt;Item&gt;();
+				LoadRequest request = YamlDeserializer.RequestDeserializeFromFileInto(path: "user://items.yaml", target: items);
+				request.Changed += () =&gt; GetNode&lt;ProgressBar&gt;(path: "Bar").Value = request.GetRatio();
+				request.Finished += () =&gt; GD.Print(items.Count);
+				request.Failed += error =&gt; GD.Print(request.GetResult().GetErrorMessage());
+				[/csharp]
+				[/codeblocks]
 			</description>
 		</method>
 		<method name="try_deserialize" qualifiers="static">

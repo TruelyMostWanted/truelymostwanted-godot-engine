@@ -35,7 +35,6 @@
 #include "yaml_deserializer.h"
 #include "yaml_options.h"
 #include "yaml_reader.h"
-#include "yaml_request.h"
 #include "yaml_serializer.h"
 #include "yaml_text.h"
 #include "yaml_writer.h"
@@ -152,6 +151,5 @@ void uninitialize_yaml_module(ModuleInitializationLevel p_level) {
 	ResourceSaver::remove_resource_format_saver(resource_saver_text_data_yaml);
 	resource_saver_text_data_yaml.unref();
 	DataSyntaxHighlighter::unregister_factory(DataTable::FORMAT_YAML);
-	YAMLRequestJob::cancel_all();
 	YAMLOptions::unregister_settings();
 }

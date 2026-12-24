@@ -84,7 +84,10 @@ protected:
 	static void _bind_methods();
 
 public:
+	// `ERR_BUSY` while a request writes the same file: both would use the same temporary file.
 	static Ref<YAMLWriter> open(const String &p_path, const Ref<YAMLOptions> &p_options = Ref<YAMLOptions>());
+	// C++: the writer of the request itself.
+	static Ref<YAMLWriter> open_for_request(const String &p_path, const Ref<YAMLOptions> &p_options);
 	// C++ (text calls): the same printer into a String.
 	static Ref<YAMLWriter> open_text(const Ref<YAMLOptions> &p_options = Ref<YAMLOptions>());
 

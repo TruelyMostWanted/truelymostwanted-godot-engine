@@ -39,11 +39,19 @@
 
 #include "core/config/engine.h"
 #include "core/io/data_layout.h"
+#include "core/io/data_mapper.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource.h"
 #include "core/io/resource_loader.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/object/message_queue.h"
+#include "core/os/os.h"
+#include "core/os/thread.h"
+#include "core/variant/typed_dictionary.h"
+#include "scene/main/load_request_data.h"
+#include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
 #ifdef TOOLS_ENABLED
 
@@ -109,10 +117,38 @@ public:
 	PackedStringArray get_tags() const { return tags; }
 };
 
+// Counts its instances and the ones made outside the main thread.
+class YamlTestNode : public Node {
+	GDCLASS(YamlTestNode, Node);
+
+	int price = 0;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_price", "value"), &YamlTestNode::set_price);
+		ClassDB::bind_method(D_METHOD("get_price"), &YamlTestNode::get_price);
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "price"), "set_price", "get_price");
+	}
+
+public:
+	static inline int alive = 0;
+	static inline int made_on_worker = 0;
+
+	void set_price(int p_value) { price = p_value; }
+	int get_price() const { return price; }
+
+	YamlTestNode() {
+		alive++;
+		made_on_worker += Thread::is_main_thread() ? 0 : 1;
+	}
+	~YamlTestNode() { alive--; }
+};
+
 static void register_test_classes() {
 	static bool registered = false;
 	if (!registered) {
 		GDREGISTER_CLASS(YamlTestItem);
+		GDREGISTER_CLASS(YamlTestNode);
 		registered = true;
 	}
 }
@@ -611,6 +647,58 @@ TEST_CASE("[YAMLSerializer] A layout file keeps the column key type and loads ba
 	CHECK(none->get_error() == ERR_FILE_NOT_FOUND);
 }
 
+// ---- Requests: the data job of LoadRequest (#2525) ----
+
+static void next_frame() {
+	if (SceneTree *tree = SceneTree::get_singleton()) {
+		tree->emit_signal(SNAME("process_frame"));
+	}
+	MessageQueue::get_singleton()->flush();
+}
+
+// Frames until the request ends. Returns how often its progress rose before 1.0.
+static int wait_for_request(const Ref<LoadRequest> &p_request) {
+	int steps = 0;
+	float ratio = p_request->get_ratio();
+	const uint64_t start = OS::get_singleton()->get_ticks_msec();
+	while (p_request->is_running() && OS::get_singleton()->get_ticks_msec() - start < 60000) {
+		next_frame();
+		const float now = p_request->get_ratio();
+		CHECK(now >= ratio);
+		steps += now > ratio && now < 1.0f ? 1 : 0;
+		ratio = now;
+		OS::get_singleton()->delay_usec(100);
+	}
+	REQUIRE_FALSE(p_request->is_running());
+	return steps;
+}
+
+// 0: the steps of a build without threads, 1: worker, 2: also builds on the worker. The worker again at the end.
+struct RequestMode {
+	static constexpr int COUNT =
+#ifdef THREADS_ENABLED
+			3;
+#else
+			1;
+#endif
+	Ref<YAMLOptions> options;
+
+	explicit RequestMode(int p_mode) {
+		DataRequests::set_use_worker(p_mode > 0);
+		options.instantiate();
+		options->set_build_on_worker(p_mode == 2);
+	}
+	~RequestMode() { DataRequests::set_use_worker(COUNT > 1); }
+};
+
+static Array make_records(int p_count) {
+	Array records;
+	for (int i = 0; i < p_count; i++) {
+		records.push_back(Dictionary{ { "id", i }, { "name", vformat("Item number %d", i) } });
+	}
+	return records;
+}
+
 TEST_CASE("[YAMLDeserializer] request_ reads a typed array and reports the result") {
 	register_test_classes();
 	SceneTree *tree = SceneTree::get_singleton();
@@ -626,9 +714,327 @@ TEST_CASE("[YAMLDeserializer] request_ reads a typed array and reports the resul
 	TypedArray<YamlTestItem> target;
 	Ref<LoadRequest> request = YAMLDeserializer::request_deserialize_from_file_into(path, target);
 	REQUIRE(request.is_valid());
+	wait_for_request(request); // Works without a SceneTree too, but never ends inside the call.
 	REQUIRE(request->get_result().is_valid());
 	CHECK(request->get_result()->is_ok());
 	CHECK(target.size() == 2);
+	DirAccess::remove_file_or_error(path);
+}
+
+TEST_CASE("[SceneTree][YAML] Request: 100,000 records keep their order, the progress rises in steps (REQ-12, REQ-13, REQ-14, REQ-30)") {
+	const RequestMode mode(0); // The whole file loads without threads too, like on the web.
+	const String path = TestUtils::get_temp_path("yaml_request_large.yaml");
+	const Array records = make_records(100000);
+	const Ref<LoadRequest> save = YAMLSerializer::request_serialize_to_file(path, records);
+	CHECK(save->get_kind() == LoadRequest::KIND_DATA_WRITE);
+	CHECK(save->get_total_count() == 100000);
+	save->set_frame_budget_msec(2);
+	CHECK(wait_for_request(save) > 1);
+	CHECK(save->is_finished());
+	CHECK(save->get_completed_count() == 100000);
+
+	Array target;
+	const Ref<LoadRequest> load = YAMLDeserializer::request_deserialize_from_file_into(path, target);
+	CHECK(load->get_kind() == LoadRequest::KIND_DATA_READ);
+	load->set_frame_budget_msec(2);
+	CHECK(wait_for_request(load) > 1);
+	CHECK(load->is_finished());
+	CHECK(load->get_total_count() == 100000);
+	CHECK(target == records);
+	DirAccess::remove_file_or_error(path);
+}
+
+TEST_CASE("[SceneTree][YAML] Request: the values of the start are saved, objects build on both threads (REQ-23)") {
+	register_test_classes();
+	const String path = TestUtils::get_temp_path("yaml_request_objects.yaml");
+	for (int i = 0; i < RequestMode::COUNT; i++) {
+		CAPTURE(i);
+		const RequestMode mode(i);
+		TypedArray<YamlTestItem> items;
+		for (int idx = 0; idx < 2000; idx++) {
+			items.push_back(make_item(vformat("item %d", idx), idx, idx % 3));
+		}
+		const Ref<LoadRequest> save = YAMLSerializer::request_serialize_to_file(path, items);
+		Ref<YamlTestItem>(items[1999])->set_price(-1); // Too late for the file.
+		items.clear();
+		wait_for_request(save);
+		CHECK(save->is_finished());
+		CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+
+		TypedArray<YamlTestItem> target;
+		target.push_back(make_item("old", 0, 0));
+		const Ref<LoadRequest> load = YAMLDeserializer::request_deserialize_from_file_into(path, target, mode.options);
+		CHECK(target.size() == 1); // Set in the last step.
+		wait_for_request(load);
+		CHECK(load->is_finished());
+		REQUIRE(target.size() == 2000);
+		bool in_order = true;
+		for (int idx = 0; idx < 2000; idx++) {
+			const Ref<YamlTestItem> item = target[idx];
+			in_order = in_order && item.is_valid() && item->get_price() == idx && item->get_rarity() == idx % 3;
+		}
+		CHECK(in_order);
+	}
+	DirAccess::remove_file_or_error(path);
+}
+
+// A converter that returns a dictionary the game keeps.
+inline Dictionary shared_values;
+inline Variant shared_to_values(const Variant &p_item) {
+	return shared_values;
+}
+inline Variant shared_from_values(const Variant &p_values) {
+	return Variant();
+}
+
+TEST_CASE("[SceneTree][YAML] Request: a dictionary of a converter is copied too (REQ-23)") {
+	register_test_classes();
+	const RequestMode mode(0); // Nothing is written before the next frame.
+	const String path = TestUtils::get_temp_path("yaml_request_converter.yaml");
+	DataMapper *mapper = DataMapper::get_singleton();
+	REQUIRE(mapper->register_converter("YamlTestItem", callable_mp_static(&shared_to_values), callable_mp_static(&shared_from_values)) == OK);
+	shared_values["price"] = 1;
+	const Ref<LoadRequest> save = YAMLSerializer::request_serialize_to_file(path, make_item("shared", 0, 0));
+	shared_values["price"] = 2; // Too late for the file.
+	wait_for_request(save);
+	CHECK(mapper->unregister_converter("YamlTestItem"));
+	shared_values = Dictionary(); // Freed before the engine ends.
+	CHECK(save->is_finished());
+	CHECK(read_file(path) == "price: 1\n");
+	DirAccess::remove_file_or_error(path);
+}
+
+TEST_CASE("[SceneTree][YAML] Request: a named entry, one object, a dictionary of objects and one text as a list") {
+	register_test_classes();
+	const String path = TestUtils::get_temp_path("yaml_request_targets.yaml");
+	for (int i = 0; i < RequestMode::COUNT; i++) {
+		CAPTURE(i);
+		const RequestMode mode(i);
+		write_file(path, "# kept\nbefore: 1\nitems:\n  - old\nafter: 2\n");
+		const Ref<LoadRequest> save = YAMLSerializer::request_serialize_to_file(path, Array{ 5, 6 }, named("items"));
+		wait_for_request(save);
+		CHECK(save->is_finished());
+		CHECK(read_file(path) == "# kept\nbefore: 1\nitems:\n  - 5\n  - 6\nafter: 2\n");
+		TypedArray<int> numbers;
+		wait_for_request(YAMLDeserializer::request_deserialize_from_file_into(path, numbers, named("items")));
+		REQUIRE(numbers.size() == 2);
+		CHECK(int(numbers[1]) == 6);
+
+		wait_for_request(YAMLSerializer::request_serialize_to_file(path, make_item("solo", 7, 1)));
+		Ref<YamlTestItem> item = make_item("old", 0, 0);
+		Ref<LoadRequest> load = YAMLDeserializer::request_deserialize_from_file_into(path, item, mode.options);
+		wait_for_request(load);
+		CHECK(load->is_finished());
+		CHECK(item->get_item_name() == "solo");
+		CHECK(item->get_price() == 7);
+
+		write_file(path, "a:\n  price: 3\nb:\n  price: 4\n");
+		TypedDictionary<String, YamlTestItem> by_name;
+		by_name["old"] = item;
+		load = YAMLDeserializer::request_deserialize_from_file_into(path, by_name, mode.options);
+		wait_for_request(load);
+		CHECK(load->get_total_count() == 2); // One step per entry.
+		REQUIRE(by_name.size() == 2);
+		CHECK(String(by_name.get_key_at_index(0)) == "a");
+		CHECK(Ref<YamlTestItem>(by_name["b"])->get_price() == 4);
+		CHECK(load->get_result()->get_warnings().has("variable \"weight\" missing in 2 records"));
+
+		write_file(path, "a, b\n");
+		TypedArray<String> texts;
+		wait_for_request(YAMLDeserializer::request_deserialize_from_file_into(path, texts));
+		CHECK(texts == TypedArray<String>(Array{ "a", "b" }));
+		write_file(path, "# nothing\n");
+		load = YAMLDeserializer::request_deserialize_from_file_into(path, texts);
+		wait_for_request(load);
+		CHECK(load->is_finished());
+		CHECK(texts.is_empty());
+	}
+	DirAccess::remove_file_or_error(path);
+}
+
+TEST_CASE("[SceneTree][YAML] Request: cancel leaves the target and the old file as they were (REQ-18, REQ-20, REQ-43)") {
+	register_test_classes();
+	const RequestMode mode(0); // The first frame does a part of the work, for certain.
+	const String path = TestUtils::get_temp_path("yaml_request_cancel.yaml");
+	REQUIRE(YAMLSerializer::serialize_to_file(path, make_records(20000)) == OK);
+	const Vector<uint8_t> old_bytes = FileAccess::get_file_as_bytes(path);
+
+	TypedArray<YamlTestItem> list;
+	const Ref<YamlTestItem> old_item = make_item("old", 1, 0);
+	list.push_back(old_item);
+	Ref<LoadRequest> request = YAMLDeserializer::request_deserialize_from_file_into(path, list);
+	request->set_frame_budget_msec(1);
+	for (int frame = 0; frame < 100 && request->get_completed_count() == 0; frame++) {
+		next_frame(); // Reading the file takes the first frame.
+	}
+	CHECK(request->is_running());
+	CHECK(request->get_completed_count() > 0);
+	request->cancel();
+	next_frame();
+	CHECK(request->get_state() == LoadRequest::STATE_CANCELED);
+	REQUIRE(list.size() == 1);
+	CHECK(list[0] == Variant(old_item));
+
+	request = YAMLSerializer::request_serialize_to_file(path, make_records(20000));
+	request->set_frame_budget_msec(1);
+	next_frame();
+	CHECK(request->is_running());
+	CHECK(request->get_completed_count() > 0);
+	CHECK(FileAccess::exists(path + ".tmp"));
+	request->cancel();
+	next_frame();
+	CHECK(request->get_state() == LoadRequest::STATE_CANCELED);
+	CHECK(FileAccess::get_file_as_bytes(path) == old_bytes);
+	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+
+	write_file(path, "item_name: new\nprice: 9\n");
+	Dictionary dictionary = { { "k", 1 } };
+	const Ref<LoadRequest> into_dictionary = YAMLDeserializer::request_deserialize_from_file_into(path, dictionary);
+	const Ref<LoadRequest> into_object = YAMLDeserializer::request_deserialize_from_file_into(path, old_item);
+	into_dictionary->cancel();
+	into_object->cancel();
+	next_frame();
+	next_frame();
+	CHECK(dictionary == Dictionary{ { "k", 1 } });
+	CHECK(old_item->get_item_name() == "old");
+	CHECK(old_item->get_price() == 1);
+	DirAccess::remove_file_or_error(path);
+}
+
+TEST_CASE("[SceneTree][YAML] Request: a load that fails says where and leaves the target as it was (REQ-19, REQ-28, REQ-43)") {
+	register_test_classes();
+	const String path = TestUtils::get_temp_path("yaml_request_broken.yaml");
+	for (int i = 0; i < RequestMode::COUNT; i++) {
+		CAPTURE(i);
+		const RequestMode mode(i);
+		TypedArray<YamlTestItem> list;
+		list.push_back(make_item("old", 1, 0));
+		const auto load = [&](const Variant &p_target) {
+			const Ref<LoadRequest> request = YAMLDeserializer::request_deserialize_from_file_into(path, p_target, mode.options);
+			ERR_PRINT_OFF;
+			wait_for_request(request);
+			ERR_PRINT_ON;
+			CHECK(request->get_state() == LoadRequest::STATE_FAILED);
+			REQUIRE(request->get_result().is_valid());
+			return request->get_result();
+		};
+
+		write_file(path, "- price: 1\n- price: 2\n- price: *missing\n");
+		Ref<DataResult> result = load(list);
+		CHECK(result->get_error() == ERR_PARSE_ERROR);
+		CHECK(result->get_error_line() == 3);
+
+		// The second record does not fit: the error names it, in a direct call too.
+		write_file(path, "- price: 1\n- price: many\n- price: 3\n");
+		result = load(list);
+		CHECK(result->get_error() == ERR_INVALID_DATA);
+		CHECK(result->get_error_variable() == "[1].price");
+		result = YAMLDeserializer::try_deserialize_from_file_into(path, list);
+		CHECK(result->get_error() == ERR_INVALID_DATA);
+		CHECK(result->get_error_variable() == "[1].price");
+
+		// The name fits and the price does not: the name goes back.
+		Ref<YamlTestItem> item = make_item("old", 1, 0);
+		CHECK(load(item)->get_error() == ERR_INVALID_DATA); // A list, no object.
+		write_file(path, "item_name: new\nprice: many\n");
+		result = load(item);
+		CHECK(result->get_error() == ERR_INVALID_DATA);
+		CHECK(result->get_error_variable() == "price");
+		CHECK(YAMLDeserializer::try_deserialize_from_file_into(path, item)->get_error() == ERR_INVALID_DATA);
+		CHECK(item->get_item_name() == "old");
+		CHECK(item->get_price() == 1);
+		CHECK(load(list)->get_error() == ERR_INVALID_DATA); // One object, no list.
+		TypedDictionary<String, int> dictionary;
+		dictionary["k"] = 1;
+		result = load(dictionary);
+		CHECK(result->get_error() == ERR_INVALID_DATA);
+		CHECK(result->get_error_variable() == "[item_name]");
+		CHECK(dictionary.size() == 1);
+		CHECK(dictionary.has("k"));
+
+		DirAccess::remove_file_or_error(path);
+		result = load(list);
+		CHECK(result->get_error() == ERR_FILE_NOT_FOUND);
+		CHECK(result->get_error_message().contains(path));
+		REQUIRE(list.size() == 1);
+		CHECK(Ref<YamlTestItem>(list[0])->get_item_name() == "old");
+	}
+}
+
+TEST_CASE("[SceneTree][YAML] Request: nodes are built on the main thread and freed when the load fails") {
+	register_test_classes();
+	const String path = TestUtils::get_temp_path("yaml_request_nodes.yaml");
+	for (int i = 0; i < RequestMode::COUNT; i++) {
+		CAPTURE(i);
+		const RequestMode mode(i);
+		TypedArray<YamlTestNode> nodes;
+		TypedDictionary<String, YamlTestNode> by_name;
+		ERR_PRINT_OFF;
+		write_file(path, "- price: 1\n- price: many\n");
+		const Ref<LoadRequest> failed_list = YAMLDeserializer::request_deserialize_from_file_into(path, nodes, mode.options);
+		wait_for_request(failed_list);
+		write_file(path, "a:\n  price: 1\nb:\n  price: many\n");
+		const Ref<LoadRequest> failed_dictionary = YAMLDeserializer::request_deserialize_from_file_into(path, by_name, mode.options);
+		wait_for_request(failed_dictionary);
+		ERR_PRINT_ON;
+		CHECK(failed_list->get_error() == ERR_INVALID_DATA);
+		CHECK(failed_dictionary->get_error() == ERR_INVALID_DATA);
+		CHECK(YamlTestNode::alive == 0);
+
+		write_file(path, "- price: 1\n- price: 2\n");
+		wait_for_request(YAMLDeserializer::request_deserialize_from_file_into(path, nodes, mode.options));
+		CHECK(YamlTestNode::alive == 2);
+		CHECK(YamlTestNode::made_on_worker == 0);
+		REQUIRE(nodes.size() == 2);
+		for (int idx = 0; idx < 2; idx++) {
+			YamlTestNode *node = Object::cast_to<YamlTestNode>(nodes[idx]);
+			REQUIRE(node != nullptr);
+			CHECK(node->get_price() == idx + 1);
+			memdelete(node);
+		}
+	}
+	DirAccess::remove_file_or_error(path);
+}
+
+TEST_CASE("[SceneTree][YAML] Request: a save that fails halfway leaves the old file and says why (REQ-21)") {
+	const String path = TestUtils::get_temp_path("yaml_request_failed_save.yaml");
+	Array deep;
+	for (int i = 0; i < 300; i++) {
+		deep = Array{ Variant(deep) };
+	}
+	Array records = make_records(10);
+	records.push_back(deep);
+	for (int i = 0; i < RequestMode::COUNT; i++) {
+		CAPTURE(i);
+		const RequestMode mode(i);
+		write_file(path, "- 1\n- 2\n");
+		const Ref<LoadRequest> save = YAMLSerializer::request_serialize_to_file(path, records);
+		ERR_PRINT_OFF;
+		wait_for_request(save);
+		ERR_PRINT_ON;
+		CHECK(save->get_state() == LoadRequest::STATE_FAILED);
+		REQUIRE(save->get_result().is_valid());
+		CHECK(save->get_result()->get_error() == ERR_INVALID_DATA);
+		CHECK(save->get_result()->get_error_message().contains("nested deeper"));
+		CHECK(read_file(path) == "- 1\n- 2\n");
+		CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+	}
+	DirAccess::remove_file_or_error(path);
+}
+
+TEST_CASE("[SceneTree][YAML] Request: a direct save of the same file is busy, the request ends as normal (REQ-48)") {
+	const String path = TestUtils::get_temp_path("yaml_request_busy.yaml");
+	const Ref<LoadRequest> save = YAMLSerializer::request_serialize_to_file(path, Array{ 1, 2 });
+	ERR_PRINT_OFF;
+	CHECK(YAMLSerializer::serialize_to_file(path, Array{ 3 }) == ERR_BUSY);
+	ERR_PRINT_ON;
+	CHECK(YAMLSerializer::try_serialize_to_file(path, Array{ 3 })->get_error() == ERR_BUSY);
+	CHECK(YAMLWriter::open(path)->write_record(3) == ERR_BUSY);
+	wait_for_request(save);
+	CHECK(save->is_finished());
+	CHECK(read_file(path) == "- 1\n- 2\n");
+	CHECK(YAMLSerializer::serialize_to_file(path, Array{ 3 }) == OK);
+	CHECK(read_file(path) == "- 3\n");
 	DirAccess::remove_file_or_error(path);
 }
 
