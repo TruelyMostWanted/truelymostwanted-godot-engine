@@ -47,11 +47,12 @@ class TreeItem;
 
 // "Audio Players" tab of the debugger (#927): the players of the AudioStreamPlayerServer of the running game (path,
 // state, stream, bus, position, volume), filtered by a part of the path or stream. Read-only. Asks the game four times
-// a second, only while the tab is visible.
+// a second, only while the tab is visible. Waits for the answer first; without one it asks again after two seconds.
 class AudioPlayersDebuggerPanel : public VBoxContainer {
 	GDCLASS(AudioPlayersDebuggerPanel, VBoxContainer);
 
 	static constexpr double REFRESH_SECONDS = 0.25;
+	static constexpr uint64_t RETRY_MSEC = 2000; // Without an answer, so a game that hangs does not collect requests.
 
 	enum Column {
 		COLUMN_PLAYER,
@@ -78,6 +79,9 @@ class AudioPlayersDebuggerPanel : public VBoxContainer {
 	int total = 0;
 	bool has_answer = false;
 
+	bool waiting = false; // For the answer to the request of `request_msec`.
+	uint64_t request_msec = 0;
+
 	Ref<Texture2D> class_icons[3]; // By AudioStreamPlayerServer::RowClass.
 	Color gray_color;
 	Color warning_color;
@@ -97,6 +101,9 @@ public:
 	// The two values of AudioStreamPlayerServer::DEBUGGER_MESSAGE_STATE.
 	void set_state(const Array &p_rows, int p_total);
 	void clear();
+
+	// Whether to ask the game at this time (in ms). If so, the panel waits for `set_state()`.
+	bool begin_request(uint64_t p_now_msec);
 
 	AudioPlayersDebuggerPanel(const Ref<EditorDebuggerSession> &p_session);
 };

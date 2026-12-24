@@ -32,6 +32,7 @@
 
 #include "core/math/math_funcs.h"
 #include "core/object/callable_mp.h"
+#include "core/os/os.h"
 #include "editor/editor_string_names.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/check_box.h"
@@ -66,9 +67,18 @@ void AudioPlayersDebuggerPanel::_refresh() {
 		refresh_timer->stop(); // A closed dock leaves the tree without NOTIFICATION_VISIBILITY_CHANGED.
 		return;
 	}
-	if (session.is_valid() && session->is_active()) {
+	if (session.is_valid() && session->is_active() && begin_request(OS::get_singleton()->get_ticks_msec())) {
 		session->send_message("audio_players:request");
 	}
+}
+
+bool AudioPlayersDebuggerPanel::begin_request(uint64_t p_now_msec) {
+	if (waiting && p_now_msec - request_msec < RETRY_MSEC) {
+		return false;
+	}
+	waiting = true;
+	request_msec = p_now_msec;
+	return true;
 }
 
 // Asks only while the tab is visible and a game runs.
@@ -133,6 +143,7 @@ void AudioPlayersDebuggerPanel::clear() {
 	rows.clear();
 	total = 0;
 	has_answer = false;
+	waiting = false;
 	_update_list();
 }
 
@@ -157,6 +168,7 @@ void AudioPlayersDebuggerPanel::set_state(const Array &p_rows, int p_total) {
 	}
 	total = p_total;
 	has_answer = true;
+	waiting = false;
 	_update_list();
 }
 

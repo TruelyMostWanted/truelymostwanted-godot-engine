@@ -1751,6 +1751,25 @@ TEST_CASE("[SceneTree][AudioPlayersDebuggerPanel] A bad message shows only what 
 	CHECK(tab.count->get_text() == "500 of 600 players, 100 left out");
 }
 
+TEST_CASE("[SceneTree][AudioPlayersDebuggerPanel] REQ-21: The tab waits for the answer, without one it asks again after two seconds") {
+	PlayersTab tab;
+	CHECK(tab.panel->begin_request(1000));
+	CHECK_FALSE(tab.panel->begin_request(1250));
+	CHECK_FALSE(tab.panel->begin_request(2999));
+	CHECK(tab.panel->begin_request(3000));
+	CHECK_FALSE_MESSAGE(tab.panel->begin_request(4999), "The two seconds start again with the second request.");
+
+	tab.panel->set_state(PlayersTab::make_rows(), 7);
+	CHECK_MESSAGE(tab.panel->begin_request(5000), "After an answer the tab asks at the next turn.");
+	CHECK_FALSE(tab.panel->begin_request(5250));
+
+	tab.panel->set_state(Array(), 0);
+	CHECK_MESSAGE(tab.panel->begin_request(5250), "An empty list is an answer too.");
+
+	tab.panel->clear();
+	CHECK_MESSAGE(tab.panel->begin_request(5500), "The next game does not wait for the answer of the last one.");
+}
+
 TEST_CASE("[SceneTree][AudioPlayersDebuggerPanel] REQ-20: The sizes of the mockup") {
 	PlayersTab tab;
 	tab.panel->set_size(Size2(1036, 300) * EDSCALE);
