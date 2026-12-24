@@ -99,6 +99,7 @@
 #include "scene/gui/item_list.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_chart.h"
+#include "scene/gui/line_chart_edit.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/link_button.h"
 #include "scene/gui/locale_dialog.h"
@@ -775,6 +776,7 @@ void register_scene_types() {
 	GDREGISTER_ABSTRACT_CLASS(Chart); // Fork: the base of all charts (#937).
 	GDREGISTER_ABSTRACT_CLASS(AxisChart); // Fork: the base of the charts with an x axis and a y axis (#937).
 	GDREGISTER_CLASS(LineChart); // Fork: lines and areas (#937).
+	GDREGISTER_CLASS(LineChartEdit); // Fork: lines whose points a player changes (#937).
 	GDREGISTER_CLASS(BarChart); // Fork: bars, side by side or stacked (#937).
 	GDREGISTER_CLASS(ScatterChart); // Fork: single points (#937).
 	GDREGISTER_CLASS(PieChart); // Fork: slices of a pie or a ring (#937).

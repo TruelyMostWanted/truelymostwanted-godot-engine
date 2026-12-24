@@ -250,11 +250,12 @@ void LineChart::_update_shape(int p_series, const Grid &p_grid) const {
 	Shape &shape = shapes[p_series];
 	const Ref<ChartSeries> &entry = _get_series_list()[p_series];
 	const real_t marker_size = _get_marker_size();
-	const bool marked = _get_marker(p_series) != ChartSeries::MARKER_NONE && marker_size > 0;
+	const bool marked = _get_line_marker(p_series) != ChartSeries::MARKER_NONE && marker_size > 0;
+	const bool has_all_markers = _has_all_markers(p_series);
 	double next_marker = -0.5;
 	const auto add_marker = [&](const Place &p_place) {
 		const double reach = marker_size * 0.625; // The tip of a triangle.
-		if (marked && p_place.x >= next_marker && p_place.x <= p_grid.width + 0.5 && p_place.y > -reach && p_place.y < p_grid.height + reach) {
+		if (marked && p_place.x >= (has_all_markers ? -0.5 : next_marker) && p_place.x <= p_grid.width + 0.5 && p_place.y > -reach && p_place.y < p_grid.height + reach) {
 			shape.markers.push_back(p_grid.get_local(p_place));
 			next_marker = p_place.x + marker_size;
 		}
@@ -391,7 +392,7 @@ void LineChart::_draw_data() {
 	const real_t line_width = _get_line_width();
 	for (uint32_t i = 0; i < list.size(); i++) {
 		if (!list[i].area.is_empty()) {
-			Color color = _get_color(i);
+			Color color = _get_line_color(i);
 			color.a *= CLAMP(theme_cache.fill_opacity, 0, 100) * 0.01;
 			RenderingServer::get_singleton()->canvas_item_add_triangle_array(get_canvas_item(), Vector<int>(), list[i].area, { color });
 		}
@@ -401,7 +402,7 @@ void LineChart::_draw_data() {
 		if (_get_series_list()[i].is_null()) {
 			continue;
 		}
-		const Color color = _get_color(i);
+		const Color color = _get_line_color(i);
 		for (const Vector<Point2> &line : list[i].lines) {
 			draw_polyline(line, color, line_width, true);
 		}
@@ -409,7 +410,7 @@ void LineChart::_draw_data() {
 			_draw_marker(this, dot, ChartSeries::MARKER_CIRCLE, line_width * 3, color);
 		}
 		for (const Point2 &marker : list[i].markers) {
-			_draw_cut_marker(marker, _get_marker(i), color);
+			_draw_cut_marker(marker, _get_line_marker(i), color);
 		}
 	}
 
@@ -420,7 +421,7 @@ void LineChart::_draw_data() {
 		_get_point(_get_series_list()[hit.series], hit.point, x, value);
 		const Point2 place = chart_to_local(x, value);
 		const real_t scale = get_theme_default_base_scale();
-		_draw_cut_marker(place, _get_marker(hit.series), _get_color(hit.series)); // It may have none, where points are close.
+		_draw_cut_marker(place, _get_line_marker(hit.series), _get_line_color(hit.series)); // It may have none, where points are close.
 		draw_circle(place, _get_marker_size() * 0.5 + 3 * scale, get_theme_color(SNAME("title_color")), false, 2 * scale, true);
 	}
 }

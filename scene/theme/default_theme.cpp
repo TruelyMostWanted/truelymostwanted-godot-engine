@@ -1068,6 +1068,10 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_constant("fill_opacity", "LineChart", 25);
 	theme->set_constant("line_width", "LineChart", Math::round(2 * scale));
 
+	theme->set_color("selected_color", "LineChartEdit", Color(1, 1, 1));
+	theme->set_stylebox("focus", "LineChartEdit", focus);
+	theme->set_constant("grab_size", "LineChartEdit", Math::round(32 * scale));
+
 	theme->set_color("marker_color", "BarChart", Color::hex(0x2b2b2bff));
 	theme->set_constant("bar_separation", "BarChart", Math::round(2 * scale));
 	theme->set_constant("group_separation", "BarChart", Math::round(12 * scale));

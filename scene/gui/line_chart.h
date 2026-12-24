@@ -105,6 +105,11 @@ protected:
 	virtual String _get_series_text(int p_series) const override;
 	virtual LegendSign _get_legend_sign() const override { return LEGEND_SIGN_LINE; }
 
+	// The hooks of LineChartEdit. `p_series` is a place in the list, whose entry must not be empty.
+	virtual Color _get_line_color(int p_series) const { return _get_color(p_series); }
+	virtual ChartSeries::Marker _get_line_marker(int p_series) const { return _get_marker(p_series); }
+	virtual bool _has_all_markers(int p_series) const { return false; } // Else some are left out where points are close.
+
 	const LocalVector<Shape> &_get_shapes() const;
 
 public:
