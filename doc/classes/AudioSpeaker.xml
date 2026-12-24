@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AudioSpeaker" inherits="Node" api_type="core" keywords="sound, music, loudspeaker, bus" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Plays an audio bus equally loud everywhere.
+	</brief_description>
+	<description>
+		Use it together with speakers that have a place, [AudioSpeaker2D] and [AudioSpeaker3D], for a sound that is sometimes at a place and sometimes everywhere. Examples: a car radio when the player gets in, or a headset. For music that is always everywhere, no speaker is needed.
+		The speaker plays its [member bus] behind the effects, volume, mute and solo of that bus. As long as a speaker is switched on, the bus is heard only through its speakers. [method AudioServer.set_bus_output_mode] can change that. The sound goes where the bus goes, so a feedback loop is not possible. Speakers of [code]Master[/code] go to the device and are not seen by the effects of [code]Master[/code].
+		A speaker has no method to play: the player starts and stops the song, and all speakers of a bus are exactly together. Left, right and all other channels of the bus stay as they are.
+		[codeblocks]
+		[gdscript]
+		# RadioOutside is an AudioSpeaker3D, RadioInside an AudioSpeaker. Both play the bus "Radio".
+		func enter_car():
+			$RadioOutside.enabled = false
+			$RadioInside.enabled = true
+		[/gdscript]
+		[csharp]
+		// RadioOutside is an AudioSpeaker3D, RadioInside an AudioSpeaker. Both play the bus "Radio".
+		public void EnterCar()
+		{
+		    GetNode&lt;AudioSpeaker3D&gt;("RadioOutside").Enabled = false;
+		    GetNode&lt;AudioSpeaker&gt;("RadioInside").Enabled = true;
+		}
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] In the editor speakers are silent, so that previews sound as always.
+		[b]Note:[/b] On the web, sounds with the playback type "Default" are mixed as streams if a speaker plays their bus. Without threads, each speaker takes time from the game.
+	</description>
+	<tutorials>
+		<link title="Audio speakers">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Audio-Speakers</link>
+	</tutorials>
+	<members>
+		<member name="bus" type="StringName" setter="set_bus" getter="get_bus" default="&amp;&quot;Master&quot;">
+			The bus that this speaker plays. A change makes no click: the old bus fades out while the new one fades in.
+			If no bus has this name, the speaker is silent and there is one warning. If a bus gets this name later, the speaker plays it.
+		</member>
+		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
+			Switches the speaker on and off without a click. The sound on the bus goes on. While this is [code]true[/code] and the node is in the scene tree, the bus counts as a bus with a speaker, at any distance.
+		</member>
+		<member name="volume_db" type="float" setter="set_volume_db" getter="get_volume_db" default="0.0">
+			The volume of this speaker, in decibels. It comes on top of the volume of the bus. [constant @GDScript.NAN] gives an error and changes nothing.
+		</member>
+		<member name="volume_linear" type="float" setter="set_volume_linear" getter="get_volume_linear">
+			The same volume as a factor: [code]1.0[/code] is unchanged, [code]0.5[/code] is about half of the level. A negative value gives an error and changes nothing.
+			[b]Note:[/b] This member modifies [member volume_db] for convenience. The returned value is equivalent to the result of [method @GlobalScope.db_to_linear] on [member volume_db].
+		</member>
+	</members>
+</class>
