@@ -878,10 +878,13 @@ int AudioStreamPlaybackPlaylist::mix(AudioFrame *p_buffer, float p_rate_scale, i
 	double time_dec = (1.0 / AudioServer::get_singleton()->get_mix_rate());
 	double fade_dec = (1.0 / playlist->fade_time) / AudioServer::get_singleton()->get_mix_rate();
 
+	// The block after a pause was set only fades out. A move that waits then runs when the sound goes on.
+	const bool pausing = moved && AudioServer::get_singleton()->is_playback_paused(Ref<AudioStreamPlayback>(this));
+
 	int todo = p_frames;
 
 	while (todo) {
-		if (moved) {
+		if (moved && !pausing) {
 			_run_move();
 		}
 
@@ -1051,6 +1054,10 @@ int AudioStreamPlaybackPlaylist::mix(AudioFrame *p_buffer, float p_rate_scale, i
 
 		todo -= to_mix;
 		nothing_heard = false;
+
+		if (pausing) {
+			continue; // The move that waits decides what starts or ends.
+		}
 
 		if (active && change.wait > 0.0f) {
 			change.wait -= to_mix * time_dec;

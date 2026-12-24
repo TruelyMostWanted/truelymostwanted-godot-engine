@@ -93,6 +93,7 @@ public:
 	virtual Ref<AudioStreamPlayback> instantiate_playback() override;
 	virtual double get_length() const override;
 	virtual bool is_meta_stream() const override { return true; }
+	virtual bool is_monophonic() const override { return false; } // Each playback has its own order, see `max_polyphony` of the players.
 	virtual int get_playlist_size() const override { return stream_count; }
 	virtual bool can_play_track(int p_index) const override;
 
