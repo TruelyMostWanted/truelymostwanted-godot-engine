@@ -32,6 +32,7 @@
 
 TEST_FORCE_LINK(test_texture_path_2d)
 
+#include "core/config/engine.h"
 #include "core/math/geometry_2d.h"
 #include "core/object/callable_mp.h"
 #include "core/object/message_queue.h"
@@ -258,9 +259,11 @@ TEST_CASE("[SceneTree][TexturePath2D] A closed path has no seam") { // REQ-7
 	}
 	SUBCASE("The end lies on the start") {
 		const LineBuilder builder = scene.build();
-		const int count = builder.vertices.size();
-		CHECK(builder.vertices[0].is_equal_approx(builder.vertices[count - 2]));
-		CHECK(builder.vertices[1].is_equal_approx(builder.vertices[count - 1]));
+		const int count = builder.indices.size();
+		REQUIRE(count >= 6);
+		// The last two indices are the end of the last quad. Behind it, a hard corner leaves two vertices without a triangle.
+		CHECK(builder.vertices[0].is_equal_approx(builder.vertices[builder.indices[count - 2]]));
+		CHECK(builder.vertices[1].is_equal_approx(builder.vertices[builder.indices[count - 1]]));
 	}
 	SUBCASE("An opened path opens the band") {
 		scene.path->get_curve()->set_point_position(4, Vector2(0, 40));
@@ -288,6 +291,24 @@ TEST_CASE("[SceneTree][TexturePath2D] The width changes along a straight path") 
 	CHECK(Math::abs(middle.y) > 2.5);
 	CHECK(Math::abs(middle.y) < 7.5);
 	CHECK(builder.vertices[builder.vertices.size() - 1].is_equal_approx(Vector2(100, 0)));
+}
+
+TEST_CASE("[SceneTree][TexturePath2D] The color changes along the path") { // REQ-9
+	BandScene scene(make_curve({ Vector2(0, 0), Vector2(100, 0) }));
+	Ref<Gradient> gradient;
+	gradient.instantiate();
+	gradient->set_color(0, Color(1, 1, 1));
+	gradient->set_color(1, Color(1, 0, 0));
+	scene.band->set_gradient(gradient);
+	const LineBuilder builder = scene.build();
+
+	REQUIRE(builder.colors.size() == builder.vertices.size());
+	CHECK(builder.colors[0].is_equal_approx(Color(1, 1, 1)));
+	CHECK(builder.colors[builder.colors.size() - 1].is_equal_approx(Color(1, 0, 0)));
+	for (int i = 0; i < builder.colors.size(); i++) {
+		CHECK(builder.colors[i].r == doctest::Approx(1.0));
+		CHECK(builder.colors[i].g == doctest::Approx(1.0 - builder.vertices[i].x / 100.0).epsilon(0.0001));
+	}
 }
 
 TEST_CASE("[SceneTree][TexturePath2D] A wide bend has no gap and no fold") { // REQ-10
@@ -363,10 +384,32 @@ TEST_CASE("[SceneTree][TexturePath2D] The texture moves along the path") { // RE
 	}
 }
 
+#ifdef TOOLS_ENABLED
+// An export template has no editor hint to set.
+TEST_CASE("[SceneTree][TexturePath2D] In the editor the belt stands still") { // REQ-15
+	BandScene scene(make_curve({ Vector2(0, 0), Vector2(100, 0) }));
+	Engine::get_singleton()->set_editor_hint(true);
+	SUBCASE("The speed is set") {
+		scene.band->set_autoscroll(10.0);
+	}
+	SUBCASE("A scene with a speed is opened") {
+		scene.path->remove_child(scene.band);
+		scene.band->set_autoscroll(10.0);
+		scene.path->add_child(scene.band);
+	}
+	Engine::get_singleton()->set_editor_hint(false);
+
+	SceneTree::get_singleton()->process(1.0);
+	CHECK(scene.band->get_autoscroll() == 10.0);
+	CHECK(scene.band->get_scroll_offset() == 0.0);
+}
+#endif // TOOLS_ENABLED
+
 TEST_CASE("[SceneTree][TexturePath2D] Box and belt have the same speed") { // REQ-13
 	BandScene scene(make_curve({ Vector2(0, 0), Vector2(100, 0) }));
 	scene.band->set_texture_mode(Line2D::LINE_TEXTURE_TILE);
 	PathFollow2D *box = memnew(PathFollow2D);
+	box->set_cubic_interpolation_enabled(false); // It would move the box a little between two baked points.
 	scene.path->add_child(box);
 
 	box->set_progress(30.0);
@@ -420,6 +463,43 @@ TEST_CASE("[SceneTree][TexturePath2D] Without a line nothing is drawn and a warn
 		scene.band->reparent(scene.path);
 	}
 }
+
+#ifdef TOOLS_ENABLED
+static int warning_count = 0;
+
+static void count_warning(Node *p_node) {
+	warning_count += Object::cast_to<TexturePath2D>(p_node) != nullptr;
+}
+
+TEST_CASE("[SceneTree][TexturePath2D] A hidden band renews its warning in the Scene dock") { // REQ-21, REQ-30
+	BandScene scene(make_curve({ Vector2(0, 0), Vector2(100, 0) }));
+	SceneTree *tree = SceneTree::get_singleton();
+	tree->set_edited_scene_root(scene.path);
+	scene.band->hide();
+	scene.draw();
+	CHECK(scene.band->get_configuration_warnings().is_empty());
+	tree->connect("node_configuration_warning_changed", callable_mp_static(&count_warning));
+	warning_count = 0;
+
+	SUBCASE("The curve is taken away") {
+		scene.path->set_curve(Ref<Curve2D>());
+	}
+	SUBCASE("A point is taken away") {
+		scene.path->get_curve()->remove_point(1);
+	}
+	SUBCASE("The texture is a part of an atlas") {
+		Ref<AtlasTexture> part;
+		part.instantiate();
+		scene.band->set("texture", part); // As the Inspector does it.
+	}
+
+	scene.draw();
+	CHECK(warning_count > 0);
+	CHECK(scene.band->get_configuration_warnings().size() == 1);
+	tree->disconnect("node_configuration_warning_changed", callable_mp_static(&count_warning));
+	tree->set_edited_scene_root(nullptr);
+}
+#endif // TOOLS_ENABLED
 
 TEST_CASE("[SceneTree][TexturePath2D] A number that is not finite changes nothing") { // REQ-22
 	TexturePath2D *band = memnew(TexturePath2D);

@@ -94,7 +94,7 @@ public:
 	void set_gradient(const Ref<Gradient> &gradient);
 	Ref<Gradient> get_gradient() const;
 
-	void set_texture(const Ref<Texture2D> &texture);
+	virtual void set_texture(const Ref<Texture2D> &texture);
 	Ref<Texture2D> get_texture() const;
 
 	void set_texture_mode(const LineTextureMode mode);

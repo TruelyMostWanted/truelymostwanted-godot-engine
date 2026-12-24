@@ -60,10 +60,6 @@ void TexturePath2D::_prepare_draw() {
 	set_points(band_points);
 	set_closed(band_closed);
 	_texture_offset = scroll_offset;
-
-	if (Engine::get_singleton()->is_editor_hint()) {
-		update_configuration_warnings();
-	}
 }
 
 void TexturePath2D::_update_processing() {
@@ -72,6 +68,8 @@ void TexturePath2D::_update_processing() {
 
 void TexturePath2D::path_changed() {
 	queue_redraw();
+	// Not while drawing: a hidden band is not drawn, but its warning must be right.
+	update_configuration_warnings();
 }
 
 void TexturePath2D::_notification(int p_what) {
@@ -97,6 +95,11 @@ void TexturePath2D::_validate_property(PropertyInfo &p_property) const {
 	if (p_property.name == "points" || p_property.name == "closed") {
 		p_property.usage = PROPERTY_USAGE_NONE;
 	}
+}
+
+void TexturePath2D::set_texture(const Ref<Texture2D> &p_texture) {
+	Line2D::set_texture(p_texture);
+	update_configuration_warnings();
 }
 
 void TexturePath2D::set_scroll_offset(double p_offset) {

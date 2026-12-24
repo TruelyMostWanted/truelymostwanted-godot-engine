@@ -359,7 +359,7 @@ TEST_CASE("[SceneTree][TexturePath3D] A tight bend and a corner have no gap outs
 	}
 }
 
-TEST_CASE("[SceneTree][TexturePath3D] The texture moves along the path") { // REQ-12, REQ-13, REQ-14, REQ-15
+TEST_CASE("[SceneTree][TexturePath3D] The texture moves along the path") { // REQ-12, REQ-14, REQ-15
 	BandScene scene(make_straight());
 	scene.band->set_tiling_mode(LineBase3D::TILING_MODE_TILE);
 
@@ -396,6 +396,44 @@ TEST_CASE("[SceneTree][TexturePath3D] The texture moves along the path") { // RE
 		}
 		CHECK(difference < 0.0001);
 	}
+}
+
+#ifdef TOOLS_ENABLED
+// An export template has no editor hint to set.
+TEST_CASE("[SceneTree][TexturePath3D] In the editor the belt stands still") { // REQ-15
+	BandScene scene(make_straight());
+	Engine::get_singleton()->set_editor_hint(true);
+	SUBCASE("The speed is set") {
+		scene.band->set_autoscroll(4.0);
+	}
+	SUBCASE("A scene with a speed is opened") {
+		scene.path->remove_child(scene.band);
+		scene.band->set_autoscroll(4.0);
+		scene.path->add_child(scene.band);
+	}
+	Engine::get_singleton()->set_editor_hint(false);
+
+	SceneTree::get_singleton()->process(1.0);
+	CHECK(scene.band->get_autoscroll() == 4.0);
+	CHECK(scene.band->get_scroll_offset() == 0.0);
+}
+#endif // TOOLS_ENABLED
+
+TEST_CASE("[SceneTree][TexturePath3D] Box and belt have the same speed") { // REQ-13
+	BandScene scene(make_straight());
+	scene.band->set_tiling_mode(LineBase3D::TILING_MODE_TILE);
+	PathFollow3D *box = memnew(PathFollow3D);
+	box->set_cubic_interpolation_enabled(false); // It would move the box a little between two baked points.
+	scene.path->add_child(box);
+
+	// 2 meters per tile. The path runs along -Z.
+	box->set_progress(3.0);
+	const double place_before = Math::fposmod(scene.build().uvs[0].x - box->get_position().z / 2.0, 1.0);
+	scene.band->set_scroll_offset(1.7);
+	box->set_progress(3.0 + scene.band->get_scroll_offset());
+	const double place_after = Math::fposmod(scene.build().uvs[0].x - box->get_position().z / 2.0, 1.0);
+	CHECK(box->get_position().z == doctest::Approx(-4.7));
+	CHECK(place_after == doctest::Approx(place_before));
 }
 
 TEST_CASE("[SceneTree][TexturePath3D] The built-in material and an own one") { // REQ-19

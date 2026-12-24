@@ -65,6 +65,7 @@
 		</member>
 		<member name="mesh_alignment" type="int" setter="set_mesh_alignment" getter="get_mesh_alignment" enum="LineBase3D.MeshAlignment" default="0">
 			With [constant LineBase3D.MESH_ALIGNMENT_LOCAL], the band lies flat on the path, with its tilt. With [constant LineBase3D.MESH_ALIGNMENT_BILLBOARD], its width always faces the camera, in every view at once.
+			An unknown number gives an error, and the old value stays.
 		</member>
 		<member name="scroll_offset" type="float" setter="set_scroll_offset" getter="get_scroll_offset" default="0.0">
 			How far the texture is moved along the path, in meters. This is the unit of [member PathFollow3D.progress]. It never jumps back to [code]0[/code], and the picture stays exact after many hours. With [constant LineBase3D.TILING_MODE_STRETCH], what leaves at the end comes back in at the start.
@@ -82,6 +83,7 @@
 		</member>
 		<member name="tiling_mode" type="int" setter="set_tiling_mode" getter="get_tiling_mode" enum="LineBase3D.TilingMode" default="0">
 			With [constant LineBase3D.TILING_MODE_STRETCH], the texture lies once from start to end. With [constant LineBase3D.TILING_MODE_TILE], it repeats.
+			An unknown number gives an error, and the old value stays.
 		</member>
 		<member name="width" type="float" setter="set_width" getter="get_width" default="1.0">
 			The width of the band in meters. With [code]0[/code], nothing is drawn.
