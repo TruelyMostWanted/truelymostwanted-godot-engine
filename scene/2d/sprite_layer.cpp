@@ -43,6 +43,9 @@ static int32_t floor_to_int(real_t p_value) {
 	return (int32_t)CLAMP(Math::floor(p_value), -LIMIT, LIMIT);
 }
 
+// A larger block of quadrants is kept as a block. An array of that many is already 24 MB.
+static constexpr int64_t MAX_SINGLE_QUADRANTS = 1024 * 1024;
+
 /////////////////////////////// Following the lists //////////////////////////////
 
 void SpriteLayer::_connect_sprites() {
@@ -210,7 +213,7 @@ void SpriteLayer::_place_all() {
 
 void SpriteLayer::_place(const PlacedSprites::Sprite &p_sprite) {
 	const Look *look = _find_look(p_sprite.entry);
-	if (!look || (!disabled_quadrants.is_empty() && disabled_quadrants.has(_get_quadrant_at(p_sprite.position)))) {
+	if (!look || _is_quadrant_off(_get_quadrant_at(p_sprite.position))) {
 		_take_out(p_sprite.id); // It stays in the list and comes back with its entry or its quadrant.
 		return;
 	}
@@ -634,13 +637,31 @@ Rect2 SpriteLayer::get_quadrant_rect(const Vector2i &p_quadrant) const {
 	return Rect2(first_quadrant.position + place * first_quadrant.size, first_quadrant.size);
 }
 
-void SpriteLayer::_place_in_quadrants(const HashSet<Vector2i> &p_quadrants) {
+bool SpriteLayer::QuadrantBlock::encloses(const QuadrantBlock &p_other) const {
+	return has_quadrant(p_other.rect.position) &&
+			(int64_t)p_other.rect.position.x + p_other.rect.size.x <= (int64_t)rect.position.x + rect.size.x &&
+			(int64_t)p_other.rect.position.y + p_other.rect.size.y <= (int64_t)rect.position.y + rect.size.y;
+}
+
+bool SpriteLayer::_is_quadrant_off(const Vector2i &p_quadrant) const {
+	bool off = false;
+	for (uint32_t i = quadrant_blocks.size(); i > 0; i--) {
+		if (quadrant_blocks[i - 1].has_quadrant(p_quadrant)) {
+			off = !quadrant_blocks[i - 1].enabled;
+			break;
+		}
+	}
+	return off != switched_quadrants.has(p_quadrant);
+}
+
+void SpriteLayer::_update_quadrants() {
 	if (rebuild || placed_sprites.is_null()) {
 		return;
 	}
 	_follow();
 	for (const PlacedSprites::Sprite &sprite : placed_sprites->get_sprites()) {
-		if (p_quadrants.has(_get_quadrant_at(sprite.position))) {
+		// Only what is shown and must go, or the other way round.
+		if (_is_quadrant_off(_get_quadrant_at(sprite.position)) == sprite_rows.has(sprite.id)) {
 			_place(sprite);
 		}
 	}
@@ -648,13 +669,13 @@ void SpriteLayer::_place_in_quadrants(const HashSet<Vector2i> &p_quadrants) {
 }
 
 void SpriteLayer::_forget_disabled_quadrants() {
-	if (disabled_quadrants.is_empty()) {
+	if (quadrant_blocks.is_empty() && switched_quadrants.is_empty()) {
 		return;
 	}
 	WARN_PRINT("The quadrants of the SpriteLayer have other numbers now, so all of them are on again.");
-	const HashSet<Vector2i> changed(disabled_quadrants);
-	disabled_quadrants.clear();
-	_place_in_quadrants(changed);
+	quadrant_blocks.clear();
+	switched_quadrants.clear();
+	_update_quadrants();
 	notify_property_list_changed();
 }
 
@@ -693,30 +714,40 @@ void SpriteLayer::set_quadrant_flip_y(bool p_value) {
 
 void SpriteLayer::set_disabled_quadrants(const TypedArray<Vector2i> &p_value) {
 	HashSet<Vector2i> disabled;
-	HashSet<Vector2i> changed;
+	bool changed = !quadrant_blocks.is_empty();
 	for (const Variant &value : p_value) {
 		const Vector2i quadrant = value;
 		disabled.insert(quadrant);
-		if (!disabled_quadrants.has(quadrant)) {
-			changed.insert(quadrant);
-		}
+		changed = changed || !switched_quadrants.has(quadrant);
 	}
-	for (const Vector2i &quadrant : disabled_quadrants) {
-		if (!disabled.has(quadrant)) {
-			changed.insert(quadrant);
-		}
-	}
-	if (changed.is_empty()) {
+	if (!changed && disabled.size() == switched_quadrants.size()) {
 		return;
 	}
-	disabled_quadrants = disabled;
-	_place_in_quadrants(changed);
+	quadrant_blocks.clear();
+	switched_quadrants = disabled;
+	_update_quadrants();
 	notify_property_list_changed();
 }
 
 TypedArray<Vector2i> SpriteLayer::get_disabled_quadrants() const {
+	HashSet<Vector2i> disabled;
+	for (const Vector2i &quadrant : switched_quadrants) {
+		if (_is_quadrant_off(quadrant)) {
+			disabled.insert(quadrant);
+		}
+	}
+	if (!quadrant_blocks.is_empty() && placed_sprites.is_valid()) {
+		// No array can hold a whole block, so only its quadrants with sprites are listed.
+		for (const PlacedSprites::Sprite &sprite : placed_sprites->get_sprites()) {
+			const Vector2i quadrant = _get_quadrant_at(sprite.position);
+			if (_is_quadrant_off(quadrant)) {
+				disabled.insert(quadrant);
+			}
+		}
+	}
 	LocalVector<Vector2i> sorted; // So a saved scene does not change by itself.
-	for (const Vector2i &quadrant : disabled_quadrants) {
+	sorted.reserve(disabled.size());
+	for (const Vector2i &quadrant : disabled) {
 		sorted.push_back(quadrant);
 	}
 	sorted.sort();
@@ -733,37 +764,68 @@ void SpriteLayer::set_quadrant_enabled(const Vector2i &p_quadrant, bool p_enable
 
 void SpriteLayer::set_quadrants_enabled(const Rect2i &p_quadrants, bool p_enabled) {
 	ERR_FAIL_COND_MSG(p_quadrants.size.x < 0 || p_quadrants.size.y < 0, vformat("A block of quadrants must not have a negative size, but it is %s.", p_quadrants));
-	const int64_t end_x = (int64_t)p_quadrants.position.x + p_quadrants.size.x;
-	const int64_t end_y = (int64_t)p_quadrants.position.y + p_quadrants.size.y;
-	HashSet<Vector2i> changed;
-	if (p_enabled) {
-		for (const Vector2i &quadrant : disabled_quadrants) {
-			if (quadrant.x >= p_quadrants.position.x && quadrant.x < end_x && quadrant.y >= p_quadrants.position.y && quadrant.y < end_y) {
-				changed.insert(quadrant);
-			}
-		}
-		for (const Vector2i &quadrant : changed) {
-			disabled_quadrants.erase(quadrant);
-		}
-	} else {
+	if (!p_quadrants.has_area()) {
+		return;
+	}
+	// There are no quadrants past the largest int32_t.
+	const int64_t end_x = MIN((int64_t)p_quadrants.position.x + p_quadrants.size.x, (int64_t)INT32_MAX + 1);
+	const int64_t end_y = MIN((int64_t)p_quadrants.position.y + p_quadrants.size.y, (int64_t)INT32_MAX + 1);
+	QuadrantBlock block;
+	block.rect = Rect2i(p_quadrants.position, Vector2i((int32_t)(end_x - p_quadrants.position.x), (int32_t)(end_y - p_quadrants.position.y)));
+	block.enabled = p_enabled;
+
+	LocalVector<Vector2i> changed;
+	if ((int64_t)block.rect.size.x * block.rect.size.y <= MAX_SINGLE_QUADRANTS) {
 		for (int64_t y = p_quadrants.position.y; y < end_y; y++) {
 			for (int64_t x = p_quadrants.position.x; x < end_x; x++) {
 				const Vector2i quadrant((int32_t)x, (int32_t)y);
-				if (!disabled_quadrants.has(quadrant)) {
-					disabled_quadrants.insert(quadrant);
-					changed.insert(quadrant);
+				if (_is_quadrant_off(quadrant) == p_enabled) {
+					changed.push_back(quadrant);
 				}
 			}
 		}
+		if (changed.is_empty()) {
+			return;
+		}
+		for (const Vector2i &quadrant : changed) {
+			if (!switched_quadrants.erase(quadrant)) {
+				switched_quadrants.insert(quadrant);
+			}
+		}
+	} else {
+		for (const Vector2i &quadrant : switched_quadrants) {
+			if (block.has_quadrant(quadrant)) {
+				changed.push_back(quadrant);
+			}
+		}
+		bool known = p_enabled; // All quadrants are on at first.
+		if (!quadrant_blocks.is_empty()) {
+			const QuadrantBlock &last = quadrant_blocks[quadrant_blocks.size() - 1];
+			known = last.enabled == p_enabled && last.encloses(block);
+		}
+		if (known && changed.is_empty()) {
+			return;
+		}
+		for (const Vector2i &quadrant : changed) {
+			switched_quadrants.erase(quadrant);
+		}
+		if (!known) {
+			for (uint32_t i = quadrant_blocks.size(); i > 0; i--) {
+				if (block.encloses(quadrant_blocks[i - 1])) {
+					quadrant_blocks.remove_at(i - 1);
+				}
+			}
+			if (!p_enabled || !quadrant_blocks.is_empty()) {
+				quadrant_blocks.push_back(block);
+			}
+		}
 	}
-	if (!changed.is_empty()) {
-		_place_in_quadrants(changed);
-		notify_property_list_changed();
-	}
+	_update_quadrants();
+	notify_property_list_changed();
 }
 
 bool SpriteLayer::is_quadrant_enabled(const Vector2i &p_quadrant) const {
-	return !disabled_quadrants.has(p_quadrant);
+	return !_is_quadrant_off(p_quadrant);
 }
 
 /////////////////////////////// Finding //////////////////////////////////////////
@@ -1118,6 +1180,11 @@ void SpriteLayer::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "quadrant_flip_y"), "set_quadrant_flip_y", "is_quadrant_flip_y");
 	// After the others, because each of them clears it.
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "disabled_quadrants", PROPERTY_HINT_ARRAY_TYPE, "Vector2i"), "set_disabled_quadrants", "get_disabled_quadrants");
+	// Undo in the Inspector sets the linked property last, after the setter that clears it.
+	ADD_LINKED_PROPERTY("first_quadrant", "disabled_quadrants");
+	ADD_LINKED_PROPERTY("quadrant_swap_x_and_y_axis", "disabled_quadrants");
+	ADD_LINKED_PROPERTY("quadrant_flip_x", "disabled_quadrants");
+	ADD_LINKED_PROPERTY("quadrant_flip_y", "disabled_quadrants");
 	ADD_PROPERTY_DEFAULT("y_sort_enabled", true);
 }
 

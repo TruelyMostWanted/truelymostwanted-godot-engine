@@ -32,7 +32,9 @@
 
 TEST_FORCE_LINK(test_sprite_layer)
 
+#include "core/object/class_db.h"
 #include "core/object/message_queue.h"
+#include "core/object/undo_redo.h"
 #include "scene/2d/animated_sprite_2d.h"
 #include "scene/2d/sprite_layer.h"
 #include "scene/main/scene_tree.h"
@@ -677,6 +679,125 @@ TEST_CASE("[SceneTree][SpriteLayer] The state of the quadrants is saved") {
 	CHECK(copy->is_quadrant_flip_y());
 	CHECK_FALSE(copy->is_quadrant_enabled(Vector2i(2, 3)));
 	memdelete(copy);
+	memdelete(layer);
+}
+
+#ifdef TOOLS_ENABLED
+TEST_CASE("[SceneTree][SpriteLayer] Undo of a quadrant setting brings back the quadrants that were off") {
+	const Rect2 old_rect = Rect2(0, 0, 100, 100);
+	const Array off = { Vector2i(-3, 0), Vector2i(1, 0) };
+	SpriteLayer *layer = add_layer(make_set(1));
+	layer->set_first_quadrant(old_rect);
+	const int id = layer->get_placed_sprites()->add_sprite(Vector2(150, 50), 0);
+	layer->set_disabled_quadrants(off);
+	end_frame();
+	REQUIRE(row_sprites(layer, 50).is_empty());
+
+	const StringName properties[] = { "first_quadrant", "quadrant_swap_x_and_y_axis", "quadrant_flip_x", "quadrant_flip_y" };
+	const Variant values[] = { Rect2(0, 0, 400, 250), true, true, true };
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	for (int i = 0; i < 4; i++) {
+		INFO(properties[i]);
+		const Variant old_value = layer->get(properties[i]);
+
+		// The same steps in the same order as EditorInspector::_edit_set().
+		undo_redo->create_action("Set");
+		undo_redo->add_do_property(layer, properties[i], values[i]);
+		undo_redo->add_undo_property(layer, properties[i], old_value);
+		List<StringName> linked;
+		ClassDB::get_linked_properties_info(layer->get_class_name(), properties[i], &linked);
+		for (const StringName &property : linked) {
+			undo_redo->add_undo_property(layer, property, layer->get(property));
+		}
+		ERR_PRINT_OFF;
+		undo_redo->commit_action();
+		ERR_PRINT_ON;
+		CHECK(layer->get(properties[i]) == values[i]);
+		CHECK(layer->get_disabled_quadrants().is_empty());
+		end_frame();
+		CHECK(row_sprites(layer, 50) == PackedInt32Array({ id }));
+
+		undo_redo->undo();
+		CHECK(layer->get(properties[i]) == old_value);
+		CHECK(layer->get_disabled_quadrants() == off);
+		end_frame();
+		CHECK(row_sprites(layer, 50).is_empty());
+
+		ERR_PRINT_OFF;
+		undo_redo->redo();
+		ERR_PRINT_ON;
+		CHECK(layer->get_disabled_quadrants().is_empty());
+		undo_redo->undo();
+		CHECK(layer->get_disabled_quadrants() == off);
+	}
+	memdelete(undo_redo);
+	memdelete(layer);
+}
+#endif // TOOLS_ENABLED
+
+TEST_CASE("[SceneTree][SpriteLayer] A huge block of quadrants goes on and off at once") {
+	SpriteLayer *layer = add_layer(make_set(1));
+	const Ref<PlacedSprites> sprites = layer->get_placed_sprites();
+	layer->set_first_quadrant(Rect2(0, 0, 100, 100));
+	const int inside = sprites->add_sprite(Vector2(150, 50), 0);
+	const int outside = sprites->add_sprite(Vector2(-50, 50), 0);
+	layer->set_quadrant_enabled(Vector2i(2, 0), false);
+	end_frame();
+
+	// One by one, these 10 billion quadrants would take minutes and all memory.
+	const Rect2i block = Rect2i(0, 0, 100000, 100000);
+	layer->set_quadrants_enabled(block, false);
+	end_frame();
+	CHECK(row_sprites(layer, 50) == PackedInt32Array({ outside }));
+	CHECK_FALSE(layer->is_quadrant_enabled(Vector2i(0, 0)));
+	CHECK_FALSE(layer->is_quadrant_enabled(Vector2i(2, 0)));
+	CHECK_FALSE(layer->is_quadrant_enabled(Vector2i(99999, 99999)));
+	CHECK(layer->is_quadrant_enabled(Vector2i(100000, 0)));
+	CHECK(layer->is_quadrant_enabled(Vector2i(0, 100000)));
+	CHECK(layer->is_quadrant_enabled(Vector2i(-1, 0)));
+	CHECK(layer->get_disabled_quadrants() == Array({ Vector2i(1, 0) })); // Only where a sprite stands.
+
+	// Single quadrants inside the block.
+	layer->set_quadrants_enabled(Rect2i(0, 0, 3, 1), true);
+	end_frame();
+	CHECK(row_sprites(layer, 50) == PackedInt32Array({ inside, outside }));
+	CHECK(layer->is_quadrant_enabled(Vector2i(2, 0)));
+	CHECK_FALSE(layer->is_quadrant_enabled(Vector2i(3, 0)));
+	CHECK(layer->get_disabled_quadrants().is_empty());
+	layer->set_quadrant_enabled(Vector2i(1, 0), false);
+	CHECK_FALSE(layer->is_quadrant_enabled(Vector2i(1, 0)));
+
+	// A second block over a part of the first one, then all on again.
+	layer->set_quadrants_enabled(Rect2i(50000, 0, 100000, 100000), true);
+	CHECK(layer->is_quadrant_enabled(Vector2i(50000, 0)));
+	CHECK_FALSE(layer->is_quadrant_enabled(Vector2i(49999, 0)));
+	layer->set_quadrants_enabled(block, true);
+	end_frame();
+	CHECK(layer->is_quadrant_enabled(Vector2i(1, 0)));
+	CHECK(layer->is_quadrant_enabled(Vector2i(49999, 0)));
+	CHECK(row_sprites(layer, 50) == PackedInt32Array({ inside, outside }));
+
+	// The list replaces blocks too.
+	layer->set_quadrants_enabled(block, false);
+	layer->set_disabled_quadrants(Array({ Vector2i(-1, 0) }));
+	end_frame();
+	CHECK(layer->is_quadrant_enabled(Vector2i(5, 5)));
+	CHECK(row_sprites(layer, 50) == PackedInt32Array({ inside }));
+	memdelete(layer);
+}
+
+TEST_CASE("[SceneTree][SpriteLayer] A block of quadrants ends at the largest number") {
+	SpriteLayer *layer = memnew(SpriteLayer);
+	layer->set_quadrants_enabled(Rect2i(INT32_MAX - 1, INT32_MAX, 10, 10), false);
+	CHECK(layer->get_disabled_quadrants() == Array({ Vector2i(INT32_MAX - 1, INT32_MAX), Vector2i(INT32_MAX, INT32_MAX) }));
+	CHECK(layer->is_quadrant_enabled(Vector2i(INT32_MIN, INT32_MAX)));
+	CHECK(layer->is_quadrant_enabled(Vector2i(INT32_MAX, INT32_MIN)));
+
+	layer->set_quadrants_enabled(Rect2i(1, 1, INT32_MAX, INT32_MAX), false);
+	CHECK_FALSE(layer->is_quadrant_enabled(Vector2i(1, 1)));
+	CHECK_FALSE(layer->is_quadrant_enabled(Vector2i(INT32_MAX, INT32_MAX)));
+	CHECK(layer->is_quadrant_enabled(Vector2i(0, 0)));
+	CHECK(layer->is_quadrant_enabled(Vector2i(INT32_MIN, INT32_MIN)));
 	memdelete(layer);
 }
 

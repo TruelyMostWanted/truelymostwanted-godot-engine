@@ -77,6 +77,20 @@ private:
 		bool over = false; // It plays once and showed its last frame to the end.
 	};
 
+	// Many quadrants that were turned on or off in one call. They are not kept one by one, because there can be billions.
+	struct QuadrantBlock {
+		Rect2i rect;
+		bool enabled = false;
+
+		// Not Rect2i::has_point(), because the end of the block can be past the largest int32_t.
+		_FORCE_INLINE_ bool has_quadrant(const Vector2i &p_quadrant) const {
+			const int64_t x = (int64_t)p_quadrant.x - rect.position.x;
+			const int64_t y = (int64_t)p_quadrant.y - rect.position.y;
+			return x >= 0 && x < rect.size.x && y >= 0 && y < rect.size.y;
+		}
+		bool encloses(const QuadrantBlock &p_other) const;
+	};
+
 	struct RowSprite {
 		real_t y = 0;
 		int32_t id = 0;
@@ -102,7 +116,8 @@ private:
 	HashMap<int32_t, uint32_t> animated_slots; // The place of each number in `animated_sprites`.
 
 	Rect2 first_quadrant = Rect2(0, 0, 1024, 1024);
-	HashSet<Vector2i> disabled_quadrants;
+	LocalVector<QuadrantBlock> quadrant_blocks; // The last one that has a quadrant counts.
+	HashSet<Vector2i> switched_quadrants; // They are not as the blocks say. Without blocks: all that are off.
 	bool quadrant_swap_x_and_y_axis = false;
 	bool quadrant_flip_x = false;
 	bool quadrant_flip_y = false;
@@ -144,7 +159,8 @@ private:
 	void _advance_animations(double p_delta);
 	double _get_played_time(const PlacedSprites::Sprite &p_sprite) const;
 
-	void _place_in_quadrants(const HashSet<Vector2i> &p_quadrants);
+	bool _is_quadrant_off(const Vector2i &p_quadrant) const;
+	void _update_quadrants();
 	void _forget_disabled_quadrants();
 	Vector2i _get_quadrant_at(const Vector2 &p_position) const;
 

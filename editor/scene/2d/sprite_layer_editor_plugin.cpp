@@ -43,7 +43,7 @@
 
 // Colors of the MOCKUP.
 static constexpr Color SNAP_GRID_COLOR = Color(1, 1, 1, 0.11);
-static constexpr Color CROSS_COLOR = Color(1, 0.55, 0.353);
+static constexpr Color FEET_CROSS_COLOR = Color(1, 0.55, 0.353);
 static constexpr Color SPRITE_FRAME_COLOR = Color(1, 0.76, 0.36, 0.65);
 static constexpr Color SELECTION_COLOR = Color(0.427, 0.686, 0.843);
 static constexpr Color SELECTION_FILL_COLOR = Color(0.47, 0.8, 1, 0.15);
@@ -612,8 +612,8 @@ static Vector<Vector2> _get_corners(const Transform2D &p_xform, const Rect2 &p_r
 static void _draw_cross(Control *p_overlay, const Vector2 &p_position) {
 	const Vector2 center = p_position.round();
 	const real_t reach = 5 * EDSCALE;
-	p_overlay->draw_line(center - Vector2(reach, 0), center + Vector2(reach, 0), CROSS_COLOR, Math::round(2 * EDSCALE));
-	p_overlay->draw_line(center - Vector2(0, reach), center + Vector2(0, reach), CROSS_COLOR, Math::round(2 * EDSCALE));
+	p_overlay->draw_line(center - Vector2(reach, 0), center + Vector2(reach, 0), FEET_CROSS_COLOR, Math::round(2 * EDSCALE));
+	p_overlay->draw_line(center - Vector2(0, reach), center + Vector2(0, reach), FEET_CROSS_COLOR, Math::round(2 * EDSCALE));
 }
 
 void SpriteLayerEditorPlugin::_draw_snap_grid(Control *p_overlay, const Transform2D &p_xform) const {

@@ -42,7 +42,7 @@ static constexpr float PREVIEW_HEIGHT = 132;
 static constexpr float PREVIEW_MARGIN = 10;
 static constexpr Color FRAME_COLOR = Color(0.949, 0.722, 0.294, 0.8);
 static constexpr Color FRAME_FILL_COLOR = Color(0.949, 0.722, 0.294, 0.13);
-static constexpr Color CROSS_COLOR = Color(1, 0.55, 0.353);
+static constexpr Color ORIGIN_CROSS_COLOR = Color(1, 0.55, 0.353);
 
 Rect2 SpriteSetEntryPreview::get_bounds(const Ref<SpriteSetEntry> &p_entry) {
 	Rect2 result;
@@ -158,8 +158,8 @@ void SpriteSetEntryPreview::_notification(int p_what) {
 			}
 
 			const real_t reach = 5 * EDSCALE;
-			draw_line(origin - Vector2(reach, 0), origin + Vector2(reach, 0), CROSS_COLOR, width);
-			draw_line(origin - Vector2(0, reach), origin + Vector2(0, reach), CROSS_COLOR, width);
+			draw_line(origin - Vector2(reach, 0), origin + Vector2(reach, 0), ORIGIN_CROSS_COLOR, width);
+			draw_line(origin - Vector2(0, reach), origin + Vector2(0, reach), ORIGIN_CROSS_COLOR, width);
 		} break;
 	}
 }
