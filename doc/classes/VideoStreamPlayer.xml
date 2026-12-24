@@ -7,12 +7,54 @@
 		A control used for playback of [VideoStream] resources.
 		Supported video formats are [url=https://www.theora.org/]Ogg Theora[/url] ([code].ogv[/code], [VideoStreamTheora]) and any format exposed via a GDExtension plugin.
 		With [method transition_to], the player changes from one film to another while both play, as a [VideoStreamTransition] describes it.
+		With a [VideoStreamPlaylist] as [member stream], the player shows several films one after the other, and every frame has a picture. It looks for the change between two films as [method transition_to] does; if there is none, it cuts. A crossfade starts early and ends exactly with the old film, and a change takes at most half of the shorter film. [member stream_position], [method get_stream_length] and [member audio_track] then count for the film that plays. [method restart_track], [method play_previous_track], [method play_next_track] and [method finish_track] work as the buttons of a music player.
+		[codeblocks]
+		[gdscript]
+		$Player.stream = preload("res://films/intro.tres")
+		$Player.play()
+		$Player.play_next_track() # Skips the film that plays.
+		$Player.play_previous_track(2) # Goes two films back.
+		$Player.play_track(2) # Goes to the third film.
+		$Player.restart_track() # The same film from its start.
+		$Player.finish_track() # As at the end of the film.
+		[/gdscript]
+		[csharp]
+		var introPlayer = GetNode&lt;VideoStreamPlayer&gt;("Player");
+		introPlayer.Stream = GD.Load&lt;VideoStreamPlaylist&gt;("res://films/intro.tres");
+		introPlayer.Play();
+		introPlayer.PlayNextTrack(); // Skips the film that plays.
+		introPlayer.PlayPreviousTrack(2); // Goes two films back.
+		introPlayer.PlayTrack(2); // Goes to the third film.
+		introPlayer.RestartTrack(); // The same film from its start.
+		introPlayer.FinishTrack(); // As at the end of the film.
+		[/csharp]
+		[/codeblocks]
 		[b]Warning:[/b] On Web, video playback [i]will[/i] perform poorly due to missing architecture-specific assembly optimizations.
 	</description>
 	<tutorials>
 		<link title="Playing videos">$DOCS_URL/tutorials/animation/playing_videos.html</link>
 	</tutorials>
 	<methods>
+		<method name="finish_track">
+			<return type="void" />
+			<description>
+				Ends the film that plays now. The playlist then does what it does at the end of a film: the change to the next film, the same film again with [member VideoStreamPlaylist.loop_track], the first film with [member VideoStreamPlaylist.loop], or the end of the list. At the end of the list, the player stops and emits [signal finished].
+				During a change, the film that comes in counts as over, so two calls in a row go two films forward. If nothing plays, the list starts with its first film. If the player is paused, the next film shows its first picture at once and stays paused.
+				If the playlist is empty or [member stream] is not a [VideoStreamPlaylist], this gives an error and changes nothing.
+			</description>
+		</method>
+		<method name="get_current_track_index" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the index of the current film in the [VideoStreamPlaylist], [code]0[/code] for other streams, or [code]-1[/code] if nothing plays or the film is not in the playlist any more. During a change, the new film is the current one from its start on.
+			</description>
+		</method>
+		<method name="get_current_track_stream" qualifiers="const">
+			<return type="VideoStream" />
+			<description>
+				Returns the current film: an entry of the [VideoStreamPlaylist], or [member stream] itself for other streams. Returns [code]null[/code] if nothing plays.
+			</description>
+		</method>
 		<method name="get_stream_length" qualifiers="const">
 			<return type="float" />
 			<description>
@@ -42,7 +84,7 @@
 		<method name="is_transitioning" qualifiers="const">
 			<return type="bool" />
 			<description>
-				Returns [code]true[/code] from the start of a change by [method transition_to] until [signal transition_finished].
+				Returns [code]true[/code] from the start of a change, by [method transition_to] or between two films of a [VideoStreamPlaylist], until [signal transition_finished].
 			</description>
 		</method>
 		<method name="play">
@@ -50,6 +92,42 @@
 			<description>
 				Starts the video playback from the beginning, unless the video is already playing.
 				[b]Note:[/b] If the video is paused, this will not unpause the video.
+			</description>
+		</method>
+		<method name="play_next_track">
+			<return type="void" />
+			<param index="0" name="amount" type="int" default="1" />
+			<description>
+				Goes [param amount] films forward in the order in which they really play. The change is the same as at the end of a film. It always leads to another film, also if [member VideoStreamPlaylist.loop_track] repeats the one that plays; the new film then repeats.
+				With [member VideoStreamPlaylist.loop], the first film comes after the last one, also if [param amount] is larger than the list. Without it, the list is over after the last film: the player stops and emits [signal finished].
+				If this leads back to the same place in the list, the film goes on. With [member VideoStreamPlaylist.shuffle], this never happens by chance if there is another film. A film that cannot be opened is passed over in the same direction, with one error.
+				During a change, it counts from the film that comes in, so two calls in a row go two films forward. If nothing plays, the list starts with its first film.
+				With [code]0[/code], the film goes on. If [param amount] is negative, the playlist is empty, or [member stream] is not a [VideoStreamPlaylist], this gives an error and changes nothing.
+			</description>
+		</method>
+		<method name="play_previous_track">
+			<return type="void" />
+			<param index="0" name="amount" type="int" default="1" />
+			<description>
+				Goes [param amount] films back. With [member VideoStreamPlaylist.shuffle], these are the films that were shown before, also from the last round. [method play_next_track] then goes forward through the same films again.
+				With [member VideoStreamPlaylist.loop], the last film comes before the first one, also if [param amount] is larger than the list. Without it, this stops at the first film. If that one plays already, it goes on.
+				All the rest is as in [method play_next_track], also with a wrong [param amount].
+			</description>
+		</method>
+		<method name="play_track">
+			<return type="void" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Goes to the film at [param index] of [member VideoStreamPlaylist.streams]. The change is the same as at the end of a film. If nothing plays, the list starts with this film. If the film at this place plays already, it goes on. With [member VideoStreamPlaylist.shuffle], the films of the round that were not shown yet still come.
+				If [param index] is outside the list, or [member stream] is not a [VideoStreamPlaylist], this gives an error and changes nothing.
+			</description>
+		</method>
+		<method name="restart_track">
+			<return type="void" />
+			<description>
+				Plays the current film of the [VideoStreamPlaylist] again from its start. It cuts, without an empty frame. The order stays, and [signal track_changed] is emitted again with the same index.
+				During a change, the film that comes in starts again, and the old one still fades out. If nothing plays, the list starts with its first film. If the player is paused, the first picture is shown at once and the film stays paused.
+				If the playlist is empty or [member stream] is not a [VideoStreamPlaylist], this gives an error and changes nothing.
 			</description>
 		</method>
 		<method name="stop">
@@ -65,7 +143,7 @@
 			<param index="1" name="transition" type="VideoStreamTransition" default="null" />
 			<description>
 				Changes from the film that plays to [param stream], as [param transition] describes it. If [param transition] is [code]null[/code], the first of these is used: the rule for both films in [member transitions], the rule in the list of the project ([member ProjectSettings.video/transitions/default_list]), the default transition of [member transitions], the default transition of the list of the project, a crossfade of one second.
-				If nothing plays, only rules without an old film fit, and the new film comes in at once. If [param stream] plays already, it goes on.
+				If nothing plays, only rules without an old film fit, and the new film comes in at once. If [param stream] plays already, it goes on. If [param stream] is a [VideoStreamPlaylist], it starts with its first film. If a playlist plays, it ends.
 				The old picture stays until the new film has its first one. Then [member stream] changes and [signal stream_changed] is emitted; with [constant VideoStreamTransition.MODE_FADE_OUT_IN], this is after the fade out. When the change is over, [signal transition_finished] is emitted. During the whole change, [method is_playing] returns [code]true[/code].
 				If the old film ends early, its last picture stays, and [signal finished] is not emitted for it. If the new film ends first, [signal finished] comes after [signal transition_finished].
 				From the start of the new film on, its size counts, and the old picture is stretched to it. [member target_texture] gets the mixed picture once per frame, while [method get_video_texture] gives the picture of the new film alone.
@@ -104,7 +182,7 @@
 			If [code]true[/code], the video scales to the control size. Otherwise, the control minimum size will be automatically adjusted to match the video stream's dimensions.
 		</member>
 		<member name="loop" type="bool" setter="set_loop" getter="has_loop" default="false">
-			If [code]true[/code], the video restarts when it reaches its end.
+			If [code]true[/code], the video restarts when it reaches its end. This does nothing with a [VideoStreamPlaylist], and the node shows a warning. Use [member VideoStreamPlaylist.loop] or [member VideoStreamPlaylist.loop_track] instead.
 		</member>
 		<member name="output_mode" type="int" setter="set_output_mode" getter="get_output_mode" enum="VideoStreamPlayer.OutputMode" default="0">
 			Whether the player also draws itself, or only into the [member target_texture]. It can be changed while a video plays.
@@ -134,7 +212,7 @@
 			[b]Note:[/b] A painted texture, a format other than [constant DrawableTexture2D.DRAWABLE_FORMAT_RGBA8], or a video with more than 16383 pixels per side gives an error. The texture is then not changed, and the video goes on.
 		</member>
 		<member name="transitions" type="VideoStreamTransitions" setter="set_transitions" getter="get_transitions">
-			The own list of this player for [method transition_to]. It is asked before the list of the project setting [member ProjectSettings.video/transitions/default_list], and counts from the next change on. If [code]null[/code], only the list of the project is asked.
+			The own list of this player for [method transition_to] and for the films of a [VideoStreamPlaylist]. It is asked before the list of the project setting [member ProjectSettings.video/transitions/default_list], and counts from the next change on. If [code]null[/code], only the list of the project is asked.
 		</member>
 		<member name="volume" type="float" setter="set_volume" getter="get_volume">
 			Audio volume as a linear value.
@@ -146,7 +224,7 @@
 	<signals>
 		<signal name="finished">
 			<description>
-				Emitted when playback is finished.
+				Emitted when playback is finished. With a [VideoStreamPlaylist], this is after its last film, not between the films.
 			</description>
 		</signal>
 		<signal name="playing_changed">
@@ -158,12 +236,19 @@
 		<signal name="stream_changed">
 			<param index="0" name="stream" type="VideoStream" />
 			<description>
-				Emitted when [member stream] is replaced by a different stream.
+				Emitted when [member stream] is replaced by a different stream. Not emitted between the films of a [VideoStreamPlaylist], see [signal track_changed].
+			</description>
+		</signal>
+		<signal name="track_changed">
+			<param index="0" name="index" type="int" />
+			<param index="1" name="stream" type="VideoStream" />
+			<description>
+				Emitted when a film of a [VideoStreamPlaylist] starts, also if the same film starts again. At a crossfade, that is when it starts to appear. [param index] is its place in the list.
 			</description>
 		</signal>
 		<signal name="transition_finished">
 			<description>
-				Emitted when a change by [method transition_to] is over: the new film is fully visible and at full volume, also after a cut. [method play] and setting [member stream_position] end a change early and emit it too. It is not emitted if the change is ended by [method stop], another [member stream] or leaving the scene tree.
+				Emitted when a change by [method transition_to] or between two films of a [VideoStreamPlaylist] is over: the new film is fully visible and at full volume, also after a cut. [method play] and setting [member stream_position] end a change early and emit it too. It is not emitted if the change is ended by [method stop], another [member stream] or leaving the scene tree.
 			</description>
 		</signal>
 	</signals>

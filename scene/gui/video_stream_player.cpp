@@ -1432,7 +1432,7 @@ void VideoStreamPlayer::play_track(int p_index) {
 }
 
 void VideoStreamPlayer::finish_track() {
-	if (run != nullptr && track->playlist->has_loop_track()) {
+	if (run != nullptr && track->playlist->has_loop_track() && get_current_track_index() >= 0) { // A removed film does not repeat.
 		restart_track();
 	} else {
 		_step_track(1, true);
