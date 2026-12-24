@@ -1718,6 +1718,484 @@ TEST_CASE("[SceneTree][SQLiteDatabaseDock] New Table: a statement that replaces 
 	memdelete(editor);
 }
 
+// ---- The plan of a rebuild (#1617) ----
+
+static Ref<SQLiteDatabase> _open_with(const String &p_sql) {
+	Ref<SQLiteDatabase> database;
+	database.instantiate();
+	REQUIRE(database->open(":memory:") == OK);
+	REQUIRE_MESSAGE(database->execute(p_sql) == OK, database->get_last_error_message());
+	return database;
+}
+
+static String _get_sql(const Ref<SQLiteDatabase> &p_database, const String &p_name) {
+	const TypedArray<Dictionary> rows = p_database->query("SELECT sql FROM sqlite_master WHERE name = ?;", varray(p_name));
+	return rows.is_empty() ? String() : String(Dictionary(rows[0])["sql"]);
+}
+
+// The first value of the first row.
+static Variant _get_value(const Ref<SQLiteDatabase> &p_database, const String &p_sql) {
+	const TypedArray<Dictionary> rows = p_database->query(p_sql);
+	REQUIRE_MESSAGE(p_database->get_last_error() == OK, p_database->get_last_error_message());
+	REQUIRE_FALSE(rows.is_empty());
+	return Dictionary(rows[0]).values()[0];
+}
+
+static Array _get_structure(const Ref<SQLiteDatabase> &p_database) {
+	return p_database->query("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name;");
+}
+
+static PackedStringArray _get_names(const Vector<SQLiteDatabaseDockSchema::ColumnSpec> &p_columns) {
+	PackedStringArray names;
+	for (const SQLiteDatabaseDockSchema::ColumnSpec &column : p_columns) {
+		names.push_back(column.name);
+	}
+	return names;
+}
+
+// One line per part: `Index swords_shop: CREATE INDEX ...`, `Rule: UNIQUE (a, b)`.
+static String _list_parts(const Vector<SQLiteDatabaseDockSchema::TablePart> &p_parts) {
+	const char *kinds[] = { "Rule", "Index", "Trigger", "View", "Foreign key", "Column", "Comment", "Table" };
+	PackedStringArray lines;
+	for (const SQLiteDatabaseDockSchema::TablePart &part : p_parts) {
+		lines.push_back(String(kinds[int(part.kind)]) + (part.name.is_empty() ? "" : " ") + part.name + ": " + part.sql);
+	}
+	return String("\n").join(lines);
+}
+
+// The plan that moves the last column to the front.
+static SQLiteDatabaseDockSchema::TableChangePlan _plan_move(const Ref<SQLiteDatabase> &p_database, const String &p_table) {
+	Vector<SQLiteDatabaseDockSchema::ColumnSpec> columns = SQLiteDatabaseDockSchema::get_columns(p_database, p_table);
+	REQUIRE(columns.size() > 1);
+	const SQLiteDatabaseDockSchema::ColumnSpec last = columns[columns.size() - 1];
+	columns.remove_at(columns.size() - 1);
+	columns.insert(0, last);
+	return SQLiteDatabaseDockSchema::plan_rebuild(p_database, p_table, columns, _get_names(columns));
+}
+
+static void _run_plan(const Ref<SQLiteDatabase> &p_database, const SQLiteDatabaseDockSchema::TableChangePlan &p_plan) {
+	REQUIRE_MESSAGE(p_plan.is_possible(), p_plan.refusal, "\n", _list_parts(p_plan.blocked_by));
+	String message;
+	const Error err = SQLiteDatabaseDockSchema::rebuild_table(p_database, p_plan, message);
+	REQUIRE_MESSAGE(err == OK, message);
+	CHECK_FALSE(p_database->is_in_transaction());
+	CHECK(int64_t(_get_value(p_database, "PRAGMA foreign_keys;")) == 1);
+	CHECK(int64_t(_get_value(p_database, "PRAGMA legacy_alter_table;")) == 0);
+}
+
+// A plan that is refused or blocked runs nothing.
+static void _check_not_run(const Ref<SQLiteDatabase> &p_database, const SQLiteDatabaseDockSchema::TableChangePlan &p_plan) {
+	const Array before = _get_structure(p_database);
+	CHECK_FALSE(p_plan.is_possible());
+	String message;
+	CHECK(SQLiteDatabaseDockSchema::rebuild_table(p_database, p_plan, message) == ERR_UNAVAILABLE);
+	CHECK_FALSE(message.is_empty());
+	CHECK(_get_structure(p_database) == before);
+}
+
+TEST_CASE("[SQLiteDatabaseDock] REQ-1 A moved column keeps every rule with its details (#1617)") {
+	const Ref<SQLiteDatabase> database = _open_with(R"(CREATE TABLE shops (id INTEGER PRIMARY KEY);
+CREATE TABLE swords (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT COLLATE NOCASE UNIQUE ON CONFLICT FAIL,
+    price REAL DEFAULT 0 CONSTRAINT cheap CHECK (price >= 0),
+    doubled REAL GENERATED ALWAYS AS (price * 2) STORED,
+    parent INTEGER REFERENCES swords(id) ON DELETE SET NULL,
+    shop_id INTEGER,
+    note,
+    UNIQUE (name, shop_id),
+    CONSTRAINT shop FOREIGN KEY (shop_id) REFERENCES shops(id) ON DELETE CASCADE ON UPDATE CASCADE
+);
+INSERT INTO shops VALUES (1);
+INSERT INTO swords VALUES (1, 'Dagger', 5, NULL, 1, 'old'), (2, 'Axe', 7, 1, 1, NULL);)");
+	const Array before = _get_structure(database);
+	const SQLiteDatabaseDockSchema::TableChangePlan plan = _plan_move(database, "swords");
+	CHECK(_list_parts(plan.removed) == "");
+	CHECK(_get_structure(database) == before); // The plan alone writes nothing.
+	_run_plan(database, plan);
+	CHECK(_get_sql(database, "swords") == R"(CREATE TABLE "swords" (
+    note,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT COLLATE NOCASE UNIQUE ON CONFLICT FAIL,
+    doubled REAL GENERATED ALWAYS AS (price * 2) STORED,
+    price REAL DEFAULT 0 CONSTRAINT cheap CHECK (price >= 0),
+    parent INTEGER REFERENCES swords(id) ON DELETE SET NULL,
+    shop_id INTEGER CONSTRAINT shop REFERENCES shops(id) ON DELETE CASCADE ON UPDATE CASCADE,
+    UNIQUE (name, shop_id)
+))");
+	CHECK(_count(database, "SELECT 1 FROM swords WHERE id = 1 AND name = 'dagger' AND doubled = 10 AND note = 'old';") == 1);
+	// The rules work: ON DELETE SET NULL inside the table, ON DELETE CASCADE from the shop.
+	REQUIRE(database->execute("DELETE FROM swords WHERE id = 1;") == OK);
+	CHECK(_count(database, "SELECT 1 FROM swords WHERE id = 2 AND parent IS NULL;") == 1);
+	REQUIRE(database->execute("DELETE FROM shops;") == OK);
+	CHECK(_count(database, "SELECT 1 FROM swords;") == 0);
+}
+
+TEST_CASE("[SQLiteDatabaseDock] REQ-2 A new type, key, not empty or default keeps the rules of all columns (#1617)") {
+	using Schema = SQLiteDatabaseDockSchema;
+	const Ref<SQLiteDatabase> database = _open_with(R"(CREATE TABLE shops (id INTEGER PRIMARY KEY);
+CREATE TABLE items (
+    code TEXT,
+    name TEXT UNIQUE CHECK (name <> ''),
+    price TEXT CHECK (price <> 'free'),
+    shop_id INTEGER REFERENCES shops(id) ON DELETE CASCADE,
+    CHECK (code <> name)
+);
+INSERT INTO items VALUES ('a', 'Dagger', '5', NULL), ('b', 'Axe', 'much', NULL);)");
+	Vector<Schema::ColumnSpec> columns = Schema::get_columns(database, "items");
+	REQUIRE(columns.size() == 4);
+	Schema::set_key(columns, 0, Schema::Key::PRIMARY);
+	columns.write[1].not_null = true;
+	columns.write[2].type = "INTEGER";
+	columns.write[2].default_sql = "3";
+	const Schema::TableChangePlan plan = Schema::plan_rebuild(database, "items", columns, _get_names(columns));
+	CHECK(_list_parts(plan.removed) == "");
+	_run_plan(database, plan);
+	CHECK(_get_sql(database, "items") == R"(CREATE TABLE "items" (
+    code TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE CHECK (name <> ''),
+    price INTEGER DEFAULT 3 CHECK (price <> 'free'),
+    shop_id INTEGER REFERENCES shops(id) ON DELETE CASCADE,
+    CHECK (code <> name)
+))");
+	CHECK(_count(database, "SELECT 1 FROM items WHERE code = 'a' AND price = 5 AND typeof(price) = 'integer';") == 1);
+	CHECK(_count(database, "SELECT 1 FROM items WHERE code = 'b' AND price IS NULL;") == 1);
+}
+
+TEST_CASE("[SQLiteDatabaseDock] REQ-3 STRICT, WITHOUT ROWID, COLLATE, a generated column and the order of the key stay (#1617)") {
+	const Ref<SQLiteDatabase> database = _open_with(R"(CREATE TABLE stock (a TEXT, b INTEGER, c TEXT COLLATE NOCASE, twice INTEGER AS (b * 2) VIRTUAL, PRIMARY KEY (b, a)) STRICT, WITHOUT ROWID;
+INSERT INTO stock VALUES ('x', 1, 'One'), ('y', 2, 'Two');)");
+	const SQLiteDatabaseDockSchema::TableChangePlan plan = _plan_move(database, "stock");
+	CHECK(_list_parts(plan.removed) == "");
+	_run_plan(database, plan);
+	CHECK(_get_sql(database, "stock") == R"(CREATE TABLE "stock" (
+    c TEXT COLLATE NOCASE,
+    a TEXT,
+    b INTEGER,
+    twice INTEGER AS (b * 2) VIRTUAL,
+    PRIMARY KEY (b, a)
+) STRICT, WITHOUT ROWID)");
+	CHECK(_count(database, "SELECT 1 FROM pragma_table_list WHERE name = 'stock' AND wr = 1 AND strict = 1;") == 1);
+	CHECK(_count(database, "SELECT 1 FROM stock WHERE c = 'two' AND twice = 4;") == 1);
+}
+
+TEST_CASE("[SQLiteDatabaseDock] REQ-4 The next automatic id is the same after a rebuild (#1617)") {
+	const Ref<SQLiteDatabase> database = _open_with("CREATE TABLE swords (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT); INSERT INTO swords (name) VALUES ('a'), ('b'), ('c'); DELETE FROM swords WHERE id = 3;");
+	_run_plan(database, _plan_move(database, "swords"));
+	REQUIRE(database->execute("INSERT INTO swords (name) VALUES ('d');") == OK);
+	CHECK(int64_t(_get_value(database, "SELECT id FROM swords WHERE name = 'd';")) == 4);
+	CHECK(_count(database, "SELECT 1 FROM sqlite_sequence;") == 1);
+
+	// Also without any row left.
+	REQUIRE(database->execute("DELETE FROM swords;") == OK);
+	_run_plan(database, _plan_move(database, "swords"));
+	REQUIRE(database->execute("INSERT INTO swords (name) VALUES ('e');") == OK);
+	CHECK(int64_t(_get_value(database, "SELECT id FROM swords;")) == 5);
+}
+
+TEST_CASE("[SQLiteDatabaseDock] REQ-4 Rows of a table without a key keep their rowid (#1617)") {
+	const Ref<SQLiteDatabase> database = _open_with("CREATE TABLE log (what TEXT, level INTEGER); INSERT INTO log VALUES ('a', 1), ('b', 2), ('c', 3); DELETE FROM log WHERE what = 'a';"
+													"CREATE TABLE named (rowid TEXT, level INTEGER); INSERT INTO named VALUES ('a', 1), ('b', 2), ('c', 3); DELETE FROM named WHERE level = 1;");
+	_run_plan(database, _plan_move(database, "log"));
+	CHECK(_get_value(database, "SELECT group_concat(what || rowid) FROM (SELECT what, rowid FROM log ORDER BY rowid);") == Variant("b2,c3"));
+	// A column may have the name `rowid`: its values stay, and the row numbers too.
+	_run_plan(database, _plan_move(database, "named"));
+	CHECK(_get_value(database, "SELECT group_concat(rowid || _rowid_) FROM (SELECT rowid, _rowid_ FROM named ORDER BY _rowid_);") == Variant("b2,c3"));
+}
+
+TEST_CASE("[SQLiteDatabaseDock] REQ-5 Rows, indexes, triggers and views stay and work (#1617)") {
+	const Ref<SQLiteDatabase> database = _open_with(R"(CREATE TABLE swords (id INTEGER PRIMARY KEY, name TEXT, price REAL);
+CREATE TABLE log (what TEXT);
+CREATE UNIQUE INDEX by_name ON swords (name COLLATE NOCASE);
+CREATE INDEX costly ON swords (price DESC) WHERE price > 10;
+CREATE TRIGGER sold AFTER DELETE ON swords BEGIN INSERT INTO log VALUES (old.name); END;
+CREATE TRIGGER looted AFTER INSERT ON log WHEN new.what = 'loot' BEGIN UPDATE swords SET price = 99; END;
+CREATE VIEW cheap AS SELECT name FROM swords WHERE price < 10;
+INSERT INTO swords VALUES (1, 'Dagger', 5), (2, 'Axe', 20);)");
+	const String objects_sql = "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE type <> 'table' ORDER BY name;";
+	const Array before = database->query(objects_sql);
+	const SQLiteDatabaseDockSchema::TableChangePlan plan = _plan_move(database, "swords");
+	CHECK(_list_parts(plan.removed) == "");
+	CHECK(plan.kept_sql.size() == 3); // Not the trigger of the other table.
+	_run_plan(database, plan);
+	CHECK(Array(database->query(objects_sql)) == before);
+	CHECK(_count(database, "SELECT 1 FROM swords WHERE (id = 1 AND name = 'Dagger' AND price = 5) OR (id = 2 AND name = 'Axe' AND price = 20);") == 2);
+	CHECK(_count(database, "SELECT 1 FROM cheap WHERE name = 'Dagger';") == 1);
+	CHECK(_count(database, "SELECT 1 FROM swords INDEXED BY costly WHERE price > 10;") == 1);
+	CHECK(database->execute("INSERT INTO swords (name) VALUES ('AXE');") != OK);
+	REQUIRE(database->execute("DELETE FROM swords WHERE id = 2;") == OK);
+	CHECK(_count(database, "SELECT 1 FROM log WHERE what = 'Axe';") == 1);
+	REQUIRE(database->execute("INSERT INTO log VALUES ('loot');") == OK);
+	CHECK(_count(database, "SELECT 1 FROM swords WHERE price = 99;") == 1);
+}
+
+TEST_CASE("[SQLiteDatabaseDock] REQ-7 A deleted column names the rules, the index and the trigger that use it (#1617)") {
+	using Schema = SQLiteDatabaseDockSchema;
+	SUBCASE("A foreign key, a rule of the table and an index") {
+		const Ref<SQLiteDatabase> database = _open_with(String(SWORDS_SQL) + "CREATE INDEX swords_shop ON swords (shop_id); CREATE INDEX swords_price ON swords (price);");
+		const Schema::TableChangePlan plan = Schema::plan_delete_column(database, "swords", "shop_id");
+		CHECK(_list_parts(plan.removed) == "Rule: REFERENCES shops(id) ON DELETE CASCADE\nRule: UNIQUE (price, shop_id)\nIndex swords_shop: CREATE INDEX swords_shop ON swords (shop_id)");
+		_run_plan(database, plan);
+		CHECK(_get_sql(database, "swords") == "CREATE TABLE \"swords\" (\n    id INTEGER PRIMARY KEY AUTOINCREMENT,\n    price DECIMAL(10, 2) DEFAULT 0 CHECK (price >= 0)\n)");
+		CHECK(_get_sql(database, "swords_shop") == "");
+		CHECK(_get_sql(database, "swords_price") == "CREATE INDEX swords_price ON swords (price)");
+	}
+	SUBCASE("A CHECK, generated columns and a trigger") {
+		const Ref<SQLiteDatabase> database = _open_with(R"(CREATE TABLE swords (id INTEGER PRIMARY KEY, name TEXT CHECK (name <> 'price'), price REAL CHECK (price >= 0), doubled REAL AS (price * 2), half REAL AS (doubled / 4));
+CREATE TRIGGER priced AFTER UPDATE OF price ON swords BEGIN SELECT 1; END;
+CREATE TRIGGER named AFTER UPDATE OF name ON swords BEGIN SELECT 'price'; END;
+INSERT INTO swords VALUES (1, 'Dagger', 5);)");
+		const Schema::TableChangePlan plan = Schema::plan_delete_column(database, "swords", "price");
+		CHECK(_list_parts(plan.removed) == "Rule: CHECK (price >= 0)\nColumn doubled: doubled REAL AS (price * 2)\nColumn half: half REAL AS (doubled / 4)\nTrigger priced: CREATE TRIGGER priced AFTER UPDATE OF price ON swords BEGIN SELECT 1; END");
+		_run_plan(database, plan);
+		// The text 'price' is no use of the column.
+		CHECK(_get_sql(database, "swords") == "CREATE TABLE \"swords\" (\n    id INTEGER PRIMARY KEY,\n    name TEXT CHECK (name <> 'price')\n)");
+		CHECK(_get_sql(database, "named") != "");
+		CHECK(_get_sql(database, "priced") == "");
+		CHECK(_count(database, "SELECT 1 FROM swords WHERE id = 1 AND name = 'Dagger';") == 1);
+	}
+	SUBCASE("The key, with a foreign key to the table itself") {
+		for (const String &reference : { String("REFERENCES swords(id)"), String("REFERENCES swords") }) {
+			const Ref<SQLiteDatabase> database = _open_with("CREATE TABLE swords (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, parent INTEGER " + reference + "); INSERT INTO swords VALUES (1, 'Dagger', NULL), (2, 'Axe', 1);");
+			const Schema::TableChangePlan plan = Schema::plan_delete_column(database, "swords", "id");
+			CHECK(_list_parts(plan.removed) == "Rule: PRIMARY KEY AUTOINCREMENT\nRule: " + reference);
+			_run_plan(database, plan);
+			CHECK(_get_sql(database, "swords") == "CREATE TABLE \"swords\" (\n    name TEXT UNIQUE,\n    parent INTEGER\n)");
+			CHECK(_count(database, "SELECT 1 FROM swords WHERE name = 'Axe' AND parent = 1;") == 1);
+		}
+	}
+	SUBCASE("Names in quotes") {
+		const Ref<SQLiteDatabase> database = _open_with(R"(CREATE TABLE "my swords" (id INTEGER PRIMARY KEY, "shop id" INTEGER, "a""b" TEXT, UNIQUE ("a""b", "shop id"));
+CREATE INDEX "by shop" ON "my swords" ("shop id");
+CREATE INDEX "by ab" ON "my swords" ("a""b");)");
+		const Schema::TableChangePlan plan = Schema::plan_delete_column(database, "my swords", "shop id");
+		CHECK(_list_parts(plan.removed) == "Rule: UNIQUE (\"a\"\"b\", \"shop id\")\nIndex by shop: CREATE INDEX \"by shop\" ON \"my swords\" (\"shop id\")");
+		_run_plan(database, plan);
+		CHECK(_get_sql(database, "my swords") == "CREATE TABLE \"my swords\" (\n    id INTEGER PRIMARY KEY,\n    \"a\"\"b\" TEXT\n)");
+		CHECK(_get_sql(database, "by ab") != "");
+	}
+	SUBCASE("One column of a key of two") {
+		const Ref<SQLiteDatabase> database = _open_with("CREATE TABLE stock (a TEXT, b TEXT, c TEXT, CONSTRAINT both PRIMARY KEY (a, b) ON CONFLICT IGNORE);");
+		const Schema::TableChangePlan plan = Schema::plan_delete_column(database, "stock", "a");
+		CHECK(_list_parts(plan.removed) == "Rule: CONSTRAINT both PRIMARY KEY (a, b) ON CONFLICT IGNORE");
+		_run_plan(database, plan);
+		CHECK(_get_sql(database, "stock") == "CREATE TABLE \"stock\" (\n    b TEXT CONSTRAINT both PRIMARY KEY ON CONFLICT IGNORE,\n    c TEXT\n)");
+	}
+	SUBCASE("Comments are named too") {
+		const Ref<SQLiteDatabase> database = _open_with("CREATE TABLE stock (a TEXT, -- the name\n b TEXT /* '--' is no comment */, c TEXT DEFAULT '-- text');");
+		const Schema::TableChangePlan plan = Schema::plan_delete_column(database, "stock", "b");
+		CHECK(_list_parts(plan.removed) == "Comment: -- the name\nComment: /* '--' is no comment */");
+		_run_plan(database, plan);
+		CHECK(_get_sql(database, "stock") == "CREATE TABLE \"stock\" (\n    a TEXT,\n    c TEXT DEFAULT '-- text'\n)");
+	}
+}
+
+TEST_CASE("[SQLiteDatabaseDock] REQ-8 AUTOINCREMENT is named when the new type or key does not allow it (#1617)") {
+	using Schema = SQLiteDatabaseDockSchema;
+	const Ref<SQLiteDatabase> database = _open_with("CREATE TABLE swords (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE); INSERT INTO swords VALUES (7, 'Dagger');");
+	Vector<Schema::ColumnSpec> columns = Schema::get_columns(database, "swords");
+	REQUIRE(columns.size() == 2);
+	String expected;
+	SUBCASE("The type becomes TEXT") {
+		columns.write[0].type = "TEXT";
+		expected = "    id TEXT PRIMARY KEY,\n    name TEXT UNIQUE";
+	}
+	SUBCASE("A second column joins the key") {
+		Schema::set_key(columns, 1, Schema::Key::PRIMARY);
+		expected = "    id INTEGER,\n    name TEXT UNIQUE,\n    PRIMARY KEY (id, name)";
+	}
+	SUBCASE("The key is switched off") {
+		Schema::set_key(columns, 0, Schema::Key::NONE);
+		expected = "    id INTEGER,\n    name TEXT UNIQUE";
+	}
+	const Schema::TableChangePlan plan = Schema::plan_rebuild(database, "swords", columns, _get_names(columns));
+	CHECK(_list_parts(plan.removed) == "Rule: AUTOINCREMENT");
+	_run_plan(database, plan);
+	CHECK(_get_sql(database, "swords") == "CREATE TABLE \"swords\" (\n" + expected + "\n)");
+	CHECK(_count(database, "SELECT 1 FROM swords WHERE id = 7 AND name = 'Dagger';") == 1);
+}
+
+TEST_CASE("[SQLiteDatabaseDock] REQ-9 A view, trigger or foreign key of another table blocks the change and is named (#1617)") {
+	using Schema = SQLiteDatabaseDockSchema;
+	const Ref<SQLiteDatabase> database = _open_with(R"(CREATE TABLE swords (id INTEGER PRIMARY KEY, name TEXT, price REAL);
+CREATE TABLE loot (sword_id INTEGER REFERENCES swords(id));
+CREATE TABLE chest (sword_id INTEGER, FOREIGN KEY (sword_id) REFERENCES swords ON DELETE CASCADE);
+CREATE VIEW cheap AS SELECT name FROM swords WHERE price < 10;
+CREATE VIEW nested AS SELECT price FROM (SELECT * FROM swords);
+CREATE VIEW everything AS SELECT * FROM swords;
+CREATE TRIGGER loot_added AFTER INSERT ON loot BEGIN UPDATE swords SET price = 0; END;)");
+	Schema::TableChangePlan plan = Schema::plan_delete_column(database, "swords", "price");
+	CHECK(plan.refusal == "");
+	CHECK(_list_parts(plan.blocked_by) == "View cheap: CREATE VIEW cheap AS SELECT name FROM swords WHERE price < 10\nView nested: CREATE VIEW nested AS SELECT price FROM (SELECT * FROM swords)\nTrigger loot_added: CREATE TRIGGER loot_added AFTER INSERT ON loot BEGIN UPDATE swords SET price = 0; END");
+	_check_not_run(database, plan);
+
+	const String references = "Foreign key loot: REFERENCES swords(id)\nForeign key chest: REFERENCES swords ON DELETE CASCADE";
+	plan = Schema::plan_delete_column(database, "swords", "id");
+	CHECK(_list_parts(plan.blocked_by) == references);
+	_check_not_run(database, plan);
+
+	// The key only switched off: the column stays, but nobody can point to it.
+	Vector<Schema::ColumnSpec> columns = Schema::get_columns(database, "swords");
+	Schema::set_key(columns, 0, Schema::Key::NONE);
+	plan = Schema::plan_rebuild(database, "swords", columns, _get_names(columns));
+	CHECK(_list_parts(plan.blocked_by) == references);
+	_check_not_run(database, plan);
+
+	// `name` is used by a view only, and moving a column is always possible.
+	plan = Schema::plan_delete_column(database, "swords", "name");
+	CHECK(_list_parts(plan.blocked_by) == "View cheap: CREATE VIEW cheap AS SELECT name FROM swords WHERE price < 10");
+	_run_plan(database, _plan_move(database, "swords"));
+}
+
+TEST_CASE("[SQLiteDatabaseDock] REQ-10 A table that cannot be written back exactly is refused with the part (#1617)") {
+	using Schema = SQLiteDatabaseDockSchema;
+	SUBCASE("A virtual table") {
+		const Ref<SQLiteDatabase> database = _open_with("CREATE VIRTUAL TABLE notes USING fts5(title, body);");
+		const Schema::TableChangePlan plan = _plan_move(database, "notes");
+		CHECK(plan.refusal == "CREATE VIRTUAL TABLE ... USING fts5");
+		_check_not_run(database, plan);
+	}
+	SUBCASE("A rule without a field in the list") {
+		const Ref<SQLiteDatabase> database = _open_with("CREATE TABLE notes (id INTEGER PRIMARY KEY, title TEXT CONSTRAINT must NOT NULL, body TEXT);");
+		const Schema::TableChangePlan plan = _plan_move(database, "notes");
+		CHECK(plan.refusal == "title TEXT CONSTRAINT must NOT NULL");
+		_check_not_run(database, plan);
+	}
+	SUBCASE("A CHECK that names its own table") {
+		const Ref<SQLiteDatabase> database = _open_with("CREATE TABLE swords (id INTEGER PRIMARY KEY, price REAL, CHECK (swords.price > 0));");
+		const Schema::TableChangePlan plan = _plan_move(database, "swords");
+		CHECK_MESSAGE(plan.refusal.contains("swords.price"), plan.refusal);
+		_check_not_run(database, plan);
+	}
+	SUBCASE("A view that was broken before") {
+		const Ref<SQLiteDatabase> database = _open_with("CREATE TABLE swords (id INTEGER PRIMARY KEY, price REAL); CREATE VIEW lost AS SELECT gone FROM swords;");
+		for (const Schema::TableChangePlan &plan : { _plan_move(database, "swords"), Schema::plan_delete_column(database, "swords", "price") }) {
+			CHECK_MESSAGE(plan.refusal.contains("lost"), plan.refusal);
+			_check_not_run(database, plan);
+		}
+	}
+	SUBCASE("A table, a column or a database that is not there") {
+		const Ref<SQLiteDatabase> database = _open_with("CREATE TABLE swords (id INTEGER PRIMARY KEY, price REAL);");
+		const Vector<Schema::ColumnSpec> columns = Schema::get_columns(database, "swords");
+		_check_not_run(database, Schema::plan_rebuild(database, "gone", columns, _get_names(columns)));
+		_check_not_run(database, Schema::plan_delete_column(database, "gone", "price"));
+		_check_not_run(database, Schema::plan_delete_column(database, "swords", "gone"));
+		_check_not_run(database, Schema::plan_rebuild(database, "swords", Vector<Schema::ColumnSpec>(), PackedStringArray()));
+		CHECK_FALSE(Schema::plan_rebuild(Ref<SQLiteDatabase>(), "swords", columns, _get_names(columns)).refusal.is_empty());
+		CHECK_FALSE(Schema::plan_delete_column(Ref<SQLiteDatabase>(), "swords", "price").refusal.is_empty());
+	}
+}
+
+TEST_CASE("[SQLiteDatabaseDock] REQ-12 An error during the rebuild leaves the file as it was (#1617)") {
+	using Schema = SQLiteDatabaseDockSchema;
+	Ref<SQLiteDatabase> database = _open_fresh("dock_1617_error.db");
+	Schema::TableChangePlan plan;
+	String rows_sql;
+	SUBCASE("A row does not fit the new rule") {
+		REQUIRE(database->execute("CREATE TABLE swords (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT); CREATE INDEX by_name ON swords (name); INSERT INTO swords VALUES (1, 'Dagger'), (2, NULL);") == OK);
+		Vector<Schema::ColumnSpec> columns = Schema::get_columns(database, "swords");
+		columns.write[1].not_null = true;
+		plan = Schema::plan_rebuild(database, "swords", columns, _get_names(columns));
+		rows_sql = "SELECT id, name FROM swords ORDER BY id;";
+	}
+	SUBCASE("ON CONFLICT REPLACE drops no row when the key gets smaller") {
+		REQUIRE(database->execute("CREATE TABLE stock (a TEXT, b TEXT, PRIMARY KEY (a, b) ON CONFLICT REPLACE); INSERT INTO stock VALUES ('x', '1'), ('x', '2');") == OK);
+		plan = Schema::plan_delete_column(database, "stock", "b");
+		rows_sql = "SELECT a, b FROM stock ORDER BY b;";
+	}
+	REQUIRE_MESSAGE(plan.is_possible(), plan.refusal); // The plan reads no rows.
+	const Array structure = _get_structure(database);
+	const Array rows = database->query(rows_sql);
+	REQUIRE(rows.size() == 2);
+	String message;
+	CHECK(Schema::rebuild_table(database, plan, message) != OK);
+	CHECK_FALSE(message.is_empty());
+	CHECK_FALSE(database->is_in_transaction());
+	CHECK(_get_structure(database) == structure);
+	CHECK(Array(database->query(rows_sql)) == rows);
+	CHECK(int64_t(_get_value(database, "PRAGMA foreign_keys;")) == 1);
+	CHECK(int64_t(_get_value(database, "PRAGMA legacy_alter_table;")) == 0);
+	database->close();
+}
+
+TEST_CASE("[SQLiteDatabaseDock] REQ-13 Nothing runs when the structure changed after the plan (#1617)") {
+	using Schema = SQLiteDatabaseDockSchema;
+	Ref<SQLiteDatabase> database = _open_fresh("dock_1617_busy.db");
+	REQUIRE(database->execute("CREATE TABLE swords (id INTEGER PRIMARY KEY, name TEXT); INSERT INTO swords VALUES (1, 'Dagger');") == OK);
+	Ref<SQLiteDatabase> game;
+	game.instantiate();
+	REQUIRE(game->open(TestUtils::get_temp_path("dock_1617_busy.db")) == OK);
+
+	const Schema::TableChangePlan old_plan = _plan_move(database, "swords");
+	REQUIRE(old_plan.is_possible());
+	REQUIRE(game->execute("CREATE INDEX by_name ON swords (name);") == OK);
+	const Array structure = _get_structure(database);
+	String message;
+	CHECK(Schema::rebuild_table(database, old_plan, message) == ERR_BUSY);
+	CHECK_FALSE(message.is_empty());
+	CHECK_FALSE(database->is_in_transaction());
+	CHECK(_get_structure(database) == structure);
+
+	// New rows are no change of the structure, they come along.
+	const Schema::TableChangePlan plan = _plan_move(database, "swords");
+	REQUIRE(game->execute("INSERT INTO swords VALUES (2, 'Axe');") == OK);
+	_run_plan(database, plan);
+	CHECK(_count(database, "SELECT 1 FROM swords;") == 2);
+	CHECK(_get_sql(database, "by_name") != "");
+	game->close();
+	database->close();
+}
+
+TEST_CASE("[SQLiteDatabaseDock] REQ-14 A duplicated table has all rules, a foreign key to itself points to the copy (#1617)") {
+	using Schema = SQLiteDatabaseDockSchema;
+	const Ref<SQLiteDatabase> database = _open_with(R"(CREATE TABLE shops (id INTEGER PRIMARY KEY);
+CREATE TABLE swords (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, -- counts up
+    name TEXT COLLATE NOCASE CONSTRAINT must NOT NULL,
+    price REAL DEFAULT 0 CHECK (price >= 0),
+    doubled REAL AS (price * 2),
+    parent INTEGER REFERENCES swords(id) ON DELETE CASCADE,
+    shop_id INTEGER REFERENCES shops(id),
+    UNIQUE (name, shop_id)
+) STRICT;
+INSERT INTO shops VALUES (1);
+INSERT INTO swords VALUES (1, 'Dagger', 5.0, NULL, 1), (2, 'Axe', 7.0, 1, 1);)");
+	const String original = _get_sql(database, "swords");
+	String message;
+	REQUIRE_MESSAGE(Schema::duplicate_table(database, "swords", "swords_copy", message) == OK, message);
+	CHECK(_get_sql(database, "swords") == original);
+	const String copy = _get_sql(database, "swords_copy");
+	for (const String &rule : { String("PRIMARY KEY AUTOINCREMENT"), String("-- counts up"), String("COLLATE NOCASE CONSTRAINT must NOT NULL"), String("DEFAULT 0 CHECK (price >= 0)"), String("AS (price * 2)"), String("REFERENCES shops(id)"), String("UNIQUE (name, shop_id)"), String(") STRICT") }) {
+		CHECK_MESSAGE(copy.contains(rule), rule, "\n", copy);
+	}
+	CHECK(_count(database, "SELECT 1 FROM pragma_foreign_key_list('swords_copy') WHERE \"table\" = 'swords_copy' AND \"from\" = 'parent' AND on_delete = 'CASCADE';") == 1);
+	CHECK(_count(database, "SELECT 1 FROM swords_copy WHERE id = 2 AND name = 'axe' AND doubled = 14 AND parent = 1;") == 1);
+	// Deleting in the copy follows the key inside the copy only.
+	REQUIRE(database->execute("DELETE FROM swords_copy WHERE id = 1;") == OK);
+	CHECK(_count(database, "SELECT 1 FROM swords_copy;") == 0);
+	CHECK(_count(database, "SELECT 1 FROM swords;") == 2);
+	CHECK(int64_t(_get_value(database, "PRAGMA foreign_keys;")) == 1);
+}
+
+TEST_CASE("[SQLiteDatabaseDock] REQ-15 The plan does not wait for the rows (#1617)") {
+	const String create_sql = "CREATE TABLE swords (id INTEGER PRIMARY KEY, name TEXT UNIQUE, price REAL CHECK (price >= 0));";
+	const Ref<SQLiteDatabase> empty = _open_with(create_sql);
+	const Ref<SQLiteDatabase> full = _open_with(create_sql + "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000000) INSERT INTO swords SELECT i, 'Sword ' || i, i FROM n;");
+	REQUIRE(int64_t(_get_value(full, "SELECT count(*) FROM swords;")) == 1000000);
+	uint64_t expected = UINT64_MAX;
+	uint64_t measured = UINT64_MAX;
+	for (int i = 0; i < 5; i++) { // Best of 5, in turns, so a busy machine slows down both.
+		uint64_t begin = OS::get_singleton()->get_ticks_usec();
+		CHECK(_plan_move(empty, "swords").is_possible());
+		expected = MIN(expected, OS::get_singleton()->get_ticks_usec() - begin);
+		begin = OS::get_singleton()->get_ticks_usec();
+		CHECK(_plan_move(full, "swords").is_possible());
+		measured = MIN(measured, OS::get_singleton()->get_ticks_usec() - begin);
+	}
+	print_line(vformat("REQ-15 plan_rebuild(): Expected (0 rows) | Measured (1,000,000 rows): %d us | %d us", expected, measured));
+	CHECK(measured < expected + 10000); // Reading the rows once takes longer than these 10 ms.
+}
+
 } // namespace TestSQLiteDatabaseDock
 
 #endif // TOOLS_ENABLED
