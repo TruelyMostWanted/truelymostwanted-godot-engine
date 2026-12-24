@@ -95,6 +95,7 @@
 #include "editor/import/resource_importer_texture_atlas.h"
 #include "editor/import/resource_importer_wav.h"
 #include "editor/inspector/audio_bus_settings_editor_plugin.h"
+#include "editor/inspector/audio_command_editor_plugin.h"
 #include "editor/inspector/audio_device_property.h"
 #include "editor/inspector/audio_stream_info_editor_plugin.h"
 #include "editor/inspector/audio_stream_transition_editor_plugin.h"
@@ -297,6 +298,7 @@ void register_editor_types() {
 	EditorPlugins::add_by_type<FileDataTreeDockPlugin>();
 	EditorPlugins::add_by_type<LocalizationCatalogEditorPlugin>();
 	EditorPlugins::add_by_type<AudioBusSettingsEditorPlugin>();
+	EditorPlugins::add_by_type<AudioCommandEditorPlugin>();
 	EditorPlugins::add_by_type<AudioDeviceEditorPlugin>();
 	EditorPlugins::add_by_type<ClockEditorPlugin>();
 	EditorPlugins::add_by_type<InputActionEditorPlugin>();

@@ -33,6 +33,8 @@
 #include "scene/main/node.h"
 #include "servers/audio/audio_server.h"
 
+class AudioCommand;
+class AudioCommands;
 class AudioSpeakerInternal;
 
 class AudioSpeaker : public Node {
@@ -61,6 +63,9 @@ public:
 
 	void set_volume_linear(float p_volume_linear);
 	float get_volume_linear() const;
+
+	Error execute(const Ref<AudioCommand> &p_command);
+	Error execute_commands(const Ref<AudioCommands> &p_commands);
 
 	AudioSpeaker();
 	~AudioSpeaker();

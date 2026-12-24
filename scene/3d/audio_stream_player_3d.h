@@ -232,6 +232,15 @@ public:
 	Ref<AudioStream> get_current_track_stream();
 	double get_track_position();
 	double get_position_in_playlist();
+
+	void restart_track();
+	void play_previous_track(int p_amount = 1);
+	void play_next_track(int p_amount = 1);
+	void finish_track();
+	void play_track(int p_index);
+
+	// For AudioStreamPlayerServer, which counts the players where a playlist call worked. Not bound.
+	AudioStreamPlayerInternal *get_internal() const { return internal; }
 	void set_position_signal_interval(float p_interval);
 	float get_position_signal_interval() const;
 

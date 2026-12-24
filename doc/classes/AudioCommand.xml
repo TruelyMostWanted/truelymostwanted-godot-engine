@@ -24,6 +24,9 @@
 		- [constant COMMAND_PLAY_ONE_SHOT]: [member stream_path] (required), [member volume_db], [member pitch_scale].
 		- [constant COMMAND_SWITCH_TO_CLIP]: [member clip_name].
 		- [constant COMMAND_STOP_ALL]: [member fade_time]; needs no [member channel].
+		- [constant COMMAND_RESTART_TRACK]: [member loop_mode].
+		- [constant COMMAND_FINISH_TRACK]: [member fade_time], [member loop_mode].
+		The Inspector shows only the properties that the chosen [member command] uses. The values of the hidden ones are still saved.
 		[codeblocks]
 		[gdscript]
 		var forest = AudioCommand.new()
@@ -153,6 +156,12 @@
 		</constant>
 		<constant name="COMMAND_STOP_ALL" value="19" enum="Command">
 			Stops all channels. See [method AudioMixerServer.stop_all].
+		</constant>
+		<constant name="COMMAND_RESTART_TRACK" value="20" enum="Command">
+			Plays the current track again from its start. On a channel: the current queue entry.
+		</constant>
+		<constant name="COMMAND_FINISH_TRACK" value="21" enum="Command">
+			Ends the current track; what comes then is as at its end. On a channel: the next queue entry, as at its end.
 		</constant>
 		<constant name="LOOP_MODE_CHANNEL" value="-1" enum="LoopMode">
 			Keeps the [member AudioMixerChannel.loop_current_entry] setting of the channel.

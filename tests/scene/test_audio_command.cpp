@@ -32,6 +32,7 @@
 
 TEST_FORCE_LINK(test_audio_command)
 
+#include "core/config/engine.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
@@ -147,12 +148,116 @@ TEST_CASE("[AudioCommand] Defaults and labels") {
 	CHECK(AudioCommand::get_command_label(AudioCommand::COMMAND_PLAY) == "Play");
 	CHECK(AudioCommand::get_command_label(AudioCommand::COMMAND_FADE_IN) == "Fade In");
 	CHECK(AudioCommand::get_command_label(AudioCommand::COMMAND_STOP_ALL) == "Stop All");
+	CHECK(int(AudioCommand::COMMAND_STOP_ALL) == 19); // Saved files keep their numbers.
+	CHECK(int(AudioCommand::COMMAND_RESTART_TRACK) == 20);
+	CHECK(int(AudioCommand::COMMAND_FINISH_TRACK) == 21);
+	CHECK(AudioCommand::get_command_label(AudioCommand::COMMAND_RESTART_TRACK) == "Restart Track");
+	CHECK(AudioCommand::get_command_label(AudioCommand::COMMAND_FINISH_TRACK) == "Finish Track");
+	CHECK(AudioCommand::get_command_label(AudioCommand::Command(22)) == "22");
 
 	Ref<AudioCommands> list = make_mixed_list();
 	CHECK(list->get_commands().size() == 6);
 	CHECK(list->find_command("quiet").is_valid());
 	CHECK(list->find_command("missing").is_null());
 }
+
+#ifdef TOOLS_ENABLED
+class EditorHint {
+	const bool before = Engine::get_singleton()->is_editor_hint();
+
+public:
+	EditorHint() { Engine::get_singleton()->set_editor_hint(true); }
+	~EditorHint() { Engine::get_singleton()->set_editor_hint(before); }
+};
+
+// The optional fields that the Inspector shows, in the order of the properties.
+static String get_shown_fields(const Ref<AudioCommand> &p_command) {
+	static const char *fields[] = { "stream_path", "volume_db", "pitch_scale", "fade_time", "fade_curve", "queue_index", "position", "loop_mode", "clip_name" };
+	List<PropertyInfo> properties;
+	p_command->get_property_list(&properties);
+	PackedStringArray shown;
+	int always_shown = 0;
+	int stored = 0;
+	for (const PropertyInfo &property : properties) {
+		if (property.name == "command_name" || property.name == "group" || property.name == "channel" || property.name == "command") {
+			always_shown += (property.usage & PROPERTY_USAGE_EDITOR) ? 1 : 0;
+		}
+		for (const char *field : fields) {
+			if (property.name == field) {
+				stored += (property.usage & PROPERTY_USAGE_STORAGE) ? 1 : 0;
+				if (property.usage & PROPERTY_USAGE_EDITOR) {
+					shown.push_back(field);
+				}
+			}
+		}
+	}
+	CHECK(always_shown == 4);
+	CHECK(stored == 9);
+	return String(" ").join(shown);
+}
+
+TEST_CASE("[AudioCommand] REQ-20: The Inspector shows only the fields that the command uses") {
+	// The table "Properties per command" of the class reference.
+	static const char *expected[] = {
+		"stream_path position loop_mode", // Play.
+		"fade_time", // Stop.
+		"", // Pause.
+		"", // Resume.
+		"stream_path fade_time position loop_mode", // Toggle.
+		"stream_path queue_index", // Enqueue.
+		"queue_index", // Dequeue.
+		"", // Clear.
+		"fade_time queue_index loop_mode", // Set Queue Index.
+		"fade_time loop_mode", // Play Next.
+		"fade_time loop_mode", // Play Previous.
+		"stream_path fade_time fade_curve loop_mode", // Fade In.
+		"fade_time fade_curve", // Fade Out.
+		"stream_path fade_time fade_curve loop_mode", // Cross Fade.
+		"volume_db fade_time", // Set Volume.
+		"pitch_scale", // Set Pitch.
+		"position", // Seek.
+		"stream_path volume_db pitch_scale", // Play One Shot.
+		"clip_name", // Switch To Clip.
+		"fade_time", // Stop All.
+		"loop_mode", // Restart Track.
+		"fade_time loop_mode", // Finish Track.
+	};
+	const EditorHint hint;
+	Ref<AudioCommand> command;
+	command.instantiate();
+	for (int i = 0; i < (int)std_size(expected); i++) {
+		command->set_command(AudioCommand::Command(i));
+		CHECK_MESSAGE(get_shown_fields(command) == expected[i], AudioCommand::get_command_label(AudioCommand::Command(i)));
+	}
+	// A command of a newer engine hides nothing.
+	command->set_command(AudioCommand::Command(99));
+	CHECK(get_shown_fields(command) == "stream_path volume_db pitch_scale fade_time fade_curve queue_index position loop_mode clip_name");
+}
+
+TEST_CASE("[AudioCommand] REQ-20: The Inspector updates only for another command, and hidden values stay saved") {
+	const EditorHint hint;
+	Ref<AudioCommand> command = make_command("down", AudioCommand::COMMAND_SET_VOLUME, "Radio");
+	command->set_volume_db(-12.5f);
+
+	SIGNAL_WATCH(command.ptr(), "property_list_changed");
+	command->set_command(AudioCommand::COMMAND_SET_VOLUME);
+	SIGNAL_CHECK_FALSE("property_list_changed");
+	command->set_command(AudioCommand::COMMAND_PAUSE);
+	Array once;
+	once.push_back(Array());
+	SIGNAL_CHECK("property_list_changed", once);
+	SIGNAL_UNWATCH(command.ptr(), "property_list_changed");
+	CHECK(get_shown_fields(command).is_empty());
+
+	const String path = TestUtils::get_temp_path("audio_command_hidden.tres");
+	REQUIRE(ResourceSaver::save(command, path) == OK);
+	const Ref<AudioCommand> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	REQUIRE(loaded.is_valid());
+	CHECK(loaded->get_command() == AudioCommand::COMMAND_PAUSE);
+	CHECK(loaded->get_volume_db() == doctest::Approx(-12.5));
+	DirAccess::remove_absolute(path);
+}
+#endif // TOOLS_ENABLED
 
 TEST_CASE("[AudioCommand] Registering, collisions and unregistering") {
 	MixerReset reset;
