@@ -8,7 +8,7 @@
 		[b]Mouse:[/b] a click chooses a point, dragging moves it, a double click on a free place adds one, a right click deletes one. A single click on a free place only ends the selection.
 		[b]Touch:[/b] tap, drag and double tap do the same. Swiping beside a point scrolls the page. For deleting, give the player a button that calls [method remove_selected_point].
 		[b]Keyboard:[/b] left and right choose the next point on that side. Enter picks it up, arrows move it where they point, Enter lets go. This is the same from every corner: with a corner at the top, up makes the value smaller. Insert adds a point after it, Delete removes it. Up, down and Tab go to the next control.
-		[b]Gamepad:[/b] directions choose, A picks up and lets go, B puts back. Add and delete are buttons of your game.
+		[b]Gamepad:[/b] directions choose, A picks up and lets go, B puts back. A and B work only after your game has added them to the actions [code]ui_accept[/code] and [code]ui_cancel[/code] in its input map, because Godot gives these two no gamepad button. Add and delete are buttons of your game.
 		[b]Taking back:[/b] Escape during a move puts the point back.
 		[b]Steps of the arrow keys:[/b] [member x_snap] and [member value_snap]. Without them, a fiftieth of the range.
 		[b]Limits of a move:[/b] a point stops at its neighbors and at the edge of the range. During a move the range stands still, after it an automatic range adapts. For a player, a fixed range is easier.
