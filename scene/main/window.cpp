@@ -1539,6 +1539,9 @@ void Window::_update_viewport_size() {
 	}
 
 	notification(NOTIFICATION_WM_SIZE_CHANGED);
+	if (is_inside_tree()) {
+		get_tree()->call_group(get_size_group(), SNAME("queue_sort"));
+	}
 
 	if (embedder && !is_xr) {
 		float scale = MIN(embedder->stretch_transform.get_scale().width, embedder->stretch_transform.get_scale().height);

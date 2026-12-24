@@ -25,6 +25,7 @@
 		[/codeblocks]
 	</description>
 	<tutorials>
+		<link title="Responsive layouts">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Responsive-Layouts</link>
 	</tutorials>
 	<members>
 		<member name="align_items" type="int" setter="set_align_items" getter="get_align_items" enum="FlexContainer.AlignMode" default="3">

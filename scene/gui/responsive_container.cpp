@@ -296,6 +296,9 @@ void ResponsiveContainer::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
 			get_viewport()->connect(SNAME("size_changed"), callable_mp(this, &ResponsiveContainer::_window_changed));
+			if (const Window *window = Object::cast_to<Window>(get_viewport())) {
+				add_to_group(window->get_size_group());
+			}
 #ifdef TOOLS_ENABLED
 			if (is_part_of_edited_scene()) {
 				ProjectSettings::get_singleton()->connect(SNAME("settings_changed"), callable_mp(this, &ResponsiveContainer::_window_changed));
@@ -305,6 +308,9 @@ void ResponsiveContainer::_notification(int p_what) {
 
 		case NOTIFICATION_EXIT_TREE: {
 			get_viewport()->disconnect(SNAME("size_changed"), callable_mp(this, &ResponsiveContainer::_window_changed));
+			if (const Window *window = Object::cast_to<Window>(get_viewport())) {
+				remove_from_group(window->get_size_group());
+			}
 #ifdef TOOLS_ENABLED
 			const Callable window_changed = callable_mp(this, &ResponsiveContainer::_window_changed);
 			if (ProjectSettings::get_singleton()->is_connected(SNAME("settings_changed"), window_changed)) {

@@ -47,20 +47,23 @@ Vector4i SafeAreaContainer::get_test_margins() {
 #endif
 }
 
+Vector4i SafeAreaContainer::calculate_covered_margins(const Rect2i &p_safe_area, const Rect2i &p_screen, const Rect2i &p_window) {
+	if (!p_safe_area.has_area()) {
+		return Vector4i();
+	}
+	const Point2i begin = p_window.position - p_screen.position;
+	const Point2i end = begin + p_window.size;
+	const Point2i safe_end = p_safe_area.get_end();
+	return Vector4i(p_safe_area.position.x - MAX(begin.x, 0), p_safe_area.position.y - MAX(begin.y, 0), MIN(end.x, p_screen.size.x) - safe_end.x, MIN(end.y, p_screen.size.y) - safe_end.y).maxi(0);
+}
+
 Vector4i SafeAreaContainer::get_covered_margins(const Window *p_window) {
 // Elsewhere the safe area of the screen only leaves out a taskbar, and a window does not lie under it.
 #if defined(ANDROID_ENABLED) || defined(IOS_ENABLED) || defined(MACOS_ENABLED)
 	const DisplayServer *display = DisplayServer::get_singleton();
 	const int screen = p_window->get_current_screen();
-	const Rect2i safe = display->get_display_safe_area(screen); // Counted from the corner of the screen.
-	if (!safe.has_area()) {
-		return Vector4i();
-	}
-	const Size2i screen_size = display->screen_get_size(screen);
-	const Point2i begin = p_window->get_position() - display->screen_get_position(screen);
-	const Point2i end = begin + p_window->get_size();
-	const Point2i safe_end = safe.get_end();
-	return Vector4i(safe.position.x - MAX(begin.x, 0), safe.position.y - MAX(begin.y, 0), MIN(end.x, screen_size.x) - safe_end.x, MIN(end.y, screen_size.y) - safe_end.y).maxi(0);
+	const Rect2i screen_rect(display->screen_get_position(screen), display->screen_get_size(screen));
+	return calculate_covered_margins(display->get_display_safe_area(screen), screen_rect, Rect2i(p_window->get_position(), p_window->get_size()));
 #else
 	return Vector4i();
 #endif
@@ -182,6 +185,9 @@ void SafeAreaContainer::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
 			get_viewport()->connect(SNAME("size_changed"), callable_mp(this, &SafeAreaContainer::_window_changed));
+			if (const Window *window = Object::cast_to<Window>(get_viewport())) {
+				add_to_group(window->get_size_group());
+			}
 			DisplayServer::get_singleton()->connect(SNAME("orientation_changed"), callable_mp(this, &SafeAreaContainer::_orientation_changed));
 #ifdef TOOLS_ENABLED
 			ProjectSettings::get_singleton()->connect(SNAME("settings_changed"), callable_mp(this, &SafeAreaContainer::_window_changed));
@@ -191,6 +197,9 @@ void SafeAreaContainer::_notification(int p_what) {
 
 		case NOTIFICATION_EXIT_TREE: {
 			get_viewport()->disconnect(SNAME("size_changed"), callable_mp(this, &SafeAreaContainer::_window_changed));
+			if (const Window *window = Object::cast_to<Window>(get_viewport())) {
+				remove_from_group(window->get_size_group());
+			}
 			DisplayServer::get_singleton()->disconnect(SNAME("orientation_changed"), callable_mp(this, &SafeAreaContainer::_orientation_changed));
 #ifdef TOOLS_ENABLED
 			ProjectSettings::get_singleton()->disconnect(SNAME("settings_changed"), callable_mp(this, &SafeAreaContainer::_window_changed));

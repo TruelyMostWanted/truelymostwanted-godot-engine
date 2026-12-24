@@ -42,6 +42,7 @@
 		[b]Note:[/b] The container needs room to grow. In another container, leave its horizontal size on [constant Control.SIZE_FILL]. In a row it needs [constant Control.SIZE_EXPAND] too, or it only gets the width of its narrowest layout.
 	</description>
 	<tutorials>
+		<link title="Responsive layouts">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Responsive-Layouts</link>
 	</tutorials>
 	<methods>
 		<method name="find_rule" qualifiers="const">

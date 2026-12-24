@@ -28,6 +28,7 @@
 		[b]Note:[/b] Use it without rotation and not inside a [ScrollContainer], because the distance would change while scrolling.
 	</description>
 	<tutorials>
+		<link title="Responsive layouts">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Responsive-Layouts</link>
 	</tutorials>
 	<methods>
 		<method name="get_safe_margin" qualifiers="const">

@@ -62,6 +62,8 @@ protected:
 public:
 	// The distances of debug/safe_area/test_margins by Side, in the pixels of the window. Always 0 on a phone and in an exported game.
 	static Vector4i get_test_margins();
+	// The same calculation for every platform. The safe area is counted from the corner of the screen, the screen and the window from the corner of the desktop.
+	static Vector4i calculate_covered_margins(const Rect2i &p_safe_area, const Rect2i &p_screen, const Rect2i &p_window);
 	// The pixels that a notch, round corner or system bar covers at each Side of the window.
 	static Vector4i get_covered_margins(const Window *p_window);
 

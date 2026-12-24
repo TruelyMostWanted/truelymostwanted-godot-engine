@@ -37,6 +37,7 @@ TEST_FORCE_LINK(test_safe_area_container)
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
 #include "scene/main/window.h"
+#include "tests/signal_watcher.h"
 
 namespace TestSafeAreaContainer {
 
@@ -90,6 +91,47 @@ TEST_CASE("[SceneTree][SafeAreaContainer] REQ-18: No gap where the screen report
 
 	CHECK(screen.get_margins() == Vector4());
 	CHECK(screen.child->get_rect() == Rect2(0, 0, 1152, 648));
+}
+
+TEST_CASE("[SafeAreaContainer] REQ-14, REQ-18: The covered pixels at each side of the window") {
+	// A phone held sideways: notch left, round corner right, system bar at the bottom.
+	const Rect2i phone(0, 0, 2400, 1080);
+	const Rect2i phone_safe(90, 0, 2250, 1040);
+
+	SUBCASE("The window fills the screen") {
+		CHECK(SafeAreaContainer::calculate_covered_margins(phone_safe, phone, phone) == Vector4i(90, 0, 60, 40));
+	}
+
+	SUBCASE("Split screen: only the sides at the edge of the screen are covered") {
+		CHECK(SafeAreaContainer::calculate_covered_margins(phone_safe, phone, Rect2i(0, 0, 1200, 1080)) == Vector4i(90, 0, 0, 40));
+		CHECK(SafeAreaContainer::calculate_covered_margins(phone_safe, phone, Rect2i(1200, 0, 1200, 1080)) == Vector4i(0, 0, 60, 40));
+		// One above the other, the phone is held upright.
+		const Rect2i upright(0, 0, 1080, 2400);
+		const Rect2i upright_safe(0, 90, 1080, 2250);
+		CHECK(SafeAreaContainer::calculate_covered_margins(upright_safe, upright, Rect2i(0, 0, 1080, 1200)) == Vector4i(0, 90, 0, 0));
+		CHECK(SafeAreaContainer::calculate_covered_margins(upright_safe, upright, Rect2i(0, 1200, 1080, 1200)) == Vector4i(0, 0, 0, 60));
+	}
+
+	SUBCASE("The position of the window counts") {
+		// The window begins and ends inside the covered strips.
+		CHECK(SafeAreaContainer::calculate_covered_margins(phone_safe, phone, Rect2i(30, 0, 2350, 1050)) == Vector4i(60, 0, 40, 10));
+		CHECK(SafeAreaContainer::calculate_covered_margins(phone_safe, phone, Rect2i(400, 200, 300, 200)) == Vector4i());
+	}
+
+	SUBCASE("The second screen does not begin at the corner of the desktop") {
+		const Rect2i screen(1920, -200, 3024, 1964);
+		const Rect2i safe(0, 74, 3024, 1890);
+		CHECK(SafeAreaContainer::calculate_covered_margins(safe, screen, screen) == Vector4i(0, 74, 0, 0));
+		CHECK(SafeAreaContainer::calculate_covered_margins(safe, screen, Rect2i(2000, 0, 800, 600)) == Vector4i());
+	}
+
+	SUBCASE("No notch, no gap") {
+		CHECK(SafeAreaContainer::calculate_covered_margins(phone, phone, phone) == Vector4i());
+		// The window hangs over the edges of the screen.
+		CHECK(SafeAreaContainer::calculate_covered_margins(phone, phone, Rect2i(-50, -50, 2500, 1180)) == Vector4i());
+		// The system reports nothing.
+		CHECK(SafeAreaContainer::calculate_covered_margins(Rect2i(), phone, phone) == Vector4i());
+	}
 }
 
 #if defined(TOOLS_ENABLED) && !defined(ANDROID_ENABLED) && !defined(APPLE_EMBEDDED_ENABLED)
@@ -184,6 +226,47 @@ TEST_CASE("[SceneTree][SafeAreaContainer] REQ-17: A new size of the window is fo
 	screen.root->set_size(Size2i(620, 648));
 	process_frame();
 	CHECK(screen.get_margins() == Vector4(0, 0, 30, 0));
+}
+
+TEST_CASE("[SceneTree][SafeAreaContainer] REQ-17: A new shape of the window is followed when the viewport keeps its size") {
+	TestScreen screen(Vector4i(90, 0, 0, 0), Rect2(0, 0, 400, 200));
+	const Size2i old_scale_size = screen.root->get_content_scale_size();
+	const Window::ContentScaleMode old_scale_mode = screen.root->get_content_scale_mode();
+	const Window::ContentScaleAspect old_scale_aspect = screen.root->get_content_scale_aspect();
+	screen.root->set_content_scale_size(Size2i(400, 200));
+	screen.root->set_content_scale_mode(Window::CONTENT_SCALE_MODE_VIEWPORT);
+
+	Size2i new_size;
+	Vector4 new_margins;
+	SUBCASE("Aspect ignore: the picture is stretched, 3 pixels per unit") {
+		screen.root->set_content_scale_aspect(Window::CONTENT_SCALE_ASPECT_IGNORE);
+		new_size = Size2i(1200, 400);
+		new_margins = Vector4(30, 0, 0, 0);
+	}
+	SUBCASE("Aspect keep: a black bar of 50 pixels lies under the notch") {
+		screen.root->set_content_scale_aspect(Window::CONTENT_SCALE_ASPECT_KEEP);
+		new_size = Size2i(900, 400);
+		new_margins = Vector4(20, 0, 0, 0);
+	}
+
+	screen.root->set_size(Size2i(800, 400));
+	process_frame();
+	CHECK(screen.get_margins() == Vector4(45, 0, 0, 0));
+
+	SIGNAL_WATCH(screen.root, "size_changed");
+	screen.root->set_size(new_size);
+	process_frame();
+	SIGNAL_CHECK_FALSE("size_changed");
+	CHECK(screen.get_margins() == new_margins);
+
+	screen.root->set_size(Size2i(800, 400));
+	process_frame();
+	CHECK(screen.get_margins() == Vector4(45, 0, 0, 0));
+	SIGNAL_UNWATCH(screen.root, "size_changed");
+
+	screen.root->set_content_scale_aspect(old_scale_aspect);
+	screen.root->set_content_scale_mode(old_scale_mode);
+	screen.root->set_content_scale_size(old_scale_size);
 }
 
 TEST_CASE("[SceneTree][SafeAreaContainer] The distance is in the units of the container") {

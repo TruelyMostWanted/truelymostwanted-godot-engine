@@ -184,6 +184,44 @@ TEST_CASE("[SceneTree][ResponsiveContainer] REQ-3: The aspect ratio of the windo
 	memdelete(viewport);
 }
 
+TEST_CASE("[SceneTree][ResponsiveContainer] REQ-3: A new shape of the window is followed when the viewport keeps its size") {
+	Window *root = SceneTree::get_singleton()->get_root();
+	const Size2i old_size = root->get_size();
+	const Size2i old_scale_size = root->get_content_scale_size();
+	const Window::ContentScaleMode old_scale_mode = root->get_content_scale_mode();
+	const Window::ContentScaleAspect old_scale_aspect = root->get_content_scale_aspect();
+	root->set_content_scale_size(Size2i(400, 300));
+	root->set_content_scale_mode(Window::CONTENT_SCALE_MODE_VIEWPORT);
+	root->set_content_scale_aspect(Window::CONTENT_SCALE_ASPECT_IGNORE);
+	root->set_size(Size2i(600, 1200));
+
+	ResponsiveContainer *container = make_column(2, Size2(100, 40));
+	const Ref<ResponsiveRule> sideways = make_rule(0, 1.0f);
+	container->set_rules(make_list({ sideways }));
+	root->add_child(container);
+	resize(container, Size2(400, 300));
+	CHECK(container->get_active_rule().is_null());
+
+	// The phone is turned, the viewport stays at 400 x 300.
+	SIGNAL_WATCH(root, "size_changed");
+	root->set_size(Size2i(1200, 600));
+	process_frame();
+	SIGNAL_CHECK_FALSE("size_changed");
+	CHECK(container->get_active_rule() == sideways);
+
+	root->set_size(Size2i(600, 1200));
+	process_frame();
+	CHECK(container->get_active_rule().is_null());
+	SIGNAL_UNWATCH(root, "size_changed");
+
+	memdelete(container);
+	root->set_content_scale_aspect(old_scale_aspect);
+	root->set_content_scale_mode(old_scale_mode);
+	root->set_content_scale_size(old_scale_size);
+	root->set_size(old_size);
+	process_frame();
+}
+
 TEST_CASE("[SceneTree][ResponsiveContainer] REQ-4: The highest limit that is reached wins, in any order") {
 	ResponsiveContainer *container = make_column(2, Size2(100, 40));
 	SceneTree::get_singleton()->get_root()->add_child(container);
