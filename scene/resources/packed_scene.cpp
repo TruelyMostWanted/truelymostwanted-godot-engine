@@ -164,7 +164,7 @@ Ref<Resource> SceneState::get_remap_resource(const Ref<Resource> &p_resource, Ha
 		return R->value;
 	}
 
-	bool reuse_fallback = p_fallback.is_valid() && p_fallback->is_local_to_scene() && p_fallback->get_class_name() == p_resource->get_class_name();
+	bool reuse_fallback = p_fallback.is_valid() && p_fallback->is_local_to_scene() && p_fallback->get_class_name() == p_resource->get_class_name() && p_fallback->can_reuse_for_local_scene();
 
 	if (reuse_fallback) {
 		// The fallback resource can only be mapped at most once when it is valid.
