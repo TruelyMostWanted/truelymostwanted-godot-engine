@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VideoCommands" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A list of [VideoCommand]s, savable as one CSV row per command.
+	</brief_description>
+	<description>
+		Holds the film commands of a TV, a cutscene or a menu in their order, and finds one by its name. [code]VideoStreamPlayer.execute_commands()[/code] runs all of them; [method find_command] picks one for a button.
+		Edit the list in the Inspector and save it as [code].tres[/code], JSON, INI or CSV. In a CSV file, the header row names the properties of [VideoCommand] and each further row is one command. Columns can be left out, and an empty cell keeps the default:
+		[codeblock lang=text]
+		command_name,command
+		restart,Restart Track
+		back,Play Previous
+		skip,Play Next
+		end,Finish Track
+		[/codeblock]
+		A CSV file does not know its type, so read it into an array of commands with [CSVDeserializer]:
+		[codeblocks]
+		[gdscript]
+		var rows: Array[VideoCommand] = []
+		CSVDeserializer.deserialize_from_file_into("res://tv/remote.csv", rows)
+		var remote := VideoCommands.new()
+		remote.commands = rows
+		$Remote/Next.pressed.connect($TV.execute.bind(remote.find_command(&amp;"skip")))
+		[/gdscript]
+		[csharp]
+		var rows = new Godot.Collections.Array&lt;VideoCommand&gt;();
+		CsvDeserializer.DeserializeFromFileInto(path: "res://tv/remote.csv", target: rows);
+		var remote = new VideoCommands();
+		remote.Commands = rows;
+		var tv = GetNode&lt;VideoStreamPlayer&gt;(path: "TV");
+		GetNode&lt;Button&gt;(path: "Remote/Next").Pressed += () =&gt; tv.Execute(command: remote.FindCommand(name: "skip"));
+		[/csharp]
+		[/codeblocks]
+		No film is opened by a list. That happens when a command plays it.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_command">
+			<return type="void" />
+			<param index="0" name="command" type="VideoCommand" />
+			<description>
+				Adds [param command] at the end of the list. [code]null[/code] gives an error and adds nothing.
+			</description>
+		</method>
+		<method name="find_command" qualifiers="const">
+			<return type="VideoCommand" />
+			<param index="0" name="name" type="StringName" />
+			<description>
+				Returns the first command whose [member VideoCommand.command_name] is [param name]. For an empty [param name] or a name that no command has, returns [code]null[/code] without an error, so a script can test it.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="commands" type="VideoCommand[]" setter="set_commands" getter="get_commands" default="[]">
+			The commands in the order in which a player runs them. A [code]null[/code] entry is kept in the file and passed over with an error when the list runs.
+		</member>
+	</members>
+</class>
