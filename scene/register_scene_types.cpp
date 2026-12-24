@@ -260,6 +260,7 @@
 #include "scene/resources/video_stream_transition.h"
 #include "scene/resources/video_stream_transition_rule.h"
 #include "scene/resources/video_stream_transitions.h"
+#include "scene/resources/video_transition_mixer.h"
 #include "scene/resources/world_2d.h"
 #include "scene/theme/theme_db.h"
 #include "servers/display/display_server.h"
@@ -1764,6 +1765,7 @@ void unregister_scene_types() {
 	ParticleProcessMaterial::finish_shaders();
 	CanvasItemMaterial::finish_shaders();
 	ColorPickerShape::finish_shaders();
+	VideoTransitionMixer::finish_shaders();
 	BlitMaterial::cleanup_shader();
 	GraphEdit::finish_shaders();
 #ifndef _2D_DISABLED
