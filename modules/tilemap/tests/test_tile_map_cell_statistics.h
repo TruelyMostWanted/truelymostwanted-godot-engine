@@ -39,10 +39,13 @@
 #include "../tile_map_path_graph.h"
 
 #include "core/object/callable_mp.h"
+#include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "editor/settings/editor_settings.h"
+#include "scene/2d/node_2d.h"
 #include "scene/gui/tree.h"
 #include "scene/main/scene_tree.h"
+#include "scene/main/time_server.h"
 #include "scene/main/window.h"
 #include "scene/resources/packed_scene.h"
 #include "scene/resources/placeholder_textures.h"
@@ -410,8 +413,12 @@ TEST_CASE("[EditorTileMapCellStatistics] REQ-3, REQ-5, REQ-11: names of sources 
 	CHECK(EditorTileMapCellStatistics::get_tile_name(tile_set, TileMapCell(0, GRASS, 1)) == "(0, 0), alternative 1");
 	CHECK(EditorTileMapCellStatistics::get_tile_name(Ref<TileSet>(), TileMapCell(0, TREE, 0)) == "(1, 0)");
 
+	Node2D *house = memnew(Node2D);
+	house->set_name("House");
 	Ref<PackedScene> scene;
 	scene.instantiate();
+	REQUIRE(scene->pack(house) == OK);
+	memdelete(house);
 	scene->set_path("res://cell_statistics_house.tscn");
 	Ref<TileSetScenesCollectionSource> scenes;
 	scenes.instantiate();
@@ -517,7 +524,15 @@ TEST_CASE("[Editor][EditorTileMapCellStatistics] REQ-19: more than 12 rows scrol
 	memdelete(layer);
 }
 
+// The engine step that a timer without time scale counts is not changed by SceneTree::process().
+static void process_unscaled(double p_delta) {
+	SceneTree::get_singleton()->process(p_delta);
+	TimeServer::get_singleton()->process(p_delta, p_delta, false, false);
+}
+
 TEST_CASE("[Editor][EditorTileMapCellStatistics] REQ-23: counts at most twice per second, and never while folded or hidden") {
+	// On the TimeServer the test can move the timer of the section, which ignores the time scale.
+	TimeServer::get_singleton()->set_used_for_timer_nodes(true);
 	SceneTree *scene_tree = SceneTree::get_singleton();
 	const Ref<TileMapCells> cells = make_level();
 	TileMapLayer *layer = add_layer(scene_tree->get_root(), "Ground", cells, make_forest());
@@ -528,35 +543,38 @@ TEST_CASE("[Editor][EditorTileMapCellStatistics] REQ-23: counts at most twice pe
 	// 100 changed cells are one count, after a moment.
 	paint_100_cells(cells, 40);
 	CHECK(section->get_count_total() == 1);
-	scene_tree->process(0.6);
+	process_unscaled(0.6);
 	CHECK(section->get_count_total() == 2);
-	scene_tree->process(0.6);
+	process_unscaled(0.6);
 	CHECK(section->get_count_total() == 2);
 
 	section->fold();
 	paint_100_cells(cells, 41);
-	scene_tree->process(0.6);
+	process_unscaled(0.6);
 	CHECK(section->get_count_total() == 2);
 	section->expand();
-	scene_tree->process(0.6);
+	process_unscaled(0.6);
 	CHECK(section->get_count_total() == 3);
 
 	section->hide();
 	paint_100_cells(cells, 42);
-	scene_tree->process(0.6);
+	process_unscaled(0.6);
 	CHECK(section->get_count_total() == 3);
 	section->show();
-	scene_tree->process(0.6);
+	process_unscaled(0.6);
 	CHECK(section->get_count_total() == 4);
 
 	memdelete(section);
 	memdelete(layer);
+	TimeServer::get_singleton()->set_used_for_timer_nodes(false);
 }
 
 TEST_CASE("[Editor][EditorTileMapCellStatistics] REQ-6: the fold state is kept in the project metadata of the editor") {
 	TileMapLayer *layer = add_layer(SceneTree::get_singleton()->get_root(), "Ground", make_level(), make_forest());
 	EditorTileMapCellStatistics *section = show_section(layer);
 	CHECK_FALSE(section->is_folded());
+	// Registered, so that already the first section of an editor session has its signal.
+	CHECK(ClassDB::get_api_type("EditorTileMapCellStatistics") == ClassDB::API_EDITOR);
 	section->fold();
 	CHECK(bool(EditorSettings::get_singleton()->get_project_metadata("editor_metadata", "tile_cell_statistics_folded", false)));
 	memdelete(section);
