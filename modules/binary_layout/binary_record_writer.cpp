@@ -32,6 +32,7 @@
 
 #include "core/io/dir_access.h"
 #include "core/object/class_db.h"
+#include "scene/main/load_request_data.h"
 
 void BinaryRecordWriter::_fail(Error p_error, const String &p_message) {
 	if (error == OK) {
@@ -58,6 +59,16 @@ Error BinaryRecordWriter::_begin(const Ref<BinaryLayout> &p_layout) {
 }
 
 Ref<BinaryRecordWriter> BinaryRecordWriter::open(const String &p_path, const Ref<BinaryLayout> &p_layout) {
+	if (DataRequests::is_writing(p_path)) {
+		Ref<BinaryRecordWriter> writer;
+		writer.instantiate();
+		writer->_fail(ERR_BUSY, vformat("\"%s\" is being saved in the background.", p_path));
+		return writer;
+	}
+	return open_for_request(p_path, p_layout);
+}
+
+Ref<BinaryRecordWriter> BinaryRecordWriter::open_for_request(const String &p_path, const Ref<BinaryLayout> &p_layout) {
 	Ref<BinaryRecordWriter> writer;
 	writer.instantiate();
 	writer->path = p_path;

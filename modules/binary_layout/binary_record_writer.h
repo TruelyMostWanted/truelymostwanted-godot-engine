@@ -73,7 +73,10 @@ protected:
 	static void _bind_methods();
 
 public:
+	// `ERR_BUSY` while a request writes the same file: both would use the same temporary file.
 	static Ref<BinaryRecordWriter> open(const String &p_path, const Ref<BinaryLayout> &p_layout);
+	// C++: the writer of the request itself.
+	static Ref<BinaryRecordWriter> open_for_request(const String &p_path, const Ref<BinaryLayout> &p_layout);
 	// C++ only: writes into memory; get_bytes() holds the file.
 	static Ref<BinaryRecordWriter> open_bytes(const Ref<BinaryLayout> &p_layout);
 
