@@ -118,7 +118,9 @@ class JSONRowCursor : public DataTableRowCursor {
 			if (kind == 0 || (kind == 2 && pending.get_type() == Variant::NIL)) {
 				pending = Variant();
 				if (!reader->get_result()->is_ok()) {
-					r_context.error = reader->get_result()->get_error_message();
+					const int line = reader->get_result()->get_error_line();
+					const String message = reader->get_result()->get_error_message();
+					r_context.error = line > 0 ? vformat("Line %d: %s", line, message) : message;
 					return reader->get_result()->get_error();
 				}
 			}

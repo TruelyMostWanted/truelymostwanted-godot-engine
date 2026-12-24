@@ -593,12 +593,10 @@ void DataTableViewScan::_work(uint64_t p_usec) {
 		return;
 	}
 	if (!opened) {
-		if (kind == KIND_VIEW || second_pass) {
-			error = _open_reader();
-			if (error != OK) {
-				finished.set();
-				return;
-			}
+		error = _open_reader();
+		if (error != OK) {
+			finished.set();
+			return;
 		}
 		opened = true;
 		rows = 0;
@@ -762,6 +760,7 @@ void DataTableView::_frame() {
 	if (!scan->threaded) {
 		scan->step();
 	}
+	_update_index();
 	if (scan.is_valid()) {
 		emit_signal(SNAME("progressed"), get_progress());
 	}
@@ -770,6 +769,32 @@ void DataTableView::_frame() {
 void DataTableView::step(uint64_t p_usec) {
 	if (scan.is_valid() && !scan->threaded) {
 		scan->step(p_usec);
+	}
+	_update_index();
+}
+
+// Takes over the rows the indexing pass has found since the last call.
+void DataTableView::_update_index() {
+	if (state != STATE_INDEXING || scan.is_null()) {
+		return;
+	}
+	const int32_t found = int32_t(MIN(scan->rows_done.get(), int64_t(INT32_MAX)));
+	if (found <= source_rows) {
+		return;
+	}
+	source_rows = found;
+	next_row_id = found;
+	_fill_page(false);
+	emit_signal(SNAME("state_changed"), int(state));
+}
+
+// Reads the page while rows of it are missing in the table. A page that is still growing is read when its first rows are
+// found and when it is complete, not for every row in between; with `p_last` no more rows follow.
+void DataTableView::_fill_page(bool p_last) {
+	const int found = MIN(source_rows - page * page_size, page_size);
+	const int shown = table->get_row_count();
+	if (found > shown && (shown == 0 || found == page_size || p_last)) {
+		_fetch();
 	}
 }
 
@@ -898,8 +923,16 @@ void DataTableView::_start_index() {
 	scan->kind = DataTableViewScan::KIND_INDEX;
 	scan->view_id = get_instance_id();
 	scan->path = path;
-	scan->reader = reader;
+	if (layout.is_valid()) {
+		// A copy: the pages read meanwhile add columns and types to the layout of the table.
+		scan->layout = layout->duplicate_deep(RESOURCE_DEEP_DUPLICATE_ALL);
+	}
 	scan->file_size = FileAccess::get_size(path);
+	source_rows = 0;
+	next_row_id = 0;
+	identity = true;
+	view_ids.clear();
+	page = 0;
 	_set_state(STATE_INDEXING);
 	scan->start(threaded);
 	_set_frame_connected(true);
@@ -945,21 +978,18 @@ void DataTableView::_scan_finished(const Ref<DataTableViewScan> &p_scan) {
 		ERR_PRINT(vformat("Cannot read \"%s\": %s.", path, error_names[done->error]));
 	}
 	if (done->kind == DataTableViewScan::KIND_INDEX) {
+		source_rows = int32_t(MIN(done->rows, int64_t(INT32_MAX)));
+		next_row_id = source_rows;
 		if (done->error != OK) {
-			// The rows counted are part of the file: nothing is shown or saved from them.
-			source_rows = 0;
-			next_row_id = 0;
-			identity = true;
-			view_ids.clear();
-			page = 0;
-			table->clear_rows();
+			// The rows before the broken one stay and can be paged; nothing is sorted, edited or saved from them.
+			_fill_page(true);
 			_set_state(STATE_ERROR);
 			return;
 		}
-		source_rows = int32_t(MIN(done->rows, int64_t(INT32_MAX)));
-		next_row_id = source_rows;
+		// This reader has seen every column and the types of all cells.
+		reader = done->reader;
 		_sync_reader_columns();
-		_apply_view_after_index();
+		_apply_view_after_index(true);
 		return;
 	}
 	if (done->error == OK) {
@@ -976,12 +1006,15 @@ void DataTableView::_scan_finished(const Ref<DataTableViewScan> &p_scan) {
 }
 
 // The file is indexed (after open() or save()): the unsorted file, then the scan of the sort and filter that are set.
-Error DataTableView::_apply_view_after_index() {
+// `p_keep_page`: the page was read while the file was indexed, it is only filled again when that changes something.
+Error DataTableView::_apply_view_after_index(bool p_keep_page) {
 	identity = true;
 	view_ids.clear();
-	page = 0;
+	if (!p_keep_page) {
+		page = 0;
+	}
 	committed = ViewSpec();
-	const Error err = _fetch();
+	const Error err = _fetch(p_keep_page);
 	if (sort_column >= 0 || !filter_text.is_empty()) {
 		_start_view_scan();
 	} else {
@@ -1007,18 +1040,18 @@ void DataTableView::set_page_size(int p_size) {
 	const int first_row = page * page_size;
 	page_size = p_size;
 	page = CLAMP(first_row / page_size, 0, get_page_count() - 1);
-	if (state == STATE_READY || state == STATE_SCANNING) {
+	if (state != STATE_CLOSED) {
 		_fetch();
 	}
 }
 
 void DataTableView::set_page(int p_page) {
-	const int clamped = CLAMP(p_page, 0, get_page_count() - 1);
-	if (clamped == page) {
+	ERR_FAIL_COND_MSG(p_page < 0 || p_page >= get_page_count(), vformat("The page %d does not exist, the view has %d pages.", p_page, get_page_count()));
+	if (p_page == page) {
 		return;
 	}
-	page = clamped;
-	if (state == STATE_READY || state == STATE_SCANNING) {
+	page = p_page;
+	if (state != STATE_CLOSED) {
 		_fetch();
 	}
 }
@@ -1080,21 +1113,39 @@ void DataTableView::_sync_columns() {
 		const int column = table->find_column(name);
 		if (column == -1) {
 			table->add_column(name, scratch->get_column_type(i));
-		} else if (table->get_column_type(column) != scratch->get_column_type(i) && scratch->get_column_type(i) != Variant::NIL && scratch->get_row_count() > 0) {
+		} else if (table->get_column_type(column) != scratch->get_column_type(i) && scratch->get_row_count() > 0) {
+			// Also back to any type (NIL): the first rows can have one type and a later one another.
 			table->set_column_type(column, scratch->get_column_type(i));
 		}
 	}
 	_sync_key_column();
 }
 
-Error DataTableView::_fetch() {
+// Whether the table has the columns of `scratch` with the same types.
+bool DataTableView::_has_scratch_columns() const {
+	for (int i = 0; i < scratch->get_column_count(); i++) {
+		const int column = table->find_column(scratch->get_column_name(i));
+		if (column == -1 || table->get_column_type(column) != scratch->get_column_type(i)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// Reads the rows of the page into the table. `p_keep_same`: the table holds rows of this page already and stays untouched
+// (the selection of a grid too) when the page has no more rows and no other types. A layout is shared by both tables: their
+// types cannot be compared then.
+Error DataTableView::_fetch(bool p_keep_same) {
 	ERR_FAIL_COND_V(table.is_null() || reader.is_null(), ERR_UNCONFIGURED);
-	table->clear_rows();
+	if (!p_keep_same) {
+		table->clear_rows();
+	}
 	scratch->clear_rows();
 	const int rows = get_row_count();
 	const int first = page * page_size;
 	const int last = MIN(rows, first + page_size);
 	if (first >= last) {
+		table->clear_rows();
 		return OK;
 	}
 	LocalVector<int32_t> page_ids;
@@ -1129,6 +1180,10 @@ Error DataTableView::_fetch() {
 		}
 		i = j + 1;
 	}
+	if (result == OK && p_keep_same && layout.is_null() && table->get_row_count() == last - first && _has_scratch_columns()) {
+		return OK;
+	}
+	table->clear_rows();
 	if (result != OK) {
 		ERR_PRINT(vformat("Cannot read the page of \"%s\": %s.", path, error_names[result]));
 		// A read error of the file closes the reader (seeking after the end leaves it open): open it again, without the
@@ -1232,10 +1287,10 @@ void DataTableView::_rebuild_view() {
 Error DataTableView::sort(int p_column, DataTable::SortOrder p_order) {
 	ERR_FAIL_COND_V(state == STATE_CLOSED, ERR_UNCONFIGURED);
 	ERR_FAIL_COND_V(state == STATE_ERROR, ERR_UNAVAILABLE);
-	ERR_FAIL_COND_V(p_column < -1 || p_column >= table->get_column_count(), ERR_PARAMETER_RANGE_ERROR);
 	if (state == STATE_INDEXING) {
-		return ERR_BUSY;
+		return ERR_BUSY; // Before the column: not all of them may be known yet.
 	}
+	ERR_FAIL_COND_V(p_column < -1 || p_column >= table->get_column_count(), ERR_PARAMETER_RANGE_ERROR);
 	sort_column = p_column;
 	sort_order = p_order;
 	_rebuild_view();
@@ -1245,10 +1300,10 @@ Error DataTableView::sort(int p_column, DataTable::SortOrder p_order) {
 Error DataTableView::filter(const String &p_text, int p_column, bool p_case_sensitive) {
 	ERR_FAIL_COND_V(state == STATE_CLOSED, ERR_UNCONFIGURED);
 	ERR_FAIL_COND_V(state == STATE_ERROR, ERR_UNAVAILABLE);
-	ERR_FAIL_COND_V(p_column < -1 || p_column >= table->get_column_count(), ERR_PARAMETER_RANGE_ERROR);
 	if (state == STATE_INDEXING) {
-		return ERR_BUSY;
+		return ERR_BUSY; // Before the column: not all of them may be known yet.
 	}
+	ERR_FAIL_COND_V(p_column < -1 || p_column >= table->get_column_count(), ERR_PARAMETER_RANGE_ERROR);
 	filter_text = p_text;
 	filter_column = p_column;
 	filter_case_sensitive = p_case_sensitive;
@@ -1670,9 +1725,7 @@ Error DataTableView::save() {
 		next_row_id = source_rows;
 		return _apply_view_after_index(); // The sort and the filter stay: they are applied to the saved file.
 	}
-	identity = true;
-	view_ids.clear();
-	page = 0;
+	table->clear_rows(); // The rows of the old page: the first page of the saved file is read again.
 	_start_index();
 	return OK;
 }

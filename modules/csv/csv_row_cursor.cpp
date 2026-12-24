@@ -96,7 +96,9 @@ public:
 		if (cells == nullptr) {
 			if (!ended && !reader->get_result()->is_ok()) {
 				ended = true;
-				r_context.error = reader->get_result()->get_error_message();
+				const int line = reader->get_result()->get_error_line();
+				const String message = reader->get_result()->get_error_message();
+				r_context.error = line > 0 ? vformat("Line %d: %s", line, message) : message;
 				return reader->get_result()->get_error();
 			}
 			ended = true;
