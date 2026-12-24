@@ -38,6 +38,7 @@ TEST_FORCE_LINK(test_toast_view)
 
 #include "core/config/engine.h"
 #include "core/config/project_settings.h"
+#include "core/object/script_instance.h"
 #include "scene/gui/button.h"
 #include "scene/gui/label.h"
 #include "scene/gui/panel_container.h"
@@ -47,6 +48,7 @@ TEST_FORCE_LINK(test_toast_view)
 #include "scene/main/window.h"
 #include "scene/resources/image_texture.h"
 #include "scene/resources/style_box_flat.h"
+#include "servers/settings/accessibility_color_scheme.h"
 #include "servers/settings/accessibility_settings_server.h"
 #include "servers/tts/tts_persona.h"
 #include "servers/tts/tts_server.h"
@@ -111,6 +113,7 @@ struct Stage {
 			memdelete(view);
 		}
 		accessibility->set_reduce_motion(false);
+		accessibility->set_color_scheme(AccessibilitySettingsServer::COLOR_SCHEME_DEFAULT);
 		ProjectSettings::get_singleton()->set_setting("settings/general/autosave", true);
 		reset();
 	}
@@ -145,6 +148,48 @@ static LocalVector<Label *> labels_of(const Node *p_node) {
 static TextureRect *icon_of(const Control *p_toast) {
 	return Object::cast_to<TextureRect>(p_toast->get_child(0)->get_child(0)->get_child(0));
 }
+
+static int click_count = 0;
+
+static void count_click() {
+	click_count++;
+}
+
+// Stands for a script with `_create_toast_control`.
+class LookScriptInstance : public ScriptInstance {
+public:
+	PackedStringArray made; // The text of each toast that it was called for.
+	Control *look_with_parent = nullptr; // Returned instead of a new control.
+
+	bool set(const StringName &p_name, const Variant &p_value) override { return false; }
+	bool get(const StringName &p_name, Variant &r_ret) const override { return false; }
+	void get_property_list(List<PropertyInfo> *r_properties) const override {}
+	Variant::Type get_property_type(const StringName &p_name, bool *r_is_valid) const override { return Variant::NIL; }
+	void validate_property(PropertyInfo &p_property) const override {}
+	bool property_can_revert(const StringName &p_name) const override { return false; }
+	bool property_get_revert(const StringName &p_name, Variant &r_ret) const override { return false; }
+	void get_method_list(List<MethodInfo> *r_list) const override {}
+	bool has_method(const StringName &p_method) const override { return p_method == StringName("_create_toast_control"); }
+	Variant callp(const StringName &p_method, const Variant **p_args, int p_argcount, Callable::CallError &r_error) override {
+		if (!has_method(p_method)) {
+			r_error.error = Callable::CallError::CALL_ERROR_INVALID_METHOD;
+			return Variant();
+		}
+		r_error.error = Callable::CallError::CALL_OK;
+		const Ref<ToastMessage> toast = *p_args[0];
+		made.push_back(toast->get_text());
+		if (look_with_parent) {
+			return look_with_parent;
+		}
+		Control *look = memnew(Control);
+		look->set_custom_minimum_size(Size2(0, toast->get_text().begins_with("Tall") ? 90 : 50));
+		return look;
+	}
+	void notification(int p_notification, bool p_reversed = false) override {}
+	Script *get_script() const override { return nullptr; }
+	const Variant get_rpc_config() const override { return Variant(); }
+	ScriptLanguage *get_language() override { return nullptr; }
+};
 
 static Rect2 rect_of(const Control *p_toast) {
 	return Rect2(p_toast->get_position(), p_toast->get_size());
@@ -247,6 +292,13 @@ TEST_CASE("[ToastView] REQ-16: toasts stay out of the notch") {
 
 TEST_CASE("[SceneTree][ToastView] REQ-12, REQ-13: a click closes a toast, the focus stays") {
 	Stage stage;
+	Button *behind = memnew(Button); // The game behind the toast.
+	behind->set_focus_mode(Control::FOCUS_NONE);
+	behind->set_position(Point2(200, 10));
+	behind->set_size(Size2(300, 60));
+	behind->connect(SceneStringName(pressed), callable_mp_static(&count_click));
+	stage.root->add_child(behind);
+	click_count = 0;
 	ToastView *view = stage.add_view();
 	Button *button = memnew(Button);
 	stage.root->add_child(button);
@@ -262,6 +314,7 @@ TEST_CASE("[SceneTree][ToastView] REQ-12, REQ-13: a click closes a toast, the fo
 		SEND_GUI_MOUSE_BUTTON_RELEASED_EVENT(on_toast, MouseButton::LEFT, MouseButtonMask::NONE, Key::NONE);
 		stage.settle();
 		CHECK(toasts_of(view).is_empty());
+		CHECK(click_count == 0);
 	}
 	SUBCASE("Released beside the toast, it stays") {
 		SEND_GUI_MOUSE_BUTTON_EVENT(on_toast, MouseButton::LEFT, MouseButtonMask::LEFT, Key::NONE);
@@ -276,6 +329,36 @@ TEST_CASE("[SceneTree][ToastView] REQ-12, REQ-13: a click closes a toast, the fo
 		SEND_GUI_MOUSE_BUTTON_RELEASED_EVENT(on_toast, MouseButton::LEFT, MouseButtonMask::NONE, Key::NONE);
 		stage.settle();
 		CHECK(toasts_of(view).size() == 1);
+		CHECK(click_count == 1);
+	}
+	SUBCASE("A tap closes") {
+		SEND_GUI_TOUCH_EVENT(on_toast, true, false);
+		CHECK(stage.server->get_shown_toasts().size() == 1);
+		SEND_GUI_TOUCH_EVENT(on_toast, false, false);
+		stage.settle();
+		CHECK(toasts_of(view).is_empty());
+		CHECK(click_count == 0);
+	}
+	SUBCASE("A finger that slides off the toast does not close it") {
+		SEND_GUI_TOUCH_EVENT(on_toast, true, false);
+		SEND_GUI_TOUCH_EVENT(Point2(300, 300), false, false);
+		stage.settle();
+		CHECK(toasts_of(view).size() == 1);
+	}
+	SUBCASE("A finger that left the screen does not stop the time") {
+		// The mouse event that a touch gives stays at the last place of the finger.
+		Ref<InputEventMouseMotion> motion;
+		motion.instantiate();
+		motion->set_position(on_toast);
+		motion->set_device(InputEvent::DEVICE_ID_EMULATION);
+		ERR_PRINT_OFF;
+		_SEND_DISPLAYSERVER_EVENT(motion);
+		MessageQueue::get_singleton()->flush();
+		ERR_PRINT_ON;
+		for (int i = 0; i < 50; i++) {
+			stage.frame();
+		}
+		CHECK(stage.server->get_shown_toasts().is_empty());
 	}
 	SUBCASE("The time stands still while the mouse rests on it") {
 		SEND_GUI_MOUSE_MOTION_EVENT(on_toast, MouseButtonMask::NONE, Key::NONE);
@@ -293,6 +376,28 @@ TEST_CASE("[SceneTree][ToastView] REQ-12, REQ-13: a click closes a toast, the fo
 	CHECK(button->has_focus());
 	SEND_GUI_MOUSE_MOTION_EVENT(Point2(300, 300), MouseButtonMask::NONE, Key::NONE);
 	memdelete(button);
+	memdelete(behind);
+}
+
+TEST_CASE("[SceneTree][ToastView] REQ-15: toasts move on in a paused game with a time scale of 0") {
+	// Main::iteration() needs the whole engine: the time that it gives to the server is a check of the test project.
+	Stage stage;
+	ToastView *view = stage.add_view();
+	const double time_scale = Engine::get_singleton()->get_time_scale();
+	Engine::get_singleton()->set_time_scale(0.0);
+	SceneTree::get_singleton()->set_pause(true);
+	stage.push("Rain tomorrow");
+	stage.settle();
+	CHECK(toasts_of(view).size() == 1);
+	CHECK(view->can_process());
+
+	// Nothing moves any more, so the first frame that reaches the view switches its processing off.
+	view->set_process_internal(true);
+	SceneTree::get_singleton()->process(0.0);
+	CHECK_FALSE(view->is_processing_internal());
+
+	SceneTree::get_singleton()->set_pause(false);
+	Engine::get_singleton()->set_time_scale(time_scale);
 }
 
 TEST_CASE("[SceneTree][ToastView] REQ-14: the view that became visible last shows the toasts") {
@@ -400,6 +505,15 @@ TEST_CASE("[SceneTree][ToastView] REQ-25: a long text wraps and ends after max_t
 	CHECK(labels[1]->get_text() == "Open");
 	CHECK(toasts[0]->get_size().y > 40);
 	CHECK(toasts[0]->get_size().y < three_lines);
+
+	// A long title stays on one line and ends with dots.
+	const Size2 short_title_size = toasts[0]->get_size();
+	toast->set_title(long_text);
+	stage.settle();
+	CHECK(toasts[0]->get_size() == short_title_size);
+	CHECK(labels[0]->get_text_overrun_behavior() == TextServer::OVERRUN_TRIM_WORD_ELLIPSIS);
+	CHECK(labels[0]->get_size().x < 400);
+	CHECK(labels[0]->get_character_bounds(long_text.length() - 2).get_end().x > labels[0]->get_size().x); // Would not fit.
 }
 
 TEST_CASE("[SceneTree][ToastView] REQ-25: right to left mirrors the place and the content") {
@@ -447,6 +561,91 @@ TEST_CASE("[SceneTree][ToastView] REQ-3: each kind has its icon and color, a toa
 	stage.settle();
 	CHECK(icon_of(toasts[0])->get_texture() == picture);
 	CHECK(icon_of(toasts[0])->get_self_modulate() == Color(1, 1, 1));
+}
+
+TEST_CASE("[SceneTree][ToastView] REQ-22: high contrast colors win over the color of the toast") {
+	Stage stage;
+	ToastView *view = stage.add_view();
+	stage.push("Game saved", ToastMessage::KIND_SUCCESS)->set_color(Color(1, 0, 1));
+	stage.settle();
+	LocalVector<Control *> toasts = toasts_of(view);
+	REQUIRE(toasts.size() == 1);
+	CHECK(icon_of(toasts[0])->get_self_modulate() == Color(1, 0, 1));
+
+	// The stripe has the same color as the icon.
+	stage.accessibility->set_color_scheme(AccessibilitySettingsServer::COLOR_SCHEME_HIGH_CONTRAST_DARK);
+	stage.settle();
+	REQUIRE(stage.accessibility->get_active_color_scheme().is_valid());
+	CHECK(icon_of(toasts[0])->get_self_modulate() == stage.accessibility->get_active_color_scheme()->get_ok_color());
+
+	stage.accessibility->set_color_scheme(AccessibilitySettingsServer::COLOR_SCHEME_DEFAULT);
+	stage.settle();
+	CHECK(icon_of(toasts[0])->get_self_modulate() == Color(1, 0, 1));
+}
+
+TEST_CASE("[SceneTree][ToastView] REQ-17: an own look is made once, when its toast appears") {
+	Stage stage;
+	ToastView *view = stage.add_view(Size2(600, 140)); // Two looks of 50 pixels, one gap and the margins.
+	LookScriptInstance *script = memnew(LookScriptInstance);
+	view->set_script_instance(script);
+
+	SUBCASE("Not for a toast that waits") {
+		Ref<ToastMessage> first = stage.push("A");
+		stage.push("B");
+		stage.push("C");
+		stage.settle();
+		stage.settle();
+		CHECK(toasts_of(view).size() == 2);
+		CHECK(script->made == PackedStringArray({ "A", "B" }));
+
+		stage.server->close_toast(first);
+		stage.settle();
+		stage.settle();
+		CHECK(toasts_of(view).size() == 2);
+		CHECK(script->made == PackedStringArray({ "A", "B", "C" }));
+	}
+	SUBCASE("A look that was too tall is kept until its toast appears") {
+		Ref<ToastMessage> first = stage.push("A");
+		first->set_priority(ToastMessage::PRIORITY_HIGH);
+		stage.settle();
+		stage.push("Tall 1")->set_priority(ToastMessage::PRIORITY_LOW);
+		stage.settle();
+		Ref<ToastMessage> second = stage.push("Tall 2");
+		stage.settle();
+		CHECK(toasts_of(view).size() == 1);
+		CHECK(script->made == PackedStringArray({ "A", "Tall 1", "Tall 2" }));
+
+		stage.server->close_toast(second);
+		stage.server->close_toast(first);
+		stage.settle();
+		CHECK(stage.server->get_waiting_toasts().is_empty());
+		CHECK(toasts_of(view).size() == 1);
+		CHECK(script->made.size() == 3);
+	}
+}
+
+TEST_CASE("[SceneTree][ToastView] REQ-17: an own look that already has a parent gives an error and the usual look") {
+	Stage stage;
+	ToastView *view = stage.add_view();
+	LookScriptInstance *script = memnew(LookScriptInstance);
+	view->set_script_instance(script);
+	Control *parent = memnew(Control);
+	script->look_with_parent = memnew(Control);
+	parent->add_child(script->look_with_parent);
+
+	stage.push("Rain tomorrow");
+	ErrorDetector detector;
+	ERR_PRINT_OFF;
+	stage.settle();
+	ERR_PRINT_ON;
+	CHECK(detector.has_error);
+	LocalVector<Control *> toasts = toasts_of(view);
+	REQUIRE(toasts.size() == 1);
+	LocalVector<Label *> labels = labels_of(toasts[0]);
+	REQUIRE(labels.size() == 1);
+	CHECK(labels[0]->get_text() == "Rain tomorrow");
+	CHECK(script->look_with_parent->get_parent() == parent);
+	memdelete(parent);
 }
 
 TEST_CASE("[SceneTree][ToastView] REQ-17: the look follows the theme") {
@@ -556,6 +755,15 @@ TEST_CASE("[SceneTree][ToastView] REQ-21: a new toast is read aloud once, withou
 	CHECK_FALSE(display->is_speech_interrupted());
 	CHECK(persona->is_interrupt());
 
+	// A screen reader reads the toast itself.
+	display->set_screen_reader_active(true);
+	stage.push("Game saved", ToastMessage::KIND_ERROR);
+	stage.server->close_toast(urgent);
+	stage.settle();
+	CHECK(toasts_of(stage.views[1]).size() == 1);
+	CHECK(display->get_spoken_texts() == expected);
+	display->set_screen_reader_active(false);
+
 	stage.accessibility->set_speak_toasts(false);
 	stage.accessibility->set_speech_persona("");
 	tts->remove_persona("toast_test");
@@ -583,7 +791,13 @@ TEST_CASE("[SceneTree][ToastView] REQ-18: the editor shows samples and leaves th
 	CHECK(stage.server->get_shown_toasts().is_empty());
 
 	view->set_max_visible_count(2);
-	CHECK(toasts_of(view).size() <= 3); // The third one can still fade out.
+	view->advance_animations(0.1); // The third one fades out.
+	toasts = toasts_of(view);
+	CHECK(toasts.size() == 3);
+	if (toasts.size() == 3) {
+		CHECK(toasts[1]->get_modulate().a == 1);
+		CHECK(toasts[2]->get_modulate().a == doctest::Approx(0.5));
+	}
 	view->advance_animations(1.0);
 	CHECK(toasts_of(view).size() == 2);
 	view->set_size(Size2(600, 60));

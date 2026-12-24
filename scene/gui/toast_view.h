@@ -135,6 +135,7 @@ class ToastView : public Control, public ToastServer::View {
 	Rect2 _get_room() const;
 	real_t _get_column_width(const Rect2 &p_room) const;
 
+	bool _has_own_looks() const;
 	ToastViewItem *_find_item(const Ref<ToastMessage> &p_toast) const;
 	ToastViewItem *_get_or_create_item(const Ref<ToastMessage> &p_toast);
 	void _build_look(ToastViewItem *p_item);

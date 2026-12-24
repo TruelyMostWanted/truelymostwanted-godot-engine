@@ -103,7 +103,7 @@ private:
 
 	static ToastServer *singleton;
 
-	mutable Mutex mutex; // Guards everything down to `hidden`. Never held while a view or a signal runs.
+	static inline Mutex mutex; // Guards everything down to `hidden`. Never held while a view or a signal runs.
 	HashMap<const ToastMessage *, ToastEntry> entries; // Keeps the order of insertion, so the oldest comes first.
 	HashSet<const ToastMessage *, LookHasher, LookComparator> looks; // Of `entries`. Only valid without `looks_outdated`.
 	LocalVector<Ref<ToastMessage>> shown; // In the order of their places.
@@ -123,6 +123,7 @@ private:
 	View *hovered_view = nullptr;
 	int64_t no_view_usec = 0;
 	bool no_view_warned = false;
+	String unseen_name; // With `max_waiting_count` 0 a toast without a view is dropped at once, the warning still needs it.
 
 	static void _toast_changed(ToastMessage *p_toast, ToastMessage::Part p_part);
 
@@ -132,6 +133,7 @@ private:
 	int64_t _get_full_time(const Ref<ToastMessage> &p_toast) const;
 	void _restart_time(ToastEntry &r_entry);
 	ToastEntry *_find_equal(const Ref<ToastMessage> &p_toast);
+	static String _get_name(const Ref<ToastMessage> &p_toast);
 	Ref<ToastMessage> _find_next_waiting() const;
 	bool _make_room(int p_below_priority);
 	bool _remove(const Ref<ToastMessage> &p_toast, CloseReason p_reason);
@@ -166,6 +168,9 @@ public:
 	int get_max_waiting_count() const;
 	void set_paused(bool p_paused);
 	bool is_paused() const;
+
+	// C++ only: ToastMessage writes its values under this lock.
+	static const Mutex &get_mutex() { return mutex; }
 
 	// C++ only, the side of a view. Main thread only.
 	void add_view(View *p_view);

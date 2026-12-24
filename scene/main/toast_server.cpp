@@ -92,6 +92,11 @@ ToastServer::ToastEntry *ToastServer::_find_equal(const Ref<ToastMessage> &p_toa
 	return found ? entries.getptr(*found) : nullptr;
 }
 
+String ToastServer::_get_name(const Ref<ToastMessage> &p_toast) {
+	const String text = p_toast->get_text();
+	return text.is_empty() ? p_toast->get_title() : text;
+}
+
 // The most important one, then the oldest.
 Ref<ToastMessage> ToastServer::_find_next_waiting() const {
 	const ToastEntry *next = nullptr;
@@ -305,21 +310,23 @@ void ToastServer::_check_missing_view(int64_t p_usec) {
 	if (no_view_warned || Engine::get_singleton()->is_editor_hint()) {
 		return;
 	}
-	Ref<ToastMessage> waiting;
+	String name;
 	{
 		MutexLock lock(mutex);
 		if (!hidden && views.is_empty()) {
-			waiting = _find_next_waiting();
+			const Ref<ToastMessage> waiting = _find_next_waiting();
+			name = waiting.is_valid() ? _get_name(waiting) : unseen_name;
 		}
 	}
-	if (waiting.is_null()) {
+	if (name.is_empty()) {
 		no_view_usec = 0;
+		unseen_name = String();
 		return;
 	}
 	no_view_usec += p_usec;
 	if (no_view_usec >= NO_VIEW_WARNING_USEC) {
 		no_view_warned = true;
-		const String name = waiting->get_text().is_empty() ? waiting->get_title() : waiting->get_text();
+		unseen_name = String();
 		WARN_PRINT(vformat("The toast \"%s\" waits for 3 seconds, but no visible ToastView is in the scene tree. Add one to your HUD.", name));
 	}
 }
@@ -330,7 +337,7 @@ void ToastServer::process(int64_t p_elapsed_usec) {
 	bool update = false;
 	{
 		MutexLock lock(mutex);
-		if (entries.is_empty() && events.is_empty() && !changed) {
+		if (entries.is_empty() && events.is_empty() && !changed && unseen_name.is_empty()) {
 			no_view_usec = 0;
 			return;
 		}
@@ -353,6 +360,10 @@ void ToastServer::process(int64_t p_elapsed_usec) {
 		MutexLock lock(mutex);
 		// Dropping and the counters change nothing for the next frame.
 		const bool changed_meanwhile = changed;
+		if (!view && !hidden && max_waiting_count == 0 && !no_view_warned && !Engine::get_singleton()->is_editor_hint()) {
+			const Ref<ToastMessage> unseen = _find_next_waiting();
+			unseen_name = unseen.is_valid() ? _get_name(unseen) : unseen_name;
+		}
 		_drop_waiting();
 		changed = changed_meanwhile;
 		update = update || any_repeated;
@@ -379,6 +390,7 @@ void ToastServer::finish() {
 	}
 	no_view_usec = 0;
 	no_view_warned = false;
+	unseen_name = String();
 }
 
 Ref<ToastMessage> ToastServer::push_text(const String &p_text, ToastMessage::Kind p_kind) {
@@ -393,7 +405,12 @@ Ref<ToastMessage> ToastServer::push_text(const String &p_text, ToastMessage::Kin
 
 Ref<ToastMessage> ToastServer::push_toast(const Ref<ToastMessage> &p_toast) {
 	ERR_FAIL_COND_V_MSG(p_toast.is_null(), Ref<ToastMessage>(), "The toast is null. Nothing is shown.");
-	ERR_FAIL_COND_V_MSG(p_toast->is_blank(), Ref<ToastMessage>(), "A toast needs a text or a title. Nothing is shown.");
+	bool blank = false;
+	{
+		MutexLock lock(mutex); // The main thread could change the same toast.
+		blank = p_toast->is_blank();
+	}
+	ERR_FAIL_COND_V_MSG(blank, Ref<ToastMessage>(), "A toast needs a text or a title. Nothing is shown.");
 
 	MutexLock lock(mutex);
 	if (ToastEntry *entry = _find_equal(p_toast)) {

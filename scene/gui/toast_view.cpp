@@ -178,6 +178,10 @@ Size2 ToastView::_get_min_toast_size() const {
 	return Size2(Math::round(MIN_TOAST_WIDTH * get_theme_default_base_scale()), Math::ceil(height));
 }
 
+bool ToastView::_has_own_looks() const {
+	return !Engine::get_singleton()->is_editor_hint() && GDVIRTUAL_IS_OVERRIDDEN(_create_toast_control);
+}
+
 ToastViewItem *ToastView::_find_item(const Ref<ToastMessage> &p_toast) const {
 	for (ToastViewItem *item : items) {
 		if (item->toast == p_toast) {
@@ -285,7 +289,10 @@ void ToastView::_update_look(ToastViewItem *p_item) {
 		return; // An own control updates itself.
 	}
 	const Ref<ToastMessage> &toast = p_item->toast;
-	const Color color = toast->get_color().a > 0 ? toast->get_color() : _get_kind_color(toast->get_kind());
+	const AccessibilitySettingsServer *accessibility = AccessibilitySettingsServer::get_singleton();
+	// The colors that the player chose win. They are in the theme.
+	const bool own_color = toast->get_color().a > 0 && !(accessibility && accessibility->get_active_color_scheme().is_valid());
+	const Color color = own_color ? toast->get_color() : _get_kind_color(toast->get_kind());
 
 	Ref<StyleBox> style = theme_cache.panel;
 	if (style.is_valid()) {
@@ -401,19 +408,27 @@ bool ToastView::_do_toasts_fit(const LocalVector<Ref<ToastMessage>> &p_toasts) {
 	const real_t width = _get_column_width(room);
 	const real_t separation = MAX(theme_cache.separation, 0);
 	real_t height = MAX(theme_cache.margin, 0) * 2 - separation;
+	real_t lowest = 0;
 	for (const Ref<ToastMessage> &toast : p_toasts) {
+		// An own look is made for a toast that appears, and only a made one can be measured. So it counts as high as the
+		// lowest toast here, and is not made while that does not fit.
+		if (lowest > 0 && _has_own_looks() && !_find_item(toast) && height + lowest + separation > room.size.y) {
+			return false;
+		}
 		ToastViewItem *item = _get_or_create_item(toast);
 		if (!item) {
 			return false;
 		}
 		_update_look(item);
-		height += _measure_item(item, width).y + separation;
+		const real_t toast_height = _measure_item(item, width).y;
+		lowest = lowest > 0 ? MIN(lowest, toast_height) : toast_height;
+		height += toast_height + separation;
 	}
 	return p_toasts.size() <= 1 || height <= room.size.y;
 }
 
 bool ToastView::can_show_toasts(const LocalVector<Ref<ToastMessage>> &p_toasts) const {
-	// Measuring builds the look of a new toast, nothing the player sees changes.
+	// Measuring can build the look of a new toast, nothing the player sees changes.
 	return const_cast<ToastView *>(this)->_do_toasts_fit(p_toasts);
 }
 
@@ -579,11 +594,17 @@ void ToastView::_show_toasts(const LocalVector<Ref<ToastMessage>> &p_toasts) {
 	for (ToastViewItem *item : removed) {
 		_remove_item(item, true);
 	}
-	// The last one that did not fit is probably the next one to show.
-	while (measured_items.size() > 1) {
-		ToastViewItem *item = measured_items[0];
-		measured_items.remove_at(0);
-		_remove_item(item, false);
+	// The last one that did not fit is probably the next one to show. An own look is made once for each time that its toast
+	// appears, so it is kept as long as the toast waits.
+	const bool keep_waiting = active && _has_own_looks();
+	for (uint32_t i = 0; i < measured_items.size();) {
+		ToastViewItem *item = measured_items[i];
+		if (keep_waiting ? ToastServer::get_singleton()->get_repeat_count(item->toast) > 0 : i + 1 == measured_items.size()) {
+			i++;
+		} else {
+			measured_items.remove_at(i);
+			_remove_item(item, false);
+		}
 	}
 
 	for (ToastViewItem *item : items) {

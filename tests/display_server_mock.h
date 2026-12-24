@@ -54,6 +54,7 @@ private:
 	bool text_to_speech = false;
 	PackedStringArray spoken_texts;
 	bool speech_interrupted = false;
+	bool screen_reader_active = false;
 
 	static Vector<String> get_rendering_drivers_func();
 	static DisplayServer *create_func(const String &p_rendering_driver, DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Vector2i *p_position, const Vector2i &p_resolution, int p_screen, DisplayServerEnums::Context p_context, int64_t p_parent_window, Error &r_error);
@@ -125,6 +126,9 @@ public:
 		spoken_texts.push_back(p_text);
 		speech_interrupted = speech_interrupted || p_interrupt;
 	}
+
+	void set_screen_reader_active(bool p_active) { screen_reader_active = p_active; }
+	virtual int accessibility_screen_reader_active() const override { return screen_reader_active ? 1 : 0; }
 
 	static void register_mock_driver() {
 		register_create_function("mock", create_func, get_rendering_drivers_func);

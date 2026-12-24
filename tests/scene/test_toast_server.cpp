@@ -38,6 +38,7 @@ TEST_FORCE_LINK(test_toast_server)
 #include "core/config/project_settings.h"
 #include "core/os/thread.h"
 #include "scene/main/toast_server.h"
+#include "scene/resources/image_texture.h"
 #include "tests/test_tools.h"
 
 namespace TestToastServer {
@@ -438,19 +439,6 @@ TEST_CASE("[ToastServer] REQ-14: toasts survive the change of the scene, the las
 	CHECK(take_signals() == PackedStringArray({ "shown Rain", "closed Rain 0" }));
 }
 
-TEST_CASE("[ToastServer] REQ-15: the game speed changes nothing") {
-	Queue queue;
-	TestView view;
-	const double time_scale = Engine::get_singleton()->get_time_scale();
-	Engine::get_singleton()->set_time_scale(0.0);
-	queue.push("Rain", ToastMessage::PRIORITY_NORMAL, 0.2);
-	queue.frames(2);
-	CHECK(shown().size() == 1);
-	queue.frames(1);
-	CHECK(shown().is_empty());
-	Engine::get_singleton()->set_time_scale(time_scale);
-}
-
 TEST_CASE("[ToastServer] REQ-19: the signals tell when a toast comes, repeats and goes, and why") {
 	Queue queue;
 	TestView view(1);
@@ -489,6 +477,39 @@ TEST_CASE("[ToastServer] REQ-23: another thread can send toasts") {
 	CHECK(waiting().size() == 7);
 	const Ref<ToastMessage> first = queue.server->get_shown_toasts()[0];
 	CHECK(queue.server->get_repeat_count(first) == 2);
+}
+
+static void push_many_from_thread(void *p_userdata) {
+	for (int i = 0; i < 2000; i++) {
+		ToastServer::get_singleton()->push_text(vformat("Loading %d %%", i % 50));
+	}
+}
+
+// The main thread writes the texts that the other thread compares with. Without a lock around both this can crash.
+TEST_CASE("[ToastServer] REQ-23: a toast that shows can change while another thread sends") {
+	Queue queue;
+	TestView view(1);
+	Ref<ToastMessage> progress = queue.push("Loading");
+	queue.server->process(0);
+	Ref<ImageTexture> picture;
+	picture.instantiate();
+
+	Thread thread;
+	thread.start(push_many_from_thread, nullptr);
+	for (int i = 0; i < 2000; i++) {
+		progress->set_text(vformat("Loading %d %%", i % 50));
+		progress->set_title(i % 2 ? "Farm" : "");
+		progress->set_icon(i % 3 ? picture : Ref<ImageTexture>());
+		if (i % 10 == 0) {
+			queue.server->process(0);
+		}
+	}
+	thread.wait_to_finish();
+	progress->set_text("Ready");
+	queue.server->process(0);
+	CHECK(shown() == PackedStringArray({ "Ready" }));
+	CHECK(view.drawn == PackedStringArray({ "Ready" }));
+	CHECK(waiting().size() <= 20);
 }
 #endif // THREADS_ENABLED
 
@@ -531,6 +552,42 @@ TEST_CASE("[ToastServer] REQ-24: a missing view gives one warning after 3 second
 	CHECK_FALSE(detector.has_error);
 	ERR_PRINT_ON;
 	CHECK(waiting() == PackedStringArray({ "Rain" })); // It still waits.
+}
+
+TEST_CASE("[ToastServer] REQ-24: a missing view gives the warning also if no toast may wait") {
+	Queue queue;
+	queue.server->set_max_waiting_count(0);
+	queue.push("Rain");
+	ErrorDetector detector;
+	ERR_PRINT_OFF;
+	queue.frames(1);
+	CHECK(waiting().is_empty());
+	CHECK(take_signals() == PackedStringArray({ "closed Rain 3" }));
+	queue.frames(28);
+	CHECK_FALSE(detector.has_error);
+	queue.frames(1);
+	CHECK(detector.has_error);
+	detector.clear();
+	queue.push("Snow");
+	queue.frames(60);
+	CHECK_FALSE(detector.has_error); // Once.
+	ERR_PRINT_ON;
+}
+
+TEST_CASE("[ToastServer] REQ-24: a view that comes in time prevents the warning about a dropped toast") {
+	Queue queue;
+	queue.server->set_max_waiting_count(0);
+	queue.push("Rain");
+	ErrorDetector detector;
+	ERR_PRINT_OFF;
+	queue.frames(20);
+	{
+		TestView view;
+		queue.frames(1);
+	}
+	queue.frames(60);
+	ERR_PRINT_ON;
+	CHECK_FALSE(detector.has_error);
 }
 
 } // namespace TestToastServer

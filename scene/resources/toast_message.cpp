@@ -31,6 +31,20 @@
 #include "toast_message.h"
 
 #include "core/object/class_db.h"
+#include "scene/main/toast_server.h"
+
+// Writes under the lock of the server: push_toast() of another thread compares with the toasts of the queue. The getters need
+// no lock, because only the main thread changes a toast of the queue. False if nothing changed.
+template <typename T>
+static bool _set_value(T &r_member, const T &p_value) {
+	T old_value = p_value; // Freed after the lock: an own icon can have a script.
+	MutexLock lock(ToastServer::get_mutex());
+	if (r_member == p_value) {
+		return false;
+	}
+	SWAP(r_member, old_value);
+	return true;
+}
 
 void ToastMessage::_part_changed(Part p_part) {
 	if (part_changed_callback) {
@@ -40,70 +54,54 @@ void ToastMessage::_part_changed(Part p_part) {
 }
 
 void ToastMessage::set_title(const String &p_title) {
-	if (title == p_title) {
-		return;
+	if (_set_value(title, p_title)) {
+		_part_changed(PART_LOOK);
 	}
-	title = p_title;
-	_part_changed(PART_LOOK);
 }
 
 void ToastMessage::set_text(const String &p_text) {
-	if (text == p_text) {
-		return;
+	if (_set_value(text, p_text)) {
+		_part_changed(PART_LOOK);
 	}
-	text = p_text;
-	_part_changed(PART_LOOK);
 }
 
 void ToastMessage::set_kind(Kind p_kind) {
 	ERR_FAIL_INDEX_MSG(p_kind, KIND_MAX, vformat("Unknown kind of a toast: %d. Nothing changed.", int(p_kind)));
-	if (kind == p_kind) {
-		return;
+	if (_set_value(kind, p_kind)) {
+		_part_changed(PART_LOOK);
 	}
-	kind = p_kind;
-	_part_changed(PART_LOOK);
 }
 
 void ToastMessage::set_icon(const Ref<Texture2D> &p_icon) {
-	if (icon == p_icon) {
-		return;
+	if (_set_value(icon, p_icon)) {
+		_part_changed(PART_LOOK);
 	}
-	icon = p_icon;
-	_part_changed(PART_LOOK);
 }
 
 void ToastMessage::set_color(const Color &p_color) {
-	if (color == p_color) {
-		return;
+	if (_set_value(color, p_color)) {
+		_part_changed(PART_LOOK);
 	}
-	color = p_color;
-	_part_changed(PART_LOOK);
 }
 
 void ToastMessage::set_priority(Priority p_priority) {
 	ERR_FAIL_INDEX_MSG(p_priority, PRIORITY_MAX, vformat("Unknown priority of a toast: %d. Nothing changed.", int(p_priority)));
-	if (priority == p_priority) {
-		return;
+	if (_set_value(priority, p_priority)) {
+		_part_changed(PART_PRIORITY);
 	}
-	priority = p_priority;
-	_part_changed(PART_PRIORITY);
 }
 
 void ToastMessage::set_duration(const TimeSpan &p_duration) {
 	ERR_FAIL_COND_MSG(p_duration < TimeSpan(), vformat("The duration of a toast cannot be negative: %s s. Nothing changed.", String::num(p_duration.get_total_seconds())));
-	if (duration == p_duration) {
-		return;
+	if (_set_value(duration, p_duration)) {
+		_part_changed(PART_TIME);
 	}
-	duration = p_duration;
-	_part_changed(PART_TIME);
 }
 
 void ToastMessage::set_persistent(bool p_persistent) {
-	if (persistent == p_persistent) {
-		return;
+	if (_set_value(persistent, p_persistent)) {
+		_part_changed(PART_TIME);
 	}
-	persistent = p_persistent;
-	_part_changed(PART_TIME);
 }
 
 bool ToastMessage::looks_equal(const ToastMessage &p_other) const {
