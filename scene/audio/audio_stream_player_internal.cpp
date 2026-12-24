@@ -90,7 +90,8 @@ void AudioStreamPlayerInternal::process() {
 	if (!fades_paused) {
 		for (uint32_t i = 0; i < fading_out.size();) {
 			FadingPlayback &fading = fading_out[i];
-			const bool ended = _has_ended(fading.playback);
+			// `_has_ended()` searches all playbacks of the server, so it is only asked when the playback itself has stopped.
+			const bool ended = !fading.playback->is_playing() && _has_ended(fading.playback);
 			if (!ended && waiting.stream.is_valid() && fading.stream == waiting.stream) {
 				i++; // Comes back where it is, so it keeps its gain until the others are silent.
 				continue;
