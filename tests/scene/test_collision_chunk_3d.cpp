@@ -117,6 +117,7 @@ static Node3D *_add_level() {
 // A step hands changed shapes over to the space.
 static void _step() {
 	SceneTree::get_singleton()->flush_transform_notifications();
+	PhysicsServer3D::get_singleton()->flush_queries(); // As in the main loop. Otherwise moving bodies report the last step twice.
 	PhysicsServer3D::get_singleton()->step(0.01);
 }
 
