@@ -6,6 +6,7 @@
 	<description>
 		A control used for playback of [VideoStream] resources.
 		Supported video formats are [url=https://www.theora.org/]Ogg Theora[/url] ([code].ogv[/code], [VideoStreamTheora]) and any format exposed via a GDExtension plugin.
+		With [method transition_to], the player changes from one film to another while both play, as a [VideoStreamTransition] describes it.
 		[b]Warning:[/b] On Web, video playback [i]will[/i] perform poorly due to missing architecture-specific assembly optimizations.
 	</description>
 	<tutorials>
@@ -38,6 +39,12 @@
 				[b]Note:[/b] The video is still considered playing if paused during playback.
 			</description>
 		</method>
+		<method name="is_transitioning" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] from the start of a change by [method transition_to] until [signal transition_finished].
+			</description>
+		</method>
 		<method name="play">
 			<return type="void" />
 			<description>
@@ -50,6 +57,32 @@
 			<description>
 				Stops the video playback and sets the stream position to 0.
 				[b]Note:[/b] Although the stream position will be set to 0, the first frame of the video stream won't become the current frame.
+			</description>
+		</method>
+		<method name="transition_to">
+			<return type="void" />
+			<param index="0" name="stream" type="VideoStream" />
+			<param index="1" name="transition" type="VideoStreamTransition" default="null" />
+			<description>
+				Changes from the film that plays to [param stream], as [param transition] describes it. If [param transition] is [code]null[/code], the first of these is used: the rule for both films in [member transitions], the rule in the list of the project ([member ProjectSettings.video/transitions/default_list]), the default transition of [member transitions], the default transition of the list of the project, a crossfade of one second.
+				If nothing plays, only rules without an old film fit, and the new film comes in at once. If [param stream] plays already, it goes on.
+				The old picture stays until the new film has its first one. Then [member stream] changes and [signal stream_changed] is emitted; with [constant VideoStreamTransition.MODE_FADE_OUT_IN], this is after the fade out. When the change is over, [signal transition_finished] is emitted. During the whole change, [method is_playing] returns [code]true[/code].
+				If the old film ends early, its last picture stays, and [signal finished] is not emitted for it. If the new film ends first, [signal finished] comes after [signal transition_finished].
+				A third film during a change ends both others. If [param stream] is the old film and still plays, the change runs backwards with the transition it started with, or cuts if [param transition] is a [constant VideoStreamTransition.MODE_CUT].
+				The change follows [member speed_scale]. While the player or the game is paused, both films, both sounds and the change stand still. A change that starts in the pause waits until the player goes on.
+				[method play], [method stop], setting [member stream] or [member stream_position], and leaving the scene tree end the change. Only the new film counts then.
+				If [param stream] is [code]null[/code] or cannot be opened, or the player is outside the scene tree, this gives an error and the old film goes on.
+				[codeblocks]
+				[gdscript]
+				$Player.transition_to(news) # Asks the lists.
+				$Player.transition_to(news, wipe) # Uses wipe.
+				[/gdscript]
+				[csharp]
+				var player = GetNode&lt;VideoStreamPlayer&gt;("Player");
+				player.TransitionTo(news); // Asks the lists.
+				player.TransitionTo(news, wipe); // Uses wipe.
+				[/csharp]
+				[/codeblocks]
 			</description>
 		</method>
 	</methods>
@@ -99,6 +132,9 @@
 			If this property or [member stream] is set to [code]null[/code], the last picture stays in the texture. The picture is never saved with the scene.
 			[b]Note:[/b] A painted texture, a format other than [constant DrawableTexture2D.DRAWABLE_FORMAT_RGBA8], or a video with more than 16383 pixels per side gives an error. The texture is then not changed, and the video goes on.
 		</member>
+		<member name="transitions" type="VideoStreamTransitions" setter="set_transitions" getter="get_transitions">
+			The own list of this player for [method transition_to]. It is asked before the list of the project setting [member ProjectSettings.video/transitions/default_list], and counts from the next change on. If [code]null[/code], only the list of the project is asked.
+		</member>
 		<member name="volume" type="float" setter="set_volume" getter="get_volume">
 			Audio volume as a linear value.
 		</member>
@@ -122,6 +158,11 @@
 			<param index="0" name="stream" type="VideoStream" />
 			<description>
 				Emitted when [member stream] is replaced by a different stream.
+			</description>
+		</signal>
+		<signal name="transition_finished">
+			<description>
+				Emitted when a change by [method transition_to] is over: the new film is fully visible and at full volume, also after a cut. [method play] and setting [member stream_position] end a change early and emit it too. It is not emitted if the change is ended by [method stop], another [member stream] or leaving the scene tree.
 			</description>
 		</signal>
 	</signals>

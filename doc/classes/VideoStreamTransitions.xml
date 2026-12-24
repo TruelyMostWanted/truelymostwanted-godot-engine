@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		Holds rules for two films and a general transition for films without a rule, and finds the rule that fits two films.
-		Make one list for your game and name it in [member ProjectSettings.video/transitions/default_list]. Every [VideoStreamPlayer] then uses it for [code]VideoStreamPlayer.transition_to()[/code], without a script. A player that needs something else gets its own list in [code]VideoStreamPlayer.transitions[/code].
+		Make one list for your game and name it in [member ProjectSettings.video/transitions/default_list]. Every [VideoStreamPlayer] then uses it for [method VideoStreamPlayer.transition_to], without a script. A player that needs something else gets its own list in [member VideoStreamPlayer.transitions].
 		The first one found is used: the rule of the player, the rule of the project, the general transition of the player, the general transition of the project. Without all of them, the change is a crossfade of one second. A list that is edited while the game runs counts from the next change on.
 		The closest rule counts: one for both films, then one for only the old film, then one for only the new film. If two fit equally, the upper one is used. A rule from a film to itself is never used. The list names films by their files and opens none of them.
 		[codeblocks]

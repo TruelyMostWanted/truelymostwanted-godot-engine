@@ -4,7 +4,7 @@
 		Describes how a video player changes from one film to the next.
 	</brief_description>
 	<description>
-		Holds the kind of the change, its times, its color or its shader. Use it if one film follows another, such as the channels of a TV or the films behind a menu. Save it as a file, and give it to [code]VideoStreamPlayer.transition_to()[/code] or to a rule of a [VideoStreamTransitions].
+		Holds the kind of the change, its times, its color or its shader. Use it if one film follows another, such as the channels of a TV or the films behind a menu. Save it as a file, and give it to [method VideoStreamPlayer.transition_to] or to a rule of a [VideoStreamTransitions].
 		The sounds change in the same time as the pictures. In a crossfade, both together stay equally loud.
 		It does not know the films, nor how far a change is. Many players can use the same file at the same time. The player reads the values when a change starts, so later edits count from the next change on.
 		In the Inspector, values that the [member mode] does not use are hidden. They stay saved.

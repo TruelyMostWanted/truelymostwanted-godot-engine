@@ -632,6 +632,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 ### V
 
+**VideoChange** / **VideoTrack** (#1417, #2576): internal structs of `VideoStreamPlayer`. A track is an open film with its sound buffer and gain; a change holds the second track, the values of the transition and `progress` (0 to 1), which also counts backwards. They exist for `transition_to()`, `is_transitioning()`, `transition_finished` and `transitions`. Files: `scene/gui/video_stream_player.*`. Wiki: [Video-Transitions](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Video-Transitions).
+
 **Video target texture** (`target_texture`, `output_mode`, #951): a `VideoStreamPlayer` writes its picture into a `DrawableTexture2D`, so any number of controls, sprites and materials show one film. Files: `scene/gui/video_stream_player.*`, `scene/resources/drawable_texture_2d.*`. Wiki: [Video-On-Many-Surfaces](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Video-On-Many-Surfaces), [Class-VideoStreamPlayer](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-VideoStreamPlayer).
   Details: `VideoTargetWriter` is the internal row that says which player wrote last into a texture; while that one plays, no other player writes. `has_own_size` of the texture is set by `setup()`: without it, the texture takes the size of the film. `set_up_for_video` says that a player set the texture up last; `setup_for_video()` reports its change deferred, so a listener can change or free the player.
 
