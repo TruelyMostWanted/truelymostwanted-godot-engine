@@ -379,11 +379,13 @@ TreeItem *EditorTileMapCellStatistics::_add_row(TreeItem *p_parent, const String
 	item->set_text(0, p_text);
 	item->set_text_overrun_behavior(0, TextServer::OVERRUN_TRIM_ELLIPSIS_FORCE); // Without FORCE a short name is cut without "...".
 	item->set_text(1, format_number(p_cell_count));
+	item->set_text_overrun_behavior(1, TextServer::OVERRUN_NO_TRIMMING); // Trimmed text does not count for the width of its column.
 	item->set_text_alignment(1, HORIZONTAL_ALIGNMENT_RIGHT);
 	item->set_cell_mode(2, TreeItem::CELL_MODE_CUSTOM);
 	item->set_custom_draw_callback(2, callable_mp(this, &EditorTileMapCellStatistics::_draw_share));
 	item->set_metadata(2, share);
 	item->set_text(2, format_share(share));
+	item->set_text_overrun_behavior(2, TextServer::OVERRUN_NO_TRIMMING);
 	item->set_text_alignment(2, HORIZONTAL_ALIGNMENT_RIGHT);
 
 	const Color warning_color = get_theme_color(SNAME("warning_color"), EditorStringName(Editor));
@@ -630,6 +632,7 @@ void EditorTileMapCellStatistics::_add_value(const String &p_name, Control *p_va
 	Label *name_label = memnew(Label(p_name));
 	name_label->set_h_size_flags(SIZE_EXPAND_FILL);
 	name_label->set_clip_text(true);
+	name_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	name_label->set_self_modulate(Color(1, 1, 1, 0.7));
 	p_value->set_h_size_flags(SIZE_EXPAND_FILL);
 	p_value->set_v_size_flags(SIZE_FILL); // A ProgressBar shrinks by default.

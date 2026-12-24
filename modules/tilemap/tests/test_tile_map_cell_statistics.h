@@ -563,6 +563,35 @@ TEST_CASE("[Editor][EditorTileMapCellStatistics] REQ-1, REQ-3, REQ-5: values and
 	memdelete(section);
 }
 
+TEST_CASE("[Editor][EditorTileMapCellStatistics] REQ-3, REQ-20: numbers and shares are whole in a narrow inspector") {
+	Ref<TileMapCells> cells;
+	cells.instantiate();
+	for (int y = 0; y < 100; y++) {
+		for (int x = 0; x < 100; x++) {
+			cells->set_cell(Vector2i(x, y), 0, Vector2i(x % 20, 0)); // 20 tiles: the list scrolls too.
+		}
+	}
+	EditorTileMapCellStatistics *section = memnew(EditorTileMapCellStatistics);
+	section->edit_cells(cells, nullptr);
+	SceneTree::get_singleton()->get_root()->add_child(section);
+	section->set_size(Size2(260, 600)); // An inspector 284 px wide with its scrollbar.
+	SceneTree::get_singleton()->process(0.0);
+
+	const Tree *list = get_list(section);
+	REQUIRE(list);
+	CHECK(list->is_v_scroll_enabled());
+	REQUIRE(list->get_root()->get_child_count() == 1);
+	TreeItem *source = list->get_root()->get_child(0);
+	CHECK(source->get_text(1) == "10,000");
+	CHECK(source->get_text(2) == "100.0 %");
+	const int font_size = list->get_theme_font_size(SceneStringName(font_size));
+	const int margins = list->get_theme_constant("h_separation") + list->get_theme_constant("inner_item_margin_left") + list->get_theme_constant("inner_item_margin_right");
+	for (int i = 1; i < 3; i++) {
+		CHECK(list->get_column_width(i) >= margins + source->get_custom_font(i)->get_string_size(source->get_text(i), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).width);
+	}
+	memdelete(section);
+}
+
 TEST_CASE("[Editor][EditorTileMapCellStatistics] REQ-19: more than 12 rows scroll") {
 	Ref<TileSet> tile_set;
 	tile_set.instantiate();
