@@ -340,7 +340,7 @@ DataCreateTableDialog::DataCreateTableDialog() {
 	table_row->add_child(DataTransferStyle::make_label(TTR("Table name"), DataTransferStyle::label_head(), 110));
 	table_edit = memnew(LineEdit);
 	table_edit->set_h_size_flags(Control::SIZE_EXPAND_FILL);
-	DataTransferStyle::apply_input(table_edit);
+	table_edit->set_theme_type_variation(SNAME("FileDataLockableLineEdit")); // Advanced locks it.
 	table_edit->connect(SceneStringName(text_changed), callable_mp(this, &DataCreateTableDialog::_table_name_edited));
 	table_row->add_child(table_edit);
 	root->add_child(table_row);

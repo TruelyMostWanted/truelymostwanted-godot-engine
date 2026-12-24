@@ -48,6 +48,19 @@
 #include "scene/resources/syntax_highlighter.h"
 #include "scene/scene_string_names.h"
 
+// The smallest widths of the columns of the list, without the scale of the editor. Name takes the space that is left.
+static const int COLUMN_WIDTHS[] = { 30, 110, 128, 100, 66, 118, 100 };
+
+// As many lines as the planned height of the windows has room for (REQ-20). The tooltip has the whole text.
+static void _limit_lines(Label *p_label, int p_lines) {
+	// Before its first layout a wrapped label without a width puts every letter in its own line, and the window grows with it.
+	p_label->set_custom_minimum_size(Size2(400, 0) * EDSCALE);
+	p_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	p_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_WORD_ELLIPSIS);
+	p_label->set_max_lines_visible(p_lines);
+	p_label->set_mouse_filter(Control::MOUSE_FILTER_PASS);
+}
+
 void SQLiteTableEditor::_bind_methods() {
 	// The table, its name or the problem is another one now.
 	ADD_SIGNAL(MethodInfo("table_changed"));
@@ -440,6 +453,7 @@ void SQLiteTableEditor::_validate() {
 
 void SQLiteTableEditor::_show_message(MessageKind p_kind, const String &p_text) {
 	message_label->set_text(p_text);
+	message_label->set_tooltip_text(p_text);
 	if (!is_inside_tree()) {
 		return;
 	}
@@ -526,6 +540,7 @@ void SQLiteTableEditor::_rebuild_tree() {
 		}
 	}
 	_cell_selected();
+	_fit_choice_columns();
 
 	add_button->set_disabled(table.list_locked);
 	PackedStringArray rules = table.extra_sql;
@@ -537,7 +552,26 @@ void SQLiteTableEditor::_rebuild_tree() {
 	} else {
 		rules_label->set_text(vformat(TTR("Table rules: %s. Edit them in Advanced."), String(", ").join(rules)));
 	}
+	rules_label->set_tooltip_text(rules_label->get_text());
 	rules_label->set_visible(table.list_locked || !rules.is_empty());
+}
+
+// The tree draws the arrow of a choice over the end of its text: the column is as wide as both. A list that gets too wide
+// scrolls.
+void SQLiteTableEditor::_fit_choice_columns() {
+	const Ref<Font> font = column_tree->get_theme_font(SceneStringName(font));
+	const int font_size = column_tree->get_theme_font_size(SceneStringName(font_size));
+	int beside_text = column_tree->get_theme_icon(SNAME("select_arrow"))->get_width() + 2 * EDSCALE;
+	for (const char *margin : { "h_separation", "inner_item_margin_left", "inner_item_margin_right" }) {
+		beside_text += column_tree->get_theme_constant(margin);
+	}
+	for (const TreeColumn column : { TREE_COLUMN_TYPE, TREE_COLUMN_KEY, TREE_COLUMN_REFERENCES }) {
+		int width = COLUMN_WIDTHS[column] * EDSCALE;
+		for (const TreeItem *item = column_tree->get_root()->get_first_child(); item; item = item->get_next()) {
+			width = MAX(width, int(Math::ceil(font->get_string_size(item->get_text(column), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).width)) + beside_text);
+		}
+		column_tree->set_column_custom_minimum_width(column, width);
+	}
 }
 
 void SQLiteTableEditor::_build_item(TreeItem *p_item, int p_index) {
@@ -787,27 +821,26 @@ SQLiteTableEditor::SQLiteTableEditor() {
 
 	column_tree = memnew(Tree);
 	column_tree->set_v_size_flags(SIZE_EXPAND_FILL);
-	column_tree->set_custom_minimum_size(Size2(0, 170) * EDSCALE);
+	column_tree->set_custom_minimum_size(Size2(0, 80) * EDSCALE); // Gives its space to the lines below: the window keeps its size.
 	column_tree->set_columns(TREE_COLUMN_MAX);
 	column_tree->set_hide_root(true);
 	column_tree->set_column_titles_visible(true);
 	const struct {
 		TreeColumn column;
 		String title;
-		int width;
 	} titles[] = {
-		{ TREE_COLUMN_REMOVE, String(), 30 },
-		{ TREE_COLUMN_NAME, TTR("Column Name"), 120 },
-		{ TREE_COLUMN_TYPE, TTR("Data Type"), 128 },
-		{ TREE_COLUMN_DEFAULT, TTR("Default Value"), 100 },
-		{ TREE_COLUMN_NOT_NULL, TTR("Not Null"), 66 },
-		{ TREE_COLUMN_KEY, TTR("Key"), 118 },
-		{ TREE_COLUMN_REFERENCES, TTR("References"), 116 },
+		{ TREE_COLUMN_REMOVE, String() },
+		{ TREE_COLUMN_NAME, TTR("Column Name") },
+		{ TREE_COLUMN_TYPE, TTR("Data Type") },
+		{ TREE_COLUMN_DEFAULT, TTR("Default Value") },
+		{ TREE_COLUMN_NOT_NULL, TTR("Not Null") },
+		{ TREE_COLUMN_KEY, TTR("Key") },
+		{ TREE_COLUMN_REFERENCES, TTR("References") },
 	};
 	for (const auto &title : titles) {
 		column_tree->set_column_title(title.column, title.title);
 		column_tree->set_column_title_alignment(title.column, HORIZONTAL_ALIGNMENT_LEFT);
-		column_tree->set_column_custom_minimum_width(title.column, title.width * EDSCALE);
+		column_tree->set_column_custom_minimum_width(title.column, COLUMN_WIDTHS[title.column] * EDSCALE);
 		column_tree->set_column_expand(title.column, title.column == TREE_COLUMN_NAME);
 		column_tree->set_column_clip_content(title.column, true);
 	}
@@ -823,7 +856,7 @@ SQLiteTableEditor::SQLiteTableEditor() {
 	list_page->add_child(add_button);
 
 	rules_label = memnew(Label);
-	rules_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	_limit_lines(rules_label, 2);
 	rules_label->hide();
 	list_page->add_child(rules_label);
 
@@ -848,7 +881,7 @@ SQLiteTableEditor::SQLiteTableEditor() {
 	message_label = memnew(Label);
 	message_label->set_h_size_flags(SIZE_EXPAND_FILL);
 	message_label->set_v_size_flags(SIZE_SHRINK_CENTER);
-	message_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	_limit_lines(message_label, 3);
 	message_row->add_child(message_label);
 
 	choice_menu = memnew(PopupMenu);
