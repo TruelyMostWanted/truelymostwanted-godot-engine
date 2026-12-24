@@ -1853,6 +1853,8 @@ ProjectSettings::ProjectSettings() {
 	GLOBAL_DEF("audio/general/ios/mix_with_others", false);
 	GLOBAL_DEF("audio/general/read_file_tags", true);
 
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::STRING, "video/transitions/default_list", PROPERTY_HINT_FILE, "*.tres,*.res"), "");
+
 	_add_builtin_input_map();
 
 	// Keep the enum values in sync with the `DisplayServerEnums::ScreenOrientation` enum.

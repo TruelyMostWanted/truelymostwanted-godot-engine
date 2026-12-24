@@ -33,9 +33,12 @@
 #include "core/config/engine.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/os/os.h"
+#include "scene/audio/audio_fade.h"
 #include "scene/main/scene_tree.h"
 #include "scene/resources/blit_material.h"
 #include "scene/resources/image_texture.h"
+#include "scene/resources/video_stream_transitions.h"
 #include "servers/audio/audio_server.h"
 #include "servers/display/accessibility_server.h"
 #include "servers/rendering/rendering_server.h"
@@ -45,6 +48,10 @@
 static constexpr int TARGET_MAX_SIZE = 16383;
 // Size of a target texture before any film is chosen.
 static constexpr int TARGET_EMPTY_SIZE = 64;
+// Seconds that a change waits for the first picture of a format that never reports one.
+static constexpr double MAX_PICTURE_WAIT = 0.5;
+// An ended film is silent after this time, also if the audio driver stands still.
+static constexpr uint64_t MAX_SOUND_END_MSEC = 100;
 
 Mutex VideoStreamPlayer::target_mutex;
 LocalVector<VideoStreamPlayer::VideoTargetWriter> VideoStreamPlayer::target_writers;
@@ -52,14 +59,17 @@ Ref<BlitMaterial> VideoStreamPlayer::target_material;
 int VideoStreamPlayer::target_count = 0;
 
 int VideoStreamPlayer::sp_get_channel_count() const {
-	if (playback.is_null()) {
+	if (track->playback.is_null()) {
 		return 0;
 	}
 
-	return playback->get_channels();
+	return track->playback->get_channels();
 }
 
-bool VideoStreamPlayer::mix(AudioFrame *p_buffer, int p_frames) {
+bool VideoStreamPlayer::mix(VideoTrack *p_track, AudioFrame *p_buffer, int p_frames) {
+	AudioRBResampler &resampler = p_track->resampler;
+	int &wait_resampler = p_track->wait_resampler;
+
 	// Check the amount resampler can really handle.
 	// If it cannot, wait "wait_resampler_phase_limit" times.
 	// This mechanism contributes to smoother pause/unpause operation.
@@ -77,19 +87,19 @@ int VideoStreamPlayer::_audio_mix_callback(void *p_udata, const float *p_data, i
 	ERR_FAIL_NULL_V(p_udata, 0);
 	ERR_FAIL_NULL_V(p_data, 0);
 
-	VideoStreamPlayer *vp = static_cast<VideoStreamPlayer *>(p_udata);
+	AudioRBResampler &resampler = static_cast<VideoTrack *>(p_udata)->resampler;
 
-	int todo = MIN(vp->resampler.get_writer_space(), p_frames);
+	int todo = MIN(resampler.get_writer_space(), p_frames);
 
-	float *wb = vp->resampler.get_write_buffer();
-	int c = vp->resampler.get_channel_count();
+	float *wb = resampler.get_write_buffer();
+	int c = resampler.get_channel_count();
 
 	for (int i = 0; i < todo * c; i++) {
 		wb[i] = p_data[i];
 	}
 	// Short, nothing is decoded here. When the buffer runs empty, the audio thread reads the frames that are written now.
 	AudioServer::get_singleton()->lock();
-	vp->resampler.write(todo);
+	resampler.write(todo);
 	AudioServer::get_singleton()->unlock();
 
 	return todo;
@@ -102,8 +112,15 @@ void VideoStreamPlayer::_mix_audios(void *p_self) {
 
 // Called from audio thread
 void VideoStreamPlayer::_mix_audio() {
+	for (VideoTrack *sounding_track : sounding_tracks) {
+		_mix_audio_of(sounding_track);
+	}
+}
+
+// Called from audio thread
+void VideoStreamPlayer::_mix_audio_of(VideoTrack *p_track) {
 	// Not the playback itself: the main thread changes it without a lock.
-	if (!mixing.is_set()) {
+	if (!p_track->mixing.is_set()) {
 		return;
 	}
 
@@ -111,8 +128,18 @@ void VideoStreamPlayer::_mix_audio() {
 	int buffer_size = mix_buffer.size();
 
 	// Resample
-	if (!mix(buffer, buffer_size)) {
+	if (!mix(p_track, buffer, buffer_size)) {
 		return;
+	}
+
+	// The gain of a change moves once per frame. A ramp over the block keeps it free of clicks.
+	const float gain_from = p_track->mixed_gain;
+	const float gain_to = p_track->gain;
+	p_track->mixed_gain = gain_to;
+	if (gain_from != 1.0f || gain_to != 1.0f) {
+		for (int j = 0; j < buffer_size; j++) {
+			buffer[j] *= Math::lerp(gain_from, gain_to, float(j + 1) / buffer_size);
+		}
 	}
 
 	AudioFrame vol = AudioFrame(volume, volume);
@@ -145,14 +172,33 @@ void VideoStreamPlayer::_mix_audio() {
 }
 
 // Tells the audio thread whether there is sound to mix. To be called after each change of the playback.
-void VideoStreamPlayer::_update_mixing() {
-	mixing.set_to(playback.is_valid() && playback->is_playing() && !playback->is_paused());
+void VideoStreamPlayer::_update_mixing(VideoTrack *p_track) {
+	const Ref<VideoStreamPlayback> &playback = p_track->playback;
+	p_track->mixing.set_to(playback.is_valid() && playback->is_playing() && !playback->is_paused());
 }
 
-void VideoStreamPlayer::_flush_sound() {
+void VideoStreamPlayer::_flush_sound(VideoTrack *p_track) {
 	AudioServer::get_singleton()->lock();
-	resampler.flush();
+	p_track->resampler.flush();
 	AudioServer::get_singleton()->unlock();
+}
+
+// Gets the buffer ready for the sound of the playback.
+void VideoStreamPlayer::_set_up_sound(VideoTrack *p_track) {
+	const int channels = p_track->playback.is_valid() ? p_track->playback->get_channels() : 0;
+
+	AudioServer::get_singleton()->lock();
+	mix_buffer.resize(AudioServer::get_singleton()->thread_get_mix_buffer_size());
+	if (channels > 0) {
+		p_track->resampler.setup(channels, p_track->playback->get_mix_rate(), AudioServer::get_singleton()->get_mix_rate(), buffering_ms, 0);
+	} else {
+		p_track->resampler.clear();
+	}
+	AudioServer::get_singleton()->unlock();
+
+	if (channels > 0) {
+		p_track->playback->set_mix_callback(_audio_mix_callback, p_track);
+	}
 }
 
 void VideoStreamPlayer::_notification(int p_notification) {
@@ -167,13 +213,15 @@ void VideoStreamPlayer::_notification(int p_notification) {
 		case NOTIFICATION_ENTER_TREE: {
 			AudioServer::get_singleton()->add_mix_callback(_mix_audios, this);
 
-			if (stream.is_valid() && autoplay && !Engine::get_singleton()->is_editor_hint()) {
+			if (track->stream.is_valid() && autoplay && !Engine::get_singleton()->is_editor_hint()) {
 				play();
 			}
 		} break;
 
 		case NOTIFICATION_EXIT_TREE: {
 			stop();
+			_drop_change(); // A listener of `playing_changed` may have started another one.
+			_free_ending_tracks(true);
 			// After this lock, the audio thread does not use the player any more, so it can be freed.
 			AudioServer::get_singleton()->lock();
 			AudioServer::get_singleton()->remove_mix_callback(_mix_audios, this);
@@ -188,26 +236,32 @@ void VideoStreamPlayer::_notification(int p_notification) {
 				AudioServer::get_singleton()->unlock();
 			}
 
-			if (stream.is_null() || paused || playback.is_null() || !playback->is_playing()) {
+			_free_ending_tracks(false);
+			if (paused || !is_playing()) {
 				return;
 			}
 
-			double delta = first_frame ? 0 : get_process_delta_time();
-			first_frame = false;
-
 			const double playback_speed = Engine::get_singleton()->get_effective_time_scale() * speed_scale;
-			if (resampler.get_playback_speed() != playback_speed) {
-				AudioServer::get_singleton()->lock();
-				resampler.set_playback_speed(playback_speed);
-				AudioServer::get_singleton()->unlock();
+			for (VideoTrack *sounding_track : sounding_tracks) {
+				if (sounding_track->resampler.get_playback_speed() != playback_speed) {
+					AudioServer::get_singleton()->lock();
+					sounding_track->resampler.set_playback_speed(playback_speed);
+					AudioServer::get_singleton()->unlock();
+				}
 			}
 
-			playback->update(delta * speed_scale); // playback->is_playing() returns false in the last video frame
-			_update_mixing();
+			const double step = get_process_delta_time() * speed_scale;
+			if (change != nullptr) {
+				_process_change(step);
+				return;
+			}
+
+			_update_film(track, step); // The playback does not play any more in the last video frame.
+			_update_mixing(track);
 			_write_unreported_picture();
 
-			if (!playback->is_playing()) {
-				_flush_sound();
+			if (change == nullptr && !is_playing()) {
+				_flush_sound(track);
 				if (loop) {
 					_play(false); // Not a new start: another player with the same target stays visible.
 					return;
@@ -233,11 +287,8 @@ void VideoStreamPlayer::_notification(int p_notification) {
 		case NOTIFICATION_PAUSED: {
 			if (is_playing() && !is_paused()) {
 				paused_from_tree = true;
-				if (playback.is_valid()) {
-					playback->set_paused(true);
-					_update_mixing();
-					set_process_internal(false);
-				}
+				_set_films_paused(true);
+				set_process_internal(false);
 			}
 		} break;
 
@@ -251,9 +302,8 @@ void VideoStreamPlayer::_notification(int p_notification) {
 		case NOTIFICATION_UNPAUSED: {
 			if (paused_from_tree) {
 				paused_from_tree = false;
-				if (playback.is_valid()) {
-					playback->set_paused(false);
-					_update_mixing();
+				if (is_playing() || track->playback.is_valid()) {
+					_set_films_paused(false);
 					set_process_internal(true);
 				}
 			}
@@ -319,65 +369,26 @@ void VideoStreamPlayer::_remove_texture() {
 	}
 }
 
-void VideoStreamPlayer::set_stream(const Ref<VideoStream> &p_stream) {
-	const bool stream_changed = stream != p_stream;
-
-	// Before the old film stops, because its empty picture must not reach the target texture.
+void VideoStreamPlayer::_disconnect_film() {
 	_remove_texture();
-	stop();
-	_remove_texture(); // A listener of `playing_changed` may have set another film.
+	if (track->stream.is_valid()) {
+		track->stream->disconnect_changed(callable_mp(this, &VideoStreamPlayer::set_stream));
+	}
+}
 
+// Shows the pictures of the current track from now on.
+void VideoStreamPlayer::_connect_film() {
 	// Make sure to handle stream changes seamlessly, e.g. when done via
 	// translation remapping.
-	if (stream.is_valid()) {
-		stream->disconnect_changed(callable_mp(this, &VideoStreamPlayer::set_stream));
+	if (track->stream.is_valid()) {
+		track->stream->connect_changed(callable_mp(this, &VideoStreamPlayer::set_stream).bind(track->stream));
 	}
-
-	AudioServer::get_singleton()->lock();
-	mixing.clear(); // Until the resampler is ready for the new film.
-	mix_buffer.resize(AudioServer::get_singleton()->thread_get_mix_buffer_size());
-	stream = p_stream;
-	if (stream.is_valid()) {
-		stream->set_audio_track(audio_track);
-		playback = stream->instantiate_playback();
-	} else {
-		playback = Ref<VideoStreamPlayback>();
-	}
-	AudioServer::get_singleton()->unlock();
-
-	if (stream.is_valid()) {
-		stream->connect_changed(callable_mp(this, &VideoStreamPlayer::set_stream).bind(stream));
-	}
-
-	if (playback.is_valid()) {
-		playback->set_paused(paused);
-		texture = playback->get_texture();
-
+	if (track->playback.is_valid()) {
+		texture = track->playback->get_texture();
 		if (texture.is_valid()) {
 			texture_size = texture->get_size();
 			texture->connect_changed(callable_mp(this, &VideoStreamPlayer::texture_changed).bind(texture));
 		}
-
-		const int channels = playback->get_channels();
-
-		AudioServer::get_singleton()->lock();
-		if (channels > 0) {
-			resampler.setup(channels, playback->get_mix_rate(), AudioServer::get_singleton()->get_mix_rate(), buffering_ms, 0);
-		} else {
-			resampler.clear();
-		}
-		AudioServer::get_singleton()->unlock();
-
-		if (channels > 0) {
-			playback->set_mix_callback(_audio_mix_callback, this);
-		}
-		_update_mixing();
-
-	} else {
-		texture.unref();
-		AudioServer::get_singleton()->lock();
-		resampler.clear();
-		AudioServer::get_singleton()->unlock();
 	}
 
 	_update_target_error();
@@ -388,13 +399,45 @@ void VideoStreamPlayer::set_stream(const Ref<VideoStream> &p_stream) {
 	if (!expand) {
 		update_minimum_size();
 	}
+}
+
+void VideoStreamPlayer::set_stream(const Ref<VideoStream> &p_stream) {
+	const Ref<VideoStream> new_stream = p_stream; // A change that ends may hold the last reference.
+	const bool stream_changed = track->stream != new_stream;
+
+	// Before the old film stops, because its empty picture must not reach the target texture.
+	_remove_texture();
+	_drop_change();
+	stop();
+	_drop_change(); // A listener of `playing_changed` may have set another film.
+	_disconnect_film();
+	change_id++;
+
+	AudioServer::get_singleton()->lock();
+	track->mixing.clear(); // Until the resampler is ready for the new film.
+	track->mixed_gain = 1.0f;
+	track->stream = new_stream;
+	track->playback.unref();
+	if (track->stream.is_valid()) {
+		track->stream->set_audio_track(audio_track);
+		track->playback = track->stream->instantiate_playback();
+	}
+	AudioServer::get_singleton()->unlock();
+
+	if (track->playback.is_valid()) {
+		track->playback->set_paused(paused);
+	}
+	_set_up_sound(track);
+	_update_mixing(track);
+
+	_connect_film();
 	if (stream_changed) {
-		emit_signal(SNAME("stream_changed"), stream);
+		emit_signal(SNAME("stream_changed"), track->stream);
 	}
 }
 
 Ref<VideoStream> VideoStreamPlayer::get_stream() const {
-	return stream;
+	return track->stream;
 }
 
 void VideoStreamPlayer::set_subtitle_path(const String &p_subtitle_path) {
@@ -415,27 +458,26 @@ void VideoStreamPlayer::_update_playing_state() {
 }
 
 void VideoStreamPlayer::play() {
+	const bool change_ended = _end_change();
 	_play(true);
+	if (change_ended) {
+		emit_signal(SNAME("transition_finished"));
+	}
 }
 
 void VideoStreamPlayer::_play(bool p_new_start) {
 	ERR_FAIL_COND(!is_inside_tree());
-	if (playback.is_null()) {
+	if (track->playback.is_null()) {
 		return;
 	}
 	AudioServer::get_singleton()->set_mix_callback_state(_mix_audios, this, true);
-	playback->play();
-	_update_mixing();
+	track->playback->play();
+	_update_mixing(track);
 	set_process_internal(true);
-	first_frame = true;
+	track->first_frame = true;
 
-	if (p_new_start && target_texture.is_valid() && target_error == TARGET_ERROR_NONE && _get_target_writer() != this) {
-		// The player that was started last is visible.
-		if (_has_picture()) {
-			_write_target(true);
-		} else {
-			_set_target_writer();
-		}
+	if (p_new_start) {
+		_claim_target();
 	}
 
 	if (!can_process()) {
@@ -448,25 +490,522 @@ void VideoStreamPlayer::stop() {
 	if (!is_inside_tree()) {
 		return;
 	}
-	if (playback.is_null()) {
+	_end_change();
+	_free_ending_tracks(true);
+	if (track->playback.is_null()) {
+		_update_playing_state();
 		return;
 	}
 
 	AudioServer::get_singleton()->set_mix_callback_state(_mix_audios, this, false);
-	playback->stop();
-	_update_mixing();
-	_flush_sound();
+	track->playback->stop();
+	_update_mixing(track);
+	_flush_sound(track);
 	set_process_internal(false);
 	_write_unreported_picture();
 	_update_playing_state();
 }
 
+void VideoStreamPlayer::set_transitions(const Ref<VideoStreamTransitions> &p_transitions) {
+	transitions = p_transitions;
+}
+
+Ref<VideoStreamTransitions> VideoStreamPlayer::get_transitions() const {
+	return transitions;
+}
+
+bool VideoStreamPlayer::is_transitioning() const {
+	return change != nullptr;
+}
+
+// A rule of the player, a rule of the project, the general one of the player, the general one of the project.
+Ref<VideoStreamTransition> VideoStreamPlayer::_find_transition(const Ref<VideoStream> &p_from, const Ref<VideoStream> &p_to) const {
+	const Ref<VideoStreamTransitions> project_list = VideoStreamTransitions::get_project_list();
+	for (const Ref<VideoStreamTransitions> &list : { transitions, project_list }) {
+		const Ref<VideoStreamTransitionRule> rule = list.is_valid() ? list->find_rule(p_from, p_to) : Ref<VideoStreamTransitionRule>();
+		if (rule.is_valid()) {
+			return rule->get_transition();
+		}
+	}
+	for (const Ref<VideoStreamTransitions> &list : { transitions, project_list }) {
+		if (list.is_valid() && list->get_default_transition().is_valid()) {
+			return list->get_default_transition();
+		}
+	}
+	return Ref<VideoStreamTransition>();
+}
+
+void VideoStreamPlayer::_picture_arrived() {
+	picture_arrived = true;
+}
+
+// Goes on with a film that is not shown yet, and finds out whether it has its first picture.
+void VideoStreamPlayer::_prepare_film(VideoTrack *p_track, double p_step) {
+	const Ref<VideoStreamPlayback> playback = p_track->playback;
+	const Ref<Texture2D> image_texture = Ref<ImageTexture>(playback->get_texture());
+	const Callable arrived = callable_mp(this, &VideoStreamPlayer::_picture_arrived);
+
+	picture_arrived = image_texture.is_null(); // Only an ImageTexture reports its pictures.
+	if (image_texture.is_valid()) {
+		image_texture->connect_changed(arrived);
+	}
+	playback->update(p_step);
+	if (image_texture.is_valid()) {
+		image_texture->disconnect_changed(arrived);
+	}
+
+	p_track->wait_time += p_step;
+	// A format that reports nothing does not keep the old film forever.
+	p_track->has_picture = picture_arrived || playback->get_playback_position() > 0.0 || !playback->is_playing() || p_track->wait_time > MAX_PICTURE_WAIT;
+}
+
+// Opens a film and decodes its first picture. Returns null and gives an error if that fails.
+VideoStreamPlayer::VideoTrack *VideoStreamPlayer::_open_film(const Ref<VideoStream> &p_stream) {
+	VideoTrack *new_track = memnew(VideoTrack);
+	new_track->stream = p_stream;
+	new_track->stream->set_audio_track(audio_track);
+	new_track->playback = new_track->stream->instantiate_playback();
+
+	bool is_open = false;
+	if (new_track->playback.is_valid()) {
+		_set_up_sound(new_track);
+		new_track->playback->set_paused(false);
+		new_track->playback->play();
+		_prepare_film(new_track, 0.0);
+		const Ref<Texture2D> new_texture = new_track->playback->get_texture();
+		is_open = new_texture.is_valid() && new_texture->get_width() > 0 && new_texture->get_height() > 0;
+	}
+	if (!is_open) {
+		_close_track(new_track);
+		const String path = VideoStreamTransitions::get_film_path(p_stream);
+		ERR_FAIL_V_MSG(nullptr, vformat("The film %s cannot be opened. The old film goes on.", path.is_empty() ? p_stream->to_string() : path));
+	}
+	return new_track;
+}
+
+// Opens the film that waits. Returns false if a script of its format changed the player.
+bool VideoStreamPlayer::_open_next_film() {
+	const uint32_t id = change_id;
+	VideoTrack *new_track = _open_film(change->next_stream);
+	if (id == change_id) {
+		change->next_track = new_track;
+		return true;
+	}
+	_close_track(new_track);
+	return false;
+}
+
+// Ends the playback. What is left in the buffer can still be heard.
+void VideoStreamPlayer::_close_playback(VideoTrack *p_track) {
+	if (p_track->playback.is_valid()) {
+		// Without another reference it is freed here. A stop() before would make WebM open the file again for nothing.
+		if (p_track->playback->get_reference_count() > 1) {
+			p_track->playback->stop();
+		}
+		p_track->playback->set_mix_callback(nullptr, nullptr);
+		p_track->playback.unref();
+	}
+}
+
+// Null is allowed: a film that could not be opened.
+void VideoStreamPlayer::_close_track(VideoTrack *p_track) {
+	if (p_track == nullptr) {
+		return;
+	}
+	AudioServer::get_singleton()->lock();
+	sounding_tracks.erase(p_track);
+	AudioServer::get_singleton()->unlock();
+	_close_playback(p_track);
+	memdelete(p_track);
+}
+
+// Closes a film and lets its sound fade out within one block of the mix, so it does not click.
+void VideoStreamPlayer::_end_track(VideoTrack *p_track) {
+	AudioServer::get_singleton()->lock();
+	const bool is_heard = p_track->mixing.is_set() && p_track->mixed_gain > 0.0f && sounding_tracks.has(p_track);
+	p_track->gain = 0.0f;
+	AudioServer::get_singleton()->unlock();
+	if (!is_heard) {
+		_close_track(p_track);
+		return;
+	}
+	_close_playback(p_track);
+	p_track->end_msec = OS::get_singleton()->get_ticks_msec() + MAX_SOUND_END_MSEC;
+}
+
+// Frees the tracks of _end_track() that are silent now, or all of them.
+void VideoStreamPlayer::_free_ending_tracks(bool p_all) {
+	if (sounding_tracks.size() == 1) {
+		return;
+	}
+	const uint64_t now = OS::get_singleton()->get_ticks_msec();
+	AudioServer::get_singleton()->lock();
+	for (uint32_t i = 0; i < sounding_tracks.size();) {
+		VideoTrack *ending_track = sounding_tracks[i];
+		if (ending_track->end_msec != 0 && (p_all || ending_track->mixed_gain == 0.0f || now >= ending_track->end_msec)) {
+			sounding_tracks.remove_at(i);
+			memdelete(ending_track);
+		} else {
+			i++;
+		}
+	}
+	AudioServer::get_singleton()->unlock();
+}
+
+void VideoStreamPlayer::_update_film(VideoTrack *p_track, double p_step) {
+	const Ref<VideoStreamPlayback> playback = p_track->playback; // A script of a format may change the player.
+	const bool is_first_frame = p_track->first_frame;
+	p_track->first_frame = false;
+	playback->update(is_first_frame ? 0.0 : p_step);
+}
+
+void VideoStreamPlayer::_set_films_paused(bool p_paused) {
+	for (VideoTrack *film : { track, change != nullptr ? change->old_track : nullptr }) {
+		if (film == nullptr || film->playback.is_null() || (film == track && change != nullptr && change->is_frozen)) {
+			continue;
+		}
+		film->playback->set_paused(p_paused);
+		_update_mixing(film);
+	}
+}
+
+void VideoStreamPlayer::transition_to(const Ref<VideoStream> &p_stream, const Ref<VideoStreamTransition> &p_transition) {
+	ERR_FAIL_COND_MSG(p_stream.is_null(), "Cannot change to a null stream; use stop() to end the video.");
+	ERR_FAIL_COND_MSG(!is_inside_tree(), "Cannot change the video outside the scene tree.");
+
+	const Ref<VideoStream> new_stream = p_stream; // The end of a film may free the last reference.
+	const bool is_cut = p_transition.is_valid() && p_transition->get_mode() == VideoStreamTransition::MODE_CUT;
+	if (change != nullptr) {
+		if (_turn_change(new_stream, is_cut)) {
+			return;
+		}
+	} else if (track->stream == new_stream && is_playing()) {
+		return; // The same film goes on.
+	}
+
+	const bool nothing_plays = change != nullptr ? change->from_nothing && !change->is_started : !is_playing();
+	const Ref<VideoStreamTransition> transition = p_transition.is_valid() ? p_transition : _find_transition(nothing_plays ? Ref<VideoStream>() : track->stream, new_stream);
+
+	const uint32_t id = change_id;
+	VideoTrack *new_track = _open_film(new_stream);
+	if (new_track == nullptr || id != change_id || !is_inside_tree()) { // The film is broken, or a script of its format changed the player.
+		_close_track(new_track);
+		return;
+	}
+
+	VideoChange *new_change = memnew(VideoChange);
+	if (transition.is_valid()) {
+		// Copied, so an edit of the file counts from the next change on.
+		new_change->mode = transition->get_mode();
+		new_change->color = transition->get_color();
+		new_change->fade_out_duration = transition->get_fade_out_duration();
+		new_change->fade_in_duration = new_change->mode == VideoStreamTransition::MODE_FADE_OUT_IN ? transition->get_fade_in_duration() : transition->get_duration();
+		if (new_change->mode == VideoStreamTransition::MODE_SHADER) {
+			if (transition->is_material_usable()) {
+				new_change->material = transition->get_material();
+			} else {
+				new_change->mode = VideoStreamTransition::MODE_CROSSFADE;
+				ERR_PRINT("The material of the transition is missing or has no texture_blit shader. A crossfade is used.");
+			}
+		}
+	}
+	new_change->from_nothing = nothing_plays;
+	// A third film: the picture of this moment stands still, and both films end.
+	new_change->is_frozen = change != nullptr && change->is_mixed();
+
+	_free_change(change);
+	change = new_change;
+	change_id++;
+	if (change->is_frozen) {
+		track->playback->set_paused(true); // Closed when the new film starts, until then its picture stays.
+	}
+
+	change->next_stream = new_stream;
+	if (change->mode == VideoStreamTransition::MODE_FADE_OUT_IN && !nothing_plays) {
+		_close_track(new_track); // It can be opened. That happens again behind the color, so two films never play at once.
+	} else {
+		change->next_track = new_track;
+		if (change->mode == VideoStreamTransition::MODE_FADE_OUT_IN) {
+			change->progress = 0.5f;
+		}
+	}
+	_update_gains();
+
+	AudioServer::get_singleton()->set_mix_callback_state(_mix_audios, this, true);
+	set_process_internal(!paused);
+	if (!can_process()) {
+		_notification(NOTIFICATION_PAUSED);
+	} else if (!paused && change->next_track != nullptr && change->next_track->has_picture) {
+		_start_next_film();
+	}
+	_update_playing_state();
+}
+
+// Handles a call during a change that asks for one of its two films. Returns false for any other film.
+bool VideoStreamPlayer::_turn_change(const Ref<VideoStream> &p_stream, bool p_cut) {
+	const bool has_target = change->is_started || change->backwards; // The current film stays.
+	if (p_stream == (has_target ? track->stream : change->next_stream)) {
+		return true; // It is on its way already.
+	}
+
+	if (change->is_started) {
+		VideoTrack *old_track = change->old_track;
+		if (old_track == nullptr || old_track->stream != p_stream || old_track->playback.is_null() || !old_track->playback->is_playing()) {
+			return false;
+		}
+		// Back to the old film: both change places, and the progress runs the other way.
+		_disconnect_film();
+		SWAP(track, change->old_track);
+		change->backwards = !change->backwards;
+		change_id++;
+		if (p_cut) {
+			change->mode = VideoStreamTransition::MODE_CUT;
+			change->backwards = false;
+			change->progress = 1.0f;
+			_end_track(change->old_track);
+			change->old_track = nullptr;
+		}
+		_update_gains();
+		_connect_film();
+		emit_signal(SNAME("stream_changed"), track->stream);
+		return true;
+	}
+
+	if (change->backwards) {
+		if (change->next_stream != p_stream || p_cut) {
+			return false;
+		}
+		change->backwards = false; // The color comes back.
+		return true;
+	}
+
+	if (track->stream != p_stream || change->is_frozen || track->playback.is_null() || !track->playback->is_playing()) {
+		return false;
+	}
+	// The new film has not started: the old one just stays.
+	_close_track(change->next_track);
+	change->next_track = nullptr;
+	change_id++;
+	change->backwards = true;
+	if (p_cut || change->mode != VideoStreamTransition::MODE_FADE_OUT_IN) {
+		change->progress = 0.0f;
+		change->next_stream.unref();
+	}
+	_update_gains();
+	return true;
+}
+
+// The new film becomes the current one. Its first picture is there.
+void VideoStreamPlayer::_start_next_film() {
+	VideoTrack *old_track = track;
+	const Ref<VideoStream> old_stream = old_track->stream;
+	const bool keeps_old_film = !change->from_nothing && !change->is_frozen && (change->mode == VideoStreamTransition::MODE_CROSSFADE || change->mode == VideoStreamTransition::MODE_SHADER);
+
+	_disconnect_film();
+	track = change->next_track;
+	change->next_track = nullptr;
+	change->next_stream.unref();
+	change->is_started = true;
+	change->is_frozen = false;
+	if (change->mode == VideoStreamTransition::MODE_CUT) {
+		change->progress = 1.0f;
+	}
+	if (keeps_old_film) {
+		change->old_track = old_track;
+	}
+	change_id++;
+
+	_update_gains();
+	AudioServer::get_singleton()->lock();
+	track->mixed_gain = track->gain;
+	sounding_tracks.push_back(track);
+	AudioServer::get_singleton()->unlock();
+	track->playback->set_paused(paused || paused_from_tree);
+	_update_mixing(track);
+
+	_connect_film();
+	if (change->from_nothing) {
+		_claim_target();
+	}
+	if (!keeps_old_film) {
+		_end_track(old_track); // After the switch: its empty picture is not shown.
+	}
+	if (track->stream != old_stream) {
+		emit_signal(SNAME("stream_changed"), track->stream);
+	}
+}
+
+static float _get_fade_gain(float p_from, float p_to, float p_progress) {
+	AudioFade fade;
+	fade.start(p_from, p_to, 1.0, AudioFade::CURVE_EQUAL_POWER);
+	fade.elapsed = p_progress;
+	return fade.get_value();
+}
+
+// One film gets quiet as the other one gets loud. Both follow the progress, so a change can turn around.
+void VideoStreamPlayer::_update_gains() {
+	float gain = 1.0f;
+	float old_gain = 0.0f;
+	if (change->is_frozen) {
+		gain = 0.0f;
+	} else if (change->mode == VideoStreamTransition::MODE_FADE_OUT_IN) {
+		gain = change->is_started ? _get_fade_gain(0.0f, 1.0f, change->progress * 2.0f - 1.0f) : _get_fade_gain(1.0f, 0.0f, change->progress * 2.0f);
+	} else if (change->is_started && change->mode != VideoStreamTransition::MODE_CUT) {
+		gain = _get_fade_gain(0.0f, 1.0f, change->progress);
+		old_gain = _get_fade_gain(1.0f, 0.0f, change->progress);
+		if (change->backwards) {
+			SWAP(gain, old_gain);
+		}
+	}
+
+	AudioServer::get_singleton()->lock();
+	track->gain = gain;
+	if (change->old_track != nullptr) {
+		change->old_track->gain = old_gain;
+	}
+	AudioServer::get_singleton()->unlock();
+}
+
+void VideoStreamPlayer::_process_change(double p_step) {
+	const uint32_t id = change_id; // A script of a format may change the player in each update.
+
+	if (change->old_track != nullptr && change->old_track->playback->is_playing()) {
+		_update_film(change->old_track, p_step);
+		if (id != change_id) {
+			return;
+		}
+		_update_mixing(change->old_track);
+	}
+	if (!change->is_frozen && track->playback.is_valid() && track->playback->is_playing()) {
+		_update_film(track, p_step);
+		if (id != change_id) {
+			return;
+		}
+		_update_mixing(track);
+		_write_unreported_picture();
+		// The film that goes away keeps its last picture. The other one may start again.
+		if (!track->playback->is_playing() && loop && (change->is_started || change->backwards)) {
+			_flush_sound(track);
+			_play(false);
+			if (id != change_id) {
+				return;
+			}
+		}
+	}
+
+	if (change->next_track == nullptr) {
+		const bool is_through_color = change->mode == VideoStreamTransition::MODE_FADE_OUT_IN;
+		const bool is_first_half = is_through_color && !change->is_started;
+		const float goal = change->backwards ? 0.0f : (is_first_half ? 0.5f : 1.0f);
+		const double duration = (is_through_color ? 2.0 : 1.0) * (is_first_half ? change->fade_out_duration : change->fade_in_duration);
+		if (duration > 0.0) {
+			change->progress = Math::move_toward(change->progress, goal, float(p_step / duration));
+		}
+		if (duration <= 0.0 || Math::is_equal_approx(change->progress, goal)) {
+			change->progress = goal;
+		}
+		_update_gains();
+		if (change->progress != goal) {
+			return;
+		}
+		if (!is_first_half || change->backwards) {
+			_finish_change();
+			return;
+		}
+
+		// Only the color is visible.
+		if (!_open_next_film()) {
+			return;
+		}
+		if (change->next_track == nullptr) {
+			change->backwards = true; // The old film comes out of the color again.
+			_unfreeze_film();
+			return;
+		}
+	} else if (!change->next_track->has_picture) {
+		_prepare_film(change->next_track, p_step);
+		if (id != change_id) {
+			return;
+		}
+	}
+	if (change->next_track->has_picture) {
+		_start_next_film();
+	}
+}
+
+void VideoStreamPlayer::_unfreeze_film() {
+	if (change->is_frozen) {
+		change->is_frozen = false;
+		track->playback->set_paused(paused || paused_from_tree);
+		_update_mixing(track);
+	}
+}
+
+// Closes the films that only the change has.
+void VideoStreamPlayer::_free_change(VideoChange *p_change) {
+	if (p_change == nullptr) {
+		return;
+	}
+	if (p_change->old_track != nullptr) {
+		_end_track(p_change->old_track);
+	}
+	_close_track(p_change->next_track);
+	memdelete(p_change);
+}
+
+// Ends a change without a signal. The current film stays.
+void VideoStreamPlayer::_drop_change() {
+	if (change == nullptr) {
+		return;
+	}
+	_unfreeze_film();
+	VideoChange *ended_change = change;
+	change = nullptr;
+	change_id++;
+	AudioServer::get_singleton()->lock();
+	track->gain = 1.0f;
+	AudioServer::get_singleton()->unlock();
+	_free_change(ended_change);
+}
+
+// Another call ends the change: only the new film counts, also if it has not started. Returns false if there was no change.
+bool VideoStreamPlayer::_end_change() {
+	if (change == nullptr) {
+		return false;
+	}
+	if (!change->is_started && !change->backwards) {
+		if (change->next_track == nullptr && !_open_next_film()) {
+			return false;
+		}
+		if (change->next_track != nullptr) {
+			_start_next_film();
+		}
+	}
+	_drop_change();
+	return true;
+}
+
+void VideoStreamPlayer::_finish_change() {
+	const bool film_ended = track->playback.is_null() || !track->playback->is_playing();
+	_drop_change();
+	const uint32_t id = change_id;
+	emit_signal(SNAME("transition_finished"));
+	if (film_ended && id == change_id && !is_playing()) {
+		_flush_sound(track);
+		_update_playing_state();
+		emit_signal(SceneStringName(finished));
+	}
+}
+
 bool VideoStreamPlayer::is_playing() const {
-	if (playback.is_null()) {
+	if (change != nullptr) {
+		return true; // Also while the last picture of a film stays.
+	}
+	if (track->playback.is_null()) {
 		return false;
 	}
 
-	return playback->is_playing();
+	return track->playback->is_playing();
 }
 
 void VideoStreamPlayer::set_paused(bool p_paused) {
@@ -484,9 +1023,8 @@ void VideoStreamPlayer::set_paused(bool p_paused) {
 		return;
 	}
 
-	if (playback.is_valid()) {
-		playback->set_paused(p_paused);
-		_update_mixing();
+	if (change != nullptr || track->playback.is_valid()) {
+		_set_films_paused(p_paused);
 		set_process_internal(!p_paused);
 	}
 }
@@ -505,11 +1043,15 @@ int VideoStreamPlayer::get_buffering_msec() const {
 
 void VideoStreamPlayer::set_audio_track(int p_track) {
 	audio_track = p_track;
-	if (stream.is_valid()) {
-		stream->set_audio_track(audio_track);
+	if (track->stream.is_valid()) {
+		track->stream->set_audio_track(audio_track);
 	}
-	if (playback.is_valid()) {
-		playback->set_audio_track(audio_track);
+	if (track->playback.is_valid()) {
+		track->playback->set_audio_track(audio_track);
+	}
+	if (change != nullptr && change->next_track != nullptr) {
+		change->next_track->stream->set_audio_track(audio_track);
+		change->next_track->playback->set_audio_track(audio_track);
 	}
 }
 
@@ -556,39 +1098,43 @@ float VideoStreamPlayer::get_speed_scale() const {
 }
 
 String VideoStreamPlayer::get_stream_name() const {
-	if (stream.is_null()) {
+	if (track->stream.is_null()) {
 		return "<No Stream>";
 	}
-	return stream->get_name();
+	return track->stream->get_name();
 }
 
 double VideoStreamPlayer::get_stream_length() const {
-	if (playback.is_null()) {
+	if (track->playback.is_null()) {
 		return 0;
 	}
-	return playback->get_length();
+	return track->playback->get_length();
 }
 
 double VideoStreamPlayer::get_stream_position() const {
-	if (playback.is_null()) {
+	if (track->playback.is_null()) {
 		return 0;
 	}
-	return playback->get_playback_position();
+	return track->playback->get_playback_position();
 }
 
 void VideoStreamPlayer::set_stream_position(double p_position) {
-	if (playback.is_valid()) {
-		_flush_sound();
-		playback->seek(p_position);
-		_update_mixing();
-		first_frame = true;
+	const bool change_ended = _end_change();
+	if (track->playback.is_valid()) {
+		_flush_sound(track);
+		track->playback->seek(p_position);
+		_update_mixing(track);
+		track->first_frame = true;
 		_write_unreported_picture();
+	}
+	if (change_ended) {
+		emit_signal(SNAME("transition_finished"));
 	}
 }
 
 Ref<Texture2D> VideoStreamPlayer::get_video_texture() const {
-	if (playback.is_valid()) {
-		return playback->get_texture();
+	if (track->playback.is_valid()) {
+		return track->playback->get_texture();
 	}
 
 	return Ref<Texture2D>();
@@ -701,6 +1247,18 @@ void VideoStreamPlayer::_set_target_writer() {
 		}
 	}
 	target_writers.push_back({ texture_id, get_instance_id() });
+}
+
+// The player that was started last is visible.
+void VideoStreamPlayer::_claim_target() {
+	if (target_texture.is_null() || target_error != TARGET_ERROR_NONE || _get_target_writer() == this) {
+		return;
+	}
+	if (_has_picture()) {
+		_write_target(true);
+	} else {
+		_set_target_writer();
+	}
 }
 
 void VideoStreamPlayer::_remove_target_writer() {
@@ -932,9 +1490,15 @@ void VideoStreamPlayer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_output_mode", "mode"), &VideoStreamPlayer::set_output_mode);
 	ClassDB::bind_method(D_METHOD("get_output_mode"), &VideoStreamPlayer::get_output_mode);
 
+	ClassDB::bind_method(D_METHOD("set_transitions", "value"), &VideoStreamPlayer::set_transitions);
+	ClassDB::bind_method(D_METHOD("get_transitions"), &VideoStreamPlayer::get_transitions);
+	ClassDB::bind_method(D_METHOD("transition_to", "stream", "transition"), &VideoStreamPlayer::transition_to, DEFVAL(Ref<VideoStreamTransition>()));
+	ClassDB::bind_method(D_METHOD("is_transitioning"), &VideoStreamPlayer::is_transitioning);
+
 	ADD_SIGNAL(MethodInfo("finished"));
 	ADD_SIGNAL(MethodInfo("stream_changed", PropertyInfo(Variant::OBJECT, "stream", PROPERTY_HINT_RESOURCE_TYPE, VideoStream::get_class_static())));
 	ADD_SIGNAL(MethodInfo("playing_changed", PropertyInfo(Variant::BOOL, "playing")));
+	ADD_SIGNAL(MethodInfo("transition_finished"));
 
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "audio_track", PROPERTY_HINT_RANGE, "0,128,1"), "set_audio_track", "get_audio_track");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "stream", PROPERTY_HINT_RESOURCE_TYPE, VideoStream::get_class_static()), "set_stream", "get_stream");
@@ -950,6 +1514,7 @@ void VideoStreamPlayer::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "stream_position", PROPERTY_HINT_RANGE, "0,1280000,0.1", PROPERTY_USAGE_NONE), "set_stream_position", "get_stream_position");
 
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "bus", PROPERTY_HINT_AUDIO_BUS), "set_bus", "get_bus");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "transitions", PROPERTY_HINT_RESOURCE_TYPE, VideoStreamTransitions::get_class_static()), "set_transitions", "get_transitions");
 
 	ADD_GROUP("Video Output", "");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "target_texture", PROPERTY_HINT_RESOURCE_TYPE, DrawableTexture2D::get_class_static()), "set_target_texture", "get_target_texture");
@@ -960,9 +1525,14 @@ void VideoStreamPlayer::_bind_methods() {
 	BIND_ENUM_CONSTANT(OUTPUT_MODE_TEXTURE_ONLY);
 }
 
+VideoStreamPlayer::VideoStreamPlayer() {
+	track = memnew(VideoTrack);
+	sounding_tracks.push_back(track);
+}
+
 VideoStreamPlayer::~VideoStreamPlayer() {
 	if (target_texture.is_valid()) {
 		_unlink_target();
 	}
-	resampler.clear(); // Not necessary here, but make in consistent with other "stream_player" classes.
+	memdelete(track); // Every other film was closed when the player left the tree.
 }

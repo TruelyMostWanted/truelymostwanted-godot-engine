@@ -35,9 +35,11 @@
 #include "scene/gui/control.h"
 #include "scene/resources/drawable_texture_2d.h"
 #include "scene/resources/video_stream.h"
+#include "scene/resources/video_stream_transition.h"
 #include "servers/audio/audio_rb_resampler.h"
 
 class BlitMaterial;
+class VideoStreamTransitions;
 
 class VideoStreamPlayer : public Control {
 	GDCLASS(VideoStreamPlayer, Control);
@@ -63,21 +65,59 @@ private:
 		ObjectID player;
 	};
 
-	Ref<VideoStreamPlayback> playback;
-	Ref<VideoStream> stream;
+	// A film that is open. A second one exists only during a change.
+	struct VideoTrack {
+		Ref<VideoStream> stream;
+		Ref<VideoStreamPlayback> playback;
+		AudioRBResampler resampler;
+		SafeFlag mixing; // The film plays and is not paused. The audio thread asks only this, not the playback.
+		int wait_resampler = 0;
+		float gain = 1.0f; // Of the change, on top of the volume. Guarded by the lock of the AudioServer, as the next one.
+		float mixed_gain = 1.0f; // At the end of the last mix block.
+		uint64_t end_msec = 0; // Not 0: the film is closed, and its sound is over at this time at the latest.
+		double wait_time = 0.0; // Seconds without a first picture.
+		bool has_picture = false;
+		bool first_frame = false;
+	};
+
+	// The running change from one film to the next.
+	struct VideoChange {
+		VideoTrack *old_track = nullptr; // Plays together with the current film. Only a crossfade and a shader have it.
+		VideoTrack *next_track = nullptr; // Open, but not started: it has no picture yet, or the player is paused.
+		Ref<VideoStream> next_stream; // Until the new film starts.
+		Ref<ShaderMaterial> material;
+		Color color;
+		VideoStreamTransition::Mode mode = VideoStreamTransition::MODE_CROSSFADE;
+		float fade_out_duration = 0.0f;
+		float fade_in_duration = 1.0f; // The whole duration, if the change does not go through a color.
+		float progress = 0.0f; // From 0 to 1. Through a color, the new film starts at 0.5.
+		bool backwards = false;
+		bool is_started = false; // The new film is the current one.
+		bool from_nothing = false; // No film played before.
+		bool is_frozen = false; // The current film stands still and is silent until the next one starts.
+
+		// Whether the picture is neither the old film nor the new one.
+		bool is_mixed() const {
+			return is_frozen || (mode != VideoStreamTransition::MODE_CUT && (is_started || (progress > 0.0f && !from_nothing)));
+		}
+	};
+
+	VideoTrack *track = nullptr; // The current film: `stream` and all that belongs to it. Never null.
+	VideoChange *change = nullptr;
+	uint32_t change_id = 0; // Another value: the films are not the same any more.
+	bool picture_arrived = false;
+	LocalVector<VideoTrack *> sounding_tracks; // Changed under the lock of the AudioServer, read by the audio thread.
+	Ref<VideoStreamTransitions> transitions;
 
 	int sp_get_channel_count() const;
-	bool mix(AudioFrame *p_buffer, int p_frames);
+	bool mix(VideoTrack *p_track, AudioFrame *p_buffer, int p_frames);
 
 	Ref<Texture2D> texture;
 	Size2 texture_size;
 	void texture_changed(const Ref<Texture2D> &p_texture);
 	void _remove_texture();
 
-	AudioRBResampler resampler;
 	Vector<AudioFrame> mix_buffer;
-	SafeFlag mixing; // The film plays and is not paused. The audio thread asks only this, not the playback.
-	int wait_resampler = 0;
 	int wait_resampler_limit = 2;
 
 	bool paused = false;
@@ -88,7 +128,6 @@ private:
 	float speed_scale = 1.0;
 	bool expand = false;
 	bool loop = false;
-	bool first_frame = false;
 	int buffering_ms = 500;
 	int audio_track = 0;
 	int bus_index = 0;
@@ -107,6 +146,7 @@ private:
 
 	VideoStreamPlayer *_get_target_writer() const;
 	void _set_target_writer();
+	void _claim_target();
 	void _remove_target_writer();
 	void _link_target();
 	void _unlink_target();
@@ -122,9 +162,35 @@ private:
 
 	void _play(bool p_new_start);
 	void _update_playing_state();
-	void _update_mixing();
-	void _flush_sound();
+	void _disconnect_film();
+	void _connect_film();
+
+	Ref<VideoStreamTransition> _find_transition(const Ref<VideoStream> &p_from, const Ref<VideoStream> &p_to) const;
+	void _picture_arrived();
+	void _prepare_film(VideoTrack *p_track, double p_step);
+	VideoTrack *_open_film(const Ref<VideoStream> &p_stream);
+	bool _open_next_film();
+	void _close_playback(VideoTrack *p_track);
+	void _close_track(VideoTrack *p_track);
+	void _end_track(VideoTrack *p_track);
+	void _free_ending_tracks(bool p_all);
+	void _update_film(VideoTrack *p_track, double p_step);
+	void _set_films_paused(bool p_paused);
+	bool _turn_change(const Ref<VideoStream> &p_stream, bool p_cut);
+	void _start_next_film();
+	void _update_gains();
+	void _process_change(double p_step);
+	void _unfreeze_film();
+	void _free_change(VideoChange *p_change);
+	void _drop_change();
+	bool _end_change();
+	void _finish_change();
+
+	void _update_mixing(VideoTrack *p_track);
+	void _flush_sound(VideoTrack *p_track);
+	void _set_up_sound(VideoTrack *p_track);
 	void _mix_audio();
+	void _mix_audio_of(VideoTrack *p_track);
 	static int _audio_mix_callback(void *p_udata, const float *p_data, int p_frames);
 	static void _mix_audios(void *p_self);
 
@@ -150,6 +216,12 @@ public:
 	void play();
 	void stop();
 	bool is_playing() const;
+
+	void set_transitions(const Ref<VideoStreamTransitions> &p_transitions);
+	Ref<VideoStreamTransitions> get_transitions() const;
+
+	void transition_to(const Ref<VideoStream> &p_stream, const Ref<VideoStreamTransition> &p_transition = Ref<VideoStreamTransition>());
+	bool is_transitioning() const;
 
 	void set_loop(bool p_loop);
 	bool has_loop() const;
@@ -192,6 +264,7 @@ public:
 	// Internal: where the whole video lies in a target texture. As large as possible, in the middle.
 	static Rect2i get_fitted_rect(const Size2i &p_video_size, const Size2i &p_target_size);
 
+	VideoStreamPlayer();
 	~VideoStreamPlayer();
 };
 

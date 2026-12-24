@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VideoStreamTransitionRule" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Says which transition is used from one film to another.
+	</brief_description>
+	<description>
+		One rule of a [VideoStreamTransitions] list: from this film to that film with this transition. If one side is empty, it fits any film.
+		The rule keeps the files of the films and never opens them. A [code]uid://[/code] still fits after you move the file in the FileSystem dock. A [code]res://[/code] path does not move along.
+		For a film that was made in a script, [member VideoStream.file] counts. A stream without a file fits only an empty side.
+		A rule with two empty sides or without a [member transition] is never used.
+		[codeblocks]
+		[gdscript]
+		var rule := VideoStreamTransitionRule.new()
+		rule.from_path = "res://films/studio.webm"
+		rule.to_path = "res://films/engine.webm"
+		rule.transition = preload("res://films/crossfade.tres")
+		[/gdscript]
+		[csharp]
+		var rule = new VideoStreamTransitionRule
+		{
+			FromPath = "res://films/studio.webm",
+			ToPath = "res://films/engine.webm",
+			Transition = GD.Load&lt;VideoStreamTransition&gt;(path: "res://films/crossfade.tres"),
+		};
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="from_path" type="String" setter="set_from_path" getter="get_from_path" default="&quot;&quot;">
+			File of the old film, as [code]uid://[/code] or [code]res://[/code]. Empty means any film. A file that does not exist is kept, and the rule fits nothing.
+		</member>
+		<member name="to_path" type="String" setter="set_to_path" getter="get_to_path" default="&quot;&quot;">
+			File of the new film, as [code]uid://[/code] or [code]res://[/code]. Empty means any film. A file that does not exist is kept, and the rule fits nothing.
+		</member>
+		<member name="transition" type="VideoStreamTransition" setter="set_transition" getter="get_transition">
+			How the change looks. Many rules can share one file. With [code]null[/code], the rule is skipped.
+		</member>
+	</members>
+</class>
