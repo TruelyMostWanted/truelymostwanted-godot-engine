@@ -5,6 +5,12 @@
 	</brief_description>
 	<description>
 		An audio stream that can play back sub-streams in sequence. Streams can be added to the Playlist with [method set_list_stream], and shuffled with [member shuffle].
+		[b]Transitions:[/b] When an [AudioStreamPlayer], [AudioStreamPlayer2D] or [AudioStreamPlayer3D] starts the playlist, it looks for an [AudioStreamTransition] between each two tracks: in the rules of its own list, in the rules of the project setting [member ProjectSettings.audio/transitions/default_list], then for the general transition of both. Later edits count from the next start on.
+		- [constant AudioStreamTransition.MODE_CROSSFADE]: the next track starts early, so that the old one is silent exactly at its end.
+		- [constant AudioStreamTransition.MODE_FADE_OUT_IN]: the old track gets quiet before its end, then the next one starts and gets loud.
+		- [constant AudioStreamTransition.MODE_CUT]: the old track plays to its end, then the next one starts at full volume.
+		- No transition: [member fade_time] counts.
+		Each fade takes at most half of the shorter of the two tracks. The same track again, and a track without a known length, have no transition. [AudioMixerServer] and playlists inside another stream always use [member fade_time].
 	</description>
 	<tutorials>
 		<link title="Audio streams">$DOCS_URL/tutorials/audio/audio_streams.html</link>
@@ -62,7 +68,7 @@
 			<return type="float" />
 			<param index="0" name="index" type="int" />
 			<description>
-				Returns the time in seconds at which the stream at [param index] starts, in list order: the sum of [method get_stream_length] of the streams before it. Tracks follow each other without overlap; [member fade_time] does not shorten this timeline, the previous track fades out over the start of the next one.
+				Returns the time in seconds at which the stream at [param index] starts, in list order: the sum of [method get_stream_length] of the streams before it. Tracks follow each other without overlap; [member fade_time] does not shorten this timeline, the previous track fades out over the start of the next one. With an [AudioStreamTransition] that is a crossfade, the next track starts earlier than this time.
 			</description>
 		</method>
 		<method name="insert_stream">
@@ -99,7 +105,7 @@
 	</methods>
 	<members>
 		<member name="fade_time" type="float" setter="set_fade_time" getter="get_fade_time" default="0.3">
-			Fade time used when a stream ends, when going to the next one. Streams are expected to have an extra bit of audio after the end to help with fading.
+			Fade time used when a stream ends, when going to the next one. Streams are expected to have an extra bit of audio after the end to help with fading. It is not used between two tracks that have an [AudioStreamTransition].
 			The fade does not change the timeline: [method AudioStream.get_length] of the playlist is the sum of [method get_stream_length], and each track starts at [method get_stream_start_time].
 		</member>
 		<member name="loop" type="bool" setter="set_loop" getter="has_loop" default="true">
