@@ -46,14 +46,18 @@
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
+#include "core/object/message_queue.h"
 #include "core/object/script_language.h"
 #include "core/os/os.h"
 #include "scene/gui/data_table_grid.h"
 #include "scene/gui/label.h"
+#include "scene/gui/popup.h"
+#include "scene/gui/popup_menu.h"
 #include "scene/gui/tree.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/resources/theme.h"
+#include "tests/display_server_mock.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -1673,6 +1677,52 @@ TEST_CASE("[SceneTree][Editor][SQLiteDatabaseDock] New Table: the texts of Data 
 		CHECK(tree->get_column_minimum_width(column) >= text + tree->get_theme_icon(SNAME("select_arrow"))->get_width());
 	}
 	memdelete(editor);
+}
+
+TEST_CASE("[SceneTree][Editor][SQLiteDatabaseDock] New Table: a menu opens directly below its cell, with the mouse and with the keys (REQ-3)") {
+	Window *root = SceneTree::get_singleton()->get_root();
+	const Size2i old_root_size = root->get_size();
+	root->set_size(Size2i(1000, 600));
+	SQLiteTableEditor *editor = memnew(SQLiteTableEditor);
+	root->add_child(editor);
+	editor->set_size(Size2(800, 300));
+	editor->set_table(_read_table("CREATE TABLE swords (id INTEGER PRIMARY KEY, shop_id INTEGER REFERENCES shops(id), price REAL);"));
+	SceneTree::get_singleton()->process(0);
+	Tree *tree = Object::cast_to<Tree>(editor->find_children("*", "Tree", true, false)[0]);
+	REQUIRE(tree);
+	TreeItem *item = tree->get_root()->get_child(1);
+	REQUIRE(item->get_text(1) == "shop_id");
+	Window *menu = nullptr;
+	Window *references = nullptr;
+	for (int i = 0; i < editor->get_child_count(); i++) {
+		menu = menu ? menu : Object::cast_to<PopupMenu>(editor->get_child(i));
+		references = references ? references : Object::cast_to<PopupPanel>(editor->get_child(i));
+	}
+	REQUIRE(menu);
+	REQUIRE(references);
+	for (const int column : { 2, 5, 6 }) { // Data Type, Key, References.
+		Window *popup = column == 6 ? references : menu;
+		// The upper left corner of the same cell in the next row.
+		const Vector2i below = tree->get_screen_position() + tree->get_item_rect(item->get_next(), column).position;
+		for (const bool mouse : { true, false }) {
+			CAPTURE(column);
+			CAPTURE(mouse);
+			if (mouse) {
+				const Point2 center = tree->get_global_position() + tree->get_item_rect(item, column).get_center();
+				SEND_GUI_MOUSE_BUTTON_EVENT(center, MouseButton::LEFT, MouseButtonMask::LEFT, Key::NONE);
+				SEND_GUI_MOUSE_BUTTON_RELEASED_EVENT(center, MouseButton::LEFT, MouseButtonMask::NONE, Key::NONE);
+			} else {
+				item->select(column);
+				tree->edit_selected();
+			}
+			REQUIRE(popup->is_visible());
+			CHECK(popup->get_position() == below);
+			popup->hide();
+			SceneTree::get_singleton()->process(0);
+		}
+	}
+	memdelete(editor);
+	root->set_size(old_root_size);
 }
 
 } // namespace TestSQLiteDatabaseDock
