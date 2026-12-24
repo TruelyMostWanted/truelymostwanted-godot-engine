@@ -167,7 +167,7 @@ Every piece of work has an issue. The plan of a feature stands in its FEATURE is
 - **Children are real sub-issues** of their parent, in working order.
 - **Tag line:** the first line of the body repeats the type and links the parent and the legend: `> DOCS 📚 · child of #551 · [what the symbols mean](…/wiki/Issue-Symbols)`.
 - **Tag line of a task:** the parent and the neighbors in the task list: `> CODE 💻 · Child of #40 - Before #43 - After #41`. The first task has no After, the last no Before. Scripts write it from `## Tasks` of the FEATURE.
-- **Release posts** group by label, not by title: ✨ `type: feature` · 🔧 `type: enhancement` · 🛠️ `area: editor` · ⚡ `topic: performance` · ⚠️ `flag: breaking`.
+- **Release posts** group by label, not by title: ✨ `type: feature` · 🔧 `type: enhancement` · 🛠️ `area: editor` · ⚡ `topic: performance` · ⚠️ `flag: breaks-compat`.
 
 ### 3.1 Writing
 

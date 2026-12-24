@@ -59,7 +59,7 @@ body:
     attributes:
       label: "Acceptance"
       value: |
-        - [ ] Every `REQ-n` of the REQUIREMENTS is proven.
+        - [ ] Every requirement of the REQUIREMENTS is proven.
         - [ ] The end report is written.
     validations:
       required: true

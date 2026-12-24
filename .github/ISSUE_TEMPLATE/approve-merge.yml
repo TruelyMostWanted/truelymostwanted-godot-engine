@@ -1,0 +1,33 @@
+name: "Approve merge"
+description: "The last gate: the person says yes, then the feature goes into the base branch."
+title: "APPROVE MERGE 📝 Merge "
+labels: ["type: review"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write short, simple and direct: bullet points, no filler, one thread from top to bottom.
+        Everything in `<...>` is a placeholder: replace it or delete the line.
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: "Goal"
+      value: |
+        - The feature is built, tested and cleaned up. Done = it is merged into the base branch and closed.
+    validations:
+      required: true
+
+  - type: textarea
+    id: checklist
+    attributes:
+      label: "Checklist"
+      value: |
+        - Pull request of the feature: <link>
+        - End report: <link to the section Report of FINALIZE>
+        - Cleanup: <link to the box of FINALIZE>, what was removed or renamed
+        - Docs: the class pages and the guide match the code, <links>
+        - Release notes: the line of this feature, <link>
+        - Still open: <none, or the issues that stay open, each with its reason>
+    validations:
+      required: true

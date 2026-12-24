@@ -54,6 +54,7 @@ body:
       label: "Checklist"
       value: |
         - [ ] Class page of every class: every public name with its signature, behavior on invalid input, an example per requirement
+        - [ ] Class pages: the first sentence says what the class is, `Not to be confused with` names every similar class, function or Godot name
         - [ ] Guide: the user's way step by step, examples in GDScript and C#
         - [ ] The guide uses only names that stand on the class pages
         - [ ] Every requirement a user sees has a step in the guide

@@ -36,6 +36,10 @@ Closes #
 | What | Expected | Measured |
 |---|---|---|
 
+## Task sizes
+
+<!-- PR of a feature only: written by the script: one line planned against real size of the feature, then one row per commit: Expected, Measured, Task Issue, Commit, Lines of Code, Code Files. Remove the section in the PR of a task. -->
+
 ## Not in this PR
 
 <!-- Known gaps with issue links. -->

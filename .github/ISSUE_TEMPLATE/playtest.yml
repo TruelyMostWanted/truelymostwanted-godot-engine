@@ -38,7 +38,7 @@ body:
         - [ ] Full build, no errors or warnings
         - [ ] The unit tests of the feature green, no console errors of the feature
         - [ ] Examples of the guide in GDScript and C#
-        - [ ] REQ-<n>: <what is played, what must be seen>
+        - [ ] <requirement_name>: <what is played, what must be seen>
         - [ ] Every screenshot next to its picture of the MOCKUP
     validations:
       required: true

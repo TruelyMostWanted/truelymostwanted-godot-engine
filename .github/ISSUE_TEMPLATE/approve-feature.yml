@@ -1,33 +1,44 @@
 name: "Approve feature"
-description: "The only gate: the person reads the plan and says yes. Nothing is built before."
+description: "The gate of the plan: three lists of links. Done on this issue is the yes. Nothing is built before."
 title: "APPROVE FEATURE 📝 Approve the plan of "
 labels: ["type: review"]
 body:
   - type: markdown
     attributes:
       value: |
-        Write short, simple and direct: bullet points, no filler, one thread from top to bottom.
+        Three lists of links and nothing else: no boxes, no summary, no pictures, no decisions. Whoever approves opens every link.
+        Look at these three: the MOCKUP (how will it look, can I picture it), the DOCS (which classes and guides are there, is this how I want to use it), the REQUIREMENTS (what is it supposed to do, is something missing or wrong).
+        To look things up: BRAINSTORM, RESEARCH and CONCEPT are the comments of the FEATURE, the questions and decisions the table in its body.
+        Done on this issue is the yes. A list of changes as a comment sends the plan back.
         Everything in `<...>` is a placeholder: replace it or delete the line.
 
   - type: textarea
-    id: three
+    id: checklist-issues
     attributes:
-      label: "Look at these three"
-      description: "Links in this order."
+      label: "Checklist - Issues"
+      description: "The MOCKUP and the DOCS issue, only `#N`: the platform shows type, symbol and title itself. A feature without a screen has no MOCKUP."
       value: |
-        1. **MOCKUP** #<N>: how will it look? Can I picture it?
-        2. **DOCS** #<N>: which classes and guides are there? Is this how I want to use it?
-        3. **REQUIREMENTS** <link to comment 3 of the FEATURE>: what is it supposed to do? Is something missing or wrong?
+        - #<MOCKUP>
+        - #<DOCS>
     validations:
       required: true
 
   - type: textarea
-    id: checklist
+    id: checklist-docs-wiki-classref
     attributes:
-      label: "Checklist"
+      label: "Checklist - DOCS - Wiki (ClassRef)"
+      description: "One link per class page of the DOCS issue."
       value: |
-        - BRAINSTORM <link> · RESEARCH <link> · CONCEPT <link>: to look things up
-        - Questions and decisions: the table in #<feature>
-        - Done on this issue is the yes. A list of changes as a comment sends the plan back.
+        - [Class-<Class>](<wiki>/Class-<Class>)
+    validations:
+      required: true
+
+  - type: textarea
+    id: checklist-docs-wiki-guides
+    attributes:
+      label: "Checklist - DOCS - Wiki (Guides)"
+      description: "One link per guide of the DOCS issue."
+      value: |
+        - [<Guide>](<wiki>/<Guide>)
     validations:
       required: true

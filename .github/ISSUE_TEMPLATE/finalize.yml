@@ -34,7 +34,7 @@ body:
       label: "Checklist"
       value: |
         - [ ] Every task of the feature is closed
-        - [ ] Every `REQ-n` is proven
+        - [ ] Every requirement is proven
         - [ ] No leftovers: debug prints, TODO, dead code, unused assets
         - [ ] Class pages, guide, class reference and glossary match the code
         - [ ] Line for the release notes
