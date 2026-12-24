@@ -6,7 +6,7 @@
 	<description>
 		Put a [ChartLegend] anywhere in the same menu and set its [member chart]. It works with every kind of chart and follows every change: a new series, another title, another color.
 		[b]Entries:[/b] one per series with a title, in the order of [code]series[/code].
-		[b]Sign:[/b] as in the chart: a line with a marker for a [LineChart] and a [code]RadarChart[/code], only a marker for a [ScatterChart], a filled square with a marker for a [BarChart] and a [code]PieChart[/code].
+		[b]Sign:[/b] as in the chart: a line with a marker for a [LineChart] and a [code]RadarChart[/code], only a marker for a [ScatterChart], a filled square with a marker for a [BarChart] and a [PieChart].
 		[b]Corner:[/b] where the axes of the chart start changes nothing here.
 		[b]Size:[/b] the control is at least as large as its entries. It takes no focus and no clicks.
 		[b]Screen reader:[/b] skips it, because the chart already reads the titles.

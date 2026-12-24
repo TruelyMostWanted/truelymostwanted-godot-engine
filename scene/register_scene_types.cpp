@@ -113,6 +113,7 @@
 #include "scene/gui/panel_container.h"
 #include "scene/gui/picker_calendar.h"
 #include "scene/gui/picker_number_field.h"
+#include "scene/gui/pie_chart.h"
 #include "scene/gui/popup_menu.h"
 #include "scene/gui/progress_bar.h"
 #include "scene/gui/range_slider.h"
@@ -775,6 +776,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(LineChart); // Fork: lines and areas (#937).
 	GDREGISTER_CLASS(BarChart); // Fork: bars, side by side or stacked (#937).
 	GDREGISTER_CLASS(ScatterChart); // Fork: single points (#937).
+	GDREGISTER_CLASS(PieChart); // Fork: slices of a pie or a ring (#937).
 	GDREGISTER_CLASS(ChartLegend); // Fork: which series of a chart is which (#937).
 	GDREGISTER_CLASS(StatisticsView); // Fork: read-only table of all statistics (#651).
 	GDREGISTER_CLASS(AchievementItem); // Fork: shows one achievement (#652).

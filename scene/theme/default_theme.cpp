@@ -1075,6 +1075,10 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 
 	theme->set_constant("marker_opacity", "ScatterChart", 70);
 
+	theme->set_color("marker_color", "PieChart", Color::hex(0x2b2b2bff));
+	theme->set_color("empty_color", "PieChart", Color::hex(0x3e3e3eff));
+	theme->set_constant("slice_separation", "PieChart", Math::round(2 * scale));
+
 	theme->set_color(SceneStringName(font_color), "ChartLegend", Color(1, 1, 1));
 	theme->set_font(SceneStringName(font), "ChartLegend", Ref<Font>());
 	theme->set_font_size(SceneStringName(font_size), "ChartLegend", -1);
