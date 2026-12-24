@@ -57,6 +57,7 @@ public:
 		Vector<Vector2> points;
 		Vector<Color> colors;
 		Vector<Vector2> uvs;
+		Vector<float> multiply_first; // Only of a draw batch.
 	};
 	LocalVector<RecordedPolygon> polygons;
 
@@ -71,6 +72,12 @@ public:
 		polygon.uvs = p_uvs;
 		polygons.push_back(polygon);
 		return polygons.size(); // 0 means no polygon.
+	}
+
+	PolygonID request_batch_polygon(const Vector<int> &p_indices, const Vector<Point2> &p_points, const Vector<Color> &p_colors, const Vector<Point2> &p_uvs, const Vector<float> &p_multiply_first) override {
+		const PolygonID id = RasterizerCanvasDummy::request_batch_polygon(p_indices, p_points, p_colors, p_uvs, p_multiply_first);
+		polygons[polygons.size() - 1].multiply_first = p_multiply_first;
+		return id;
 	}
 };
 
@@ -1062,45 +1069,129 @@ TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-23: Size 0 and negative siz
 TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-23: Shapes with NAN or infinite points are left out, without an error if there is none today") {
 	const real_t values[3] = { (real_t)Math::NaN, (real_t)Math::INF, (real_t)-Math::INF };
 	for (real_t value : values) {
-		BatchCanvas canvas;
-		RendererCanvasCull &cull = canvas.cull;
-		const RID item = canvas.item;
-		const Vector<Vector2> wrong = { Vector2(0, 0), Vector2(value, 0), Vector2(0, 8) };
-		ErrorRecorder errors;
+		// Lines give a warning today: a direction that is not finite cannot be normalized. The batch gives the same ones.
+		int expected_count = 0;
+		String expected_message;
+		for (const bool batched : { false, true }) {
+			BatchCanvas canvas;
+			RendererCanvasCull &cull = canvas.cull;
+			const RID item = canvas.item;
+			const Vector<Vector2> wrong = { Vector2(0, 0), Vector2(value, 0), Vector2(0, 8) };
+			ErrorRecorder errors;
 
-		cull.canvas_item_batch_start(item);
-		cull.canvas_item_add_rect(item, unit_rect, Color(1, 0, 0), false);
-		cull.canvas_item_add_rect(item, Rect2(value, 0, 10, 10), Color(1, 1, 1), false);
-		cull.canvas_item_add_rect(item, Rect2(0, 0, 10, value), Color(1, 1, 1), false);
-		cull.canvas_item_add_circle(item, Vector2(0, value), 6, Color(1, 1, 1), false);
-		cull.canvas_item_add_circle(item, Vector2(), value, Color(1, 1, 1), false);
-		cull.canvas_item_add_polygon(item, wrong, { Color(1, 1, 1) });
-		cull.canvas_item_add_triangle_array(item, { 0, 1, 2 }, wrong, { Color(1, 1, 1) });
-		cull.canvas_item_add_primitive(item, wrong, { Color(1, 1, 1) }, Vector<Vector2>(), RID());
-		for (const bool antialiased : { false, true }) {
-			cull.canvas_item_add_line(item, Vector2(), Vector2(value, 0), Color(1, 1, 1), 2, antialiased);
-			cull.canvas_item_add_multiline(item, { Vector2(0, value), Vector2() }, { Color(1, 1, 1) }, 2, antialiased);
-			cull.canvas_item_add_polyline(item, wrong, { Color(1, 1, 1) }, 2, antialiased);
+			if (batched) {
+				cull.canvas_item_batch_start(item);
+			}
+			cull.canvas_item_add_rect(item, unit_rect, Color(1, 0, 0), false);
+			cull.canvas_item_add_rect(item, Rect2(value, 0, 10, 10), Color(1, 1, 1), false);
+			cull.canvas_item_add_rect(item, Rect2(0, 0, 10, value), Color(1, 1, 1), false);
+			cull.canvas_item_add_rect(item, Rect2(value, 0, 10, 10), Color(1, 1, 1), true);
+			cull.canvas_item_add_rect(item, Rect2(0, 0, 10, value), Color(1, 1, 1), true);
+			cull.canvas_item_add_circle(item, Vector2(0, value), 6, Color(1, 1, 1), false);
+			cull.canvas_item_add_circle(item, Vector2(), value, Color(1, 1, 1), false);
+			cull.canvas_item_add_circle(item, Vector2(0, value), 6, Color(1, 1, 1), true);
+			cull.canvas_item_add_polygon(item, wrong, { Color(1, 1, 1) });
+			cull.canvas_item_add_triangle_array(item, { 0, 1, 2 }, wrong, { Color(1, 1, 1) });
+			cull.canvas_item_add_primitive(item, wrong, { Color(1, 1, 1) }, Vector<Vector2>(), RID());
+			CHECK_MESSAGE(errors.count == 0, "Shapes without a direction give no error, with and without a batch.");
+
+			for (const bool antialiased : { false, true }) {
+				cull.canvas_item_add_line(item, Vector2(), Vector2(value, 0), Color(1, 1, 1), 2, antialiased);
+				cull.canvas_item_add_multiline(item, { Vector2(0, value), Vector2() }, { Color(1, 1, 1) }, 2, antialiased);
+				cull.canvas_item_add_polyline(item, wrong, { Color(1, 1, 1) }, 2, antialiased);
+			}
+			// Thin lines that are left out do not end the row.
+			cull.canvas_item_add_line(item, Vector2(), Vector2(value, 0), Color(1, 1, 1));
+			const int line_count = errors.count;
+			cull.canvas_item_add_multiline(item, { Vector2(0, value), Vector2() }, { Color(1, 1, 1) });
+			cull.canvas_item_add_polyline(item, wrong, { Color(1, 1, 1) });
+			cull.canvas_item_add_primitive(item, { Vector2(), Vector2(value, 0) }, { Color(1, 1, 1) }, Vector<Vector2>(), RID());
+			cull.canvas_item_add_set_transform(item, Transform2D(0, Vector2(value, 0)));
+			cull.canvas_item_add_rect(item, unit_rect, Color(1, 1, 1), false);
+			cull.canvas_item_add_set_transform(item, Transform2D());
+			cull.canvas_item_add_rect(item, unit_rect, Color(0, 0, 1), false);
+			CHECK_MESSAGE(errors.count == line_count, "Thin strips and transforms give no error, with and without a batch.");
+			if (!batched) {
+				expected_count = errors.count;
+				expected_message = errors.message;
+				continue;
+			}
+			cull.canvas_item_batch_end(item);
+
+			CHECK(errors.count == expected_count);
+			CHECK(errors.message == expected_message);
+			REQUIRE(canvas.renderer.polygons.size() == 1);
+			REQUIRE(canvas.renderer.polygons[0].points.size() == 8);
+			CHECK(canvas.renderer.polygons[0].colors[0] == Color(1, 0, 0));
+			CHECK(canvas.renderer.polygons[0].colors[4] == Color(0, 0, 1));
 		}
-		cull.canvas_item_add_rect(item, Rect2(value, 0, 10, 10), Color(1, 1, 1), true);
-		cull.canvas_item_add_rect(item, Rect2(0, 0, 10, value), Color(1, 1, 1), true);
-		cull.canvas_item_add_circle(item, Vector2(0, value), 6, Color(1, 1, 1), true);
-		// Thin lines that are left out do not end the row.
-		cull.canvas_item_add_line(item, Vector2(), Vector2(value, 0), Color(1, 1, 1));
-		cull.canvas_item_add_multiline(item, { Vector2(0, value), Vector2() }, { Color(1, 1, 1) });
-		cull.canvas_item_add_polyline(item, wrong, { Color(1, 1, 1) });
-		cull.canvas_item_add_primitive(item, { Vector2(), Vector2(value, 0) }, { Color(1, 1, 1) }, Vector<Vector2>(), RID());
-		cull.canvas_item_add_set_transform(item, Transform2D(0, Vector2(value, 0)));
+	}
+}
+
+TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-23: The smooth edge of a line with a wrong end is left out with the line") {
+	const real_t values[3] = { (real_t)Math::NaN, (real_t)Math::INF, (real_t)-Math::INF };
+	for (real_t value : values) {
+		for (const float width : { 2.0f, -1.0f }) {
+			BatchCanvas canvas;
+			ErrorRecorder errors; // Keeps the warnings of the lines out of the console.
+			canvas.cull.canvas_item_batch_start(canvas.item);
+			canvas.cull.canvas_item_add_line(canvas.item, Vector2(), Vector2(value, 0), Color(1, 1, 1), width, true);
+			canvas.cull.canvas_item_add_line(canvas.item, Vector2(value, 0), Vector2(), Color(1, 1, 1), width, true);
+			canvas.cull.canvas_item_batch_end(canvas.item);
+			CHECK(canvas.renderer.polygons.is_empty());
+			CHECK(canvas.count_draws() == 0);
+		}
+	}
+}
+
+TEST_CASE("[RendererCanvasCull][CanvasItemBatch] REQ-3, REQ-18: Points know if their color is multiplied before the conversion to linear") {
+	const Vector<Vector2> triangle = { Vector2(0, 0), Vector2(8, 0), Vector2(0, 8) };
+	BatchCanvas canvas;
+	RendererCanvasCull &cull = canvas.cull;
+	const RID item = canvas.item;
+	const LocalVector<RecordingCanvas::RecordedPolygon> &polygons = canvas.renderer.polygons;
+	cull.canvas_item_batch_start(item);
+
+	SUBCASE("Rectangles, lines and primitives are marked, polygons are not") {
+		cull.canvas_item_add_polygon(item, triangle, { Color(1, 1, 1) });
 		cull.canvas_item_add_rect(item, unit_rect, Color(1, 1, 1), false);
-		cull.canvas_item_add_set_transform(item, Transform2D());
-		cull.canvas_item_add_rect(item, unit_rect, Color(0, 0, 1), false);
+		cull.canvas_item_add_triangle_array(item, { 0, 1, 2 }, triangle, { Color(1, 1, 1) });
+		cull.canvas_item_add_line(item, Vector2(), Vector2(8, 0), Color(1, 1, 1), 2, false);
+		cull.canvas_item_add_polyline(item, triangle, { Color(1, 1, 1) }, 2, false);
+		cull.canvas_item_add_primitive(item, triangle, { Color(1, 1, 1) }, Vector<Vector2>(), RID());
 		cull.canvas_item_batch_end(item);
 
-		CHECK(errors.count == 0);
-		REQUIRE(canvas.renderer.polygons.size() == 1);
-		REQUIRE(canvas.renderer.polygons[0].points.size() == 8);
-		CHECK(canvas.renderer.polygons[0].colors[0] == Color(1, 0, 0));
-		CHECK(canvas.renderer.polygons[0].colors[4] == Color(0, 0, 1));
+		const Vector<float> expected = { 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 1, 1 };
+		REQUIRE(polygons.size() == 1);
+		CHECK(polygons[0].points.size() == expected.size());
+		CHECK(polygons[0].multiply_first == expected);
+	}
+
+	SUBCASE("Smooth edges are marked like without a batch") {
+		cull.canvas_item_add_rect(item, unit_rect, Color(1, 1, 1), true);
+		const int rect_points = 4 + 8 * 4; // The rectangle, 4 borders and 4 corners.
+		cull.canvas_item_add_circle(item, Vector2(5, 5), 6, Color(1, 1, 1), true);
+		cull.canvas_item_batch_end(item);
+
+		REQUIRE(polygons.size() == 1);
+		const Vector<float> &marks = polygons[0].multiply_first;
+		REQUIRE(marks.size() == polygons[0].points.size());
+		REQUIRE(marks.size() > rect_points);
+		bool same = true;
+		for (int i = 0; i < marks.size(); i++) {
+			same = same && marks[i] == (i < rect_points ? 1.0f : 0.0f);
+		}
+		CHECK(same);
+	}
+
+	SUBCASE("A row without such shapes has no marks, also after a row with them") {
+		cull.canvas_item_add_line(item, Vector2(), Vector2(8, 0), Color(1, 1, 1));
+		cull.canvas_item_add_circle(item, Vector2(5, 5), 6, Color(1, 1, 1), false);
+		cull.canvas_item_batch_end(item);
+
+		REQUIRE(polygons.size() == 2);
+		CHECK(polygons[0].multiply_first == Vector<float>({ 1, 1 }));
+		CHECK(polygons[1].multiply_first.is_empty());
 	}
 }
 

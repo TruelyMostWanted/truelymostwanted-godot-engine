@@ -103,6 +103,14 @@ void RendererCanvasRenderRD::_update_transform_to_mat4(const Transform3D &p_tran
 }
 
 RendererCanvasRender::PolygonID RendererCanvasRenderRD::request_polygon(const Vector<int> &p_indices, const Vector<Point2> &p_points, const Vector<Color> &p_colors, const Vector<Point2> &p_uvs, const Vector<int> &p_bones, const Vector<float> &p_weights, int p_count) {
+	return _create_polygon(p_indices, p_points, p_colors, p_uvs, p_bones, p_weights, Vector<float>(), p_count);
+}
+
+RendererCanvasRender::PolygonID RendererCanvasRenderRD::request_batch_polygon(const Vector<int> &p_indices, const Vector<Point2> &p_points, const Vector<Color> &p_colors, const Vector<Point2> &p_uvs, const Vector<float> &p_multiply_first) {
+	return _create_polygon(p_indices, p_points, p_colors, p_uvs, Vector<int>(), Vector<float>(), p_multiply_first, p_indices.size());
+}
+
+RendererCanvasRender::PolygonID RendererCanvasRenderRD::_create_polygon(const Vector<int> &p_indices, const Vector<Point2> &p_points, const Vector<Color> &p_colors, const Vector<Point2> &p_uvs, const Vector<int> &p_bones, const Vector<float> &p_weights, const Vector<float> &p_multiply_first, int p_count) {
 	// Care must be taken to generate array formats
 	// in ways where they could be reused, so we will
 	// put single-occurring elements first, and repeated
@@ -123,6 +131,10 @@ RendererCanvasRender::PolygonID RendererCanvasRenderRD::request_polygon(const Ve
 	}
 	if ((uint32_t)p_bones.size() == vertex_count * 4 && (uint32_t)p_weights.size() == vertex_count * 4) {
 		stride += 4;
+	}
+	const bool has_multiply_first = !p_multiply_first.is_empty() && (uint32_t)p_multiply_first.size() == vertex_count && p_weights.is_empty();
+	if (has_multiply_first) {
+		stride += 1;
 	}
 
 	uint32_t buffer_size = stride * p_points.size();
@@ -281,6 +293,23 @@ RendererCanvasRender::PolygonID RendererCanvasRenderRD::request_polygon(const Ve
 			}
 
 			base_offset += 2;
+		} else if (has_multiply_first) {
+			// The shader reads weights only for particle trails, a polygon has them free (BATCH_FLAGS_HAS_MULTIPLY_FIRST).
+			RD::VertexAttribute vd;
+			vd.format = RD::DATA_FORMAT_R32_SFLOAT;
+			vd.offset = base_offset * sizeof(float);
+			vd.location = RSE::ARRAY_WEIGHTS;
+			vd.stride = stride * sizeof(float);
+
+			descriptions.write[4] = vd;
+
+			const float *multiply_first_ptr = p_multiply_first.ptr();
+
+			for (uint32_t i = 0; i < vertex_count; i++) {
+				fptr[base_offset + i * stride] = multiply_first_ptr[i];
+			}
+
+			base_offset += 1;
 		} else {
 			RD::VertexAttribute vd;
 			vd.format = RD::DATA_FORMAT_R32G32B32A32_SFLOAT;
@@ -324,6 +353,7 @@ RendererCanvasRender::PolygonID RendererCanvasRenderRD::request_polygon(const Ve
 	}
 
 	pb.vertex_format_id = vertex_id;
+	pb.has_multiply_first = has_multiply_first;
 
 	PolygonID id = polygon_buffers.last_id++;
 
@@ -2669,7 +2699,13 @@ void RendererCanvasRenderRD::_record_item_commands(const Item *p_item, RenderTar
 
 				Color color = base_color;
 				if (use_linear_colors) {
-					color = color.srgb_to_linear();
+					const PolygonBuffers *pb = polygon_buffers.polygons.getptr(polygon->polygon.polygon_id);
+					if (pb && pb->has_multiply_first) {
+						// The shader converts the color, before or after the multiplication, as each point needs it.
+						r_current_batch->flags |= BATCH_FLAGS_HAS_MULTIPLY_FIRST;
+					} else {
+						color = color.srgb_to_linear();
+					}
 				}
 
 				instance_data->modulation[0] = color.r;

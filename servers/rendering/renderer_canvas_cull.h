@@ -49,6 +49,9 @@ public:
 		Vector<Vector2> points; // `transform` is already calculated in.
 		Vector<Color> colors; // One per point.
 		Vector<Vector2> uvs; // Empty until a shape with UVs joins, then one per point.
+		// 1 for the points of rectangles, lines and primitives, else 0. Empty until one of them joins, then one per point.
+		// Their own commands multiply the color with the color of the item before the conversion to linear, polygons after it.
+		Vector<float> multiply_first;
 		Vector<int> indices;
 		Transform2D transform; // Last one of canvas_item_add_set_transform(), also from before the batch.
 		bool transform_known = true; // If false, `transform` is the identity and the row is drawn with the transform that the renderer has.
@@ -278,7 +281,7 @@ private:
 	void _mark_ysort_dirty(RendererCanvasCull::Item *ysort_owner);
 
 	void _add_transform_command(Item *p_item, const Transform2D &p_transform);
-	bool _batch_add_shape(Item *p_item, const Vector2 *p_points, int p_point_count, const Color *p_colors, int p_color_count, const Vector2 *p_uvs, const int *p_indices, int p_index_count, RSE::PrimitiveType p_primitive = RSE::PRIMITIVE_TRIANGLES);
+	bool _batch_add_shape(Item *p_item, const Vector2 *p_points, int p_point_count, const Color *p_colors, int p_color_count, const Vector2 *p_uvs, const int *p_indices, int p_index_count, RSE::PrimitiveType p_primitive = RSE::PRIMITIVE_TRIANGLES, bool p_multiply_first = false);
 	void _batch_take_transform(Item *p_item);
 	void _batch_send_row(Item *p_item);
 	void _batch_interrupt(Item *p_item);

@@ -830,7 +830,7 @@ float RendererCanvasCull::canvas_item_get_compensated_antialiasing_width(float p
 // Adds 2 points as a thin line or 4 points as a quad, to the open batch or as an own command.
 void RendererCanvasCull::_add_primitive(Item *p_item, const Vector2 *p_points, const Color *p_colors, int p_point_count) {
 	const bool is_line = p_point_count == 2;
-	if (_batch_add_shape(p_item, p_points, p_point_count, p_colors, p_point_count, nullptr, quad_indices, is_line ? 2 : 6, is_line ? RSE::PRIMITIVE_LINES : RSE::PRIMITIVE_TRIANGLES)) {
+	if (_batch_add_shape(p_item, p_points, p_point_count, p_colors, p_point_count, nullptr, quad_indices, is_line ? 2 : 6, is_line ? RSE::PRIMITIVE_LINES : RSE::PRIMITIVE_TRIANGLES, true)) {
 		return;
 	}
 	_batch_interrupt(p_item);
@@ -936,6 +936,11 @@ void RendererCanvasCull::canvas_item_add_line(RID p_item, const Point2 &p_from, 
 	}
 
 	if (p_antialiased) {
+		const Vector2 corners[4] = { begin_left, begin_right, end_left, end_right };
+		if (canvas_item->batch && !_are_points_finite(canvas_item->batch->transform, corners, 4)) {
+			return; // The line was left out of the batch. Its smooth edge has finite parts at the other end, they go too.
+		}
+
 		float border_size = FEATHER_SIZE;
 
 		if (0.0f <= p_width && p_width < 1.0f) {
@@ -1344,7 +1349,7 @@ void RendererCanvasCull::canvas_item_add_rect(RID p_item, const Rect2 &p_rect, c
 			return; // Left out of the batch, together with its smooth edge.
 		}
 		const Vector2 uvs[4] = { Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1) };
-		joined = _batch_add_shape(canvas_item, points, 4, &p_color, 1, uvs, quad_indices, 6);
+		joined = _batch_add_shape(canvas_item, points, 4, &p_color, 1, uvs, quad_indices, 6, RSE::PRIMITIVE_TRIANGLES, true);
 	}
 	if (!joined) {
 		_batch_interrupt(canvas_item);
@@ -1673,7 +1678,7 @@ void RendererCanvasCull::canvas_item_add_primitive(RID p_item, const Vector<Poin
 			}
 		}
 		const int index_count = pc == 4 ? 6 : pc;
-		if (_batch_add_shape(canvas_item, p_points.ptr(), pc, colors, pc, p_uvs.is_empty() ? nullptr : uvs, quad_indices, index_count, pc == 2 ? RSE::PRIMITIVE_LINES : RSE::PRIMITIVE_TRIANGLES)) {
+		if (_batch_add_shape(canvas_item, p_points.ptr(), pc, colors, pc, p_uvs.is_empty() ? nullptr : uvs, quad_indices, index_count, pc == 2 ? RSE::PRIMITIVE_LINES : RSE::PRIMITIVE_TRIANGLES, true)) {
 			return;
 		}
 	}
@@ -1884,7 +1889,7 @@ void RendererCanvasCull::_batch_take_transform(Item *p_item) {
 }
 
 // Returns false if the shape has to be drawn with its own command: no batch is open, or the shape does not fit into a row.
-bool RendererCanvasCull::_batch_add_shape(Item *p_item, const Vector2 *p_points, int p_point_count, const Color *p_colors, int p_color_count, const Vector2 *p_uvs, const int *p_indices, int p_index_count, RSE::PrimitiveType p_primitive) {
+bool RendererCanvasCull::_batch_add_shape(Item *p_item, const Vector2 *p_points, int p_point_count, const Color *p_colors, int p_color_count, const Vector2 *p_uvs, const int *p_indices, int p_index_count, RSE::PrimitiveType p_primitive, bool p_multiply_first) {
 	CanvasItemBatch *batch = p_item->batch;
 	if (!batch) {
 		return false;
@@ -1938,6 +1943,14 @@ bool RendererCanvasCull::_batch_add_shape(Item *p_item, const Vector2 *p_points,
 		}
 	}
 
+	if (p_multiply_first || !batch->multiply_first.is_empty()) {
+		batch->multiply_first.resize_initialized(point_count); // The points before are not marked.
+		float *multiply_first_ptr = batch->multiply_first.ptrw() + first_point;
+		for (int i = 0; i < p_point_count; i++) {
+			multiply_first_ptr[i] = p_multiply_first ? 1.0f : 0.0f;
+		}
+	}
+
 	batch->indices.resize(first_index + p_index_count);
 	int *indices_ptr = batch->indices.ptrw() + first_index;
 	for (int i = 0; i < p_index_count; i++) {
@@ -1961,11 +1974,12 @@ void RendererCanvasCull::_batch_send_row(Item *p_item) {
 	Item::CommandPolygon *polygon = p_item->alloc_command<Item::CommandPolygon>();
 	ERR_FAIL_NULL(polygon);
 	polygon->primitive = batch->primitive;
-	polygon->polygon.create(batch->indices, batch->points, batch->colors, batch->uvs);
+	polygon->polygon.create_batch(batch->indices, batch->points, batch->colors, batch->uvs, batch->multiply_first);
 
 	batch->points.clear();
 	batch->colors.clear();
 	batch->uvs.clear();
+	batch->multiply_first.clear();
 	batch->indices.clear();
 }
 

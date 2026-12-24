@@ -173,10 +173,21 @@ void main() {
 
 	vec2 vertex = vertex_attrib;
 	vec4 color = color_attrib;
-	if (bool(canvas_data.flags & CANVAS_FLAGS_CONVERT_ATTRIBUTES_TO_LINEAR)) {
-		color.rgb = srgb_to_linear(color.rgb);
+	vec4 modulation = read_draw_data_modulation;
+	// The row of a draw batch: the modulation is not converted yet, weight_attrib.x is 1 where it is multiplied first.
+	bool has_multiply_first = bool(params.batch_flags & BATCH_FLAGS_HAS_MULTIPLY_FIRST);
+	if (has_multiply_first && weight_attrib.x > 0.5) {
+		color.rgb = srgb_to_linear(color.rgb * modulation.rgb);
+		modulation.rgb = vec3(1.0);
+	} else {
+		if (bool(canvas_data.flags & CANVAS_FLAGS_CONVERT_ATTRIBUTES_TO_LINEAR)) {
+			color.rgb = srgb_to_linear(color.rgb);
+		}
+		if (has_multiply_first) {
+			modulation.rgb = srgb_to_linear(modulation.rgb);
+		}
 	}
-	color *= read_draw_data_modulation;
+	color *= modulation;
 	vec2 uv = uv_attrib;
 
 #if defined(CUSTOM0_USED)

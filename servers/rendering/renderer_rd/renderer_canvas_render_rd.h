@@ -83,6 +83,8 @@ class RendererCanvasRenderRD : public RendererCanvasRender {
 
 		BATCH_FLAGS_DEFAULT_NORMAL_MAP_USED = (1 << 9),
 		BATCH_FLAGS_DEFAULT_SPECULAR_MAP_USED = (1 << 10),
+
+		BATCH_FLAGS_HAS_MULTIPLY_FIRST = (1 << 11),
 	};
 
 	enum {
@@ -235,12 +237,15 @@ class RendererCanvasRenderRD : public RendererCanvasRender {
 		RID index_buffer;
 		RID indices;
 		uint32_t primitive_count = 0;
+		bool has_multiply_first = false;
 	};
 
 	struct {
 		HashMap<PolygonID, PolygonBuffers> polygons;
 		PolygonID last_id;
 	} polygon_buffers;
+
+	PolygonID _create_polygon(const Vector<int> &p_indices, const Vector<Point2> &p_points, const Vector<Color> &p_colors, const Vector<Point2> &p_uvs, const Vector<int> &p_bones, const Vector<float> &p_weights, const Vector<float> &p_multiply_first, int p_count);
 
 	/********************/
 	/**** PRIMITIVES ****/
@@ -698,6 +703,7 @@ class RendererCanvasRenderRD : public RendererCanvasRender {
 
 public:
 	PolygonID request_polygon(const Vector<int> &p_indices, const Vector<Point2> &p_points, const Vector<Color> &p_colors, const Vector<Point2> &p_uvs = Vector<Point2>(), const Vector<int> &p_bones = Vector<int>(), const Vector<float> &p_weights = Vector<float>(), int p_count = -1) override;
+	PolygonID request_batch_polygon(const Vector<int> &p_indices, const Vector<Point2> &p_points, const Vector<Color> &p_colors, const Vector<Point2> &p_uvs, const Vector<float> &p_multiply_first) override;
 	void free_polygon(PolygonID p_polygon) override;
 
 	RID light_create() override;
