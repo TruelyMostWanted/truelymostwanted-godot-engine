@@ -32,14 +32,42 @@ package org.godotengine.godot.notifications;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.util.Log;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * What the device notifications remember in the private settings of the app. The file is written with the first change,
  * never by reading.
+ * <p>
+ * The game and the receiver of the alarms share one process. Whoever changes the plan holds the lock of this class.
  */
 final class GodotDeviceNotificationStore {
+	private static final String TAG = GodotDeviceNotificationStore.class.getSimpleName();
+
 	private static final String FILE_NAME = "godot_device_notifications";
 	private static final String KEY_ASKED = "asked";
+	private static final String KEY_SCHEDULED = "scheduled";
+
+	/**
+	 * A planned message. The time is in seconds since 1970, in UTC.
+	 */
+	static final class Message {
+		final String title;
+		final String text;
+		final long unixTime;
+
+		Message(String title, String text, long unixTime) {
+			this.title = title;
+			this.text = text;
+			this.unixTime = unixTime;
+		}
+	}
 
 	private GodotDeviceNotificationStore() {}
 
@@ -56,5 +84,55 @@ final class GodotDeviceNotificationStore {
 
 	static void setAsked(Context context) {
 		getPreferences(context).edit().putBoolean(KEY_ASKED, true).apply();
+	}
+
+	/**
+	 * The planned messages by their name. A broken entry is dropped, the others stay.
+	 */
+	static synchronized Map<String, Message> getScheduled(Context context) {
+		final Map<String, Message> messages = new LinkedHashMap<>();
+		final String saved = getPreferences(context).getString(KEY_SCHEDULED, "");
+		if (saved.isEmpty()) {
+			return messages;
+		}
+		try {
+			final JSONObject entries = new JSONObject(saved);
+			for (Iterator<String> ids = entries.keys(); ids.hasNext();) {
+				final String id = ids.next();
+				try {
+					final JSONObject entry = entries.getJSONObject(id);
+					messages.put(id, new Message(entry.getString("title"), entry.optString("text"), entry.getLong("unix_time")));
+				} catch (JSONException e) {
+					Log.w(TAG, "Dropped the broken planned message " + id, e);
+				}
+			}
+		} catch (JSONException e) {
+			Log.w(TAG, "Dropped the broken list of planned messages", e);
+		}
+		return messages;
+	}
+
+	/**
+	 * Written at once: the game may be closed right after it.
+	 */
+	static synchronized boolean setScheduled(Context context, Map<String, Message> messages) {
+		final SharedPreferences.Editor editor = getPreferences(context).edit();
+		if (messages.isEmpty()) {
+			return editor.remove(KEY_SCHEDULED).commit();
+		}
+		final JSONObject entries = new JSONObject();
+		try {
+			for (Map.Entry<String, Message> message : messages.entrySet()) {
+				final JSONObject entry = new JSONObject();
+				entry.put("title", message.getValue().title);
+				entry.put("text", message.getValue().text);
+				entry.put("unix_time", message.getValue().unixTime);
+				entries.put(message.getKey(), entry);
+			}
+		} catch (JSONException e) {
+			Log.e(TAG, "Unable to save the planned messages", e);
+			return false;
+		}
+		return editor.putString(KEY_SCHEDULED, entries.toString()).commit();
 	}
 }

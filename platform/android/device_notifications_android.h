@@ -40,8 +40,10 @@ class DeviceNotificationsAndroid {
 	static jclass cls;
 
 	static jmethodID _show;
-	static jmethodID _hide;
-	static jmethodID _hide_all;
+	static jmethodID _schedule;
+	static jmethodID _cancel;
+	static jmethodID _cancel_all;
+	static jmethodID _get_scheduled;
 	static jmethodID _get_permission_state;
 	static jmethodID _request_permission;
 
@@ -59,8 +61,10 @@ public:
 
 	static bool is_supported();
 	static Error show(const DeviceNotification &p_notification);
+	static Error schedule(const DeviceNotification &p_notification);
 	static bool cancel(const String &p_id);
 	static void cancel_all();
+	static LocalVector<DeviceNotification> get_scheduled();
 	static DeviceNotificationServer::PermissionState get_permission_state();
 	static void request_permission();
 };

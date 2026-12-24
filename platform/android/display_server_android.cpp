@@ -170,12 +170,20 @@ Error DisplayServerAndroid::device_notification_show(const DeviceNotification &p
 	return DeviceNotificationsAndroid::show(p_notification);
 }
 
+Error DisplayServerAndroid::device_notification_schedule(const DeviceNotification &p_notification) {
+	return DeviceNotificationsAndroid::schedule(p_notification);
+}
+
 bool DisplayServerAndroid::device_notification_cancel(const String &p_id) {
 	return DeviceNotificationsAndroid::cancel(p_id);
 }
 
 void DisplayServerAndroid::device_notification_cancel_all() {
 	DeviceNotificationsAndroid::cancel_all();
+}
+
+LocalVector<DeviceNotification> DisplayServerAndroid::device_notification_get_scheduled() const {
+	return DeviceNotificationsAndroid::get_scheduled();
 }
 
 DeviceNotificationServer::PermissionState DisplayServerAndroid::device_notification_get_permission_state() const {

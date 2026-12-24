@@ -36,8 +36,10 @@ jobject DeviceNotificationsAndroid::notifications = nullptr;
 jclass DeviceNotificationsAndroid::cls = nullptr;
 
 jmethodID DeviceNotificationsAndroid::_show = nullptr;
-jmethodID DeviceNotificationsAndroid::_hide = nullptr;
-jmethodID DeviceNotificationsAndroid::_hide_all = nullptr;
+jmethodID DeviceNotificationsAndroid::_schedule = nullptr;
+jmethodID DeviceNotificationsAndroid::_cancel = nullptr;
+jmethodID DeviceNotificationsAndroid::_cancel_all = nullptr;
+jmethodID DeviceNotificationsAndroid::_get_scheduled = nullptr;
 jmethodID DeviceNotificationsAndroid::_get_permission_state = nullptr;
 jmethodID DeviceNotificationsAndroid::_request_permission = nullptr;
 
@@ -80,8 +82,10 @@ void DeviceNotificationsAndroid::setup(jobject p_notifications) {
 	env->DeleteLocalRef(local_class);
 
 	_show = env->GetMethodID(cls, "show", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z");
-	_hide = env->GetMethodID(cls, "hide", "(Ljava/lang/String;)V");
-	_hide_all = env->GetMethodID(cls, "hideAll", "()V");
+	_schedule = env->GetMethodID(cls, "schedule", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;J)Z");
+	_cancel = env->GetMethodID(cls, "cancel", "(Ljava/lang/String;)Z");
+	_cancel_all = env->GetMethodID(cls, "cancelAll", "()V");
+	_get_scheduled = env->GetMethodID(cls, "getScheduled", "()[Ljava/lang/String;");
 	_get_permission_state = env->GetMethodID(cls, "getPermissionState", "()I");
 	_request_permission = env->GetMethodID(cls, "requestPermission", "()V");
 }
@@ -131,22 +135,66 @@ Error DeviceNotificationsAndroid::show(const DeviceNotification &p_notification)
 	return done && !failed ? OK : ERR_UNAVAILABLE;
 }
 
+Error DeviceNotificationsAndroid::schedule(const DeviceNotification &p_notification) {
+	JNIEnv *env = get_jni_env();
+	ERR_FAIL_NULL_V(env, ERR_UNAVAILABLE);
+
+	jstring id = _to_java(env, p_notification.id);
+	jstring title = _to_java(env, p_notification.title);
+	jstring text = _to_java(env, p_notification.text);
+	const bool done = env->CallBooleanMethod(notifications, _schedule, id, title, text, (jlong)p_notification.unix_time);
+	const bool failed = _check_exception(env);
+	env->DeleteLocalRef(id);
+	env->DeleteLocalRef(title);
+	env->DeleteLocalRef(text);
+	return done && !failed ? OK : ERR_UNAVAILABLE;
+}
+
 bool DeviceNotificationsAndroid::cancel(const String &p_id) {
 	JNIEnv *env = get_jni_env();
 	ERR_FAIL_NULL_V(env, false);
 
 	jstring id = _to_java(env, p_id);
-	env->CallVoidMethod(notifications, _hide, id);
-	_check_exception(env);
+	const bool planned = env->CallBooleanMethod(notifications, _cancel, id);
+	const bool failed = _check_exception(env);
 	env->DeleteLocalRef(id);
-	return false;
+	return planned && !failed;
 }
 
 void DeviceNotificationsAndroid::cancel_all() {
 	JNIEnv *env = get_jni_env();
 	ERR_FAIL_NULL(env);
-	env->CallVoidMethod(notifications, _hide_all);
+	env->CallVoidMethod(notifications, _cancel_all);
 	_check_exception(env);
+}
+
+LocalVector<DeviceNotification> DeviceNotificationsAndroid::get_scheduled() {
+	LocalVector<DeviceNotification> result;
+	JNIEnv *env = get_jni_env();
+	ERR_FAIL_NULL_V(env, result);
+
+	jobjectArray texts = (jobjectArray)env->CallObjectMethod(notifications, _get_scheduled);
+	if (_check_exception(env) || texts == nullptr) {
+		return result;
+	}
+	// Four texts per message: name, title, text, time.
+	String parts[4];
+	const jsize count = env->GetArrayLength(texts);
+	for (jsize i = 0; i < count; i++) {
+		jstring text = (jstring)env->GetObjectArrayElement(texts, i);
+		parts[i % 4] = _from_java(env, text);
+		env->DeleteLocalRef(text);
+		if (i % 4 == 3) {
+			DeviceNotification notification;
+			notification.id = parts[0];
+			notification.title = parts[1];
+			notification.text = parts[2];
+			notification.unix_time = parts[3].to_int();
+			result.push_back(notification);
+		}
+	}
+	env->DeleteLocalRef(texts);
+	return result;
 }
 
 DeviceNotificationServer::PermissionState DeviceNotificationsAndroid::get_permission_state() {
