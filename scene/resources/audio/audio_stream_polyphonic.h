@@ -85,6 +85,9 @@ class AudioStreamPlaybackPolyphonic : public AudioStreamPlayback {
 	bool _is_sample = false;
 	Ref<AudioSamplePlayback> sample_playback;
 
+	bool sample_warned = false; // One message per playback.
+	bool _is_streamed(const StringName &p_bus); // If speakers can play a sound on this bus.
+
 	_FORCE_INLINE_ Stream *_find_stream(int64_t p_id);
 	_FORCE_INLINE_ const Stream *_find_stream(int64_t p_id) const;
 

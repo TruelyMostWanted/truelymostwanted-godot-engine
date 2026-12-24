@@ -265,7 +265,7 @@ bool AudioMixerServer::_start_voice(Channel &p_channel, Voice &r_voice, float p_
 	const bool paused = p_channel.paused || p_channel.tree_paused;
 
 	// Sample playback (default on Web), set up like AudioStreamPlayer::play().
-	if (audio_server->get_default_playback_type() == AuSE::PlaybackType::PLAYBACK_TYPE_SAMPLE && r_voice.stream->can_be_sampled()) {
+	if (audio_server->get_default_playback_type() == AuSE::PlaybackType::PLAYBACK_TYPE_SAMPLE && r_voice.stream->can_be_sampled() && !audio_server->is_bus_streamed(bus)) {
 		playback->set_is_sample(true);
 		if (playback->get_is_sample() && playback->get_sample_playback().is_null()) {
 			if (!audio_server->is_stream_registered_as_sample(r_voice.stream)) {
@@ -276,6 +276,7 @@ bool AudioMixerServer::_start_voice(Channel &p_channel, Voice &r_voice, float p_
 			sample_playback->stream = r_voice.stream;
 			sample_playback->pitch_scale = pitch_scale;
 			playback->set_sample_playback(sample_playback);
+			audio_server->set_sample_playback_default(sample_playback);
 		}
 	}
 
