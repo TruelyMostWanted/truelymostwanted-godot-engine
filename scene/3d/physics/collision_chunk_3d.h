@@ -213,6 +213,7 @@ public:
 	int get_group_wall_count(const StringName &p_group) const;
 	int get_group_shape_count(const StringName &p_group) const;
 	LocalVector<BoxJoiner3D::Box> get_group_boxes(const StringName &p_group) const; // In global space, without scale.
+	LocalVector<Color> get_group_debug_colors(const StringName &p_group) const; // Of the merged shapes, empty in the editor.
 
 	virtual PackedStringArray get_configuration_warnings() const override;
 

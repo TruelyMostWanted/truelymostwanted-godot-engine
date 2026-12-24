@@ -1017,6 +1017,43 @@ TEST_CASE("[SceneTree][CollisionChunk3D] REQ-12 A level that moves as a whole bu
 	CHECK(test.hit(4) == nullptr);
 }
 
+TEST_CASE("[SceneTree][CollisionChunk3D] REQ-2 REQ-11 A level that moves and changes in the same frame keeps its boxes at the walls") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	ChangeLevel test;
+	test.level->set_position(Vector3(10, 0, 0));
+
+	SUBCASE("Two walls are hidden") {
+		test.walls[0]->hide();
+		test.walls[1]->hide();
+		_flush();
+		CHECK(baked_calls == 1);
+		CHECK_MESSAGE(test.chunk->get_shape_count() == 2, "Hidden walls are another kind.");
+	}
+	SUBCASE("The level is hidden") {
+		test.level->hide();
+		_flush();
+		CHECK(baked_calls == 1);
+		CHECK(test.chunk->get_shape_count() == 1);
+	}
+	SUBCASE("A shape gets another debug color") {
+		Object::cast_to<CollisionShape3D>(test.walls[2]->get_child(0))->get_shape()->set_debug_color(Color(1, 0, 0));
+		_flush();
+		CHECK(baked_calls == 0);
+		CHECK(test.chunk->get_shape_count() == 1);
+	}
+
+	CHECK(test.chunk->get_merged_bodies().size() == 5);
+	CHECK(test.chunk->get_skipped_bodies().is_empty());
+	for (int i = 0; i < 5; i++) {
+		CHECK(test.hit(i) == test.chunk);
+	}
+	CHECK_MESSAGE(_get_collider(Vector3(0.1, 0.1, 0.1)) == nullptr, "Nothing is left at the old place.");
+	CHECK_MESSAGE(_get_collider(Vector3(20.1, 0.1, 0.1)) == nullptr, "The movement does not count twice.");
+}
+
 TEST_CASE("[SceneTree][CollisionChunk3D] REQ-13 bake() takes in new walls, changed walls and a new size") {
 	if (!_has_physics()) {
 		return;
@@ -1394,6 +1431,75 @@ TEST_CASE("[SceneTree][CollisionChunk3D] REQ-30 The first eight groups and the w
 	}
 	CHECK(colors.size() == 9);
 	CHECK_MESSAGE(CollisionChunk3D::get_group_color(8) == CollisionChunk3D::get_group_color(0), "Then they repeat.");
+}
+
+TEST_CASE("[SceneTree][CollisionChunk3D] REQ-30 The merged shapes of the running game have the color of their group") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	GroupLevel test;
+	const StringName groups[] = { StringName(), "wood", "stone" };
+	for (int i = 0; i < 3; i++) {
+		const LocalVector<Color> colors = test.chunk->get_group_debug_colors(groups[i]);
+		REQUIRE(colors.size() == 1);
+		CHECK(colors[0] == CollisionChunk3D::get_group_color(i - 1));
+		CHECK_MESSAGE(colors[0].a > 0, "Not transparent.");
+	}
+}
+
+static ObjectID wall_to_lose;
+static bool is_wall_freed = false;
+
+// The first new node is the hidden collider of a group, in the middle of the build.
+static void _on_node_added(Node *p_node) {
+	StaticBody3D *wall = ObjectDB::get_instance<StaticBody3D>(wall_to_lose);
+	wall_to_lose = ObjectID();
+	if (!wall) {
+		return;
+	}
+	if (is_wall_freed) {
+		memdelete(wall);
+	} else {
+		wall->get_parent()->remove_child(wall);
+	}
+}
+
+TEST_CASE("[SceneTree][CollisionChunk3D] REQ-11 A wall that a script takes away during the build is left out") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	GroupLevel test;
+	test.chunk->set_enabled(false);
+	_flush();
+	REQUIRE(_get_colliders(test.chunk).is_empty());
+	StaticBody3D *wall = test.walls[0][2];
+	wall_to_lose = wall->get_instance_id();
+
+	SUBCASE("Freed") {
+		is_wall_freed = true;
+	}
+	SUBCASE("Taken out of the tree") {
+		is_wall_freed = false;
+	}
+
+	SceneTree::get_singleton()->connect("node_added", callable_mp_static(&_on_node_added));
+	test.chunk->set_enabled(true);
+	_flush();
+	SceneTree::get_singleton()->disconnect("node_added", callable_mp_static(&_on_node_added));
+	CHECK_MESSAGE(wall_to_lose.is_null(), "The script ran during the build.");
+
+	CHECK(test.chunk->get_merged_bodies().size() == 8);
+	CHECK(test.chunk->get_shape_count() == 3);
+	CHECK_MESSAGE(test.hit(0, 2) == nullptr, "No invisible wall is left.");
+	REQUIRE(test.hit_body(0, 0) != nullptr);
+	CHECK(test.hit_body(0, 0)->is_in_group("wood"));
+	CHECK(test.hit(2, 2) == test.chunk);
+
+	if (!is_wall_freed) {
+		memdelete(wall);
+	}
 }
 
 } // namespace TestCollisionChunk3D

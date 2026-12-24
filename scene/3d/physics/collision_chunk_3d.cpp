@@ -551,6 +551,8 @@ void CollisionChunk3D::_add_shape(ChunkBody &r_body, const Box &p_box) {
 		chunk_shape.shape->set_size(p_box.size);
 		chunk_shape.shape->set_margin(r_body.key.margin);
 		chunk_shape.shape->set_custom_solver_bias(r_body.key.solver_bias);
+		// For "Visible Collision Shapes", as in the editor. The default is transparent.
+		chunk_shape.shape->set_debug_color(get_group_color(r_body.key.group.is_empty() ? -1 : collider_groups.find(r_body.key.group)));
 		StaticBody3D *collider = ObjectDB::get_instance<StaticBody3D>(r_body.collider);
 		if (collider) {
 			// Every box has its own rotation, so it needs its own owner.
@@ -877,14 +879,15 @@ void CollisionChunk3D::_on_body_changed(Object *p_body, int p_change) {
 	if (!wall) {
 		return;
 	}
+	// The wall may hear of a moved parent before the chunk does. A new shape or visibility is even reported before any movement.
 	if (p_change == CollisionObject3D::CHUNK_CHANGE_TRANSFORM) {
-		// The wall may hear of a moved parent before the chunk does.
 		_follow_parent();
 		if (_is_in_place(body, wall->place)) {
 			return;
 		}
 	}
 	if (p_change == CollisionObject3D::CHUNK_CHANGE_SHAPE || p_change == CollisionObject3D::CHUNK_CHANGE_VISIBILITY) {
+		_follow_parent();
 		Wall now;
 		const bool is_wall = _get_wall(body, wall->boxes[0].key.group, now) == SKIP_DETAIL_NONE && now.boxes.size() == wall->boxes.size();
 		bool is_same = is_wall;
@@ -968,10 +971,22 @@ void CollisionChunk3D::_build_all() {
 	_merge(walls);
 
 	// In the same step in which the chunk takes over, so no wall is ever missing.
+	LocalVector<ObjectID> gone;
 	for (const KeyValue<ObjectID, Wall> &E : merged) {
-		if (!old_merged.has(E.key)) {
-			_take_body(ObjectDB::get_instance<StaticBody3D>(E.key), chunks);
+		if (old_merged.has(E.key)) {
+			continue;
 		}
+		StaticBody3D *body = ObjectDB::get_instance<StaticBody3D>(E.key);
+		if (body && body->is_inside_tree()) {
+			_take_body(body, chunks);
+		} else {
+			gone.push_back(E.key);
+		}
+	}
+	// A script freed them or took them away when it heard of the new collider of a group. Their boxes have to go too.
+	for (const ObjectID &id : gone) {
+		merged.erase(id);
+		_queue_build();
 	}
 	for (const KeyValue<ObjectID, Wall> &E : old_merged) {
 		StaticBody3D *body = merged.has(E.key) ? nullptr : ObjectDB::get_instance<StaticBody3D>(E.key);
@@ -1207,6 +1222,21 @@ LocalVector<BoxJoiner3D::Box> CollisionChunk3D::get_group_boxes(const StringName
 		}
 	}
 	return boxes;
+}
+
+LocalVector<Color> CollisionChunk3D::get_group_debug_colors(const StringName &p_group) const {
+	LocalVector<Color> colors;
+	for (const ChunkBody &E : bodies) {
+		if (E.key.group != p_group) {
+			continue;
+		}
+		for (const ChunkShape &shape : E.shapes) {
+			if (shape.shape.is_valid()) {
+				colors.push_back(shape.shape->get_debug_color());
+			}
+		}
+	}
+	return colors;
 }
 
 PackedStringArray CollisionChunk3D::get_configuration_warnings() const {
