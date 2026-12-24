@@ -33,6 +33,8 @@
 #include "core/templates/fixed_vector.h"
 #include "scene/3d/node_3d.h"
 #include "scene/audio/audio_mixer_server.h"
+#include "scene/resources/audio/audio_stream_transition.h"
+#include "scene/resources/audio/audio_stream_transitions.h"
 #include "servers/audio/audio_server_constants.h"
 #include "servers/audio/audio_server_enums.h"
 
@@ -40,6 +42,7 @@
 class Area3D;
 #endif // PHYSICS_3D_DISABLED
 struct AudioFrame;
+struct AudioPlace3D;
 class AudioStream;
 class AudioStreamPlayback;
 class AudioStreamPlayerInternal;
@@ -85,9 +88,6 @@ private:
 	uint64_t last_mix_count = -1;
 	bool force_update_panning = false;
 
-	static void _calc_output_vol(const Vector3 &source_dir, real_t tightness, FixedVector<AudioFrame, VOLUME_VECTOR_SIZE> &output);
-	static AudioFrame _calc_output_vol_stereo(const Vector3 &source_dir, real_t panning_strength);
-
 #ifndef PHYSICS_3D_DISABLED
 	void _calc_reverb_vol(Area3D *area, Vector3 listener_area_pos, const FixedVector<AudioFrame, VOLUME_VECTOR_SIZE> &direct_path_vol, FixedVector<AudioFrame, VOLUME_VECTOR_SIZE> &reverb_vol);
 #endif // PHYSICS_3D_DISABLED
@@ -121,7 +121,7 @@ private:
 
 	DopplerTracking doppler_tracking = DOPPLER_TRACKING_DISABLED;
 
-	float _get_attenuation_db(float p_distance) const;
+	AudioPlace3D _get_place() const;
 
 	float panning_strength = 1.0f;
 	float cached_global_panning_strength = 0.5f;
@@ -146,6 +146,9 @@ protected:
 public:
 	void set_stream(Ref<AudioStream> p_stream);
 	Ref<AudioStream> get_stream() const;
+
+	void set_transitions(const Ref<AudioStreamTransitions> &p_transitions);
+	Ref<AudioStreamTransitions> get_transitions() const;
 	void set_subtitle_path(const String &p_subtitle_path);
 	String get_subtitle_path() const;
 
@@ -222,6 +225,7 @@ public:
 	void fade_in(float p_duration, AudioMixerServer::FadeCurve p_curve = AudioMixerServer::FADE_CURVE_LINEAR);
 	void fade_out(float p_duration, AudioMixerServer::FadeCurve p_curve = AudioMixerServer::FADE_CURVE_LINEAR, bool p_stop_at_end = true);
 	void crossfade_to(const Ref<AudioStream> &p_stream, float p_duration, AudioMixerServer::FadeCurve p_curve = AudioMixerServer::FADE_CURVE_EQUAL_POWER);
+	void transition_to(const Ref<AudioStream> &p_stream, const Ref<AudioStreamTransition> &p_transition = Ref<AudioStreamTransition>());
 	bool is_fading() const;
 	float get_fade_gain() const;
 	int get_current_track_index();
