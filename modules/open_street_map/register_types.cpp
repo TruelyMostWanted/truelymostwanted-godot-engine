@@ -31,6 +31,7 @@
 #include "register_types.h"
 
 #include "open_street_map.h"
+#include "open_street_map_2d.h"
 #include "open_street_map_style.h"
 #include "open_street_map_style_rule.h"
 #include "osm_deserializer.h"
@@ -63,6 +64,7 @@ void initialize_open_street_map_module(ModuleInitializationLevel p_level) {
 	}
 
 	GDREGISTER_CLASS(OpenStreetMap);
+	GDREGISTER_CLASS(OpenStreetMap2D);
 	GDREGISTER_CLASS(OpenStreetMapStyle);
 	GDREGISTER_CLASS(OpenStreetMapStyleRule);
 	GDREGISTER_ABSTRACT_CLASS(OSMDeserializer);
@@ -73,4 +75,5 @@ void uninitialize_open_street_map_module(ModuleInitializationLevel p_level) {
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
+	OpenStreetMap2D::free_default_style();
 }

@@ -190,6 +190,30 @@ static void _add_color_run(const Paths64 &p_paths, const Rect64 &p_square_rect, 
 }
 #endif // CLIPPER2_ENABLED
 
+void OpenStreetMapSquare::set_colors(const LocalVector<Color> &p_colors) {
+	ERR_FAIL_COND(p_colors.size() != color_runs.size());
+	if (mesh.is_null()) {
+		return;
+	}
+	// The color is the only attribute of these meshes: 4 bytes for each point, as RenderingServer packs them.
+	Vector<uint8_t> bytes;
+	bytes.resize(mesh->surface_get_array_len(0) * 4);
+	uint8_t *write = bytes.ptrw();
+	for (uint32_t i = 0; i < color_runs.size(); i++) {
+		const Color &color = p_colors[i];
+		const uint8_t packed[4] = {
+			uint8_t(CLAMP(color.r * 255.0, 0.0, 255.0)),
+			uint8_t(CLAMP(color.g * 255.0, 0.0, 255.0)),
+			uint8_t(CLAMP(color.b * 255.0, 0.0, 255.0)),
+			uint8_t(CLAMP(color.a * 255.0, 0.0, 255.0)),
+		};
+		for (int j = 0; j < color_runs[i].vertex_count; j++) {
+			memcpy(write + (color_runs[i].first_vertex + j) * 4, packed, 4);
+		}
+	}
+	mesh->surface_update_attribute_region(0, 0, bytes);
+}
+
 Vector2i OpenStreetMapSquareBuilder::get_square_at(const Vector2 &p_position) {
 	return Vector2i((p_position / SQUARE_SIZE).floor());
 }
@@ -295,6 +319,7 @@ OpenStreetMapSquareBuilder::OpenStreetMapSquareBuilder(const Ref<OpenStreetMap> 
 		}
 
 		const int32_t index = shapes.size();
+		bounds = index == 0 ? shape.bounds : bounds.merge(shape.bounds);
 		shapes.push_back(shape);
 		const Vector2i first = get_square_at(shape.bounds.position);
 		const Vector2i last = get_square_at(end);

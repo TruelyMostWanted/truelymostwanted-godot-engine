@@ -51,6 +51,9 @@ struct OpenStreetMapSquare {
 	int32_t y = 0;
 	Ref<ArrayMesh> mesh; // Null if nothing is drawn here.
 	LocalVector<OpenStreetMapColorRun> color_runs; // From bottom to top.
+
+	// One color per run. Only the colors of the mesh are written, its triangles stay.
+	void set_colors(const LocalVector<Color> &p_colors);
 };
 
 // Makes the meshes of the squares of one map with one style. Knows no node.
@@ -68,6 +71,7 @@ class OpenStreetMapSquareBuilder {
 	Ref<OpenStreetMapStyle> style;
 	LocalVector<Shape> shapes;
 	HashMap<Vector2i, LocalVector<int32_t>> squares; // The shapes that touch a square.
+	Rect2 bounds;
 	LocalVector<int32_t> large_shapes; // These touch so many squares that each square looks for itself.
 
 public:
@@ -75,6 +79,8 @@ public:
 
 	static Vector2i get_square_at(const Vector2 &p_position);
 	static Rect2 get_square_rect(const Vector2i &p_square);
+
+	const Rect2 &get_bounds() const { return bounds; } // Of everything that is drawn, in meters.
 
 	// Fills the mesh and the runs of the square at `x` and `y`.
 	void build(OpenStreetMapSquare &r_square) const;

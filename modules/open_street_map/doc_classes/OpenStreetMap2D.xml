@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="OpenStreetMap2D" inherits="Node2D" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Shows a map of a real place in a 2D scene.
+	</brief_description>
+	<description>
+		Add the node and drag a map file onto [member map]. Use a [Camera2D] to move and zoom. Inside a [Control] with [member Control.clip_contents] it becomes a minimap or a map screen.
+		[b]The center[/b] of the map is at the position of the node.
+		[b]The look:[/b] Without a style, the built-in look counts. A [member style] of your own takes its place.
+		[b]Speed:[/b] Only the visible part is prepared and drawn, in squares of 256 m. A square that comes into view for the first time may appear one or two frames later.
+		[codeblocks]
+		[gdscript]
+		@onready var city: OpenStreetMap2D = $City
+
+		func _ready() -&gt; void:
+			city.map = load("res://maps/liechtenstein.osm.pbf")
+			city.pixels_per_meter = 8.0
+			$Car.global_position = city.map_to_global(city.map.get_position(47.1407, 9.5219))
+		[/gdscript]
+		[csharp]
+		public override void _Ready()
+		{
+		    var city = GetNode&lt;OpenStreetMap2D&gt;("City");
+		    city.Map = GD.Load&lt;OpenStreetMap&gt;("res://maps/liechtenstein.osm.pbf");
+		    city.PixelsPerMeter = 8.0f;
+		    Vector2 townHall = city.Map.GetPosition(47.1407, 9.5219);
+		    GetNode&lt;Node2D&gt;("Car").GlobalPosition = city.MapToGlobal(townHall);
+		}
+		[/csharp]
+		[/codeblocks]
+		Set its properties from the main thread only. It works the same on all platforms, with every renderer. It never uses the internet.
+	</description>
+	<tutorials>
+		<link title="City maps">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/City-Maps</link>
+	</tutorials>
+	<methods>
+		<method name="global_to_map" qualifiers="const">
+			<return type="Vector2" />
+			<param index="0" name="global_position" type="Vector2" />
+			<description>
+				Returns the position on the map, in meters, of a place in the scene. With [method OpenStreetMap.get_latitude] and [method OpenStreetMap.get_longitude] it becomes a place on earth. A position that is not finite, or a node scaled to 0, gives an error and [code]Vector2(0, 0)[/code].
+			</description>
+		</method>
+		<method name="map_to_global" qualifiers="const">
+			<return type="Vector2" />
+			<param index="0" name="map_position" type="Vector2" />
+			<description>
+				Returns the place in the scene of a position on the map. It works without a map too. A position that is not finite gives an error and [code]Vector2(0, 0)[/code].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="map" type="OpenStreetMap" setter="set_map" getter="get_map">
+			The map to show. A map that is loaded again is drawn again by itself. With [code]null[/code], nothing is drawn.
+		</member>
+		<member name="pixels_per_meter" type="float" setter="set_pixels_per_meter" getter="get_pixels_per_meter" default="1.0">
+			How long a meter is. With 8, a car of 4 m is 32 pixels long. Use it instead of [member Node2D.scale], so child nodes and their pictures keep their size. A number that is 0, negative or not finite gives an error and changes nothing.
+		</member>
+		<member name="style" type="OpenStreetMapStyle" setter="set_style" getter="get_style">
+			The look. [code]null[/code] uses the built-in one, see [method OpenStreetMapStyle.create_default].
+		</member>
+	</members>
+</class>
