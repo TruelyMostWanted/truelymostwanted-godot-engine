@@ -6,71 +6,56 @@ body:
   - type: markdown
     attributes:
       value: |
-        Write short, simple and direct: bullet points, no filler, one thread from top to bottom.
+        Plain words, short sentences, one thought per bullet. 300 to 1,000 characters without Acceptance, best about 500.
+        No files and no lines: they are added when the task is done.
         Everything in `<...>` is a placeholder: replace it or delete the line.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: "Problem"
+      description: "What is missing or hard today? 1 to 3 bullets."
+      value: |
+        - <...>
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: "Proposal"
+      description: "What this task adds. 1 to 3 bullets."
+      value: |
+        - <...>
+    validations:
+      required: true
 
   - type: textarea
     id: goal
     attributes:
       label: "Goal"
-      description: "At most three bullets."
+      description: "What somebody can do afterwards. 1 to 3 bullets."
       value: |
-        - <What this task adds, in one or two lines.>
+        - <...>
     validations:
       required: true
 
   - type: textarea
-    id: steps
+    id: docs
     attributes:
-      label: "Steps"
-      description: "In working order. Link the class page once, then only name the members."
+      label: "Docs"
+      description: "Link the ClassRef page, the guide, or both."
       value: |
-        Names, signatures and behavior: ClassRef [<Class>](https://github.com/<owner>/<repo>/wiki/Class-<Class>)
-
-        - [ ] <Create or change ...>
-        - [ ] Add `<member>`, `<method>()`
-        - [ ] Write one unit test per requirement of #<feature>: REQ-<n>, REQ-<n>
-        - [ ] Update the class reference and `GLOSSARY.md`
+        ClassRef: [<Class>](https://github.com/<owner>/<repo>/wiki/Class-<Class>)
     validations:
       required: true
-
-  - type: textarea
-    id: files
-    attributes:
-      label: "Files"
-      description: "Every path from the repository root that this task adds, changes or removes."
-      value: |
-        ```diff
-        + <path of a file this task creates>
-        ! <path of a file this task changes>
-        - <path of a file this task removes>
-        ```
-    validations:
-      required: true
-
-  - type: textarea
-    id: needs
-    attributes:
-      label: "Needs"
-      description: "The tasks that must be merged before."
-      value: |
-        - <#N, or: nothing>
-    validations:
-      required: true
-
-  - type: textarea
-    id: notes
-    attributes:
-      label: "Notes"
-      description: "Only a decision or a trap that stands nowhere else."
 
   - type: textarea
     id: acceptance
     attributes:
       label: "Acceptance"
+      description: "One box per requirement: a short sentence, only the part this task does, then the link."
       value: |
-        - [ ] Same names and signatures as the ClassRef
-        - [ ] Common build: compiles, all tests green, no console errors
-        - [ ] MERGE into the feature branch
+        - [ ] <the part of it this task does> ([REQ-<n>](https://github.com/<owner>/<repo>/issues/<N>))
     validations:
       required: true
