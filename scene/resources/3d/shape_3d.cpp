@@ -51,8 +51,13 @@ void Shape3D::add_vertices_to_array(Vector<Vector3> &array, const Transform3D &p
 }
 
 void Shape3D::set_custom_solver_bias(real_t p_bias) {
+	const bool changed = custom_bias != p_bias;
 	custom_bias = p_bias;
 	PhysicsServer3D::get_singleton()->shape_set_custom_solver_bias(shape, custom_bias);
+
+	if (changed) {
+		emit_changed(); // A chunk with this shape has to be built again.
+	}
 }
 
 real_t Shape3D::get_custom_solver_bias() const {
@@ -64,8 +69,13 @@ real_t Shape3D::get_margin() const {
 }
 
 void Shape3D::set_margin(real_t p_margin) {
+	const bool changed = margin != p_margin;
 	margin = p_margin;
 	PhysicsServer3D::get_singleton()->shape_set_margin(shape, margin);
+
+	if (changed) {
+		emit_changed(); // A chunk with this shape has to be built again.
+	}
 }
 
 void Shape3D::set_debug_color(const Color &p_color) {
