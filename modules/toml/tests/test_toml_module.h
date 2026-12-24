@@ -789,6 +789,9 @@ TEST_CASE("[SceneTree][TOML] Request: a direct save of the same file is busy, th
 	const Ref<DataResult> busy = TOMLSerializer::try_serialize_to_file(path, _numbered_records(1));
 	CHECK(busy->get_error() == ERR_BUSY);
 	CHECK(busy->get_error_message().contains(path));
+	const Ref<TOMLWriter> writer = TOMLWriter::open(path);
+	CHECK(writer->write_record(Dictionary{ { "id", 9 } }) == ERR_BUSY);
+	CHECK(writer->close() == ERR_BUSY);
 	REQUIRE(_wait(save));
 	CHECK(save->is_finished());
 	CHECK(Array(TOMLDeserializer::deserialize_from_file(path, Variant::ARRAY)).size() == 3);

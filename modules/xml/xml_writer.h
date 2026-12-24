@@ -68,7 +68,10 @@ protected:
 	static void _bind_methods();
 
 public:
+	// `ERR_BUSY` while a request writes the same file: both would use the same temporary file.
 	static Ref<XMLWriter> open(const String &p_path, const Ref<XMLOptions> &p_options = Ref<XMLOptions>());
+	// C++: the writer of the request itself.
+	static Ref<XMLWriter> open_for_request(const String &p_path, const Ref<XMLOptions> &p_options);
 
 	// C++: writes into memory; get_text() after close().
 	static Ref<XMLWriter> open_text(const Ref<XMLOptions> &p_options = Ref<XMLOptions>());

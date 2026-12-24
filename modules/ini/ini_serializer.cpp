@@ -105,7 +105,7 @@ Ref<DataResult> INISerializer::write_layout_file(const String &p_path, const Ref
 	Ref<INIOptions> options;
 	options.instantiate();
 	options->set_blank_line(p_options.is_valid() ? p_options->is_blank_line() : true);
-	Ref<INIWriter> writer = INIWriter::open(p_path, options);
+	Ref<INIWriter> writer = p_temp ? INIWriter::open_for_request(p_path, options) : INIWriter::open(p_path, options);
 	Error err = writer->write_records(records);
 	const Error closed = p_temp ? writer->close_temp() : writer->close();
 	err = err != OK ? err : closed;
@@ -556,7 +556,7 @@ public:
 	virtual Ref<DataResult> write_step(const DataJob &p_job, int64_t &r_records_done, bool &r_last) override {
 		const String path = p_job.files[0].path;
 		if (writer.is_null()) {
-			writer = INIWriter::open(path, options);
+			writer = INIWriter::open_for_request(path, options);
 		}
 		const bool is_list = p_job.values.get_type() == Variant::ARRAY;
 		const int64_t count = is_list ? Array(p_job.values).size() : 1;

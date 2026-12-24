@@ -75,7 +75,10 @@ protected:
 	static void _bind_methods();
 
 public:
+	// `ERR_BUSY` while a request writes the same file: both would use the same temporary file.
 	static Ref<INIWriter> open(const String &p_path, const Ref<INIOptions> &p_options = Ref<INIOptions>());
+	// C++: the writer of the request itself.
+	static Ref<INIWriter> open_for_request(const String &p_path, const Ref<INIOptions> &p_options);
 
 	// C++: writes into memory; get_text() after close().
 	static Ref<INIWriter> open_text(const Ref<INIOptions> &p_options = Ref<INIOptions>());

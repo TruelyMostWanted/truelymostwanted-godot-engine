@@ -33,6 +33,7 @@
 #include "core/io/data_mapper.h"
 #include "core/io/dir_access.h"
 #include "core/object/class_db.h"
+#include "scene/main/load_request_data.h"
 
 Error XMLWriter::_fail(Error p_error, const String &p_message, const String &p_variable) {
 	if (error == OK) {
@@ -61,6 +62,16 @@ void XMLWriter::_begin(const Ref<XMLOptions> &p_options) {
 }
 
 Ref<XMLWriter> XMLWriter::open(const String &p_path, const Ref<XMLOptions> &p_options) {
+	if (DataRequests::is_writing(p_path)) {
+		Ref<XMLWriter> writer;
+		writer.instantiate();
+		writer->_fail(ERR_BUSY, vformat("\"%s\" is being saved in the background.", p_path));
+		return writer;
+	}
+	return open_for_request(p_path, p_options);
+}
+
+Ref<XMLWriter> XMLWriter::open_for_request(const String &p_path, const Ref<XMLOptions> &p_options) {
 	Ref<XMLWriter> writer;
 	writer.instantiate();
 	writer->path = p_path;

@@ -915,6 +915,9 @@ TEST_CASE("[SceneTree][INI] Request: a direct save of the same file is busy, the
 	const Ref<DataResult> busy = INISerializer::try_serialize_to_file(path, _numbered_records(1));
 	CHECK(busy->get_error() == ERR_BUSY);
 	CHECK(busy->get_error_message().contains(path));
+	const Ref<INIWriter> writer = INIWriter::open(path);
+	CHECK(writer->write_record(Dictionary{ { "id", 9 } }) == ERR_BUSY);
+	CHECK(writer->close() == ERR_BUSY);
 	REQUIRE(_wait(save));
 	CHECK(save->is_finished());
 	CHECK(Array(INIDeserializer::deserialize_from_file(path, Variant::ARRAY)).size() == 3);

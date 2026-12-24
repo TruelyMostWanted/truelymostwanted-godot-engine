@@ -33,6 +33,7 @@
 #include "core/io/data_mapper.h"
 #include "core/io/dir_access.h"
 #include "core/object/class_db.h"
+#include "scene/main/load_request_data.h"
 
 Error INIWriter::_fail(Error p_error) {
 	if (error == OK) {
@@ -62,6 +63,16 @@ void INIWriter::_begin(const Ref<INIOptions> &p_options) {
 }
 
 Ref<INIWriter> INIWriter::open(const String &p_path, const Ref<INIOptions> &p_options) {
+	if (DataRequests::is_writing(p_path)) {
+		Ref<INIWriter> writer;
+		writer.instantiate();
+		writer->_fail(ERR_BUSY);
+		return writer;
+	}
+	return open_for_request(p_path, p_options);
+}
+
+Ref<INIWriter> INIWriter::open_for_request(const String &p_path, const Ref<INIOptions> &p_options) {
 	Ref<INIWriter> writer;
 	writer.instantiate();
 	writer->path = p_path;

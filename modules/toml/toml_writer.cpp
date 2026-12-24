@@ -33,6 +33,7 @@
 #include "core/io/data_mapper.h"
 #include "core/io/dir_access.h"
 #include "core/object/class_db.h"
+#include "scene/main/load_request_data.h"
 
 Error TOMLWriter::_fail(Error p_error, const String &p_message) {
 	if (error == OK) {
@@ -57,6 +58,16 @@ void TOMLWriter::_begin(const Ref<TOMLOptions> &p_options, const String &p_path)
 }
 
 Ref<TOMLWriter> TOMLWriter::open(const String &p_path, const Ref<TOMLOptions> &p_options) {
+	if (DataRequests::is_writing(p_path)) {
+		Ref<TOMLWriter> writer;
+		writer.instantiate();
+		writer->_fail(ERR_BUSY, vformat("\"%s\" is being saved in the background.", p_path));
+		return writer;
+	}
+	return open_for_request(p_path, p_options);
+}
+
+Ref<TOMLWriter> TOMLWriter::open_for_request(const String &p_path, const Ref<TOMLOptions> &p_options) {
 	Ref<TOMLWriter> writer;
 	writer.instantiate();
 	writer->path = p_path;
