@@ -112,7 +112,7 @@
 			If [code]true[/code], the playlist will loop, otherwise the playlist will end when the last stream is finished.
 		</member>
 		<member name="loop_track" type="bool" setter="set_loop_track" getter="has_loop_track" default="false">
-			If [code]true[/code], the track that plays starts again at its end, from its start and without a fade, and [code]finish_track()[/code] starts it again at once. [code]play_next_track()[/code], [code]play_previous_track()[/code] and [code]play_track()[/code] still go to another track, which then repeats. It wins over [member loop], and the round of [member shuffle] stays. Changed while a track plays, it counts at the end of this track.
+			If [code]true[/code], the track that plays starts again at its end, from its start and without a fade, and [method AudioStreamPlayer.finish_track] starts it again at once. [method AudioStreamPlayer.play_next_track], [method AudioStreamPlayer.play_previous_track] and [method AudioStreamPlayer.play_track] still go to another track, which then repeats. It wins over [member loop], and the round of [member shuffle] stays. Changed while a track plays, it counts at the end of this track.
 		</member>
 		<member name="shuffle" type="bool" setter="set_shuffle" getter="get_shuffle" default="false">
 			If [code]true[/code], the playlist will shuffle each time playback starts and each time it loops.

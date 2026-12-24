@@ -49,6 +49,7 @@ TEST_FORCE_LINK(test_audio_stream_player_server)
 #include "scene/main/window.h"
 #include "scene/resources/audio/audio_mixer_channel.h"
 #include "scene/resources/audio/audio_stream_wav.h"
+#include "tests/audio_speaker_mixer.h"
 #include "tests/test_utils.h"
 
 #ifdef DEBUG_ENABLED
@@ -499,6 +500,73 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-7, REQ-8: A player th
 	CHECK_FALSE(level.radio->has_stream_playback()); // The waiting stream does not start.
 	CHECK_FALSE(level.radio->is_playing());
 	CHECK(server->get_playing_players().is_empty());
+}
+
+// The track that plays after the next blocks of sound.
+static int get_track_after_mix(TestAudioSpeakerMixer::SpeakerMixer &r_mixer, AudioStreamPlayer *p_player) {
+	for (int i = 0; i < 4; i++) {
+		r_mixer.mix_block();
+	}
+	return p_player->get_current_track_index();
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-30: One call moves through the playlist of every player that fits") {
+	if (!ClassDB::class_exists("AudioStreamPlaylist")) {
+		return; // Built without the module interactive_music.
+	}
+	TestAudioSpeakerMixer::SpeakerMixer mixer;
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	Level level;
+	for (AudioStreamPlayer *player : { level.radio, level.radio2 }) {
+		const Ref<AudioStream> playlist = Object::cast_to<AudioStream>(ClassDB::instantiate("AudioStreamPlaylist"));
+		REQUIRE(playlist.is_valid());
+		for (int i = 0; i < (player == level.radio ? 4 : 2); i++) {
+			playlist->call("add_stream", make_wav(10.0));
+		}
+		player->set_stream(playlist);
+	}
+	level.radio->play();
+	level.steps_a->play();
+	get_track_after_mix(mixer, level.radio);
+
+	ErrorCollector errors;
+	ERR_PRINT_OFF;
+	// The second radio starts, the steps have no playlist and are passed over.
+	CHECK(server->play_next_track("*") == 2);
+	CHECK(get_track_after_mix(mixer, level.radio) == 1);
+	CHECK(level.radio2->get_current_track_index() == 0);
+	CHECK_FALSE(level.steps_b->is_playing());
+	CHECK(server->play_previous_track("Radio") == 1);
+	CHECK(get_track_after_mix(mixer, level.radio) == 0);
+	CHECK(server->finish_track("*/House/Radio*") == 2);
+	CHECK(get_track_after_mix(mixer, level.radio) == 1);
+	CHECK(level.radio2->get_current_track_index() == 1);
+	CHECK(server->restart_track("*") == 2);
+	CHECK(get_track_after_mix(mixer, level.radio) == 1);
+	CHECK(server->play_next_track("Steps") == 0);
+	CHECK(server->play_next_track("Nobody") == 0);
+	CHECK(server->play_next_track("*", 0) == 0);
+	CHECK(errors.messages.is_empty());
+
+	// Only the second radio has no track 3.
+	CHECK(server->play_track("*", 3) == 1);
+	CHECK(errors.take("Track 3 is not in the playlist, it has 2 tracks."));
+	CHECK(get_track_after_mix(mixer, level.radio) == 3);
+	CHECK(level.radio2->get_current_track_index() == 1);
+
+	// A negative amount gives one error, not one for each player.
+	CHECK(server->play_next_track("*", -1) == 0);
+	CHECK(errors.take("The amount must not be negative."));
+	CHECK(server->play_previous_track("*", -1) == 0);
+	CHECK(errors.take("The amount must not be negative."));
+	CHECK(server->restart_track("") == 0);
+	CHECK(server->play_previous_track("") == 0);
+	CHECK(server->play_next_track("") == 0);
+	CHECK(server->finish_track("House/Radio") == 0);
+	CHECK(server->play_track("", 0) == 0);
+	CHECK(errors.messages.size() == 5);
+	ERR_PRINT_ON;
+	CHECK(get_track_after_mix(mixer, level.radio) == 3);
 }
 
 TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-9: Stopping can fade out, a paused player stops at once") {
