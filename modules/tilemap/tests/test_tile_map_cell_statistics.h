@@ -33,11 +33,16 @@
 #ifdef TOOLS_ENABLED
 
 #include "../editor/tile_map_cell_statistics.h"
+#include "../editor/tile_map_cell_statistics_editor.h"
 #include "../tile_map_cells.h"
 #include "../tile_map_layer.h"
 #include "../tile_map_path_graph.h"
 
 #include "core/os/os.h"
+#include "editor/settings/editor_settings.h"
+#include "scene/gui/tree.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
 #include "scene/resources/packed_scene.h"
 #include "scene/resources/placeholder_textures.h"
 #include "tests/test_macros.h"
@@ -345,6 +350,222 @@ TEST_CASE("[TileMapCellStatistics] REQ-22: 160,000 cells with 214 different tile
 		share_sum += statistics.get_share(tile.cell_count);
 	}
 	CHECK(share_sum == doctest::Approx(1.0));
+}
+
+static TileMapLayer *add_layer(Node *p_parent, const String &p_name, const Ref<TileMapCells> &p_cells, const Ref<TileSet> &p_tile_set) {
+	TileMapLayer *layer = memnew(TileMapLayer);
+	layer->set_name(p_name);
+	layer->set_tile_set(p_tile_set);
+	layer->set_shared_cells(p_cells);
+	p_parent->add_child(layer);
+	return layer;
+}
+
+static EditorTileMapCellStatistics *show_section(TileMapLayer *p_layer) {
+	EditorTileMapCellStatistics *section = memnew(EditorTileMapCellStatistics);
+	section->edit_layer(p_layer);
+	SceneTree::get_singleton()->get_root()->add_child(section);
+	return section;
+}
+
+static Tree *get_list(const EditorTileMapCellStatistics *p_section) {
+	const TypedArray<Node> trees = p_section->find_children("*", "Tree", true, false);
+	return trees.size() == 1 ? Object::cast_to<Tree>(trees[0]) : nullptr;
+}
+
+static void paint_100_cells(const Ref<TileMapCells> &p_cells, int p_row) {
+	for (int i = 0; i < 100; i++) {
+		p_cells->set_cell(Vector2i(i, p_row), 0, GRASS);
+	}
+	SceneTree::get_singleton()->process(0.0); // `changed` comes at the end of the frame.
+}
+
+TEST_CASE("[EditorTileMapCellStatistics] REQ-20: numbers have separators, a tiny share its lower limit") {
+	CHECK(EditorTileMapCellStatistics::format_number(0) == "0");
+	CHECK(EditorTileMapCellStatistics::format_number(999) == "999");
+	CHECK(EditorTileMapCellStatistics::format_number(1000) == "1,000");
+	CHECK(EditorTileMapCellStatistics::format_number(1250) == "1,250");
+	CHECK(EditorTileMapCellStatistics::format_number(160000) == "160,000");
+	CHECK(EditorTileMapCellStatistics::format_number(1234567) == "1,234,567");
+
+	CHECK(EditorTileMapCellStatistics::format_share(0.4) == "40.0 %");
+	CHECK(EditorTileMapCellStatistics::format_share(1250.0 / 1500.0) == "83.3 %");
+	CHECK(EditorTileMapCellStatistics::format_share(1.0) == "100.0 %");
+	CHECK(EditorTileMapCellStatistics::format_share(0.0) == "0.0 %");
+	CHECK(EditorTileMapCellStatistics::format_share(0.0006) == "0.1 %");
+	CHECK(EditorTileMapCellStatistics::format_share(0.0004) == "< 0.1 %");
+}
+
+TEST_CASE("[EditorTileMapCellStatistics] REQ-3, REQ-5, REQ-11: names of sources and tiles") {
+	Ref<TileSet> tile_set = make_forest();
+	const Ref<TileSetAtlasSource> forest = tile_set->get_source(0);
+	forest->get_texture()->set_path("res://cell_statistics_forest.png");
+	CHECK(EditorTileMapCellStatistics::get_source_name(tile_set, 0) == "cell_statistics_forest.png (ID: 0)");
+	forest->set_name("Forest");
+	CHECK(EditorTileMapCellStatistics::get_source_name(tile_set, 0) == "Forest (ID: 0)");
+	CHECK(EditorTileMapCellStatistics::get_source_name(Ref<TileSet>(), 1) == "Source 1");
+
+	CHECK(EditorTileMapCellStatistics::get_tile_name(tile_set, TileMapCell(0, WATER, 0)) == "(2, 0)");
+	CHECK(EditorTileMapCellStatistics::get_tile_name(tile_set, TileMapCell(0, GRASS, 1)) == "(0, 0), alternative 1");
+	CHECK(EditorTileMapCellStatistics::get_tile_name(Ref<TileSet>(), TileMapCell(0, TREE, 0)) == "(1, 0)");
+
+	Ref<PackedScene> scene;
+	scene.instantiate();
+	scene->set_path("res://cell_statistics_house.tscn");
+	Ref<TileSetScenesCollectionSource> scenes;
+	scenes.instantiate();
+	scenes->create_scene_tile(scene, 1);
+	tile_set->add_source(scenes, 2);
+	CHECK(EditorTileMapCellStatistics::get_tile_name(tile_set, TileMapCell(2, Vector2i(0, 0), 1)) == "cell_statistics_house.tscn");
+}
+
+TEST_CASE("[SceneTree][EditorTileMapCellStatistics] REQ-9, REQ-10, REQ-11: the TileSets of the open scenes that show the cells") {
+	const Ref<TileMapCells> cells = make_level();
+	Ref<TileSet> forest = make_forest();
+	forest->set_path("res://cell_statistics_forest.tres");
+	Ref<TileSet> winter = make_forest();
+	winter->set_path("res://cell_statistics_winter.tres");
+
+	Node *front = memnew(Node);
+	Node *group = memnew(Node);
+	front->add_child(group);
+	Node *other = memnew(Node);
+	Node *closed = memnew(Node);
+	// Shared in another order than they stand in the scene.
+	add_layer(closed, "Closed", cells, make_forest());
+	add_layer(other, "Other", cells, winter);
+	add_layer(front, "GroundShadow", cells, forest);
+	add_layer(group, "Ground", cells, forest);
+	add_layer(front, "GroundWinter", cells, winter);
+	add_layer(front, "NoTileSet", cells, Ref<TileSet>());
+
+	LocalVector<EditorTileMapCellStatistics::ShownWith> entries = EditorTileMapCellStatistics::find_shown_with(cells, { front, other });
+	REQUIRE(entries.size() == 2);
+	CHECK(entries[0].tile_set == forest);
+	CHECK(entries[0].get_text() == "cell_statistics_forest.tres (Ground, GroundShadow)");
+	CHECK(entries[1].get_text() == "cell_statistics_winter.tres (GroundWinter, Other)");
+
+	// The other scene in front: its TileSet comes first.
+	entries = EditorTileMapCellStatistics::find_shown_with(cells, { other, front });
+	REQUIRE(entries.size() == 2);
+	CHECK(entries[0].get_text() == "cell_statistics_winter.tres (Other, GroundWinter)");
+
+	CHECK(EditorTileMapCellStatistics::find_shown_with(cells, {}).is_empty());
+	memdelete(front);
+	memdelete(other);
+	memdelete(closed);
+}
+
+TEST_CASE("[Editor][EditorTileMapCellStatistics] REQ-12: the missing tiles stand first in the list") {
+	Ref<TileSet> tile_set = make_forest();
+	tile_set->set_path("res://cell_statistics_missing.tres");
+	Ref<TileSetAtlasSource> forest = tile_set->get_source(0);
+	forest->set_name("Forest");
+	forest->remove_tile(WATER);
+	TileMapLayer *layer = add_layer(SceneTree::get_singleton()->get_root(), "Ground", make_level(), tile_set);
+	EditorTileMapCellStatistics *section = show_section(layer);
+
+	const Tree *list = get_list(section);
+	REQUIRE(list);
+	REQUIRE(list->get_root());
+	REQUIRE(list->get_root()->get_child_count() == 3);
+	TreeItem *missing = list->get_root()->get_child(0);
+	CHECK(missing->get_text(0) == "Not in cell_statistics_missing.tres");
+	CHECK(missing->get_text(1) == "100");
+	CHECK(missing->get_text(2) == "8.0 %");
+	REQUIRE(missing->get_child_count() == 1);
+	CHECK(missing->get_child(0)->get_text(0) == "Source 0, (2, 0)");
+	TreeItem *source = list->get_root()->get_child(1);
+	CHECK(source->get_text(0) == "Forest (ID: 0)");
+	CHECK(source->get_text(1) == "800");
+	CHECK(source->get_text(2) == "64.0 %");
+	REQUIRE(source->get_child_count() == 2);
+	CHECK(source->get_child(0)->get_tooltip_text(0).begins_with("Forest (ID: 0), tile (0, 0)\n500 cells, 40.0 %"));
+
+	memdelete(section);
+	memdelete(layer);
+}
+
+TEST_CASE("[Editor][EditorTileMapCellStatistics] REQ-19: more than 12 rows scroll") {
+	Ref<TileSet> tile_set;
+	tile_set.instantiate();
+	add_atlas_source(tile_set, 0, Vector2i(214, 1));
+	Ref<TileMapCells> cells;
+	cells.instantiate();
+	for (int i = 0; i < 11; i++) {
+		cells->set_cell(Vector2i(i, 0), 0, Vector2i(i, 0));
+	}
+	TileMapLayer *layer = add_layer(SceneTree::get_singleton()->get_root(), "Ground", cells, tile_set);
+	EditorTileMapCellStatistics *section = show_section(layer);
+	const Tree *list = get_list(section);
+	REQUIRE(list);
+	CHECK_FALSE(list->is_v_scroll_enabled()); // The source and 11 tiles.
+	const real_t height = list->get_custom_minimum_size().height;
+	CHECK(height > 0);
+	memdelete(section);
+
+	for (int i = 11; i < 214; i++) {
+		cells->set_cell(Vector2i(i, 0), 0, Vector2i(i, 0));
+	}
+	section = show_section(layer);
+	list = get_list(section);
+	REQUIRE(list);
+	CHECK(list->is_v_scroll_enabled());
+	CHECK(list->get_custom_minimum_size().height == height);
+	memdelete(section);
+	memdelete(layer);
+}
+
+TEST_CASE("[Editor][EditorTileMapCellStatistics] REQ-23: counts at most twice per second, and never while folded or hidden") {
+	SceneTree *scene_tree = SceneTree::get_singleton();
+	const Ref<TileMapCells> cells = make_level();
+	TileMapLayer *layer = add_layer(scene_tree->get_root(), "Ground", cells, make_forest());
+	scene_tree->process(0.0);
+	EditorTileMapCellStatistics *section = show_section(layer);
+	CHECK(section->get_count_total() == 1);
+
+	// 100 changed cells are one count, after a moment.
+	paint_100_cells(cells, 40);
+	CHECK(section->get_count_total() == 1);
+	scene_tree->process(0.6);
+	CHECK(section->get_count_total() == 2);
+	scene_tree->process(0.6);
+	CHECK(section->get_count_total() == 2);
+
+	section->fold();
+	paint_100_cells(cells, 41);
+	scene_tree->process(0.6);
+	CHECK(section->get_count_total() == 2);
+	section->expand();
+	scene_tree->process(0.6);
+	CHECK(section->get_count_total() == 3);
+
+	section->hide();
+	paint_100_cells(cells, 42);
+	scene_tree->process(0.6);
+	CHECK(section->get_count_total() == 3);
+	section->show();
+	scene_tree->process(0.6);
+	CHECK(section->get_count_total() == 4);
+
+	memdelete(section);
+	memdelete(layer);
+}
+
+TEST_CASE("[Editor][EditorTileMapCellStatistics] REQ-6: the fold state is kept in the project metadata of the editor") {
+	TileMapLayer *layer = add_layer(SceneTree::get_singleton()->get_root(), "Ground", make_level(), make_forest());
+	EditorTileMapCellStatistics *section = show_section(layer);
+	CHECK_FALSE(section->is_folded());
+	section->fold();
+	CHECK(bool(EditorSettings::get_singleton()->get_project_metadata("editor_metadata", "tile_cell_statistics_folded", false)));
+	memdelete(section);
+
+	section = show_section(layer);
+	CHECK(section->is_folded());
+	CHECK(section->get_count_total() == 0);
+	section->expand();
+	memdelete(section);
+	memdelete(layer);
 }
 
 } // namespace TestTileMapCellStatistics
