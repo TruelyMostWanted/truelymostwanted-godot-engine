@@ -58,7 +58,8 @@ struct ErrorText {
 	Vector<String> texts;
 
 	static void _on_error(void *p_self, const char *p_func, const char *p_file, int p_line, const char *p_error, const char *p_message, bool p_editor_notify, ErrorHandlerType p_type) {
-		static_cast<ErrorText *>(p_self)->texts.push_back(String::utf8(p_message));
+		// `ERR_PRINT()` gives its text as the error, without a message.
+		static_cast<ErrorText *>(p_self)->texts.push_back(String::utf8(p_message[0] != 0 ? p_message : p_error));
 	}
 
 	ErrorText() {
