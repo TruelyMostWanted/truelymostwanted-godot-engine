@@ -498,6 +498,7 @@ TEST_CASE("[Parquet][Format] A table without records keeps its columns") {
 	written.columns.push_back(ParquetFormat::make_column("item_name", Variant::STRING));
 	written.columns.push_back(ParquetFormat::make_column("level", Variant::INT));
 	written.columns.push_back(ParquetFormat::make_column("price", Variant::INT));
+	written.records_per_group = 65536; // The file holds it as `truely.records_per_group`.
 	LocalVector<uint8_t> bytes;
 	REQUIRE(ParquetFormat::encode_file_end(written, bytes) == OK);
 	REQUIRE(bytes.size() == sizeof(own_empty_file) - 4);
@@ -509,6 +510,7 @@ TEST_CASE("[Parquet][Format] A table without records keeps its columns") {
 	check_same_footer(footer, written);
 	CHECK(footer.groups.is_empty());
 	CHECK(footer.record_count == 0);
+	CHECK(footer.records_per_group == 65536);
 }
 
 TEST_CASE("[Parquet][Format] What cannot be written is refused and appends nothing") {

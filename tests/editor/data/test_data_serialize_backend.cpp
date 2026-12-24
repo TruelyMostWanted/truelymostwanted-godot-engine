@@ -894,7 +894,14 @@ TEST_CASE("[Editor][DataSerializeBackend] Serialize As writes the bytes of the c
 			// The dialog refuses what the call refuses, with its message.
 			CHECK_MESSAGE((err == OK) == direct->is_ok(), label, ": ", message);
 			if (!direct->is_ok()) {
-				CHECK_MESSAGE(message == direct->get_error_message(), label);
+				String refusal = direct->get_error_message();
+				if (format.name == "Parquet") {
+					// The dialog refuses while it plans in memory: its message names the format, the one of the call names the file.
+					const String place = vformat("Writing \"%s\": ", path_b);
+					CHECK_MESSAGE(refusal.begins_with(place), label, ": ", refusal);
+					refusal = "Writing Parquet: " + refusal.trim_prefix(place);
+				}
+				CHECK_MESSAGE(message == refusal, label);
 			} else if (err == OK) {
 				CHECK_MESSAGE(FileAccess::get_file_as_bytes(path_a) == FileAccess::get_file_as_bytes(path_b), label);
 				const Ref<DataResult> back = types[i].get_type() == Variant::NIL ? DataSerializeBackend::read_plain(format, path_a, options) : DataSerializeBackend::read_file(format, path_a, types[i], options, Ref<Resource>());
