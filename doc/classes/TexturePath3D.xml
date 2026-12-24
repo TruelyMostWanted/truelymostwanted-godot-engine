@@ -54,7 +54,7 @@
 				vec3 camera = (inverse(MODELVIEW_MATRIX) * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 				vec3 side = normalize(cross(VERTEX - camera, CUSTOM0.xyz));
 				VERTEX += CUSTOM0.w * side;
-				NORMAL = normalize(cross(CUSTOM0.xyz, side));
+				NORMAL = normalize(cross(side, CUSTOM0.xyz));
 			}
 
 			void fragment() {
