@@ -739,6 +739,27 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] transition_to: the old stream e
 	memdelete(player);
 }
 
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] transition_to: an old stream that ends during a crossfade is let go at once (REQ-14, REQ-24)") {
+	SpeakerMixer mixer;
+	Ref<AudioStreamWAV> calm = make_wav(0.05);
+	Ref<AudioStreamWAV> fight = make_wav(10.0);
+	AudioStreamPlayer *player = make_player<AudioStreamPlayer>(calm);
+	player->play();
+	const Ref<AudioStreamPlayback> calm_playback = player->get_stream_playback();
+
+	player->transition_to(fight, make_transition(AudioStreamTransition::MODE_CROSSFADE, 100.0f, 0.5f));
+	frame(0.6);
+	CHECK(player->get_fade_gain() == doctest::Approx(1.0));
+	CHECK(player->is_fading()); // The old stream still plays.
+	REQUIRE(mix_to_end(mixer, calm_playback));
+	frame(0.1);
+	CHECK_FALSE(player->is_fading()); // Long before the end of its fade out.
+	CHECK(player->is_playing());
+	CHECK(player->get_stream() == fight);
+
+	memdelete(player);
+}
+
 TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] transition_to: a new stream shorter than its fade in ends as always, and the old one stops too (REQ-10, REQ-16)") {
 	SpeakerMixer mixer;
 	Ref<AudioStreamWAV> calm = make_wav(10.0);
