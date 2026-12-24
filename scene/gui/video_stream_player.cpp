@@ -253,6 +253,7 @@ void VideoStreamPlayer::_notification(int p_notification) {
 			const double step = get_process_delta_time() * speed_scale;
 			if (change != nullptr) {
 				_process_change(step);
+				_show_change();
 				return;
 			}
 
@@ -272,15 +273,16 @@ void VideoStreamPlayer::_notification(int p_notification) {
 		} break;
 
 		case NOTIFICATION_DRAW: {
-			if (texture.is_null() || !_is_drawing_itself()) {
+			const Ref<Texture2D> picture = get_shown_picture();
+			if (picture.is_null() || !_is_drawing_itself()) {
 				return;
 			}
-			if (texture->get_width() == 0) {
+			if (picture->get_width() == 0) {
 				return;
 			}
 
 			Size2 s = expand ? get_size() : texture_size;
-			draw_texture_rect(texture, Rect2(Point2(), s), false);
+			draw_texture_rect(picture, Rect2(Point2(), s), false);
 		} break;
 
 		case NOTIFICATION_SUSPENDED:
@@ -319,7 +321,9 @@ void VideoStreamPlayer::texture_changed(const Ref<Texture2D> &p_texture) {
 	if (size_changed) {
 		_update_target_error();
 	}
-	_write_new_picture();
+	if (get_shown_picture() == texture) {
+		_write_new_picture(); // The picture of a change is written once per frame, when it is mixed.
+	}
 
 	if (!size_changed) {
 		return;
@@ -391,6 +395,7 @@ void VideoStreamPlayer::_connect_film() {
 		}
 	}
 
+	_mix_pictures();
 	_update_target_error();
 	_refresh_target();
 
@@ -697,25 +702,27 @@ void VideoStreamPlayer::transition_to(const Ref<VideoStream> &p_stream, const Re
 	if (transition.is_valid()) {
 		// Copied, so an edit of the file counts from the next change on.
 		new_change->mode = transition->get_mode();
-		new_change->color = transition->get_color();
 		new_change->fade_out_duration = transition->get_fade_out_duration();
 		new_change->fade_in_duration = new_change->mode == VideoStreamTransition::MODE_FADE_OUT_IN ? transition->get_fade_in_duration() : transition->get_duration();
-		if (new_change->mode == VideoStreamTransition::MODE_SHADER) {
-			if (transition->is_material_usable()) {
-				new_change->material = transition->get_material();
-			} else {
-				new_change->mode = VideoStreamTransition::MODE_CROSSFADE;
-				ERR_PRINT("The material of the transition is missing or has no texture_blit shader. A crossfade is used.");
-			}
+		if (new_change->mode == VideoStreamTransition::MODE_SHADER && !transition->is_material_usable()) {
+			new_change->mode = VideoStreamTransition::MODE_CROSSFADE;
+			ERR_PRINT("The material of the transition is missing or has no texture_blit shader. A crossfade is used.");
 		}
 	}
+	new_change->mixer.setup(new_change->mode, transition.is_valid() ? transition->get_color() : Color(), transition.is_valid() ? transition->get_material() : Ref<ShaderMaterial>());
 	new_change->from_nothing = nothing_plays;
+	new_change->old_texture = texture;
+	if (get_shown_picture() != texture) {
+		new_change->old_picture = get_shown_picture(); // The change before does not write into it any more.
+	}
 	// A third film: the picture of this moment stands still, and both films end.
 	new_change->is_frozen = change != nullptr && change->is_mixed();
 
 	_free_change(change);
 	change = new_change;
 	change_id++;
+	_copy_old_picture();
+	queue_redraw();
 	if (change->is_frozen) {
 		track->playback->set_paused(true); // Closed when the new film starts, until then its picture stays.
 	}
@@ -893,6 +900,8 @@ void VideoStreamPlayer::_process_change(double p_step) {
 		}
 	}
 
+	_copy_old_picture();
+
 	if (change->next_track == nullptr) {
 		const bool is_through_color = change->mode == VideoStreamTransition::MODE_FADE_OUT_IN;
 		const bool is_first_half = is_through_color && !change->is_started;
@@ -933,6 +942,54 @@ void VideoStreamPlayer::_process_change(double p_step) {
 	}
 }
 
+// To be called after each picture of the old film, also while the new one is not there yet.
+void VideoStreamPlayer::_copy_old_picture() {
+	if (change->is_frozen || change->from_nothing || change->old_texture.is_null()) {
+		return;
+	}
+	const VideoTrack *old_film = change->is_started && !change->backwards ? change->old_track : track;
+	const Size2i size = change->old_texture->get_size();
+	if (old_film == nullptr || size.width <= 0 || size.height <= 0) {
+		return;
+	}
+	if (change->old_picture.is_null() || (old_film->playback.is_valid() && old_film->playback->is_playing())) {
+		VideoTransitionMixer::copy(change->old_texture, size, change->old_picture);
+	}
+}
+
+void VideoStreamPlayer::_mix_pictures() {
+	if (change == nullptr || !_has_picture()) {
+		return;
+	}
+	if (change->is_started && !change->backwards) {
+		change->new_texture = texture;
+	}
+	if (change->has_mixed_picture()) {
+		change->mixer.mix(change->old_picture, change->new_texture, change->progress, texture_size, change->mixed_picture);
+	}
+}
+
+// Shows the pictures of a running change, once per frame.
+void VideoStreamPlayer::_show_change() {
+	_mix_pictures();
+	if (get_shown_picture() != texture) {
+		queue_redraw();
+		_write_new_picture();
+	}
+}
+
+Ref<Texture2D> VideoStreamPlayer::get_shown_picture() const {
+	Ref<Texture2D> picture;
+	if (change != nullptr) {
+		if (change->has_mixed_picture()) {
+			picture = change->mixed_picture;
+		} else if (!change->is_started && !change->from_nothing) {
+			picture = change->old_picture;
+		}
+	}
+	return picture.is_valid() ? picture : texture;
+}
+
 void VideoStreamPlayer::_unfreeze_film() {
 	if (change->is_frozen) {
 		change->is_frozen = false;
@@ -966,6 +1023,8 @@ void VideoStreamPlayer::_drop_change() {
 	track->gain = 1.0f;
 	AudioServer::get_singleton()->unlock();
 	_free_change(ended_change);
+	queue_redraw();
+	_write_new_picture();
 }
 
 // Another call ends the change: only the new film counts, also if it has not started. Returns false if there was no change.
@@ -1428,7 +1487,7 @@ void VideoStreamPlayer::_write_target(bool p_setup) {
 		const TypedArray<RID> white = { RID() }; // The renderer takes white for an empty source.
 		rs->texture_drawable_blit_rect(targets, target_rect, copy_material, Color(0, 0, 0, 0), white);
 	}
-	const TypedArray<RID> video = { texture->get_rid() };
+	const TypedArray<RID> video = { get_shown_picture()->get_rid() };
 	rs->texture_drawable_blit_rect(targets, video_rect, copy_material, Color(1, 1, 1, 1), video);
 	if (target->get_use_mipmaps()) {
 		target->generate_mipmaps();

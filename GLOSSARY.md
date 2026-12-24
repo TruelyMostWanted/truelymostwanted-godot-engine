@@ -641,6 +641,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 **VideoStreamTransitions** / **VideoStreamTransitionRule** (#1417, #2575): the list of all changes between films of a game (**video/transitions/default_list**, with a list per feature tag) or of one player. A rule names the old file, the new file and a `VideoStreamTransition`; an empty side fits any film, the closest rule counts. No film is opened. Files: `scene/resources/video_stream_transitions.*`, `scene/resources/video_stream_transition_rule.*`, `editor/export/editor_export_platform.cpp` (the list in an export). Wiki: [Video-Transitions](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Video-Transitions).
 
+**VideoTransitionMixer** (#1417, #2577): C++ only, mixes the pictures of two films into one `DrawableTexture2D` for a mode and a progress of `VideoStreamTransition`: crossfade, through a color, own shader. Used by `VideoStreamPlayer` during a change. Files: `scene/resources/video_transition_mixer.*`.
+
 **VideoStreamWebm** (#200): WebM (VP8/VP9, alpha, seeking) video stream loadable at run time, carried from godotengine/godot#119299, experimental. Files: `modules/webm/`. Wiki: [WebM-Video](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/WebM-Video), [Video-Files](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Video-Files).
 
 ### W
