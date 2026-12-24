@@ -115,6 +115,7 @@
 #include "editor/inspector/tool_button_editor_plugin.h"
 #include "editor/inspector/video_command_editor_plugin.h"
 #include "editor/inspector/video_stream_playlist_editor_plugin.h"
+#include "editor/inspector/video_stream_transitions_editor_plugin.h"
 #include "editor/plugins/pck_extract_editor_plugin.h"
 #include "editor/plugins/transition_template_editor_plugin.h"
 #include "editor/scene/2d/camera_2d_editor_plugin.h"
@@ -343,6 +344,7 @@ void register_editor_types() {
 	EditorPlugins::add_by_type<TransitionTemplateEditorPlugin>();
 	EditorPlugins::add_by_type<VideoCommandEditorPlugin>();
 	EditorPlugins::add_by_type<VideoStreamPlaylistEditorPlugin>();
+	EditorPlugins::add_by_type<VideoStreamTransitionsEditorPlugin>();
 	EditorPlugins::add_by_type<VirtualJoystickEditorPlugin>();
 
 	// Node2D-based editor plugins.

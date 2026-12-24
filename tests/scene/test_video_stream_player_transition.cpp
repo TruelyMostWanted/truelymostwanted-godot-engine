@@ -182,6 +182,12 @@ static Ref<Film> make_film(int p_side = 0, double p_length = 100.0) {
 	return film;
 }
 
+static Ref<Film> make_sized_film(const Size2i &p_size, double p_length = 100.0) {
+	const Ref<Film> film = make_film(0, p_length);
+	film->size = p_size;
+	return film;
+}
+
 static Ref<VideoStreamTransition> make_transition(VideoStreamTransition::Mode p_mode, float p_duration = 1.0f, float p_fade_in_duration = 1.0f) {
 	Ref<VideoStreamTransition> transition;
 	transition.instantiate();
@@ -244,6 +250,19 @@ static bool is_near(double p_value, double p_expected, double p_tolerance = 0.02
 	return Math::abs(p_value - p_expected) <= p_tolerance;
 }
 
+// A change of 0.5 seconds with a shader that fits.
+static Ref<VideoStreamTransition> make_wipe() {
+	Ref<Shader> shader;
+	shader.instantiate();
+	shader->set_code("shader_type texture_blit; uniform float progress; void blit() { COLOR0 = vec4(progress); }");
+	Ref<ShaderMaterial> material;
+	material.instantiate();
+	material->set_shader(shader);
+	const Ref<VideoStreamTransition> wipe = make_transition(VideoStreamTransition::MODE_SHADER, 0.5f);
+	wipe->set_material(material);
+	return wipe;
+}
+
 // The list of the project while it lives.
 struct ProjectList {
 	ProjectList(const String &p_path) {
@@ -255,6 +274,41 @@ struct ProjectList {
 		VideoStreamTransitions::clear_project_list();
 	}
 };
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoStreamTransition] REQ-2 Every frame of a change has a picture") {
+	Ref<VideoStreamTransition> transition;
+	SUBCASE("Cut") {
+		transition = make_transition(VideoStreamTransition::MODE_CUT);
+	}
+	SUBCASE("Crossfade") {
+		transition = make_transition(VideoStreamTransition::MODE_CROSSFADE, 0.5f);
+	}
+	SUBCASE("Through a color") {
+		transition = make_transition(VideoStreamTransition::MODE_FADE_OUT_IN, 0.25f, 0.25f);
+	}
+	SUBCASE("Shader") {
+		transition = make_wipe();
+	}
+
+	Ref<DrawableTexture2D> screen;
+	screen.instantiate();
+	Player player(make_sized_film(Size2i(16, 8)));
+	player.node->set_target_texture(screen);
+	const Ref<Film> new_film = make_sized_film(Size2i(16, 8));
+	new_film->late_updates = 4;
+	player.node->transition_to(new_film, transition);
+	int frames = 0;
+	for (; player.node->is_transitioning() && frames < 100; frames++) {
+		REQUIRE(player.node->get_shown_picture().is_valid());
+		CHECK(player.node->get_shown_picture()->get_size() == Size2(16, 8));
+		CHECK(screen->get_size() == Size2(16, 8));
+		next_frames();
+	}
+	CHECK(frames > 1);
+	CHECK(frames < 100);
+	CHECK(player.node->get_stream() == new_film);
+	CHECK(player.node->get_shown_picture() == new_film->playback->texture);
+}
 
 TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoStreamTransition] REQ-10 A cut shows the new film at once") {
 	SpeakerMixer mixer;
@@ -326,6 +380,52 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoStreamTransition] REQ-11 T
 	player.count_frames();
 	CHECK(get_levels(mixer).is_equal_approx(Vector2(0, 1)));
 	CHECK(player.log->take() == "stream_changed, transition_finished");
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoStreamTransition] REQ-12 Through a color, the player never has both films") {
+	const Ref<Film> old_film = make_sized_film(Size2i(16, 8));
+	const Ref<Film> new_film = make_sized_film(Size2i(32, 32));
+	Player player(old_film);
+
+	player.node->transition_to(new_film, make_transition(VideoStreamTransition::MODE_FADE_OUT_IN, 0.25f, 0.25f));
+	int frames_of_old_film = 0;
+	for (int i = 0; player.node->is_transitioning() && i < 100; i++) {
+		CHECK(old_film->is_open() != new_film->is_open());
+		CHECK(player.node->get_shown_picture()->get_size() == Size2(old_film->is_open() ? old_film->size : new_film->size));
+		if (i > 0) {
+			CHECK(player.node->get_shown_picture() != old_film->playback->texture);
+			CHECK(player.node->get_shown_picture() != new_film->playback->texture);
+		}
+		frames_of_old_film += old_film->is_open() ? 1 : 0;
+		next_frames();
+	}
+	CHECK(is_near(frames_of_old_film, 5, 1));
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoStreamTransition] REQ-13 An own shader mixes both films, and its material stays as it is") {
+	SpeakerMixer mixer;
+	const Ref<Film> old_film = make_film(0);
+	const Ref<Film> new_film = make_film(1);
+	const Ref<VideoStreamTransition> wipe = make_wipe();
+	Player player(old_film);
+	Player other_player(make_film(0));
+
+	player.node->transition_to(new_film, wipe);
+	next_frames(3);
+	other_player.node->transition_to(make_film(1), wipe);
+	next_frames(2);
+	CHECK(old_film->is_open());
+	CHECK(new_film->is_open());
+	CHECK(player.node->get_shown_picture() != other_player.node->get_shown_picture());
+	CHECK(player.node->get_video_texture() == new_film->playback->texture); // Never the mixed one.
+	CHECK(player.node->get_shown_picture() != new_film->playback->texture);
+	CHECK(wipe->get_material()->get_shader_parameter("progress").get_type() == Variant::NIL);
+
+	other_player.node->stop();
+	const Vector2 levels = get_levels(mixer);
+	CHECK(is_near(levels.x, Math::SQRT12));
+	CHECK(is_near(levels.y, Math::SQRT12));
+	CHECK(is_near(player.count_frames(), 5, 1));
 }
 
 TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoStreamTransition] REQ-14 Times are seconds, and 0 means at once") {
@@ -441,6 +541,48 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoStreamTransition] REQ-18 A
 	player.count_frames();
 	CHECK(player.node->get_stream() == second);
 	CHECK(get_levels(mixer).is_equal_approx(Vector2(1, 0)));
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoStreamTransition] REQ-18 The picture of the moment stands still for a third film") {
+	Player player(make_sized_film(Size2i(16, 8)));
+	const Ref<Film> second = make_sized_film(Size2i(32, 32));
+	player.node->transition_to(second);
+	next_frames(5);
+	const Ref<Texture2D> picture = player.node->get_shown_picture();
+	REQUIRE(picture.is_valid());
+	CHECK(picture != second->playback->texture);
+
+	SUBCASE("A film that comes late") {
+		const Ref<Film> third = make_sized_film(Size2i(8, 8));
+		third->late_updates = 4;
+		player.node->transition_to(third, make_transition(VideoStreamTransition::MODE_CUT));
+		CHECK(player.node->get_shown_picture() == picture);
+		next_frames(2);
+		CHECK(player.node->get_shown_picture() == picture);
+		CHECK(player.node->get_stream() == second);
+		player.count_frames();
+		CHECK(player.node->get_shown_picture() == third->playback->texture);
+	}
+
+	SUBCASE("A crossfade") {
+		player.node->transition_to(make_sized_film(Size2i(8, 8)));
+		CHECK(player.node->get_shown_picture() != picture); // Mixed out of it.
+		CHECK(player.node->get_shown_picture()->get_size() == Size2(8, 8));
+		CHECK(picture->get_size() == Size2(32, 32));
+	}
+
+	SUBCASE("Through a color, and a fourth film") {
+		player.node->transition_to(make_sized_film(Size2i(8, 8)), make_transition(VideoStreamTransition::MODE_FADE_OUT_IN, 0.5f, 0.5f));
+		CHECK(player.node->get_shown_picture() == picture);
+		next_frames(2);
+		const Ref<Texture2D> darker_picture = player.node->get_shown_picture();
+		CHECK(darker_picture != picture);
+		CHECK(darker_picture->get_size() == Size2(32, 32));
+		const Ref<Film> fourth = make_film();
+		fourth->late_updates = 4;
+		player.node->transition_to(fourth);
+		CHECK(player.node->get_shown_picture() == darker_picture);
+	}
 }
 
 TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoStreamTransition] REQ-19 A change that is turned around runs backwards") {
@@ -647,6 +789,34 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoStreamTransition] REQ-22 O
 	CHECK(get_levels(mixer).is_equal_approx(Vector2(0, is_new_film_heard ? 1 : 0)));
 }
 
+TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoStreamTransition] REQ-23 If the old film ends early, its last picture stays") {
+	const Ref<Film> old_film = make_sized_film(Size2i(16, 8), 0.2);
+	const Ref<Film> new_film = make_sized_film(Size2i(32, 32));
+	Player player(old_film);
+
+	SUBCASE("During the change") {
+		player.node->transition_to(new_film);
+		next_frames(8);
+		CHECK_FALSE(old_film->is_open());
+		CHECK(player.node->is_transitioning());
+		CHECK(player.node->get_shown_picture() != new_film->playback->texture);
+		CHECK(player.node->get_shown_picture()->get_size() == Size2(32, 32));
+	}
+
+	SUBCASE("Before the new film has a picture") {
+		new_film->late_updates = 8;
+		player.node->transition_to(new_film);
+		next_frames(6);
+		CHECK_FALSE(old_film->is_open());
+		CHECK(player.node->get_stream() == old_film);
+		CHECK(player.node->get_shown_picture() != old_film->playback->texture); // A copy: a closed film may lose its picture.
+		CHECK(player.node->get_shown_picture()->get_size() == Size2(16, 8));
+	}
+	CHECK(player.count_frames() < 100);
+	CHECK(player.node->get_shown_picture() == new_film->playback->texture);
+	CHECK(player.log->take() == "stream_changed, transition_finished");
+}
+
 TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoStreamTransition] REQ-24 If nothing plays, the new film comes without a wait") {
 	SpeakerMixer mixer;
 	Player player;
@@ -790,6 +960,39 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoStreamTransition] REQ-27 R
 	CHECK(is_near(other_player.count_frames(), 20, 1));
 }
 
+TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoStreamTransition] REQ-37 The size of the new film counts from its start on") {
+	const Ref<Film> old_film = make_sized_film(Size2i(16, 8));
+	const Ref<Film> new_film = make_sized_film(Size2i(32, 48));
+	Player player(old_film);
+	Ref<DrawableTexture2D> screen;
+	screen.instantiate();
+	player.node->set_output_mode(VideoStreamPlayer::OUTPUT_MODE_DIRECT_AND_TEXTURE);
+	player.node->set_target_texture(screen);
+	CHECK(player.node->get_minimum_size() == Size2(16, 8));
+
+	SUBCASE("Crossfade, there and back") {
+		player.node->transition_to(new_film);
+		CHECK(player.node->get_minimum_size() == Size2(32, 48));
+		CHECK(player.node->get_shown_picture()->get_size() == Size2(32, 48));
+		CHECK(screen->get_size() == Size2(32, 48));
+		next_frames(5);
+		player.node->transition_to(old_film);
+		CHECK(player.node->get_minimum_size() == Size2(16, 8));
+		CHECK(player.node->get_shown_picture()->get_size() == Size2(16, 8));
+		CHECK(screen->get_size() == Size2(16, 8));
+	}
+
+	SUBCASE("Through a color") {
+		player.node->transition_to(new_film, make_transition(VideoStreamTransition::MODE_FADE_OUT_IN, 0.25f, 0.25f));
+		next_frames(3);
+		CHECK(player.node->get_minimum_size() == Size2(16, 8));
+		CHECK(screen->get_size() == Size2(16, 8));
+		next_frames(4);
+		CHECK(player.node->get_minimum_size() == Size2(32, 48));
+		CHECK(screen->get_size() == Size2(32, 48));
+	}
+}
+
 TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoStreamTransition] REQ-39 After an error the old film goes on") {
 	SpeakerMixer mixer;
 	const Ref<Film> old_film = make_film();
@@ -836,6 +1039,9 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoStreamTransition] REQ-39 A
 	}
 	REQUIRE(texts.size() == 1);
 	CHECK(texts[0] == "The material of the transition is missing or has no texture_blit shader. A crossfade is used.");
+	next_frames();
+	CHECK(player.node->is_transitioning());
+	CHECK(player.node->get_shown_picture() != player.node->get_video_texture());
 	CHECK(is_near(player.count_frames(), 10, 1));
 
 	VideoStreamPlayer *outside = memnew(VideoStreamPlayer);
@@ -909,6 +1115,7 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoStreamTransition] REQ-50 W
 	CHECK(film->times_opened == 1);
 	CHECK_FALSE(player.node->is_transitioning());
 	CHECK(player.node->get_video_texture() == film->playback->texture);
+	CHECK(player.node->get_shown_picture() == film->playback->texture); // Nothing is mixed.
 	CHECK(player.log->take().is_empty());
 }
 
@@ -923,6 +1130,8 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoStreamTransition] REQ-52 I
 		CHECK_FALSE(short_film->is_open());
 		CHECK(player.node->is_playing());
 		CHECK(player.node->get_video_texture() == short_film->playback->texture);
+		CHECK(player.node->get_shown_picture() != short_film->playback->texture);
+		CHECK(player.node->get_shown_picture()->get_size() == Size2(16, 16));
 		CHECK(is_near(player.count_frames(), 10, 1));
 		CHECK_FALSE(player.node->is_playing());
 		CHECK(player.log->take() == "stream_changed, transition_finished, not playing, finished");

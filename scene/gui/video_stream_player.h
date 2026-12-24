@@ -36,6 +36,7 @@
 #include "scene/resources/drawable_texture_2d.h"
 #include "scene/resources/video_stream.h"
 #include "scene/resources/video_stream_transition.h"
+#include "scene/resources/video_transition_mixer.h"
 #include "servers/audio/audio_rb_resampler.h"
 
 class BlitMaterial;
@@ -85,8 +86,11 @@ private:
 		VideoTrack *old_track = nullptr; // Plays together with the current film. Only a crossfade and a shader have it.
 		VideoTrack *next_track = nullptr; // Open, but not started: it has no picture yet, or the player is paused.
 		Ref<VideoStream> next_stream; // Until the new film starts.
-		Ref<ShaderMaterial> material;
-		Color color;
+		VideoTransitionMixer mixer;
+		Ref<Texture2D> old_texture; // The own picture of each film.
+		Ref<Texture2D> new_texture;
+		Ref<DrawableTexture2D> old_picture; // A copy, because a film that ends may lose its last picture. Or the still picture of the change before.
+		Ref<DrawableTexture2D> mixed_picture;
 		VideoStreamTransition::Mode mode = VideoStreamTransition::MODE_CROSSFADE;
 		float fade_out_duration = 0.0f;
 		float fade_in_duration = 1.0f; // The whole duration, if the change does not go through a color.
@@ -96,10 +100,9 @@ private:
 		bool from_nothing = false; // No film played before.
 		bool is_frozen = false; // The current film stands still and is silent until the next one starts.
 
+		bool has_mixed_picture() const { return mode != VideoStreamTransition::MODE_CUT && (is_started || (progress > 0.0f && !from_nothing)); }
 		// Whether the picture is neither the old film nor the new one.
-		bool is_mixed() const {
-			return is_frozen || (mode != VideoStreamTransition::MODE_CUT && (is_started || (progress > 0.0f && !from_nothing)));
-		}
+		bool is_mixed() const { return is_frozen || has_mixed_picture(); }
 	};
 
 	VideoTrack *track = nullptr; // The current film: `stream` and all that belongs to it. Never null.
@@ -158,6 +161,9 @@ private:
 	void _refresh_target();
 	void _write_new_picture();
 	void _write_unreported_picture();
+	void _copy_old_picture();
+	void _mix_pictures();
+	void _show_change();
 	void _write_target(bool p_setup);
 
 	void _play(bool p_new_start);
@@ -261,6 +267,8 @@ public:
 	void set_output_mode(OutputMode p_mode);
 	OutputMode get_output_mode() const;
 
+	// Internal: the picture that the player and its target texture show. During a change, it is not the one of the film.
+	Ref<Texture2D> get_shown_picture() const;
 	// Internal: where the whole video lies in a target texture. As large as possible, in the middle.
 	static Rect2i get_fitted_rect(const Size2i &p_video_size, const Size2i &p_target_size);
 
