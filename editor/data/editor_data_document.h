@@ -181,7 +181,7 @@ public:
 	static bool is_too_large(const Ref<Resource> &p_resource);
 	// The text of the docks for a file that is too large: its size, its limit and the Editor Setting that sets it.
 	static String get_too_large_hint(const String &p_format, int64_t p_file_size);
-	// A data file that has no document because of its size. The docks say so; the Script tab opens it as plain text.
+	// A data file that has no document because of its size. The docks and the Script tab say so (LargeFileNotice).
 	static bool is_above_document_limit(const String &p_path);
 	// Opened with the file on double-click in the Tables dock (#420, #823): every CSV (also a path CSV), INI files with numbered
 	// sections, a record with plain values (a table of one row), a list of records with a shared key, at least two XML elements

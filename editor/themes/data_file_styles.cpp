@@ -214,12 +214,15 @@ void DataFileStyles::populate(const Ref<EditorTheme> &p_theme, const EditorTheme
 			{ "FileDataTabButton", clear, p.text_dim, p.title, p.text_strong },
 			{ "FileDataModeButton", p.button, p.text_strong, p.button, p.text_strong },
 			{ "FileDataActiveModeButton", p.primary, p.primary_text, p.primary, p.primary_text },
+			{ "FileDataNoticeButton", p.button, p.text_strong, p.button.darkened(0.12), p.text_strong },
+			{ "FileDataNoticePrimaryButton", p.primary, p.primary_text, p.primary.darkened(0.12), p.primary_text },
 		};
 		for (const auto &button : buttons) {
 			const StringName name = button.name;
 			const bool mode = String(button.name).contains("Mode");
-			const int margin_x = mode ? 10 : 7;
-			const int margin_y = mode ? 4 : 3;
+			const bool wide = mode || String(button.name).contains("Notice"); // The large-file notice (#919).
+			const int margin_x = wide ? 10 : 7;
+			const int margin_y = wide ? 4 : 3;
 			const int box_radius = mode ? 0 : radius;
 			p_theme->set_type_variation(name, "Button");
 			p_theme->set_stylebox("normal", name, _box(button.fill, box_radius, margin_x, margin_y));
@@ -383,6 +386,12 @@ void DataFileStyles::populate(const Ref<EditorTheme> &p_theme, const EditorTheme
 			p_theme->set_type_variation(panel.name, "PanelContainer");
 			p_theme->set_stylebox("panel", panel.name, _box(panel.fill, 0, panel.margin_x, panel.margin_y));
 		}
+		// The large-file notice of the Script tab (#919): the colors of the notice bar with rounded corners and more room.
+		p_theme->set_type_variation("FileDataNoticePanel", "PanelContainer");
+		p_theme->set_stylebox("panel", "FileDataNoticePanel", _box(p.notice_background, radius, 14, 12));
+		p_theme->set_type_variation("FileDataNoticeText", "RichTextLabel");
+		p_theme->set_stylebox("normal", "FileDataNoticeText", _box(clear));
+		p_theme->set_color("default_color", "FileDataNoticeText", p.notice_text);
 		p_theme->set_type_variation("FileDataModeFrame", "PanelContainer");
 		p_theme->set_stylebox("panel", "FileDataModeFrame", _bordered_box(p.border, p.border, radius));
 		p_theme->set_type_variation("FileDataCard", "PanelContainer");
@@ -409,6 +418,7 @@ void DataFileStyles::populate(const Ref<EditorTheme> &p_theme, const EditorTheme
 			{ "FileDataTightRow", "HBoxContainer", 4 }, // Tabs, small buttons side by side.
 			{ "FileDataToolRow", "HBoxContainer", 6 }, // Toolbars and list headers.
 			{ "FileDataFieldRow", "HBoxContainer", 8 },
+			{ "FileDataNoticeRow", "HBoxContainer", 10 }, // The icon and the text of the large-file notice.
 			{ "FileDataListsRow", "HBoxContainer", 12 },
 			{ "FileDataStatusRow", "HBoxContainer", 16 },
 		};
@@ -426,6 +436,7 @@ void DataFileStyles::populate(const Ref<EditorTheme> &p_theme, const EditorTheme
 		} margins[] = {
 			{ "FileDataFilterMargin", 8, 6, 8, 6 }, // The filter line under a list header.
 			{ "FileDataCardMargin", 10, 10, 10, 8 }, // The table inside the Inspector preview card.
+			{ "FileDataNoticeMargin", 20, 20, 20, 20 }, // Around the large-file notice in the Script tab.
 		};
 		for (const auto &margin : margins) {
 			p_theme->set_type_variation(margin.name, "MarginContainer");

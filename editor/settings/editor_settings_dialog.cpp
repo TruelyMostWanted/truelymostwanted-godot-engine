@@ -253,6 +253,13 @@ void EditorSettingsDialog::popup_edit_settings() {
 	_focus_current_search_box();
 }
 
+void EditorSettingsDialog::popup_edit_setting(const String &p_setting) {
+	tabs->set_current_tab(tabs->get_tab_idx_from_control(tab_general));
+	search_box->clear(); // A search of before may hide the section.
+	popup_edit_settings();
+	set_current_section(p_setting.get_base_dir());
+}
+
 void EditorSettingsDialog::set_advanced_mode_enabled(bool p_enabled) {
 	advanced_switch->set_pressed(p_enabled);
 }

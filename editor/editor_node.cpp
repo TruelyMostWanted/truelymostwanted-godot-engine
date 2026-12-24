@@ -1776,6 +1776,8 @@ Error EditorNode::load_resource(const String &p_resource, bool p_ignore_broken_d
 	const StringName catalog_class = LocalizationCatalogEditorPlugin::get_manifest_catalog_class(p_resource);
 	if (catalog_class != StringName()) {
 		res = LocalizationCatalogEditorPlugin::load_catalog(p_resource, catalog_class);
+	} else if (ScriptEditor::get_singleton() && ScriptEditor::get_singleton()->open_large_file(p_resource)) {
+		return OK; // Truely (#919): above its size limit a data file is not read, the Script tab shows a notice.
 	} else if (force_textfile_extensions.has(p_resource.get_extension())) {
 		const String resource_type = ResourceLoader::get_resource_type(p_resource);
 		if (resource_type != "Translation" && ResourceLoader::exists(p_resource, "")) {
