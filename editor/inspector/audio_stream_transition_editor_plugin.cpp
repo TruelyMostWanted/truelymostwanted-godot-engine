@@ -106,6 +106,10 @@ void AudioStreamTransitionPreview::_draw_volume(const PackedVector2Array &p_poin
 	draw_multiline(dashes, p_color, width, true);
 }
 
+String AudioStreamTransitionPreview::get_time_text(float p_seconds) {
+	return vformat(TTR("%s s", "Seconds"), String::num(p_seconds, 2).trim_suffix(".0"));
+}
+
 void AudioStreamTransitionPreview::_draw_picture() {
 	const Size2 size = get_size();
 	draw_rect(Rect2(Point2(), size), get_theme_color(SNAME("dark_color_2"), EditorStringName(Editor)));
@@ -153,7 +157,7 @@ void AudioStreamTransitionPreview::_draw_picture() {
 		}
 		const float x = start + marks[i] * second;
 		draw_line(Point2(x, top - gap), Point2(x, bottom), axis_color, line_width);
-		const String text = vformat(TTR("%s s", "Seconds"), String::num(marks[i], 2));
+		const String text = get_time_text(marks[i]);
 		const float text_width = font->get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x;
 		text_from[i] = x - text_width * 0.5f;
 		text_to[i] = x + text_width * 0.5f;
@@ -223,6 +227,12 @@ static String _get_shown_path(const String &p_rule_path) {
 	return path.is_empty() ? p_rule_path : path;
 }
 
+// The type of the file, for its icon. Empty as long as the editor does not know the file.
+static String _get_stream_type(const String &p_rule_path) {
+	const EditorFileSystem *file_system = EditorFileSystem::get_singleton(); // Unit tests have none.
+	return p_rule_path.is_empty() || !file_system ? String() : file_system->get_file_type(_get_shown_path(p_rule_path));
+}
+
 void AudioStreamTransitionSide::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_THEME_CHANGED: {
@@ -238,7 +248,7 @@ void AudioStreamTransitionSide::_notification(int p_what) {
 					file_button->add_theme_color_override(name, color);
 				}
 			} else {
-				const String type = EditorFileSystem::get_singleton()->get_file_type(_get_shown_path(path));
+				const String type = _get_stream_type(path);
 				file_button->set_button_icon(EditorNode::get_singleton()->get_class_icon(type.is_empty() ? AudioStream::get_class_static() : StringName(type), "AudioStream"));
 			}
 		} break;
@@ -301,6 +311,29 @@ Vector<String> EditorPropertyAudioStreamTransitionRules::get_warnings(const Type
 		warnings.push_back(warning);
 	}
 	return warnings;
+}
+
+Array EditorPropertyAudioStreamTransitionRules::get_shown_state(const TypedArray<AudioStreamTransitionRule> &p_rules, const Vector<String> &p_warnings, bool p_read_only) {
+	Array state;
+	state.push_back(p_read_only);
+	for (int i = 0; i < p_rules.size(); i++) {
+		const Ref<AudioStreamTransitionRule> rule = p_rules[i];
+		Array row;
+		for (const bool is_to : { false, true }) {
+			const String path = rule.is_null() ? String() : (is_to ? rule->get_to_path() : rule->get_from_path());
+			row.push_back(path);
+			row.push_back(_get_shown_path(path)); // A moved file keeps its uid.
+			row.push_back(_is_stream_missing(path));
+			row.push_back(_get_stream_type(path));
+		}
+		const Ref<AudioStreamTransition> transition = rule.is_valid() ? rule->get_transition() : Ref<AudioStreamTransition>();
+		row.push_back(transition.is_valid() ? (int64_t)transition->get_instance_id() : (int64_t)0);
+		row.push_back(transition.is_valid() ? transition->get_name() : String());
+		row.push_back(transition.is_valid() ? transition->get_path() : String());
+		row.push_back(p_warnings[i]);
+		state.push_back(row);
+	}
+	return state;
 }
 
 void EditorPropertyAudioStreamTransitionRules::_set_rules(const String &p_action, const Array &p_rules) {
@@ -532,14 +565,19 @@ void EditorPropertyAudioStreamTransitionRules::_add_row(const Ref<AudioStreamTra
 }
 
 void EditorPropertyAudioStreamTransitionRules::update_property() {
+	const Array rules = get_edited_property_value();
+	const Vector<String> warnings = get_warnings(rules);
+	const Array state = get_shown_state(rules, warnings, is_read_only());
+	if (state == shown_state) {
+		return; // The inspector and each scan of the files call this too. New rows would swallow a click that is held right now.
+	}
+	shown_state = state;
+
 	for (int i = rows->get_child_count() - 1; i >= 0; i--) {
 		Node *row = rows->get_child(i);
 		rows->remove_child(row);
 		row->queue_free();
 	}
-
-	const Array rules = get_edited_property_value();
-	const Vector<String> warnings = get_warnings(rules);
 	for (int i = 0; i < rules.size(); i++) {
 		_add_row(rules[i], i, rules.size(), warnings[i]);
 	}
@@ -556,6 +594,7 @@ void EditorPropertyAudioStreamTransitionRules::_notification(int p_what) {
 		row_style->set_corner_radius_all(EDITOR_GET("interface/theme/corner_radius").operator int() * EDSCALE);
 		row_style->set_content_margin_all(6 * EDSCALE);
 		add_button->set_button_icon(get_editor_theme_icon(SNAME("Add")));
+		shown_state.clear(); // The rows hold colors and icons of the old theme.
 		update_property();
 	}
 }

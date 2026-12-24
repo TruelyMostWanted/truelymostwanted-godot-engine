@@ -56,6 +56,8 @@ protected:
 	void _notification(int p_what);
 
 public:
+	static String get_time_text(float p_seconds); // Full seconds without a point: "2 s", but "1.5 s".
+
 	AudioStreamTransitionPreview(const Ref<AudioStreamTransition> &p_transition);
 };
 
@@ -87,6 +89,7 @@ class EditorPropertyAudioStreamTransitionRules : public EditorProperty {
 	VBoxContainer *rows = nullptr;
 	Button *add_button = nullptr;
 	Ref<StyleBoxFlat> row_style;
+	Array shown_state; // Of the rows that stand there now. Empty: build them in any case.
 
 	// Created when they are needed first. They change one side of the rule at `menu_index`.
 	PopupMenu *side_menu = nullptr;
@@ -116,6 +119,8 @@ protected:
 public:
 	// One text per rule: why it is never used, or empty. Of several mistakes the first one counts.
 	static Vector<String> get_warnings(const TypedArray<AudioStreamTransitionRule> &p_rules);
+	// Everything that the rows show, except the theme. Never empty. The same state needs no new rows.
+	static Array get_shown_state(const TypedArray<AudioStreamTransitionRule> &p_rules, const Vector<String> &p_warnings, bool p_read_only);
 
 	virtual void update_property() override;
 
