@@ -299,6 +299,8 @@ TEST_CASE("[SceneTree][CallablePad] REQ-8: Wrong values give an error on each pr
 	too_many->set_arguments(two_values);
 
 	CallablePad *pad = make_pad(make_calls({ make_call("pad_test/priority"), too_many, make_say("next") }));
+#ifdef DEBUG_ENABLED
+	// Only a debug build checks the number and the types of the values of an engine method.
 	{
 		MessageRecorder messages;
 		pad->press();
@@ -311,8 +313,6 @@ TEST_CASE("[SceneTree][CallablePad] REQ-8: Wrong values give an error on each pr
 	}
 	CHECK(take_log() == "next next");
 
-#ifdef DEBUG_ENABLED
-	// A release build converts the value without a check.
 	pad->set_calls(make_calls({ make_call("pad_test/priority", "high"), make_say("next") }));
 	{
 		MessageRecorder messages;
