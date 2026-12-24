@@ -350,14 +350,18 @@ EditorTileMapCellStatistics::Picture EditorTileMapCellStatistics::_get_picture(c
 	const Ref<TileSetScenesCollectionSource> scenes_source = source;
 	const Ref<PackedScene> scene = scenes_source.is_valid() ? scenes_source->get_scene_tile_scene(p_cell.alternative_tile) : Ref<PackedScene>();
 	if (scene.is_valid()) {
-		const String path = scene->get_path();
-		if (!scene_previews.has(path)) {
-			scene_previews.insert(path, Ref<Texture2D>());
-			if (EditorResourcePreview::get_singleton()) {
-				EditorResourcePreview::get_singleton()->queue_edited_resource_preview(scene, callable_mp(this, &EditorTileMapCellStatistics::_scene_preview_done));
+		const ObjectID scene_id = scene->get_instance_id();
+		if (!scene_previews.has(scene_id)) {
+			scene_previews.insert(scene_id, Ref<Texture2D>());
+			// A cached preview calls back at once, before the next line that reads it.
+			const Callable preview_done = callable_mp(this, &EditorTileMapCellStatistics::_scene_preview_done).bind(scene_id);
+			if (preview_request.is_valid()) {
+				preview_request.call(scene, preview_done);
+			} else if (EditorResourcePreview::get_singleton()) {
+				EditorResourcePreview::get_singleton()->queue_edited_resource_preview(scene, preview_done);
 			}
 		}
-		picture.texture = scene_previews[path];
+		picture.texture = scene_previews[scene_id];
 	}
 	if (picture.texture.is_null()) {
 		picture.texture = get_editor_theme_icon(SNAME("PackedScene"));
@@ -529,19 +533,22 @@ void EditorTileMapCellStatistics::_draw_share(TreeItem *p_item, const Rect2 &p_r
 	}
 }
 
-void EditorTileMapCellStatistics::_scene_preview_done(const String &p_path, const Ref<Texture2D> &p_preview, const Ref<Texture2D> &p_small_preview) {
+void EditorTileMapCellStatistics::_scene_preview_done(const String &p_path, const Ref<Texture2D> &p_preview, const Ref<Texture2D> &p_small_preview, ObjectID p_scene_id) {
 	if (p_preview.is_null()) {
 		return; // Keeps the icon.
 	}
-	scene_previews.insert(p_path, p_preview);
-	if (!outdated) {
+	scene_previews.insert(p_scene_id, p_preview);
+	// While the list is built, the row that asked reads the preview itself. Clearing the list here would free its items.
+	if (!building_list && !outdated) {
 		_update_list();
 	}
 }
 
 void EditorTileMapCellStatistics::_display_pressed(int p_display) {
 	EditorSettings::get_singleton()->set_project_metadata("editor_metadata", "tile_cell_statistics_display", p_display);
-	_update_list();
+	if (!outdated) { // Otherwise the next count builds the list, the old one can have tiles that are removed by now.
+		_update_list();
+	}
 }
 
 void EditorTileMapCellStatistics::_folding_changed(bool p_folded) {
@@ -591,6 +598,11 @@ TypedArray<Vector2i> EditorTileMapCellStatistics::get_row_cells(const String &p_
 		add_tiles(source.tiles, p_key == _get_source_key(source.source_id));
 	}
 	return result;
+}
+
+Ref<Texture2D> EditorTileMapCellStatistics::get_row_picture(const String &p_key) const {
+	const Picture *picture = pictures.getptr(p_key);
+	return picture ? picture->texture : Ref<Texture2D>();
 }
 
 void EditorTileMapCellStatistics::_row_clicked(const Vector2 &p_position, MouseButton p_button) {

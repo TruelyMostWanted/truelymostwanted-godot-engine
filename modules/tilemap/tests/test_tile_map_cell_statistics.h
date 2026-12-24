@@ -43,13 +43,16 @@
 #include "core/os/os.h"
 #include "editor/settings/editor_settings.h"
 #include "scene/2d/node_2d.h"
+#include "scene/gui/button.h"
 #include "scene/gui/tree.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/time_server.h"
 #include "scene/main/window.h"
 #include "scene/resources/packed_scene.h"
 #include "scene/resources/placeholder_textures.h"
+#include "scene/scene_string_names.h"
 #include "tests/test_macros.h"
+#include "tests/test_tools.h"
 
 namespace TestTileMapCellStatistics {
 
@@ -564,6 +567,13 @@ TEST_CASE("[Editor][EditorTileMapCellStatistics] REQ-23: counts at most twice pe
 	process_unscaled(0.6);
 	CHECK(section->get_count_total() == 4);
 
+	// Painted right after a count: the next one waits for the rest of the half second.
+	paint_100_cells(cells, 43);
+	process_unscaled(0.3);
+	CHECK(section->get_count_total() == 4);
+	process_unscaled(0.3);
+	CHECK(section->get_count_total() == 5);
+
 	memdelete(section);
 	memdelete(layer);
 	TimeServer::get_singleton()->set_used_for_timer_nodes(false);
@@ -585,6 +595,150 @@ TEST_CASE("[Editor][EditorTileMapCellStatistics] REQ-6: the fold state is kept i
 	section->expand();
 	memdelete(section);
 	memdelete(layer);
+}
+
+static void press_button(const EditorTileMapCellStatistics *p_section, const String &p_name) {
+	const TypedArray<Node> buttons = p_section->find_children("*", "Button", true, false);
+	for (const Variant &E : buttons) {
+		Button *button = Object::cast_to<Button>(E);
+		if (button->get_accessibility_name() == p_name) {
+			button->set_pressed(true);
+			button->emit_signal(SceneStringName(pressed));
+			return;
+		}
+	}
+	FAIL("No button with this name.");
+}
+
+static Ref<Texture2D> scene_preview;
+static LocalVector<Callable> preview_callbacks;
+
+static void answer_preview_at_once(const Ref<Resource> &p_scene, const Callable &p_callback) {
+	p_callback.call("ID:" + itos(p_scene->get_instance_id()), scene_preview, scene_preview);
+}
+
+static void answer_preview_later(const Ref<Resource> &p_scene, const Callable &p_callback) {
+	preview_callbacks.push_back(p_callback);
+}
+
+// Two scene tiles, the first one painted twice.
+static TileMapLayer *add_houses_layer() {
+	Node2D *house = memnew(Node2D);
+	Ref<TileSetScenesCollectionSource> scenes;
+	scenes.instantiate();
+	for (int i = 1; i <= 2; i++) {
+		house->set_name(vformat("House%d", i));
+		Ref<PackedScene> scene;
+		scene.instantiate();
+		REQUIRE(scene->pack(house) == OK);
+		scenes->create_scene_tile(scene, i);
+	}
+	memdelete(house);
+	Ref<TileSet> tile_set;
+	tile_set.instantiate();
+	tile_set->add_source(scenes, 0);
+	Ref<TileMapCells> cells;
+	cells.instantiate();
+	cells->set_cell(Vector2i(0, 0), 0, Vector2i(0, 0), 1);
+	cells->set_cell(Vector2i(1, 0), 0, Vector2i(0, 0), 1);
+	cells->set_cell(Vector2i(2, 0), 0, Vector2i(0, 0), 2);
+	return add_layer(SceneTree::get_singleton()->get_root(), "Houses", cells, tile_set);
+}
+
+static void check_houses(const EditorTileMapCellStatistics *p_section) {
+	const Tree *list = get_list(p_section);
+	REQUIRE(list);
+	REQUIRE(list->get_root());
+	REQUIRE(list->get_root()->get_child_count() == 1);
+	TreeItem *source = list->get_root()->get_child(0);
+	CHECK(source->get_text(1) == "3");
+	REQUIRE(source->get_child_count() == 2);
+	CHECK(source->get_child(0)->get_text(1) == "2");
+	CHECK(source->get_child(1)->get_text(1) == "1");
+	for (int i = 0; i < 2; i++) {
+		CHECK(p_section->get_row_picture(source->get_child(i)->get_metadata(0)) == scene_preview);
+	}
+}
+
+TEST_CASE("[Editor][EditorTileMapCellStatistics] REQ-4, REQ-5: a cached preview of a scene tile answers while the list is built") {
+	Ref<PlaceholderTexture2D> preview;
+	preview.instantiate();
+	preview->set_size(Size2(64, 64));
+	scene_preview = preview;
+	TileMapLayer *layer = add_houses_layer();
+	EditorTileMapCellStatistics *section = memnew(EditorTileMapCellStatistics);
+	section->edit_layer(layer);
+	section->set_preview_request(callable_mp_static(&answer_preview_at_once));
+	SceneTree::get_singleton()->get_root()->add_child(section);
+	CHECK(section->get_count_total() == 1);
+	check_houses(section);
+
+	memdelete(section);
+	memdelete(layer);
+	scene_preview.unref();
+}
+
+TEST_CASE("[Editor][EditorTileMapCellStatistics] REQ-4: a scene tile shows its preview as soon as it is made") {
+	Ref<PlaceholderTexture2D> preview;
+	preview.instantiate();
+	preview->set_size(Size2(64, 64));
+	TileMapLayer *layer = add_houses_layer();
+	EditorTileMapCellStatistics *section = memnew(EditorTileMapCellStatistics);
+	section->edit_layer(layer);
+	section->set_preview_request(callable_mp_static(&answer_preview_later));
+	SceneTree::get_singleton()->get_root()->add_child(section);
+
+	REQUIRE(preview_callbacks.size() == 2); // Each scene is asked for once.
+	const Tree *list = get_list(section);
+	REQUIRE(list);
+	const Ref<Texture2D> icon = section->get_row_picture(list->get_root()->get_child(0)->get_child(0)->get_metadata(0));
+	CHECK(icon.is_valid());
+	CHECK(icon != preview);
+	scene_preview = preview;
+	for (const Callable &callback : preview_callbacks) {
+		callback.call("ID", preview, preview);
+	}
+	check_houses(section);
+	CHECK(preview_callbacks.size() == 2);
+
+	preview_callbacks.reset();
+	memdelete(section);
+	memdelete(layer);
+	scene_preview.unref();
+}
+
+TEST_CASE("[Editor][EditorTileMapCellStatistics] REQ-5, REQ-14: the switch waits for the next count after a tile was removed") {
+	TimeServer::get_singleton()->set_used_for_timer_nodes(true);
+	Ref<TileSet> tile_set = make_forest();
+	TileMapLayer *layer = add_layer(SceneTree::get_singleton()->get_root(), "Ground", make_level(), tile_set);
+	SceneTree::get_singleton()->process(0.0);
+	EditorTileMapCellStatistics *section = show_section(layer);
+	press_button(section, "Show tiles as names");
+	const Tree *list = get_list(section);
+	REQUIRE(list);
+	REQUIRE(list->get_root()->get_child_count() == 2);
+	CHECK(list->get_root()->get_child(0)->get_child(2)->get_text(0) == "(2, 0)");
+
+	const Ref<TileSetAtlasSource> forest = tile_set->get_source(0);
+	forest->remove_tile(WATER);
+	{
+		ErrorDetector errors;
+		press_button(section, "Show tiles as pictures");
+		CHECK_FALSE(errors.has_error);
+	}
+	CHECK(section->get_count_total() == 1);
+
+	process_unscaled(0.6);
+	CHECK(section->get_count_total() == 2);
+	REQUIRE(list->get_root()->get_child_count() == 3);
+	CHECK(list->get_root()->get_child(0)->get_child(0)->get_text(0) == "Source 0, (2, 0)");
+	TreeItem *grass = list->get_root()->get_child(1)->get_child(0);
+	CHECK(grass->get_text(0).is_empty());
+	CHECK(section->get_row_picture(grass->get_metadata(0)) == forest->get_texture());
+
+	memdelete(section);
+	memdelete(layer);
+	TimeServer::get_singleton()->set_used_for_timer_nodes(false);
 }
 
 static LocalVector<TypedArray<Vector2i>> selected_cells;

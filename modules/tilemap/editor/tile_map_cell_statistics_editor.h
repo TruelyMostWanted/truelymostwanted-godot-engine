@@ -107,7 +107,8 @@ private:
 	bool building_list = false;
 	HashSet<String> collapsed_keys;
 	HashMap<String, Picture> pictures; // By the key of the row.
-	HashMap<String, Ref<Texture2D>> scene_previews; // By the path of the scene.
+	HashMap<ObjectID, Ref<Texture2D>> scene_previews; // By the scene.
+	Callable preview_request;
 
 	void _add_value(const String &p_name, Control *p_value, const String &p_tooltip = String());
 	Label *_add_text_value(const String &p_name);
@@ -130,7 +131,7 @@ private:
 
 	void _draw_picture(TreeItem *p_item, const Rect2 &p_rect);
 	void _draw_share(TreeItem *p_item, const Rect2 &p_rect);
-	void _scene_preview_done(const String &p_path, const Ref<Texture2D> &p_preview, const Ref<Texture2D> &p_small_preview);
+	void _scene_preview_done(const String &p_path, const Ref<Texture2D> &p_preview, const Ref<Texture2D> &p_small_preview, ObjectID p_scene_id);
 	void _display_pressed(int p_display);
 	void _folding_changed(bool p_folded);
 	void _shown_with_selected(int p_index);
@@ -150,6 +151,11 @@ public:
 	// Gets the cells of a clicked row. Only for a layer: with cells that were opened alone nothing is edited.
 	void set_select_callback(const Callable &p_callback) { select_callback = p_callback; }
 	TypedArray<Vector2i> get_row_cells(const String &p_key) const;
+
+	Ref<Texture2D> get_row_picture(const String &p_key) const;
+
+	// Gets a scene and the callback for its preview, which may be called at once. Unit tests have no EditorResourcePreview.
+	void set_preview_request(const Callable &p_request) { preview_request = p_request; }
 
 	int get_count_total() const { return count_total; }
 
