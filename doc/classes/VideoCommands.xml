@@ -4,7 +4,7 @@
 		A list of [VideoCommand]s, savable as one CSV row per command.
 	</brief_description>
 	<description>
-		Holds the film commands of a TV, a cutscene or a menu in their order, and finds one by its name. [code]VideoStreamPlayer.execute_commands()[/code] runs all of them; [method find_command] picks one for a button.
+		Holds the film commands of a TV, a cutscene or a menu in their order, and finds one by its name. [method VideoStreamPlayer.execute_commands] runs all of them; [method find_command] picks one for a button.
 		Edit the list in the Inspector and save it as [code].tres[/code], JSON, INI or CSV. In a CSV file, the header row names the properties of [VideoCommand] and each further row is one command. Columns can be left out, and an empty cell keeps the default:
 		[codeblock lang=text]
 		command_name,command

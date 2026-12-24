@@ -4,7 +4,7 @@
 		One action of a film player as data, such as "next film" or "lower the film sound".
 	</brief_description>
 	<description>
-		Describes one action of a [VideoStreamPlayer] with flat values, so it can be saved and edited: a button of a TV remote, a step of a cutscene, a line in the file of a modder. Run it with [code]VideoStreamPlayer.execute()[/code], or collect many in a [VideoCommands] list. It is to a film what [AudioCommand] is to a sound.
+		Describes one action of a [VideoStreamPlayer] with flat values, so it can be saved and edited: a button of a TV remote, a step of a cutscene, a line in the file of a modder. Run it with [method VideoStreamPlayer.execute], or collect many in a [VideoCommands] list. It is to a film what [AudioCommand] is to a sound.
 		Films and transitions are paths, not resources, so a list saves as [code].tres[/code], JSON, INI or CSV with one row per command. A path is loaded when the command runs, not when the list loads. Text files hold [member command] by its name: they are written as [code]play_next[/code], and [code]Play Next[/code] and numbers are read too.
 		Each command uses only some properties. The Inspector shows only those; the values of the others are still saved, but ignored:
 		- [constant COMMAND_PLAY]: [member stream_path] (empty: the stream that is set), [member position].
@@ -92,16 +92,19 @@
 		</constant>
 		<constant name="COMMAND_TOGGLE" value="4" enum="Command">
 			Stops a player that plays or is paused, and plays a stopped one. Made for one button.
-			A stopped player plays as with [constant COMMAND_PLAY].
+			A stopped player plays the film that is set, from its start.
 		</constant>
 		<constant name="COMMAND_PLAY_TRACK" value="5" enum="Command">
 			Goes to the film at [member track_index] of the playlist.
+			See [method VideoStreamPlayer.play_track].
 		</constant>
 		<constant name="COMMAND_PLAY_NEXT" value="6" enum="Command">
 			Goes one film forward in the playlist.
+			See [method VideoStreamPlayer.play_next_track].
 		</constant>
 		<constant name="COMMAND_PLAY_PREVIOUS" value="7" enum="Command">
 			Goes one film back in the playlist.
+			See [method VideoStreamPlayer.play_previous_track].
 		</constant>
 		<constant name="COMMAND_SET_VOLUME" value="8" enum="Command">
 			Moves the volume of the player to [member volume_db], in [member fade_time] seconds.
@@ -117,9 +120,11 @@
 		</constant>
 		<constant name="COMMAND_RESTART_TRACK" value="11" enum="Command">
 			Plays the film that plays again from its start.
+			See [method VideoStreamPlayer.restart_track].
 		</constant>
 		<constant name="COMMAND_FINISH_TRACK" value="12" enum="Command">
 			Ends the film that plays; what comes then is as at its end.
+			See [method VideoStreamPlayer.finish_track].
 		</constant>
 		<constant name="COMMAND_TRANSITION_TO" value="13" enum="Command">
 			Changes to [member stream_path] with the transition at [member transition_path].

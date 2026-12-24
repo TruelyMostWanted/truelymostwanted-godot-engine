@@ -35,6 +35,42 @@
 		<link title="Playing videos">$DOCS_URL/tutorials/animation/playing_videos.html</link>
 	</tutorials>
 	<methods>
+		<method name="execute">
+			<return type="int" enum="Error" />
+			<param index="0" name="command" type="VideoCommand" />
+			<description>
+				Runs [param command] on this player at once, with the same result as the call it stands for. Returns [constant OK], or an error; then nothing changes, and one message names the reason:
+				- [constant ERR_UNCONFIGURED]: the player is not in the scene tree, [constant VideoCommand.COMMAND_PLAY] or [constant VideoCommand.COMMAND_TOGGLE] has no film to play, or nothing plays for [constant VideoCommand.COMMAND_SEEK].
+				- [constant ERR_FILE_NOT_FOUND]: a path of the command cannot be loaded, or [constant VideoCommand.COMMAND_TRANSITION_TO] has no [member VideoCommand.stream_path], or gets a film that cannot be opened or an empty playlist.
+				- [constant ERR_UNAVAILABLE]: a command for a playlist, but [member stream] is no [VideoStreamPlaylist] or an empty one.
+				- [constant ERR_INVALID_PARAMETER]: [param command] is [code]null[/code] or unknown, the speed is [code]0[/code] or less, the volume is no number, or the index is outside the playlist.
+				[constant VideoCommand.COMMAND_SET_VOLUME] moves [member volume_db] to the new value in [member VideoCommand.fade_time] seconds, evenly in dB and without a click. A new move starts where the volume stands now. Setting [member volume_db] or [member volume], or leaving the scene tree, ends the move. Like a [Tween], it follows [member Node.process_mode]: it waits while the game is paused, unless the player runs in a pause.
+				[codeblocks]
+				[gdscript]
+				var quiet := VideoCommand.new()
+				quiet.command = VideoCommand.COMMAND_SET_VOLUME
+				quiet.volume_db = -12.0
+				quiet.fade_time = 0.5
+				$Film.execute(quiet)
+				[/gdscript]
+				[csharp]
+				var quiet = new VideoCommand();
+				quiet.Command = VideoCommand.CommandEnum.SetVolume;
+				quiet.VolumeDb = -12.0f;
+				quiet.FadeTime = 0.5f;
+				GetNode&lt;VideoStreamPlayer&gt;(path: "Film").Execute(command: quiet);
+				[/csharp]
+				[/codeblocks]
+			</description>
+		</method>
+		<method name="execute_commands">
+			<return type="int" enum="Error" />
+			<param index="0" name="commands" type="VideoCommands" />
+			<description>
+				Runs every command of the list at once, in its order, with [method execute]. If one fails, the others still run. Returns the first error, or [constant OK]. Two playlist commands in a row go two films, as two calls.
+				[code]null[/code] gives [constant ERR_INVALID_PARAMETER]. A [code]null[/code] entry gives an error and is passed over.
+			</description>
+		</method>
 		<method name="finish_track">
 			<return type="void" />
 			<description>

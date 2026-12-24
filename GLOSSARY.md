@@ -660,6 +660,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 **VideoStreamWebm** (#200): WebM (VP8/VP9, alpha, seeking) video stream loadable at run time, carried from godotengine/godot#119299, experimental. Files: `modules/webm/`. Wiki: [WebM-Video](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/WebM-Video), [Video-Files](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Video-Files).
 
+**VideoVolumeMove** (#1602, #2590): internal struct of `VideoStreamPlayer`, the way of `volume_db` to another value after the command "Set Volume" of `execute()`. It steps in the internal processing, evenly in dB, and the audio thread spreads each step over one mix block. The player processes for it only while it runs. Files: `scene/gui/video_stream_player.*`. Wiki: [Video-Commands](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Video-Commands), [Class-VideoStreamPlayer](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-VideoStreamPlayer#video-commands).
+
 ### W
 
 **Wiki**: public documentation of all features: a guide per feature and `Class-<Class>` per class, with a numbered table of contents (`python truely/wiki-toc.py <wiki-folder>`) and examples in GDScript, C# and C++ (GDExtension).
