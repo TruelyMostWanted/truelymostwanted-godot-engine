@@ -52,6 +52,8 @@ static constexpr int TARGET_EMPTY_SIZE = 64;
 static constexpr double MAX_PICTURE_WAIT = 0.5;
 // An ended film is silent after this time, also if the audio driver stands still.
 static constexpr uint64_t MAX_SOUND_END_MSEC = 100;
+// The next film of a playlist is opened so many seconds before it is needed.
+static constexpr double NEXT_FILM_SECONDS = 0.5;
 
 Mutex VideoStreamPlayer::target_mutex;
 LocalVector<VideoStreamPlayer::VideoTargetWriter> VideoStreamPlayer::target_writers;
@@ -213,7 +215,7 @@ void VideoStreamPlayer::_notification(int p_notification) {
 		case NOTIFICATION_ENTER_TREE: {
 			AudioServer::get_singleton()->add_mix_callback(_mix_audios, this);
 
-			if (track->stream.is_valid() && autoplay && !Engine::get_singleton()->is_editor_hint()) {
+			if (track->get_source().is_valid() && autoplay && !Engine::get_singleton()->is_editor_hint()) {
 				play();
 			}
 		} break;
@@ -221,6 +223,7 @@ void VideoStreamPlayer::_notification(int p_notification) {
 		case NOTIFICATION_EXIT_TREE: {
 			stop();
 			_drop_change(); // A listener of `playing_changed` may have started another one.
+			_end_list();
 			_free_ending_tracks(true);
 			// After this lock, the audio thread does not use the player any more, so it can be freed.
 			AudioServer::get_singleton()->lock();
@@ -261,6 +264,10 @@ void VideoStreamPlayer::_notification(int p_notification) {
 			_update_mixing(track);
 			_write_unreported_picture();
 
+			if (change == nullptr && run != nullptr) {
+				_process_list();
+				return;
+			}
 			if (change == nullptr && !is_playing()) {
 				_flush_sound(track);
 				if (loop) {
@@ -360,6 +367,7 @@ bool VideoStreamPlayer::has_expand() const {
 
 void VideoStreamPlayer::set_loop(bool p_loop) {
 	loop = p_loop;
+	update_configuration_warnings();
 }
 
 bool VideoStreamPlayer::has_loop() const {
@@ -375,7 +383,7 @@ void VideoStreamPlayer::_remove_texture() {
 
 void VideoStreamPlayer::_disconnect_film() {
 	_remove_texture();
-	if (track->stream.is_valid()) {
+	if (track->stream.is_valid() && track->playlist.is_null()) {
 		track->stream->disconnect_changed(callable_mp(this, &VideoStreamPlayer::set_stream));
 	}
 }
@@ -383,8 +391,8 @@ void VideoStreamPlayer::_disconnect_film() {
 // Shows the pictures of the current track from now on.
 void VideoStreamPlayer::_connect_film() {
 	// Make sure to handle stream changes seamlessly, e.g. when done via
-	// translation remapping.
-	if (track->stream.is_valid()) {
+	// translation remapping. Not in a playlist: this would replace the list by its film.
+	if (track->stream.is_valid() && track->playlist.is_null()) {
 		track->stream->connect_changed(callable_mp(this, &VideoStreamPlayer::set_stream).bind(track->stream));
 	}
 	if (track->playback.is_valid()) {
@@ -408,20 +416,22 @@ void VideoStreamPlayer::_connect_film() {
 
 void VideoStreamPlayer::set_stream(const Ref<VideoStream> &p_stream) {
 	const Ref<VideoStream> new_stream = p_stream; // A change that ends may hold the last reference.
-	const bool stream_changed = track->stream != new_stream;
+	const bool stream_changed = track->get_source() != new_stream;
 
 	// Before the old film stops, because its empty picture must not reach the target texture.
 	_remove_texture();
 	_drop_change();
 	stop();
 	_drop_change(); // A listener of `playing_changed` may have set another film.
+	_end_list();
 	_disconnect_film();
 	change_id++;
 
 	AudioServer::get_singleton()->lock();
 	track->mixing.clear(); // Until the resampler is ready for the new film.
 	track->mixed_gain = 1.0f;
-	track->stream = new_stream;
+	track->playlist = new_stream;
+	track->stream = track->playlist.is_valid() ? Ref<VideoStream>() : new_stream; // The films of a list are opened by play().
 	track->playback.unref();
 	if (track->stream.is_valid()) {
 		track->stream->set_audio_track(audio_track);
@@ -436,13 +446,14 @@ void VideoStreamPlayer::set_stream(const Ref<VideoStream> &p_stream) {
 	_update_mixing(track);
 
 	_connect_film();
+	update_configuration_warnings();
 	if (stream_changed) {
-		emit_signal(SNAME("stream_changed"), track->stream);
+		emit_signal(SNAME("stream_changed"), new_stream);
 	}
 }
 
 Ref<VideoStream> VideoStreamPlayer::get_stream() const {
-	return track->stream;
+	return track->get_source();
 }
 
 void VideoStreamPlayer::set_subtitle_path(const String &p_subtitle_path) {
@@ -464,7 +475,11 @@ void VideoStreamPlayer::_update_playing_state() {
 
 void VideoStreamPlayer::play() {
 	const bool change_ended = _end_change();
-	_play(true);
+	if (track->playlist.is_null()) {
+		_play(true);
+	} else if (run == nullptr) {
+		_start_list();
+	}
 	if (change_ended) {
 		emit_signal(SNAME("transition_finished"));
 	}
@@ -496,6 +511,7 @@ void VideoStreamPlayer::stop() {
 		return;
 	}
 	_end_change();
+	_end_list();
 	_free_ending_tracks(true);
 	if (track->playback.is_null()) {
 		_update_playing_state();
@@ -524,12 +540,27 @@ bool VideoStreamPlayer::is_transitioning() const {
 }
 
 // A rule of the player, a rule of the project, the general one of the player, the general one of the project.
-Ref<VideoStreamTransition> VideoStreamPlayer::_find_transition(const Ref<VideoStream> &p_from, const Ref<VideoStream> &p_to) const {
+// A rule can also name the playlist of a film. If two are equally close, the one with the film counts.
+Ref<VideoStreamTransition> VideoStreamPlayer::_find_transition(const VideoFilm &p_from, const VideoFilm &p_to) const {
 	const Ref<VideoStreamTransitions> project_list = VideoStreamTransitions::get_project_list();
 	for (const Ref<VideoStreamTransitions> &list : { transitions, project_list }) {
-		const Ref<VideoStreamTransitionRule> rule = list.is_valid() ? list->find_rule(p_from, p_to) : Ref<VideoStreamTransitionRule>();
-		if (rule.is_valid()) {
-			return rule->get_transition();
+		if (list.is_null()) {
+			continue;
+		}
+		Ref<VideoStreamTransitionRule> closest;
+		int closest_closeness = 0;
+		for (const Ref<VideoStream> &from : { p_from.stream, Ref<VideoStream>(p_from.playlist) }) {
+			for (const Ref<VideoStream> &to : { p_to.stream, Ref<VideoStream>(p_to.playlist) }) {
+				int closeness = 0;
+				const Ref<VideoStreamTransitionRule> rule = list->find_closest_rule(from, to, closeness);
+				if (closeness > closest_closeness) {
+					closest = rule;
+					closest_closeness = closeness;
+				}
+			}
+		}
+		if (closest.is_valid()) {
+			return closest->get_transition();
 		}
 	}
 	for (const Ref<VideoStreamTransitions> &list : { transitions, project_list }) {
@@ -565,11 +596,14 @@ void VideoStreamPlayer::_prepare_film(VideoTrack *p_track, double p_step) {
 }
 
 // Opens a film and decodes its first picture. Returns null and gives an error if that fails.
-VideoStreamPlayer::VideoTrack *VideoStreamPlayer::_open_film(const Ref<VideoStream> &p_stream) {
+VideoStreamPlayer::VideoTrack *VideoStreamPlayer::_open_film(const VideoFilm &p_film) {
 	VideoTrack *new_track = memnew(VideoTrack);
-	new_track->stream = p_stream;
-	new_track->stream->set_audio_track(audio_track);
-	new_track->playback = new_track->stream->instantiate_playback();
+	const VideoFilm film = p_film; // A script of a format may free the original.
+	*static_cast<VideoFilm *>(new_track) = film;
+	if (new_track->stream.is_valid()) { // Null: an empty entry of a playlist.
+		new_track->stream->set_audio_track(audio_track);
+		new_track->playback = new_track->stream->instantiate_playback();
+	}
 
 	bool is_open = false;
 	if (new_track->playback.is_valid()) {
@@ -582,8 +616,12 @@ VideoStreamPlayer::VideoTrack *VideoStreamPlayer::_open_film(const Ref<VideoStre
 	}
 	if (!is_open) {
 		_close_track(new_track);
-		const String path = VideoStreamTransitions::get_film_path(p_stream);
-		ERR_FAIL_V_MSG(nullptr, vformat("The film %s cannot be opened. The old film goes on.", path.is_empty() ? p_stream->to_string() : path));
+		const bool in_list = film.playlist.is_valid();
+		String film_name = VideoStreamTransitions::get_film_path(film.stream);
+		if (film_name.is_empty()) {
+			film_name = in_list ? vformat("at index %d", film.index) : film.stream->to_string();
+		}
+		ERR_FAIL_V_MSG(nullptr, vformat(in_list ? "The film %s cannot be opened. The playlist goes on with the next one." : "The film %s cannot be opened. The old film goes on.", film_name));
 	}
 	return new_track;
 }
@@ -591,7 +629,7 @@ VideoStreamPlayer::VideoTrack *VideoStreamPlayer::_open_film(const Ref<VideoStre
 // Opens the film that waits. Returns false if a script of its format changed the player.
 bool VideoStreamPlayer::_open_next_film() {
 	const uint32_t id = change_id;
-	VideoTrack *new_track = _open_film(change->next_stream);
+	VideoTrack *new_track = _open_film(change->next_film);
 	if (id == change_id) {
 		change->next_track = new_track;
 		return true;
@@ -684,33 +722,58 @@ void VideoStreamPlayer::transition_to(const Ref<VideoStream> &p_stream, const Re
 		if (_turn_change(new_stream, is_cut)) {
 			return;
 		}
-	} else if (track->stream == new_stream && is_playing()) {
+	} else if (track->get_source() == new_stream && is_playing()) {
 		return; // The same film goes on.
 	}
 
 	const bool nothing_plays = change != nullptr ? change->from_nothing && !change->is_started : !is_playing();
-	const Ref<VideoStreamTransition> transition = p_transition.is_valid() ? p_transition : _find_transition(nothing_plays ? Ref<VideoStream>() : track->stream, new_stream);
 
 	const uint32_t id = change_id;
-	VideoTrack *new_track = _open_film(new_stream);
+	VideoTrack *new_track = nullptr;
+	const Ref<VideoStreamPlaylist> new_list = new_stream;
+	if (new_list.is_valid()) {
+		ERR_FAIL_COND_MSG(new_list->get_films().is_empty(), "The playlist is empty. The old film goes on.");
+		VideoListRun new_run;
+		new_run.start(new_list);
+		new_track = _open_list_film(new_run, 1);
+	} else {
+		VideoFilm new_film;
+		new_film.stream = new_stream;
+		new_track = _open_film(new_film);
+	}
 	if (new_track == nullptr || id != change_id || !is_inside_tree()) { // The film is broken, or a script of its format changed the player.
 		_close_track(new_track);
 		return;
 	}
+	const VideoFilm old_film = nothing_plays ? VideoFilm() : *track;
+	_start_change(new_track, p_transition.is_valid() ? p_transition : _find_transition(old_film, *new_track), nothing_plays);
+}
 
+// Without a transition it is a crossfade of one second.
+void VideoStreamPlayer::_start_change(VideoTrack *p_new_track, const Ref<VideoStreamTransition> &p_transition, bool p_nothing_plays) {
+	_drop_plan();
 	VideoChange *new_change = memnew(VideoChange);
-	if (transition.is_valid()) {
+	if (p_transition.is_valid()) {
 		// Copied, so an edit of the file counts from the next change on.
-		new_change->mode = transition->get_mode();
-		new_change->fade_out_duration = transition->get_fade_out_duration();
-		new_change->fade_in_duration = new_change->mode == VideoStreamTransition::MODE_FADE_OUT_IN ? transition->get_fade_in_duration() : transition->get_duration();
-		if (new_change->mode == VideoStreamTransition::MODE_SHADER && !transition->is_material_usable()) {
+		new_change->mode = p_transition->get_mode();
+		new_change->fade_out_duration = p_transition->get_fade_out_duration();
+		new_change->fade_in_duration = new_change->mode == VideoStreamTransition::MODE_FADE_OUT_IN ? p_transition->get_fade_in_duration() : p_transition->get_duration();
+		if (new_change->mode == VideoStreamTransition::MODE_SHADER && !p_transition->is_material_usable()) {
 			new_change->mode = VideoStreamTransition::MODE_CROSSFADE;
 			ERR_PRINT("The material of the transition is missing or has no texture_blit shader. A crossfade is used.");
 		}
 	}
-	new_change->mixer.setup(new_change->mode, transition.is_valid() ? transition->get_color() : Color(), transition.is_valid() ? transition->get_material() : Ref<ShaderMaterial>());
-	new_change->from_nothing = nothing_plays;
+	if (!p_nothing_plays && p_new_track->playlist.is_valid() && p_new_track->playlist == track->playlist) {
+		// Between two films of a list, the change ends with the old film.
+		const double length = track->playback->get_length();
+		const double longest = _get_longest_change(p_new_track);
+		const double rest = length > 0.0 ? MAX(length - track->playback->get_playback_position(), 0.0) : longest;
+		float &until_end = new_change->mode == VideoStreamTransition::MODE_FADE_OUT_IN ? new_change->fade_out_duration : new_change->fade_in_duration;
+		new_change->fade_in_duration = MIN(double(new_change->fade_in_duration), longest);
+		until_end = MIN(double(until_end), MIN(longest, rest));
+	}
+	new_change->mixer.setup(new_change->mode, p_transition.is_valid() ? p_transition->get_color() : Color(), p_transition.is_valid() ? p_transition->get_material() : Ref<ShaderMaterial>());
+	new_change->from_nothing = p_nothing_plays;
 	new_change->old_texture = texture;
 	if (get_shown_picture() != texture) {
 		new_change->old_picture = get_shown_picture(); // The change before does not write into it any more.
@@ -727,11 +790,11 @@ void VideoStreamPlayer::transition_to(const Ref<VideoStream> &p_stream, const Re
 		track->playback->set_paused(true); // Closed when the new film starts, until then its picture stays.
 	}
 
-	change->next_stream = new_stream;
-	if (change->mode == VideoStreamTransition::MODE_FADE_OUT_IN && !nothing_plays) {
-		_close_track(new_track); // It can be opened. That happens again behind the color, so two films never play at once.
+	change->next_film = *p_new_track;
+	if (change->mode == VideoStreamTransition::MODE_FADE_OUT_IN && !p_nothing_plays) {
+		_close_track(p_new_track); // It can be opened. That happens again behind the color, so two films never play at once.
 	} else {
-		change->next_track = new_track;
+		change->next_track = p_new_track;
 		if (change->mode == VideoStreamTransition::MODE_FADE_OUT_IN) {
 			change->progress = 0.5f;
 		}
@@ -751,16 +814,17 @@ void VideoStreamPlayer::transition_to(const Ref<VideoStream> &p_stream, const Re
 // Handles a call during a change that asks for one of its two films. Returns false for any other film.
 bool VideoStreamPlayer::_turn_change(const Ref<VideoStream> &p_stream, bool p_cut) {
 	const bool has_target = change->is_started || change->backwards; // The current film stays.
-	if (p_stream == (has_target ? track->stream : change->next_stream)) {
+	if (p_stream == (has_target ? track->get_source() : change->next_film.get_source())) {
 		return true; // It is on its way already.
 	}
 
 	if (change->is_started) {
 		VideoTrack *old_track = change->old_track;
-		if (old_track == nullptr || old_track->stream != p_stream || old_track->playback.is_null() || !old_track->playback->is_playing()) {
+		if (old_track == nullptr || old_track->get_source() != p_stream || old_track->playback.is_null() || !old_track->playback->is_playing()) {
 			return false;
 		}
 		// Back to the old film: both change places, and the progress runs the other way.
+		const Ref<VideoStream> new_source = track->get_source();
 		_disconnect_film();
 		SWAP(track, change->old_track);
 		change->backwards = !change->backwards;
@@ -774,19 +838,19 @@ bool VideoStreamPlayer::_turn_change(const Ref<VideoStream> &p_stream, bool p_cu
 		}
 		_update_gains();
 		_connect_film();
-		emit_signal(SNAME("stream_changed"), track->stream);
+		_film_started(new_source);
 		return true;
 	}
 
 	if (change->backwards) {
-		if (change->next_stream != p_stream || p_cut) {
+		if (change->next_film.get_source() != p_stream || p_cut) {
 			return false;
 		}
 		change->backwards = false; // The color comes back.
 		return true;
 	}
 
-	if (track->stream != p_stream || change->is_frozen || track->playback.is_null() || !track->playback->is_playing()) {
+	if (track->get_source() != p_stream || change->is_frozen || track->playback.is_null() || !track->playback->is_playing()) {
 		return false;
 	}
 	// The new film has not started: the old one just stays.
@@ -796,33 +860,21 @@ bool VideoStreamPlayer::_turn_change(const Ref<VideoStream> &p_stream, bool p_cu
 	change->backwards = true;
 	if (p_cut || change->mode != VideoStreamTransition::MODE_FADE_OUT_IN) {
 		change->progress = 0.0f;
-		change->next_stream.unref();
+		change->next_film = VideoFilm();
 	}
 	_update_gains();
 	return true;
 }
 
-// The new film becomes the current one. Its first picture is there.
-void VideoStreamPlayer::_start_next_film() {
+// Puts an open film in the place of the current one, which is returned: it is not closed yet.
+VideoStreamPlayer::VideoTrack *VideoStreamPlayer::_switch_film(VideoTrack *p_new_track) {
 	VideoTrack *old_track = track;
-	const Ref<VideoStream> old_stream = old_track->stream;
-	const bool keeps_old_film = !change->from_nothing && !change->is_frozen && (change->mode == VideoStreamTransition::MODE_CROSSFADE || change->mode == VideoStreamTransition::MODE_SHADER);
-
 	_disconnect_film();
-	track = change->next_track;
-	change->next_track = nullptr;
-	change->next_stream.unref();
-	change->is_started = true;
-	change->is_frozen = false;
-	if (change->mode == VideoStreamTransition::MODE_CUT) {
-		change->progress = 1.0f;
-	}
-	if (keeps_old_film) {
-		change->old_track = old_track;
-	}
+	track = p_new_track;
 	change_id++;
-
-	_update_gains();
+	if (change != nullptr) {
+		_update_gains();
+	}
 	AudioServer::get_singleton()->lock();
 	track->mixed_gain = track->gain;
 	sounding_tracks.push_back(track);
@@ -831,15 +883,55 @@ void VideoStreamPlayer::_start_next_film() {
 	_update_mixing(track);
 
 	_connect_film();
+	return old_track;
+}
+
+// Tells the scripts about the current film. `p_old_source` is the stream before.
+void VideoStreamPlayer::_film_started(const Ref<VideoStream> &p_old_source) {
+	const Ref<VideoStream> source = track->get_source();
+	const uint32_t id = change_id;
+	if (run != nullptr && run->get_playlist() != track->playlist) {
+		memdelete(run);
+		run = nullptr;
+	}
+	if (run == nullptr && track->playlist.is_valid()) {
+		run = memnew(VideoListRun);
+		run->start(track->playlist, track->index);
+	}
+	if (source != p_old_source) {
+		update_configuration_warnings();
+		emit_signal(SNAME("stream_changed"), source);
+	}
+	if (id == change_id && track->playlist.is_valid()) {
+		emit_signal(SNAME("track_changed"), track->index, track->stream);
+	}
+}
+
+// The new film becomes the current one. Its first picture is there.
+void VideoStreamPlayer::_start_next_film() {
+	const Ref<VideoStream> old_source = track->get_source();
+	const bool keeps_old_film = !change->from_nothing && !change->is_frozen && (change->mode == VideoStreamTransition::MODE_CROSSFADE || change->mode == VideoStreamTransition::MODE_SHADER);
+
+	VideoTrack *new_track = change->next_track;
+	change->next_track = nullptr;
+	change->next_film = VideoFilm();
+	change->is_started = true;
+	change->is_frozen = false;
+	if (change->mode == VideoStreamTransition::MODE_CUT) {
+		change->progress = 1.0f;
+	}
+	if (keeps_old_film) {
+		change->old_track = track;
+	}
+
+	VideoTrack *old_track = _switch_film(new_track);
 	if (change->from_nothing) {
 		_claim_target();
 	}
 	if (!keeps_old_film) {
 		_end_track(old_track); // After the switch: its empty picture is not shown.
 	}
-	if (track->stream != old_stream) {
-		emit_signal(SNAME("stream_changed"), track->stream);
-	}
+	_film_started(old_source);
 }
 
 static float _get_fade_gain(float p_from, float p_to, float p_progress) {
@@ -891,7 +983,7 @@ void VideoStreamPlayer::_process_change(double p_step) {
 		_update_mixing(track);
 		_write_unreported_picture();
 		// The film that goes away keeps its last picture. The other one may start again.
-		if (!track->playback->is_playing() && loop && (change->is_started || change->backwards)) {
+		if (!track->playback->is_playing() && loop && track->playlist.is_null() && (change->is_started || change->backwards)) {
 			_flush_sound(track);
 			_play(false);
 			if (id != change_id) {
@@ -1050,10 +1142,350 @@ void VideoStreamPlayer::_finish_change() {
 	const uint32_t id = change_id;
 	emit_signal(SNAME("transition_finished"));
 	if (film_ended && id == change_id && !is_playing()) {
+		if (run != nullptr) {
+			_process_list();
+			return;
+		}
 		_flush_sound(track);
 		_update_playing_state();
 		emit_signal(SceneStringName(finished));
 	}
+}
+
+// Drops what was looked up for the end of the current film.
+void VideoStreamPlayer::_drop_plan() {
+	if (plan != nullptr) {
+		VideoPlan *dropped_plan = plan;
+		plan = nullptr;
+		_close_track(dropped_plan->track);
+		memdelete(dropped_plan);
+	}
+}
+
+// The films stay as they are, but no other one comes.
+void VideoStreamPlayer::_end_list() {
+	_drop_plan();
+	if (run != nullptr) {
+		memdelete(run);
+		run = nullptr;
+	}
+	track->index = -1;
+}
+
+void VideoStreamPlayer::_finish_list() {
+	_drop_change();
+	if (is_playing()) {
+		stop();
+	} else {
+		_end_list(); // The last picture stays, as with a film alone.
+		_flush_sound(track);
+		_update_playing_state();
+	}
+	emit_signal(SceneStringName(finished));
+}
+
+// Opens the film of the run. One that cannot be opened is passed over in the given direction. Returns null if no film is left,
+// or if the way leads to `p_current_index`.
+VideoStreamPlayer::VideoTrack *VideoStreamPlayer::_open_list_film(VideoListRun &r_run, int p_direction, int p_current_index) {
+	const uint32_t id = change_id;
+	for (int tries = r_run.get_film_count(); tries > 0; tries--) {
+		VideoFilm film;
+		film.stream = r_run.get_film();
+		film.playlist = r_run.get_playlist();
+		film.index = r_run.get_index();
+		VideoTrack *new_track = _open_film(film);
+		if (new_track != nullptr || id != change_id) {
+			return new_track;
+		}
+		if (!r_run.step(p_direction) || r_run.get_index() == p_current_index) {
+			break;
+		}
+	}
+	return nullptr;
+}
+
+// Nothing plays: the list starts with the film at `p_index`, or with the first one of its order.
+void VideoStreamPlayer::_start_list(int p_index) {
+	ERR_FAIL_COND(!is_inside_tree());
+	VideoListRun new_run;
+	new_run.start(track->playlist, p_index);
+	const uint32_t id = change_id;
+	VideoTrack *new_track = _open_list_film(new_run, 1);
+	if (id != change_id || !is_inside_tree()) {
+		_close_track(new_track);
+		return;
+	}
+	if (new_track == nullptr) {
+		_finish_list();
+		return;
+	}
+
+	_end_list();
+	run = memnew(VideoListRun(new_run));
+	const Ref<VideoStream> old_source = track->get_source();
+	_drop_change();
+	_end_track(_switch_film(new_track));
+
+	AudioServer::get_singleton()->set_mix_callback_state(_mix_audios, this, true);
+	set_process_internal(true);
+	_claim_target();
+	if (!can_process()) {
+		_notification(NOTIFICATION_PAUSED);
+	}
+	const uint32_t started_id = change_id;
+	_update_playing_state();
+	if (started_id == change_id) {
+		_film_started(old_source);
+	}
+}
+
+// At most half of the shorter film.
+double VideoStreamPlayer::_get_longest_change(const VideoTrack *p_next_track) const {
+	double longest = 3600.0;
+	for (const VideoTrack *film : { (const VideoTrack *)track, p_next_track }) {
+		if (film != nullptr && film->playback.is_valid() && film->playback->get_length() > 0.0) {
+			longest = MIN(longest, film->playback->get_length() * 0.5);
+		}
+	}
+	return longest;
+}
+
+// Finds out how the current film turns into the planned one.
+void VideoStreamPlayer::_plan_change() {
+	VideoFilm next_film;
+	next_film.stream = plan->run.get_film();
+	next_film.playlist = track->playlist;
+	plan->lead = 0.0;
+	plan->transition = next_film.stream == track->stream ? Ref<VideoStreamTransition>() : _find_transition(*track, next_film);
+	if (plan->transition.is_valid() && plan->transition->get_mode() != VideoStreamTransition::MODE_CUT) {
+		const bool is_through_color = plan->transition->get_mode() == VideoStreamTransition::MODE_FADE_OUT_IN;
+		plan->lead = MIN(double(is_through_color ? plan->transition->get_fade_out_duration() : plan->transition->get_duration()), _get_longest_change(plan->track));
+	}
+}
+
+// Looks up, opens and starts the next film of the list, each in its time.
+void VideoStreamPlayer::_process_list() {
+	const bool is_over = !track->playback->is_playing();
+	const double length = track->playback->get_length();
+	const double rest = is_over ? 0.0 : length - track->playback->get_playback_position();
+	if (!is_over && length <= 0.0) {
+		return; // Nobody knows when it ends.
+	}
+	const Ref<VideoStreamPlaylist> list = track->playlist;
+	if (plan != nullptr && (!plan->run.is_up_to_date() || plan->loop != list->has_loop() || plan->loop_track != list->has_loop_track())) {
+		_drop_plan(); // The list was changed.
+	}
+
+	if (plan == nullptr) {
+		if (rest > length * 0.5 + NEXT_FILM_SECONDS) {
+			return; // Also the longest change does not start yet.
+		}
+		plan = memnew(VideoPlan);
+		plan->loop = list->has_loop();
+		plan->loop_track = list->has_loop_track();
+		plan->run = *run;
+		plan->run.follow_edits();
+		const bool is_repeated = plan->loop_track && plan->run.get_index() >= 0;
+		if (is_repeated || plan->run.step(1)) {
+			_plan_change();
+		} else {
+			plan->is_open = true; // This is the last film.
+		}
+	}
+	if (!plan->is_open) {
+		if (rest > plan->lead + NEXT_FILM_SECONDS) {
+			return;
+		}
+		plan->is_open = true;
+		const uint32_t id = change_id;
+		const VideoPlan *opened_plan = plan;
+		VideoTrack *new_track = _open_list_film(plan->run, 1);
+		if (id != change_id || plan != opened_plan) { // A script of its format changed the player.
+			_close_track(new_track);
+			return;
+		}
+		plan->track = new_track;
+		plan->lead = 0.0;
+		if (new_track != nullptr) {
+			_plan_change(); // Now its length is known, and another film may have been passed over.
+		}
+	}
+	if (!is_over && (plan->lead <= 0.0 || rest > plan->lead)) {
+		return;
+	}
+
+	VideoTrack *new_track = plan->track;
+	const Ref<VideoStreamTransition> transition = is_over ? Ref<VideoStreamTransition>() : plan->transition;
+	plan->track = nullptr;
+	if (new_track == nullptr) {
+		_finish_list();
+		return;
+	}
+	*run = plan->run;
+	_drop_plan();
+	_change_to(new_track, transition);
+}
+
+// Goes to an open film of the list. Without a transition it cuts, and also in a pause, so that the film is seen at once.
+void VideoStreamPlayer::_change_to(VideoTrack *p_new_track, const Ref<VideoStreamTransition> &p_transition) {
+	Ref<VideoStreamTransition> transition = p_transition;
+	if (transition.is_null()) {
+		transition.instantiate();
+		transition->set_mode(VideoStreamTransition::MODE_CUT);
+	}
+	const bool stands_still = paused || paused_from_tree || !can_process();
+	if (!stands_still && (transition->get_mode() != VideoStreamTransition::MODE_CUT || !p_new_track->has_picture)) {
+		_start_change(p_new_track, transition, false);
+		return;
+	}
+
+	_drop_plan();
+	_drop_change();
+	const Ref<VideoStream> old_source = track->get_source();
+	_end_track(_switch_film(p_new_track));
+	const uint32_t id = change_id;
+	_film_started(old_source);
+	if (id == change_id) {
+		emit_signal(SNAME("transition_finished"));
+	}
+}
+
+// Goes to the film of `r_new_run`, which was made from the current run. If it is the same place, the film goes on, or starts
+// again at the end of a film.
+void VideoStreamPlayer::_go_to(VideoListRun &r_new_run, int p_direction, bool p_is_end) {
+	run->follow_edits();
+	const int current_index = run->get_index();
+	const uint32_t id = change_id;
+	VideoTrack *new_track = nullptr;
+	if (r_new_run.get_index() != current_index) {
+		_drop_plan();
+		new_track = _open_list_film(r_new_run, p_direction, current_index);
+		if (id != change_id || !is_inside_tree()) {
+			_close_track(new_track);
+			return;
+		}
+	}
+	if (new_track != nullptr) {
+		*run = r_new_run;
+		_change_to(new_track, new_track->stream == track->stream ? Ref<VideoStreamTransition>() : _find_transition(*track, *new_track));
+	} else if (r_new_run.get_index() == current_index) {
+		if (p_is_end) {
+			restart_track();
+		}
+	} else if (p_direction > 0) {
+		_finish_list(); // No film is left.
+	}
+}
+
+bool VideoStreamPlayer::_can_go_through_list() const {
+	ERR_FAIL_COND_V_MSG(!is_inside_tree(), false, "Cannot change the video outside the scene tree.");
+	ERR_FAIL_COND_V_MSG(track->playlist.is_null(), false, "The stream of the player is not a playlist.");
+	ERR_FAIL_COND_V_MSG(track->playlist->get_films().is_empty(), false, "The playlist is empty.");
+	return true;
+}
+
+void VideoStreamPlayer::_step_track(int p_amount, bool p_is_end) {
+	if (!_can_go_through_list()) {
+		return;
+	}
+	if (run == nullptr) {
+		_start_list();
+		return;
+	}
+	if (p_amount == 0) {
+		return;
+	}
+	VideoListRun new_run = *run;
+	if (new_run.step(p_amount)) {
+		_go_to(new_run, SIGN(p_amount), p_is_end);
+	} else if (p_amount > 0) {
+		_finish_list();
+	}
+}
+
+void VideoStreamPlayer::play_next_track(int p_amount) {
+	ERR_FAIL_COND_MSG(p_amount < 0, "The amount must not be negative.");
+	_step_track(p_amount, false);
+}
+
+void VideoStreamPlayer::play_previous_track(int p_amount) {
+	ERR_FAIL_COND_MSG(p_amount < 0, "The amount must not be negative.");
+	_step_track(-p_amount, false);
+}
+
+void VideoStreamPlayer::play_track(int p_index) {
+	if (!_can_go_through_list()) {
+		return;
+	}
+	const int count = track->playlist->get_films().size();
+	ERR_FAIL_INDEX_MSG(p_index, count, vformat("Track %d is not in the playlist, it has %d films.", p_index, count));
+	if (run == nullptr) {
+		_start_list(p_index);
+		return;
+	}
+	VideoListRun new_run = *run;
+	new_run.follow_edits();
+	if (new_run.get_index() != p_index) {
+		new_run.go_to(p_index);
+		_go_to(new_run, 1, false);
+	}
+}
+
+void VideoStreamPlayer::finish_track() {
+	if (run != nullptr && track->playlist->has_loop_track() && get_current_track_index() >= 0) { // A removed film does not repeat.
+		restart_track();
+	} else {
+		_step_track(1, true);
+	}
+}
+
+void VideoStreamPlayer::restart_track() {
+	if (!_can_go_through_list()) {
+		return;
+	}
+	if (run == nullptr) {
+		_start_list();
+		return;
+	}
+	if (change != nullptr && !change->is_started && !change->backwards) {
+		return; // The film that comes in has not started yet.
+	}
+
+	const uint32_t id = change_id;
+	VideoTrack *new_track = _open_film(*track);
+	if (new_track == nullptr || id != change_id || !is_inside_tree()) {
+		_close_track(new_track);
+		return;
+	}
+	new_track->index = MAX(get_current_track_index(), 0);
+	if (change == nullptr) {
+		_change_to(new_track, Ref<VideoStreamTransition>());
+		return;
+	}
+	// The film before still fades out.
+	const Ref<VideoStream> source = track->get_source();
+	_end_track(_switch_film(new_track));
+	if (change->backwards) {
+		change->old_texture = texture;
+	}
+	_film_started(source);
+}
+
+int VideoStreamPlayer::get_current_track_index() const {
+	if (track->playlist.is_null()) {
+		return track->stream.is_valid() && is_playing() ? 0 : -1;
+	}
+	if (track->index < 0) {
+		return -1;
+	}
+	// The list may have been changed since the film started.
+	const Vector<Ref<VideoStream>> films = track->playlist->get_films();
+	return track->index < films.size() && films[track->index] == track->stream ? track->index : int(films.find(track->stream));
+}
+
+Ref<VideoStream> VideoStreamPlayer::get_current_track_stream() const {
+	const bool is_current = track->playlist.is_null() ? is_playing() : track->index >= 0;
+	return is_current ? track->stream : Ref<VideoStream>();
 }
 
 bool VideoStreamPlayer::is_playing() const {
@@ -1112,6 +1544,10 @@ void VideoStreamPlayer::set_audio_track(int p_track) {
 		change->next_track->stream->set_audio_track(audio_track);
 		change->next_track->playback->set_audio_track(audio_track);
 	}
+	if (plan != nullptr && plan->track != nullptr) {
+		plan->track->stream->set_audio_track(audio_track);
+		plan->track->playback->set_audio_track(audio_track);
+	}
 }
 
 int VideoStreamPlayer::get_audio_track() const {
@@ -1157,10 +1593,11 @@ float VideoStreamPlayer::get_speed_scale() const {
 }
 
 String VideoStreamPlayer::get_stream_name() const {
-	if (track->stream.is_null()) {
+	const Ref<VideoStream> source = track->get_source();
+	if (source.is_null()) {
 		return "<No Stream>";
 	}
-	return track->stream->get_name();
+	return source->get_name();
 }
 
 double VideoStreamPlayer::get_stream_length() const {
@@ -1179,6 +1616,7 @@ double VideoStreamPlayer::get_stream_position() const {
 
 void VideoStreamPlayer::set_stream_position(double p_position) {
 	const bool change_ended = _end_change();
+	_drop_plan();
 	if (track->playback.is_valid()) {
 		_flush_sound(track);
 		track->playback->seek(p_position);
@@ -1264,6 +1702,9 @@ PackedStringArray VideoStreamPlayer::get_configuration_warnings() const {
 	}
 	if (target_error == TARGET_ERROR_PAINTED) {
 		warnings.push_back(RTR("\"Target Texture\" is a painted texture. The video is not written into it. Use a new DrawableTexture2D."));
+	}
+	if (loop && track->playlist.is_valid()) {
+		warnings.push_back(RTR("Loop does nothing with a playlist. Use Loop or Loop Track of the playlist."));
 	}
 	return warnings;
 }
@@ -1554,10 +1995,19 @@ void VideoStreamPlayer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("transition_to", "stream", "transition"), &VideoStreamPlayer::transition_to, DEFVAL(Ref<VideoStreamTransition>()));
 	ClassDB::bind_method(D_METHOD("is_transitioning"), &VideoStreamPlayer::is_transitioning);
 
+	ClassDB::bind_method(D_METHOD("restart_track"), &VideoStreamPlayer::restart_track);
+	ClassDB::bind_method(D_METHOD("play_previous_track", "amount"), &VideoStreamPlayer::play_previous_track, DEFVAL(1));
+	ClassDB::bind_method(D_METHOD("play_next_track", "amount"), &VideoStreamPlayer::play_next_track, DEFVAL(1));
+	ClassDB::bind_method(D_METHOD("finish_track"), &VideoStreamPlayer::finish_track);
+	ClassDB::bind_method(D_METHOD("play_track", "index"), &VideoStreamPlayer::play_track);
+	ClassDB::bind_method(D_METHOD("get_current_track_index"), &VideoStreamPlayer::get_current_track_index);
+	ClassDB::bind_method(D_METHOD("get_current_track_stream"), &VideoStreamPlayer::get_current_track_stream);
+
 	ADD_SIGNAL(MethodInfo("finished"));
 	ADD_SIGNAL(MethodInfo("stream_changed", PropertyInfo(Variant::OBJECT, "stream", PROPERTY_HINT_RESOURCE_TYPE, VideoStream::get_class_static())));
 	ADD_SIGNAL(MethodInfo("playing_changed", PropertyInfo(Variant::BOOL, "playing")));
 	ADD_SIGNAL(MethodInfo("transition_finished"));
+	ADD_SIGNAL(MethodInfo("track_changed", PropertyInfo(Variant::INT, "index"), PropertyInfo(Variant::OBJECT, "stream", PROPERTY_HINT_RESOURCE_TYPE, VideoStream::get_class_static())));
 
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "audio_track", PROPERTY_HINT_RANGE, "0,128,1"), "set_audio_track", "get_audio_track");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "stream", PROPERTY_HINT_RESOURCE_TYPE, VideoStream::get_class_static()), "set_stream", "get_stream");

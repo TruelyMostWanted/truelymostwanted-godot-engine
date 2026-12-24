@@ -58,6 +58,7 @@ public:
 
 	void set_streams(const TypedArray<VideoStream> &p_streams);
 	TypedArray<VideoStream> get_streams() const;
+	Vector<Ref<VideoStream>> get_films() const { return streams; } // Not bound: without a copy of the list.
 
 	void add_stream(const Ref<VideoStream> &p_stream);
 	void insert_stream(int p_index, const Ref<VideoStream> &p_stream);
