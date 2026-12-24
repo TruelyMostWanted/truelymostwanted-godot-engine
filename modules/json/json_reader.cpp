@@ -830,6 +830,7 @@ Variant JSONReader::read_record() {
 		return Variant();
 	}
 	record_start = window.get_position();
+	record_line = window.line;
 	Variant value;
 	if (mode == MODE_VALUE) {
 		if (!pending_value) {

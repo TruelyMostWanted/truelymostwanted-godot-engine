@@ -32,6 +32,7 @@
 
 #include "core/io/dir_access.h"
 #include "core/object/class_db.h"
+#include "scene/main/load_request_data.h"
 
 void JSONWriter::put(const uint8_t *p_bytes, int p_count) {
 	for (int i = 0; i < p_count; i++) {
@@ -341,6 +342,18 @@ Error JSONWriter::_open(const String &p_path, const Ref<JSONOptions> &p_options,
 }
 
 Ref<JSONWriter> JSONWriter::open(const String &p_path, const Ref<JSONOptions> &p_options) {
+	Ref<JSONWriter> writer;
+	writer.instantiate();
+	if (DataRequests::is_writing(p_path)) {
+		writer->error = ERR_BUSY;
+		writer->error_message = vformat("\"%s\" is being saved in the background.", p_path);
+		return writer;
+	}
+	writer->_open(p_path, p_options, false);
+	return writer;
+}
+
+Ref<JSONWriter> JSONWriter::open_for_request(const String &p_path, const Ref<JSONOptions> &p_options) {
 	Ref<JSONWriter> writer;
 	writer.instantiate();
 	writer->_open(p_path, p_options, false);

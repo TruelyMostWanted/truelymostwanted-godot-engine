@@ -89,6 +89,7 @@ private:
 	bool entries_first = true;
 	int column = 1;
 	int64_t record_start = 0;
+	int record_line = 0;
 	int64_t byte_size = 0;
 	// The key whose value is being read (a local of _parse_value()), for the variable of an error and a warning.
 	const String *current_key = nullptr;
@@ -181,6 +182,8 @@ public:
 	int64_t get_byte_size() const { return byte_size; }
 	int64_t get_byte_position() const { return window.get_position(); }
 	int get_line() const { return window.line; }
+	// C++: the line where the record of the last read_record() begins; get_line() is already at the next one.
+	int get_record_line() const { return record_line; }
 	Ref<DataResult> get_result() const;
 	void close();
 

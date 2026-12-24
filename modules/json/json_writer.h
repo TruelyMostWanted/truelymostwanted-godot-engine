@@ -90,7 +90,10 @@ protected:
 	static void _bind_methods();
 
 public:
+	// `ERR_BUSY` while a request writes the same file: both would use the same temporary file.
 	static Ref<JSONWriter> open(const String &p_path, const Ref<JSONOptions> &p_options = Ref<JSONOptions>());
+	// C++: the writer of the request itself.
+	static Ref<JSONWriter> open_for_request(const String &p_path, const Ref<JSONOptions> &p_options);
 	// C++ (text calls): the same printer into a String.
 	static Ref<JSONWriter> open_text(const Ref<JSONOptions> &p_options = Ref<JSONOptions>());
 
