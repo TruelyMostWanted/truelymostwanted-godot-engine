@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/io/resource.h"
+#include "servers/audio/audio_server_enums.h"
 
 class AudioEffect;
 
@@ -54,6 +55,7 @@ class AudioBusLayout : public Resource {
 
 		float volume_db = 0.0f;
 		StringName send;
+		AuSE::BusOutputMode output_mode = AuSE::BUS_OUTPUT_MODE_AUTO;
 
 		Bus() {}
 	};
