@@ -41,7 +41,11 @@
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/os/os.h"
+#include "core/os/thread.h"
 #include "core/variant/typed_dictionary.h"
+#include "scene/main/load_request_data.h"
+#include "scene/main/node.h"
+#include "scene/main/scene_tree.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -91,7 +95,16 @@ protected:
 	}
 
 public:
-	void set_label(const String &p_label) { label = p_label; }
+	static inline const LoadRequest *watched = nullptr; // The load that builds these objects.
+	static inline bool seen_partial = false; // Its progress was between 0 and 1 while an object was built.
+
+	void set_label(const String &p_label) {
+		label = p_label;
+		if (watched) {
+			const int built = watched->get_completed_count();
+			seen_partial = seen_partial || (built > 0 && built < watched->get_total_count());
+		}
+	}
 	String get_label() const { return label; }
 	void set_done(bool p_done) { done = p_done; }
 	bool is_done() const { return done; }
@@ -194,12 +207,40 @@ public:
 	int64_t get_index() const { return index_value; }
 };
 
+// Counts its instances and the ones made outside the main thread.
+class SQLiteTestNode : public Node {
+	GDCLASS(SQLiteTestNode, Node);
+
+	int price = 0;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_price", "price"), &SQLiteTestNode::set_price);
+		ClassDB::bind_method(D_METHOD("get_price"), &SQLiteTestNode::get_price);
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "price"), "set_price", "get_price");
+	}
+
+public:
+	static inline int alive = 0;
+	static inline int made_on_worker = 0;
+
+	void set_price(int p_price) { price = p_price; }
+	int get_price() const { return price; }
+
+	SQLiteTestNode() {
+		alive++;
+		made_on_worker += Thread::is_main_thread() ? 0 : 1;
+	}
+	~SQLiteTestNode() { alive--; }
+};
+
 static void _register_classes() {
 	if (!ClassDB::class_exists("SQLiteTestItem")) {
 		GDREGISTER_CLASS(SQLiteTestReward);
 		GDREGISTER_CLASS(SQLiteTestObjective);
 		GDREGISTER_CLASS(SQLiteTestItem);
 		GDREGISTER_CLASS(SQLiteTestClash);
+		GDREGISTER_CLASS(SQLiteTestNode);
 	}
 }
 
@@ -598,10 +639,12 @@ TEST_CASE("[SQLiteSerializer] Errors: database, table name, generated names, mis
 		const Ref<LoadRequest> request = SQLiteSerializer::request_serialize_to_table(db, "items", _items());
 		REQUIRE(request.is_valid());
 		const uint64_t start = OS::get_singleton()->get_ticks_msec();
+		ERR_PRINT_OFF; // Nothing is connected to `failed`: the error is printed.
 		while (request->is_running() && OS::get_singleton()->get_ticks_msec() - start < 5000) {
 			MessageQueue::get_singleton()->flush();
 			OS::get_singleton()->delay_usec(1000);
 		}
+		ERR_PRINT_ON;
 		CHECK(request->get_state() == LoadRequest::STATE_FAILED);
 		CHECK(request->get_error() == expected);
 	}
@@ -685,6 +728,10 @@ TEST_CASE("[SQLiteSerializer] request_ holds the database until it has finished"
 	Ref<LoadRequest> refused = SQLiteSerializer::request_serialize_to_table(db, "items", _items());
 	REQUIRE(refused.is_valid());
 	CHECK_FALSE(db->is_held());
+	ERR_PRINT_OFF; // Nothing is connected to `failed`: the error is printed.
+	MessageQueue::get_singleton()->flush();
+	ERR_PRINT_ON;
+	CHECK(refused->get_error() == ERR_BUSY);
 	REQUIRE(db->rollback() == OK);
 
 	Ref<LoadRequest> request = SQLiteSerializer::request_serialize_to_table(db, "items", _items(), _keyed("id"));
@@ -705,7 +752,7 @@ TEST_CASE("[SQLiteSerializer] request_ holds the database until it has finished"
 	_close(db);
 }
 
-// About 12.5 MiB of text: more than ten blocks of DATA_BLOCK_BYTES (1 MiB, #864).
+// About 12.5 MiB of text: more than ten blocks of DataRequests::BLOCK_SIZE (1 MiB).
 static TypedArray<SQLiteTestObjective> _big_objectives(const String &p_mark) {
 	_register_classes();
 	const String text = String("x").repeat(64 * 1024);
@@ -719,12 +766,22 @@ static TypedArray<SQLiteTestObjective> _big_objectives(const String &p_mark) {
 	return objectives;
 }
 
-// Runs the blocks and their main-thread ends; true when a progress between 0 and 1 was seen. Cancels at the first one.
+static void _next_frame() {
+	if (SceneTree *tree = SceneTree::get_singleton()) {
+		tree->emit_signal(SNAME("process_frame"));
+	}
+	MessageQueue::get_singleton()->flush();
+}
+
+// Runs the steps in frames; true when a progress between 0 and 1 was seen, between two frames or, without a SceneTree, while
+// the objects are built (all in one frame then). Cancels at the first one.
 static bool _run_request(const Ref<SQLiteDatabase> &p_db, const Ref<LoadRequest> &p_request, bool p_cancel) {
 	bool partial = false;
+	SQLiteTestObjective::watched = p_request.ptr();
+	SQLiteTestObjective::seen_partial = false;
 	const uint64_t start = OS::get_singleton()->get_ticks_msec();
 	while (p_db->is_held() && OS::get_singleton()->get_ticks_msec() - start < 20000) {
-		MessageQueue::get_singleton()->flush();
+		_next_frame();
 		const int done = p_request->get_completed_count();
 		if (p_db->is_held() && done > 0 && done < p_request->get_total_count()) {
 			partial = true;
@@ -734,6 +791,8 @@ static bool _run_request(const Ref<SQLiteDatabase> &p_db, const Ref<LoadRequest>
 		}
 		OS::get_singleton()->delay_usec(200);
 	}
+	SQLiteTestObjective::watched = nullptr;
+	partial = partial || SQLiteTestObjective::seen_partial;
 	return partial;
 }
 
@@ -756,10 +815,12 @@ TEST_CASE("[SQLiteSerializer] request_ works in blocks: progress by rows, cancel
 	CHECK(_run_request(db, read, false));
 	REQUIRE(read->get_result().is_valid());
 	CHECK(read->get_result()->is_ok());
+	CHECK(read->get_total_count() == 200);
+	CHECK(read->get_completed_count() == 200);
 	REQUIRE(target.size() == 200);
 	CHECK(Ref<SQLiteTestObjective>(target[199])->get_label().begins_with("a"));
 
-	// cancel() after the first block: at most one more block runs, then ROLLBACK, then the hold ends.
+	// cancel() after the first rows: at most one more row is written, then ROLLBACK, then the hold ends.
 	Ref<LoadRequest> canceled = SQLiteSerializer::request_serialize_to_table(db, "big", _big_objectives("b"));
 	REQUIRE(canceled.is_valid());
 	CHECK(_run_request(db, canceled, true));
@@ -771,6 +832,349 @@ TEST_CASE("[SQLiteSerializer] request_ works in blocks: progress by rows, cancel
 	REQUIRE(first.size() == 1);
 	CHECK(String(Dictionary(first[0])["mark"]) == "a");
 	_close(db);
+}
+
+// ---- Requests: the data job of LoadRequest (#2527) ----
+
+// Frames until the request ends. Returns how often its progress rose before 1.0.
+static int _wait_for_request(const Ref<LoadRequest> &p_request) {
+	int steps = 0;
+	float ratio = p_request->get_ratio();
+	const uint64_t start = OS::get_singleton()->get_ticks_msec();
+	while (p_request->is_running() && OS::get_singleton()->get_ticks_msec() - start < 60000) {
+		_next_frame();
+		const float now = p_request->get_ratio();
+		CHECK(now >= ratio);
+		steps += now > ratio && now < 1.0f ? 1 : 0;
+		ratio = now;
+		OS::get_singleton()->delay_usec(100);
+	}
+	REQUIRE_FALSE(p_request->is_running());
+	return steps;
+}
+
+// 0: the steps of a build without threads, 1: worker, 2: also builds on the worker. The worker again at the end.
+struct RequestMode {
+	static constexpr int COUNT =
+#ifdef THREADS_ENABLED
+			3;
+#else
+			1;
+#endif
+	Ref<SQLiteOptions> options;
+
+	explicit RequestMode(int p_mode) {
+		DataRequests::set_use_worker(p_mode > 0);
+		options.instantiate();
+		options->set_build_on_worker(p_mode == 2);
+	}
+	~RequestMode() { DataRequests::set_use_worker(COUNT > 1); }
+};
+
+static Array _records(int p_count) {
+	Array records;
+	for (int i = 0; i < p_count; i++) {
+		records.push_back(Dictionary{ { "id", i }, { "name", vformat("Item number %d", i) } });
+	}
+	return records;
+}
+
+static String _first_label(const Ref<SQLiteDatabase> &p_db) {
+	const TypedArray<Dictionary> rows = p_db->query("SELECT label FROM marks LIMIT 1;");
+	return rows.is_empty() ? String() : String(Dictionary(rows[0])["label"]);
+}
+
+static TypedArray<SQLiteTestObjective> _marks(const String &p_label, int p_count) {
+	_register_classes();
+	TypedArray<SQLiteTestObjective> marks;
+	for (int i = 0; i < p_count; i++) {
+		Ref<SQLiteTestObjective> mark;
+		mark.instantiate();
+		mark->set_label(p_label);
+		marks.push_back(mark);
+	}
+	return marks;
+}
+
+TEST_CASE("[SceneTree][SQLiteSerializer] Request: 100,000 records keep their order, the progress rises in steps (REQ-12, REQ-13, REQ-14)") {
+	const RequestMode mode(0); // Without threads too, like on the web.
+	Ref<SQLiteDatabase> db = _open("sqlite_request_large.db");
+	const Ref<LoadRequest> save = SQLiteSerializer::request_serialize_to_table(db, "large", _records(100000));
+	CHECK(save->get_kind() == LoadRequest::KIND_DATA_WRITE);
+	CHECK(save->get_total_count() == 100000);
+	save->set_frame_budget_msec(2);
+	CHECK(_wait_for_request(save) > 1);
+	CHECK(save->is_finished());
+	CHECK(save->get_completed_count() == 100000);
+
+	Array target;
+	const Ref<LoadRequest> load = SQLiteDeserializer::request_deserialize_table_into(db, "large", target);
+	CHECK(load->get_kind() == LoadRequest::KIND_DATA_READ);
+	CHECK(load->get_total_count() == 0); // Not known before every row is read.
+	load->set_frame_budget_msec(2);
+	CHECK(_wait_for_request(load) > 1);
+	CHECK(load->is_finished());
+	CHECK(load->get_total_count() == 100000);
+	CHECK(load->get_completed_count() == 100000);
+	REQUIRE(target.size() == 100000);
+	bool in_order = true;
+	for (int i = 0; i < target.size(); i++) {
+		in_order = in_order && int(Dictionary(target[i])["id"]) == i;
+	}
+	CHECK(in_order);
+	CHECK(String(Dictionary(target[99999])["name"]) == "Item number 99999");
+	_close(db);
+}
+
+TEST_CASE("[SceneTree][SQLiteSerializer] Request: the values of the start are saved, objects build on both threads (REQ-23)") {
+	for (int i = 0; i < RequestMode::COUNT; i++) {
+		CAPTURE(i);
+		const RequestMode mode(i);
+		Ref<SQLiteDatabase> db = _open("sqlite_request_objects.db");
+		TypedArray<SQLiteTestItem> items;
+		for (int idx = 0; idx < 300; idx++) {
+			items.push_back(_item(vformat("item %d", idx), idx, idx % 3));
+		}
+		const Ref<LoadRequest> save = SQLiteSerializer::request_serialize_to_table(db, "items", items);
+		CHECK(save->get_total_count() == 600); // The rows of both tables.
+		Ref<SQLiteTestItem>(items[299])->set_price(-1); // Too late for the table.
+		items.clear();
+		_wait_for_request(save);
+		CHECK(save->is_finished());
+
+		TypedArray<SQLiteTestItem> target;
+		target.push_back(_item("old", 0));
+		const Ref<LoadRequest> load = SQLiteDeserializer::request_deserialize_table_into(db, "items", target, mode.options);
+		CHECK(target.size() == 1); // Set in the last step.
+		_wait_for_request(load);
+		CHECK(load->is_finished());
+		CHECK(load->get_total_count() == 300);
+		REQUIRE(target.size() == 300);
+		bool in_order = true;
+		for (int idx = 0; idx < 300; idx++) {
+			const Ref<SQLiteTestItem> item = target[idx];
+			in_order = in_order && item.is_valid() && item->get_price() == idx && item->get_objectives().size() == idx % 3;
+		}
+		CHECK(in_order);
+
+		// Plain records are copied too.
+		Array records = _records(2);
+		const Ref<LoadRequest> plain = SQLiteSerializer::request_serialize_to_table(db, "plain", records);
+		Dictionary second = records[1];
+		second["name"] = "late";
+		_wait_for_request(plain);
+		const TypedArray<Dictionary> rows = db->query("SELECT name FROM plain;");
+		REQUIRE(rows.size() == 2);
+		CHECK(String(Dictionary(rows[1])["name"]) == "Item number 1");
+		_close(db);
+	}
+}
+
+TEST_CASE("[SceneTree][SQLiteDeserializer] Request: one object, a dictionary of objects, an empty table") {
+	for (int i = 0; i < RequestMode::COUNT; i++) {
+		CAPTURE(i);
+		const RequestMode mode(i);
+		Ref<SQLiteDatabase> db = _open("sqlite_request_targets.db");
+		REQUIRE(SQLiteSerializer::serialize_to_table(db, "solo", _item("solo", 7, 2)) == OK);
+		Ref<SQLiteTestItem> item = _item("old", 1);
+		_wait_for_request(SQLiteDeserializer::request_deserialize_table_into(db, "solo", item, mode.options));
+		CHECK(item->get_id() == "solo");
+		CHECK(item->get_price() == 7);
+		CHECK(item->get_objectives().size() == 2);
+
+		REQUIRE(SQLiteSerializer::serialize_to_table(db, "items", _items(), _keyed("id")) == OK);
+		TypedDictionary<String, SQLiteTestItem> by_id;
+		by_id["old"] = item;
+		const Ref<LoadRequest> load = SQLiteDeserializer::request_deserialize_table_into(db, "items", by_id, mode.options);
+		_wait_for_request(load);
+		CHECK(load->is_finished());
+		CHECK(load->get_total_count() == 3); // One step per entry.
+		REQUIRE(by_id.size() == 3);
+		CHECK(String(by_id.get_key_at_index(0)) == "sword");
+		CHECK(Ref<SQLiteTestItem>(by_id["bow"])->get_price() == 95);
+
+		TypedArray<SQLiteTestObjective> marks = _marks("old", 1);
+		REQUIRE(SQLiteSerializer::serialize_to_table(db, "marks", _marks("none", 0)) == OK);
+		const Ref<LoadRequest> empty = SQLiteDeserializer::request_deserialize_table_into(db, "marks", marks, mode.options);
+		_wait_for_request(empty);
+		CHECK(empty->is_finished());
+		CHECK(marks.is_empty());
+		_close(db);
+	}
+}
+
+TEST_CASE("[SceneTree][SQLiteSerializer] Request: cancel leaves the target and the table as they were (REQ-18, REQ-27, REQ-43)") {
+	const RequestMode mode(0); // The first frame does a part of the work, for certain.
+	Ref<SQLiteDatabase> db = _open("sqlite_request_cancel.db");
+	REQUIRE(SQLiteSerializer::serialize_to_table(db, "marks", _marks("a", 20000)) == OK);
+
+	TypedArray<SQLiteTestObjective> list = _marks("old", 1);
+	const Variant old_mark = list[0];
+	Ref<LoadRequest> request = SQLiteDeserializer::request_deserialize_table_into(db, "marks", list);
+	request->set_frame_budget_msec(1);
+	for (int frame = 0; frame < 1000 && request->get_completed_count() == 0; frame++) {
+		_next_frame(); // Reading the rows takes the first frames.
+	}
+	CHECK(request->is_running());
+	CHECK(request->get_completed_count() > 0);
+	request->cancel();
+	CHECK(db->execute("DELETE FROM marks;") == ERR_BUSY); // Not rolled back yet.
+	_next_frame();
+	CHECK(request->get_state() == LoadRequest::STATE_CANCELED);
+	CHECK_FALSE(db->is_held());
+	CHECK_FALSE(db->is_in_transaction());
+	REQUIRE(list.size() == 1);
+	CHECK(list[0] == old_mark);
+
+	request = SQLiteSerializer::request_serialize_to_table(db, "marks", _marks("b", 20000));
+	request->set_frame_budget_msec(1);
+	_next_frame();
+	CHECK(request->is_running());
+	CHECK(request->get_completed_count() > 0);
+	request->cancel();
+	CHECK(db->query("SELECT label FROM marks;").is_empty());
+	CHECK(db->get_last_error() == ERR_BUSY);
+	_next_frame();
+	CHECK(request->get_state() == LoadRequest::STATE_CANCELED);
+	CHECK_FALSE(db->is_held());
+	CHECK_FALSE(db->is_in_transaction());
+	CHECK(db->get_row_count("marks") == 20000);
+	CHECK(_first_label(db) == "a");
+
+	REQUIRE(SQLiteSerializer::serialize_to_table(db, "solo", _item("new", 9)) == OK);
+	const Ref<SQLiteTestItem> item = _item("old", 1);
+	request = SQLiteDeserializer::request_deserialize_table_into(db, "solo", item);
+	request->cancel();
+	_next_frame();
+	_next_frame();
+	CHECK_FALSE(db->is_held());
+	CHECK(item->get_id() == "old");
+	CHECK(item->get_price() == 1);
+	_close(db);
+}
+
+TEST_CASE("[SceneTree][SQLiteSerializer] Request: every other call is busy until the request is done (REQ-27)") {
+	for (int i = 0; i < RequestMode::COUNT; i++) {
+		CAPTURE(i);
+		const RequestMode mode(i);
+		Ref<SQLiteDatabase> db = _open("sqlite_request_busy.db");
+		const Ref<LoadRequest> save = SQLiteSerializer::request_serialize_to_table(db, "marks", _marks("a", 2000));
+		CHECK(db->get_held_by() == save->get_instance_id());
+		CHECK(db->execute("SELECT 1;") == ERR_BUSY);
+		CHECK(SQLiteSerializer::try_serialize_to_table(db, "marks", _marks("b", 1))->get_error() == ERR_BUSY);
+		TypedArray<SQLiteTestObjective> target;
+		CHECK(SQLiteDeserializer::try_deserialize_table_into(db, "marks", target)->get_error() == ERR_BUSY);
+		const Ref<LoadRequest> second = SQLiteDeserializer::request_deserialize_table_into(db, "marks", target);
+		if (i == 0) { // A worker may be done with the save by now.
+			CHECK(db->get_held_by() == save->get_instance_id()); // Refused, it does not end the hold of the first one.
+		}
+		ERR_PRINT_OFF;
+		_wait_for_request(second);
+		ERR_PRINT_ON;
+		CHECK(second->get_error() == ERR_BUSY);
+		_wait_for_request(save);
+		CHECK(save->is_finished());
+		CHECK_FALSE(db->is_held());
+		CHECK(db->get_row_count("marks") == 2000);
+		CHECK(_first_label(db) == "a");
+		_close(db);
+	}
+}
+
+TEST_CASE("[SceneTree][SQLiteDeserializer] Request: one that fails says why and changes nothing (REQ-19, REQ-43)") {
+	_register_classes();
+	for (int i = 0; i < RequestMode::COUNT; i++) {
+		CAPTURE(i);
+		const RequestMode mode(i);
+		Ref<SQLiteDatabase> db = _open("sqlite_request_broken.db");
+		const auto fails = [&](const Ref<LoadRequest> &p_request) {
+			ERR_PRINT_OFF;
+			_wait_for_request(p_request);
+			ERR_PRINT_ON;
+			CHECK(p_request->get_state() == LoadRequest::STATE_FAILED);
+			CHECK_FALSE(db->is_held());
+			CHECK_FALSE(db->is_in_transaction());
+			REQUIRE(p_request->get_result().is_valid());
+			return p_request->get_result();
+		};
+		TypedArray<SQLiteTestItem> list;
+		list.push_back(_item("old", 1));
+		Ref<DataResult> result = fails(SQLiteDeserializer::request_deserialize_table_into(db, "missing", list, mode.options));
+		CHECK(result->get_error() == ERR_FILE_NOT_FOUND);
+		CHECK(result->get_error_message().contains("missing"));
+
+		// The price of the second record does not fit.
+		REQUIRE(SQLiteSerializer::serialize_to_table(db, "items", _items()) == OK);
+		REQUIRE(db->execute("UPDATE items SET price = 'many' WHERE id = 'shield';") == OK);
+		result = fails(SQLiteDeserializer::request_deserialize_table_into(db, "items", list, mode.options));
+		CHECK(result->get_error() == ERR_INVALID_DATA);
+		CHECK(result->get_error_variable() == "[1].price");
+		TypedDictionary<String, SQLiteTestItem> by_id;
+		by_id["old"] = list[0];
+		Ref<SQLiteOptions> keyed = mode.options->duplicate();
+		keyed->set_key("id");
+		CHECK(fails(SQLiteDeserializer::request_deserialize_table_into(db, "items", by_id, keyed))->get_error() == ERR_INVALID_DATA);
+		CHECK(by_id.size() == 1);
+		CHECK(by_id.has("old"));
+
+		// The id fits and the price does not: the id goes back, in a direct call too.
+		const Ref<SQLiteTestItem> item = _item("old", 1);
+		CHECK(fails(SQLiteDeserializer::request_deserialize_table_into(db, "items", item, mode.options))->get_error() == ERR_INVALID_DATA); // Three rows.
+		REQUIRE(SQLiteSerializer::serialize_to_table(db, "solo", _item("new", 9)) == OK);
+		REQUIRE(db->execute("UPDATE solo SET price = 'many';") == OK);
+		result = fails(SQLiteDeserializer::request_deserialize_table_into(db, "solo", item, mode.options));
+		CHECK(result->get_error() == ERR_INVALID_DATA);
+		CHECK(result->get_error_variable() == "price");
+		CHECK(SQLiteDeserializer::try_deserialize_table_into(db, "solo", item)->get_error() == ERR_INVALID_DATA);
+		CHECK(item->get_id() == "old");
+		CHECK(item->get_price() == 1);
+		REQUIRE(list.size() == 1);
+		CHECK(Ref<SQLiteTestItem>(list[0])->get_id() == "old");
+
+		// A save that fails halfway: the key of the last row is there already.
+		REQUIRE(SQLiteSerializer::serialize_to_table(db, "keyed", _items(), _keyed("id")) == OK);
+		TypedArray<SQLiteTestItem> twice;
+		twice.push_back(_item("new", 1));
+		twice.push_back(_item("new", 2));
+		result = fails(SQLiteSerializer::request_serialize_to_table(db, "keyed", twice, _keyed("id")));
+		CHECK(result->get_error() == ERR_INVALID_DATA);
+		CHECK(result->get_error_message().contains("keyed"));
+		CHECK(db->get_row_count("keyed") == 3);
+		_close(db);
+	}
+}
+
+TEST_CASE("[SceneTree][SQLiteDeserializer] Request: nodes are built on the main thread and freed when the load fails") {
+	_register_classes();
+	for (int i = 0; i < RequestMode::COUNT; i++) {
+		CAPTURE(i);
+		const RequestMode mode(i);
+		Ref<SQLiteDatabase> db = _open("sqlite_request_nodes.db");
+		REQUIRE(db->execute("CREATE TABLE nodes (key TEXT PRIMARY KEY NOT NULL, price INTEGER);") == OK);
+		REQUIRE(db->execute("INSERT INTO nodes VALUES ('a', 1), ('b', 2), ('c', 'many');") == OK);
+		TypedArray<SQLiteTestNode> nodes;
+		TypedDictionary<String, SQLiteTestNode> by_key;
+		SQLiteTestNode::made_on_worker = 0;
+		const int before = SQLiteTestNode::alive;
+		for (const Variant &target : { Variant(nodes), Variant(by_key) }) {
+			const Ref<LoadRequest> broken = SQLiteDeserializer::request_deserialize_table_into(db, "nodes", target, mode.options);
+			ERR_PRINT_OFF;
+			_wait_for_request(broken);
+			ERR_PRINT_ON;
+			CHECK(broken->get_error() == ERR_INVALID_DATA);
+			CHECK(SQLiteTestNode::alive == before);
+		}
+		REQUIRE(db->execute("UPDATE nodes SET price = 3 WHERE key = 'c';") == OK);
+		_wait_for_request(SQLiteDeserializer::request_deserialize_table_into(db, "nodes", nodes, mode.options));
+		REQUIRE(nodes.size() == 3);
+		CHECK(SQLiteTestNode::alive == before + 3);
+		CHECK(SQLiteTestNode::made_on_worker == 0);
+		CHECK(Object::cast_to<SQLiteTestNode>(nodes[2])->get_price() == 3);
+		for (const Variant &node : nodes) {
+			memdelete(Object::cast_to<SQLiteTestNode>(node));
+		}
+		_close(db);
+	}
 }
 
 } // namespace TestSQLiteModule

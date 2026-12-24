@@ -40,7 +40,7 @@
 			<param index="2" name="value" type="Variant" />
 			<param index="3" name="options" type="SQLiteOptions" default="null" />
 			<description>
-				Starts [method serialize_to_table] as a [LoadRequest]. The objects become values at once; the SQL runs on a worker thread inside one transaction. Until the request has finished, failed or was canceled, the request holds [param db]: every other call on it returns [constant ERR_BUSY]. A database in a transaction of the caller fails the request with [constant ERR_BUSY]. [method LoadRequest.cancel] rolls the transaction back.
+				Starts [method serialize_to_table] in the background and returns its [LoadRequest] ([constant LoadRequest.KIND_DATA_WRITE]). The objects become values at once, later changes are not saved; the SQL runs on a worker thread inside one transaction. [method LoadRequest.get_completed_count] counts the written rows of all tables. The request holds [param db] until it is done or rolled back: every other call on it returns [constant ERR_BUSY]. A database in a transaction of the caller fails the request with [constant ERR_BUSY]. After [method LoadRequest.cancel] or an error the transaction is rolled back and the table is as it was.
 			</description>
 		</method>
 		<method name="serialize_to_table" qualifiers="static">
