@@ -65,6 +65,7 @@
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/callable_button.h"
+#include "scene/gui/callable_pad.h"
 #include "scene/gui/center_container.h"
 #include "scene/gui/check_box.h"
 #include "scene/gui/check_button.h"
@@ -652,6 +653,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(CallableButton); // Fork: runs CallableServer names (#599).
 	GDREGISTER_CLASS(Pad); // Fork: colored button that reacts on press and MIDI (#929).
 	GDREGISTER_CLASS(AudioStreamPad); // Fork: pad that plays the sounds of a SoundBank by name (#929).
+	GDREGISTER_CLASS(CallablePad); // Fork: pad that runs CallableServer names (#955).
 	GDREGISTER_CLASS(Label);
 	GDREGISTER_VIRTUAL_CLASS(Range);
 	GDREGISTER_ABSTRACT_CLASS(ScrollBar);
