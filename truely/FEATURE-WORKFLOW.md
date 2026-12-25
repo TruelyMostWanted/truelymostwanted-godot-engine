@@ -52,7 +52,7 @@ git pull
 git switch -c 03-feature-path-prefix-server
 ```
 
-- **One branch per feature,** branched off `truely-godot-engine`, never off another feature branch. **A task has no branch of its own:** it is one commit on the feature branch, and the feature has one pull request. Features begun with task branches keep them: one branch per task, `<task-number>-<kind>-<short-name>`, squashed into the feature branch and then deleted.
+- **One branch per feature,** branched off `truely-godot-engine`, never off another feature branch. **A task has no branch of its own:** it is one commit on the feature branch, and the feature has one pull request.
 - **Name:** `<issue-number>-feature-<short-name>`, the number at least two digits: issue #3 → `03-feature-path-prefix-server`, issue #1 → `01-feature-resource-paths-retrieval`, issue #123 → `123-feature-…`. For a bug that belongs to no feature use `…-bug-…`.
 - Contributions to Godot itself (upstream PRs) branch off `master` instead. See [`README.md`](README.md).
 

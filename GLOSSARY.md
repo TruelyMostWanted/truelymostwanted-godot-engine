@@ -238,7 +238,7 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 ### F
 
 **Feature branch**: branch `<nn>-feature-<name>` from `truely-godot-engine`, with the issue number (at least two digits) as prefix, for example `03-feature-path-prefix-server`. Files: `truely/README.md`, `truely/FEATURE-WORKFLOW.md`.
-  Details: Its tasks have own branches (`<nn>-code|art|ui|files-<name>`), squashed into it and then deleted. It goes into `truely-godot-engine` with a merge commit and is **never deleted**. See `truely/README.md` and `truely/FEATURE-WORKFLOW.md` (2.1).
+  Details: A task has no branch of its own: it is one commit on the feature branch. The feature branch goes into `truely-godot-engine` with a merge commit and is **never deleted**. See `truely/README.md` and `truely/FEATURE-WORKFLOW.md` (2.1).
 
 **File manifest** (`FilesManifest`, #8, #354): data description of a set of files (folders, extensions, single files, a type) that `ResourceLoader` lists or loads in one call, in the editor, in exports and in packs. Files: `core/io/files_manifest*.*`, Inspector: `editor/inspector/files_manifest_editor_plugin.*`. Wiki: [File-Manifests](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/File-Manifests).
   Details: `FilesManifestServer` holds named manifests, `FilesManifestValidation` reports problems. Load order: folders first (list order, files of a folder sorted by path), then files (list order); `*` in a folder path matches one folder level.
