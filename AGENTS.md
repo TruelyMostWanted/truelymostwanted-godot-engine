@@ -35,7 +35,7 @@
 - **Language:** German in the chat. English in the repository, issues, commits, code comments and the wiki.
 - **Check first, then build:** feasibility stands in the CONCEPT (comment 4 of the FEATURE) before the plan is approved.
 - **Cross-platform and web:** design for Windows, Linux, macOS, Android, iOS and the web export (single-threaded, files only in `user://` and the PCK, little memory). What cannot work stands in the CONCEPT under "Platforms".
-- **Never:** commit on `master`, change `version.py`, push to `upstream`, delete a feature branch (task branches are deleted after their merge). PRs to Godot only on explicit request.
+- **Never:** commit on `master`, change `version.py`, push to `upstream`, delete a feature branch. PRs to Godot only on explicit request.
 - **Tasks:** the size of the feature decides their number. Up to 250 lines of code, one task does everything (`CONVENTIONS.md` 3.5).
 - **Task:** no engine build. The commit on the feature branch needs the pre-commit hook and the trial compile only.
 - **Feature:** after its last task it is built once and runs its own unit tests.
