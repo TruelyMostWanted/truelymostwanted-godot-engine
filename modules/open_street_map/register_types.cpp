@@ -42,6 +42,8 @@
 #ifdef TOOLS_ENABLED
 #include "core/io/resource_importer.h"
 #include "editor/editor_node.h"
+#include "editor/open_street_map_editor_plugin.h"
+#include "editor/plugins/editor_plugin.h"
 #include "editor/resource_importer_osm.h"
 
 static void _editor_init() {
@@ -56,6 +58,7 @@ void initialize_open_street_map_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
 		GDREGISTER_CLASS(ResourceImporterOSM);
 		EditorNode::add_init_callback(_editor_init);
+		EditorPlugins::add_by_type<OpenStreetMapEditorPlugin>();
 		return;
 	}
 #endif // TOOLS_ENABLED
