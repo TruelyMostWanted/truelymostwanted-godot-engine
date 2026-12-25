@@ -59,7 +59,7 @@ git switch -c 03-feature-path-prefix-server
 ### 2.2 Committing
 
 - Commit **as often as you like** into the feature branch.
-- The pre-commit hook (clang-format, codespell, doc-status, `truely-pipeline-lint`, …) must pass. If it fixes files, add them again and commit once more.
+- The pre-commit hook (clang-format, codespell, doc-status, `truely-pipeline-lint`, …) must pass. It checks each commit, only the files it changes, never the whole repository. If it fixes files, add them again and commit once more.
 - Which CI rules you do not notice locally, and how to check them anyway: [`PIPELINE-CONVENTIONS.md`](PIPELINE-CONVENTIONS.md).
 
 ### 2.3 Check locally and push
@@ -68,7 +68,7 @@ git switch -c 03-feature-path-prefix-server
 - A task makes no engine build: trial compile, hooks and lint only.
 - **After its last task a feature is built once** and runs its own unit tests. Mistakes show up before the common build.
 - Before a feature is merged, the common build must be green: Windows/.NET build without errors and warnings, the unit tests of the features in the batch, their checks in GDScript and C# in the test project.
-- **Locally only the tests that belong to a feature of the batch run:** `<exe> --headless --test --test-case="*[EventServer]*"` and `run-checks.ps1 -Feature <folder>`. A filter that matches 0 test cases counts as red. The complete unit suite runs in the development pipeline (2.4).
+- **Locally only the tests that belong to a feature of the batch run,** those that name a requirement (`REQ-n`) of it: `<exe> --headless --test --test-case="*[EventServer]*"` and `run-checks.ps1 -Feature <folder>`. A filter that matches 0 test cases counts as red. The complete unit suite runs in the development pipeline (2.4).
 - Pushing to the feature branch is allowed at any time (backup). **A push to a feature branch does not start CI** (`.github/workflows/runner.yml`).
 
 ### 2.4 CI in batches
