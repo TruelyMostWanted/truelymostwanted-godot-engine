@@ -94,6 +94,31 @@ public:
 	bool is_empty() const { return names.is_empty(); }
 };
 
+// Can close its window as soon as the mouse enters it, or another one as soon as the mouse leaves. Counts `mouse_entered` of the window.
+class MouseEnterCloser : public Control {
+	GDCLASS(MouseEnterCloser, Control);
+
+protected:
+	void _notification(int p_what) {
+		if (p_what == NOTIFICATION_WM_MOUSE_ENTER) {
+			notifications++;
+			if (closes_window) {
+				get_window()->hide();
+			}
+		} else if (p_what == NOTIFICATION_WM_MOUSE_EXIT && closed_on_exit != nullptr) {
+			closed_on_exit->hide();
+		}
+	}
+
+public:
+	bool closes_window = false;
+	Window *closed_on_exit = nullptr;
+	int notifications = 0;
+	int signals = 0;
+
+	void on_mouse_entered() { signals++; }
+};
+
 TEST_CASE("[SceneTree][Window]") {
 	Window *root = SceneTree::get_singleton()->get_root();
 
@@ -246,6 +271,89 @@ TEST_CASE("[SceneTree][Window] No mode signals when a window opens or hides") {
 	w->hide();
 	CHECK(recorder.take() == "");
 
+	memdelete(w);
+}
+
+static MouseEnterCloser *add_window_with_closer(Window *p_root) {
+	Window *w = memnew(Window);
+	w->set_size(Size2i(200, 200));
+	MouseEnterCloser *closer = memnew(MouseEnterCloser);
+	w->add_child(closer);
+	w->connect("mouse_entered", callable_mp(closer, &MouseEnterCloser::on_mouse_entered));
+	p_root->add_child(w);
+	return closer;
+}
+
+TEST_CASE("[SceneTree][Window] A window closed in NOTIFICATION_WM_MOUSE_ENTER is not the hovered window") {
+	// The mock display server keeps the mouse position of the last subcase or test. Without a change, it reports no enter.
+	SEND_GUI_MOUSE_MOTION_EVENT(Point2i(-10, -10), MouseButtonMask::NONE, Key::NONE);
+
+	Window *root = SceneTree::get_singleton()->get_root();
+	root->set_embedding_subwindows(false);
+	MouseEnterCloser *closer = add_window_with_closer(root);
+	Window *w = closer->get_window();
+	REQUIRE_FALSE(w->is_embedded());
+
+	int expected_signals = 0;
+	SUBCASE("The window stays open") {
+		expected_signals = 1;
+	}
+	SUBCASE("The window is closed") {
+		closer->closes_window = true;
+	}
+
+	SEND_GUI_MOUSE_MOTION_EVENT(Point2i(10, 10), MouseButtonMask::NONE, Key::NONE);
+	CHECK(closer->notifications == 1);
+	CHECK(w->is_visible() != closer->closes_window);
+	CHECK(closer->signals == expected_signals);
+
+	// The root window passes the motion on to the hovered window.
+	Ref<InputEventMouseMotion> motion;
+	motion.instantiate();
+	motion->set_position(Point2i(20, 20));
+	root->push_input(motion);
+	CHECK(closer->signals == expected_signals);
+
+	w->hide(); // The mock display server gives every window the ID of the main window, which is not closed when it is freed.
+	memdelete(w);
+}
+
+TEST_CASE("[SceneTree][Window] A window closed by the mouse exit of the last window is not the hovered window") {
+	SEND_GUI_MOUSE_MOTION_EVENT(Point2i(-10, -10), MouseButtonMask::NONE, Key::NONE);
+
+	Window *root = SceneTree::get_singleton()->get_root();
+	root->set_embedding_subwindows(false);
+	MouseEnterCloser *old_closer = add_window_with_closer(root);
+	SEND_GUI_MOUSE_MOTION_EVENT(Point2i(10, 10), MouseButtonMask::NONE, Key::NONE);
+	REQUIRE(old_closer->notifications == 1);
+
+	// The mock display server sends its events to the window that was opened last. That one is gone, so the exit is lost.
+	Window *lost = memnew(Window);
+	root->add_child(lost);
+	lost->hide();
+	memdelete(lost);
+	SEND_GUI_MOUSE_MOTION_EVENT(Point2i(-10, -10), MouseButtonMask::NONE, Key::NONE);
+
+	MouseEnterCloser *closer = add_window_with_closer(root);
+	Window *w = closer->get_window();
+	old_closer->closed_on_exit = w;
+
+	ERR_PRINT_OFF; // Developer builds warn about an enter without an exit before.
+	SEND_GUI_MOUSE_MOTION_EVENT(Point2i(10, 10), MouseButtonMask::NONE, Key::NONE);
+	ERR_PRINT_ON;
+	CHECK_FALSE(w->is_visible());
+	CHECK(closer->notifications == 0);
+
+	Ref<InputEventMouseMotion> motion;
+	motion.instantiate();
+	motion->set_position(Point2i(20, 20));
+	root->push_input(motion);
+	CHECK(closer->signals == 0);
+
+	old_closer->closed_on_exit = nullptr;
+	Window *old_window = old_closer->get_window();
+	old_window->hide();
+	memdelete(old_window);
 	memdelete(w);
 }
 

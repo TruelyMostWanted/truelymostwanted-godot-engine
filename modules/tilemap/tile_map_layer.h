@@ -39,6 +39,7 @@ class NavigationMeshSourceGeometryData2D;
 #endif // NAVIGATION_2D_DISABLED
 class TileSetAtlasSource;
 class TileMap;
+class TileMapCells;
 class TileMapPathGraph;
 
 enum TileMapLayerDataFormat {
@@ -390,7 +391,8 @@ private:
 	static constexpr float FP_ADJUST = 0.00001;
 
 	// Properties.
-	HashMap<Vector2i, CellData> tile_map_layer_data;
+	HashMap<Vector2i, CellData> tile_map_layer_data; // With shared cells: what this layer draws of them, always up to date.
+	Ref<TileMapCells> shared_cells; // truely-godot-engine: null means own cells (#786).
 
 	bool enabled = true;
 	Ref<TileSet> tile_set;
@@ -446,6 +448,7 @@ private:
 	void _clear_runtime_update_tile_data_for_cell(CellData &r_cell_data);
 	void _update_cells_callback(bool p_force_cleanup);
 	LocalVector<ObjectID> path_graphs; // TileMapPathGraph instances built from this layer.
+	TypedArray<Vector2i> changed_exit_cells; // truely-godot-engine: exits changed since the last update pass (#786).
 
 	// Coords to quadrant coords
 	Vector2i _coords_to_quadrant_coords(const Vector2i &p_coords, const int p_quadrant_size) const;
@@ -516,6 +519,9 @@ private:
 
 	void _tile_set_changed();
 
+	// truely-godot-engine: changes only this layer, also while its cells are shared (#786).
+	void _set_own_cell(const Vector2i &p_coords, int p_source_id, const Vector2i &p_atlas_coords, int p_alternative_tile);
+
 	void _renamed();
 	void _update_notify_local_transform();
 
@@ -548,6 +554,11 @@ public:
 	const HashMap<Vector2i, CellData> &get_tile_map_layer_data() const {
 		return tile_map_layer_data;
 	}
+
+	// Called by the shared cells (#786).
+	void notify_shared_cell_changed(const Vector2i &p_coords, const TileMapCell &p_cell);
+	void notify_shared_cells_changed();
+	void notify_shared_exits_changed(const TypedArray<Vector2i> &p_cells);
 
 	// Rect caching.
 	Rect2 get_rect(bool &r_changed) const;
@@ -626,6 +637,11 @@ public:
 	// --- Accessors ---
 	void set_tile_map_data_from_array(const Vector<uint8_t> &p_data);
 	Vector<uint8_t> get_tile_map_data_as_array() const;
+
+	// truely-godot-engine: cells shared with other layers (#786).
+	void set_shared_cells(const Ref<TileMapCells> &p_value);
+	Ref<TileMapCells> get_shared_cells() const;
+	Ref<TileMapCells> copy_cells() const;
 
 	void set_enabled(bool p_enabled);
 	bool is_enabled() const;

@@ -31,6 +31,7 @@
 #include "tile_map_layer_editor.h"
 
 #include "../tile_map.h"
+#include "../tile_map_cells.h"
 #include "../tile_map_layer.h"
 #include "tile_map_path_graph_editor.h"
 #include "tiles_editor_plugin.h"
@@ -42,6 +43,7 @@
 #include "core/object/class_db.h"
 #include "core/os/keyboard.h"
 #include "editor/editor_node.h"
+#include "editor/editor_string_names.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/inspector/editor_resource_preview.h"
 #include "editor/inspector/multi_node_edit.h"
@@ -51,7 +53,9 @@
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/dialogs.h"
 #include "scene/gui/grid_container.h"
+#include "scene/gui/label.h"
 #include "scene/gui/split_container.h"
+#include "scene/gui/texture_rect.h"
 #include "scene/main/scene_tree.h"
 
 void SwitchSeparator::set_vertical(bool p_vertical) {
@@ -66,6 +70,20 @@ SwitchSeparator::SwitchSeparator() {
 
 	v_separator = memnew(VSeparator);
 	add_child(v_separator);
+}
+
+// Records one cell for undo and redo. Shared cells are recorded themselves, not the layer: Godot only saves a resource
+// in its own file when the resource was edited (#786).
+static void _add_cell_undo_redo(EditorUndoRedoManager *p_undo_redo, TileMapLayer *p_layer, const Vector2i &p_coords, const TileMapCell &p_do_cell, const TileMapCell &p_undo_cell) {
+	Object *target = p_layer;
+	const Ref<TileMapCells> cells = p_layer->get_shared_cells();
+	if (cells.is_valid()) {
+		p_undo_redo->get_history_for_object(p_layer); // The history of the scene, also when the cells have their own file.
+		cells->set_edited(true); // An action that is committed without being executed does not do this.
+		target = cells.ptr();
+	}
+	p_undo_redo->add_do_method(target, "set_cell", p_coords, p_do_cell.source_id, p_do_cell.get_atlas_coords(), p_do_cell.alternative_tile);
+	p_undo_redo->add_undo_method(target, "set_cell", p_coords, p_undo_cell.source_id, p_undo_cell.get_atlas_coords(), p_undo_cell.alternative_tile);
 }
 
 TileMapLayer *TileMapLayerSubEditorPlugin::_get_edited_layer() const {
@@ -591,8 +609,7 @@ bool TileMapLayerEditorTilesPlugin::forward_canvas_gui_input(const Ref<InputEven
 				EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
 				undo_redo->create_action(TTR("Delete tiles"));
 				for (const Vector2i &coords : tile_map_selection) {
-					undo_redo->add_do_method(edited_layer, "set_cell", coords, TileSet::INVALID_SOURCE, TileSetSource::INVALID_ATLAS_COORDS, TileSetSource::INVALID_TILE_ALTERNATIVE);
-					undo_redo->add_undo_method(edited_layer, "set_cell", coords, edited_layer->get_cell_source_id(coords), edited_layer->get_cell_atlas_coords(coords), edited_layer->get_cell_alternative_tile(coords));
+					_add_cell_undo_redo(undo_redo, edited_layer, coords, TileMapCell(), edited_layer->get_cell(coords));
 				}
 				undo_redo->add_undo_method(this, "_set_tile_map_selection", _get_tile_map_selection());
 				tile_map_selection.clear();
@@ -623,8 +640,7 @@ bool TileMapLayerEditorTilesPlugin::forward_canvas_gui_input(const Ref<InputEven
 			EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
 			undo_redo->create_action(TTR("Delete tiles"));
 			for (const Vector2i &coords : tile_map_selection) {
-				undo_redo->add_do_method(edited_layer, "set_cell", coords, TileSet::INVALID_SOURCE, TileSetSource::INVALID_ATLAS_COORDS, TileSetSource::INVALID_TILE_ALTERNATIVE);
-				undo_redo->add_undo_method(edited_layer, "set_cell", coords, edited_layer->get_cell_source_id(coords), edited_layer->get_cell_atlas_coords(coords), edited_layer->get_cell_alternative_tile(coords));
+				_add_cell_undo_redo(undo_redo, edited_layer, coords, TileMapCell(), edited_layer->get_cell(coords));
 			}
 			undo_redo->add_undo_method(this, "_set_tile_map_selection", _get_tile_map_selection());
 			tile_map_selection.clear();
@@ -817,6 +833,12 @@ bool TileMapLayerEditorTilesPlugin::forward_canvas_gui_input(const Ref<InputEven
 	}
 
 	return false;
+}
+
+bool TileMapLayerEditorTilesPlugin::is_paint_tool_active() const {
+	return (tiles_bottom_panel->is_visible_in_tree() || patterns_mc->is_visible_in_tree()) &&
+			CanvasItemEditor::get_singleton()->get_current_tool() == CanvasItemManipulator::TOOL_SELECT &&
+			tool_buttons_group->get_pressed_button() != select_tool_button;
 }
 
 void TileMapLayerEditorTilesPlugin::forward_canvas_draw_over_viewport(Control *p_overlay) {
@@ -1380,11 +1402,8 @@ void TileMapLayerEditorTilesPlugin::_stop_dragging() {
 
 				// Move the tiles.
 				undo_redo->create_action(TTR("Move tiles"));
-				for (const KeyValue<Vector2i, TileMapCell> &E : cells_do) {
-					undo_redo->add_do_method(edited_layer, "set_cell", E.key, E.value.source_id, E.value.get_atlas_coords(), E.value.alternative_tile);
-				}
-				for (const KeyValue<Vector2i, TileMapCell> &E : cells_undo) {
-					undo_redo->add_undo_method(edited_layer, "set_cell", E.key, E.value.source_id, E.value.get_atlas_coords(), E.value.alternative_tile);
+				for (const KeyValue<Vector2i, TileMapCell> &E : cells_do) { // Both lists have the same cells.
+					_add_cell_undo_redo(undo_redo, edited_layer, E.key, E.value, cells_undo[E.key]);
 				}
 
 				// Update the selection.
@@ -1441,8 +1460,7 @@ void TileMapLayerEditorTilesPlugin::_stop_dragging() {
 		case DRAG_TYPE_PAINT: {
 			undo_redo->create_action(TTR("Paint tiles"));
 			for (const KeyValue<Vector2i, TileMapCell> &E : drag_modified) {
-				undo_redo->add_do_method(edited_layer, "set_cell", E.key, edited_layer->get_cell_source_id(E.key), edited_layer->get_cell_atlas_coords(E.key), edited_layer->get_cell_alternative_tile(E.key));
-				undo_redo->add_undo_method(edited_layer, "set_cell", E.key, E.value.source_id, E.value.get_atlas_coords(), E.value.alternative_tile);
+				_add_cell_undo_redo(undo_redo, edited_layer, E.key, edited_layer->get_cell(E.key), E.value);
 			}
 			undo_redo->commit_action(false);
 		} break;
@@ -1453,8 +1471,7 @@ void TileMapLayerEditorTilesPlugin::_stop_dragging() {
 				if (!drag_erasing && E.value.source_id == TileSet::INVALID_SOURCE) {
 					continue;
 				}
-				undo_redo->add_do_method(edited_layer, "set_cell", E.key, E.value.source_id, E.value.get_atlas_coords(), E.value.alternative_tile);
-				undo_redo->add_undo_method(edited_layer, "set_cell", E.key, edited_layer->get_cell_source_id(E.key), edited_layer->get_cell_atlas_coords(E.key), edited_layer->get_cell_alternative_tile(E.key));
+				_add_cell_undo_redo(undo_redo, edited_layer, E.key, E.value, edited_layer->get_cell(E.key));
 			}
 			undo_redo->commit_action();
 		} break;
@@ -1465,16 +1482,14 @@ void TileMapLayerEditorTilesPlugin::_stop_dragging() {
 				if (!drag_erasing && E.value.source_id == TileSet::INVALID_SOURCE) {
 					continue;
 				}
-				undo_redo->add_do_method(edited_layer, "set_cell", E.key, E.value.source_id, E.value.get_atlas_coords(), E.value.alternative_tile);
-				undo_redo->add_undo_method(edited_layer, "set_cell", E.key, edited_layer->get_cell_source_id(E.key), edited_layer->get_cell_atlas_coords(E.key), edited_layer->get_cell_alternative_tile(E.key));
+				_add_cell_undo_redo(undo_redo, edited_layer, E.key, E.value, edited_layer->get_cell(E.key));
 			}
 			undo_redo->commit_action();
 		} break;
 		case DRAG_TYPE_BUCKET: {
 			undo_redo->create_action(TTR("Paint tiles"));
 			for (const KeyValue<Vector2i, TileMapCell> &E : drag_modified) {
-				undo_redo->add_do_method(edited_layer, "set_cell", E.key, edited_layer->get_cell_source_id(E.key), edited_layer->get_cell_atlas_coords(E.key), edited_layer->get_cell_alternative_tile(E.key));
-				undo_redo->add_undo_method(edited_layer, "set_cell", E.key, E.value.source_id, E.value.get_atlas_coords(), E.value.alternative_tile);
+				_add_cell_undo_redo(undo_redo, edited_layer, E.key, edited_layer->get_cell(E.key), E.value);
 			}
 			undo_redo->commit_action(false);
 		} break;
@@ -1484,8 +1499,7 @@ void TileMapLayerEditorTilesPlugin::_stop_dragging() {
 			TypedArray<Vector2i> used_cells = tile_map_clipboard->get_used_cells();
 			for (int i = 0; i < used_cells.size(); i++) {
 				Vector2i coords = tile_set->map_pattern(tile_set->local_to_map(mpos - mouse_offset), used_cells[i], tile_map_clipboard);
-				undo_redo->add_do_method(edited_layer, "set_cell", coords, tile_map_clipboard->get_cell_source_id(used_cells[i]), tile_map_clipboard->get_cell_atlas_coords(used_cells[i]), tile_map_clipboard->get_cell_alternative_tile(used_cells[i]));
-				undo_redo->add_undo_method(edited_layer, "set_cell", coords, edited_layer->get_cell_source_id(coords), edited_layer->get_cell_atlas_coords(coords), edited_layer->get_cell_alternative_tile(coords));
+				_add_cell_undo_redo(undo_redo, edited_layer, coords, TileMapCell(tile_map_clipboard->get_cell_source_id(used_cells[i]), tile_map_clipboard->get_cell_atlas_coords(used_cells[i]), tile_map_clipboard->get_cell_alternative_tile(used_cells[i])), edited_layer->get_cell(coords));
 			}
 			undo_redo->commit_action();
 		} break;
@@ -2939,8 +2953,7 @@ void TileMapLayerEditorTerrainsPlugin::_stop_dragging() {
 		case DRAG_TYPE_PAINT: {
 			undo_redo->create_action(TTR("Paint terrain"));
 			for (const KeyValue<Vector2i, TileMapCell> &E : drag_modified) {
-				undo_redo->add_do_method(edited_layer, "set_cell", E.key, edited_layer->get_cell_source_id(E.key), edited_layer->get_cell_atlas_coords(E.key), edited_layer->get_cell_alternative_tile(E.key));
-				undo_redo->add_undo_method(edited_layer, "set_cell", E.key, E.value.source_id, E.value.get_atlas_coords(), E.value.alternative_tile);
+				_add_cell_undo_redo(undo_redo, edited_layer, E.key, edited_layer->get_cell(E.key), E.value);
 			}
 			undo_redo->commit_action(false);
 		} break;
@@ -2951,8 +2964,7 @@ void TileMapLayerEditorTerrainsPlugin::_stop_dragging() {
 				if (!drag_erasing && E.value.source_id == TileSet::INVALID_SOURCE) {
 					continue;
 				}
-				undo_redo->add_do_method(edited_layer, "set_cell", E.key, E.value.source_id, E.value.get_atlas_coords(), E.value.alternative_tile);
-				undo_redo->add_undo_method(edited_layer, "set_cell", E.key, edited_layer->get_cell_source_id(E.key), edited_layer->get_cell_atlas_coords(E.key), edited_layer->get_cell_alternative_tile(E.key));
+				_add_cell_undo_redo(undo_redo, edited_layer, E.key, E.value, edited_layer->get_cell(E.key));
 			}
 			undo_redo->commit_action();
 		} break;
@@ -2963,16 +2975,14 @@ void TileMapLayerEditorTerrainsPlugin::_stop_dragging() {
 				if (!drag_erasing && E.value.source_id == TileSet::INVALID_SOURCE) {
 					continue;
 				}
-				undo_redo->add_do_method(edited_layer, "set_cell", E.key, E.value.source_id, E.value.get_atlas_coords(), E.value.alternative_tile);
-				undo_redo->add_undo_method(edited_layer, "set_cell", E.key, edited_layer->get_cell_source_id(E.key), edited_layer->get_cell_atlas_coords(E.key), edited_layer->get_cell_alternative_tile(E.key));
+				_add_cell_undo_redo(undo_redo, edited_layer, E.key, E.value, edited_layer->get_cell(E.key));
 			}
 			undo_redo->commit_action();
 		} break;
 		case DRAG_TYPE_BUCKET: {
 			undo_redo->create_action(TTR("Paint terrain"));
 			for (const KeyValue<Vector2i, TileMapCell> &E : drag_modified) {
-				undo_redo->add_do_method(edited_layer, "set_cell", E.key, edited_layer->get_cell_source_id(E.key), edited_layer->get_cell_atlas_coords(E.key), edited_layer->get_cell_alternative_tile(E.key));
-				undo_redo->add_undo_method(edited_layer, "set_cell", E.key, E.value.source_id, E.value.get_atlas_coords(), E.value.alternative_tile);
+				_add_cell_undo_redo(undo_redo, edited_layer, E.key, edited_layer->get_cell(E.key), E.value);
 			}
 			undo_redo->commit_action(false);
 		} break;
@@ -3176,6 +3186,10 @@ bool TileMapLayerEditorTerrainsPlugin::forward_canvas_gui_input(const Ref<InputE
 	}
 
 	return false;
+}
+
+bool TileMapLayerEditorTerrainsPlugin::is_paint_tool_active() const {
+	return main_box_container->is_visible_in_tree() && CanvasItemEditor::get_singleton()->get_current_tool() == CanvasItemManipulator::TOOL_SELECT;
 }
 
 void TileMapLayerEditorTerrainsPlugin::forward_canvas_draw_over_viewport(Control *p_overlay) {
@@ -3718,7 +3732,93 @@ void TileMapLayerEditor::_update_tile_map_layers_in_scene_list_cache() {
 	layers_in_scene_list_cache_needs_update = false;
 }
 
+void TileMapLayerEditor::_queue_shared_cells_note_update() {
+	shared_cells_note_needs_update = true;
+}
+
+void TileMapLayerEditor::_update_shared_cells_note() {
+	shared_cells_note_needs_update = false;
+
+	const TileMapLayer *edited_layer = _get_edited_layer();
+	const Ref<TileMapCells> cells = edited_layer ? edited_layer->get_shared_cells() : Ref<TileMapCells>();
+	const bool foreign = cells.is_valid() && EditorNode::get_singleton()->is_resource_read_only(cells);
+	String text;
+	String tooltip;
+	if (foreign) {
+		const String owner_file = cells->get_path().get_slice("::", 0).get_file();
+		text = vformat(TTR("Cells belong to %s"), owner_file);
+		tooltip = vformat(TTR("Painting is off, it would not be saved here.\nOpen %s, or make Shared Cells unique in the inspector."), owner_file);
+	} else if (cells.is_valid() && cells->get_path().is_resource_file()) {
+		text = vformat(TTR("Shared file %s"), cells->get_path().get_file());
+		tooltip = vformat(TTR("Painting here changes every scene that uses\n%s."), cells->get_path());
+	} else if (cells.is_valid()) {
+		Vector<TileMapLayer *> layers;
+		Node *scene = EditorNode::get_singleton()->get_edited_scene();
+		if (scene) {
+			_find_tile_map_layers_in_scene(scene, scene, layers);
+		}
+		int count = 0;
+		tooltip = TTR("Painting here changes every layer with these cells:");
+		for (const TileMapLayer *layer : layers) {
+			if (layer->get_shared_cells() != cells) {
+				continue;
+			}
+			count++;
+			const Ref<TileSet> tile_set = layer->get_tile_set();
+			String tile_set_name = TTR("no TileSet");
+			if (tile_set.is_valid()) {
+				tile_set_name = tile_set->get_path().is_resource_file() ? tile_set->get_path().get_file() : tile_set->get_name();
+				if (tile_set_name.is_empty()) {
+					tile_set_name = TTR("built-in TileSet");
+				}
+			}
+			tooltip += vformat("\n%s (%s)", layer->get_name(), tile_set_name);
+		}
+		if (count > 1) {
+			text = vformat(TTRN("Shared by %d layer", "Shared by %d layers", count), count);
+		}
+	}
+
+	shared_cells_note->set_visible(!text.is_empty());
+	shared_cells_note->set_tooltip_text(text.is_empty() ? String() : tooltip);
+	shared_cells_note_text->set_text(text);
+	shared_cells_note_icon->set_texture(get_editor_theme_icon(foreign ? SNAME("NodeWarning") : SNAME("Instance")));
+	if (foreign) {
+		shared_cells_note_text->add_theme_color_override(SceneStringName(font_color), get_theme_color(SNAME("warning_color"), EditorStringName(Editor)));
+	} else {
+		shared_cells_note_text->remove_theme_color_override(SceneStringName(font_color));
+	}
+	_set_painting_blocked(foreign);
+}
+
+void TileMapLayerEditor::_set_painting_blocked(bool p_blocked) {
+	if (painting_blocked == p_blocked) {
+		return;
+	}
+	painting_blocked = p_blocked;
+
+	// Gray, and neither mouse nor keys reach them. The buttons keep their own disabled state for later.
+	const auto set_blocked = [p_blocked](Control *p_control) {
+		p_control->set_modulate(p_blocked ? Color(1, 1, 1, 0.5) : Color(1, 1, 1));
+		p_control->set_mouse_behavior_recursive(p_blocked ? MOUSE_BEHAVIOR_DISABLED : MOUSE_BEHAVIOR_INHERITED);
+		p_control->set_focus_behavior_recursive(p_blocked ? FOCUS_BEHAVIOR_DISABLED : FOCUS_BEHAVIOR_INHERITED);
+	};
+	for (const TileMapLayerSubEditorPlugin::TabData &tab_data : tabs_data) {
+		for (Control *toolbar_control : tab_data.toolbar) {
+			set_blocked(toolbar_control);
+		}
+		set_blocked(tab_data.wide_toolbar);
+		set_blocked(tab_data.panel);
+	}
+	advanced_menu_button->get_popup()->set_item_disabled(advanced_menu_button->get_popup()->get_item_index(ADVANCED_MENU_REPLACE_WITH_PROXIES), p_blocked);
+	path_graph_editor->set_exits_locked(p_blocked);
+	CanvasItemEditor::get_singleton()->update_viewport();
+}
+
 void TileMapLayerEditor::_node_change(Node *p_node) {
+	if (Object::cast_to<TileMapLayer>(p_node)) {
+		_queue_shared_cells_note_update();
+	}
 	if (!layers_in_scene_list_cache_needs_update && p_node->is_part_of_edited_scene() && Object::cast_to<TileMapLayer>(p_node)) {
 		layers_in_scene_list_cache_needs_update = true;
 	}
@@ -3734,11 +3834,24 @@ void TileMapLayerEditor::_notification(int p_what) {
 		case NOTIFICATION_ENTER_TREE: {
 			get_tree()->connect("node_added", callable_mp(this, &TileMapLayerEditor::_node_change));
 			get_tree()->connect("node_removed", callable_mp(this, &TileMapLayerEditor::_node_change));
+			// Another layer can start or stop sharing, get another name or TileSet, and saving gives the cells a file.
+			const Callable update_note = callable_mp(this, &TileMapLayerEditor::_queue_shared_cells_note_update);
+			get_tree()->connect("node_renamed", update_note.unbind(1));
+			EditorUndoRedoManager::get_singleton()->connect("history_changed", update_note);
+			EditorUndoRedoManager::get_singleton()->connect("version_changed", update_note);
+			EditorNode::get_singleton()->connect("resource_saved", update_note.unbind(1));
+			EditorNode::get_singleton()->connect("scene_saved", update_note.unbind(1));
 		} break;
 
 		case NOTIFICATION_EXIT_TREE: {
 			get_tree()->disconnect("node_added", callable_mp(this, &TileMapLayerEditor::_node_change));
 			get_tree()->disconnect("node_removed", callable_mp(this, &TileMapLayerEditor::_node_change));
+			const Callable update_note = callable_mp(this, &TileMapLayerEditor::_queue_shared_cells_note_update);
+			get_tree()->disconnect("node_renamed", update_note.unbind(1));
+			EditorUndoRedoManager::get_singleton()->disconnect("history_changed", update_note);
+			EditorUndoRedoManager::get_singleton()->disconnect("version_changed", update_note);
+			EditorNode::get_singleton()->disconnect("resource_saved", update_note.unbind(1));
+			EditorNode::get_singleton()->disconnect("scene_saved", update_note.unbind(1));
 		} break;
 
 		case NOTIFICATION_VISIBILITY_CHANGED: {
@@ -3762,9 +3875,17 @@ void TileMapLayerEditor::_notification(int p_what) {
 			select_all_layers->set_button_icon(get_editor_theme_icon(SNAME("FileList")));
 			toggle_grid_button->set_button_icon(get_editor_theme_icon(SNAME("Grid")));
 			toggle_highlight_selected_layer_button->set_button_icon(get_editor_theme_icon(SNAME("TileMapHighlightSelected")));
+			_queue_shared_cells_note_update();
+		} break;
+
+		case NOTIFICATION_TRANSLATION_CHANGED: {
+			_queue_shared_cells_note_update();
 		} break;
 
 		case NOTIFICATION_INTERNAL_PROCESS: {
+			if (is_visible_in_tree() && shared_cells_note_needs_update) {
+				_update_shared_cells_note();
+			}
 			if (is_visible_in_tree() && tile_map_layer_changed_needs_update) {
 				_update_bottom_panel();
 				_update_layers_selector();
@@ -4010,8 +4131,7 @@ void TileMapLayerEditor::_advanced_menu_button_id_pressed(int p_id) {
 			to.set_atlas_coords(to_array[1]);
 			to.alternative_tile = to_array[2];
 			if (from != to) {
-				undo_redo->add_do_method(edited_layer, "set_cell", cell_coords, to.source_id, to.get_atlas_coords(), to.alternative_tile);
-				undo_redo->add_undo_method(edited_layer, "set_cell", cell_coords, from.source_id, from.get_atlas_coords(), from.alternative_tile);
+				_add_cell_undo_redo(undo_redo, edited_layer, cell_coords, to, from);
 			}
 		}
 
@@ -4159,6 +4279,7 @@ Vector<Vector2i> TileMapLayerEditor::get_line(const TileMapLayer *p_tile_map_lay
 
 void TileMapLayerEditor::_tile_map_layer_changed() {
 	tile_map_layer_changed_needs_update = true;
+	_queue_shared_cells_note_update();
 	path_graph_editor->queue_rebuild();
 }
 
@@ -4323,6 +4444,13 @@ bool TileMapLayerEditor::forward_canvas_gui_input(const Ref<InputEvent> &p_event
 
 	if (path_graph_editor->forward_canvas_gui_input(_get_edited_layer(), p_event)) {
 		return true;
+	}
+
+	if (painting_blocked) {
+		// A click that would paint does nothing, so the layer stays selected and the note with the reason visible.
+		// The 2D editor gets all other input, like for a layer that cannot be edited.
+		const Ref<InputEventMouseButton> mb = p_event;
+		return mb.is_valid() && mb->is_pressed() && mb->get_button_index() == MouseButton::LEFT && tabs_plugins[tabs_bar->get_current_tab()]->is_paint_tool_active();
 	}
 
 	return tabs_plugins[tabs_bar->get_current_tab()]->forward_canvas_gui_input(p_event);
@@ -4545,7 +4673,9 @@ void TileMapLayerEditor::_draw_overlay() {
 	}
 
 	// Draw the plugins.
-	tabs_plugins[tabs_bar->get_current_tab()]->forward_canvas_draw_over_viewport(custom_overlay);
+	if (!painting_blocked) {
+		tabs_plugins[tabs_bar->get_current_tab()]->forward_canvas_draw_over_viewport(custom_overlay);
+	}
 }
 
 void TileMapLayerEditor::edit(Object *p_edited) {
@@ -4585,6 +4715,7 @@ void TileMapLayerEditor::edit(Object *p_edited) {
 	tabs_plugins[tabs_bar->get_current_tab()]->edit(edited_tile_map_layer_id);
 	_update_layers_selector();
 	_update_all_layers_highlighting();
+	_update_shared_cells_note(); // Not one frame later: the next click could already paint.
 
 	_tile_map_layer_changed();
 }
@@ -4601,9 +4732,22 @@ void TileMapLayerEditor::_update_layer_selector_layout(bool p_is_vertical) {
 		layer_selection_hbox->set_vertical(false);
 	} else {
 		layer_selection_hbox->reparent(tile_map_toolbar);
-		tile_map_toolbar->move_child(layer_selection_hbox, -5);
+		tile_map_toolbar->move_child(layer_selection_hbox, -6);
 		layer_selection_hbox->set_vertical(p_is_vertical);
 	}
+
+	// The note stays left of the layer list. A vertical toolbar is too narrow for its text, so the note is above the tiles there.
+	// Not in the wide toolbar: the vertical toolbar below it would lose height, wrap into one more column and widen the dock.
+	if (p_is_vertical) {
+		shared_cells_note->reparent(content_container);
+		content_container->move_child(shared_cells_note, 0);
+	} else {
+		shared_cells_note->reparent(tile_map_toolbar);
+		tile_map_toolbar->move_child(shared_cells_note, -7);
+	}
+	// A long file name must not widen a vertical dock. The tooltip has the full name.
+	shared_cells_note_text->set_text_overrun_behavior(p_is_vertical ? TextServer::OVERRUN_TRIM_ELLIPSIS : TextServer::OVERRUN_NO_TRIMMING);
+	shared_cells_note_text->update_minimum_size(); // The label does not do this when the trimming ends.
 }
 
 void TileMapLayerEditor::update_layout(DockLayout p_layout, int p_slot) {
@@ -4648,7 +4792,12 @@ Vector<TileMapLayer *> TileMapLayerEditor::_get_layers_with_tile_set(const Ref<T
 	}
 	for (int i = 0; i < nodes.size(); i++) {
 		TileMapLayer *layer = Object::cast_to<TileMapLayer>(nodes[i]);
-		if (layer && layer->get_tile_set() == p_tile_set && !layer->get_used_cells().is_empty()) {
+		if (!layer || layer->get_tile_set() != p_tile_set || layer->get_used_cells().is_empty()) {
+			continue;
+		}
+		// Cells of another scene are left out: a change would not be saved here.
+		const Ref<TileMapCells> cells = layer->get_shared_cells();
+		if (cells.is_null() || !EditorNode::get_singleton()->is_resource_read_only(cells)) {
 			layers.push_back(layer);
 		}
 	}
@@ -4700,9 +4849,23 @@ void TileMapLayerEditor::_convert_cells_confirmed() {
 	undo_redo->add_do_property(tile_set.ptr(), "swap_x_and_y_axis", new_system.swap_x_and_y_axis);
 	undo_redo->add_do_property(tile_set.ptr(), "flip_x", new_system.flip_x);
 	undo_redo->add_do_property(tile_set.ptr(), "flip_y", new_system.flip_y);
+	HashSet<Ref<TileMapCells>> converted_cells;
 	for (TileMapLayer *layer : layers) {
+		const Ref<TileMapCells> cells = layer->get_shared_cells();
+		if (cells.is_valid()) {
+			if (converted_cells.has(cells)) {
+				continue; // Another layer converts them already.
+			}
+			converted_cells.insert(cells);
+		}
 		undo_redo->add_do_method(layer, "convert_cell_coordinates", convert_from_layout, convert_from_system.swap_x_and_y_axis, convert_from_system.flip_x, convert_from_system.flip_y);
-		undo_redo->add_undo_property(layer, "tile_map_data", layer->get("tile_map_data"));
+		if (cells.is_valid()) {
+			undo_redo->add_do_method(cells.ptr(), "emit_changed"); // An operation on the cells marks them as edited, so that their file is saved.
+			undo_redo->add_undo_property(cells.ptr(), "tile_map_data", cells->get_tile_map_data_as_array());
+			undo_redo->add_undo_property(cells.ptr(), "path_graph_neighbors", cells->get_path_graph_neighbors());
+		} else {
+			undo_redo->add_undo_property(layer, "tile_map_data", layer->get("tile_map_data"));
+		}
 	}
 	undo_redo->add_undo_property(tile_set.ptr(), "tile_layout", convert_from_layout);
 	undo_redo->add_undo_property(tile_set.ptr(), "swap_x_and_y_axis", convert_from_system.swap_x_and_y_axis);
@@ -4808,6 +4971,28 @@ TileMapLayerEditor::TileMapLayerEditor() {
 	c->set_h_size_flags(SIZE_EXPAND_FILL);
 	tile_map_toolbar->add_child(c);
 
+	// Note about shared cells. Its texts hold names of files and nodes, and are translated already.
+	shared_cells_note = memnew(HBoxContainer);
+	shared_cells_note->set_name("SharedCellsNote");
+	shared_cells_note->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
+	shared_cells_note->set_mouse_filter(MOUSE_FILTER_STOP);
+	shared_cells_note->add_theme_constant_override(SNAME("separation"), 0); // The margin of the label is the gap already.
+	shared_cells_note->hide();
+	tile_map_toolbar->add_child(shared_cells_note);
+
+	shared_cells_note_icon = memnew(TextureRect);
+	shared_cells_note_icon->set_name("Icon");
+	shared_cells_note_icon->set_mouse_filter(MOUSE_FILTER_IGNORE);
+	shared_cells_note_icon->set_stretch_mode(TextureRect::STRETCH_KEEP_CENTERED);
+	shared_cells_note->add_child(shared_cells_note_icon);
+
+	shared_cells_note_text = memnew(Label);
+	shared_cells_note_text->set_name("Text");
+	shared_cells_note_text->set_focus_mode(FOCUS_ACCESSIBILITY);
+	shared_cells_note_text->set_mouse_filter(MOUSE_FILTER_IGNORE);
+	shared_cells_note_text->set_h_size_flags(SIZE_EXPAND_FILL);
+	shared_cells_note->add_child(shared_cells_note_text);
+
 	// Layer selector.
 	layer_selection_hbox = memnew(BoxContainer);
 	tile_map_toolbar->add_child(layer_selection_hbox);
@@ -4870,6 +5055,11 @@ TileMapLayerEditor::TileMapLayerEditor() {
 	advanced_menu_button->get_popup()->connect(SceneStringName(id_pressed), callable_mp(this, &TileMapLayerEditor::_advanced_menu_button_id_pressed));
 	tile_map_toolbar->add_child(advanced_menu_button);
 
+	content_container = memnew(VBoxContainer);
+	content_container->set_h_size_flags(SIZE_EXPAND_FILL);
+	content_container->set_v_size_flags(SIZE_EXPAND_FILL);
+	main_box_container->add_child(content_container);
+
 	// A label for editing errors.
 	cant_edit_label = memnew(Label);
 	cant_edit_label->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
@@ -4880,10 +5070,10 @@ TileMapLayerEditor::TileMapLayerEditor() {
 	cant_edit_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 	cant_edit_label->set_vertical_alignment(VERTICAL_ALIGNMENT_CENTER);
 	cant_edit_label->hide();
-	main_box_container->add_child(cant_edit_label);
+	content_container->add_child(cant_edit_label);
 
 	for (unsigned int tab_index = 0; tab_index < tabs_data.size(); tab_index++) {
-		main_box_container->add_child(tabs_data[tab_index].panel);
+		content_container->add_child(tabs_data[tab_index].panel);
 		tabs_data[tab_index].panel->set_v_size_flags(SIZE_EXPAND_FILL);
 		tabs_data[tab_index].panel->set_visible(tab_index == 0);
 		tabs_data[tab_index].panel->set_h_size_flags(SIZE_EXPAND_FILL);

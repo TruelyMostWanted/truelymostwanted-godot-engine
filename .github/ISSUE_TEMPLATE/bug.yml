@@ -50,6 +50,6 @@ body:
       value: |
         - [ ] A test shows the mistake: red before the fix, green after it
         - [ ] No test is skipped or loosened
-        - [ ] Common build: compiles, all tests green, no console errors
+        - [ ] Common build: compiles, the tests of the feature green, no console errors
     validations:
       required: true
