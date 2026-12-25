@@ -1,0 +1,50 @@
+name: "Unit-Tests"
+description: "Every test of the feature runs on the common build and is green. Writing the tests is part of each Coding task."
+title: "UNIT-TESTS ☑️ Run every test of the feature: "
+labels: ["task: unit-tests"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write short, simple and direct: bullet points, no filler, one thread from top to bottom.
+        Everything in `<...>` is a placeholder: replace it or delete the line.
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: "Goal"
+      value: |
+        - Every test of this feature runs on the common build and is green.
+        - Passed from the results of the runs there are: no second test run.
+    validations:
+      required: true
+
+  - type: textarea
+    id: built-on
+    attributes:
+      label: "Built on"
+      description: "The feature. Its plan is linked there, nothing is copied here."
+      value: |
+        - #<feature>
+    validations:
+      required: true
+
+  - type: textarea
+    id: results
+    attributes:
+      label: "Results"
+      description: "One row per requirement with the proof unit test, from the run of the common build."
+      value: |
+        | Requirement | Test | Result |
+        |---|---|---|
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: "Acceptance"
+      value: |
+        - [ ] Every test of the feature is green, from the run there is
+    validations:
+      required: true
