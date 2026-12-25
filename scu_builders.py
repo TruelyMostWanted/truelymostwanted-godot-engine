@@ -442,6 +442,7 @@ def generate_scu_files(max_includes_per_scu):
             "/editor/debugger",
             "/editor/doc",
             "/editor/export",
+            "/editor/file_system",
             "/editor/inspector",
             "/editor/scene",
             "/editor/script",

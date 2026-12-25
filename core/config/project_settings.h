@@ -118,6 +118,9 @@ protected:
 
 	Array global_class_list;
 	bool is_global_class_list_loaded = false;
+	// The classes that a run without the editor read from the scripts. Stands in for the cache file of the project folder.
+	Array run_global_class_list;
+	bool has_run_global_class_list = false;
 
 	String project_data_dir_name;
 
@@ -174,6 +177,9 @@ public:
 	Variant get_setting(const String &p_setting, const Variant &p_default_value = Variant()) const;
 	TypedArray<Dictionary> get_global_class_list();
 	void refresh_global_class_list();
+	// Only in memory. `p_from_scripts`: the names were just read from the scripts, so the cache file of the project folder
+	// is not merged again when a pack is mounted or unmounted.
+	void set_global_class_list(const Array &p_classes, bool p_from_scripts = false);
 	void store_global_class_list(const Array &p_classes);
 	String get_global_class_list_path() const;
 

@@ -118,8 +118,11 @@
 #include "core/object/script_language_extension.h"
 #include "core/object/undo_redo.h"
 #include "core/object/worker_thread_pool.h"
+#include "core/os/application_parameter.h"
+#include "core/os/application_parameter_server.h"
 #include "core/os/main_loop.h"
 #include "core/os/os.h"
+#include "core/os/stopwatch.h"
 #include "core/os/time.h"
 #include "core/string/fuzzy_search.h"
 #include "core/string/localization_catalog.h"
@@ -189,6 +192,7 @@ static TextInsertionServer *text_insertion_server = nullptr;
 static CallableServer *callable_server = nullptr;
 static CommandServer *command_server = nullptr;
 static EventServer *event_server = nullptr;
+static ApplicationParameterServer *application_parameter_server = nullptr;
 static TextLocalizationServer *text_localization_server = nullptr;
 static ResourceLocalizationServer *resource_localization_server = nullptr;
 
@@ -375,6 +379,9 @@ void register_core_types() {
 	command_server = memnew(CommandServer);
 	GDREGISTER_ABSTRACT_CLASS(EventServer);
 	event_server = memnew(EventServer);
+	GDREGISTER_CLASS(ApplicationParameter);
+	GDREGISTER_ABSTRACT_CLASS(ApplicationParameterServer);
+	application_parameter_server = memnew(ApplicationParameterServer);
 	GDREGISTER_CLASS(OptimizedTranslation);
 	GDREGISTER_ABSTRACT_CLASS(LocalizationCatalog);
 	GDREGISTER_CLASS(TextLocalizationCatalog);
@@ -497,6 +504,7 @@ void register_core_types() {
 	GDREGISTER_ABSTRACT_CLASS(Input);
 	GDREGISTER_CLASS(InputMap);
 	GDREGISTER_CLASS(Expression);
+	GDREGISTER_CLASS(Stopwatch);
 	GDREGISTER_CLASS(ProjectSettings);
 
 	ip = IP::create();
@@ -582,6 +590,7 @@ void register_core_singletons() {
 	Engine::get_singleton()->add_singleton(Engine::Singleton("CallableServer", CallableServer::get_singleton(), "CallableServer"));
 	Engine::get_singleton()->add_singleton(Engine::Singleton("CommandServer", CommandServer::get_singleton(), "CommandServer"));
 	Engine::get_singleton()->add_singleton(Engine::Singleton("EventServer", EventServer::get_singleton(), "EventServer"));
+	Engine::get_singleton()->add_singleton(Engine::Singleton("ApplicationParameterServer", ApplicationParameterServer::get_singleton(), "ApplicationParameterServer"));
 	Engine::get_singleton()->add_singleton(Engine::Singleton("TextLocalizationServer", TextLocalizationServer::get_singleton(), "TextLocalizationServer"));
 	Engine::get_singleton()->add_singleton(Engine::Singleton("ResourceLocalizationServer", ResourceLocalizationServer::get_singleton(), "ResourceLocalizationServer"));
 	Engine::get_singleton()->add_singleton(Engine::Singleton("Input", Input::get_singleton()));
@@ -664,6 +673,7 @@ void unregister_core_types() {
 	memdelete(resource_localization_server);
 	memdelete(text_localization_server);
 	memdelete(text_insertion_server);
+	memdelete(application_parameter_server);
 	memdelete(event_server);
 	memdelete(command_server);
 	memdelete(callable_server);

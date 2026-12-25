@@ -83,13 +83,51 @@ ADVANCED_GUI_GUARDS = re.compile(r"\bADVANCED_GUI_DISABLED\b|\bTOOLS_ENABLED\b")
 STATIC_TEST_HELPER = re.compile(
     r"^[ \t]*static\s+(?:inline\s+)?(?:const\s+)?[\w:<>,\s\*&]+?\b(\w+)\s*\([^;{]*\)\s*(?:const\s*)?\{", re.MULTILINE
 )
+# P35: a std name without its own include; on Windows (MSVC, MinGW) other headers bring many along, on Linux they do not.
+STD_RANGE_ACCESS = re.compile(r"\bstd::(size|ssize|data|empty|c?r?begin|c?r?end)\s*\(")
+STD_INCLUDES = {
+    "algorithm": "sort|stable_sort|min|max|minmax|clamp|find|find_if|fill|copy|count|reverse|lower_bound|upper_bound"
+    "|all_of|any_of|none_of|unique|remove_if|min_element|max_element|transform",
+    "array": "array",
+    "chrono": "chrono",
+    "functional": "function|hash|less|greater|invoke|bind|ref|cref",
+    "limits": "numeric_limits",
+    "memory": "unique_ptr|shared_ptr|weak_ptr|make_unique|make_shared|addressof",
+    "mutex": "mutex|lock_guard|unique_lock|scoped_lock|once_flag|call_once",
+    "numeric": "accumulate|iota|gcd|lcm",
+    "optional": "optional|nullopt|make_optional",
+    "string": "string|wstring|u16string|u32string|to_string|stoi|stol|stod",
+    "string_view": "string_view",
+    "thread": "thread|this_thread",
+    "tuple": "tuple|make_tuple|tie",
+    "vector": "vector",
+}
+STD_HEADERS = {name: header for header, names in STD_INCLUDES.items() for name in names.split("|")}
+STD_NAME = re.compile(rf"\bstd::({'|'.join(sorted(STD_HEADERS, key=len, reverse=True))})\b")
+SYSTEM_INCLUDE = re.compile(r"^\s*#\s*include\s*<([^>]+)>", re.MULTILINE)
 THREADS_MACRO = re.compile(r"\bTHREADS_ENABLED\b")
+# P36: a test that needs more than a release template has: the editor hint (else `is_editor_hint()` stays false) and the
+# argument names of methods (else `arg1`, `arg2`). `TOOLS_ENABLED` includes `DEBUG_ENABLED`.
+TEST_NEEDS = [
+    (
+        re.compile(r"\bset_editor_hint\(\s*true\s*\)"),
+        re.compile(r"\bTOOLS_ENABLED\b"),
+        "`set_editor_hint(true)` outside `#ifdef TOOLS_ENABLED`; in an export template the hint stays false",
+    ),
+    (
+        re.compile(r"\bget_builtin_method_argument_name\(|\barguments\[\d+\]\.name\b"),
+        re.compile(r"\b(?:DEBUG|TOOLS)_ENABLED\b"),
+        "argument name checked outside `#ifdef DEBUG_ENABLED`; a release template calls every argument `arg1`, `arg2`",
+    ),
+]
 BLOCK_TOKEN = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|[{}]')
 RAW_STRING = re.compile(r'R"([^(\s]*)\((.*?)\)\1"', re.DOTALL)
 
 # P30: a local, range-for variable or lambda parameter named like a field of its class or a base class (-Werror=shadow).
 CLASS_HEAD = re.compile(r"^class\s+(?:\w+\s+)?(\w+)\s*(?:final\s*)?:\s*public\s+([\w:]+)", re.MULTILINE)
-FIELD = re.compile(r"^\s+(?:mutable\s+|const\s+)*[\w:<>\*&,\s]+?[\s\*&]+(\w+)\s*(?:=[^;(]*|\{[^;]*\}|\[[^\]]*\])?;\s*$")
+FIELD = re.compile(
+    r"^\s+(?:mutable\s+|const\s+)*[\w:<>\*&,\s]+?[\s\*&]+(?!operator\b)(\w+)\s*(?:=[^;]*|\{[^;]*\}|\[[^\]]*\])?;\s*$"
+)
 NESTED_FIELD = re.compile(r"^\s*\}\s*(\w+)\s*;")
 STATIC_MEMBER = re.compile(r"^\s+static\s+[^;(]*?\b(\w+)\s*\(")
 MEMBER_FUNCTION = re.compile(r"^[\w:<>\*&,\s]*?\b(\w+)::(~?\w+)\s*\(")
@@ -390,7 +428,7 @@ def _class_index() -> dict[str, tuple[str, set[str], set[str]]]:
                     stripped = line.strip()
                     if (
                         level == 0
-                        and "(" not in line
+                        and "(" not in re.split(r"[={]", line)[0]
                         and not stripped.startswith(("using", "typedef", "friend", "enum", "#"))
                     ):
                         field = FIELD.match(line)
@@ -456,6 +494,44 @@ def _shadow_findings(path: Path, raw: str) -> list[str]:
     return findings
 
 
+def _std_include_findings(path: Path, code: str) -> list[str]:
+    """P35: std names whose header neither the file nor its own header includes. `std::size()` and its family count in
+    the whole file, the other names only in lines this change adds (older code built before)."""
+    includes = set(SYSTEM_INCLUDE.findall(code))
+    header = path.with_suffix(".h")
+    if path.suffix == ".cpp" and header.is_file():
+        includes |= set(SYSTEM_INCLUDE.findall(_strip_comments(header.read_text(encoding="utf-8", errors="replace"))))
+    added = {line.strip() for line in _strip_comments(_added_text(path)).split("\n") if line.strip()}
+    findings = []
+    for number, line in enumerate(code.split("\n"), 1):
+        if "iterator" not in includes:
+            for m in STD_RANGE_ACCESS.finditer(line):
+                findings.append(
+                    f"{path}:{number}: P35 `std::{m.group(1)}()` without `#include <iterator>` (only Windows builds get it from other headers);"
+                    " the size of an array is `std_size()` of core/typedefs.h"
+                )
+        if line.strip() not in added:
+            continue
+        for m in STD_NAME.finditer(line):
+            if STD_HEADERS[m.group(1)] not in includes:
+                findings.append(
+                    f"{path}:{number}: P35 `std::{m.group(1)}` without `#include <{STD_HEADERS[m.group(1)]}>` in the file"
+                    " or its own header (only Windows builds may get it from others); use the engine's own type or add the include"
+                )
+    return findings
+
+
+def _test_needs_findings(path: Path, code: str) -> list[str]:
+    """P36: in `tests/` and `modules/*/tests/`, what an export template lacks stands behind its macro."""
+    lines = code.split("\n")
+    findings = []
+    for need, macro, problem in TEST_NEEDS:
+        for number, (line, guarded) in enumerate(zip(lines, _guarded_lines(lines, macro)), 1):
+            if need.search(line) and not guarded:
+                findings.append(f"{path}:{number}: P36 {problem}")
+    return findings
+
+
 def check(paths: list[Path]) -> list[str]:
     findings = []
     for path in paths:
@@ -465,6 +541,7 @@ def check(paths: list[Path]) -> list[str]:
         for number in _open_string_lines(raw):
             findings.append(f"{path}:{number}: P1 string literal with a real line break; write \\n")
         code = _strip_comments(raw)
+        findings.extend(_std_include_findings(path, code))
         for m in RANGE_FOR_TEMPORARIES.finditer(code):
             line = code.count("\n", 0, m.start()) + 1
             findings.append(
@@ -556,6 +633,8 @@ def check(paths: list[Path]) -> list[str]:
                     findings.append(
                         f"{path}: P24 test includes a physics header without `#ifndef {macro}`; the minimal template links the tests without that server (undefined reference)"
                     )
+        if parts[:1] == ("tests",) or (parts[:1] == ("modules",) and parts[2:3] == ("tests",)):
+            findings += _test_needs_findings(path, code)
         if path.suffix == ".cpp" and len(parts) > 1 and parts[0] != "tests":
             # Outside the tests only helpers that this change adds: upstream files stay as they are.
             added = _added_text(path)

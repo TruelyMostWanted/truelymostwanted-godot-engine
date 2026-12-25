@@ -192,6 +192,8 @@ public:
 	Ref<AStarGrid2D> get_astar_grid() const;
 	Ref<AStar2D> get_astar() const;
 
+	// Not exposed to users. The painted exits that count for the layer: of its shared cells, else of its metadata.
+	static Dictionary get_painted_neighbors(const TileMapLayer *p_layer);
 	// Called by the TileMapLayer once per deferred update pass with the cells that changed. Runs one update_cells()
 	// when TileMapPathGraphOptions::auto_update is on and the graph was built.
 	void notify_layer_cells_updated(const TypedArray<Vector2i> &p_cells);

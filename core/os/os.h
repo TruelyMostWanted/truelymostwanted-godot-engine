@@ -225,6 +225,8 @@ public:
 	virtual Dictionary execute_with_pipe(const String &p_path, const List<String> &p_arguments, bool p_blocking = true) { return Dictionary(); }
 	virtual Error create_process(const String &p_path, const List<String> &p_arguments, ProcessID *r_child_id = nullptr, bool p_open_console = false) = 0;
 	virtual Error create_instance(const List<String> &p_arguments, ProcessID *r_child_id = nullptr) { return create_process(get_executable_path(), p_arguments, r_child_id); }
+	// Truely (#1551): like `create_process()`, but every word arrives as it is on every system.
+	virtual Error create_process_exact(const String &p_path, const List<String> &p_arguments, ProcessID *r_child_id = nullptr) { return create_process(p_path, p_arguments, r_child_id); }
 	virtual Error open_with_program(const String &p_program_path, const List<String> &p_paths) { return create_process(p_program_path, p_paths); }
 	virtual Error kill(const ProcessID &p_pid) = 0;
 	virtual int get_process_id() const;
@@ -283,6 +285,48 @@ public:
 
 	virtual DateTime get_datetime(bool p_utc = false) const = 0;
 	virtual TimeZoneInfo get_time_zone_info() const = 0;
+	// The distance of the time zone of the device to UTC at that moment, summer time included. With `p_time_is_local` the
+	// time is a clock time: one that does not exist moves on, one that comes twice is the first.
+	virtual int get_utc_offset_minutes(int64_t p_unix_time, bool p_time_is_local) const { return get_time_zone_info().bias; }
+
+	// The offset of a clock time, from a rule that knows the offset of each moment.
+	static int find_local_offset_minutes(int64_t p_local_time, int (*p_utc_rule)(int64_t p_unix_time)) {
+		// No zone is a whole day away from UTC, so these two are before and after a change close to that time.
+		const int before = p_utc_rule(p_local_time - 24 * 60 * 60);
+		const int after = p_utc_rule(p_local_time + 24 * 60 * 60);
+		if (before == after || p_utc_rule(p_local_time - int64_t(before) * 60) == before) {
+			return before;
+		}
+		// If the later offset does not fit either, the clock jumped over that time.
+		return p_utc_rule(p_local_time - int64_t(after) * 60) == after ? after : before;
+	}
+
+	// A 32-bit `time_t` ends in January 2038. A later time moves to the last year before that with the same calendar, so its
+	// clock changes fall on the same days. A time before 1901 gives the oldest one.
+	static int64_t fit_32_bit_time(int64_t p_unix_time) {
+		const int64_t day = 24 * 60 * 60;
+		int64_t year = 2038;
+		int64_t year_start = 2145916800; // 1 January 2038, 00:00 UTC.
+		if (p_unix_time < year_start) {
+			return MAX(p_unix_time, int64_t(INT32_MIN));
+		}
+		const auto year_days = [](int64_t p_year) -> int64_t {
+			return (p_year % 4 == 0 && (p_year % 100 != 0 || p_year % 400 == 0)) ? 366 : 365;
+		};
+		while (p_unix_time - year_start >= year_days(year) * day) {
+			year_start += year_days(year) * day;
+			year++;
+		}
+		// The years 2010 to 2037 have every kind of calendar, so this ends there.
+		int64_t same_year = 2037;
+		int64_t same_start = 2145916800 - year_days(same_year) * day;
+		while (year_days(same_year) != year_days(year) || (year_start - same_start) % (7 * day) != 0) {
+			same_year--;
+			same_start -= year_days(same_year) * day;
+		}
+		return p_unix_time - year_start + same_start;
+	}
+
 	virtual double get_unix_time() const;
 
 	virtual void delay_usec(uint32_t p_usec) const = 0;
