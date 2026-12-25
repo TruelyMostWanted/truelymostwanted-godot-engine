@@ -45,6 +45,7 @@
 #include "core/io/resource_loader.h"
 #include "core/io/text_file.h"
 #include "core/object/class_db.h"
+#include "tests/core/io/test_data_time_item.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -677,6 +678,14 @@ TEST_CASE("[CSV][DataTableReader] Typed cells give the same table as cells read 
 		CHECK_FALSE(tables[0]->has_cell(0, 5));
 	}
 	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[CSV] A TimeSpan and a DateTime of an object round-trip as text, an empty date stays empty") {
+	const String text = CSVSerializer::serialize(DataTimeItem::create_records());
+	CHECK(text == "wait,at\n04:00:00,2026-12-24T17:30:00Z\n-02:00:00,\n");
+	TypedArray<DataTimeItem> back;
+	CHECK(CSVDeserializer::deserialize_into(text, back) == OK);
+	CHECK(DataTimeItem::are_records(back));
 }
 
 } // namespace TestCSV

@@ -1274,6 +1274,10 @@ Variant DataMapper::_to_plain(const Variant &p_value, const PropertyInfo *p_info
 			return String(p_value);
 		case Variant::COLOR:
 			return _dm_color_to_plain(p_value, p_context.settings.color_form);
+		case Variant::TIME_SPAN:
+			return TimeSpan(p_value).to_text();
+		case Variant::DATE_TIME:
+			return DateTime(p_value).to_text(DateTime::UTC); // The same text on every device.
 		case Variant::ARRAY: {
 			const Array source = p_value;
 			Array out;
@@ -1723,6 +1727,28 @@ Variant DataMapper::_from_plain(const Variant &p_values, const TypeSpec &p_spec,
 				return color;
 			}
 			break;
+		}
+		case Variant::TIME_SPAN: {
+			if (value_type != Variant::STRING && value_type != Variant::STRING_NAME) {
+				break;
+			}
+			TimeSpan span;
+			if (!TimeSpan::try_from_text(p_values, span)) {
+				p_context.fail(ERR_INVALID_DATA, vformat("\"%s\" is not a TimeSpan. The form is [-][days.]hours:minutes:seconds[.fraction].", String(p_values)), p_path);
+				return Variant();
+			}
+			return span;
+		}
+		case Variant::DATE_TIME: {
+			if (value_type != Variant::STRING && value_type != Variant::STRING_NAME) {
+				break;
+			}
+			DateTime date;
+			if (!DateTime::try_from_text(p_values, date)) {
+				p_context.fail(ERR_INVALID_DATA, vformat("\"%s\" is not a DateTime. The form is 2026-12-24T17:30:00Z.", String(p_values)), p_path);
+				return Variant();
+			}
+			return date;
 		}
 		case Variant::ARRAY: {
 			// A list of simple values may come as one text; the variable being a list is the only reason to split.

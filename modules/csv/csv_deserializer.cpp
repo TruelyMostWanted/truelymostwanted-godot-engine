@@ -155,7 +155,7 @@ static void _collect_inner(const String &p_prefix, const Ref<DataLayout> &p_layo
 	}
 }
 
-// The empty value of a column the layout types as a text or a list: CSV writes that value as an empty cell (#814).
+// The empty value of a column the layout types as a text, a list or a date: CSV writes that value as an empty cell (#814).
 static HashMap<String, Variant> _empty_cell_values(const Ref<DataLayout> &p_layout) {
 	HashMap<String, Variant> values;
 	if (p_layout.is_null()) {
@@ -168,8 +168,8 @@ static HashMap<String, Variant> _empty_cell_values(const Ref<DataLayout> &p_layo
 			continue;
 		}
 		const Variant::Type type = column->get_value_type();
-		const bool text_or_list = type == Variant::STRING || type == Variant::STRING_NAME || type == Variant::NODE_PATH || type == Variant::ARRAY || (type >= Variant::PACKED_BYTE_ARRAY && type <= Variant::PACKED_VECTOR4_ARRAY);
-		if (text_or_list) {
+		const bool has_empty_text = type == Variant::STRING || type == Variant::STRING_NAME || type == Variant::NODE_PATH || type == Variant::DATE_TIME || type == Variant::ARRAY || (type >= Variant::PACKED_BYTE_ARRAY && type <= Variant::PACKED_VECTOR4_ARRAY);
+		if (has_empty_text) {
 			Variant empty;
 			Callable::CallError call_error;
 			Variant::construct(type, empty, nullptr, 0, call_error);
@@ -179,7 +179,7 @@ static HashMap<String, Variant> _empty_cell_values(const Ref<DataLayout> &p_layo
 	return values;
 }
 
-// All records of a reader as rows. An empty cell of a text or list column of `p_layout` reads as the empty value;
+// All records of a reader as rows. An empty cell of a text, list or date column of `p_layout` reads as the empty value;
 // any other empty cell is left out (the variable keeps its class default).
 static Ref<DataResult> _read_rows(const Ref<CSVReader> &p_reader, const Ref<DataLayout> &p_layout, Array &r_rows) {
 	if (p_layout.is_valid() && !p_reader->refuse_similar_names()) {
