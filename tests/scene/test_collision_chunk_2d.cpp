@@ -185,7 +185,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] New, switched and removed shapes stay o
 	memdelete(wall);
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] A wall gets its shapes back after its chunk was freed") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-13: A wall gets its shapes back after its chunk was freed") {
 	if (!_has_physics()) {
 		return;
 	}
@@ -212,7 +212,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] A wall gets its shapes back after its c
 }
 
 #ifndef NAVIGATION_2D_DISABLED
-TEST_CASE("[SceneTree][CollisionChunk2D] A resting wall still counts for the navigation mesh") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-14: A resting wall still counts for the navigation mesh") {
 	StaticBody2D *wall = memnew(StaticBody2D);
 	_add_box(wall, Vector2());
 	SceneTree::get_singleton()->get_root()->add_child(wall);
@@ -395,7 +395,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] Every change of a resting wall calls th
 	memdelete(level);
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] Without a chunk, bodies and areas work as before") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-19: Without a chunk, bodies and areas work as before") {
 	if (!_has_physics()) {
 		return;
 	}
@@ -492,7 +492,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] Properties of the node") {
 	memdelete(chunk);
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] Only static bodies below the parent of the chunk belong to it") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-7: Only static bodies below the parent of the chunk belong to it") {
 	Node2D *level = _add_level();
 	Node2D *walls = memnew(Node2D);
 	level->add_child(walls);
@@ -517,7 +517,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] Only static bodies below the parent of 
 	memdelete(other_level);
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] Areas and moving bodies inside the area of a chunk stay as they are") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-7: Areas and moving bodies inside the area of a chunk stay as they are") {
 	if (!_has_physics()) {
 		return;
 	}
@@ -560,7 +560,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] Areas and moving bodies inside the area
 	memdelete(level);
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] The center of the outline in the turned and scaled area decides") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-8: The center of the outline in the turned and scaled area decides") {
 	Node2D *level = _add_level();
 	CollisionChunk2D *chunk = _add_chunk(level, Vector2(100, 0), Vector2(100, 20));
 	chunk->set_rotation(Math::PI * 0.5);
@@ -587,7 +587,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] The center of the outline in the turned
 	memdelete(level);
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] A wall in two areas belongs to the first chunk in the tree") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-8: A wall in two areas belongs to the first chunk in the tree") {
 	Node2D *level = _add_level();
 	CollisionChunk2D *first = _add_chunk(level, Vector2(0, 0), Vector2(100, 100));
 	CollisionChunk2D *second = _add_chunk(level, Vector2(50, 0), Vector2(100, 100));
@@ -624,7 +624,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] A wall in two areas belongs to the firs
 	memdelete(level);
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] Several calls of bake() build once and take in new walls") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-12: Several calls of bake() build once and take in new walls") {
 	Node2D *level = _add_level();
 	_add_wall(level, Vector2(0, 0));
 	_add_wall(level, Vector2(20, 0));
@@ -659,7 +659,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] Several calls of bake() build once and 
 	memdelete(level);
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] An empty area is no error") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-19: An empty area is no error") {
 	Node2D *level = _add_level();
 	StaticBody2D *wall = _add_wall(level, Vector2(0, 0));
 	_add_wall(level, Vector2(20, 0));
@@ -766,7 +766,7 @@ public:
 	const Variant get_rpc_config() const override { return Variant(); }
 };
 
-TEST_CASE("[SceneTree][CollisionChunk2D] A wall that a script may know stays single") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-5: A wall that a script may know stays single") {
 	SkipLevel test;
 	CHECK(test.bake() == CollisionChunk2D::SKIP_REASON_NONE);
 
@@ -832,7 +832,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] A wall that a script may know stays sin
 	}
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] A wall with a collision exception stays single, whoever asked for it") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-31: A wall with a collision exception stays single, whoever asked for it") {
 	if (!_has_physics()) {
 		return;
 	}
@@ -876,7 +876,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] A wall with a collision exception stays
 	memdelete(other_level);
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] Round shapes, lines and broken polygons stay single, the others go on") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-6, REQ-20: Round shapes, lines and broken polygons stay single, the others go on") {
 	SkipLevel test;
 
 	SUBCASE("Round") {
@@ -942,7 +942,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] Round shapes, lines and broken polygons
 	}
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] One-way, disabled and moving surfaces stay single") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-6: One-way, disabled and moving surfaces stay single") {
 	SkipLevel test;
 
 	SUBCASE("One-way") {
@@ -1016,7 +1016,7 @@ static CollisionPolygon2D *_add_polygon(Node *p_body, const Vector<Vector2> &p_p
 	return polygon;
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] Walls side by side become one collider with fewer shapes") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-1, REQ-13: Walls side by side become one collider with fewer shapes") {
 	if (!_has_physics()) {
 		return;
 	}
@@ -1086,7 +1086,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] Walls side by side become one collider 
 	memdelete(level);
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] Turned, scaled and mirrored walls keep their outline") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-2: Turned, scaled and mirrored walls keep their outline") {
 	if (!_has_physics()) {
 		return;
 	}
@@ -1147,7 +1147,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] Turned, scaled and mirrored walls keep 
 	memdelete(level);
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] The merged outline is at most 0.05 px off") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-2: The merged outline is at most 0.05 px off") {
 	if (!_has_physics()) {
 		return;
 	}
@@ -1174,7 +1174,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] The merged outline is at most 0.05 px o
 	memdelete(level);
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] A closed ring stays hollow, also with an island inside") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-3: A closed ring stays hollow, also with an island inside") {
 	if (!_has_physics()) {
 		return;
 	}
@@ -1204,7 +1204,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] A closed ring stays hollow, also with a
 	memdelete(level);
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] Walls of different kinds do not mix and keep their values") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-4: Walls of different kinds do not mix and keep their values") {
 	if (!_has_physics()) {
 		return;
 	}
@@ -1261,7 +1261,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] Walls of different kinds do not mix and
 	memdelete(level);
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] Where merging saves no shape, the walls stay single") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-18, REQ-21: Where merging saves no shape, the walls stay single") {
 	Node2D *level = _add_level();
 	StaticBody2D *left = _add_wall(level, Vector2(-100, 0));
 	StaticBody2D *right = _add_wall(level, Vector2(100, 0));
@@ -1289,7 +1289,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] Where merging saves no shape, the walls
 	memdelete(level);
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] Another chunk takes over a wall without a gap") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-8, REQ-9: Another chunk takes over a wall without a gap") {
 	if (!_has_physics()) {
 		return;
 	}
@@ -1318,7 +1318,93 @@ TEST_CASE("[SceneTree][CollisionChunk2D] Another chunk takes over a wall without
 	memdelete(level);
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] Painted polygons become solid on request") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-9: No wall is missing at the start, also not until the next physics step") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	Node2D *level = memnew(Node2D);
+	StaticBody2D *walls[5] = {};
+	for (int i = 0; i < 5; i++) {
+		walls[i] = _add_wall(level, Vector2(i * 20, 0));
+	}
+	CollisionChunk2D *chunk = nullptr;
+
+	SUBCASE("The level starts with its chunk") {
+		chunk = _add_chunk(level, Vector2(), Vector2(400, 400));
+		SceneTree::get_singleton()->get_root()->add_child(level);
+	}
+
+	SUBCASE("The chunk comes later") {
+		SceneTree::get_singleton()->get_root()->add_child(level);
+		SceneTree::get_singleton()->flush_transform_notifications();
+		PhysicsServer2D::get_singleton()->step(0.01);
+		chunk = _add_chunk(level, Vector2(), Vector2(400, 400));
+		for (int i = 0; i < 5; i++) {
+			CHECK_MESSAGE(_get_hit(Vector2(i * 20 + 1, 1)).get_collider() == walls[i], "Until the build, every wall has its own collider.");
+		}
+	}
+
+	_flush();
+	// No physics step in between.
+	CHECK(chunk->get_merged_bodies().size() == 5);
+	for (int i = 0; i < 5; i++) {
+		CHECK(_get_hit(Vector2(i * 20 + 1, 1)).get_collider() == chunk);
+	}
+
+	memdelete(level);
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-14: Pictures and joints of merged walls still work") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	Node2D *level = _add_level();
+	StaticBody2D *wall = _add_wall(level, Vector2(0, 0));
+	_add_wall(level, Vector2(20, 0));
+
+	Polygon2D *picture = memnew(Polygon2D);
+	picture->set_polygon({ Vector2(-10, -10), Vector2(10, -10), Vector2(10, 10) });
+	picture->set_position(Vector2(3, 4));
+	wall->add_child(picture);
+
+	// One lamp hangs on the wall, the other one on nothing.
+	RigidBody2D *lamps[2] = {};
+	for (int i = 0; i < 2; i++) {
+		lamps[i] = memnew(RigidBody2D);
+		_add_box(lamps[i], Vector2());
+		lamps[i]->set_position(Vector2(i * 300, 60));
+		level->add_child(lamps[i]);
+	}
+	PinJoint2D *joint = memnew(PinJoint2D);
+	joint->set_exclude_nodes_from_collision(false); // Else the wall stays single (REQ-31).
+	level->add_child(joint);
+	joint->set_node_a(joint->get_path_to(wall));
+	joint->set_node_b(joint->get_path_to(lamps[0]));
+
+	CollisionChunk2D *chunk = _add_chunk(level, Vector2(), Vector2(400, 400));
+	_flush();
+	CHECK(chunk->get_skip_reason(wall) == CollisionChunk2D::SKIP_REASON_NONE);
+	CHECK(wall->is_chunk_resting());
+
+	CHECK(picture->is_visible_in_tree());
+	CHECK(picture->get_global_position().is_equal_approx(Vector2(3, 4)));
+
+	PhysicsServer2D *ps = PhysicsServer2D::get_singleton();
+	for (int i = 0; i < 60; i++) {
+		ps->step(1.0 / 60.0);
+		ps->flush_queries(); // Moving bodies report their state, else the next step prints an error.
+	}
+	const Transform2D hanging = ps->body_get_state(lamps[0]->get_rid(), PS2DE::BODY_STATE_TRANSFORM);
+	const Transform2D falling = ps->body_get_state(lamps[1]->get_rid(), PS2DE::BODY_STATE_TRANSFORM);
+	CHECK_MESSAGE(falling.get_origin().y > 100, "Without a joint, a lamp falls.");
+	CHECK_MESSAGE(hanging.get_origin().distance_to(Vector2(0, 60)) < 5, "The joint still holds its lamp.");
+
+	memdelete(level);
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-15: Painted polygons become solid on request") {
 	if (!_has_physics()) {
 		return;
 	}
@@ -1436,7 +1522,7 @@ struct ChangeLevel {
 	}
 };
 
-TEST_CASE("[SceneTree][CollisionChunk2D] A wall that changes gets its own collider back and leaves nothing behind") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-9, REQ-10: A wall that changes gets its own collider back and leaves nothing behind") {
 	if (!_has_physics()) {
 		return;
 	}
@@ -1527,7 +1613,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] A wall that changes gets its own collid
 	}
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] A wall that moves in every frame causes one build") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-11: A wall that moves in every frame causes one build") {
 	if (!_has_physics()) {
 		return;
 	}
@@ -1542,7 +1628,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] A wall that moves in every frame causes
 	CHECK(test.chunk->get_merged_bodies().size() == 4);
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] A level that moves as a whole builds nothing again") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-11: A level that moves as a whole builds nothing again") {
 	if (!_has_physics()) {
 		return;
 	}
@@ -1568,7 +1654,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] A level that moves as a whole builds no
 	CHECK(test.hit(4) == nullptr);
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] A wall that changes while the level is scaled to 0 leaves all of them solid") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-9: A wall that changes while the level is scaled to 0 leaves all of them solid") {
 	if (!_has_physics()) {
 		return;
 	}
@@ -1659,7 +1745,7 @@ static void _enter_area(ChangeLevel &p_test, void (*p_action)(ChangeLevel &p_tes
 	CHECK(entered_first == chunk_id);
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] An area reports the chunk, once for all walls") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-1: An area reports the chunk, once for all walls") {
 	if (!_has_physics()) {
 		return;
 	}
@@ -1670,7 +1756,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] An area reports the chunk, once for all
 	CHECK(baked_calls == 0);
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] No wall stays without collision after a change in a physics callback") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-9, REQ-10: No wall stays without collision after a change in a physics callback") {
 	if (!_has_physics()) {
 		return;
 	}
@@ -1773,7 +1859,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] Chunks in different canvas layers answe
 	CHECK(results[0].get_collider() == layer_chunk);
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] A painted polygon that changes leaves no invisible wall") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-10: A painted polygon that changes leaves no invisible wall") {
 	if (!_has_physics()) {
 		return;
 	}
@@ -1855,7 +1941,7 @@ static Vector<StaticBody2D *> _get_colliders(const CollisionChunk2D *p_chunk) {
 	return colliders;
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] A wall in a group that is not listed, or in two listed ones, stays single") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-5, REQ-25: A wall in a group that is not listed, or in two listed ones, stays single") {
 	SkipLevel test;
 	test.wall->add_to_group("wood");
 	CHECK_MESSAGE(test.bake() == CollisionChunk2D::SKIP_REASON_GROUP, "The list is empty.");
@@ -1924,7 +2010,7 @@ struct GroupLevel {
 	}
 };
 
-TEST_CASE("[SceneTree][CollisionChunk2D] Each listed group gets a collider that tells the group") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-13, REQ-24: Each listed group gets a collider that tells the group") {
 	if (!_has_physics()) {
 		return;
 	}
@@ -2015,7 +2101,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] Each listed group gets a collider that 
 	}
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] Walls of one group with other values keep them and still tell the group") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-26: Walls of one group with other values keep them and still tell the group") {
 	if (!_has_physics()) {
 		return;
 	}
@@ -2053,7 +2139,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] Walls of one group with other values ke
 	CHECK(_get_colliders(test.chunk).size() == 2);
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] The walls of a group are solid again if a script frees its collider") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-27: The walls of a group are solid again if a script frees its collider") {
 	if (!_has_physics()) {
 		return;
 	}
@@ -2088,7 +2174,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] The walls of a group are solid again if
 	CHECK(test.chunk->get_shape_count() == 3);
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] Empty, double and reserved names in the list do no harm") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-28: Empty, double and reserved names in the list do no harm") {
 	if (!_has_physics()) {
 		return;
 	}
@@ -2106,7 +2192,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] Empty, double and reserved names in the
 	CHECK(test.hit(2, 0) == test.chunk);
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] The first six groups have different colors, then they start again") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-29: The first six groups have different colors, then they start again") {
 	const Color without_group = CollisionChunk2D::get_group_color(-1);
 	CHECK(without_group.a == 1);
 	for (int i = 0; i < 6; i++) {
@@ -2156,7 +2242,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] All chunks of a tree can be built again
 	memdelete(level);
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] The numbers of each group for the inspector") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-18: The numbers of each group for the inspector") {
 	if (!_has_physics()) {
 		return;
 	}
@@ -2180,7 +2266,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] The numbers of each group for the inspe
 	CHECK(test.chunk->get_group_wall_count("stone") == 0);
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] The chunk warns when no wall is merged") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-19: The chunk warns when no wall is merged") {
 	Node2D *level = _add_level();
 	CollisionChunk2D *chunk = _add_chunk(level, Vector2(), Vector2(100, 100));
 	CHECK_MESSAGE(chunk->get_configuration_warnings().is_empty(), "Nothing is known before the first build.");
@@ -2202,7 +2288,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] The chunk warns when no wall is merged"
 	memdelete(level);
 }
 
-TEST_CASE("[SceneTree][CollisionChunk2D] The chunk warns about a name in the list that it ignores") {
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-28: The chunk warns about a name in the list that it ignores") {
 	CollisionChunk2D *chunk = memnew(CollisionChunk2D);
 	chunk->set_collider_groups(_make_groups({ "wood", "stone" }));
 	CHECK(chunk->get_configuration_warnings().is_empty());
