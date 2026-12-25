@@ -1683,6 +1683,7 @@ TEST_CASE("[SceneTree][Editor][SQLiteDatabaseDock] New Table: the row for a new 
 	Ref<Theme> theme;
 	theme.instantiate();
 	theme->set_default_font_size(14); // The font size and the margins of the list in the editor.
+	theme->set_type_variation("FileDataColumnTree", "Tree"); // Without it the list does not read the margins below.
 	theme->set_constant("h_separation", "FileDataColumnTree", 7);
 	theme->set_constant("inner_item_margin_left", "FileDataColumnTree", 10);
 	theme->set_constant("inner_item_margin_right", "FileDataColumnTree", 10);
