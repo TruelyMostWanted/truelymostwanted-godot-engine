@@ -61,12 +61,15 @@ static TileMapCellStatistics _count_tile_cells(const HashMap<Vector2i, T> &p_cel
 	// and saves the slower lookup in the map above. Two tiles with the same slot only take turns in it.
 	constexpr int RECENT_BITS = 10;
 	RecentTile recent_tiles[1 << RECENT_BITS];
+	// Clears the flip and rotation bits in the whole cell at once: to write only the 16 bits of the alternative and then read
+	// all 64 bits as the key makes the CPU wait in every cell.
+	const TileMapCell untransform_mask(-1, Vector2i(-1, -1), TileSetAtlasSource::UNTRANSFORM_MASK);
 	for (const KeyValue<Vector2i, T> &E : p_cells) {
 		TileMapCell cell = _get_tile_cell(E.value);
 		if (cell.source_id == TileSet::INVALID_SOURCE) {
 			continue; // Erased, but not yet cleaned up by the layer.
 		}
-		cell.alternative_tile = TileSetAtlasSource::alternative_no_transform(cell.alternative_tile);
+		cell._u64t &= untransform_mask._u64t;
 
 		RecentTile &recent = recent_tiles[(cell._u64t * 0x9E3779B97F4A7C15) >> (64 - RECENT_BITS)]; // Fibonacci hashing.
 		if (recent.index == UINT32_MAX || recent.key != cell._u64t) {
