@@ -343,6 +343,16 @@ static void _find_exceptions(const Node *p_node, HashSet<RID> &r_exceptions) {
 	}
 }
 
+// The physics server puts changed shapes into the space with the next step, and until then a ray finds no wall there.
+// Freeing any RID does it at once, for all waiting shapes.
+static void _apply_waiting_shapes() {
+	PhysicsServer2D *ps = PhysicsServer2D::get_singleton();
+	const RID shape = ps->rectangle_shape_create();
+	if (shape.is_valid()) {
+		ps->free_rid(shape);
+	}
+}
+
 uint32_t CollisionChunk2D::ChunkBodyKey::hash(const ChunkBodyKey &p_key) {
 	uint32_t h = hash_murmur3_one_32(p_key.collision_layer);
 	h = hash_murmur3_one_32(p_key.collision_mask, h);
@@ -1146,6 +1156,7 @@ void CollisionChunk2D::_release_all() {
 			_release_body(body);
 		}
 	}
+	_apply_waiting_shapes();
 	merged.clear();
 	skipped.clear();
 	changed_kinds.clear();
@@ -1225,6 +1236,7 @@ void CollisionChunk2D::_deferred_build() {
 	} else {
 		_build_changed_kinds();
 	}
+	_apply_waiting_shapes();
 	is_built = true;
 	queue_redraw();
 #ifdef TOOLS_ENABLED
