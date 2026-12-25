@@ -51,7 +51,7 @@ static const char *TOWN = R"(<?xml version="1.0" encoding="UTF-8"?>
 	<node id="4" lat="47.16" lon="9.55"/>
 	<node id="14483725366" lat="47.14" lon="9.54">
 		<tag k="highway" v="bus_stop"/>
-		<tag k="name" v="Calf&#233; &amp; Bar Zürich"/>
+		<tag k="name" v="Caf&#233; &amp; Bar Zürich"/> <!-- codespell:ignore caf -->
 	</node>
 	<way id="10">
 		<nd ref="1"/><nd ref="2"/><nd ref="3"/><nd ref="4"/><nd ref="1"/>
