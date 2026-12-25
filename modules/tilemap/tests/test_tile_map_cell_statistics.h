@@ -624,9 +624,10 @@ static void check_hint(const Ref<TileMapCells> &p_cells, const String &p_hint) {
 
 	const Label *name = find_label(section, "Cells");
 	const Label *hint_text = find_label(section, p_hint);
-	const TypedArray<Node> icons = section->find_children("*", "TextureRect", true, false);
 	REQUIRE(name);
 	REQUIRE(hint_text);
+	// Only in the line of the hint: the popup of Shown With has two scroll hints, which are icons too.
+	const TypedArray<Node> icons = hint_text->get_parent()->find_children("*", "TextureRect", true, false);
 	REQUIRE(icons.size() == 1);
 	const TextureRect *icon = Object::cast_to<TextureRect>(icons[0]);
 	CHECK(hint_text->is_visible_in_tree());
