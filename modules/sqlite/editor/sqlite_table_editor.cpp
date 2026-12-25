@@ -764,7 +764,12 @@ void SQLiteTableEditor::_popup_references(const Vector2i &p_position, int p_widt
 	reference_list->set_v_scroll_enabled(is_long);
 	reference_list->set_custom_minimum_size(Size2(MAX(p_width, int(222 * EDSCALE)), is_long ? 320 * EDSCALE : 0));
 	reference_popup->reset_size();
-	reference_popup->set_position(p_position);
+	Vector2i position = p_position;
+	if (!is_layout_rtl()) {
+		// Wider than its cell, the last one of the row: it grows to the left and stays inside the window.
+		position.x -= MAX(0, reference_popup->get_size().width - p_width);
+	}
+	reference_popup->set_position(position);
 	reference_popup->popup();
 	reference_list->grab_focus();
 }
@@ -896,6 +901,7 @@ SQLiteTableEditor::SQLiteTableEditor() {
 	reference_list->set_columns(2);
 	reference_list->set_hide_root(true);
 	reference_list->set_select_mode(Tree::SELECT_ROW);
+	reference_list->set_h_scroll_enabled(false); // Its bar would keep an empty space below the last target. A long name ends with "…".
 	reference_list->connect("item_activated", callable_mp(this, &SQLiteTableEditor::_reference_picked));
 	reference_list->connect("item_mouse_selected", callable_mp(this, &SQLiteTableEditor::_reference_clicked));
 	reference_popup->add_child(reference_list);

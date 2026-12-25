@@ -53,6 +53,7 @@
 #include "scene/gui/label.h"
 #include "scene/gui/popup.h"
 #include "scene/gui/popup_menu.h"
+#include "scene/gui/scroll_bar.h"
 #include "scene/gui/tree.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
@@ -1714,7 +1715,7 @@ TEST_CASE("[SceneTree][Editor][SQLiteDatabaseDock] New Table: the row for a new 
 	memdelete(editor);
 }
 
-TEST_CASE("[SceneTree][Editor][SQLiteDatabaseDock] New Table: a menu opens directly below its cell, with the mouse and with the keys (REQ-3)") {
+TEST_CASE("[SceneTree][Editor][SQLiteDatabaseDock] New Table: a menu opens directly below its cell and inside the list, with the mouse and with the keys (REQ-3, #3026)") {
 	Window *root = SceneTree::get_singleton()->get_root();
 	const Size2i old_root_size = root->get_size();
 	root->set_size(Size2i(1000, 600));
@@ -1738,7 +1739,8 @@ TEST_CASE("[SceneTree][Editor][SQLiteDatabaseDock] New Table: a menu opens direc
 	for (const int column : { 2, 5, 6 }) { // Data Type, Key, References.
 		Window *popup = column == 6 ? references : menu;
 		// The upper left corner of the same cell in the next row.
-		const Vector2i below = tree->get_screen_position() + tree->get_item_rect(item->get_next(), column).position;
+		const Rect2 next_cell = tree->get_item_rect(item->get_next(), column);
+		const Vector2i below = tree->get_screen_position() + next_cell.position;
 		for (const bool mouse : { true, false }) {
 			CAPTURE(column);
 			CAPTURE(mouse);
@@ -1751,10 +1753,65 @@ TEST_CASE("[SceneTree][Editor][SQLiteDatabaseDock] New Table: a menu opens direc
 				tree->edit_selected();
 			}
 			REQUIRE(popup->is_visible());
-			CHECK(popup->get_position() == below);
+			if (column == 6) {
+				// Wider than its cell: the right edges are the same, the list does not leave the column list.
+				const int right = popup->get_position().x + popup->get_size().width;
+				CHECK(popup->get_size().width > next_cell.size.width);
+				CHECK(right <= int(tree->get_screen_position().x + tree->get_size().width));
+				CHECK(popup->get_position() == Vector2i(below.x + int(next_cell.size.width) - popup->get_size().width, below.y));
+			} else {
+				CHECK(popup->get_position() == below);
+			}
 			popup->hide();
 			SceneTree::get_singleton()->process(0);
 		}
+	}
+	memdelete(editor);
+	root->set_size(old_root_size);
+}
+
+TEST_CASE("[SceneTree][Editor][SQLiteDatabaseDock] New Table: the list of References keeps no space for a scroll bar, a long name keeps its width (REQ-5, #3026)") {
+	Window *root = SceneTree::get_singleton()->get_root();
+	const Size2i old_root_size = root->get_size();
+	root->set_size(Size2i(1000, 600));
+	SQLiteTableEditor *editor = memnew(SQLiteTableEditor);
+	root->add_child(editor);
+	editor->set_size(Size2(800, 300));
+	Tree *tree = Object::cast_to<Tree>(editor->find_children("*", "Tree", true, false)[0]);
+	REQUIRE(tree);
+	Window *popup = nullptr;
+	for (int i = 0; i < editor->get_child_count(); i++) {
+		popup = popup ? popup : Object::cast_to<PopupPanel>(editor->get_child(i));
+	}
+	REQUIRE(popup);
+	Tree *list = Object::cast_to<Tree>(popup->get_child(0, false));
+	REQUIRE(list);
+	int bar_height = 0;
+	for (int i = 0; i < list->get_child_count(true); i++) {
+		const HScrollBar *bar = Object::cast_to<HScrollBar>(list->get_child(i, true));
+		bar_height = bar ? int(bar->get_combined_minimum_size().height) : bar_height;
+	}
+	REQUIRE(bar_height > 0);
+
+	int width = 0;
+	for (const String &name : { String("swords"), String("a_long_name_").repeat(40) }) {
+		editor->set_table(_read_table(vformat("CREATE TABLE %s (id INTEGER PRIMARY KEY, shop_id INTEGER REFERENCES shops(id));", name)));
+		SceneTree::get_singleton()->process(0);
+		tree->get_root()->get_child(1)->select(6);
+		tree->edit_selected();
+		REQUIRE(popup->is_visible());
+		REQUIRE(list->get_root()->get_child_count() == 1);
+		TreeItem *target = list->get_root()->get_child(0);
+		CHECK(target->get_text(0) == name + ".id"); // Whole, also in its tooltip: only the drawn text is cut.
+		const Rect2 row = list->get_item_rect(target);
+		const int above = list->get_position().y + row.position.y;
+		const int below = popup->get_size().height - list->get_position().y - row.get_end().y;
+		CHECK_MESSAGE(below - above < bar_height, "Above the first target: ", above, ", below the last: ", below);
+		width = width == 0 ? popup->get_size().width : width;
+		CHECK(popup->get_size().width == width);
+		CHECK(popup->get_position().x + popup->get_size().width <= int(tree->get_screen_position().x + tree->get_size().width));
+		popup->hide();
+		SceneTree::get_singleton()->process(0);
 	}
 	memdelete(editor);
 	root->set_size(old_root_size);
