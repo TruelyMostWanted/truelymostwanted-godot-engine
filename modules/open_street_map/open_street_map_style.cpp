@@ -30,6 +30,8 @@
 
 #include "open_street_map_style.h"
 
+#include "open_street_map_2d.h" // For the names of the categories.
+
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 
@@ -79,38 +81,58 @@ OpenStreetMapStyle::Matcher::Matcher(const OpenStreetMapStyle &p_style, const Op
 	}
 }
 
-Ref<OpenStreetMapStyle> OpenStreetMapStyle::create_default() {
-	static const struct {
-		const char *tag_key;
-		const char *tag_values; // Empty = all.
-		uint32_t color;
-		float width;
-		uint32_t outline_color;
-		float outline_width;
-		float min_pixels_per_meter;
-	} looks[] = {
-		{ "landuse", "residential,commercial,retail,industrial,construction", 0xe6e1d5, 0, 0, 0, 0 },
-		{ "landuse", "meadow,grass,village_green,recreation_ground,cemetery,allotments,greenfield", 0xcfe0b0, 0, 0, 0, 0 },
-		{ "natural", "grassland,scrub,heath", 0xcfe0b0, 0, 0, 0, 0 },
-		{ "leisure", "park,garden,pitch,playground", 0xb9d998, 0, 0, 0, 0 },
-		{ "landuse", "farmland", 0xe6dfb4, 0, 0, 0, 0 },
-		{ "landuse", "orchard,vineyard", 0xc5d49a, 0, 0, 0, 0 },
-		{ "landuse", "forest", 0x9cc487, 0, 0, 0, 0 },
-		{ "natural", "wood", 0x9cc487, 0, 0, 0, 0 },
-		{ "natural", "beach,sand", 0xf3e2ab, 0, 0, 0, 0 },
-		{ "natural", "water", 0x8fbfe0, 0, 0, 0, 0 },
-		{ "landuse", "reservoir,basin", 0x8fbfe0, 0, 0, 0, 0 },
-		{ "waterway", "river,stream,canal,drain,ditch", 0x8fbfe0, 3, 0, 0, 0 },
-		{ "railway", "rail,light_rail,narrow_gauge,tram", 0xb9b1a3, 2, 0, 0, 0 },
-		{ "highway", "footway,path,steps,track,cycleway", 0xc9a27a, 1.6f, 0, 0, 0.6f },
-		{ "highway", "residential,living_street,unclassified,service", 0xffffff, 5, 0xb9b1a3, 0.8f, 0 },
-		{ "highway", "pedestrian", 0xf3e3cf, 6, 0xb9b1a3, 0.8f, 0 },
-		{ "highway", "motorway,motorway_link,trunk,trunk_link,primary,primary_link,secondary,secondary_link,tertiary,tertiary_link", 0xfad473, 9, 0xb88c33, 1, 0 },
-		{ "building", "", 0xc9b7a6, 0, 0x93806f, 0.8f, 0 },
-	};
+// The built-in look, from bottom to top. It also names the category of its tags, for the rules of every style.
+static const struct {
+	OpenStreetMap2D::ColorCategory category;
+	const char *tag_key;
+	const char *tag_values; // Empty = all.
+	uint32_t color;
+	float width;
+	uint32_t outline_color;
+	float outline_width;
+	float min_pixels_per_meter;
+} built_in_looks[] = {
+	{ OpenStreetMap2D::COLOR_CATEGORY_BUILT_UP_AREA, "landuse", "residential,commercial,retail,industrial,construction", 0xe6e1d5, 0, 0, 0, 0 },
+	{ OpenStreetMap2D::COLOR_CATEGORY_GRASS, "landuse", "meadow,grass,village_green,recreation_ground,cemetery,allotments,greenfield", 0xcfe0b0, 0, 0, 0, 0 },
+	{ OpenStreetMap2D::COLOR_CATEGORY_GRASS, "natural", "grassland,scrub,heath", 0xcfe0b0, 0, 0, 0, 0 },
+	{ OpenStreetMap2D::COLOR_CATEGORY_GRASS, "leisure", "park,garden,pitch,playground", 0xb9d998, 0, 0, 0, 0 },
+	{ OpenStreetMap2D::COLOR_CATEGORY_FARMLAND, "landuse", "farmland", 0xe6dfb4, 0, 0, 0, 0 },
+	{ OpenStreetMap2D::COLOR_CATEGORY_FARMLAND, "landuse", "orchard,vineyard", 0xc5d49a, 0, 0, 0, 0 },
+	{ OpenStreetMap2D::COLOR_CATEGORY_FOREST, "landuse", "forest", 0x9cc487, 0, 0, 0, 0 },
+	{ OpenStreetMap2D::COLOR_CATEGORY_FOREST, "natural", "wood", 0x9cc487, 0, 0, 0, 0 },
+	{ OpenStreetMap2D::COLOR_CATEGORY_SAND, "natural", "beach,sand", 0xf3e2ab, 0, 0, 0, 0 },
+	{ OpenStreetMap2D::COLOR_CATEGORY_WATER, "natural", "water", 0x8fbfe0, 0, 0, 0, 0 },
+	{ OpenStreetMap2D::COLOR_CATEGORY_WATER, "landuse", "reservoir,basin", 0x8fbfe0, 0, 0, 0, 0 },
+	{ OpenStreetMap2D::COLOR_CATEGORY_RIVERS, "waterway", "river,stream,canal,drain,ditch", 0x8fbfe0, 3, 0, 0, 0 },
+	{ OpenStreetMap2D::COLOR_CATEGORY_RAILS, "railway", "rail,light_rail,narrow_gauge,tram", 0xb9b1a3, 2, 0, 0, 0 },
+	{ OpenStreetMap2D::COLOR_CATEGORY_PATHS, "highway", "footway,path,steps,track,cycleway", 0xc9a27a, 1.6f, 0, 0, 0.6f },
+	{ OpenStreetMap2D::COLOR_CATEGORY_SIDE_STREETS, "highway", "residential,living_street,unclassified,service", 0xffffff, 5, 0xb9b1a3, 0.8f, 0 },
+	{ OpenStreetMap2D::COLOR_CATEGORY_SIDE_STREETS, "highway", "pedestrian", 0xf3e3cf, 6, 0xb9b1a3, 0.8f, 0 },
+	{ OpenStreetMap2D::COLOR_CATEGORY_MAIN_ROADS, "highway", "motorway,motorway_link,trunk,trunk_link,primary,primary_link,secondary,secondary_link,tertiary,tertiary_link", 0xfad473, 9, 0xb88c33, 1, 0 },
+	{ OpenStreetMap2D::COLOR_CATEGORY_BUILDINGS, "building", "", 0xc9b7a6, 0, 0x93806f, 0.8f, 0 },
+};
 
+int OpenStreetMapStyle::get_rule_category(const Ref<OpenStreetMapStyleRule> &p_rule) {
+	const String key = p_rule->get_tag_key();
+	const PackedStringArray values = p_rule->get_tag_values();
+	for (const auto &look : built_in_looks) {
+		if (key == look.tag_key && look.tag_values[0] == '\0') {
+			return look.category;
+		}
+	}
+	for (const String &value : values) {
+		for (const auto &look : built_in_looks) {
+			if (key == look.tag_key && String(look.tag_values).split(",").has(value)) {
+				return look.category;
+			}
+		}
+	}
+	return -1;
+}
+
+Ref<OpenStreetMapStyle> OpenStreetMapStyle::create_default() {
 	TypedArray<OpenStreetMapStyleRule> list;
-	for (const auto &look : looks) {
+	for (const auto &look : built_in_looks) {
 		Ref<OpenStreetMapStyleRule> rule;
 		rule.instantiate();
 		rule->set_tag_key(look.tag_key);

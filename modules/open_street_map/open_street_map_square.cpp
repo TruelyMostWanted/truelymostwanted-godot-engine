@@ -30,6 +30,8 @@
 
 #include "open_street_map_square.h"
 
+#include "open_street_map_2d.h" // For the names of the categories.
+
 #ifdef CLIPPER2_ENABLED
 #include <thirdparty/clipper2/include/clipper2/clipper.h>
 #include <thirdparty/misc/polypartition.h>
@@ -222,6 +224,16 @@ Rect2 OpenStreetMapSquareBuilder::get_square_rect(const Vector2i &p_square) {
 	return Rect2(Vector2(p_square) * SQUARE_SIZE, Vector2(SQUARE_SIZE, SQUARE_SIZE));
 }
 
+int OpenStreetMapSquareBuilder::get_category(const Ref<OpenStreetMapStyleRule> &p_rule, bool p_outline) {
+	if (!p_outline) {
+		return OpenStreetMapStyle::get_rule_category(p_rule);
+	}
+	if (p_rule->get_tag_key() == "highway") {
+		return OpenStreetMap2D::COLOR_CATEGORY_ROAD_OUTLINES;
+	}
+	return p_rule->get_tag_key() == "building" ? int(OpenStreetMap2D::COLOR_CATEGORY_BUILDING_OUTLINES) : -1;
+}
+
 void OpenStreetMapSquareBuilder::build(OpenStreetMapSquare &r_square) const {
 	r_square.mesh.unref();
 	r_square.color_runs.clear();
@@ -267,8 +279,10 @@ void OpenStreetMapSquareBuilder::build(OpenStreetMapSquare &r_square) const {
 		rule_shapes.get_parts(width, outline_width, fill, outline);
 
 		run.outline = true;
+		run.category = categories[run.rule * 2 + 1];
 		_add_color_run(outline, rect, square_rect.position, rule->get_outline_color(), run, r_square, vertices, colors, indices);
 		run.outline = false;
+		run.category = categories[run.rule * 2];
 		_add_color_run(fill, rect, square_rect.position, rule->get_color(), run, r_square, vertices, colors, indices);
 	}
 	if (indices.is_empty()) {
@@ -291,6 +305,11 @@ OpenStreetMapSquareBuilder::OpenStreetMapSquareBuilder(const Ref<OpenStreetMap> 
 		map(p_map), style(p_style) {
 	constexpr real_t MAX_SQUARES = 64;
 	constexpr real_t MAX_DISTANCE = 1e8; // Meters, more than twice around the earth. Damaged data can hold any number.
+
+	for (const Ref<OpenStreetMapStyleRule> &rule : style->get_rule_list()) {
+		categories.push_back(rule.is_valid() ? get_category(rule, false) : -1);
+		categories.push_back(rule.is_valid() ? get_category(rule, true) : -1);
+	}
 
 	const OpenStreetMapData &data = map->get_map_data();
 	const OpenStreetMapStyle::Matcher matcher(**style, data);

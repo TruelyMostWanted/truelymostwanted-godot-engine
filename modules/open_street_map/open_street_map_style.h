@@ -68,4 +68,6 @@ public:
 	TypedArray<OpenStreetMapStyleRule> get_rules() const;
 	// C++ only. An entry can be null.
 	const LocalVector<Ref<OpenStreetMapStyleRule>> &get_rule_list() const { return rules; }
+	// C++ only. The OpenStreetMap2D::ColorCategory of what a rule fills: that of its first known value, or -1.
+	static int get_rule_category(const Ref<OpenStreetMapStyleRule> &p_rule);
 };

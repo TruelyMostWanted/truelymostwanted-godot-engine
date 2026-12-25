@@ -41,7 +41,7 @@ struct OpenStreetMapColorRun {
 	int32_t first_vertex = 0;
 	int32_t vertex_count = 0;
 	int32_t rule = 0; // The place in the list of the style.
-	int8_t category = -1; // -1 = none.
+	int8_t category = -1; // An OpenStreetMap2D::ColorCategory, -1 = none.
 	bool outline = false;
 };
 
@@ -70,6 +70,7 @@ class OpenStreetMapSquareBuilder {
 	Ref<OpenStreetMap> map;
 	Ref<OpenStreetMapStyle> style;
 	LocalVector<Shape> shapes;
+	LocalVector<int8_t> categories; // Of the fill and the edge of each rule, in turn.
 	HashMap<Vector2i, LocalVector<int32_t>> squares; // The shapes that touch a square.
 	Rect2 bounds;
 	LocalVector<int32_t> large_shapes; // These touch so many squares that each square looks for itself.
@@ -79,6 +80,8 @@ public:
 
 	static Vector2i get_square_at(const Vector2 &p_position);
 	static Rect2 get_square_rect(const Vector2i &p_square);
+	// The category of the fill or of the edge of a rule, -1 = none.
+	static int get_category(const Ref<OpenStreetMapStyleRule> &p_rule, bool p_outline);
 
 	const Rect2 &get_bounds() const { return bounds; } // Of everything that is drawn, in meters.
 
