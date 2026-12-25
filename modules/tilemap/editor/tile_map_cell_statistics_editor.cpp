@@ -44,6 +44,7 @@
 #include "scene/gui/button.h"
 #include "scene/gui/grid_container.h"
 #include "scene/gui/label.h"
+#include "scene/gui/margin_container.h"
 #include "scene/gui/option_button.h"
 #include "scene/gui/progress_bar.h"
 #include "scene/gui/texture_rect.h"
@@ -52,6 +53,8 @@
 #include "scene/resources/packed_scene.h"
 #include "scene/resources/placeholder_textures.h"
 #include "scene/resources/style_box_flat.h"
+
+static constexpr float DIMMED_ALPHA = 0.7f; // The names of the values and the hint.
 
 // What a row is about, also after the list was built again.
 static String _get_source_key(int p_source_id) {
@@ -633,7 +636,7 @@ void EditorTileMapCellStatistics::_add_value(const String &p_name, Control *p_va
 	name_label->set_h_size_flags(SIZE_EXPAND_FILL);
 	name_label->set_clip_text(true);
 	name_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
-	name_label->set_self_modulate(Color(1, 1, 1, 0.7));
+	name_label->set_self_modulate(Color(1, 1, 1, DIMMED_ALPHA));
 	p_value->set_h_size_flags(SIZE_EXPAND_FILL);
 	p_value->set_v_size_flags(SIZE_FILL); // A ProgressBar shrinks by default.
 	p_value->set_accessibility_name(p_name);
@@ -694,7 +697,10 @@ void EditorTileMapCellStatistics::_notification(int p_what) {
 			hint_icon->set_texture(get_editor_theme_icon(SNAME("NodeInfo")));
 			// The icon has the height of the first line, which centers it there.
 			const real_t line_height = get_theme_font(SceneStringName(font), SNAME("Label"))->get_height(get_theme_font_size(SceneStringName(font_size), SNAME("Label")));
-			hint_icon->set_custom_minimum_size(Size2(0, line_height + 2 * get_theme_stylebox(CoreStringName(normal), SNAME("Label"))->get_margin(SIDE_TOP)));
+			const Ref<StyleBox> label_style = get_theme_stylebox(CoreStringName(normal), SNAME("Label"));
+			hint_icon->set_custom_minimum_size(Size2(0, line_height + 2 * label_style->get_margin(SIDE_TOP)));
+			// The icon starts where the names of the values start.
+			hint_icon->get_parent_control()->add_theme_constant_override("margin_left", label_style->get_margin(SIDE_LEFT));
 
 			const Ref<StyleBoxFlat> theme_fill = get_theme_stylebox(SNAME("fill"), SNAME("ProgressBar"));
 			Ref<StyleBoxFlat> fill;
@@ -810,14 +816,17 @@ EditorTileMapCellStatistics::EditorTileMapCellStatistics() {
 
 	hint = memnew(HBoxContainer);
 	content->add_child(hint);
+	MarginContainer *icon_margin = memnew(MarginContainer);
+	hint->add_child(icon_margin);
 	hint_icon = memnew(TextureRect);
 	hint_icon->set_stretch_mode(TextureRect::STRETCH_KEEP_CENTERED);
 	hint_icon->set_v_size_flags(SIZE_SHRINK_BEGIN);
-	hint->add_child(hint_icon);
+	icon_margin->add_child(hint_icon);
 	hint_text = memnew(Label);
 	hint_text->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
 	hint_text->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	hint_text->set_h_size_flags(SIZE_EXPAND_FILL);
+	hint_text->set_self_modulate(Color(1, 1, 1, DIMMED_ALPHA));
 	hint->add_child(hint_text);
 	hint->hide();
 }

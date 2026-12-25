@@ -46,12 +46,15 @@
 #include "scene/gui/button.h"
 #include "scene/gui/label.h"
 #include "scene/gui/progress_bar.h"
+#include "scene/gui/texture_rect.h"
 #include "scene/gui/tree.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/time_server.h"
 #include "scene/main/window.h"
 #include "scene/resources/packed_scene.h"
 #include "scene/resources/placeholder_textures.h"
+#include "scene/resources/style_box.h"
+#include "scene/resources/theme.h"
 #include "scene/scene_string_names.h"
 #include "tests/test_macros.h"
 #include "tests/test_tools.h"
@@ -590,6 +593,54 @@ TEST_CASE("[Editor][EditorTileMapCellStatistics] REQ-3, REQ-20: numbers and shar
 		CHECK(list->get_column_width(i) >= margins + source->get_custom_font(i)->get_string_size(source->get_text(i), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).width);
 	}
 	memdelete(section);
+}
+
+static const Label *find_label(const EditorTileMapCellStatistics *p_section, const String &p_text) {
+	const TypedArray<Node> labels = p_section->find_children("*", "Label", true, false);
+	for (const Variant &E : labels) {
+		const Label *label = Object::cast_to<Label>(E);
+		if (label->get_text() == p_text) {
+			return label;
+		}
+	}
+	return nullptr;
+}
+
+static void check_hint(const Ref<TileMapCells> &p_cells, const String &p_hint) {
+	// The labels of the editor theme have a margin, those of the default theme have none.
+	Ref<StyleBoxEmpty> label_style;
+	label_style.instantiate();
+	label_style->set_content_margin_individual(8, 4, 8, 4);
+	Ref<Theme> theme;
+	theme.instantiate();
+	theme->set_stylebox("normal", "Label", label_style);
+
+	EditorTileMapCellStatistics *section = memnew(EditorTileMapCellStatistics);
+	section->set_theme(theme);
+	section->edit_cells(p_cells, nullptr);
+	SceneTree::get_singleton()->get_root()->add_child(section);
+	section->set_size(Size2(268, 600));
+	SceneTree::get_singleton()->process(0.0);
+
+	const Label *name = find_label(section, "Cells");
+	const Label *hint_text = find_label(section, p_hint);
+	const TypedArray<Node> icons = section->find_children("*", "TextureRect", true, false);
+	REQUIRE(name);
+	REQUIRE(hint_text);
+	REQUIRE(icons.size() == 1);
+	const TextureRect *icon = Object::cast_to<TextureRect>(icons[0]);
+	CHECK(hint_text->is_visible_in_tree());
+	CHECK(name->get_self_modulate().a < 1);
+	CHECK(hint_text->get_self_modulate() == name->get_self_modulate());
+	CHECK(icon->get_global_position().x == name->get_global_position().x + 8);
+	memdelete(section);
+}
+
+TEST_CASE("[Editor][EditorTileMapCellStatistics] REQ-11, REQ-13: the hint is dimmed and starts like the names of the values") {
+	check_hint(make_level(), "No open scene shows these cells. Open one to see pictures and names.");
+	Ref<TileMapCells> empty;
+	empty.instantiate();
+	check_hint(empty, "No painted cells.");
 }
 
 TEST_CASE("[Editor][EditorTileMapCellStatistics] REQ-19: more than 12 rows scroll") {
