@@ -39,8 +39,8 @@
 - **Tasks:** the size of the feature decides their number. Up to 250 lines of code, one task does everything (`CONVENTIONS.md` 3.5).
 - **Task:** no engine build. The commit on the feature branch needs the pre-commit hook and the trial compile only.
 - **Feature:** after its last task it is built once and runs its own unit tests.
-- **Batch:** eight features (`FEATURE_BATCH_SIZE`) share one local build (Windows, .NET). It runs **only the unit tests and checks of these features**, in C++, GDScript and C#. Green: each feature branch goes into `truely-godot-engine` with a merge commit.
-- **Development pipeline:** after every batch `python truely/dev-pipeline.py --out <folder>` builds and tests all platforms on GitHub Actions and downloads the builds. Only there runs the complete unit suite. Meanwhile the next features go on. A red job is a BUGFIX task that goes in before the next batch.
+- **Batch:** eight features (`FEATURE_BATCH_SIZE`) share one local build (Windows, .NET). It runs **only the unit tests and checks of these features**, in C++, GDScript and C#: the tests that name a requirement (`REQ-n`) of the feature. Green: each feature branch goes into `truely-godot-engine` with a merge commit.
+- **Development pipeline:** after every batch `python truely/dev-pipeline.py --out <folder>` builds and tests all platforms on GitHub Actions and downloads the builds. Only there runs the complete unit suite, always the whole one. Meanwhile the next features go on. A red job is a BUGFIX task that goes in before the next batch.
 - **Release:** the full CI runs on pushes to `truely-godot-engine-releases`.
-- **Commits** by an agent end with its `Co-Authored-By:` line. The pre-commit hook (with `truely-pipeline-lint`) must pass.
+- **Commits** by an agent end with its `Co-Authored-By:` line. The pre-commit hook (with `truely-pipeline-lint`) must pass. clang-format and lint check each commit, only what it changes, never the whole repository.
 - **Comments** in issues and PRs: first person, no prefixes like "(Owner, date)".
