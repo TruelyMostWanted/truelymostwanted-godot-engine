@@ -525,6 +525,7 @@ void SQLiteTableEditor::_rebuild_tree() {
 		placeholder->set_metadata(TREE_COLUMN_REMOVE, table.columns.size());
 		placeholder->set_text(TREE_COLUMN_NAME, TTR("new column..."));
 		placeholder->set_editable(TREE_COLUMN_NAME, true);
+		placeholder->set_expand_right(TREE_COLUMN_NAME, true); // Its text runs on over the empty cells: a wider column makes the list scroll.
 		placeholder->set_custom_color(TREE_COLUMN_NAME, style.text_faint);
 		placeholder->set_tooltip_text(TREE_COLUMN_NAME, TTR("Type a name to add a column."));
 		for (int i = 0; i < TREE_COLUMN_MAX; i++) {

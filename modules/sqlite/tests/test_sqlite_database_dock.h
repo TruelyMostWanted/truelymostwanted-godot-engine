@@ -1679,6 +1679,40 @@ TEST_CASE("[SceneTree][Editor][SQLiteDatabaseDock] New Table: the texts of Data 
 	memdelete(editor);
 }
 
+TEST_CASE("[SceneTree][Editor][SQLiteDatabaseDock] New Table: the row for a new column shows its whole text beside a rule (#3021)") {
+	Ref<Theme> theme;
+	theme.instantiate();
+	theme->set_default_font_size(14); // The font size and the margins of the list in the editor.
+	theme->set_constant("h_separation", "FileDataColumnTree", 7);
+	theme->set_constant("inner_item_margin_left", "FileDataColumnTree", 10);
+	theme->set_constant("inner_item_margin_right", "FileDataColumnTree", 10);
+	SQLiteTableEditor *editor = memnew(SQLiteTableEditor);
+	editor->set_theme(theme);
+	SceneTree::get_singleton()->get_root()->add_child(editor);
+	editor->set_size(Size2(600, 300)); // Narrower than the columns: Column Name has its smallest width.
+	editor->set_table(_read_table("CREATE TABLE swords (id INTEGER PRIMARY KEY, price DECIMAL(10, 2) CHECK (price >= 0));"));
+	SceneTree::get_singleton()->process(0);
+	const Tree *tree = Object::cast_to<Tree>(editor->find_children("*", "Tree", true, false)[0]);
+	REQUIRE(tree);
+	REQUIRE(tree->get_root()->get_child_count() == 3);
+	CHECK(tree->get_root()->get_child(1)->get_button_count(1) == 1); // The mark of the rule.
+	TreeItem *item = tree->get_root()->get_child(2);
+	REQUIRE(item->get_text(1) == "new column...");
+
+	int needed = Math::ceil(tree->get_theme_font(SNAME("font"))->get_string_size(item->get_text(1), HORIZONTAL_ALIGNMENT_LEFT, -1, tree->get_theme_font_size(SNAME("font_size"))).width);
+	for (const char *margin : { "h_separation", "inner_item_margin_left", "inner_item_margin_right" }) {
+		needed += tree->get_theme_constant(margin);
+	}
+	int room = tree->get_column_width(1);
+	CHECK_MESSAGE(room < needed, "The columns keep their width, the text needs more than Column Name has.");
+	// The cell goes on over the free cells behind it, as the tree draws it.
+	for (int i = 2; item->get_expand_right(1) && i < tree->get_columns() && !item->is_editable(i) && item->get_cell_mode(i) == TreeItem::CELL_MODE_STRING && item->get_text(i).is_empty(); i++) {
+		room += tree->get_column_width(i);
+	}
+	CHECK(room >= needed);
+	memdelete(editor);
+}
+
 TEST_CASE("[SceneTree][Editor][SQLiteDatabaseDock] New Table: a menu opens directly below its cell, with the mouse and with the keys (REQ-3)") {
 	Window *root = SceneTree::get_singleton()->get_root();
 	const Size2i old_root_size = root->get_size();
