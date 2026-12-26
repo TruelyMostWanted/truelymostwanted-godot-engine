@@ -1675,6 +1675,11 @@ static Ref<T> _load_for_command(const String &p_path) {
 	return loaded;
 }
 
+// A handler of a signal may free the player. Ask after every call that can emit one.
+static bool _is_freed(ObjectID p_player_id) {
+	return ObjectDB::get_instance(p_player_id) == nullptr;
+}
+
 Error VideoStreamPlayer::execute(const Ref<VideoCommand> &p_command) {
 	ERR_FAIL_COND_V_MSG(p_command.is_null(), ERR_INVALID_PARAMETER, "The video command is null.");
 	const String player_name = get_name();
@@ -1698,12 +1703,14 @@ Error VideoStreamPlayer::execute(const Ref<VideoCommand> &p_command) {
 			const Ref<VideoStream> new_stream = _load_for_command<VideoStream>(path);
 			ERR_FAIL_COND_V_MSG(new_stream.is_null() && !path.is_empty(), ERR_FILE_NOT_FOUND, vformat("'%s' cannot load '%s'. %s", label, path, unchanged));
 			ERR_FAIL_COND_V_MSG(new_stream.is_null() && get_stream().is_null() && !is_playing(), ERR_UNCONFIGURED, vformat("'%s' needs a stream on the player '%s'.", label, player_name));
+			const ObjectID player_id = get_instance_id();
 			if (new_stream.is_valid()) {
 				set_stream(new_stream);
+				ERR_FAIL_COND_V_MSG(_is_freed(player_id), ERR_UNAVAILABLE, vformat("'%s' ended early: the player '%s' was freed by a signal.", label, player_name));
 			}
 			play();
 			const double position = is_play ? MAX(held->get_position(), 0.0f) : 0.0;
-			if (get_stream_position() != position) {
+			if (!_is_freed(player_id) && get_stream_position() != position) {
 				set_stream_position(position);
 			}
 			return OK;
@@ -1786,11 +1793,18 @@ Error VideoStreamPlayer::execute(const Ref<VideoCommand> &p_command) {
 Error VideoStreamPlayer::execute_commands(const Ref<VideoCommands> &p_commands) {
 	ERR_FAIL_COND_V_MSG(p_commands.is_null(), ERR_INVALID_PARAMETER, "The VideoCommands resource is null.");
 	const TypedArray<VideoCommand> commands = p_commands->get_commands();
+	const String player_name = get_name();
+	const ObjectID player_id = get_instance_id();
 	Error first_error = OK;
 	for (int i = 0; i < commands.size(); i++) {
 		const Error err = execute(commands[i]);
 		if (first_error == OK) {
 			first_error = err;
+		}
+		const int left = commands.size() - 1 - i;
+		if (left > 0 && _is_freed(player_id)) {
+			ERR_PRINT(vformat("The player '%s' was freed by a signal of command %d. %d more did not run.", player_name, i + 1, left));
+			return first_error == OK ? ERR_UNCONFIGURED : first_error;
 		}
 	}
 	return first_error;

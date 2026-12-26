@@ -32,6 +32,7 @@
 
 TEST_FORCE_LINK(test_video_stream_player_commands)
 
+#include "core/object/callable_mp.h"
 #include "scene/gui/video_stream_player.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
@@ -322,6 +323,46 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoCommand] REQ-2: A list run
 	errors.texts.clear();
 	CHECK(player.node->execute_commands(Ref<VideoCommands>()) == ERR_INVALID_PARAMETER);
 	CHECK(errors.texts.size() == 1);
+}
+
+static void free_player(bool p_playing, Node *p_player) {
+	memdelete(p_player);
+}
+
+static void free_player_with_new_film(const Ref<VideoStream> &p_stream, Node *p_player) {
+	memdelete(p_player);
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoCommand] REQ-2: A signal may free the player while its commands run") {
+	const Ref<Film> film = make_film(FILM_PATH);
+	VideoStreamPlayer *player = memnew(VideoStreamPlayer);
+	player->set_name("TV");
+	SceneTree::get_singleton()->get_root()->add_child(player);
+	const ObjectID player_id = player->get_instance_id();
+	Ref<VideoCommands> list;
+	list.instantiate();
+	ErrorText errors;
+
+	SUBCASE("The rest of the list does not run") {
+		player->set_stream(film);
+		player->play();
+		player->connect("playing_changed", callable_mp_static(&free_player).bind(player), Object::CONNECT_ONE_SHOT);
+		list->set_commands({ make_command(VideoCommand::COMMAND_STOP), make_volume(-6.0f), make_volume(-3.0f) });
+		CHECK(player->execute_commands(list) == ERR_UNCONFIGURED);
+		CHECK(errors.take() == "The player 'TV' was freed by a signal of command 1. 2 more did not run.");
+	}
+	SUBCASE("The new film does not play") {
+		player->connect("stream_changed", callable_mp_static(&free_player_with_new_film).bind(player), Object::CONNECT_ONE_SHOT);
+		CHECK(player->execute(make_play(FILM_PATH)) == ERR_UNAVAILABLE);
+		CHECK(errors.take() == "'Play' ended early: the player 'TV' was freed by a signal.");
+	}
+	SUBCASE("The command that freed it was done") {
+		player->set_stream(film);
+		player->connect("playing_changed", callable_mp_static(&free_player).bind(player), Object::CONNECT_ONE_SHOT);
+		CHECK(player->execute(make_play("", 3.0f)) == OK);
+		CHECK(errors.texts.is_empty());
+	}
+	CHECK(ObjectDB::get_instance(player_id) == nullptr);
 }
 
 TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoCommand] REQ-3: Play takes a file or the film that is set, from a position") {
