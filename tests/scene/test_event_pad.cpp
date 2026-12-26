@@ -183,8 +183,8 @@ TEST_CASE("[SceneTree][EventPad] REQ-1: A press sends the events, a new pad has 
 	EventPad *pad = make_pad(Ref<NamedEvents>());
 	CHECK(Object::cast_to<Pad>(pad) != nullptr);
 	CHECK(ClassDB::can_instantiate("EventPad"));
-	CHECK(pad->get("events") == Variant());
-	CHECK(pad->get("events_when_off") == Variant());
+	CHECK(Ref<NamedEvents>(pad->get("events")).is_null());
+	CHECK(Ref<NamedEvents>(pad->get("events_when_off")).is_null());
 	{
 		MessageRecorder messages;
 		pad->press();
