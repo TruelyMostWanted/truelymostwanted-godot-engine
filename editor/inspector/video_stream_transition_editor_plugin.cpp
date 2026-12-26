@@ -30,11 +30,13 @@
 
 #include "video_stream_transition_editor_plugin.h"
 
+#include "core/core_string_names.h"
 #include "core/math/math_funcs.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "editor/editor_string_names.h"
 #include "editor/editor_undo_redo_manager.h"
+#include "editor/inspector/audio_stream_transition_editor_plugin.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/label.h"
@@ -127,7 +129,7 @@ void VideoStreamTransitionPreview::_draw_pictures() {
 		if (mode == VideoStreamTransition::MODE_CUT && i != 1) {
 			continue; // A cut has only one moment.
 		}
-		const String text = vformat(TTR("%s s", "Seconds"), String::num(times[i], 2));
+		const String text = AudioStreamTransitionPreview::get_time_text(times[i]);
 		const float text_width = font->get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x;
 		const float center = left + step * i * 2 + width * 0.5f;
 		draw_string(font, Point2(Math::round(center - text_width * 0.5f), baseline), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(font_color, font_color.a * 0.75f));
@@ -180,6 +182,12 @@ void VideoStreamTransitionWarning::_transition_changed() {
 	set_visible(!warning.is_empty());
 }
 
+void VideoStreamTransitionWarning::_center_icon() {
+	// The container has placed both at the top. A line is higher than the sign, and the label has a margin above it.
+	const float middle = label->get_theme_stylebox(CoreStringName(normal))->get_offset().y + label->get_line_height(0) * 0.5f;
+	icon->set_position(Point2(icon->get_position().x, Math::round(label->get_position().y + middle - icon->get_size().y * 0.5f)));
+}
+
 void VideoStreamTransitionWarning::_notification(int p_what) {
 	if (p_what == NOTIFICATION_THEME_CHANGED) {
 		// In line with the names of the rows.
@@ -203,6 +211,7 @@ VideoStreamTransitionWarning::VideoStreamTransitionWarning(const Ref<VideoStream
 	label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	label->set_h_size_flags(SIZE_EXPAND_FILL);
 	line->add_child(label);
+	line->connect(SceneStringName(sort_children), callable_mp(this, &VideoStreamTransitionWarning::_center_icon));
 	transition->connect_changed(callable_mp(this, &VideoStreamTransitionWarning::_transition_changed));
 	_transition_changed();
 }

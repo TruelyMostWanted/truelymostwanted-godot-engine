@@ -76,6 +76,7 @@ class VideoStreamTransitionWarning : public MarginContainer {
 	Label *label = nullptr;
 
 	void _transition_changed();
+	void _center_icon();
 
 protected:
 	void _notification(int p_what);
