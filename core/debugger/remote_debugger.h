@@ -111,6 +111,7 @@ private:
 public:
 	// Overrides
 	void poll_events(bool p_is_idle);
+	bool can_send_message();
 	void send_message(const String &p_message, const Array &p_args);
 	void send_error(const String &p_func, const String &p_file, int p_line, const String &p_err, const String &p_descr, bool p_editor_notify, ErrorHandlerType p_type);
 	void debug(bool p_can_continue = true, bool p_is_error_breakpoint = false);

@@ -76,6 +76,9 @@ TEST_CASE("[DataFormatExportPlugin] A file is a data file when a registered form
 	if (formats->has_format("JSON")) {
 		CHECK(DataFormatExportPlugin::is_data_file("res://data/items.JSON"));
 	}
+	if (formats->has_format("Parquet")) {
+		CHECK(DataFormatExportPlugin::is_data_file("res://data/items.parquet"));
+	}
 	CHECK_FALSE(DataFormatExportPlugin::is_data_file("res://items"));
 	// Godot's own files: a packed `override.cfg` would change the settings of the game.
 	if (formats->has_format("CFG")) {

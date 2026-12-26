@@ -30,6 +30,7 @@
 
 #include "display_server_android.h"
 
+#include "device_notifications_android.h"
 #include "java_godot_io_wrapper.h"
 #include "java_godot_wrapper.h"
 #include "os_android.h"
@@ -155,6 +156,42 @@ void DisplayServerAndroid::tts_resume() {
 
 void DisplayServerAndroid::tts_stop() {
 	TTS_Android::stop();
+}
+
+bool DisplayServerAndroid::device_notification_is_supported() const {
+	return DeviceNotificationsAndroid::is_supported();
+}
+
+bool DisplayServerAndroid::device_notification_is_scheduling_supported() const {
+	return DeviceNotificationsAndroid::is_supported();
+}
+
+Error DisplayServerAndroid::device_notification_show(const DeviceNotification &p_notification) {
+	return DeviceNotificationsAndroid::show(p_notification);
+}
+
+Error DisplayServerAndroid::device_notification_schedule(const DeviceNotification &p_notification) {
+	return DeviceNotificationsAndroid::schedule(p_notification);
+}
+
+bool DisplayServerAndroid::device_notification_cancel(const String &p_id) {
+	return DeviceNotificationsAndroid::cancel(p_id);
+}
+
+void DisplayServerAndroid::device_notification_cancel_all() {
+	DeviceNotificationsAndroid::cancel_all();
+}
+
+LocalVector<DeviceNotification> DisplayServerAndroid::device_notification_get_scheduled() const {
+	return DeviceNotificationsAndroid::get_scheduled();
+}
+
+DeviceNotificationServer::PermissionState DisplayServerAndroid::device_notification_get_permission_state() const {
+	return DeviceNotificationsAndroid::get_permission_state();
+}
+
+void DisplayServerAndroid::device_notification_request_permission() {
+	DeviceNotificationsAndroid::request_permission();
 }
 
 bool DisplayServerAndroid::is_dark_mode_supported() const {

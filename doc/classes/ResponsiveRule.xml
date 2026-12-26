@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ResponsiveRule" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		One layout for the children of a [ResponsiveContainer], and from which size on it applies.
+	</brief_description>
+	<description>
+		A rule holds two limits, [member min_width] and [member min_aspect_ratio], and one layout with the values of [FlexContainer]. Both limits have to be reached. A limit of [code]0[/code] always is, so a rule without limits means: use this layout as soon as the content fits.
+		A rule always sets the whole layout. Only the gaps can come from the container.
+		Set [member Resource.resource_name] to give a rule a name. The inspector shows it, and scripts can compare it. Save a rule as a file to use it in several containers. A change reaches all of them in the same frame.
+		[codeblocks]
+		[gdscript]
+		var wide := ResponsiveRule.new()
+		wide.resource_name = "Wide"
+		wide.min_aspect_ratio = 1.0
+		wide.justify = FlexContainer.JUSTIFY_CENTER
+		$Menu.rules = [wide] as Array[ResponsiveRule]
+		[/gdscript]
+		[csharp]
+		var wide = new ResponsiveRule();
+		wide.ResourceName = "Wide";
+		wide.MinAspectRatio = 1.0f;
+		wide.Justify = FlexContainer.JustifyMode.Center;
+		GetNode&lt;ResponsiveContainer&gt;(path: "Menu").Rules = new Godot.Collections.Array&lt;ResponsiveRule&gt; { wide };
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+		<link title="Responsive layouts">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Responsive-Layouts</link>
+	</tutorials>
+	<members>
+		<member name="align_items" type="int" setter="set_align_items" getter="get_align_items" enum="FlexContainer.AlignMode" default="3">
+			Where the children stand across the direction, see [member FlexContainer.align_items].
+		</member>
+		<member name="direction" type="int" setter="set_direction" getter="get_direction" enum="FlexContainer.DirectionMode" default="0">
+			Row or column, also reversed, see [member FlexContainer.direction].
+		</member>
+		<member name="gap" type="int" setter="set_gap" getter="get_gap" default="-1">
+			The space in pixels between two children. Every negative number means the gap of the container and is kept as [code]-1[/code].
+		</member>
+		<member name="justify" type="int" setter="set_justify" getter="get_justify" enum="FlexContainer.JustifyMode" default="0">
+			What happens with free space along the direction, see [member FlexContainer.justify].
+		</member>
+		<member name="line_gap" type="int" setter="set_line_gap" getter="get_line_gap" default="-1">
+			The space in pixels between two lines. It only matters with [member wrap]. Every negative number means the line gap of the container and is kept as [code]-1[/code].
+		</member>
+		<member name="min_aspect_ratio" type="float" setter="set_min_aspect_ratio" getter="get_min_aspect_ratio" default="0.0">
+			The rule applies from this ratio of width to height on. It is the ratio of the window without its black bars, not of the container. [code]1.0[/code] is a square, a desktop has about [code]1.78[/code], an upright phone about [code]0.45[/code].
+			A negative number, [constant @GDScript.NAN] or [constant @GDScript.INF] gives an error and changes nothing.
+		</member>
+		<member name="min_width" type="int" setter="set_min_width" getter="get_min_width" default="0">
+			The rule applies from this width of the container on, in the pixels of controls. With a stretch mode these are not the pixels of the screen.
+			A negative number gives an error and changes nothing.
+		</member>
+		<member name="wrap" type="int" setter="set_wrap" getter="get_wrap" enum="FlexContainer.WrapMode" default="0">
+			If children that do not fit go to a new line, see [member FlexContainer.wrap].
+		</member>
+	</members>
+</class>

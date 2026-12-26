@@ -4494,6 +4494,7 @@ void EditorInspector::update_tree() {
 	}
 	String group;
 	String group_base;
+	bool group_foldable = true; // Truely (#3011): "prefix_,0,unfoldable" makes a group with no arrow.
 	EditorInspectorSection *group_togglable_property = nullptr;
 	String subgroup;
 	String subgroup_base;
@@ -4556,6 +4557,7 @@ void EditorInspector::update_tree() {
 			} else {
 				section_depth = 0;
 			}
+			group_foldable = p.hint_string.get_slicec(',', 2) != "unfoldable";
 
 			subgroup = "";
 			subgroup_base = "";
@@ -4877,7 +4879,8 @@ void EditorInspector::update_tree() {
 
 				Color c = sscolor;
 				c.a /= level;
-				section->setup(acc_path, label, object, c, use_folding, section_depth, level);
+				const bool foldable = use_folding && (group_foldable || i != 0 || component != group);
+				section->setup(acc_path, label, object, c, foldable, section_depth, level);
 				section->set_tooltip_text(tooltip);
 
 				section->connect("section_toggled_by_user", callable_mp(this, &EditorInspector::_section_toggled_by_user));

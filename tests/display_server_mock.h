@@ -46,10 +46,17 @@ private:
 	Point2i mouse_position = Point2i(-1, -1); // Outside of Window.
 	DisplayServerEnums::CursorShape cursor_shape = DisplayServerEnums::CursorShape::CURSOR_ARROW;
 	bool window_over = false;
+	bool window_focused = true;
 	Callable event_callback;
 
+	String name = "mock";
 	String clipboard_text;
 	String primary_clipboard_text;
+
+	bool text_to_speech = false;
+	PackedStringArray spoken_texts;
+	bool speech_interrupted = false;
+	bool screen_reader_active = false;
 
 	static Vector<String> get_rendering_drivers_func();
 	static DisplayServer *create_func(const String &p_rendering_driver, DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Vector2i *p_position, const Vector2i &p_resolution, int p_screen, DisplayServerEnums::Context p_context, int64_t p_parent_window, Error &r_error);
@@ -61,7 +68,8 @@ private:
 public:
 	bool has_feature(DisplayServerEnums::Feature p_feature) const override;
 
-	String get_name() const override { return "mock"; }
+	String get_name() const override { return name; }
+	void set_name(const String &p_name) { name = p_name; } // To test code that asks for the name, such as "headless".
 
 	// You can simulate DisplayServer-events by calling this function.
 	// The events will be delivered to Godot's Input-system.
@@ -101,6 +109,11 @@ public:
 
 	virtual bool can_any_window_draw() const override { return window_mode != DisplayServerEnums::WINDOW_MODE_MINIMIZED; }
 
+	virtual bool window_is_focused(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { return window_focused; }
+
+	// Only the answer of window_is_focused(), no event is sent.
+	void set_window_focused(bool p_focused) { window_focused = p_focused; }
+
 	virtual void cursor_set_shape(DisplayServerEnums::CursorShape p_shape) override {
 		cursor_shape = p_shape;
 	}
@@ -108,6 +121,111 @@ public:
 	virtual void window_set_window_event_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override {
 		event_callback = p_callable;
 	}
+
+	// Plays a device for DeviceNotificationServer: a phone, or a desktop that only shows. Without a mode, nothing is supported.
+	enum NotificationDevice {
+		NOTIFICATION_DEVICE_NONE,
+		NOTIFICATION_DEVICE_DESKTOP,
+		NOTIFICATION_DEVICE_PHONE,
+	};
+	NotificationDevice notification_device = NOTIFICATION_DEVICE_NONE;
+	DeviceNotificationServer::PermissionState notification_permission = DeviceNotificationServer::PERMISSION_STATE_NOT_ASKED;
+	int notification_questions = 0;
+	LocalVector<DeviceNotification> phone_shown;
+	LocalVector<DeviceNotification> phone_scheduled;
+
+	struct DesktopToast {
+		int number = 0;
+		String title;
+		String text;
+		Callable callback;
+	};
+	LocalVector<DesktopToast> desktop_toasts; // The ones that are still shown.
+	int next_toast_number = 0;
+
+	// There is one display server per test case: each subcase starts with a new device.
+	void reset_notification_device(NotificationDevice p_device) {
+		notification_device = p_device;
+		name = "mock";
+		notification_permission = DeviceNotificationServer::PERMISSION_STATE_NOT_ASKED;
+		notification_questions = 0;
+		phone_shown.clear();
+		phone_scheduled.clear();
+		desktop_toasts.clear();
+		next_toast_number = 0;
+	}
+
+	static bool erase_notification(LocalVector<DeviceNotification> &r_list, const String &p_id) {
+		for (uint32_t i = 0; i < r_list.size(); i++) {
+			if (r_list[i].id == p_id) {
+				r_list.remove_at(i);
+				return true;
+			}
+		}
+		return false;
+	}
+
+	virtual DisplayServerEnums::NotificationID send_toast_notification(const String &p_title, const String &p_text, const Ref<Texture2D> &p_image, const Callable &p_callback) override {
+		if (notification_device != NOTIFICATION_DEVICE_DESKTOP) {
+			return DisplayServerEnums::INVALID_NOTIFICATION_ID;
+		}
+		DesktopToast toast;
+		toast.number = next_toast_number++;
+		toast.title = p_title;
+		toast.text = p_text;
+		toast.callback = p_callback;
+		desktop_toasts.push_back(toast);
+		return toast.number;
+	}
+	virtual void hide_toast_notification(DisplayServerEnums::NotificationID p_id) override {
+		for (uint32_t i = 0; i < desktop_toasts.size(); i++) {
+			if (desktop_toasts[i].number == p_id) {
+				desktop_toasts.remove_at(i);
+				return;
+			}
+		}
+	}
+
+	virtual bool device_notification_is_supported() const override { return notification_device != NOTIFICATION_DEVICE_NONE; }
+	virtual bool device_notification_is_scheduling_supported() const override { return notification_device == NOTIFICATION_DEVICE_PHONE; }
+	virtual Error device_notification_show(const DeviceNotification &p_notification) override {
+		erase_notification(phone_scheduled, p_notification.id);
+		erase_notification(phone_shown, p_notification.id);
+		phone_shown.push_back(p_notification);
+		return OK;
+	}
+	virtual Error device_notification_schedule(const DeviceNotification &p_notification) override {
+		erase_notification(phone_scheduled, p_notification.id);
+		phone_scheduled.push_back(p_notification);
+		return OK;
+	}
+	virtual bool device_notification_cancel(const String &p_id) override {
+		erase_notification(phone_shown, p_id);
+		return erase_notification(phone_scheduled, p_id);
+	}
+	virtual void device_notification_cancel_all() override {
+		phone_shown.clear();
+		phone_scheduled.clear();
+	}
+	virtual LocalVector<DeviceNotification> device_notification_get_scheduled() const override { return LocalVector<DeviceNotification>(phone_scheduled); }
+	virtual DeviceNotificationServer::PermissionState device_notification_get_permission_state() const override { return notification_permission; }
+	virtual void device_notification_request_permission() override { notification_questions++; }
+
+	// Off at first, so that nothing is spoken. While it is on, the texts are only recorded.
+	void set_text_to_speech(bool p_enabled) {
+		text_to_speech = p_enabled;
+		spoken_texts.clear();
+		speech_interrupted = false;
+	}
+	PackedStringArray get_spoken_texts() const { return spoken_texts; }
+	bool is_speech_interrupted() const { return speech_interrupted; }
+	virtual void tts_speak(const String &p_text, const String &p_voice, int p_volume = 50, float p_pitch = 1.0f, float p_rate = 1.0f, int64_t p_utterance_id = 0, bool p_interrupt = false) override {
+		spoken_texts.push_back(p_text);
+		speech_interrupted = speech_interrupted || p_interrupt;
+	}
+
+	void set_screen_reader_active(bool p_active) { screen_reader_active = p_active; }
+	virtual int accessibility_screen_reader_active() const override { return screen_reader_active ? 1 : 0; }
 
 	static void register_mock_driver() {
 		register_create_function("mock", create_func, get_rendering_drivers_func);

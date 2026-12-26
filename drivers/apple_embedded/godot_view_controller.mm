@@ -50,6 +50,10 @@
 
 @property(strong, nonatomic) UIView *godotLoadingOverlay;
 
+#ifdef IOS_ENABLED
+@property(assign, nonatomic) UIInterfaceOrientation reportedOrientation;
+#endif
+
 @end
 
 @implementation GDTViewController
@@ -167,6 +171,14 @@
 	[self displayLoadingOverlay];
 
 	[self setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
+
+#ifdef IOS_ENABLED
+	[[NSNotificationCenter defaultCenter]
+			addObserver:self
+			   selector:@selector(deviceOrientationChanged:)
+				   name:UIDeviceOrientationDidChangeNotification
+				 object:nil];
+#endif
 }
 
 - (void)viewDidAppear:(BOOL)animated {
@@ -228,6 +240,9 @@
 	UIInterfaceOrientation orientation = self.view.window.windowScene.effectiveGeometry.interfaceOrientation;
 #else
 	UIInterfaceOrientation orientation = self.view.window.windowScene.interfaceOrientation;
+#endif
+#ifdef IOS_ENABLED
+	self.reportedOrientation = orientation;
 #endif
 	int out = DisplayServerEnums::SENSOR_ORIENTATION_UNDEFINED;
 	if (UIInterfaceOrientationIsPortrait(orientation)) {
@@ -293,25 +308,53 @@
 	[coordinator animateAlongsideTransition:nil
 								 completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
 									 // Get the new interface orientation after rotation completes (iOS only)
-									 UIInterfaceOrientation orientation = self.view.window.windowScene.interfaceOrientation;
-
-									 // Notify camera server of orientation change
-									 CameraServer *camera_server = CameraServer::get_singleton();
-									 if (camera_server) {
-										 camera_server->handle_display_rotation_change((int)orientation);
-									 }
-
-									 DisplayServer *display_server = DisplayServer::get_singleton();
-									 if (display_server) {
-										 int out = DisplayServerEnums::SENSOR_ORIENTATION_UNDEFINED;
-										 if (UIInterfaceOrientationIsPortrait(orientation)) {
-											 out = DisplayServerEnums::SENSOR_ORIENTATION_PORTRAIT;
-										 } else if (UIInterfaceOrientationIsLandscape(orientation)) {
-											 out = DisplayServerEnums::SENSOR_ORIENTATION_LANDSCAPE;
-										 }
-										 display_server->emit_signal("orientation_changed", out);
-									 }
+									 [self reportOrientation:self.view.window.windowScene.interfaceOrientation];
 								 }];
+}
+
+- (void)reportOrientation:(UIInterfaceOrientation)orientation {
+	self.reportedOrientation = orientation;
+
+	// Notify camera server of orientation change
+	CameraServer *camera_server = CameraServer::get_singleton();
+	if (camera_server) {
+		camera_server->handle_display_rotation_change((int)orientation);
+	}
+
+	DisplayServer *display_server = DisplayServer::get_singleton();
+	if (display_server) {
+		int out = DisplayServerEnums::SENSOR_ORIENTATION_UNDEFINED;
+		if (UIInterfaceOrientationIsPortrait(orientation)) {
+			out = DisplayServerEnums::SENSOR_ORIENTATION_PORTRAIT;
+		} else if (UIInterfaceOrientationIsLandscape(orientation)) {
+			out = DisplayServerEnums::SENSOR_ORIENTATION_LANDSCAPE;
+		}
+		display_server->emit_signal("orientation_changed", out);
+	}
+}
+
+// Truely (#962): turning upside down keeps the size of the view, so viewWillTransitionToSize: is not called for it.
+- (void)reportHalfTurn {
+	UIInterfaceOrientation orientation = self.view.window.windowScene.interfaceOrientation;
+	UIInterfaceOrientation previous = self.reportedOrientation;
+	if (orientation == previous) {
+		return;
+	}
+	if ((UIInterfaceOrientationIsPortrait(orientation) && UIInterfaceOrientationIsPortrait(previous)) || (UIInterfaceOrientationIsLandscape(orientation) && UIInterfaceOrientationIsLandscape(previous))) {
+		[self reportOrientation:orientation];
+	}
+}
+
+- (void)deviceOrientationChanged:(NSNotification *)notification {
+	// The interface turns after this notification.
+	dispatch_async(dispatch_get_main_queue(), ^{
+		[self reportHalfTurn];
+	});
+}
+
+- (void)viewSafeAreaInsetsDidChange {
+	[super viewSafeAreaInsetsDidChange];
+	[self reportHalfTurn];
 }
 #endif
 

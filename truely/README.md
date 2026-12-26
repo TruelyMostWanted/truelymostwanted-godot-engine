@@ -78,6 +78,7 @@ git merge --ff-only 4.8-stable     # fast-forward master to the tag, no own comm
 
 - Set `truely/godot-status.txt` to the new state (`stable`). Never edit `version.py` by hand; it comes with the tag.
 - A `stable` build produces the C# packages `4.8.0` (no suffix), so the `.csproj` uses `Godot.NET.Sdk/4.8.0`.
+- After every sync, play the change between two skies again in Forward+, Mobile and Compatibility: grey becomes blue over 3 seconds, with no black, doubled or cut sky and no error line. Our `RenderingServer.sky_set_blend()` draws a sky twice with Godot's own sky code. If Godot changes that code, the mix can look wrong with no error, and the unit tests have no renderer.
 
 ## Carried Godot PRs
 

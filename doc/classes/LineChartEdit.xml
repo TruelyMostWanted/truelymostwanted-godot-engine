@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="LineChartEdit" inherits="LineChart" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A line chart in which the player adds, moves and deletes points.
+	</brief_description>
+	<description>
+		Use [LineChartEdit] where a player shapes data, such as the number of enemies per wave. It has everything of [LineChart], also the corner in which the axes start.
+		[b]Mouse:[/b] a click chooses a point, dragging moves it, a double click on a free place adds one, a right click deletes one. A single click on a free place only ends the selection.
+		[b]Touch:[/b] tap, drag and double tap do the same. Swiping beside a point scrolls the page. For deleting, give the player a button that calls [method remove_selected_point].
+		[b]Keyboard:[/b] left and right choose the next point on that side. Enter picks it up, arrows move it where they point, Enter lets go. This is the same from every corner: with a corner at the top, up makes the value smaller. Insert adds a point after it, Delete removes it. Up, down and Tab go to the next control.
+		[b]Gamepad:[/b] directions choose, A picks up and lets go, B puts back. A and B work only after your game has added them to the actions [code]ui_accept[/code] and [code]ui_cancel[/code] in its input map, because Godot gives these two no gamepad button. Add and delete are buttons of your game.
+		[b]Taking back:[/b] Escape during a move puts the point back.
+		[b]Steps of the arrow keys:[/b] [member x_snap] and [member value_snap]. Without them, a fiftieth of the range.
+		[b]Limits of a move:[/b] a point stops at its neighbors and at the edge of the range. During a move the range stands still, after it an automatic range adapts. For a player, a fixed range is easier.
+		[b]Adding:[/b] stops when [member ChartSeries.max_point_count] of the series is reached. No old point leaves here.
+		[b]Markers:[/b] every point of the edited series has one, also if the series has none.
+		[b]Script changes[/b] are silent. If a script changes the points during a move, the move ends and the new points stay.
+		Like every control in the scene tree, use it only on the main thread. From another thread, use [code]call_deferred()[/code]. It works the same on all platforms and on the web.
+		[codeblocks]
+		[gdscript]
+		@onready var chart: LineChartEdit = $WaveChart
+
+		func _ready() -&gt; void:
+			var enemies := ChartSeries.new()
+			enemies.values = [5, 8, 12, 9]
+			chart.add_series(enemies)
+			chart.value_snap = 1
+			chart.edit_ended.connect(_on_chart_edit_ended)
+
+		func _on_chart_edit_ended(changed: bool) -&gt; void:
+			if changed:
+				print(chart.series[0].values) # [5.0, 8.0, 14.0, 9.0]
+		[/gdscript]
+		[csharp]
+		private LineChartEdit _chart;
+
+		public override void _Ready()
+		{
+			_chart = GetNode&lt;LineChartEdit&gt;(path: "WaveChart");
+			var enemies = new ChartSeries();
+			enemies.Values = new double[] { 5, 8, 12, 9 };
+			_chart.AddSeries(series: enemies);
+			_chart.ValueSnap = 1;
+			_chart.EditEnded += OnChartEditEnded;
+		}
+
+		private void OnChartEditEnded(bool changed)
+		{
+			if (changed)
+				GD.Print(string.Join(separator: ", ", values: _chart.Series[0].Values)); // 5, 8, 14, 9
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+		<link title="Charts">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Charts</link>
+	</tutorials>
+	<methods>
+		<method name="add_point_after_selected">
+			<return type="void" />
+			<description>
+				Adds a point on the line, halfway to the next one, and selects it. After the last point, it is halfway to the end of the x axis, or halfway back if there is no room. For a button in your game: it counts as a change by the player and emits the signals. On invalid input: if no point is selected, or the player may not add one, nothing happens, without an error.
+			</description>
+		</method>
+		<method name="get_selected_point" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the place of the selected point in its series, or [constant NO_POINT]. Takes no input, so nothing can be invalid.
+			</description>
+		</method>
+		<method name="remove_selected_point">
+			<return type="void" />
+			<description>
+				Deletes the selected point. Counts as a change by the player and emits the signals. On invalid input: if no point is selected, or the player may not delete, nothing happens, without an error.
+			</description>
+		</method>
+		<method name="select_point">
+			<return type="void" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Selects a point of the edited series. [constant NO_POINT] ends the selection. Emits no signal. On invalid input: a place that does not exist gives an error in the console and changes nothing.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="editable" type="bool" setter="set_editable" getter="is_editable" default="true">
+			If [code]false[/code], the player can only look. The line is paler and the control takes no focus. A script can still change the points. No input is invalid.
+		</member>
+		<member name="edited_series" type="int" setter="set_edited_series" getter="get_edited_series" default="0">
+			Which series the player changes, as its place in [member Chart.series], starting at 0. The others are only shown. On invalid input: a negative number gives an error in the console and changes nothing. If the place is empty or the series shows a [Curve], nothing can be edited and the scene dock shows a warning.
+		</member>
+		<member name="focus_mode" type="int" setter="set_focus_mode" getter="get_focus_mode" overrides="Control" enum="Control.FocusMode" default="2" />
+		<member name="mouse_filter" type="int" setter="set_mouse_filter" getter="get_mouse_filter" overrides="Control" enum="Control.MouseFilter" default="1" />
+		<member name="value_snap" type="float" setter="set_value_snap" getter="get_value_snap" default="0.0">
+			Step of the values while the player moves or adds a point: with [code]1[/code], only whole numbers. [code]0[/code] means no steps. On invalid input: a negative number, [constant @GDScript.NAN] or [constant @GDScript.INF] gives an error in the console and changes nothing.
+		</member>
+		<member name="values_only" type="bool" setter="set_values_only" getter="is_values_only" default="false">
+			If [code]true[/code], the player moves points only up and down. No adding, no deleting, no moving sideways. Good for one value per day or wave. No input is invalid.
+		</member>
+		<member name="x_snap" type="float" setter="set_x_snap" getter="get_x_snap" default="0.0">
+			Step of x while the player moves or adds a point. [code]0[/code] means no steps. If the next step is behind a neighbor, the point stops at the neighbor. On invalid input: as for [member value_snap].
+		</member>
+	</members>
+	<signals>
+		<signal name="edit_ended">
+			<param index="0" name="changed" type="bool" />
+			<description>
+				Emitted after the player has let go, added, deleted or put a point back. Then save, if [param changed] is [code]true[/code]. It is [code]false[/code] if all points are where they were before. Always comes after an [signal edit_started].
+			</description>
+		</signal>
+		<signal name="edit_started">
+			<description>
+				Emitted just before the player changes the points for the first time. The series still has its old points, so you can keep them for an undo. A click that only selects does not emit it.
+			</description>
+		</signal>
+		<signal name="point_selected">
+			<param index="0" name="index" type="int" />
+			<description>
+				Emitted when the player selects a point, or ends the selection: then [param index] is [constant NO_POINT]. Use it to switch your buttons on and off.
+			</description>
+		</signal>
+		<signal name="points_edited">
+			<description>
+				Emitted each time the player changes the points, also many times during a move. Not emitted when a script changes them.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="NO_POINT" value="-1">
+			No point is selected.
+		</constant>
+	</constants>
+	<theme_items>
+		<theme_item name="selected_color" data_type="color" type="Color" default="Color(1, 1, 1, 1)">
+			Frame of the selected point, and the point while it moves.
+		</theme_item>
+		<theme_item name="grab_size" data_type="constant" type="int" default="32">
+			Size in pixels of the area around a point that takes a click or a tap. Use 44 for touch. Below 8 counts as 8.
+		</theme_item>
+		<theme_item name="focus" data_type="style" type="StyleBox">
+			Frame around the control while keys or a gamepad use it.
+		</theme_item>
+	</theme_items>
+</class>

@@ -8,11 +8,15 @@ def get_opts(platform):
 
     return [
         BoolVariable("webm_vp8", "Decode VP8 video in WebM files (in addition to VP9)", True),
+        # On the web, the browser writes the video.
+        BoolVariable("webm_encoder", "Write WebM files with VP8 video", platform != "web"),
     ]
 
 
 def configure(env):
-    pass
+    if env["webm_encoder"]:
+        # In the main environment, because the tests and libvpx need it as well.
+        env.Append(CPPDEFINES=["WEBM_ENCODER_ENABLED"])
 
 
 def get_doc_classes():

@@ -1,0 +1,156 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ChartSeries" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		The data and the look of one series in a chart: a line, a row of bars, points, a slice or a shape.
+	</brief_description>
+	<description>
+		Make one [ChartSeries] for each line, row of bars, group of points, slice or shape, and add it to a chart. Every chart that shows it follows each change. The same series can be a line in one chart and bars in another.
+		- [LineChart], [BarChart], [ScatterChart]: each one is a point or a bar at its x
+		- [PieChart]: their sum is the size of the one slice
+		- [RadarChart]: the first one is on the first axis, the second one on the second
+		[b]Points:[/b] [member values] is enough for data with even steps. The points are then at 0, 1, 2 and so on. For uneven steps, [member x_values] says where each one is.
+		[b]Exact numbers:[/b] 64 bits, as [code skip-lint]float[/code] in GDScript. Whole numbers up to 2^53 and times since 1970 stay exact.
+		[b]Order:[/b] with an x axis, points are drawn in the order of x, also if the list is not sorted. The places you use in a script are always those of the list.
+		[b]Same x twice:[/b] a line goes straight up or down there. Of two bars, the later one is drawn over the other.
+		[b]Gap:[/b] a value that is [constant @GDScript.NAN] or [constant @GDScript.INF].
+		[b]Only for lines:[/b] [member line_shape] and [member curve]. If [member curve] is set, a [LineChart] draws it instead of the points. Other kinds still draw the points, and the scene dock shows a warning.
+		You can fill a resource on another thread as long as no chart shows it yet. After that, use the main thread. It works the same on all platforms and on the web.
+		[codeblocks]
+		[gdscript]
+		var anna := ChartSeries.new()
+		anna.title = "Anna"
+		anna.values = [100, 120, 90, 160]
+		anna.add_value(150) # at 4
+		anna.add_point(7, 210) # nothing known for 5 and 6
+		print(anna.sample(5.5)) # 180.0
+		[/gdscript]
+		[csharp]
+		var anna = new ChartSeries();
+		anna.Title = "Anna";
+		anna.Values = new double[] { 100, 120, 90, 160 };
+		anna.AddValue(value: 150); // at 4
+		anna.AddPoint(x: 7, value: 210); // nothing known for 5 and 6
+		GD.Print(anna.Sample(x: 5.5)); // 180
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+		<link title="Charts">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Charts</link>
+	</tutorials>
+	<methods>
+		<method name="add_point">
+			<return type="void" />
+			<param index="0" name="x" type="float" />
+			<param index="1" name="value" type="float" />
+			<description>
+				Adds a point. It goes to its place in the order of x, behind points with the same x. On invalid input: [constant @GDScript.NAN] or [constant @GDScript.INF] as x gives an error in the console and changes nothing. As value, it is a gap.
+			</description>
+		</method>
+		<method name="add_value">
+			<return type="void" />
+			<param index="0" name="value" type="float" />
+			<description>
+				Adds a value at the end, at the largest x plus 1. The first one is at 0. If old points leave, the others keep their x. No input is invalid: [constant @GDScript.NAN] and [constant @GDScript.INF] are gaps.
+			</description>
+		</method>
+		<method name="clear_points">
+			<return type="void" />
+			<description>
+				Removes all points. Title, look and [member curve] stay. Takes no input, so nothing can be invalid.
+			</description>
+		</method>
+		<method name="get_point_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of points, gaps included. Takes no input, so nothing can be invalid.
+			</description>
+		</method>
+		<method name="remove_point">
+			<return type="void" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Removes a point by its place in the list. The others keep their x. On invalid input: a place that does not exist gives an error in the console and changes nothing.
+			</description>
+		</method>
+		<method name="sample" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="x" type="float" />
+			<description>
+				Returns the value of the line at x, also between two points, as it is drawn. Before the first and after the last point, it is their value. In a gap or without points, it is [constant @GDScript.NAN]. If [member curve] is set, it is the value of the curve. On invalid input: [constant @GDScript.NAN] gives [constant @GDScript.NAN], without an error.
+			</description>
+		</method>
+		<method name="set_point">
+			<return type="void" />
+			<param index="0" name="index" type="int" />
+			<param index="1" name="x" type="float" />
+			<param index="2" name="value" type="float" />
+			<description>
+				Changes a point by its place in the list. On invalid input: a place that does not exist, or [constant @GDScript.NAN] or [constant @GDScript.INF] as x, gives an error in the console and changes nothing.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="automatic_color" type="bool" setter="set_automatic_color" getter="is_automatic_color" default="true">
+			If [code]true[/code], the chart gives the series a color of the theme. If you set [member color], it becomes [code]false[/code] by itself. Setting it back to [code]true[/code] makes [member color] white again. No input is invalid.
+		</member>
+		<member name="color" type="Color" setter="set_color" getter="get_color">
+			Own color of the series. Setting it turns [member automatic_color] off. The inspector shows it only then. No input is invalid.
+		</member>
+		<member name="curve" type="Curve" setter="set_curve" getter="get_curve">
+			A [Curve] that a [LineChart] shows instead of the points, with its own shape. The chart follows its changes. An automatic axis takes the range of the curve: [code]min_domain[/code] to [code]max_domain[/code] and [code]min_value[/code] to [code]max_value[/code]. The points stay in the series, but are not shown. No input is invalid: [code]null[/code] shows the points again.
+		</member>
+		<member name="line_shape" type="int" setter="set_line_shape" getter="get_line_shape" enum="ChartSeries.LineShape" default="0">
+			How the line of a [LineChart] goes from one point to the next. Not used for a [member curve] and by other kinds. On invalid input: an unknown number gives an error in the console and changes nothing.
+		</member>
+		<member name="marker" type="int" setter="set_marker" getter="get_marker" enum="ChartSeries.Marker" default="0">
+			The sign at each point, inside each bar near its end, or inside a slice. Where points of a line are closer than a marker, only some of them get one. A bar or slice that is too small has none. A [ScatterChart] draws every point. On invalid input: an unknown number gives an error in the console and changes nothing.
+		</member>
+		<member name="max_point_count" type="int" setter="set_max_point_count" getter="get_max_point_count" default="0">
+			For live data: if there are more points, [method add_value] and [method add_point] remove those with the smallest x. [code]0[/code] means no limit. Lists you set yourself are not cut. On invalid input: a negative number gives an error in the console and changes nothing.
+		</member>
+		<member name="title" type="String" setter="set_title" getter="get_title" default="&quot;&quot;">
+			Name of the series in the legend and the tooltip, and beside a slice. Without a title, it is not in the legend. No input is invalid.
+		</member>
+		<member name="values" type="PackedFloat64Array" setter="set_values" getter="get_values" default="PackedFloat64Array()">
+			The value of each point. Set the whole list, or use the methods: [code]anna.values.append(5)[/code] changes only a copy. No input is invalid: [constant @GDScript.NAN] and [constant @GDScript.INF] are gaps.
+		</member>
+		<member name="x_values" type="PackedFloat64Array" setter="set_x_values" getter="get_x_values" default="PackedFloat64Array()">
+			Where each point is, for charts with an x axis. Empty means 0, 1, 2 and so on. If it is shorter than [member values], each missing one is the last plus 1. Extra ones are not used. A method that needs the full list fills it up. On invalid input: a point with [constant @GDScript.NAN] or [constant @GDScript.INF] here is not drawn, without an error.
+		</member>
+	</members>
+	<constants>
+		<constant name="LINE_SHAPE_LINEAR" value="0" enum="LineShape">
+			A straight line.
+		</constant>
+		<constant name="LINE_SHAPE_CURVED" value="1" enum="LineShape">
+			A smooth line. Between two points it never goes above the higher or below the lower one.
+		</constant>
+		<constant name="LINE_SHAPE_STEPS" value="2" enum="LineShape">
+			The value holds until the next point, then it jumps.
+		</constant>
+		<constant name="LINE_SHAPE_MAX" value="3" enum="LineShape">
+			Number of shapes.
+		</constant>
+		<constant name="MARKER_AUTOMATIC" value="0" enum="Marker">
+			With one series no marker, in a [ScatterChart] a circle. With several, the series get circle, square, triangle and diamond in turn.
+		</constant>
+		<constant name="MARKER_NONE" value="1" enum="Marker">
+			No marker, in a [ScatterChart] a dot of 2 pixels. The series then differ only by color.
+		</constant>
+		<constant name="MARKER_CIRCLE" value="2" enum="Marker">
+			A circle.
+		</constant>
+		<constant name="MARKER_SQUARE" value="3" enum="Marker">
+			A square.
+		</constant>
+		<constant name="MARKER_TRIANGLE" value="4" enum="Marker">
+			A triangle.
+		</constant>
+		<constant name="MARKER_DIAMOND" value="5" enum="Marker">
+			A square on its tip.
+		</constant>
+		<constant name="MARKER_MAX" value="6" enum="Marker">
+			Number of values.
+		</constant>
+	</constants>
+</class>
