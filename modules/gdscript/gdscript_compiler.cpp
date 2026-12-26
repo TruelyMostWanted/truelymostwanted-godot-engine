@@ -2758,6 +2758,7 @@ Error GDScriptCompiler::_prepare_compilation(GDScript *p_script, const GDScriptP
 	p_script->static_initializer = nullptr;
 	p_script->rpc_config.clear();
 	p_script->lambda_info.clear();
+	p_script->tests.clear();
 
 	p_script->clearing = false;
 
@@ -3022,6 +3023,14 @@ Error GDScriptCompiler::_compile_class(GDScript *p_script, const GDScriptParser:
 			_parse_function(err, p_script, p_class, function);
 			if (err) {
 				return err;
+			}
+			if (function->test_annotation != nullptr) {
+				TestInfo test;
+				test.function = function->identifier->name;
+				test.name = function->test_name;
+				test.line = function->start_line;
+				test.is_static = function->is_static;
+				p_script->tests.push_back(test);
 			}
 		} else if (member.type == member.VARIABLE) {
 			const GDScriptParser::VariableNode *variable = member.variable;

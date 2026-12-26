@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AudioStreamTransitionRule" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Says which transition is used from one stream to another.
+	</brief_description>
+	<description>
+		One rule of an [AudioStreamTransitions] list: from this stream to that stream with this transition. If one side is empty, it fits any stream.
+		The rule keeps the files of the streams and never loads them, so a list can name all the music of a game and stays small. A [code]uid://[/code] still fits after you move the file in the FileSystem dock. A [code]res://[/code] path does not move along.
+		A stream that was made in a script has no file and fits only an empty side. A stream with other streams inside, such as [AudioStreamRandomizer], counts as its own file.
+		A rule with two empty sides or without a [member transition] is never used.
+		[codeblocks]
+		[gdscript]
+		var rule := AudioStreamTransitionRule.new()
+		rule.from_path = "res://music/calm.ogg"
+		rule.to_path = "res://music/fight.ogg"
+		rule.transition = preload("res://music/to_fight.tres")
+		[/gdscript]
+		[csharp]
+		var rule = new AudioStreamTransitionRule
+		{
+			FromPath = "res://music/calm.ogg",
+			ToPath = "res://music/fight.ogg",
+			Transition = GD.Load&lt;AudioStreamTransition&gt;(path: "res://music/to_fight.tres"),
+		};
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="from_path" type="String" setter="set_from_path" getter="get_from_path" default="&quot;&quot;">
+			File of the old stream, as [code]uid://[/code] or [code]res://[/code]. Empty means any stream. A file that does not exist is kept, and the rule fits nothing.
+		</member>
+		<member name="to_path" type="String" setter="set_to_path" getter="get_to_path" default="&quot;&quot;">
+			File of the new stream, as [code]uid://[/code] or [code]res://[/code]. Empty means any stream. A file that does not exist is kept, and the rule fits nothing.
+		</member>
+		<member name="transition" type="AudioStreamTransition" setter="set_transition" getter="get_transition">
+			How the change sounds. Many rules can share one file. With [code]null[/code], the rule is skipped.
+		</member>
+	</members>
+</class>

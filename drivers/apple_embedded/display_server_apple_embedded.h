@@ -162,6 +162,16 @@ public:
 	virtual void tts_resume() override;
 	virtual void tts_stop() override;
 
+	virtual bool device_notification_is_supported() const override;
+	virtual bool device_notification_is_scheduling_supported() const override;
+	virtual Error device_notification_show(const DeviceNotification &p_notification) override;
+	virtual Error device_notification_schedule(const DeviceNotification &p_notification) override;
+	virtual bool device_notification_cancel(const String &p_id) override;
+	virtual void device_notification_cancel_all() override;
+	virtual LocalVector<DeviceNotification> device_notification_get_scheduled() const override;
+	virtual DeviceNotificationServer::PermissionState device_notification_get_permission_state() const override;
+	virtual void device_notification_request_permission() override;
+
 	virtual bool is_dark_mode_supported() const override;
 	virtual bool is_dark_mode() const override;
 	virtual void set_system_theme_change_callback(const Callable &p_callable) override;

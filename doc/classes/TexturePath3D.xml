@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TexturePath3D" inherits="GeometryInstance3D" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A texture that lies as a flat band along the [Path3D] above it, or turns to the camera.
+	</brief_description>
+	<description>
+		Add [TexturePath3D] as a child of a [Path3D] and choose a [member texture]. The band has the shape of the path and follows every change of it, in the editor and in the game. Rails, conveyor belts or an electric line are typical uses.
+		A flat band lies on the up direction of the curve and leans with its tilt. With [constant LineBase3D.MESH_ALIGNMENT_BILLBOARD] in [member mesh_alignment], it turns to the camera. The transform of the band counts from the path. Move it up by a few centimeters, so that it does not flicker on the ground. It is visible from both sides.
+		If the path is closed, the band is closed too. A repeated texture is stretched a little then, so that it fits a whole number of times. If a bend is tighter than half the width, the inside of the band covers itself. A hard corner gets longer at its outside, at most twice the width.
+		In a shader, [code]UV.x[/code] runs from [code]0[/code] to [code]1[/code] along the path and [code]UV.y[/code] from [code]0[/code] to [code]1[/code] across it. With [constant LineBase3D.TILING_MODE_TILE], [code]UV.x[/code] counts the repeats.
+		[codeblocks]
+		[gdscript]
+		var rails := TexturePath3D.new()
+		rails.texture = preload("res://rails.png")
+		rails.tiling_mode = LineBase3D.TILING_MODE_TILE
+		rails.width = 2.0
+		rails.position.y = 0.03
+		$Track.add_child(rails) # Track is a Path3D.
+		[/gdscript]
+		[csharp]
+		var rails = new TexturePath3D();
+		rails.Texture = GD.Load&lt;Texture2D&gt;(path: "res://rails.png");
+		rails.TilingMode = LineBase3D.TilingModeEnum.ModeTile;
+		rails.Width = 2.0f;
+		rails.Position = new Vector3(x: 0.0f, y: 0.03f, z: 0.0f);
+		GetNode&lt;Path3D&gt;(path: "Track").AddChild(node: rails); // Track is a Path3D.
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] The band is built once per frame at most, and not while it is hidden. [member Curve3D.bake_interval] sets how fine it is.
+		[b]Note:[/b] An [AtlasTexture] cannot be used. The band shows the whole atlas.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="autoscroll" type="float" setter="set_autoscroll" getter="get_autoscroll" default="0.0">
+			The speed of the texture along the path, in meters per second. A negative value runs backwards. It adds to [member scroll_offset] every frame. The texture stands still in the editor and while the node is paused, and goes on while the band is hidden.
+			A number that is not finite gives an error, and the old value stays.
+		</member>
+		<member name="color" type="Color" setter="set_color" getter="get_color" default="Color(1, 1, 1, 1)">
+			The color that is multiplied with the texture. A shader gets it as [code]COLOR[/code]. A [StandardMaterial3D] uses it only if [member BaseMaterial3D.vertex_color_use_as_albedo] is [code]true[/code].
+			A color with a number that is not finite gives an error, and the old value stays.
+		</member>
+		<member name="color_gradient" type="Gradient" setter="set_color_gradient" getter="get_color_gradient">
+			The colors from the start to the end of the path, multiplied with [member color].
+		</member>
+		<member name="material" type="Material" setter="set_material" getter="get_material">
+			Replaces the built-in material, and with it [member texture] and [member shaded]. If [code]null[/code], the built-in material is used.
+			A band that faces the camera needs a [ShaderMaterial] with this [code]vertex()[/code] function. [code]CUSTOM0[/code] holds the direction of the path and the distance to the side:
+			[codeblock lang=text]
+			shader_type spatial;
+			render_mode unshaded, cull_disabled, depth_draw_never;
+
+			void vertex() {
+				vec3 camera = (inverse(MODELVIEW_MATRIX) * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+				vec3 side = normalize(cross(VERTEX - camera, CUSTOM0.xyz));
+				VERTEX += CUSTOM0.w * side;
+				NORMAL = normalize(cross(side, CUSTOM0.xyz));
+			}
+
+			void fragment() {
+				ALBEDO = COLOR.rgb;
+				ALPHA = COLOR.a;
+			}
+			[/codeblock]
+		</member>
+		<member name="mesh_alignment" type="int" setter="set_mesh_alignment" getter="get_mesh_alignment" enum="LineBase3D.MeshAlignment" default="0">
+			With [constant LineBase3D.MESH_ALIGNMENT_LOCAL], the band lies flat on the path, with its tilt. With [constant LineBase3D.MESH_ALIGNMENT_BILLBOARD], its width always faces the camera, in every view at once.
+			An unknown number gives an error, and the old value stays.
+		</member>
+		<member name="scroll_offset" type="float" setter="set_scroll_offset" getter="get_scroll_offset" default="0.0">
+			How far the texture is moved along the path, in meters. This is the unit of [member PathFollow3D.progress]. It never jumps back to [code]0[/code], and the picture stays exact after many hours. With [constant LineBase3D.TILING_MODE_STRETCH], what leaves at the end comes back in at the start.
+			A number that is not finite gives an error, and the old value stays.
+		</member>
+		<member name="shaded" type="bool" setter="set_shaded" getter="is_shaded" default="true">
+			If [code]true[/code], lamps and the sun light the band. If [code]false[/code], it has the brightness of its texture, for energy and displays. This counts only without an own [member material].
+		</member>
+		<member name="texture" type="Texture2D" setter="set_texture" getter="get_texture">
+			The picture along the path. Its left side is at the start, its top side is on the left when you look along the path from above. Transparent parts are see-through. If [code]null[/code], the band has only its color.
+		</member>
+		<member name="tile_length" type="float" setter="set_tile_length" getter="get_tile_length" default="0.0">
+			The length of one repeat in meters, for [constant LineBase3D.TILING_MODE_TILE]. [code]0[/code] keeps the proportions of the texture: a square texture on a band of 2 meters repeats every 2 meters.
+			A negative value counts as [code]0[/code]. A number that is not finite gives an error, and the old value stays.
+		</member>
+		<member name="tiling_mode" type="int" setter="set_tiling_mode" getter="get_tiling_mode" enum="LineBase3D.TilingMode" default="0">
+			With [constant LineBase3D.TILING_MODE_STRETCH], the texture lies once from start to end. With [constant LineBase3D.TILING_MODE_TILE], it repeats.
+			An unknown number gives an error, and the old value stays.
+		</member>
+		<member name="width" type="float" setter="set_width" getter="get_width" default="1.0">
+			The width of the band in meters. With [code]0[/code], nothing is drawn.
+			A negative value counts as [code]0[/code]. A number that is not finite gives an error, and the old value stays.
+		</member>
+		<member name="width_curve" type="Curve" setter="set_width_curve" getter="get_width_curve">
+			The width from the start to the end of the path, multiplied with [member width].
+		</member>
+	</members>
+</class>

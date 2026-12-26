@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AudioSpectrumTexture" inherits="Texture2D" api_type="core" keywords="audio, spectrum, waveform, visualizer, equalizer, shader, texture" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A live texture with the spectrum or the waveform of an audio bus or of one player, for shaders.
+	</brief_description>
+	<description>
+		[AudioSpectrumTexture] turns the sound that plays right now into a row of pixels. It is 1 pixel high and [member width] pixels wide. Every value is between 0 and 1.
+		- Red: the louder of both sides in [constant MODE_SPECTRUM], the average of both sides in [constant MODE_WAVEFORM].
+		- Green: the left side.
+		- Blue: the right side.
+		- Alpha: always 1.
+		In a shader, read it with [code]texture(audio_texture, vec2(UV.x, 0.5)).r[/code]. Do not add the hint [code]source_color[/code], it would change the values.
+		[codeblocks]
+		[gdscript]
+		var audio_texture = AudioSpectrumTexture.new()
+		audio_texture.bus = &amp;"Music"
+		audio_texture.width = 32
+		$Bars.material.set_shader_parameter("audio_texture", audio_texture)
+		[/gdscript]
+		[csharp]
+		var audioTexture = new AudioSpectrumTexture();
+		audioTexture.Bus = "Music";
+		audioTexture.Width = 32;
+		var material = (ShaderMaterial)GetNode&lt;ColorRect&gt;(path: "Bars").Material;
+		material.SetShaderParameter(param: "audio_texture", value: audioTexture);
+		[/csharp]
+		[/codeblocks]
+		The source is the [member bus], or one player if [member player_path] or [method set_player] names one. The sound is read before the volume of the source. A player is read before its own volume and distance. A bus is read after its effects, so a player that is turned down is also small on its bus. With surround sound, the front left and right are used. If no new sound arrives, the picture goes to silence: 0 in the spectrum, 0.5 in the waveform.
+		The values change in every drawn frame while sound plays. [signal Resource.changed] is emitted for a new setting, not for each frame. [method Texture2D.get_image] returns a copy of the last drawn frame. Before the first one it is silence, never [code]null[/code].
+		One texture can be used in many materials, it is calculated once per frame. Only the settings are saved. The Inspector lists only the settings of the chosen [member mode], both modes keep theirs.
+		In the editor, a still example picture is shown while nothing plays.
+		[b]Note:[/b] Use the texture on the main thread. On a dedicated server no frame is drawn, so the picture stays silent.
+		[b]Note:[/b] On the web, a sound that plays as a sample is played by the browser and gives no data. The texture warns once. Set the [code]playback_type[/code] of the player to [constant AudioServer.PLAYBACK_TYPE_STREAM]. A player with an [AudioStreamPolyphonic] gives no warning: pass [constant AudioServer.PLAYBACK_TYPE_STREAM] to [method AudioStreamPlaybackPolyphonic.play_stream] instead.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_player" qualifiers="const">
+			<return type="Node" />
+			<description>
+				Returns the player that is shown, or [code]null[/code] if the [member bus] is shown, if [member player_path] leads to no player, or if the player was deleted.
+			</description>
+		</method>
+		<method name="set_player">
+			<return type="void" />
+			<param index="0" name="player" type="Node" />
+			<description>
+				Shows this [AudioStreamPlayer], [AudioStreamPlayer2D] or [AudioStreamPlayer3D]. It replaces a player found by [member player_path], the path itself stays as it is.
+				All sounds the player plays at that moment are shown together. If the player stops, pauses or is deleted, the picture goes to silence and the [member bus] is not used instead.
+				With [code]null[/code], the player of [member player_path] is shown again, or the [member bus] if the path is empty. Any other node is an error and nothing changes.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="bus" type="StringName" setter="set_bus" getter="get_bus" default="&amp;&quot;Master&quot;">
+			The audio bus to show. A player in [member player_path] or [method set_player] wins over the bus.
+			A name without a bus gives silence and one warning. When a bus with this name appears, the picture starts.
+		</member>
+		<member name="fall_time" type="float" setter="set_fall_time" getter="get_fall_time" default="0.3">
+			Seconds a band needs to fall from 1 to 0. [code]0.0[/code] follows the sound at once. A value below 0 is an error and the old value stays. Only for [constant MODE_SPECTRUM].
+		</member>
+		<member name="fft_size" type="int" setter="set_fft_size" getter="get_fft_size" enum="AudioEffectSpectrumAnalyzer.FFTSize" default="2">
+			How finely the sound is split, the same choice as in [member AudioEffectSpectrumAnalyzer.fft_size]. A larger size separates deep tones better but reacts later. Only for [constant MODE_SPECTRUM].
+		</member>
+		<member name="max_db" type="float" setter="set_max_db" getter="get_max_db" default="-6.0">
+			The loudness in decibels that becomes 1. A pure tone at full volume has about -6 dB. Lower it if your bars stay small. Only for [constant MODE_SPECTRUM].
+			If it is lower than [member min_db], the smaller value of the two counts as the start. If both are equal, everything from that loudness on is 1 and the rest is 0.
+		</member>
+		<member name="max_frequency" type="float" setter="set_max_frequency" getter="get_max_frequency" default="16000.0">
+			The right end of the spectrum in hertz, at least 1. Bands above half the mix rate stay 0. Only for [constant MODE_SPECTRUM].
+			If it is lower than [member min_frequency], the smaller value of the two counts as the left end.
+		</member>
+		<member name="min_db" type="float" setter="set_min_db" getter="get_min_db" default="-60.0">
+			The loudness in decibels that becomes 0. Everything quieter is 0 too. Only for [constant MODE_SPECTRUM]. See also [member max_db].
+		</member>
+		<member name="min_frequency" type="float" setter="set_min_frequency" getter="get_min_frequency" default="20.0">
+			The left end of the spectrum in hertz, at least 1. Between both ends, equal steps in pitch have equal width. Only for [constant MODE_SPECTRUM]. See also [member max_frequency].
+		</member>
+		<member name="mode" type="int" setter="set_mode" getter="get_mode" enum="AudioSpectrumTexture.DataMode" default="0">
+			Spectrum or waveform. For both at once, use two textures.
+		</member>
+		<member name="player_path" type="NodePath" setter="set_player_path" getter="get_player_path" default="NodePath(&quot;&quot;)">
+			The [AudioStreamPlayer], [AudioStreamPlayer2D] or [AudioStreamPlayer3D] to show, as a path from the root of the scene, like [member ViewportTexture.viewport_path]. If empty, the [member bus] is shown.
+			Setting a path turns on [member Resource.resource_local_to_scene], so that every copy of the scene shows its own player. Turn it on for the material too.
+			In a texture made by code there is no scene to start from, use [method set_player] there. No node at the path, or a node of another type, gives silence and one error.
+		</member>
+		<member name="resource_local_to_scene" type="bool" setter="set_local_to_scene" getter="is_local_to_scene" overrides="Resource" default="false" />
+		<member name="rise_time" type="float" setter="set_rise_time" getter="get_rise_time" default="0.05">
+			Seconds a band needs to rise from 0 to 1. [code]0.0[/code] follows the sound at once. A value below 0 is an error and the old value stays. Only for [constant MODE_SPECTRUM].
+		</member>
+		<member name="waveform_length" type="float" setter="set_waveform_length" getter="get_waveform_length" default="0.02">
+			How many seconds of the wave are visible, from [code]0.001[/code] to [code]0.2[/code]. The wave is read at [member width] evenly spread points, the newest on the right. A value outside the range is an error and the old value stays. Only for [constant MODE_WAVEFORM].
+		</member>
+		<member name="width" type="int" setter="set_width" getter="get_width" default="64">
+			The number of pixels, from 1 to 4096: the number of bands in the spectrum, the number of points in the waveform. For a smooth line take 256 or more. A value outside the range is an error and the old value stays.
+		</member>
+	</members>
+	<constants>
+		<constant name="MODE_SPECTRUM" value="0" enum="DataMode">
+			Each pixel is the loudness of one frequency band, low sounds left.
+		</constant>
+		<constant name="MODE_WAVEFORM" value="1" enum="DataMode">
+			Each pixel is a sample of the current wave. 0.5 is silence.
+		</constant>
+	</constants>
+</class>
