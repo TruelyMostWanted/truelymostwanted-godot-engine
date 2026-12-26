@@ -23,3 +23,5 @@ editor/icons/PlacedSprites.svg	picture	2d-artist	made here, after MOCKUP #1514	o
 editor/icons/SpriteLayer.svg	picture	2d-artist	made here, after MOCKUP #1514	own (MIT, as the engine)
 editor/icons/SpriteSet.svg	picture	2d-artist	made here, after MOCKUP #1514	own (MIT, as the engine)
 editor/icons/SpriteSetEntry.svg	picture	2d-artist	made here, after MOCKUP #1514	own (MIT, as the engine)
+modules/animated_image/icons/AnimatedImage.svg	picture	developer	exact copy of editor/icons/AnimatedTexture.svg, Godot Engine	MIT
+modules/animated_image/icons/AnimatedImageTexture.svg	picture	developer	exact copy of editor/icons/AnimatedTexture.svg, Godot Engine	MIT
