@@ -111,6 +111,10 @@
 #include "scene/gui/nine_patch_rect.h"
 #include "scene/gui/option_button.h"
 #include "scene/gui/pad.h"
+#include "scene/gui/paint_canvas.h"
+#include "scene/gui/paint_editor.h"
+#include "scene/gui/paint_layer_panel.h"
+#include "scene/gui/paint_toolbar.h"
 #include "scene/gui/panel.h"
 #include "scene/gui/panel_container.h"
 #include "scene/gui/picker_calendar.h"
@@ -121,8 +125,10 @@
 #include "scene/gui/ref_texture_rect.h"
 #include "scene/gui/reference_rect.h"
 #include "scene/gui/resolution_option_button.h"
+#include "scene/gui/responsive_container.h"
 #include "scene/gui/rich_text_effect.h"
 #include "scene/gui/rich_text_label.h"
+#include "scene/gui/safe_area_container.h"
 #include "scene/gui/screen_option_button.h"
 #include "scene/gui/scroll_bar.h"
 #include "scene/gui/scroll_container.h"
@@ -248,11 +254,16 @@
 #include "scene/resources/localized_text.h"
 #include "scene/resources/packed_scene.h"
 #include "scene/resources/pad_config.h"
+#include "scene/resources/paint_brush.h"
+#include "scene/resources/paint_layer.h"
+#include "scene/resources/paint_picture.h"
+#include "scene/resources/paint_step.h"
 #include "scene/resources/particle_process_material.h"
 #include "scene/resources/placeholder_textures.h"
 #include "scene/resources/portable_compressed_texture.h"
 #include "scene/resources/progress_bar_style.h"
 #include "scene/resources/resource_format_text.h"
+#include "scene/resources/responsive_rule.h"
 #include "scene/resources/shader_include.h"
 #include "scene/resources/shader_include_resource_format.h"
 #include "scene/resources/shader_resource_format.h"
@@ -307,9 +318,11 @@
 #include "scene/2d/remote_transform_2d.h"
 #include "scene/2d/skeleton_2d.h"
 #include "scene/2d/sprite_2d.h"
+#include "scene/2d/sprite_layer.h"
 #include "scene/2d/texture_path_2d.h"
 #include "scene/2d/trail_2d.h"
 #include "scene/2d/visible_on_screen_notifier_2d.h"
+#include "scene/resources/2d/placed_sprites.h"
 #include "scene/resources/2d/polygon_path_finder.h"
 #include "scene/resources/2d/skeleton/skeleton_modification_2d.h"
 #include "scene/resources/2d/skeleton/skeleton_modification_2d_ccdik.h"
@@ -318,6 +331,8 @@
 #include "scene/resources/2d/skeleton/skeleton_modification_2d_stackholder.h"
 #include "scene/resources/2d/skeleton/skeleton_modification_2d_twoboneik.h"
 #include "scene/resources/2d/skeleton/skeleton_modification_stack_2d.h"
+#include "scene/resources/2d/sprite_set.h"
+#include "scene/resources/2d/sprite_set_entry.h"
 #include "scene/resources/2d/waypoint_graph_2d.h"
 #ifndef DISABLE_DEPRECATED
 #include "scene/2d/parallax_background.h"
@@ -724,6 +739,9 @@ void register_scene_types() {
 	GDREGISTER_CLASS(ScrollContainer);
 	GDREGISTER_CLASS(PanelContainer);
 	GDREGISTER_CLASS(FlexContainer);
+	GDREGISTER_CLASS(ResponsiveRule);
+	GDREGISTER_CLASS(ResponsiveContainer);
+	GDREGISTER_CLASS(SafeAreaContainer);
 	GDREGISTER_CLASS(FlowContainer);
 	GDREGISTER_CLASS(HFlowContainer);
 	GDREGISTER_CLASS(VFlowContainer);
@@ -786,6 +804,11 @@ void register_scene_types() {
 	GDREGISTER_CLASS(TimeSpanPicker); // Fork: a duration with one number field per unit (#2103).
 	GDREGISTER_CLASS(TimeSpanPickerButton); // Fork: a button that opens the TimeSpanPicker in a popup (#2109).
 	GDREGISTER_CLASS(TimeSpanDialog); // Fork: ConfirmationDialog around TimeSpanPicker (#2112).
+	GDREGISTER_CLASS(PaintCanvas); // Fork: shows a PaintPicture and lets the player paint on it (#940).
+	GDREGISTER_INTERNAL_CLASS(PaintSlider); // Fork: slider with name and value, a part of PaintToolbar (#940).
+	GDREGISTER_CLASS(PaintToolbar); // Fork: tools, color and brush of a PaintCanvas (#940).
+	GDREGISTER_CLASS(PaintLayerPanel); // Fork: the layers of the picture of a PaintCanvas (#940).
+	GDREGISTER_CLASS(PaintEditor); // Fork: toolbar, canvas, layers and undo in one control (#940).
 	GDREGISTER_INTERNAL_CLASS(PickerCalendar); // Fork: one month of days, a part of DateTimePicker (#2428).
 	GDREGISTER_CLASS(DateTimePicker); // Fork: a date and a time with a calendar and number fields (#2430).
 	GDREGISTER_CLASS(DateTimePickerButton); // Fork: a button that opens the DateTimePicker in a popup (#2431).
@@ -1070,10 +1093,14 @@ void register_scene_types() {
 	GDREGISTER_CLASS(Node2D);
 	GDREGISTER_CLASS(CanvasGroup);
 	GDREGISTER_CLASS(Mask2D);
+	GDREGISTER_CLASS(SpriteSetEntry);
+	GDREGISTER_CLASS(SpriteSet);
+	GDREGISTER_CLASS(PlacedSprites);
 	GDREGISTER_CLASS(CPUParticles2D);
 	GDREGISTER_CLASS(GPUParticles2D);
 	GDREGISTER_CLASS(Sprite2D);
 	GDREGISTER_CLASS(AnimatedSprite2D);
+	GDREGISTER_CLASS(SpriteLayer);
 	GDREGISTER_CLASS(Marker2D);
 	GDREGISTER_CLASS(Line2D);
 	GDREGISTER_CLASS(TexturePath2D);
@@ -1233,6 +1260,10 @@ void register_scene_types() {
 	GDREGISTER_CLASS(CameraTexture);
 	GDREGISTER_CLASS(ExternalTexture);
 	GDREGISTER_CLASS(DrawableTexture2D);
+	GDREGISTER_CLASS(PaintBrush);
+	GDREGISTER_CLASS(PaintLayer);
+	GDREGISTER_CLASS(PaintPicture);
+	GDREGISTER_CLASS(PaintStep);
 	GDREGISTER_VIRTUAL_CLASS(TextureLayered);
 	GDREGISTER_ABSTRACT_CLASS(ImageTextureLayered);
 	GDREGISTER_VIRTUAL_CLASS(Texture3D);

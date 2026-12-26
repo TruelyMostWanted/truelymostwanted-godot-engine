@@ -34,6 +34,7 @@
 #include "core/config/project_settings.h"
 #include "core/input/input.h"
 #include "core/io/resource_loader.h"
+#include "core/math/geometry_2d.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/keyboard.h"
@@ -73,6 +74,7 @@
 #include "scene/gui/flow_container.h"
 #include "scene/gui/grid_container.h"
 #include "scene/gui/rich_text_label.h"
+#include "scene/gui/safe_area_container.h"
 #include "scene/gui/separator.h"
 #include "scene/gui/split_container.h"
 #include "scene/gui/subviewport_container.h"
@@ -2505,6 +2507,52 @@ void CanvasItemEditor::_draw_locks_and_groups(Node *p_node, const Transform2D &p
 	}
 }
 
+// The test notch of the project settings as a striped part of the window. A game never shows it.
+static void draw_test_notch(Control *p_viewport, const Transform2D &p_transform) {
+	const Vector4i margins = SafeAreaContainer::get_test_margins();
+	if (margins == Vector4i()) {
+		return;
+	}
+	const Size2 window = Size2(GLOBAL_GET("display/window/size/viewport_width"), GLOBAL_GET("display/window/size/viewport_height"));
+	const real_t middle = window.height - margins.y - margins.w;
+	const Rect2 parts[4] = {
+		Rect2(0, 0, margins.x, window.height),
+		Rect2(window.width - margins.z, 0, margins.z, window.height),
+		Rect2(margins.x, 0, window.width - margins.x - margins.z, margins.y),
+		Rect2(margins.x, margins.y + middle, window.width - margins.x - margins.z, margins.w),
+	};
+
+	// Drawn over the game and not over the editor, so the colors do not come from the theme, like the ones of MarginContainer.
+	const Color back_color = Color(0.85, 0.64, 0.25, 0.2);
+	const Color stripe_color = Color(0.85, 0.64, 0.25, 0.625);
+	const real_t period = 15 * EDSCALE;
+	const real_t stripe = 8 * EDSCALE;
+	const Point2 origin = p_transform.get_origin();
+	for (const Rect2 &part : parts) {
+		if (!part.has_area()) {
+			continue;
+		}
+		const Rect2 rect = p_transform.xform(part).intersection(Rect2(Point2(), p_viewport->get_size()));
+		if (!rect.has_area()) {
+			continue;
+		}
+		p_viewport->draw_rect(rect, back_color);
+
+		// Falling stripes. They start at the corner of the window, so they go on from one part to the next and stay while panning.
+		const Point2 end = rect.get_end();
+		const Vector<Point2> corners = { rect.position, Point2(end.x, rect.position.y), end, Point2(rect.position.x, end.y) };
+		const real_t last = end.y - rect.position.x;
+		const real_t phase = origin.y - origin.x;
+		for (real_t y = phase + Math::floor((rect.position.y - end.x - phase) / period) * period; y < last; y += period) {
+			// y is where the stripe crosses x = 0.
+			const Vector<Point2> band = { Point2(rect.position.x, rect.position.x + y), Point2(end.x, end.x + y), Point2(end.x, end.x + y + stripe), Point2(rect.position.x, rect.position.x + y + stripe) };
+			for (const Vector<Point2> &polygon : Geometry2D::intersect_polygons(band, corners)) {
+				p_viewport->draw_colored_polygon(polygon, stripe_color);
+			}
+		}
+	}
+}
+
 void CanvasItemEditor::_draw_viewport() {
 	// Update the transform
 	transform = Transform2D();
@@ -2518,6 +2566,12 @@ void CanvasItemEditor::_draw_viewport() {
 	if (EditorNode::get_singleton()->get_edited_scene()) {
 		_draw_locks_and_groups(EditorNode::get_singleton()->get_edited_scene());
 		_draw_invisible_nodes_positions(EditorNode::get_singleton()->get_edited_scene());
+	}
+	for (const KeyValue<ObjectID, Object *> &E : editor_selection->get_selection()) {
+		if (ObjectDB::get_instance<SafeAreaContainer>(E.key)) {
+			draw_test_notch(viewport, transform);
+			break;
+		}
 	}
 	_draw_selection();
 
@@ -2610,6 +2664,7 @@ void CanvasItemEditor::_update_editor_settings() {
 
 void CanvasItemEditor::_project_settings_changed() {
 	EditorNode::get_singleton()->get_scene_root()->set_snap_controls_to_pixels(GLOBAL_GET("gui/common/snap_controls_to_pixels"));
+	viewport->queue_redraw(); // The test notch and the size of the window.
 }
 
 void CanvasItemEditor::_notification(int p_what) {

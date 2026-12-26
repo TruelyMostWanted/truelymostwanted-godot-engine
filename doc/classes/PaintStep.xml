@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PaintStep" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		One finished change of a picture that can be taken back.
+	</brief_description>
+	<description>
+		The paint controls make a step for everything the player does: a stroke, a fill, a moved layer. Give it to an [UndoRedo], and the player has an undo button.
+		[codeblocks]
+		[gdscript]
+		var undo_redo := UndoRedo.new()
+
+		func _on_step_finished(step: PaintStep) -&gt; void:
+			undo_redo.create_action(step.get_action_name())
+			undo_redo.add_do_method(step.apply)
+			undo_redo.add_undo_method(step.revert)
+			undo_redo.commit_action(false)
+
+		func _exit_tree() -&gt; void:
+			undo_redo.free()
+		[/gdscript]
+		[csharp]
+		private readonly UndoRedo _undoRedo = new();
+
+		private void OnStepFinished(PaintStep step)
+		{
+			_undoRedo.CreateAction(name: step.GetActionName());
+			_undoRedo.AddDoMethod(callable: Callable.From(action: step.Apply));
+			_undoRedo.AddUndoMethod(callable: Callable.From(action: step.Revert));
+			_undoRedo.CommitAction(execute: false);
+		}
+
+		public override void _ExitTree()
+		{
+			_undoRedo.Free();
+		}
+		[/csharp]
+		[/codeblocks]
+		The change is already visible when the step arrives, so commit with [code]false[/code]. Take steps back in reverse order, as [UndoRedo] does. In another order, old pixels come back over newer ones.
+		A step keeps only the changed blocks of 64 x 64 pixels, compressed. Use it on the thread that changes the picture.
+		[b]Note:[/b] A step made with [code]new()[/code] is empty and does nothing.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="apply">
+			<return type="void" />
+			<description>
+				Does the change again. Called twice, the result is the same.
+			</description>
+		</method>
+		<method name="get_action_name" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns what happened, such as [code]Brush Stroke[/code], [code]Fill[/code] or [code]Move Layer[/code], for a button or a list. It is the English text, translate it with [method Object.tr].
+			</description>
+		</method>
+		<method name="get_memory_usage" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the bytes this step needs. A removed layer counts, because only the step still keeps it.
+			</description>
+		</method>
+		<method name="revert">
+			<return type="void" />
+			<description>
+				Takes the change back. Called twice, the result is the same.
+			</description>
+		</method>
+	</methods>
+</class>

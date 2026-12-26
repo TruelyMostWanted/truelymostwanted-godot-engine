@@ -623,6 +623,12 @@
 /modules/binary_layout/doc_classes/          @TruelyMostWanted @godotengine/documentation
 /modules/binary_layout/editor/               @TruelyMostWanted @godotengine/editor
 /modules/binary_layout/tests/                @TruelyMostWanted @godotengine/tests
+/modules/animated_image/                      @TruelyMostWanted
+/modules/animated_image/**/*.py               @TruelyMostWanted @godotengine/buildsystem
+/modules/animated_image/**/SCsub              @TruelyMostWanted @godotengine/buildsystem
+/modules/animated_image/doc_classes/          @TruelyMostWanted @godotengine/documentation
+/modules/animated_image/editor/               @TruelyMostWanted @godotengine/editor
+/modules/animated_image/tests/                @TruelyMostWanted @godotengine/tests
 /modules/parquet/                            @TruelyMostWanted
 /modules/parquet/**/*.py                     @TruelyMostWanted @godotengine/buildsystem
 /modules/parquet/**/SCsub                    @TruelyMostWanted @godotengine/buildsystem
