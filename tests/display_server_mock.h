@@ -51,6 +51,11 @@ private:
 	String clipboard_text;
 	String primary_clipboard_text;
 
+	bool text_to_speech = false;
+	PackedStringArray spoken_texts;
+	bool speech_interrupted = false;
+	bool screen_reader_active = false;
+
 	static Vector<String> get_rendering_drivers_func();
 	static DisplayServer *create_func(const String &p_rendering_driver, DisplayServerEnums::WindowMode p_mode, DisplayServerEnums::VSyncMode p_vsync_mode, uint32_t p_flags, const Vector2i *p_position, const Vector2i &p_resolution, int p_screen, DisplayServerEnums::Context p_context, int64_t p_parent_window, Error &r_error);
 
@@ -108,6 +113,22 @@ public:
 	virtual void window_set_window_event_callback(const Callable &p_callable, DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) override {
 		event_callback = p_callable;
 	}
+
+	// Off at first, so that nothing is spoken. While it is on, the texts are only recorded.
+	void set_text_to_speech(bool p_enabled) {
+		text_to_speech = p_enabled;
+		spoken_texts.clear();
+		speech_interrupted = false;
+	}
+	PackedStringArray get_spoken_texts() const { return spoken_texts; }
+	bool is_speech_interrupted() const { return speech_interrupted; }
+	virtual void tts_speak(const String &p_text, const String &p_voice, int p_volume = 50, float p_pitch = 1.0f, float p_rate = 1.0f, int64_t p_utterance_id = 0, bool p_interrupt = false) override {
+		spoken_texts.push_back(p_text);
+		speech_interrupted = speech_interrupted || p_interrupt;
+	}
+
+	void set_screen_reader_active(bool p_active) { screen_reader_active = p_active; }
+	virtual int accessibility_screen_reader_active() const override { return screen_reader_active ? 1 : 0; }
 
 	static void register_mock_driver() {
 		register_create_function("mock", create_func, get_rendering_drivers_func);

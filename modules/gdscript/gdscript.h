@@ -34,6 +34,7 @@
 
 #include "core/debugger/engine_debugger.h"
 #include "core/debugger/script_debugger.h"
+#include "core/debugger/test_info.h"
 #include "core/doc_data.h"
 #include "core/object/script_language.h"
 
@@ -99,6 +100,7 @@ class GDScript : public Script {
 	HashMap<StringName, Ref<GDScript>> subclasses;
 	HashMap<StringName, MethodInfo> _signals;
 	Dictionary rpc_config;
+	Vector<TestInfo> tests; // Only tests of the current class, in file order. The path is not stored.
 
 public:
 	struct LambdaInfo {
@@ -325,6 +327,9 @@ public:
 
 	virtual void get_constants(HashMap<StringName, Variant> *r_constants) override;
 	virtual void get_members(HashSet<StringName> *r_members) override;
+
+	virtual void get_test_list(Vector<TestInfo> *r_tests) const override;
+	virtual Ref<RefCounted> call_test(Object *p_object, const StringName &p_function, const Callable &p_finished) override;
 
 	virtual const Variant get_rpc_config() const override;
 

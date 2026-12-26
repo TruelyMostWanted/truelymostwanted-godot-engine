@@ -1008,6 +1008,29 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_stylebox(SceneStringName(panel), "AchievementPopup", make_flat_stylebox(style_popup_color, 4, 4, 4, 4));
 	theme->set_constant("margin", "AchievementPopup", Math::round(16 * scale));
 
+	// ToastView (fork, #2570).
+	theme->set_color("info_color", "ToastView", Color(0.55, 0.75, 1));
+	theme->set_color("success_color", "ToastView", Color(0.45, 0.85, 0.5));
+	theme->set_color("warning_color", "ToastView", Color(1, 0.85, 0.35));
+	theme->set_color("error_color", "ToastView", Color(1, 0.45, 0.45));
+	theme->set_color("title_color", "ToastView", Color(1, 1, 1));
+	theme->set_color(SceneStringName(font_color), "ToastView", control_font_color);
+	theme->set_constant("max_width", "ToastView", Math::round(400 * scale));
+	theme->set_constant("max_text_lines", "ToastView", 3);
+	theme->set_constant("separation", "ToastView", Math::round(6 * scale));
+	theme->set_constant("margin", "ToastView", Math::round(16 * scale));
+	theme->set_constant("icon_size", "ToastView", Math::round(24 * scale));
+	theme->set_constant("stripe_width", "ToastView", Math::round(4 * scale));
+	theme->set_font("title_font", "ToastView", Ref<Font>());
+	theme->set_font(SceneStringName(font), "ToastView", Ref<Font>());
+	theme->set_font_size("title_font_size", "ToastView", -1);
+	theme->set_font_size(SceneStringName(font_size), "ToastView", -1);
+	theme->set_icon("info", "ToastView", icons["toast_info"]);
+	theme->set_icon("success", "ToastView", icons["toast_success"]);
+	theme->set_icon("warning", "ToastView", icons["toast_warning"]);
+	theme->set_icon("error", "ToastView", icons["toast_error"]);
+	theme->set_stylebox(SceneStringName(panel), "ToastView", make_flat_stylebox(Color(0.25, 0.25, 0.25), 10, 8, 12, 8));
+
 	// CommandConsole (fork, #650).
 	theme->set_stylebox(SceneStringName(panel), "CommandConsole", make_flat_stylebox(Color(0, 0, 0, 0.8), 8, 8, 8, 8, 0));
 	theme->set_font(SceneStringName(font), "CommandConsole", Ref<Font>());

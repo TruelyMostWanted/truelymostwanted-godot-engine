@@ -76,6 +76,8 @@ void update_godot_api_cache(const ManagedCallbacks &p_managed_callbacks) {
 	CHECK_CALLBACK_NOT_NULL(ScriptManagerBridge, GetPropertyDefaultValues);
 	CHECK_CALLBACK_NOT_NULL(ScriptManagerBridge, CallStatic);
 	CHECK_CALLBACK_NOT_NULL(ScriptManagerBridge, CallStaticWithTrampoline);
+	CHECK_CALLBACK_NOT_NULL(ScriptManagerBridge, GetTestList);
+	CHECK_CALLBACK_NOT_NULL(ScriptManagerBridge, CallTest);
 	CHECK_CALLBACK_NOT_NULL(CSharpInstanceBridge, Call);
 	CHECK_CALLBACK_NOT_NULL(CSharpInstanceBridge, Set);
 	CHECK_CALLBACK_NOT_NULL(CSharpInstanceBridge, Get);

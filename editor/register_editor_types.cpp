@@ -98,6 +98,7 @@
 #include "editor/inspector/audio_device_property.h"
 #include "editor/inspector/audio_stream_info_editor_plugin.h"
 #include "editor/inspector/clock_inspector_plugin.h"
+#include "editor/inspector/color_token_theme_editor_plugin.h"
 #include "editor/inspector/data_file_inspector_plugin.h"
 #include "editor/inspector/editor_context_menu_plugin.h"
 #include "editor/inspector/editor_resource_picker.h"
@@ -118,6 +119,7 @@
 #include "editor/scene/2d/line_2d_editor_plugin.h"
 #include "editor/scene/2d/particles_2d_editor_plugin.h"
 #include "editor/scene/2d/path_2d_editor_plugin.h"
+#include "editor/scene/2d/path_graph_2d_editor_plugin.h"
 #include "editor/scene/2d/physics/cast_2d_editor_plugin.h"
 #include "editor/scene/2d/physics/collision_chunk_2d_editor_plugin.h"
 #include "editor/scene/2d/physics/collision_polygon_2d_editor_plugin.h"
@@ -155,6 +157,7 @@
 #include "editor/scene/packed_scene_editor_plugin.h"
 #include "editor/scene/resource_preloader_editor_plugin.h"
 #include "editor/scene/sprite_frames_editor_plugin.h"
+#include "editor/scene/texture/audio_spectrum_texture_editor_plugin.h"
 #include "editor/scene/texture/bit_map_editor_plugin.h"
 #include "editor/scene/texture/gradient_texture_2d_editor_plugin.h"
 #include "editor/scene/texture/sprite_sheet_editor_plugin.h"
@@ -167,6 +170,7 @@
 #include "editor/script/script_editor_plugin.h"
 #include "editor/script/syntax_highlighters.h"
 #include "editor/settings/cheat_codes_settings_editor.h"
+#include "editor/settings/color_tokens_editor.h"
 #include "editor/settings/editor_command_palette.h"
 #include "editor/settings/editor_feature_profile.h"
 #include "editor/settings/editor_settings.h"
@@ -251,6 +255,7 @@ void register_editor_types() {
 	GDREGISTER_INTERNAL_CLASS(DataDeserializeFromDialog);
 	GDREGISTER_INTERNAL_CLASS(CheatCodesSettingsEditor); // Fork: the Project Settings tab "Cheat Codes" (#647).
 	GDREGISTER_INTERNAL_CLASS(LocalizationSettingsEditor); // Fork: the Project Settings tab "Localization" (#756).
+	GDREGISTER_INTERNAL_CLASS(ColorTokensEditor); // Fork: the Project Settings tab "Colors" (#938).
 	GDREGISTER_INTERNAL_CLASS(PreloadsSettingsEditor); // Fork: the Project Settings tab "Preloads" (#757).
 	GDREGISTER_INTERNAL_CLASS(EditorDataDocument); // Fork: one data file with View Mode and Edit Mode (#871).
 	GDREGISTER_INTERNAL_CLASS(FileDataTablesDock); // Fork: the Tables dock of data files (#873).
@@ -299,7 +304,9 @@ void register_editor_types() {
 	EditorPlugins::add_by_type<AudioBusSettingsEditorPlugin>();
 	EditorPlugins::add_by_type<AudioDeviceEditorPlugin>();
 	EditorPlugins::add_by_type<ClockEditorPlugin>();
+	EditorPlugins::add_by_type<ColorTokenThemeEditorPlugin>();
 	EditorPlugins::add_by_type<InputActionEditorPlugin>();
+	EditorPlugins::add_by_type<AudioSpectrumTextureEditorPlugin>();
 	EditorPlugins::add_by_type<AudioStreamRandomizerEditorPlugin>();
 	EditorPlugins::add_by_type<AudioStreamInfoEditorPlugin>();
 	EditorPlugins::add_by_type<BitMapEditorPlugin>();
@@ -346,6 +353,7 @@ void register_editor_types() {
 	EditorPlugins::add_by_type<LightOccluder2DEditorPlugin>();
 	EditorPlugins::add_by_type<Line2DEditorPlugin>();
 	EditorPlugins::add_by_type<Path2DEditorPlugin>();
+	EditorPlugins::add_by_type<PathGraph2DEditorPlugin>();
 	EditorPlugins::add_by_type<Polygon2DEditorPlugin>();
 	EditorPlugins::add_by_type<Skeleton2DEditorPlugin>();
 	EditorPlugins::add_by_type<Sprite2DEditorPlugin>();

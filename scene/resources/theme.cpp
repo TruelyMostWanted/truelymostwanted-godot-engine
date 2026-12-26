@@ -120,6 +120,9 @@ bool Theme::_get(const StringName &p_name, Variant &r_ret) const {
 }
 
 void Theme::_get_property_list(List<PropertyInfo> *p_list) const {
+	if (!_is_listing_items()) {
+		return;
+	}
 	List<PropertyInfo> list;
 
 	// Type variations.
@@ -1894,7 +1897,7 @@ void Theme::_emit_theme_changed(bool p_notify_list_changed) {
 		return;
 	}
 
-	if (p_notify_list_changed) {
+	if (p_notify_list_changed && _is_listing_items()) {
 		notify_property_list_changed();
 	}
 	emit_changed();

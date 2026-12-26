@@ -1599,6 +1599,9 @@
 		<member name="ClassDB" type="ClassDB" setter="" getter="">
 			The [ClassDB] singleton.
 		</member>
+		<member name="ColorTokenServer" type="ColorTokenServer" setter="" getter="">
+			The [ColorTokenServer] singleton.
+		</member>
 		<member name="CommandServer" type="CommandServer" setter="" getter="">
 			The [CommandServer] singleton.
 		</member>
@@ -1807,6 +1810,9 @@
 		</member>
 		<member name="TimeServer" type="TimeServer" setter="" getter="">
 			The [TimeServer] singleton.
+		</member>
+		<member name="ToastServer" type="ToastServer" setter="" getter="">
+			The [ToastServer] singleton.
 		</member>
 		<member name="TranslationServer" type="TranslationServer" setter="" getter="">
 			The [TranslationServer] singleton.
