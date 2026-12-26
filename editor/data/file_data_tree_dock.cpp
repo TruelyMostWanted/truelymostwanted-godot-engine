@@ -1340,7 +1340,13 @@ void FileDataTreeDock::file_moved(const String &p_old_file, const String &p_new_
 			replaced = i;
 		}
 	}
-	if (p_old_file.is_empty() || moved < 0) {
+	if (p_old_file.is_empty()) {
+		return;
+	}
+	if (moved < 0) {
+		if (replaced >= 0 && open_files[replaced].listed_path == p_new_file) {
+			_close_file(replaced); // Overwritten by a file that is not listed here.
+		}
 		return;
 	}
 	open_files[moved].listed_path = p_new_file;

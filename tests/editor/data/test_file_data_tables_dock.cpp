@@ -809,6 +809,58 @@ TEST_CASE("[FileDataTablesDock][FileDataTreeDock][SceneTree][Editor] A text file
 	CHECK(docks.tree_dock->get_open_file_count() == 1);
 }
 
+TEST_CASE("[FileDataTablesDock][FileDataTreeDock][SceneTree][Editor] A text file moved over one that only the other dock lists closes that one (#3106)") {
+	bool tables_first = false;
+	SUBCASE("The Tables dock hears the signal first") {
+		tables_first = true;
+	}
+	SUBCASE("The Tree dock hears the signal first") {}
+	TextFileDocks docks;
+	// The Tables dock lists only b.json, the Tree dock only c.json, and c.json is moved over b.json.
+	FileDataTablesDock *tables = docks.scope.dock;
+	FileDataTreeDock *tree = docks.tree_dock;
+	const String c_path = docks.folder.path_join("c.json");
+	const Ref<Resource> c = docks.open(c_path);
+	tables->file_removed(docks.a_path);
+	tables->file_removed(c_path);
+	tree->file_removed(docks.a_path);
+	tree->file_removed(docks.b_path);
+	DockScope::flush();
+	REQUIRE(tables->get_open_file_count() == 2);
+	REQUIRE(tree->get_open_file_count() == 1);
+
+	REQUIRE(DirAccess::remove_absolute(docks.b_path) == OK);
+	REQUIRE(DirAccess::rename_absolute(c_path, docks.b_path) == OK);
+	if (tables_first) {
+		tables->file_moved(c_path, docks.b_path);
+	}
+	tree->file_moved(c_path, docks.b_path);
+	if (!tables_first) {
+		tables->file_moved(c_path, docks.b_path);
+	}
+	DockScope::flush();
+	CHECK(c->get_path() == docks.b_path);
+	CHECK(tables->get_open_file_count() == 1); // The one of the DockScope.
+	CHECK(tree->get_open_file_count() == 1);
+
+	// The other way round: a.json, open only in the Tables dock, is moved over the file of the Tree dock.
+	tables->edit(docks.a);
+	DockScope::flush();
+	REQUIRE(DirAccess::remove_absolute(docks.b_path) == OK);
+	REQUIRE(DirAccess::rename_absolute(docks.a_path, docks.b_path) == OK);
+	if (!tables_first) {
+		tree->file_moved(docks.a_path, docks.b_path);
+	}
+	tables->file_moved(docks.a_path, docks.b_path);
+	if (tables_first) {
+		tree->file_moved(docks.a_path, docks.b_path);
+	}
+	DockScope::flush();
+	CHECK(docks.a->get_path() == docks.b_path);
+	CHECK(tables->get_open_file_count() == 2);
+	CHECK(tree->get_open_file_count() == 0);
+}
+
 TEST_CASE("[FileDataTablesDock][FileDataTreeDock][SceneTree][Editor] A text file moved over a listed one takes its place in both docks (#3106)") {
 	TextFileDocks docks;
 	REQUIRE(DirAccess::remove_absolute(docks.b_path) == OK);

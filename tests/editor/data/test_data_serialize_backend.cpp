@@ -1486,6 +1486,39 @@ TEST_CASE("[Editor][SceneTree][DataSerializeSettingsPopup] A refused separator i
 	CHECK(scope.options->get("separator") == Variant(";"));
 }
 
+TEST_CASE("[Editor][SceneTree][DataSerializeSettingsPopup] A refused separator stays named after Save As and a failed Load (#3106)") {
+	const DataSerializeBackend::Format *csv = DataSerializeBackend::find_format("CSV");
+	if (!csv) {
+		return; // Without the csv module.
+	}
+	SettingsPopupScope scope(*csv);
+	const auto is_named = [&]() {
+		for (const Variant &node : scope.popup->find_children("*", "Label", true, false)) {
+			const Label *label = Object::cast_to<Label>(node);
+			if (label->is_visible() && label->get_text().contains("Separator does not take this value.")) {
+				return true;
+			}
+		}
+		return false;
+	};
+	const TypedArray<Node> dialogs = scope.popup->find_children("*", "EditorFileDialog", true, false); // Save As..., Load...
+	REQUIRE(dialogs.size() == 2);
+	const String path = TestUtils::get_temp_path("refused_separator_options.tres");
+	ERR_PRINT_OFF;
+	scope.type("separator", ";;");
+	ERR_PRINT_ON;
+	Object::cast_to<Node>(dialogs[0])->emit_signal("file_selected", path);
+	CHECK(FileAccess::exists(path));
+	CHECK(is_named());
+	CHECK(scope.popup->get_ok_button()->is_disabled());
+	DirAccess::remove_absolute(path);
+	ERR_PRINT_OFF;
+	Object::cast_to<Node>(dialogs[1])->emit_signal("file_selected", path); // Gone.
+	ERR_PRINT_ON;
+	CHECK(is_named());
+	CHECK(scope.popup->get_ok_button()->is_disabled());
+}
+
 TEST_CASE("[Editor][DataSerializeAsDialog] A format without options has no Settings and passes null (#869 M12)") {
 	DataSerializeBackend::Format fake;
 	fake.name = "No Options";

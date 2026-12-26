@@ -85,7 +85,8 @@ class DataSerializeSettingsPopup : public ConfirmationDialog {
 	void _selection_pressed(int p_index);
 	void _defaults_toggled(bool p_on);
 	void _field_changed(const Variant &p_signal_value, int p_index);
-	void _update_refused(); // The error line names a refused value, and OK waits until it is corrected.
+	// The error line shows the message and names a refused value; OK waits until that one is corrected.
+	void _update_refused(const String &p_message = String());
 	void _custom_action(const String &p_action);
 	void _save_as_selected(const String &p_path);
 	void _load_selected(const String &p_path);

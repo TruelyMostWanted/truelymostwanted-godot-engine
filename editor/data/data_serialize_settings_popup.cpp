@@ -262,17 +262,17 @@ void DataSerializeSettingsPopup::_field_changed(const Variant &, int p_index) {
 	_update_refused();
 }
 
-void DataSerializeSettingsPopup::_update_refused() {
-	String message;
+void DataSerializeSettingsPopup::_update_refused(const String &p_message) {
+	String refused;
 	for (const Field &field : fields) {
 		if (field.refused) {
-			message = vformat(TTR("%s does not take this value."), String(field.property).capitalize());
+			refused = vformat(TTR("%s does not take this value."), String(field.property).capitalize());
 			break;
 		}
 	}
-	error_label->set_text(message);
-	error_label->set_visible(!message.is_empty());
-	get_ok_button()->set_disabled(!message.is_empty());
+	error_label->set_text(p_message.is_empty() || refused.is_empty() ? p_message + refused : p_message + "\n" + refused);
+	error_label->set_visible(!error_label->get_text().is_empty());
+	get_ok_button()->set_disabled(!refused.is_empty());
 }
 
 void DataSerializeSettingsPopup::_defaults_toggled(bool p_on) {
@@ -332,15 +332,13 @@ void DataSerializeSettingsPopup::_save_as_selected(const String &p_path) {
 	const Ref<Resource> shown = use_defaults ? defaults : custom;
 	ERR_FAIL_COND(shown.is_null());
 	const Error err = ResourceSaver::save(make_saved(shown, resolved), p_path);
-	error_label->set_text(err == OK ? String() : vformat(TTR("Cannot save \"%s\"."), p_path.get_file()));
-	error_label->set_visible(!error_label->get_text().is_empty());
+	_update_refused(err == OK ? String() : vformat(TTR("Cannot save \"%s\"."), p_path.get_file()));
 }
 
 void DataSerializeSettingsPopup::_load_selected(const String &p_path) {
 	String message;
 	const Error err = load_into(custom, p_path, message);
-	error_label->set_text(message);
-	error_label->set_visible(!error_label->get_text().is_empty());
+	_update_refused(message);
 	if (err != OK) {
 		return;
 	}
