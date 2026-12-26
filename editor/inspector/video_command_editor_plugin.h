@@ -31,32 +31,8 @@
 #pragma once
 
 #include "editor/inspector/command_inspector_plugin.h"
-#include "editor/inspector/editor_properties.h"
 #include "editor/plugins/editor_plugin.h"
 #include "scene/resources/video_command.h"
-
-class Label;
-
-// One row of a list of `VideoCommand` (#1602): the command, and its `command_name` at the right.
-class EditorPropertyVideoCommand : public EditorPropertyResource {
-	GDCLASS(EditorPropertyVideoCommand, EditorPropertyResource);
-
-	Label *name_label = nullptr;
-	Ref<VideoCommand> shown_command;
-
-	void _update_name();
-
-protected:
-	void _notification(int p_what);
-
-public:
-	// Shows the name, as wide as it is. A long one leaves room for the command.
-	static void show_name(Label *p_label, const String &p_name);
-
-	virtual void update_property() override;
-
-	EditorPropertyVideoCommand();
-};
 
 // The inspector of a `VideoCommand` and the rows of a list of them (#1602).
 class EditorInspectorPluginVideoCommand : public EditorInspectorPluginCommand {

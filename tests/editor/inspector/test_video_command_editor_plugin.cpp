@@ -115,12 +115,12 @@ TEST_CASE("[Editor][SceneTree][VideoCommand] REQ-20: The name at the right of a 
 	SceneTree::get_singleton()->get_root()->add_child(label);
 	for (const char *name : { "skip", "film_3", "to_credits", "voice_down" }) {
 		CAPTURE(name);
-		EditorPropertyVideoCommand::show_name(label, name);
+		EditorPropertyCommand::show_name(label, name);
 		label->set_size(label->get_combined_minimum_size()); // As the row does.
 		const float needed = label->get_theme_font("font")->get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, label->get_theme_font_size("font_size")).x;
 		CHECK(label->get_size().x - margins->get_minimum_size().x >= needed);
 	}
-	EditorPropertyVideoCommand::show_name(label, "");
+	EditorPropertyCommand::show_name(label, "");
 	CHECK_FALSE(label->is_visible());
 	memdelete(label);
 }

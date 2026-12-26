@@ -34,7 +34,7 @@
 #include "editor/plugins/editor_plugin.h"
 #include "scene/audio/audio_command.h"
 
-// The list of commands of an `AudioCommand` in the Inspector (#1589): each entry says in its tooltip what it does and where it works.
+// The inspector of an `AudioCommand` and the rows of a list of them (#1589). Each entry of its list of commands says in its tooltip what it does and where it works.
 class EditorInspectorPluginAudioCommand : public EditorInspectorPluginCommand {
 	GDCLASS(EditorInspectorPluginAudioCommand, EditorInspectorPluginCommand);
 
