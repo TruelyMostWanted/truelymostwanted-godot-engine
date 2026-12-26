@@ -57,6 +57,8 @@ TEST_FORCE_LINK(test_screenshot_overlay_server)
 #include "tests/test_tools.h"
 #include "tests/test_utils.h"
 
+#include "modules/modules_enabled.gen.h" // IWYU pragma: keep. Needed for MODULE_TEXT_SERVER_FB_ENABLED and MODULE_TEXT_SERVER_ADV_ENABLED definitions.
+
 #ifndef ADVANCED_GUI_DISABLED
 #include "scene/gui/rich_text_label.h"
 #endif // ADVANCED_GUI_DISABLED
@@ -466,6 +468,8 @@ static Rect2i _get_changed_rect(const Ref<Image> &p_before, const Ref<Image> &p_
 	return end.x > begin.x ? Rect2i(begin, end - begin) : Rect2i();
 }
 
+// Without a text server, a text has no letters and no size.
+#if defined(MODULE_TEXT_SERVER_FB_ENABLED) || defined(MODULE_TEXT_SERVER_ADV_ENABLED)
 static int _count_white_pixels(const Ref<Image> &p_image, const Rect2i &p_rect) {
 	int count = 0;
 	for (int y = p_rect.position.y; y < p_rect.get_end().y; y++) {
@@ -476,6 +480,7 @@ static int _count_white_pixels(const Ref<Image> &p_image, const Rect2i &p_rect) 
 	}
 	return count;
 }
+#endif // MODULE_TEXT_SERVER_FB_ENABLED || MODULE_TEXT_SERVER_ADV_ENABLED
 
 static void _set_eight_lines(const OwnServer &p_server) {
 	p_server->set_text("Carrot Farm 1.4.2\nTruely 0.4.0, Godot 4.8-stable\nAMD Ryzen 7 7800X3D 8-Core Processor (16 threads)\nNVIDIA GeForce RTX 4070\n31.15 GiB memory\n2026-12-20 18:44:07");
@@ -483,6 +488,7 @@ static void _set_eight_lines(const OwnServer &p_server) {
 	p_server->line_set("Seed", 48151623);
 }
 
+#if defined(MODULE_TEXT_SERVER_FB_ENABLED) || defined(MODULE_TEXT_SERVER_ADV_ENABLED)
 static Vector<String> _make_row_texts(const Vector<String> &p_lines, int p_font_size, bool p_one_line, const Size2 &p_max_size) {
 	Vector<String> texts;
 	const LocalVector<ScreenshotOverlayBox::Row> rows = ScreenshotOverlayBox::make_rows(p_lines, make_built_in_font(), p_font_size, p_one_line, p_max_size);
@@ -492,6 +498,7 @@ static Vector<String> _make_row_texts(const Vector<String> &p_lines, int p_font_
 	}
 	return texts;
 }
+#endif // MODULE_TEXT_SERVER_FB_ENABLED || MODULE_TEXT_SERVER_ADV_ENABLED
 
 TEST_CASE("[ScreenshotOverlayServer] REQ-9: The letters are readable on every background") {
 	OwnServer server;
@@ -500,6 +507,7 @@ TEST_CASE("[ScreenshotOverlayServer] REQ-9: The letters are readable on every ba
 		const Ref<Image> image = picture->duplicate();
 		REQUIRE(server->draw_overlay(image) == OK);
 
+#if defined(MODULE_TEXT_SERVER_FB_ENABLED) || defined(MODULE_TEXT_SERVER_ADV_ENABLED)
 		// The box is at the bottom left with a margin of 8 pixels. Its lowest rows have no letters.
 		const int y = 720 - 8 - 1;
 		float brightest = 0.0;
@@ -511,6 +519,7 @@ TEST_CASE("[ScreenshotOverlayServer] REQ-9: The letters are readable on every ba
 		}
 		CHECK_MESSAGE(1.05f / (brightest + 0.05f) >= 7.0f, "The contrast of white letters.");
 		CHECK_MESSAGE(_count_white_pixels(image, Rect2i(16, 540, 300, 160)) > 100, "The letters are white.");
+#endif // MODULE_TEXT_SERVER_FB_ENABLED || MODULE_TEXT_SERVER_ADV_ENABLED
 	}
 }
 
@@ -532,7 +541,9 @@ TEST_CASE("[ScreenshotOverlayServer] REQ-10: The letters follow the size of the 
 		const Rect2i rect = _get_changed_rect(before, image);
 		CHECK_MESSAGE(rect.has_area(), size);
 		CHECK_MESSAGE(rect.size.y <= size.y * 2 / 3, size);
+#if defined(MODULE_TEXT_SERVER_FB_ENABLED) || defined(MODULE_TEXT_SERVER_ADV_ENABLED)
 		CHECK_MESSAGE(_count_white_pixels(image, rect) > 10, size);
+#endif // MODULE_TEXT_SERVER_FB_ENABLED || MODULE_TEXT_SERVER_ADV_ENABLED
 	}
 }
 
@@ -561,6 +572,7 @@ TEST_CASE("[ScreenshotOverlayServer] REQ-11: Four corners and the size of the le
 	CHECK(rect.size.y > size.y * 3 / 2);
 }
 
+#if defined(MODULE_TEXT_SERVER_FB_ENABLED) || defined(MODULE_TEXT_SERVER_ADV_ENABLED)
 TEST_CASE("[ScreenshotOverlayServer] REQ-12: Long lines go on in the next row, too many end with dots") {
 	const Vector<String> eight_lines = { "Carrot Farm 1.4.2", "Truely 0.4.0, Godot 4.8-stable", "AMD Ryzen 7 7800X3D 8-Core Processor (16 threads)", "NVIDIA GeForce RTX 4070", "31.15 GiB memory", "2026-12-20 18:44:07", "Level: Forest", "Seed: 48151623" };
 	const Size2i small_size(320, 180);
@@ -588,6 +600,7 @@ TEST_CASE("[ScreenshotOverlayServer] REQ-12: Long lines go on in the next row, t
 	const Vector<String> cut_word = _make_row_texts({ long_word }, 16, false, Size2(200, 60));
 	CHECK_MESSAGE(cut_word[cut_word.size() - 1].ends_with("m ..."), "The dots fit into the row.");
 }
+#endif // MODULE_TEXT_SERVER_FB_ENABLED || MODULE_TEXT_SERVER_ADV_ENABLED
 
 TEST_CASE("[ScreenshotOverlayServer] REQ-14 and REQ-21: A script draws on any picture, without a window") {
 	OwnServer server;
@@ -624,7 +637,9 @@ TEST_CASE("[ScreenshotOverlayServer] REQ-18: Letters of other languages") {
 	server->set_text(String::utf8("Grünberg"));
 	const Ref<Image> umlaut = before->duplicate();
 	REQUIRE(server->draw_overlay(umlaut) == OK);
+#if defined(MODULE_TEXT_SERVER_FB_ENABLED) || defined(MODULE_TEXT_SERVER_ADV_ENABLED)
 	CHECK(_get_changed_rect(plain, umlaut).has_area());
+#endif // MODULE_TEXT_SERVER_FB_ENABLED || MODULE_TEXT_SERVER_ADV_ENABLED
 
 	// Which of these letters are there depends on the fonts of this computer.
 	ErrorDetector detector;
@@ -639,6 +654,7 @@ TEST_CASE("[ScreenshotOverlayServer] REQ-18: Letters of other languages") {
 	}
 }
 
+#if defined(MODULE_TEXT_SERVER_FB_ENABLED) || defined(MODULE_TEXT_SERVER_ADV_ENABLED)
 static int _count_red_pixels(const Ref<Image> &p_image) {
 	int count = 0;
 	for (int y = 0; y < p_image->get_height(); y++) {
@@ -707,6 +723,7 @@ TEST_CASE("[ScreenshotOverlayServer] REQ-18: Letters of a second font and colore
 	ScreenshotOverlayBox::draw(colored, { "XX" }, image_font, 1.0, false, CORNER_TOP_LEFT);
 	CHECK_MESSAGE(_count_red_pixels(colored) == 2 * 16 * 16, "Colored letters keep their colors.");
 }
+#endif // MODULE_TEXT_SERVER_FB_ENABLED || MODULE_TEXT_SERVER_ADV_ENABLED
 
 TEST_CASE("[ScreenshotOverlayServer] REQ-19: Size, format, mipmaps and HDR colors stay") {
 	OwnServer server;
@@ -747,6 +764,7 @@ TEST_CASE("[ScreenshotOverlayServer] REQ-20: Wrong pictures give an error and st
 	CHECK_FALSE(_get_changed_rect(before, small).has_area());
 }
 
+#if defined(MODULE_TEXT_SERVER_FB_ENABLED) || defined(MODULE_TEXT_SERVER_ADV_ENABLED)
 TEST_CASE("[ScreenshotOverlayServer] REQ-24: One line from left to right") {
 	const Vector<String> values = { "Carrot Farm 1.4.2", "", "NVIDIA GeForce RTX 4070", "2026-12-20 18:44:07", "Level: Forest" };
 	CHECK(_make_row_texts(values, 16, true, Size2(1248, 464)) == Vector<String>({ "Carrot Farm 1.4.2 | NVIDIA GeForce RTX 4070 | 2026-12-20 18:44:07 | Level: Forest" }));
@@ -777,6 +795,7 @@ TEST_CASE("[ScreenshotOverlayServer] REQ-24: One line from left to right") {
 	CHECK(line_rect.size.x > box_rect.size.x);
 	CHECK(line_rect.size.y < box_rect.size.y);
 }
+#endif // MODULE_TEXT_SERVER_FB_ENABLED || MODULE_TEXT_SERVER_ADV_ENABLED
 
 // A scene with a script that asks for values and takes a screenshot, as early as a script can.
 class TestScreenshotOverlayRoot : public Control {
