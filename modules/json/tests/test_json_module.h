@@ -1164,8 +1164,8 @@ struct ErrorCollector {
 	Vector<String> errors;
 	ErrorHandlerList handler;
 
-	static void collect(void *p_self, const char *, const char *, int, const char *p_error, const char *, bool, ErrorHandlerType) {
-		static_cast<ErrorCollector *>(p_self)->errors.push_back(String::utf8(p_error));
+	static void collect(void *p_self, const char *, const char *, int, const char *p_error, const char *p_message, bool, ErrorHandlerType) {
+		static_cast<ErrorCollector *>(p_self)->errors.push_back(String::utf8(p_message && *p_message ? p_message : p_error)); // The text a person reads, not the condition of ERR_FAIL_COND_MSG().
 	}
 	ErrorCollector() {
 		handler.errfunc = collect;
