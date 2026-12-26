@@ -14,11 +14,12 @@
 #
 # Changes: the first-parent commits since the previous release tag, truely-<truely>-*, truely-v* or the older
 # truely-godot* (without one: the last
-# 50), "[skip ci]" commits left out. Of the merge commits only feature merges count: a subject that
+# 50), "[skip ci]" commits left out. Of the merge commits only those of an issue count: a subject that
 # ends with "(#N)" and does not start with "Merge ", or the default merge subject of a
-# "<N>-feature-<name>" branch of this repository. The issue number "(#N)" at the end of each
-# subject is looked up with gh and grouped by category (Godot's topic groups) and type (Feature,
-# Enhancement, Bugfix) with the rules of .github/truely/changelog-categories.tsv.
+# "<N>-<kind>-<name>" branch of this repository (kinds: ISSUE_BRANCH). The issue number "(#N)" at the
+# end of each subject is looked up with gh (a pull request leads to the issue of its branch) and
+# grouped by category (Godot's topic groups) and type (Feature, Enhancement, Performance, Bugfix)
+# with the rules of .github/truely/changelog-categories.tsv.
 set -euo pipefail
 
 SHA="$(git rev-parse "$1^{commit}")"
@@ -51,17 +52,18 @@ fi
 declare -A seen=()
 order=()
 others=()
-# Default merge subjects of a feature branch (by gh or GitHub, or a local merge into the engine branch).
-FEATURE_PR="^Merge pull request #[0-9]+ from ${REPO%%/*}/0*([0-9]+)-feature-"
-FEATURE_LOCAL="^Merge (branch ')?0*([0-9]+)-feature-[^ ]+ into truely-godot-engine"
+# Default merge subjects of the branch of an issue (by gh or GitHub, or a local merge into the engine branch).
+ISSUE_BRANCH='0*([0-9]+)-(feature|enhancement|performance|optimize|refactor|bugfix|bug)-'
+MERGED_PR="^Merge pull request #[0-9]+ from ${REPO%%/*}/$ISSUE_BRANCH"
+MERGED_LOCAL="^Merge (branch ')?$ISSUE_BRANCH[^ ]+ into truely-godot-engine"
 while IFS=$'\t' read -r parents subject; do
 	case "$subject" in *"[skip ci]"*) continue ;; esac
 	# A merge commit has two parents. Syncs with Godot, release branch merges and branch updates stay out.
 	if [[ "$parents" == *" "* ]]; then
-		if [[ "$subject" =~ $FEATURE_PR ]]; then
-			subject="Feature merge (#${BASH_REMATCH[1]})"
-		elif [[ "$subject" =~ $FEATURE_LOCAL ]]; then
-			subject="Feature merge (#${BASH_REMATCH[2]})"
+		if [[ "$subject" =~ $MERGED_PR ]]; then
+			subject="Issue merge (#${BASH_REMATCH[1]})"
+		elif [[ "$subject" =~ $MERGED_LOCAL ]]; then
+			subject="Issue merge (#${BASH_REMATCH[2]})"
 		elif [[ "$subject" == "Merge "* || ! "$subject" =~ \(#[0-9]+\)$ ]]; then
 			continue
 		fi
@@ -94,22 +96,38 @@ while IFS=$'	' read -r key cat; do
 	fi
 done <<<"$MAP"
 
-# Godot's order of topic groups (interactive changelog), then Feature, Enhancement, Bugfix inside each.
+# Godot's order of topic groups (interactive changelog), then these types inside each.
 CATEGORIES=(2D 3D Animation Audio Buildsystem "C#" Core Editor Export GDExtension GDScript GUI Import Input Navigation Network Physics Platforms Rendering Shaders Tests Thirdparty XR)
-TYPES=(Feature Enhancement Bugfix)
+TYPES=(Feature Enhancement Performance Bugfix)
 declare -A lines=()
 # Titles of issues: the symbols of the forms in .github/ISSUE_TEMPLATE, and the type words of older titles.
 TITLE_SYMBOLS='⏱|🧩|📐|✨|📈|❌|♻|⚡|✏|🖼|📄|✅|🧠|✒|💡|🔢|🤝|💻|🧱|🎨|🔊|📦|☑|🔍|🎮|🎯'
 VARIATION=$'\xef\xb8\x8f' # U+FE0F, the invisible sign behind some symbols
 TITLE_TYPES='APPROVE FEATURE|APPROVE TASKS|ART|ASSET|AUDIO|BRAINSTORM|BUGFIX|CODE|CONCEPT|CONTRACT|DATAMODEL|DOCS|ENHANCEMENT|EPIC|ERROR|FEATURE|FILES|FINALIZE|ITERATE|MOCKUP|OPTIMIZE|PERFORMANCE|PLAYTEST|PROOF|REFACTOR|REQUIREMENTS|RESEARCH|REVIEW CODE|REVIEW FEATURE|REVIEW|SPECS|TESTS|TRACKER|UI/UX|UI|UNIT-TESTS|UXREVIEW'
+# First every issue is read, then the lines are written: a bugfix task needs to know whether its feature is new here.
+declare -A info=()
+issues=()
+read_issue() {
+	# Fails for a number that is no issue of this repository (from merged upstream history).
+	gh api "repos/$REPO/issues/$1" --jq '[(if .pull_request then "pr" else "issue" end), .title, .html_url, "," + ([.labels[].name] | join(",")), ((.parent_issue_url // "none") | split("/") | last)] | @tsv' 2>/dev/null
+}
 for n in "${order[@]}"; do
-	# One call for issues and pull requests; squash merges may append the PR number after the issue.
-	if ! info="$(gh api "repos/$REPO/issues/$n" --jq '[(if .pull_request then "pr" else "issue" end), .title, .html_url, ([.labels[].name] | join(","))] | @tsv' 2>/dev/null)"; then
-		# Not an issue of this repository (a number from merged upstream history).
-		continue
+	row="$(read_issue "$n")" || continue
+	if [[ "$row" == pr* ]]; then
+		# A squash merge names its pull request after the issue, a merge may name only the pull request:
+		# the branch says which issue it belongs to.
+		branch="$(gh api "repos/$REPO/pulls/$n" --jq .head.ref 2>/dev/null)" || continue
+		[[ "$branch" =~ ^$ISSUE_BRANCH ]] || continue
+		n="${BASH_REMATCH[1]}"
+		[ -z "${seen[$n]:-}" ] || continue
+		seen[$n]=1
+		row="$(read_issue "$n")" || continue
 	fi
-	IFS=$'	' read -r kind title link labels <<<"$info"
-	[ "$kind" = "issue" ] || continue
+	issues+=("$n")
+	info[$n]="$row"
+done
+for n in "${issues[@]+"${issues[@]}"}"; do
+	IFS=$'	' read -r _ title link labels parent <<<"${info[$n]}"
 	# Drop the start of the title: its symbol ("✨ "), in older ones the type and its symbol
 	# ("FEATURE 📦 ") or "[Feature] ". LC_ALL=C makes every byte of a symbol a non-letter.
 	title="$(LC_ALL=C sed -E "s#^(($TITLE_SYMBOLS)($VARIATION)?|($TITLE_TYPES) [^ a-zA-Z0-9]+) +##; s/^\[[^]]*\] *//" <<<"$title")"
@@ -123,9 +141,12 @@ for n in "${order[@]}"; do
 	[ "$cat" != "-" ] || continue
 	case ",$labels," in
 		*",type: feature,"*) type="Feature" ;;
-		*",type: bug,"*) type="Bugfix" ;;
-		*",type: refactoring,"*) type="Enhancement" ;;
-		*",type: task,"* | *",type: concept,"*) [ -n "${cat_of_issue[$n]:-}" ] || continue; type="Enhancement" ;;
+		*",type: enhancement,"* | *",type: refactor,"*) type="Enhancement" ;;
+		*",type: performance,"*) type="Performance" ;;
+		*",type: bugfix,"*) type="Bugfix" ;;
+		# A mistake of a feature that is new in this release was never released: no line.
+		*",task: bugfix,"*) [ -z "${seen[$parent]:-}" ] || continue; type="Bugfix" ;;
+		*",task: "* | *",plan: concept,"*) [ -n "${cat_of_issue[$n]:-}" ] || continue; type="Enhancement" ;;
 		*) continue ;;
 	esac
 	lines["$cat|$type"]+="- $type: $title ([#$n]($link))"$'
