@@ -54,6 +54,8 @@ class TileMapPathGraphEditor;
 class TileSetSourceItemList;
 class GridContainer;
 class ConfirmationDialog;
+class Label;
+class TextureRect;
 
 class SwitchSeparator : public MarginContainer {
 	GDCLASS(SwitchSeparator, MarginContainer);
@@ -87,6 +89,7 @@ public:
 	}
 
 	virtual bool forward_canvas_gui_input(const Ref<InputEvent> &p_event) { return false; }
+	virtual bool is_paint_tool_active() const { return false; } // A left click in the 2D view would paint.
 	virtual void forward_canvas_draw_over_viewport(Control *p_overlay) {}
 	virtual void tile_set_changed() {}
 	virtual void edit(ObjectID p_tile_map_layer_id) {}
@@ -266,6 +269,7 @@ protected:
 public:
 	virtual Vector<TabData> get_tabs() const override;
 	virtual bool forward_canvas_gui_input(const Ref<InputEvent> &p_event) override;
+	virtual bool is_paint_tool_active() const override;
 	virtual void forward_canvas_draw_over_viewport(Control *p_overlay) override;
 	virtual void update_layout(EditorDock::DockLayout p_layout, int p_slot) override;
 
@@ -365,6 +369,7 @@ private:
 public:
 	virtual Vector<TabData> get_tabs() const override;
 	virtual bool forward_canvas_gui_input(const Ref<InputEvent> &p_event) override;
+	virtual bool is_paint_tool_active() const override;
 	virtual void forward_canvas_draw_over_viewport(Control *p_overlay) override;
 	virtual void update_layout(EditorDock::DockLayout p_layout, int p_slot) override;
 
@@ -400,6 +405,16 @@ private:
 	void _update_tile_map_layers_in_scene_list_cache();
 	void _node_change(Node *p_node);
 
+	// truely-godot-engine: note left of the layer list that says who else shows the painted cells (#786).
+	BoxContainer *shared_cells_note = nullptr;
+	TextureRect *shared_cells_note_icon = nullptr;
+	Label *shared_cells_note_text = nullptr;
+	bool shared_cells_note_needs_update = false;
+	bool painting_blocked = false; // The cells belong to another scene: a change would not be saved here.
+	void _queue_shared_cells_note_update();
+	void _update_shared_cells_note();
+	void _set_painting_blocked(bool p_blocked);
+
 	Control *custom_overlay = nullptr;
 	void _draw_overlay();
 	void _draw_quadrants(const TileMapLayer *p_layer, const Ref<TileSet> &p_tile_set, const Transform2D &p_xform, const Transform2D &p_xform_inv);
@@ -411,6 +426,7 @@ private:
 	GridContainer *main_box_container = nullptr;
 	VBoxContainer *tile_map_wide_toolbar = nullptr;
 	FlowContainer *tile_map_toolbar = nullptr;
+	VBoxContainer *content_container = nullptr; // truely-godot-engine: the panel of the tab, below the shared cells note in a vertical dock.
 	Control *padding_control = nullptr;
 	SwitchSeparator *layer_selector_separator = nullptr;
 

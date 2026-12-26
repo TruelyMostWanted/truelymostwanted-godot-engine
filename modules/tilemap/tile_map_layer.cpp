@@ -31,6 +31,7 @@
 #include "tile_map_layer.h"
 
 #include "tile_map.h"
+#include "tile_map_cells.h"
 #include "tile_map_path_graph.h"
 
 #include "core/config/engine.h"
@@ -1931,6 +1932,11 @@ void TileMapLayer::_update_cells_callback(bool p_force_cleanup) {
 		}
 	}
 
+	// Cells with other exits go to the graphs only: for scripts these cells did not change (#786).
+	if (!following_graphs.is_empty() && !changed_exit_cells.is_empty()) {
+		dirty_cell_positions.append_array(changed_exit_cells);
+	}
+
 	// One update per pass for every graph that follows the layer.
 	if (!dirty_cell_positions.is_empty()) {
 		for (const ObjectID &graph_id : following_graphs) {
@@ -2195,6 +2201,7 @@ void TileMapLayer::_internal_update(bool p_force_cleanup) {
 
 	// Clear the dirty cells list.
 	dirty.cell_list.clear();
+	changed_exit_cells.clear();
 
 	pending_update = false;
 }
@@ -2230,6 +2237,14 @@ void TileMapLayer::_physics_interpolated_changed() {
 	}
 }
 
+static void _append_exit_cells(const Dictionary &p_exits, TypedArray<Vector2i> &r_cells) {
+	for (const KeyValue<Variant, Variant> &E : p_exits) {
+		if (E.key.get_type() == Variant::VECTOR2I) {
+			r_cells.push_back(E.key);
+		}
+	}
+}
+
 void TileMapLayer::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_POSTINITIALIZE: {
@@ -2237,6 +2252,17 @@ void TileMapLayer::_notification(int p_what) {
 			break;
 		}
 		case NOTIFICATION_ENTER_TREE: {
+			if (shared_cells.is_valid() && has_meta(TileMapPathGraph::PAINTED_NEIGHBORS_META)) {
+				// Exits from a scene that inherits, painted before its base shared the cells: the own ones win.
+				const Variant own_exits = get_meta(TileMapPathGraph::PAINTED_NEIGHBORS_META);
+				set_shared_cells(Ref<TileMapCells>());
+				set_meta(TileMapPathGraph::PAINTED_NEIGHBORS_META, own_exits);
+				// set_shared_cells() reported only the shared exits: a graph built before this reads the own ones too.
+				TypedArray<Vector2i> exit_cells;
+				_append_exit_cells(TileMapPathGraph::get_painted_neighbors(this), exit_cells);
+				notify_shared_exits_changed(exit_cells);
+				WARN_PRINT(vformat("The TileMapLayer \"%s\" has its own \"%s\" metadata, so it no longer shares its cells.", get_name(), TileMapPathGraph::PAINTED_NEIGHBORS_META));
+			}
 			_update_notify_local_transform();
 			dirty.flags[DIRTY_FLAGS_LAYER_IN_TREE] = true;
 			_queue_internal_update();
@@ -2325,6 +2351,10 @@ void TileMapLayer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_tile_map_data_from_array", "tile_map_layer_data"), &TileMapLayer::set_tile_map_data_from_array);
 	ClassDB::bind_method(D_METHOD("get_tile_map_data_as_array"), &TileMapLayer::get_tile_map_data_as_array);
 
+	ClassDB::bind_method(D_METHOD("set_shared_cells", "value"), &TileMapLayer::set_shared_cells);
+	ClassDB::bind_method(D_METHOD("get_shared_cells"), &TileMapLayer::get_shared_cells);
+	ClassDB::bind_method(D_METHOD("copy_cells"), &TileMapLayer::copy_cells);
+
 	ClassDB::bind_method(D_METHOD("set_enabled", "enabled"), &TileMapLayer::set_enabled);
 	ClassDB::bind_method(D_METHOD("is_enabled"), &TileMapLayer::is_enabled);
 
@@ -2382,6 +2412,7 @@ void TileMapLayer::_bind_methods() {
 
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "enabled"), "set_enabled", "is_enabled");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "tile_set", PROPERTY_HINT_RESOURCE_TYPE, TileSet::get_class_static()), "set_tile_set", "get_tile_set");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "shared_cells", PROPERTY_HINT_RESOURCE_TYPE, TileMapCells::get_class_static()), "set_shared_cells", "get_shared_cells");
 	ADD_GROUP("Rendering", "");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "occlusion_enabled"), "set_occlusion_enabled", "is_occlusion_enabled");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "y_sort_origin"), "set_y_sort_origin", "get_y_sort_origin");
@@ -2421,6 +2452,9 @@ void TileMapLayer::_bind_methods() {
 }
 
 void TileMapLayer::_validate_property(PropertyInfo &p_property) const {
+	if (shared_cells.is_valid() && p_property.name == "tile_map_data") {
+		p_property.usage &= ~PROPERTY_USAGE_STORAGE; // Saved in the shared cells.
+	}
 	if (!Engine::get_singleton()->is_editor_hint()) {
 		return;
 	}
@@ -2900,6 +2934,14 @@ void TileMapLayer::compute_transformed_tile_dest_rect(Rect2 &r_dest_rect, bool &
 }
 
 void TileMapLayer::set_cell(const Vector2i &p_coords, int p_source_id, const Vector2i &p_atlas_coords, int p_alternative_tile) {
+	if (shared_cells.is_valid()) {
+		shared_cells->set_cell(p_coords, p_source_id, p_atlas_coords, p_alternative_tile); // Tells every layer, also this one.
+		return;
+	}
+	_set_own_cell(p_coords, p_source_id, p_atlas_coords, p_alternative_tile);
+}
+
+void TileMapLayer::_set_own_cell(const Vector2i &p_coords, int p_source_id, const Vector2i &p_atlas_coords, int p_alternative_tile) {
 	// Set the current cell tile (using integer position).
 	Vector2i pk(p_coords);
 	HashMap<Vector2i, CellData>::Iterator E = tile_map_layer_data.find(pk);
@@ -2944,8 +2986,29 @@ void TileMapLayer::set_cell(const Vector2i &p_coords, int p_source_id, const Vec
 	used_rect_cache_dirty = true;
 }
 
+void TileMapLayer::notify_shared_cell_changed(const Vector2i &p_coords, const TileMapCell &p_cell) {
+	_set_own_cell(p_coords, p_cell.source_id, p_cell.get_atlas_coords(), p_cell.alternative_tile);
+}
+
+void TileMapLayer::notify_shared_cells_changed() {
+	ERR_FAIL_COND(shared_cells.is_null());
+	const HashMap<Vector2i, TileMapCell> &cells = shared_cells->get_cells();
+	for (const KeyValue<Vector2i, CellData> &kv : tile_map_layer_data) {
+		if (!cells.has(kv.key)) {
+			notify_shared_cell_changed(kv.key, TileMapCell());
+		}
+	}
+	for (const KeyValue<Vector2i, TileMapCell> &kv : cells) {
+		notify_shared_cell_changed(kv.key, kv.value);
+	}
+}
+
 void TileMapLayer::erase_cell(const Vector2i &p_coords) {
-	set_cell(p_coords, TileSet::INVALID_SOURCE, TileSetSource::INVALID_ATLAS_COORDS, TileSetSource::INVALID_TILE_ALTERNATIVE);
+	if (shared_cells.is_valid()) {
+		shared_cells->erase_cell(p_coords);
+		return;
+	}
+	_set_own_cell(p_coords, TileSet::INVALID_SOURCE, TileSetSource::INVALID_ATLAS_COORDS, TileSetSource::INVALID_TILE_ALTERNATIVE);
 }
 
 void TileMapLayer::fix_invalid_tiles() {
@@ -2953,7 +3016,7 @@ void TileMapLayer::fix_invalid_tiles() {
 
 	RBSet<Vector2i> coords;
 	for (const KeyValue<Vector2i, CellData> &E : tile_map_layer_data) {
-		TileSetSource *source = *tile_set->get_source(E.value.cell.source_id);
+		TileSetSource *source = tile_set->has_source(E.value.cell.source_id) ? *tile_set->get_source(E.value.cell.source_id) : nullptr;
 		if (!source || !source->has_tile(E.value.cell.get_atlas_coords()) || !source->has_alternative_tile(E.value.cell.get_atlas_coords(), E.value.cell.alternative_tile)) {
 			coords.insert(E.key);
 		}
@@ -2964,6 +3027,10 @@ void TileMapLayer::fix_invalid_tiles() {
 }
 
 void TileMapLayer::clear() {
+	if (shared_cells.is_valid()) {
+		shared_cells->clear();
+		return;
+	}
 	// Remove all tiles.
 	for (KeyValue<Vector2i, CellData> &kv : tile_map_layer_data) {
 		erase_cell(kv.key);
@@ -3005,14 +3072,18 @@ int TileMapLayer::get_cell_alternative_tile(const Vector2i &p_coords) const {
 }
 
 TileData *TileMapLayer::get_cell_tile_data(const Vector2i &p_coords) const {
-	int source_id = get_cell_source_id(p_coords);
-	if (source_id == TileSet::INVALID_SOURCE) {
+	const TileMapCell cell = get_cell(p_coords);
+	if (cell.source_id == TileSet::INVALID_SOURCE) {
+		return nullptr;
+	}
+	// Shared cells may have tiles that the TileSet of this layer does not have.
+	if (tile_set.is_null() || !tile_set->has_source(cell.source_id)) {
 		return nullptr;
 	}
 
-	Ref<TileSetAtlasSource> source = tile_set->get_source(source_id);
-	if (source.is_valid()) {
-		return source->get_tile_data(get_cell_atlas_coords(p_coords), get_cell_alternative_tile(p_coords));
+	Ref<TileSetAtlasSource> source = tile_set->get_source(cell.source_id);
+	if (source.is_valid() && source->has_tile(cell.get_atlas_coords()) && source->has_alternative_tile(cell.get_atlas_coords(), cell.alternative_tile)) {
+		return source->get_tile_data(cell.get_atlas_coords(), cell.alternative_tile);
 	}
 
 	return nullptr;
@@ -3109,9 +3180,28 @@ void TileMapLayer::convert_cell_coordinates(TileSet::TileLayout p_from_layout, b
 		const Vector2i coords = cell;
 		cells.push_back({ tile_set->convert_map_coords_from_system(coords, p_from_layout, from_system), get_cell_source_id(coords), get_cell_atlas_coords(coords), get_cell_alternative_tile(coords) });
 	}
+
+	Dictionary exits;
+	if (shared_cells.is_valid()) {
+		// Check everything first: shared cells only take coordinates of 16 bits, and a part of the map must not get lost.
+		const Rect2i range(INT16_MIN, INT16_MIN, UINT16_MAX + 1, UINT16_MAX + 1);
+		for (const Cell &cell : cells) {
+			ERR_FAIL_COND_MSG(!range.has_point(cell.coords), vformat("Cannot convert the shared cells: a cell would move to %s, but the coordinates must be between %d and %d.", cell.coords, INT16_MIN, INT16_MAX));
+		}
+		// An exit moves with its cell and keeps its mask.
+		for (const KeyValue<Variant, Variant> &E : shared_cells->get_path_graph_neighbors()) {
+			const Vector2i coords = tile_set->convert_map_coords_from_system(E.key, p_from_layout, from_system);
+			ERR_FAIL_COND_MSG(!range.has_point(coords), vformat("Cannot convert the shared cells: an exit would move to %s, but the coordinates must be between %d and %d.", coords, INT16_MIN, INT16_MAX));
+			exits[coords] = E.value;
+		}
+	}
+
 	clear();
 	for (const Cell &cell : cells) {
 		set_cell(cell.coords, cell.source_id, cell.atlas_coords, cell.alternative_tile);
+	}
+	if (shared_cells.is_valid()) {
+		shared_cells->set_path_graph_neighbors(exits);
 	}
 }
 
@@ -3366,7 +3456,90 @@ TileMapLayer::HighlightMode TileMapLayer::get_highlight_mode() const {
 	return highlight_mode;
 }
 
+void TileMapLayer::notify_shared_exits_changed(const TypedArray<Vector2i> &p_cells) {
+	// A graph that is attached later reads all exits when it is built.
+	if (path_graphs.is_empty() || p_cells.is_empty()) {
+		return;
+	}
+	changed_exit_cells.append_array(p_cells);
+	_queue_internal_update();
+}
+
+void TileMapLayer::set_shared_cells(const Ref<TileMapCells> &p_value) {
+	if (p_value == shared_cells) {
+		return;
+	}
+
+	// Graphs read other exits afterwards: they get the cells of the old and of the new exits.
+	TypedArray<Vector2i> exit_cells;
+	_append_exit_cells(TileMapPathGraph::get_painted_neighbors(this), exit_cells);
+
+	const Ref<TileMapCells> old_cells = shared_cells;
+	if (old_cells.is_valid()) {
+		old_cells->remove_layer(get_instance_id());
+	}
+	shared_cells = p_value;
+
+	if (shared_cells.is_valid()) {
+		// The shared cells and exits replace the own ones.
+		remove_meta(TileMapPathGraph::PAINTED_NEIGHBORS_META);
+		shared_cells->add_layer(get_instance_id());
+		notify_shared_cells_changed();
+	} else {
+		// The layer keeps what it shows: it has the cells already, only the exits are missing.
+		const Dictionary exits = old_cells->get_path_graph_neighbors();
+		if (exits.is_empty()) {
+			remove_meta(TileMapPathGraph::PAINTED_NEIGHBORS_META);
+		} else {
+			set_meta(TileMapPathGraph::PAINTED_NEIGHBORS_META, exits);
+		}
+	}
+
+	_append_exit_cells(TileMapPathGraph::get_painted_neighbors(this), exit_cells);
+	notify_shared_exits_changed(exit_cells);
+
+	emit_signal(CoreStringName(changed));
+	notify_property_list_changed();
+}
+
+Ref<TileMapCells> TileMapLayer::get_shared_cells() const {
+	return shared_cells;
+}
+
+Ref<TileMapCells> TileMapLayer::copy_cells() const {
+	Ref<TileMapCells> copy;
+	copy.instantiate();
+	for (const KeyValue<Vector2i, CellData> &E : tile_map_layer_data) {
+		const TileMapCell &c = E.value.cell;
+		if (c.source_id != TileSet::INVALID_SOURCE) {
+			copy->set_cell(E.key, c.source_id, c.get_atlas_coords(), c.alternative_tile);
+		}
+	}
+	if (shared_cells.is_valid()) {
+		copy->set_path_graph_neighbors(shared_cells->get_path_graph_neighbors());
+	} else {
+		const Variant exits = get_meta(TileMapPathGraph::PAINTED_NEIGHBORS_META, Dictionary());
+		if (exits.get_type() == Variant::DICTIONARY) {
+			copy->set_path_graph_neighbors(exits);
+		}
+	}
+	return copy;
+}
+
 void TileMapLayer::set_tile_map_data_from_array(const Vector<uint8_t> &p_data) {
+	if (shared_cells.is_valid()) {
+		if (is_inside_tree()) {
+			shared_cells->set_tile_map_data_from_array(p_data);
+			return;
+		}
+		// Own cells from a scene that inherits, painted before its base shared the cells: they win.
+		if (!TileMapCells::is_tile_map_data_valid(p_data)) {
+			return;
+		}
+		set_shared_cells(Ref<TileMapCells>());
+		WARN_PRINT(vformat("\"tile_map_data\" was assigned to the TileMapLayer \"%s\" outside the scene tree, so it no longer shares its cells. To change the shared cells, assign it after add_child() or to the TileMapCells.", get_name()));
+	}
+
 	if (p_data.is_empty()) {
 		clear();
 		return;
@@ -3411,6 +3584,10 @@ void TileMapLayer::set_tile_map_data_from_array(const Vector<uint8_t> &p_data) {
 }
 
 Vector<uint8_t> TileMapLayer::get_tile_map_data_as_array() const {
+	if (shared_cells.is_valid()) {
+		return shared_cells->get_tile_map_data_as_array();
+	}
+
 	const int cell_data_struct_size = 12;
 
 	Vector<uint8_t> tile_map_data_array;
@@ -3936,6 +4113,10 @@ TileMapLayer::TileMapLayer() {
 }
 
 TileMapLayer::~TileMapLayer() {
+	if (shared_cells.is_valid()) {
+		shared_cells->remove_layer(get_instance_id());
+		shared_cells.unref(); // clear() below must not reach the other layers.
+	}
 	clear();
 	_internal_update(true);
 }
