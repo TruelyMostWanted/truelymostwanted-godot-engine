@@ -75,6 +75,7 @@ public:
 	virtual Size2 get_minimum_size() const override;
 
 	void set_texture(const Ref<Texture2D> &p_tex);
+	bool set_cached_texture(const String &p_path);
 	Ref<Texture2D> get_texture() const;
 
 	void set_expand_mode(ExpandMode p_mode);

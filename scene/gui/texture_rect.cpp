@@ -30,6 +30,7 @@
 
 #include "texture_rect.h"
 
+#include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/resources/atlas_texture.h"
@@ -172,6 +173,7 @@ PackedStringArray TextureRect::get_configuration_warnings() const {
 
 void TextureRect::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_texture", "texture"), &TextureRect::set_texture);
+	ClassDB::bind_method(D_METHOD("set_cached_texture", "path"), &TextureRect::set_cached_texture);
 	ClassDB::bind_method(D_METHOD("get_texture"), &TextureRect::get_texture);
 	ClassDB::bind_method(D_METHOD("set_expand_mode", "expand_mode"), &TextureRect::set_expand_mode);
 	ClassDB::bind_method(D_METHOD("get_expand_mode"), &TextureRect::get_expand_mode);
@@ -236,6 +238,15 @@ void TextureRect::set_texture(const Ref<Texture2D> &p_tex) {
 	}
 
 	_texture_changed();
+}
+
+bool TextureRect::set_cached_texture(const String &p_path) {
+	const Ref<Texture2D> cached = ResourceLoader::get_loaded_ref(p_path);
+	if (cached.is_null()) {
+		return false;
+	}
+	set_texture(cached);
+	return true;
 }
 
 Ref<Texture2D> TextureRect::get_texture() const {

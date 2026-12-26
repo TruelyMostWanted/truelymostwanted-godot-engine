@@ -140,6 +140,7 @@ public:
 	void get_property_list(List<PropertyInfo> *p_list) const;
 
 	void set_stream(Ref<AudioStream> p_stream);
+	bool set_cached_stream(const String &p_path);
 	void set_pitch_scale(float p_pitch_scale);
 	void set_max_polyphony(int p_max_polyphony);
 

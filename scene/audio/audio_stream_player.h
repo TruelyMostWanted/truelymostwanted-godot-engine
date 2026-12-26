@@ -80,6 +80,7 @@ protected:
 
 public:
 	void set_stream(Ref<AudioStream> p_stream);
+	bool set_cached_audio_stream(const String &p_path);
 	Ref<AudioStream> get_stream() const;
 
 	void set_transitions(const Ref<AudioStreamTransitions> &p_transitions);
