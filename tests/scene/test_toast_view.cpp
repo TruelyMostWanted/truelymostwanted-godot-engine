@@ -532,6 +532,21 @@ TEST_CASE("[SceneTree][ToastView] REQ-25: right to left mirrors the place and th
 	CHECK(icon_of(toasts[0])->get_global_position().x == 16 + 400 - 14 - 24);
 }
 
+TEST_CASE("[SceneTree][ToastView] REQ-25: a new toast in right to left starts at its place") {
+	Stage stage;
+	ToastView *view = stage.add_view();
+	view->set_layout_direction(Control::LAYOUT_DIRECTION_RTL);
+	view->set_position(Point2()); // The view itself moved to the right side of the window.
+	stage.push("Game saved");
+	stage.frame();
+	LocalVector<Control *> toasts = toasts_of(view);
+	REQUIRE(toasts.size() == 1);
+	const Control *look = Object::cast_to<Control>(toasts[0]->get_child(0));
+	REQUIRE(look);
+	CHECK(rect_of(look) == Rect2(0, 0, 400, 40)); // It fills the toast, nothing sticks out on the left.
+	CHECK(look->get_global_position().x == 16);
+}
+
 TEST_CASE("[SceneTree][ToastView] REQ-3: each kind has its icon and color, a toast can bring its own") {
 	Stage stage;
 	ToastView *view = stage.add_view();

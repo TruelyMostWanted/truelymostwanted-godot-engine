@@ -482,8 +482,9 @@ void ToastView::_layout(bool p_animate) {
 
 		item->set_size(toast_size);
 		if (Control *look = item->_get_look()) {
-			look->set_position(Point2());
+			// In right to left a control grows to the left, so the place comes after the size.
 			look->set_size(toast_size);
+			look->set_position(Point2());
 		}
 
 		const bool is_new = !item->is_visible();
