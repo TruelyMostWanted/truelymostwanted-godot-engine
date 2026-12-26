@@ -927,6 +927,14 @@ void FileDataTablesDock::_document_reloaded(const Ref<EditorDataDocument> &p_doc
 	_queue_update();
 }
 
+void FileDataTablesDock::resource_removed(const Ref<Resource> &p_resource) {
+	for (OpenFile &file : open_files) {
+		if (_get_resource(file) == p_resource) {
+			file.listed_path = p_resource->get_path(); // Another one after Save As.
+		}
+	}
+}
+
 void FileDataTablesDock::file_removed(const String &p_file) {
 	for (int i = (int)open_files.size() - 1; i >= 0; i--) {
 		if (_get_listed_path(open_files[i]) == p_file) {
@@ -945,22 +953,30 @@ void FileDataTablesDock::folder_removed(const String &p_folder) {
 
 void FileDataTablesDock::file_moved(const String &p_old_file, const String &p_new_file) {
 	// Not by the path of the resource: the inspector may have changed it already (InspectorDock::_files_moved()).
-	const auto find_listed = [&](const String &p_path) {
-		for (uint32_t i = 0; i < open_files.size(); i++) {
-			if (open_files[i].listed_path == p_path) {
-				return int(i);
-			}
+	int moved = -1;
+	int replaced = -1;
+	for (int i = 0; i < (int)open_files.size(); i++) {
+		const String path = _get_listed_path(open_files[i]);
+		if (path == p_old_file || (path == p_new_file && open_files[i].listed_path == p_old_file)) {
+			moved = i;
+		} else if (path == p_new_file) {
+			replaced = i;
 		}
-		return -1;
-	};
-	if (p_old_file.is_empty() || find_listed(p_old_file) < 0) {
+	}
+	if (p_old_file.is_empty()) {
 		return;
 	}
-	const int replaced = find_listed(p_new_file);
+	if (moved < 0) {
+		if (replaced >= 0 && open_files[replaced].listed_path == p_new_file) {
+			_close_file(replaced); // Overwritten by a file that is not listed here.
+		}
+		return;
+	}
 	if (replaced >= 0) {
 		_close_file(replaced); // Overwritten by the moved file.
+		moved -= replaced < moved ? 1 : 0;
 	}
-	OpenFile &file = open_files[find_listed(p_old_file)];
+	OpenFile &file = open_files[moved];
 	file.listed_path = p_new_file;
 	if (_is_paged_text(file)) {
 		file.paged->set_path_cache(p_new_file); // It only holds the path.
@@ -1032,6 +1048,7 @@ void FileDataTablesDock::edit(const Ref<Resource> &p_file) {
 	open_files.push_back(OpenFile());
 	OpenFile &file = open_files[open_files.size() - 1];
 	file.file = p_file;
+	file.listed_path = p_file->get_path();
 	file.document = document;
 	file.history_id = EditorDataDocument::acquire_history(p_file);
 	file.too_large = EditorDataDocument::is_too_large(p_file);
@@ -4016,6 +4033,7 @@ void FileDataTablesDock::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_READY: {
 			if (FileSystemDock::get_singleton()) {
+				FileSystemDock::get_singleton()->connect(SNAME("resource_removed"), callable_mp(this, &FileDataTablesDock::resource_removed));
 				FileSystemDock::get_singleton()->connect(SNAME("file_removed"), callable_mp(this, &FileDataTablesDock::file_removed));
 				FileSystemDock::get_singleton()->connect(SNAME("folder_removed"), callable_mp(this, &FileDataTablesDock::folder_removed));
 				FileSystemDock::get_singleton()->connect(SNAME("files_moved"), callable_mp(this, &FileDataTablesDock::file_moved));

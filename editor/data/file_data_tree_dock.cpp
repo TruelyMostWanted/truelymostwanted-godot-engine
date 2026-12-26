@@ -120,6 +120,11 @@ const FileDataTreeDock::OpenFile *FileDataTreeDock::_get_file() const {
 	return current >= 0 && current < (int)open_files.size() ? &open_files[current] : nullptr;
 }
 
+String FileDataTreeDock::_get_listed_path(const OpenFile &p_file) {
+	const String path = p_file.resource->get_path();
+	return path.is_empty() ? p_file.listed_path : path;
+}
+
 bool FileDataTreeDock::_is_editing() const {
 	const OpenFile *file = _get_file();
 	return file && file->document.is_valid() && file->document->get_mode() == EditorDataDocument::MODE_EDIT && _get_error(*file).is_empty();
@@ -1260,8 +1265,10 @@ void FileDataTreeDock::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_READY: {
 			if (FileSystemDock::get_singleton()) {
-				FileSystemDock::get_singleton()->connect(SNAME("file_removed"), callable_mp(this, &FileDataTreeDock::_file_removed));
-				FileSystemDock::get_singleton()->connect(SNAME("folder_removed"), callable_mp(this, &FileDataTreeDock::_folder_removed));
+				FileSystemDock::get_singleton()->connect(SNAME("resource_removed"), callable_mp(this, &FileDataTreeDock::resource_removed));
+				FileSystemDock::get_singleton()->connect(SNAME("file_removed"), callable_mp(this, &FileDataTreeDock::file_removed));
+				FileSystemDock::get_singleton()->connect(SNAME("folder_removed"), callable_mp(this, &FileDataTreeDock::folder_removed));
+				FileSystemDock::get_singleton()->connect(SNAME("files_moved"), callable_mp(this, &FileDataTreeDock::file_moved));
 			}
 		} break;
 		case NOTIFICATION_THEME_CHANGED: {
@@ -1297,20 +1304,57 @@ void FileDataTreeDock::shortcut_input(const Ref<InputEvent> &p_event) {
 // Deleted in the FileSystem dock: the file closes, as in the Script tab. A file that another program deleted stays open as
 // unsaved (EditorDataDocument::check_missing()).
 
-void FileDataTreeDock::_file_removed(const String &p_file) {
+void FileDataTreeDock::resource_removed(const Ref<Resource> &p_resource) {
+	for (OpenFile &file : open_files) {
+		if (file.resource == p_resource) {
+			file.listed_path = p_resource->get_path(); // Another one after Save As.
+		}
+	}
+}
+
+void FileDataTreeDock::file_removed(const String &p_file) {
 	for (int i = (int)open_files.size() - 1; i >= 0; i--) {
-		if (open_files[i].resource->get_path() == p_file) {
+		if (_get_listed_path(open_files[i]) == p_file) {
 			_close_file(i);
 		}
 	}
 }
 
-void FileDataTreeDock::_folder_removed(const String &p_folder) {
+void FileDataTreeDock::folder_removed(const String &p_folder) {
 	for (int i = (int)open_files.size() - 1; i >= 0; i--) {
-		if (open_files[i].resource->get_path().begins_with(p_folder.trim_suffix("/") + "/")) {
+		if (_get_listed_path(open_files[i]).begins_with(p_folder.trim_suffix("/") + "/")) {
 			_close_file(i);
 		}
 	}
+}
+
+void FileDataTreeDock::file_moved(const String &p_old_file, const String &p_new_file) {
+	// As in FileDataTablesDock::file_moved(): the inspector or the Tables dock may have changed the path of the resource already.
+	int moved = -1;
+	int replaced = -1;
+	for (int i = 0; i < (int)open_files.size(); i++) {
+		const String path = _get_listed_path(open_files[i]);
+		if (path == p_old_file || (path == p_new_file && open_files[i].listed_path == p_old_file)) {
+			moved = i;
+		} else if (path == p_new_file) {
+			replaced = i;
+		}
+	}
+	if (p_old_file.is_empty()) {
+		return;
+	}
+	if (moved < 0) {
+		if (replaced >= 0 && open_files[replaced].listed_path == p_new_file) {
+			_close_file(replaced); // Overwritten by a file that is not listed here.
+		}
+		return;
+	}
+	open_files[moved].listed_path = p_new_file;
+	open_files[moved].resource->set_path(p_new_file, true); // Also from the resource of an overwritten file.
+	if (replaced >= 0) {
+		_close_file(replaced); // Overwritten by the moved file.
+	}
+	_queue_update();
 }
 
 bool FileDataTreeDock::can_open_automatically(const Object *p_object) {
@@ -1345,6 +1389,7 @@ void FileDataTreeDock::edit(const Ref<Resource> &p_resource, const String &p_nod
 		open_files.push_back(OpenFile());
 		OpenFile &file = open_files[open_files.size() - 1];
 		file.resource = p_resource;
+		file.listed_path = p_resource->get_path();
 		file.format = format;
 		file.document = document;
 		_sync(file);

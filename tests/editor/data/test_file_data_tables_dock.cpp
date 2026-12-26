@@ -695,6 +695,184 @@ TEST_CASE("[FileDataTreeDock][SceneTree][Editor] Values of every type have the s
 	memdelete(dock);
 }
 
+// Both data docks with two JSON files that hold a list each, `a.json` and `b.json` of a temporary folder.
+class TextFileDocks {
+public:
+	const String folder = TestUtils::get_temp_path("data_docks_text");
+	const String a_path = folder.path_join("a.json");
+	const String b_path = folder.path_join("b.json");
+	DockScope scope;
+	FileDataTreeDock *tree_dock = nullptr;
+	Ref<Resource> a;
+	Ref<Resource> b;
+
+	TextFileDocks() :
+			scope("JSON", ITEMS) {
+		tree_dock = memnew(FileDataTreeDock);
+		SceneTree::get_singleton()->get_root()->add_child(tree_dock);
+		REQUIRE(DirAccess::make_dir_recursive_absolute(folder) == OK);
+		a = open(a_path);
+		b = open(b_path);
+		REQUIRE(scope.dock->get_open_file_count() == 3); // With the one of the DockScope.
+		REQUIRE(tree_dock->get_open_file_count() == 2);
+	}
+
+	~TextFileDocks() {
+		memdelete(tree_dock);
+		DirAccess::remove_absolute(a_path);
+		DirAccess::remove_absolute(b_path);
+		DirAccess::remove_absolute(folder);
+	}
+
+	Ref<Resource> open(const String &p_path) {
+		{
+			const Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE);
+			REQUIRE(file.is_valid());
+			file->store_string(ITEMS);
+		}
+		const Ref<Resource> resource = ResourceLoader::load(p_path);
+		REQUIRE(resource.is_valid());
+		scope.dock->edit(resource);
+		tree_dock->edit(resource);
+		DockScope::flush();
+		return resource;
+	}
+};
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A text file or its folder deleted in the FileSystem dock leaves the list (#3106)") {
+	TextFileDocks docks;
+	FileDataTablesDock *dock = docks.scope.dock;
+	// The order of the FileSystem dock: the path of the resource goes first.
+	docks.a->set_path("");
+	dock->file_removed(docks.a_path);
+	DockScope::flush();
+	CHECK(dock->get_open_file_count() == 2);
+	docks.b->set_path("");
+	dock->folder_removed(docks.folder + "/");
+	DockScope::flush();
+	CHECK(dock->get_open_file_count() == 1);
+}
+
+TEST_CASE("[FileDataTreeDock][SceneTree][Editor] A text file or its folder deleted in the FileSystem dock leaves the list (#3106)") {
+	TextFileDocks docks;
+	FileDataTreeDock *dock = docks.tree_dock;
+	docks.a->set_path("");
+	dock->file_removed(docks.a_path);
+	DockScope::flush();
+	CHECK(dock->get_open_file_count() == 1);
+	docks.b->set_path("");
+	dock->folder_removed(docks.folder + "/");
+	DockScope::flush();
+	CHECK(dock->get_open_file_count() == 0);
+}
+
+TEST_CASE("[FileDataTablesDock][FileDataTreeDock][SceneTree][Editor] A renamed text file stays listed with its new path, and leaves when it is deleted (#3106)") {
+	bool inspected = false;
+	SUBCASE("The resource gets its path after the signal") {}
+	SUBCASE("The resource is in the inspector, which sets its path before the docks hear the signal") {
+		inspected = true;
+	}
+	TextFileDocks docks;
+	const String new_path = docks.folder.path_join("c.json");
+	REQUIRE(DirAccess::rename_absolute(docks.a_path, new_path) == OK);
+	if (inspected) {
+		docks.a->set_path(new_path);
+	}
+	docks.scope.dock->file_moved(docks.a_path, new_path);
+	docks.tree_dock->file_moved(docks.a_path, new_path);
+	DockScope::flush();
+	CHECK(docks.a->get_path() == new_path);
+	CHECK(docks.scope.dock->get_open_file_count() == 3);
+	CHECK(docks.tree_dock->get_open_file_count() == 2);
+
+	docks.a->set_path("");
+	CHECK(DirAccess::remove_absolute(new_path) == OK);
+	docks.scope.dock->file_removed(new_path);
+	docks.tree_dock->file_removed(new_path);
+	DockScope::flush();
+	CHECK(docks.scope.dock->get_open_file_count() == 2);
+	CHECK(docks.tree_dock->get_open_file_count() == 1);
+}
+
+TEST_CASE("[FileDataTablesDock][FileDataTreeDock][SceneTree][Editor] A text file saved under another name and then deleted leaves the lists (#3106)") {
+	TextFileDocks docks;
+	const String new_path = docks.folder.path_join("c.json");
+	docks.a->set_path(new_path); // Save As: the docks hear nothing of it.
+	// The order of the FileSystem dock when the file is deleted.
+	docks.scope.dock->resource_removed(docks.a);
+	docks.tree_dock->resource_removed(docks.a);
+	docks.a->set_path("");
+	docks.scope.dock->file_removed(new_path);
+	docks.tree_dock->file_removed(new_path);
+	DockScope::flush();
+	CHECK(docks.scope.dock->get_open_file_count() == 2);
+	CHECK(docks.tree_dock->get_open_file_count() == 1);
+}
+
+TEST_CASE("[FileDataTablesDock][FileDataTreeDock][SceneTree][Editor] A text file moved over one that only the other dock lists closes that one (#3106)") {
+	bool tables_first = false;
+	SUBCASE("The Tables dock hears the signal first") {
+		tables_first = true;
+	}
+	SUBCASE("The Tree dock hears the signal first") {}
+	TextFileDocks docks;
+	// The Tables dock lists only b.json, the Tree dock only c.json, and c.json is moved over b.json.
+	FileDataTablesDock *tables = docks.scope.dock;
+	FileDataTreeDock *tree = docks.tree_dock;
+	const String c_path = docks.folder.path_join("c.json");
+	const Ref<Resource> c = docks.open(c_path);
+	tables->file_removed(docks.a_path);
+	tables->file_removed(c_path);
+	tree->file_removed(docks.a_path);
+	tree->file_removed(docks.b_path);
+	DockScope::flush();
+	REQUIRE(tables->get_open_file_count() == 2);
+	REQUIRE(tree->get_open_file_count() == 1);
+
+	REQUIRE(DirAccess::remove_absolute(docks.b_path) == OK);
+	REQUIRE(DirAccess::rename_absolute(c_path, docks.b_path) == OK);
+	if (tables_first) {
+		tables->file_moved(c_path, docks.b_path);
+	}
+	tree->file_moved(c_path, docks.b_path);
+	if (!tables_first) {
+		tables->file_moved(c_path, docks.b_path);
+	}
+	DockScope::flush();
+	CHECK(c->get_path() == docks.b_path);
+	CHECK(tables->get_open_file_count() == 1); // The one of the DockScope.
+	CHECK(tree->get_open_file_count() == 1);
+
+	// The other way round: a.json, open only in the Tables dock, is moved over the file of the Tree dock.
+	tables->edit(docks.a);
+	DockScope::flush();
+	REQUIRE(DirAccess::remove_absolute(docks.b_path) == OK);
+	REQUIRE(DirAccess::rename_absolute(docks.a_path, docks.b_path) == OK);
+	if (!tables_first) {
+		tree->file_moved(docks.a_path, docks.b_path);
+	}
+	tables->file_moved(docks.a_path, docks.b_path);
+	if (tables_first) {
+		tree->file_moved(docks.a_path, docks.b_path);
+	}
+	DockScope::flush();
+	CHECK(docks.a->get_path() == docks.b_path);
+	CHECK(tables->get_open_file_count() == 2);
+	CHECK(tree->get_open_file_count() == 0);
+}
+
+TEST_CASE("[FileDataTablesDock][FileDataTreeDock][SceneTree][Editor] A text file moved over a listed one takes its place in both docks (#3106)") {
+	TextFileDocks docks;
+	REQUIRE(DirAccess::remove_absolute(docks.b_path) == OK);
+	REQUIRE(DirAccess::rename_absolute(docks.a_path, docks.b_path) == OK);
+	docks.scope.dock->file_moved(docks.a_path, docks.b_path);
+	docks.tree_dock->file_moved(docks.a_path, docks.b_path);
+	DockScope::flush();
+	CHECK(docks.a->get_path() == docks.b_path);
+	CHECK(docks.scope.dock->get_open_file_count() == 2);
+	CHECK(docks.tree_dock->get_open_file_count() == 1);
+}
+
 TEST_CASE("[FileDataTablesDock][SceneTree][Editor] View Mode shows the table read-only; sort and filter change the view only (#874 A1)") {
 	DockScope scope("JSON", ITEMS);
 	FileDataTablesDock *dock = scope.dock;
