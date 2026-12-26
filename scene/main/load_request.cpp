@@ -1100,7 +1100,16 @@ void LoadRequest::_print_unheard_error() const {
 		}
 	}
 	const int line = custom_result->get_error_line();
-	ERR_PRINT(vformat("LoadRequest: \"%s\" failed: %s%s", step_name, custom_result->get_error_message(), line > 0 ? vformat(" (line %d)", line) : String()));
+	String reason = custom_result->get_error_message().trim_suffix(".");
+	if (reason.length() > 1 && !is_unicode_upper_case(reason[1])) { // Not `XML ...`.
+		reason = reason.left(1).to_lower() + reason.substr(1);
+	}
+	const bool loads = kind == KIND_DATA_READ;
+	String text = vformat("%s \"%s\" failed%s: %s.", loads ? "Loading" : "Saving", step_name, line > 0 ? vformat(" in line %d", line) : String(), reason);
+	if (loads && custom_result->get_error() != ERR_DOES_NOT_EXIST) { // That one: the target was freed.
+		text += " The target was not changed.";
+	}
+	ERR_PRINT(text);
 }
 
 int LoadRequest::_get_budget_msec() const {
@@ -1684,7 +1693,7 @@ String LoadRequest::get_timing_profile() const {
 }
 
 void LoadRequest::set_frame_budget_msec(int p_msec) {
-	ERR_FAIL_COND_MSG(p_msec < 0, "LoadRequest: the frame budget cannot be negative.");
+	ERR_FAIL_COND_MSG(p_msec < 0, vformat("frame_budget_msec cannot be negative (%d).", p_msec));
 	frame_budget_msec = p_msec;
 }
 

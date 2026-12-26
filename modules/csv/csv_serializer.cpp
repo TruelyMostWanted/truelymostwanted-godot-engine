@@ -234,7 +234,7 @@ Error CSVSerializer::write_files(const String &p_path, const Dictionary &p_table
 	for (const Variant &name : p_tables.get_key_list()) {
 		const String final_path = _get_table_path(p_path, String(name));
 		if (DataRequests::is_writing(final_path)) {
-			r_message = vformat("\"%s\" is being saved in the background.", final_path);
+			r_message = DataRequests::get_busy_message(final_path);
 			err = ERR_BUSY; // Both would use the same temporary file.
 			break;
 		}

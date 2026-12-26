@@ -255,25 +255,25 @@
 			If [code]true[/code], the Asset Store uses multiple threads for its HTTP requests. This prevents the Asset Store from blocking the main thread for every loaded asset.
 		</member>
 		<member name="data_files/binary/max_file_size_mb" type="int" setter="" getter="">
-			Size in MiB up to which a binary file is loaded as a whole. Above it, the Tables dock shows only a notice, it has no text. On invalid input: a value below [code]1[/code] counts as [code]1[/code].
+			Larger binary files show only a notice in the Tables dock. They have no text.
 		</member>
 		<member name="data_files/csv/max_file_size_mb" type="int" setter="" getter="">
-			Size in MiB up to which a CSV file is loaded as a whole. Above it, the Tables dock shows it page by page and the Script tab shows a notice. On invalid input: a value below [code]1[/code] counts as [code]1[/code].
+			Larger CSV files open page by page in the Tables dock. The Script tab shows a notice.
 		</member>
 		<member name="data_files/ini/max_file_size_mb" type="int" setter="" getter="">
-			Size in MiB up to which an INI file is loaded as a whole. Above it, it opens as text only, after the notice in the Script tab. On invalid input: a value below [code]1[/code] counts as [code]1[/code].
+			Larger INI files open only as text. The Script tab shows a notice first.
 		</member>
 		<member name="data_files/json/max_file_size_mb" type="int" setter="" getter="">
-			Size in MiB up to which a JSON file is loaded as a whole. Above it, the Tables dock shows it page by page and the Script tab shows a notice. On invalid input: a value below [code]1[/code] counts as [code]1[/code].
+			Larger JSON files open page by page in the Tables dock. The Script tab shows a notice.
 		</member>
 		<member name="data_files/toml/max_file_size_mb" type="int" setter="" getter="">
-			Size in MiB up to which a TOML file is loaded as a whole. Above it, it opens as text only, after the notice in the Script tab. On invalid input: a value below [code]1[/code] counts as [code]1[/code].
+			Larger TOML files open only as text. The Script tab shows a notice first.
 		</member>
 		<member name="data_files/xml/max_file_size_mb" type="int" setter="" getter="">
-			Size in MiB up to which an XML file is loaded as a whole. Above it, it opens as text only, after the notice in the Script tab. On invalid input: a value below [code]1[/code] counts as [code]1[/code].
+			Larger XML files open only as text. The Script tab shows a notice first.
 		</member>
 		<member name="data_files/yaml/max_file_size_mb" type="int" setter="" getter="">
-			Size in MiB up to which a YAML file is loaded as a whole. Above it, it opens as text only, after the notice in the Script tab. On invalid input: a value below [code]1[/code] counts as [code]1[/code].
+			Larger YAML files open only as text. The Script tab shows a notice first.
 		</member>
 		<member name="debugger/auto_switch_to_remote_scene_tree" type="bool" setter="" getter="">
 			If [code]true[/code], automatically switches to the [b]Remote[/b] scene tree when running the project from the editor. If [code]false[/code], stays on the [b]Local[/b] scene tree when running the project from the editor.

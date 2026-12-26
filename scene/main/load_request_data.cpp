@@ -334,6 +334,10 @@ bool DataRequests::is_writing(const String &p_path) {
 	return false;
 }
 
+String DataRequests::get_busy_message(const String &p_path) {
+	return vformat("Saving \"%s\" failed: a background save writes this file. Use request_serialize_to_file(), it waits.", p_path);
+}
+
 DataRequests::Run *DataRequests::_find(const LoadRequest *p_request) {
 	for (Run *run : runs) {
 		if (run->request.ptr() == p_request) {

@@ -96,7 +96,7 @@ Ref<CSVWriter> CSVWriter::open(const String &p_path, const Ref<CSVOptions> &p_op
 	Ref<CSVWriter> writer;
 	writer.instantiate();
 	if (DataRequests::is_writing(p_path)) {
-		writer->_fail(ERR_BUSY, vformat("\"%s\" is being saved in the background.", p_path));
+		writer->_fail(ERR_BUSY, DataRequests::get_busy_message(p_path));
 		return writer;
 	}
 	writer->_open(p_path, p_options);

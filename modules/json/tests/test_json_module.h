@@ -1159,4 +1159,48 @@ TEST_CASE("[SceneTree][JSON] A converter of another class fails and leaves the t
 	DirAccess::remove_absolute(path);
 }
 
+// The errors printed while it is alive.
+struct ErrorCollector {
+	Vector<String> errors;
+	ErrorHandlerList handler;
+
+	static void collect(void *p_self, const char *, const char *, int, const char *p_error, const char *, bool, ErrorHandlerType) {
+		static_cast<ErrorCollector *>(p_self)->errors.push_back(String::utf8(p_error));
+	}
+	ErrorCollector() {
+		handler.errfunc = collect;
+		handler.userdata = this;
+		add_error_handler(&handler);
+		ERR_PRINT_OFF;
+	}
+	~ErrorCollector() {
+		ERR_PRINT_ON;
+		remove_error_handler(&handler);
+	}
+};
+
+TEST_CASE("[SceneTree][JSON] Request: the texts of an error in the Debugger (REQ-19, REQ-26)") {
+	const String path = TestUtils::get_temp_path("json_request_texts.json");
+	TestFailedSaves::store_text(path, "[\n{\"price\": 1}\n{\"price\": 2}]");
+	DataRequests::set_use_worker(false); // The save below still runs when the direct one comes.
+	Array target;
+	Vector<String> errors;
+	{
+		const ErrorCollector console;
+		const Ref<LoadRequest> load = JSONDeserializer::request_deserialize_from_file_into(path, target);
+		load->set_frame_budget_msec(-5);
+		wait_for_request(load);
+		const Ref<LoadRequest> save = JSONSerializer::request_serialize_to_file(path, Array{ 1 });
+		CHECK(JSONSerializer::try_serialize_to_file(path, Array{ 2 })->get_error_message() == vformat("Saving \"%s\" failed: a background save writes this file. Use request_serialize_to_file(), it waits.", path));
+		wait_for_request(save);
+		errors = console.errors;
+	}
+#ifdef THREADS_ENABLED
+	DataRequests::set_use_worker(true);
+#endif
+	CHECK(errors.has("frame_budget_msec cannot be negative (-5)."));
+	CHECK_MESSAGE(errors.has(vformat("Loading \"%s\" failed in line 3: expected a comma or a closing bracket. The target was not changed.", path)), String("\n").join(errors));
+	DirAccess::remove_absolute(path);
+}
+
 } // namespace TestJSONModule

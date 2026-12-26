@@ -339,7 +339,7 @@ const LocalVector<String> *CSVReader::read_cells() {
 		return nullptr;
 	}
 	if (cells.size() > uint32_t(column_names.size())) {
-		_fail(ERR_INVALID_DATA, vformat("The line has %d cells but there are %d columns.", int(cells.size()), column_names.size()), record_line, 0);
+		_fail(ERR_INVALID_DATA, vformat("the row has %d cells, the header has %d.", int(cells.size()), column_names.size()), record_line, 0);
 		return nullptr;
 	}
 	if (cells.size() < uint32_t(column_names.size())) {

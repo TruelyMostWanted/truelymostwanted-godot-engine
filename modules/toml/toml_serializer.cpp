@@ -213,7 +213,7 @@ static Ref<DataResult> _write(const Variant &p_plain, const Ref<TOMLOptions> &p_
 
 static Ref<DataResult> _serialize(const Variant &p_value, const Ref<TOMLOptions> &p_options, const String &p_path) {
 	if (!p_path.is_empty() && DataRequests::is_writing(p_path)) {
-		return _failure(ERR_BUSY, vformat("A request is writing \"%s\".", p_path));
+		return _failure(ERR_BUSY, DataRequests::get_busy_message(p_path));
 	}
 	bool needs_copy = false; // Written before the call returns.
 	const Ref<DataResult> plain = _to_plain(p_value, p_options, needs_copy);

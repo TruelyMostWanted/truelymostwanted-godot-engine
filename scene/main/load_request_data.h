@@ -159,6 +159,8 @@ public:
 	static Ref<LoadRequest> start_write(DataFormat *p_format, const Vector<String> &p_paths, const Variant &p_value, const Ref<RefCounted> &p_options = Ref<RefCounted>(), const Ref<DataLayout> &p_layout = Ref<DataLayout>());
 	// Any thread: true while a save to this file waits or runs. A direct save returns `ERR_BUSY` then.
 	static bool is_writing(const String &p_path);
+	// The error of that direct save.
+	static String get_busy_message(const String &p_path);
 
 	// For tests only, off: the steps of a build without threads. Not behind TESTS_ENABLED, that define is not set for the tests themselves.
 	static void set_use_worker(bool p_enabled) { use_worker = p_enabled; }

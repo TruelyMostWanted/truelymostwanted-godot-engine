@@ -2582,7 +2582,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] REQ-28: A broken line of a la
 	const LargeTextDock large("tables_dock_broken.csv", String("\n").join(LargeTextDock::make_lines(false)) + "\n1,2,3,4,5\n");
 	large.finish();
 	const String alert = large.dock->get_alert_text();
-	CHECK(alert.begins_with("Line 25,002: "));
+	CHECK(alert.begins_with("Line 25,002: the row has 5 cells, the header has 3."));
 	CHECK(alert.ends_with("The 25,000 rows before it are shown, read-only."));
 	CHECK(large.button("Edit Mode") == nullptr); // Its tooltip says why it is off.
 	large.press("Last page");

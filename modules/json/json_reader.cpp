@@ -498,7 +498,7 @@ bool JSONReader::_parse_value(Variant &r_value, int p_depth) {
 					break;
 				}
 				if (d != ',') {
-					return _fail(ERR_PARSE_ERROR, "Expected ',' or '}'.");
+					return _fail(ERR_PARSE_ERROR, "expected a comma or a closing brace");
 				}
 			}
 			r_value = dictionary;
@@ -533,7 +533,7 @@ bool JSONReader::_parse_value(Variant &r_value, int p_depth) {
 					break;
 				}
 				if (d != ',') {
-					return _fail(ERR_PARSE_ERROR, "Expected ',' or ']'.");
+					return _fail(ERR_PARSE_ERROR, "expected a comma or a closing bracket");
 				}
 			}
 			r_value = array;
@@ -643,7 +643,7 @@ int JSONReader::_next_entry(String &r_key) {
 			return 0;
 		}
 		if (c != ',') {
-			_fail(ERR_PARSE_ERROR, "Expected ',' or '}'.");
+			_fail(ERR_PARSE_ERROR, "expected a comma or a closing brace");
 			return -1;
 		}
 		_next();
@@ -690,7 +690,7 @@ bool JSONReader::_advance_list(bool p_first) {
 			return error == OK;
 		}
 		if (c != ',') {
-			return _fail(ERR_PARSE_ERROR, c < 0 ? "Unexpected end of the file inside a list." : "Expected ',' or ']'.");
+			return _fail(ERR_PARSE_ERROR, c < 0 ? "Unexpected end of the file inside a list." : "expected a comma or a closing bracket");
 		}
 		_next();
 		if (!_skip_space()) {
@@ -1030,7 +1030,7 @@ bool JSONReader::_parse_row_object(LocalVector<RowEntry> &r_entries, LocalVector
 			return true;
 		}
 		if (d != ',') {
-			return _fail(ERR_PARSE_ERROR, "Expected ',' or '}'.");
+			return _fail(ERR_PARSE_ERROR, "expected a comma or a closing brace");
 		}
 	}
 }

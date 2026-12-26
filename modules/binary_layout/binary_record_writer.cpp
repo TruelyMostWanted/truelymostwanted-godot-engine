@@ -94,7 +94,7 @@ Ref<BinaryRecordWriter> BinaryRecordWriter::open(const String &p_path, const Ref
 	if (DataRequests::is_writing(p_path)) {
 		Ref<BinaryRecordWriter> writer;
 		writer.instantiate();
-		writer->_fail(ERR_BUSY, vformat("\"%s\" is being saved in the background.", p_path));
+		writer->_fail(ERR_BUSY, DataRequests::get_busy_message(p_path));
 		return writer;
 	}
 	return open_for_request(p_path, p_layout);

@@ -346,7 +346,7 @@ Ref<JSONWriter> JSONWriter::open(const String &p_path, const Ref<JSONOptions> &p
 	writer.instantiate();
 	if (DataRequests::is_writing(p_path)) {
 		writer->error = ERR_BUSY;
-		writer->error_message = vformat("\"%s\" is being saved in the background.", p_path);
+		writer->error_message = DataRequests::get_busy_message(p_path);
 		return writer;
 	}
 	writer->_open(p_path, p_options, false);
