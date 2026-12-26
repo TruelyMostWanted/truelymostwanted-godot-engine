@@ -50,15 +50,25 @@ Callable StaticBody2D::_navmesh_source_geometry_parsing_callback;
 RID StaticBody2D::_navmesh_source_geometry_parser;
 
 void StaticBody2D::set_constant_linear_velocity(const Vector2 &p_vel) {
+	const bool changed = constant_linear_velocity != p_vel;
 	constant_linear_velocity = p_vel;
 
 	PhysicsServer2D::get_singleton()->body_set_state(get_rid(), PS2DE::BODY_STATE_LINEAR_VELOCITY, constant_linear_velocity);
+
+	if (changed) {
+		notify_chunk();
+	}
 }
 
 void StaticBody2D::set_constant_angular_velocity(real_t p_vel) {
+	const bool changed = constant_angular_velocity != p_vel;
 	constant_angular_velocity = p_vel;
 
 	PhysicsServer2D::get_singleton()->body_set_state(get_rid(), PS2DE::BODY_STATE_ANGULAR_VELOCITY, constant_angular_velocity);
+
+	if (changed) {
+		notify_chunk();
+	}
 }
 
 Vector2 StaticBody2D::get_constant_linear_velocity() const {
@@ -87,12 +97,22 @@ Ref<PhysicsMaterial> StaticBody2D::get_physics_material_override() const {
 }
 
 void StaticBody2D::_reload_physics_characteristics() {
-	if (physics_material_override.is_null()) {
-		PhysicsServer2D::get_singleton()->body_set_param(get_rid(), PS2DE::BODY_PARAM_BOUNCE, 0);
-		PhysicsServer2D::get_singleton()->body_set_param(get_rid(), PS2DE::BODY_PARAM_FRICTION, 1);
-	} else {
-		PhysicsServer2D::get_singleton()->body_set_param(get_rid(), PS2DE::BODY_PARAM_BOUNCE, physics_material_override->computed_bounce());
-		PhysicsServer2D::get_singleton()->body_set_param(get_rid(), PS2DE::BODY_PARAM_FRICTION, physics_material_override->computed_friction());
+	const real_t bounce = physics_material_override.is_null() ? real_t(0.0) : physics_material_override->computed_bounce();
+	const real_t friction = physics_material_override.is_null() ? real_t(1.0) : physics_material_override->computed_friction();
+
+	// The material also reports a change when it gets the same value again.
+	bool changed = false;
+	if (is_chunk_resting()) {
+		const real_t old_bounce = PhysicsServer2D::get_singleton()->body_get_param(get_rid(), PS2DE::BODY_PARAM_BOUNCE);
+		const real_t old_friction = PhysicsServer2D::get_singleton()->body_get_param(get_rid(), PS2DE::BODY_PARAM_FRICTION);
+		changed = old_bounce != bounce || old_friction != friction;
+	}
+
+	PhysicsServer2D::get_singleton()->body_set_param(get_rid(), PS2DE::BODY_PARAM_BOUNCE, bounce);
+	PhysicsServer2D::get_singleton()->body_set_param(get_rid(), PS2DE::BODY_PARAM_FRICTION, friction);
+
+	if (changed) {
+		notify_chunk();
 	}
 }
 

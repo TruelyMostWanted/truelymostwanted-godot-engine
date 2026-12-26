@@ -72,6 +72,7 @@ class Polygon2D : public Node2D {
 	void _set_bones(const Array &p_bones);
 
 	void _skeleton_bone_setup_changed();
+	void _outline_changed();
 
 	RID mesh;
 	int last_len = 0;

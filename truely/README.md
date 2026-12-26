@@ -13,7 +13,7 @@ upstream/master
       ├─► <pr-branch>                      contribution to Godot  ──► PR to godotengine/godot
       └──(merge)──► truely-godot-engine    our own engine: development, no CI, no releases
                       ├─► <nn>-feature-…   feature branches (merge commit, are kept)
-                      │    └─► <nn>-code-…  task branches (squash into the feature branch, then deleted)
+                      │                    a task is one commit on it, no branch of its own
                       └──(fast-forward, release.ps1)──► truely-godot-engine-releases
                                                          approved states: CI → builds → release
 ```
@@ -24,7 +24,6 @@ upstream/master
 | `truely-godot-engine` | `master`              | – (receives `master`, PR branches and feature branches) |
 | PR branch             | `master`              | PR to Godot **and** `truely-godot-engine`         |
 | Feature branch        | `truely-godot-engine` | `truely-godot-engine`                             |
-| Task branch           | Feature branch        | Feature branch                                    |
 | `truely-godot-engine-releases` | `truely-godot-engine` | – (only fast-forward by `release.ps1`; a green CI run publishes) |
 
 - Feature branches start with the number of their issue, at least two digits, e.g. `01-feature-resource-paths-retrieval` (see `CONVENTIONS.md`).
