@@ -253,7 +253,6 @@ class SQLiteDatabaseDock : public EditorDock {
 	void _build_query_page(VBoxContainer *p_page);
 	PanelContainer *_make_bar(VBoxContainer *p_parent);
 	void _apply_style();
-	void _update_highlighter();
 
 	void _refresh_databases();
 	void _refresh_tables(const String &p_select = String());
