@@ -536,7 +536,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] REQ-5, REQ-6: Changes of a la
 		LargeTextDock::flush();
 		large.edit_cell(added % 1000, 0, 77777);
 		large.press("First page");
-		CHECK(large.table()->get_cell(1, 2) == Variant(99));
+		CHECK(String(large.table()->get_cell(1, 2)) == "99"); // Text in the CSV: the column has cells such as `0024999`.
 		CHECK(large.table()->get_cell(3, 0) == Variant(4));
 		CHECK(dock->get_unsaved_binary_paths().has(large.path));
 
@@ -545,7 +545,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] REQ-5, REQ-6: Changes of a la
 		large.finish();
 		CHECK_FALSE(dock->get_unsaved_binary_paths().has(large.path));
 		CHECK(dock->get_page_text().begins_with("Page 1 of 25 | 25,000 rows"));
-		CHECK(large.table()->get_cell(1, 2) == Variant(99));
+		CHECK(String(large.table()->get_cell(1, 2)) == "99"); // Text in the CSV: the column has cells such as `0024999`.
 
 		Vector<String> expected = lines;
 		expected.write[2] = json ? "  {\"id\": 1, \"name\":\"Item 1 of the large table in the shop\",  \"price\": 99}," : "1,\"Item 1 of the large table in the shop\",99";
@@ -587,7 +587,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] REQ-20: A cancelled save of a
 	CHECK_FALSE(FileAccess::exists(large.path + ".tmp"));
 	CHECK(dock->get_unsaved_binary_paths().has(large.path));
 	large.press("Previous page");
-	CHECK(large.table()->get_cell(1, 2) == Variant(99));
+	CHECK(String(large.table()->get_cell(1, 2)) == "99"); // Text in the CSV: the column has cells such as `0024999`.
 }
 
 } // namespace TestFileDataTablesEdits

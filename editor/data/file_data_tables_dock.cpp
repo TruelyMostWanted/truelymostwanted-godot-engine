@@ -1647,7 +1647,7 @@ void FileDataTablesDock::_update_files() {
 		}
 		const bool unsaved = (file.document.is_valid() && file.document->is_unsaved()) || _is_binary_modified(file) || _is_paged_modified(file);
 		const String text = FileDataNameList::get_file_text(name, unsaved);
-		TreeItem *item = files_tree->add_row(file.too_large ? vformat(TTR("%s (too large)"), text) : text, file.paged.is_valid() ? String::humanize_size(_is_paged_text(file) ? int64_t(FileAccess::get_size(path)) : int64_t(file.paged->call(SNAME("get_file_size")))) : path.get_base_dir());
+		TreeItem *item = files_tree->add_row(file.too_large ? vformat(TTR("%s (too large)"), text) : text, file.paged.is_valid() ? String::humanize_size(_is_paged_text(file) ? (FileAccess::exists(path) ? int64_t(FileAccess::get_size(path)) : 0) : int64_t(file.paged->call(SNAME("get_file_size")))) : path.get_base_dir());
 		const bool has_class_icon = EditorDataDocument::is_table_resource(file.file.ptr()) && EditorNode::get_singleton();
 		item->set_icon(0, has_class_icon ? EditorNode::get_singleton()->get_object_icon(file.file.ptr()) : _get_kind_icon(path.get_extension().to_lower()));
 		item->set_custom_color(1, small_color);
@@ -2139,7 +2139,7 @@ void FileDataTablesDock::_update_toolbar() {
 	const bool text_pages = has_table && table->is_text_view();
 	if (text_pages) {
 		const String format = EditorDataDocument::get_limit_format_of_path(_get_path(*file));
-		add_column_button->set_tooltip_text(vformat(TTR("Columns of a file above %s cannot be changed."), String::humanize_size(EditorDataDocument::get_max_file_size(format))));
+		add_column_button->set_tooltip_text(vformat(TTR("Columns of a file above %d MiB cannot be changed."), EditorDataDocument::get_max_file_size(format) / (1024 * 1024)));
 	}
 	column_left_button->set_disabled(!edit || binary || catalog || grid->get_selected_cell().x <= 0);
 	column_right_button->set_disabled(!edit || !has_table || binary || catalog || grid->get_selected_cell().x < 0 || grid->get_selected_cell().x >= table->get_column_count() - 1);
