@@ -627,14 +627,16 @@ TEST_CASE("[SceneTree][ColorTokenTheme] Another look changes no file (REQ-11)") 
 	colors.end_frame();
 	REQUIRE(ResourceSaver::save(theme, theme_path) == OK);
 	const Vector<uint8_t> source_bytes = FileAccess::get_file_as_bytes(source_path);
+#ifdef TOOLS_ENABLED // Without the editor each save makes a new id for the external resource.
 	const Vector<uint8_t> theme_bytes = FileAccess::get_file_as_bytes(theme_path);
+#endif
 
 	colors->set_mode(ColorTokenServer::MODE_DARK);
 	colors.end_frame();
 	REQUIRE(ResourceSaver::save(my_theme, source_path) == OK);
 	REQUIRE(ResourceSaver::save(theme, theme_path) == OK);
 	CHECK(FileAccess::get_file_as_bytes(source_path) == source_bytes);
-#ifdef TOOLS_ENABLED // Without the editor each save makes a new id for the external resource.
+#ifdef TOOLS_ENABLED
 	CHECK(FileAccess::get_file_as_bytes(theme_path) == theme_bytes);
 #endif
 
