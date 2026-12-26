@@ -414,7 +414,7 @@ Error AudioStreamPlayerServer::execute(const Ref<AudioCommand> &p_command) {
 Error AudioStreamPlayerServer::execute_commands(const Ref<AudioCommands> &p_commands) {
 	AUDIO_PLAYERS_MAIN_THREAD_V(ERR_UNAVAILABLE);
 	ERR_FAIL_COND_V_MSG(p_commands.is_null(), ERR_INVALID_PARAMETER, "The AudioCommands resource is null.");
-	const TypedArray<AudioCommand> commands = p_commands->get_commands();
+	const TypedArray<AudioCommand> commands = p_commands->get_commands().duplicate(); // A signal handler may change the list.
 	Error first_error = OK;
 	for (int i = 0; i < commands.size(); i++) {
 		const Error err = execute(commands[i]);

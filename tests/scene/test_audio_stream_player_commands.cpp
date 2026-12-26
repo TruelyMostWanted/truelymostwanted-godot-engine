@@ -414,6 +414,33 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] REQ-2: A signal may fre
 }
 #endif // _3D_DISABLED
 
+static void clear_list_of_changed_player(Node *p_player, bool p_playing, const Ref<AudioCommands> &p_list) {
+	p_list->get_commands().clear();
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] REQ-2: A handler that changes the list does not change the run") {
+	SpeakerMixer mixer;
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	AudioStreamPlayer *player = add_player<AudioStreamPlayer>(make_song());
+	const Ref<AudioCommand> play = make_command(AudioCommand::COMMAND_PLAY);
+	const Ref<AudioCommand> volume = make_command(AudioCommand::COMMAND_SET_VOLUME);
+	play->set_channel("Jukebox"); // For the server; a player does not read it.
+	volume->set_channel("Jukebox");
+	volume->set_volume_db(-6.0f);
+	const Ref<AudioCommands> list = make_list({ play, volume });
+	const Callable clears = callable_mp_static(&clear_list_of_changed_player).bind(list);
+	server->connect("playing_changed", clears, Object::CONNECT_ONE_SHOT);
+	SUBCASE("On a player") {
+		CHECK(player->execute_commands(list) == OK);
+	}
+	SUBCASE("On AudioStreamPlayerServer") {
+		CHECK(server->execute_commands(list) == OK);
+	}
+	CHECK(list->get_commands().is_empty());
+	CHECK(player->get_volume_db() == doctest::Approx(-6.0));
+	memdelete(player);
+}
+
 static int freed_calls = 0;
 
 static void free_every_changed_player(Node *p_player, bool p_playing) {
