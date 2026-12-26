@@ -217,6 +217,17 @@ TEST_CASE("[SceneTree][EnvironmentTransition] color_to_sky_check") {
 	blend.advance(0.75, night);
 	CHECK_MESSAGE(blend.get_displayed_environment()->get_background() == Environment::BG_COLOR, "A color shows between a color and a sky with no material.");
 	CHECK_MESSAGE(blend.get_displayed_environment()->get_bg_color().is_equal_approx(Color(0.375, 0.375, 0.375)), "It mixes to black.");
+	blend.stop();
+
+	const Ref<Environment> flat = _make_sky_look();
+	flat->set_background(Environment::BG_COLOR);
+	flat->set_ambient_source(Environment::AMBIENT_SOURCE_SKY);
+	const Ref<Environment> cleared = _make_sky_look();
+	cleared->set_background(Environment::BG_CLEAR_COLOR);
+	cleared->set_ambient_source(Environment::AMBIENT_SOURCE_SKY);
+	blend.start(flat, cleared, _seconds(3.0));
+	blend.advance(0.75, cleared);
+	_check_mix(blend, "The light of two skies behind Color and Clear Color", flat, cleared, 0.25);
 }
 
 TEST_CASE("[SceneTree][EnvironmentTransition] change_frame_cost_check") {

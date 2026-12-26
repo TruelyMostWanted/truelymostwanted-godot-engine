@@ -326,12 +326,12 @@ bool EnvironmentBlend::_is_color_mix(const Ref<Environment> &p_to) const {
 }
 
 EnvironmentBlend::SkyFade EnvironmentBlend::_get_sky_fade(const Ref<Environment> &p_to) const {
-	if (_is_color_mix(p_to)) {
-		return SKY_FADE_NONE;
-	}
 	const bool from_sky = from_environment->get_background() == Environment::BG_SKY;
 	const bool to_sky = p_to->get_background() == Environment::BG_SKY;
 	if (from_sky || to_sky) {
+		if (_is_color_mix(p_to)) {
+			return SKY_FADE_NONE; // A black sky beside a plain color shows as a color.
+		}
 		return (from_sky || _is_plain_color(from_environment)) && (to_sky || _is_plain_color(p_to)) ? SKY_FADE_BACKGROUND : SKY_FADE_NONE;
 	}
 	const bool has_skies = _get_usable_sky(from_environment).is_valid() && _get_usable_sky(p_to).is_valid();
