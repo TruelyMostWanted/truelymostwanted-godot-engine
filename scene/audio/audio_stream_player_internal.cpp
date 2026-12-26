@@ -1023,7 +1023,10 @@ Error AudioStreamPlayerInternal::check_command(const AudioCommand &p_command, St
 	} else if (type == AudioCommand::COMMAND_SWITCH_TO_CLIP && p_command.get_clip_name() == StringName()) {
 		r_message = "the command needs a clip_name.";
 	} else {
-		return OK;
+		r_message = p_command.get_volume_error();
+		if (r_message.is_empty()) {
+			return OK;
+		}
 	}
 	return ERR_INVALID_PARAMETER;
 }

@@ -205,8 +205,9 @@ Error AudioSpeakerInternal::execute(const Ref<AudioCommand> &p_command) {
 	ERR_FAIL_COND_V_MSG(p_command.is_null(), ERR_INVALID_PARAMETER, "The audio command is null.");
 	ERR_FAIL_COND_V_MSG(!node->is_inside_tree(), ERR_UNCONFIGURED, vformat("The speaker '%s' is not in the scene tree. Nothing was changed.", node->get_name()));
 	ERR_FAIL_COND_V_MSG(p_command->get_command() != AudioCommand::COMMAND_SET_VOLUME, ERR_UNAVAILABLE, vformat("'%s' does not work on a speaker. Play the player of the bus '%s'.", AudioCommand::get_command_label(p_command->get_command()), bus));
+	const String volume_error = p_command->get_volume_error();
+	ERR_FAIL_COND_V_MSG(!volume_error.is_empty(), ERR_INVALID_PARAMETER, vformat("'Set Volume' failed on the speaker '%s': %s Nothing was changed.", node->get_name(), volume_error));
 	const float target_db = p_command->get_volume_db();
-	ERR_FAIL_COND_V_MSG(Math::is_nan(target_db), ERR_INVALID_PARAMETER, "\"Volume dB\" must be a number. Nothing was changed.");
 
 	const float duration = p_command->get_fade_time();
 	if (duration > 0.0f) {
