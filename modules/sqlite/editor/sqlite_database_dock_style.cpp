@@ -30,6 +30,7 @@
 
 #include "sqlite_database_dock_style.h"
 
+#include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/button.h"
 #include "scene/gui/data_table_grid.h"
@@ -40,6 +41,7 @@
 #include "scene/gui/panel_container.h"
 #include "scene/gui/tree.h"
 #include "scene/main/window.h"
+#include "scene/resources/syntax_highlighter.h"
 
 template <typename T>
 static SQLiteDatabaseDockStyle _read(const T *p_for) {
@@ -101,4 +103,30 @@ void SQLiteDatabaseDockStyle::style_dialog(ConfirmationDialog *p_dialog) {
 	p_dialog->set_theme_type_variation(SNAME("FileDataDialog"));
 	style_button(p_dialog->get_ok_button(), true);
 	style_button(p_dialog->get_cancel_button());
+}
+
+Ref<SyntaxHighlighter> SQLiteDatabaseDockStyle::make_sql_highlighter(bool p_table_words) const {
+	Ref<CodeHighlighter> highlighter;
+	highlighter.instantiate();
+	highlighter->set_number_color(EDITOR_GET("text_editor/theme/highlighting/number_color"));
+	highlighter->set_symbol_color(text);
+	highlighter->set_function_color(text);
+	highlighter->set_member_variable_color(text);
+	const Color keyword = EDITOR_GET("text_editor/theme/highlighting/keyword_color");
+	const Color string_color = EDITOR_GET("text_editor/theme/highlighting/string_color");
+	for (const char *word : { "SELECT", "FROM", "WHERE", "ORDER", "BY", "GROUP", "HAVING", "LIMIT", "OFFSET", "INSERT", "INTO", "VALUES", "UPDATE", "SET", "DELETE", "CREATE", "TABLE", "DROP", "ALTER", "ADD", "COLUMN", "INDEX", "VIEW", "TRIGGER", "JOIN", "LEFT", "INNER", "OUTER", "ON", "AS", "AND", "OR", "NOT", "NULL", "IS", "IN", "LIKE", "BETWEEN", "DISTINCT", "UNION", "ALL", "CASE", "WHEN", "THEN", "ELSE", "END", "BEGIN", "COMMIT", "ROLLBACK", "PRAGMA", "PRIMARY", "KEY", "DEFAULT", "REFERENCES", "UNIQUE", "CHECK", "ASC", "DESC", "WITH", "EXISTS", "REPLACE", "TRANSACTION" }) {
+		highlighter->add_keyword_color(word, keyword);
+		highlighter->add_keyword_color(String(word).to_lower(), keyword);
+	}
+	if (p_table_words) {
+		for (const char *word : { "INTEGER", "INT", "TEXT", "REAL", "BLOB", "NUMERIC", "VARCHAR", "DECIMAL", "AUTOINCREMENT", "FOREIGN", "CONSTRAINT", "COLLATE", "CASCADE", "RESTRICT", "STRICT", "WITHOUT", "ROWID" }) {
+			highlighter->add_keyword_color(word, keyword);
+			highlighter->add_keyword_color(String(word).to_lower(), keyword);
+		}
+	}
+	highlighter->add_color_region("'", "'", string_color);
+	highlighter->add_color_region("\"", "\"", string_color);
+	highlighter->add_color_region("--", "", text_faint, true);
+	highlighter->add_color_region("/*", "*/", text_faint);
+	return highlighter;
 }
