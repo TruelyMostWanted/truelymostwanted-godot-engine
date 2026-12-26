@@ -190,9 +190,6 @@ void VideoStreamTransitionWarning::_center_icon() {
 
 void VideoStreamTransitionWarning::_notification(int p_what) {
 	if (p_what == NOTIFICATION_THEME_CHANGED) {
-		// In line with the names of the rows.
-		add_theme_constant_override(SNAME("margin_left"), 8 * EDSCALE);
-		add_theme_constant_override(SNAME("margin_right"), 8 * EDSCALE);
 		icon->set_texture(get_editor_theme_icon(SNAME("NodeWarning")));
 		label->add_theme_color_override(SceneStringName(font_color), get_theme_color(SNAME("warning_color"), EditorStringName(Editor)));
 	}
@@ -200,6 +197,9 @@ void VideoStreamTransitionWarning::_notification(int p_what) {
 
 VideoStreamTransitionWarning::VideoStreamTransitionWarning(const Ref<VideoStreamTransition> &p_transition) {
 	transition = p_transition;
+	// In line with the names of the rows. Not in NOTIFICATION_THEME_CHANGED: an override sends it again, without an end.
+	add_theme_constant_override("margin_left", 8 * EDSCALE);
+	add_theme_constant_override("margin_right", 8 * EDSCALE);
 	HBoxContainer *line = memnew(HBoxContainer);
 	add_child(line);
 	icon = memnew(TextureRect);

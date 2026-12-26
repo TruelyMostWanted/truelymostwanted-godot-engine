@@ -42,6 +42,9 @@ TEST_FORCE_LINK(test_video_stream_transition)
 
 #ifdef TOOLS_ENABLED
 #include "editor/inspector/video_stream_transition_editor_plugin.h"
+#include "editor/themes/editor_scale.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
 #endif // TOOLS_ENABLED
 
 namespace TestVideoStreamTransition {
@@ -284,6 +287,19 @@ TEST_CASE("[VideoStreamTransition][Editor] The Inspector says why a crossfade is
 	transition->set_material(make_material("shader_type canvas_item;"));
 	transition->set_mode(VideoStreamTransition::MODE_CROSSFADE);
 	CHECK(VideoStreamTransitionWarning::get_warning(transition).is_empty());
+}
+
+TEST_CASE("[VideoStreamTransition][Editor] The warning row can be shown in the Inspector") {
+	Ref<VideoStreamTransition> transition;
+	transition.instantiate();
+	transition->set_mode(VideoStreamTransition::MODE_SHADER);
+	VideoStreamTransitionWarning *row = memnew(VideoStreamTransitionWarning(transition));
+	// The row gets its theme here. An override of its own at that moment asks for the theme again, without an end (#3093).
+	SceneTree::get_singleton()->get_root()->add_child(row);
+	CHECK(row->is_visible_in_tree());
+	CHECK(row->get_theme_constant("margin_left") == int(8 * EDSCALE));
+	CHECK(row->get_theme_constant("margin_right") == int(8 * EDSCALE));
+	memdelete(row);
 }
 #endif // TOOLS_ENABLED
 
