@@ -34,10 +34,12 @@
 #include "core/io/data_mapper.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/object/class_db.h"
 #include "core/object/worker_thread_pool.h"
 #include "core/os/os.h"
 #include "core/os/thread.h"
 #include "core/templates/safe_refcount.h"
+#include "core/variant/container_type_validate.h"
 
 static constexpr uint64_t PUBLISH_USEC = 16000; // The worker reports its progress about once per frame.
 
@@ -189,6 +191,20 @@ struct DataRequests::Run {
 	bool building = false;
 };
 
+// The list of the finished objects. With the type of the target every object is checked when it is built, and the target
+// takes the whole list at once: a check of 100,000 objects in the last step is longer than a frame may be.
+static Array _make_built(const Variant &p_target) {
+	Array built;
+	if (p_target.get_type() == Variant::ARRAY) {
+		const ContainerType type = Array(p_target).get_element_type();
+		// Nodes can be freed before the last step, only its check finds them. Values of other types are converted there.
+		if (type.variant_type == Variant::OBJECT && ClassDB::is_parent_class(type.class_name, SNAME("RefCounted"))) {
+			built.set_typed(type);
+		}
+	}
+	return built;
+}
+
 static String _get_file_key(const String &p_path) {
 	const String key = ProjectSettings::get_singleton()->globalize_path(p_path).simplify_path();
 #ifdef WINDOWS_ENABLED
@@ -229,7 +245,7 @@ Ref<LoadRequest> DataRequests::_start(DataFormat *p_format, LoadRequest::Kind p_
 		}
 	} else {
 		job.target = p_value;
-		job.built = Array();
+		job.built = _make_built(p_value);
 		_check_target(run);
 	}
 	for (const FileEntry &file : job.files) {
@@ -508,7 +524,16 @@ bool DataRequests::_build_records(Run *p_run, uint64_t p_left_usec) {
 		if (p_run->canceled.is_set()) {
 			return false;
 		}
+		const int count = built.size();
 		built.push_back(object);
+		if (built.size() == count) { // Does not fit the type: the last step reports it.
+			Array untyped;
+			untyped.assign(built);
+			untyped.push_back(object);
+			built = untyped;
+			job.built = built;
+		}
+		block.records[p_run->next_record] = Variant(); // Freed one by one: a whole block takes longer than a frame may.
 		p_run->next_record++;
 		MutexLock lock(mutex);
 		job.records_done++;
