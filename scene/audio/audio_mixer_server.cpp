@@ -515,7 +515,11 @@ void AudioMixerServer::_process_channel(const StringName &p_name, Channel &p_cha
 	bool volume_changed = duck_changed;
 	if (p_channel.volume_fade.active) {
 		p_channel.volume_fade.elapsed += p_delta;
-		p_channel.volume_db = _apply_curve(p_channel.volume_fade);
+		Fade step = p_channel.volume_fade;
+		if (Math::is_inf(step.to)) {
+			step.to = Fade::SILENT_DB; // The exact value comes at the end.
+		}
+		p_channel.volume_db = _apply_curve(step);
 		volume_changed = true;
 		if (p_channel.volume_fade.elapsed >= p_channel.volume_fade.time) {
 			p_channel.volume_fade.active = false;
@@ -1106,7 +1110,7 @@ void AudioMixerServer::set_channel_volume_db(const StringName &p_channel, float 
 	}
 	if (p_fade_time > 0.0f) {
 		channel->volume_fade.active = true;
-		channel->volume_fade.from = channel->volume_db;
+		channel->volume_fade.from = Math::is_inf(channel->volume_db) ? Fade::SILENT_DB : channel->volume_db;
 		channel->volume_fade.to = p_volume_db;
 		channel->volume_fade.time = p_fade_time;
 		channel->volume_fade.elapsed = 0.0;

@@ -308,7 +308,7 @@
 		<signal name="playing_changed">
 			<param index="0" name="playing" type="bool" />
 			<description>
-				Emitted when the player starts playing ([method play], also when [method crossfade_to] or [method fade_in] start it), stops ([method stop], [method fade_out] with stop at the end, or setting a new stream), finishes (before [signal finished]), or is paused or resumed ([member stream_paused], also when the scene tree pauses it). [param playing] is the new state. It is not emitted for the internal restart of [method seek] or of a monophonic stream. It is emitted after playback started, so [member playing] is already [code]true[/code] in a handler.
+				Emitted when the player starts playing ([method play], also when [method crossfade_to] or [method fade_in] start it), stops ([method stop], [method fade_out] with stop at the end, or setting a new stream), finishes (before [signal finished]), or is paused or resumed ([member stream_paused], also when the scene tree pauses it). [param playing] is the new state. It is not emitted for the internal restart of [method seek] or of a monophonic stream. It is emitted after playback started, so [member playing] is already [code]true[/code] in a handler. A player that is being freed does not emit it: use [signal Node.tree_exiting] for that.
 			</description>
 		</signal>
 		<signal name="position_changed">

@@ -98,6 +98,7 @@ private:
 	int start_track = -1; // Of a playlist, for the next play_basic() only.
 	double position_signal_elapsed = 0.0;
 	bool playing_state = false; // Last value of `playing_changed`.
+	bool being_freed = false; // A handler of `playing_changed` could free the player a second time.
 	bool restarting = false; // Stop and start of seek() and monophonic restarts: no `playing_changed`.
 	Ref<AudioStreamPlayback> starting; // Of a 2D or 3D player, from play() until AudioServer gets it in the next physics frame.
 	bool starting_paused = false;
