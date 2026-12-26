@@ -30,6 +30,7 @@
 
 #include "tile_map_path_graph_editor.h"
 
+#include "../tile_map_cells.h"
 #include "../tile_map_layer.h"
 #include "tile_map_path_graph_style.h"
 
@@ -231,32 +232,28 @@ bool TileMapPathGraphEditor::_toggle_exit(TileMapLayer *p_layer, const Vector2 &
 }
 
 int TileMapPathGraphEditor::_get_painted_mask(const TileMapLayer *p_layer, const Vector2i &p_cell) const {
-	if (!p_layer->has_meta(TileMapPathGraph::PAINTED_NEIGHBORS_META)) {
-		return -1;
-	}
-	const Variant meta = p_layer->get_meta(TileMapPathGraph::PAINTED_NEIGHBORS_META);
-	if (meta.get_type() != Variant::DICTIONARY) {
-		return -1;
-	}
-	const Variant *value = Dictionary(meta).getptr(p_cell);
+	const Dictionary painted = TileMapPathGraph::get_painted_neighbors(p_layer);
+	const Variant *value = painted.getptr(p_cell);
 	return value ? int(*value) : -1;
 }
 
 void TileMapPathGraphEditor::_set_painted_mask(Object *p_layer, const Vector2i &p_cell, int p_mask) {
 	// Undo/redo of one cell: -1 removes the painted mask, and an empty metadata is removed.
+	// A layer with shared cells writes into them, never into its metadata (#786).
 	TileMapLayer *layer = Object::cast_to<TileMapLayer>(p_layer);
 	ERR_FAIL_NULL(layer);
 	const StringName key = TileMapPathGraph::PAINTED_NEIGHBORS_META;
-	Dictionary painted;
-	if (layer->has_meta(key) && layer->get_meta(key).get_type() == Variant::DICTIONARY) {
-		painted = layer->get_meta(key);
-	}
+	Dictionary painted = TileMapPathGraph::get_painted_neighbors(layer);
 	if (p_mask < 0) {
 		painted.erase(p_cell);
 	} else {
 		painted[p_cell] = p_mask;
 	}
-	if (painted.is_empty()) {
+	const Ref<TileMapCells> cells = layer->get_shared_cells();
+	if (cells.is_valid()) {
+		cells->set_path_graph_neighbors(painted);
+		cells->set_edited(true); // The undo step holds the editor, not the cells: mark them so that their file is saved.
+	} else if (painted.is_empty()) {
 		layer->remove_meta(key);
 	} else {
 		layer->set_meta(key, painted);
@@ -292,7 +289,9 @@ bool TileMapPathGraphEditor::forward_canvas_gui_input(TileMapLayer *p_layer, con
 	if (neighbors_mode) {
 		// Neighbors mode: a click toggles the exit towards the clicked edge, Shift+click both directions.
 		// Every left click is consumed here, so the tile tools do not paint while the mode is on.
-		_toggle_exit(p_layer, local, mb->is_shift_pressed());
+		if (!exits_locked) {
+			_toggle_exit(p_layer, local, mb->is_shift_pressed());
+		}
 		left_press_consumed = true;
 		return true;
 	}
@@ -436,7 +435,7 @@ TileMapPathGraphEditor::TileMapPathGraphEditor() {
 	neighbors_button = memnew(Button);
 	neighbors_button->set_theme_type_variation(SceneStringName(FlatButton));
 	neighbors_button->set_toggle_mode(true);
-	neighbors_button->set_tooltip_text(TTRC("Neighbors: show the exits of each cell as arrows (green arrows are open exits, red bars are closed exits). Tile painting is off while this is on. Click near an edge of a cell to toggle the exit towards that neighbor, Shift+click to toggle both directions of the edge. Saved in the layer's \"path_graph_neighbors\" metadata."));
+	neighbors_button->set_tooltip_text(TTRC("Neighbors: show the exits of each cell as arrows (green arrows are open exits, red bars are closed exits). Tile painting is off while this is on. Click near an edge of a cell to toggle the exit towards that neighbor, Shift+click to toggle both directions of the edge. Saved in the layer's \"path_graph_neighbors\" metadata, or in its shared cells."));
 	neighbors_button->connect(SceneStringName(toggled), callable_mp(this, &TileMapPathGraphEditor::queue_rebuild).unbind(1));
 	neighbors_button->hide();
 	add_child(neighbors_button);

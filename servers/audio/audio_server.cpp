@@ -30,6 +30,7 @@
 
 #include "audio_server.h"
 
+#include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/debugger/engine_debugger.h"
 #include "core/io/resource_loader.h"
@@ -47,6 +48,9 @@
 #else
 #define MARK_EDITED
 #endif
+
+// How loud center, rear and side are in the one signal of a speaker with a place.
+static constexpr float SURROUND_DOWNMIX_GAIN = 0.707f;
 
 void AudioServer::_driver_process(int p_frames, int32_t *p_buffer) {
 	mix_count++;
@@ -86,11 +90,11 @@ void AudioServer::_driver_process(int p_frames, int32_t *p_buffer) {
 			int32_t *dest = &p_buffer[from_buf * (cs * 2) + (k * 2)];
 
 #ifdef DEBUG_ENABLED
-			if (!debug_mute && master->channels[k].active) {
+			if (!debug_mute && (master_output_used || master->channels[k].active)) {
 #else
-			if (master->channels[k].active) {
+			if (master_output_used || master->channels[k].active) {
 #endif // DEBUG_ENABLED
-				const AudioFrame *buf = master->channels[k].buffer.ptr();
+				const AudioFrame *buf = master_output_used ? master_output[k].ptr() : master->channels[k].buffer.ptr();
 
 				for (int j = 0; j < to_copy; j++) {
 					float l = CLAMP(buf[from + j].left, -1.0, 1.0);
@@ -130,6 +134,10 @@ void AudioServer::_driver_process(int p_frames, int32_t *p_buffer) {
 
 void AudioServer::_mix_step() {
 	bool solo_mode = false;
+
+	for (BusSpeaker *speaker : bus_speaker_list) {
+		speaker->mix_state = speaker->state.load();
+	}
 
 	for (int i = 0; i < buses.size(); i++) {
 		Bus *bus = buses[i];
@@ -390,6 +398,11 @@ void AudioServer::_mix_step() {
 			}
 		}
 
+		const float direct_gain_start = bus->output.direct_gain;
+		const float direct_gain_final = _get_target_direct_gain(bus);
+		const bool full_direct_gain = direct_gain_start == 1.0f && direct_gain_final == 1.0f;
+		bus->output.direct_gain = direct_gain_final;
+
 		for (int k = 0; k < bus->channels.size(); k++) {
 			if (!bus->channels[k].active) {
 				bus->channels.write[k].peak_volume = AudioFrame(AuSC::AUDIO_MIN_PEAK_DB, AuSC::AUDIO_MIN_PEAK_DB);
@@ -441,14 +454,46 @@ void AudioServer::_mix_step() {
 
 			if (send) {
 				// If not master bus, send.
+				if (direct_gain_start == 0.0f && direct_gain_final == 0.0f) {
+					continue; // Not heard directly.
+				}
 				AudioFrame *target_buf = thread_get_channel_mix_buffer(send->index_cache, k);
 
-				for (uint32_t j = 0; j < buffer_size; j++) {
-					target_buf[j] += buf[j];
+				if (full_direct_gain) {
+					for (uint32_t j = 0; j < buffer_size; j++) {
+						target_buf[j] += buf[j];
+					}
+				} else {
+					for (uint32_t j = 0; j < buffer_size; j++) {
+						target_buf[j] += buf[j] * Math::lerp(direct_gain_start, direct_gain_final, (float)j / buffer_size);
+					}
 				}
 			}
 		}
+
+		if (!send) {
+			// The device gets the buffer of the master bus. Its speakers need that buffer unchanged, so with them the device gets one of its own.
+			master_output_used = _is_mixing_bus_speaker(bus->name, true);
+
+			for (int k = 0; k < bus->channels.size(); k++) {
+				const bool active = bus->channels[k].active;
+				if (!master_output_used && (!active || full_direct_gain)) {
+					continue;
+				}
+				AudioFrame *buf = bus->channels.write[k].buffer.ptrw();
+				AudioFrame *output = master_output_used ? master_output.write[k].ptrw() : buf;
+				for (uint32_t j = 0; j < buffer_size; j++) {
+					output[j] = active ? buf[j] * Math::lerp(direct_gain_start, direct_gain_final, (float)j / buffer_size) : AudioFrame(0, 0);
+				}
+			}
+		}
+
+		if (send || master_output_used) {
+			_mix_bus_speakers(bus, send);
+		}
 	}
+
+	_silence_speakers_without_bus();
 
 	mix_frames += buffer_size;
 	to_mix = buffer_size;
@@ -522,6 +567,148 @@ void AudioServer::_mix_step_for_channel(AudioFrame *p_out_buf, AudioFrame *p_sou
 			float lerp_param = (float)frame_idx / buffer_size;
 			p_out_buf[frame_idx] += (p_vol_final * lerp_param + (1 - lerp_param) * p_vol_start) * p_source_buf[frame_idx];
 		}
+	}
+}
+
+bool AudioServer::_is_mixing_bus_speaker(const StringName &p_bus, bool p_include_fading_out) {
+	for (const BusSpeaker *speaker : bus_speaker_list) {
+		if (speaker->bus == p_bus && (speaker->mix_state == BusSpeaker::PLAYING || (p_include_fading_out && speaker->mix_state == BusSpeaker::FADE_OUT_TO_DELETION))) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void AudioServer::_mix_bus_speakers(Bus *p_bus, const Bus *p_send) {
+	bool bus_active = false;
+	for (const Bus::Channel &channel : p_bus->channels) {
+		bus_active = bus_active || channel.active;
+	}
+
+	// The one signal is the same for all speakers with the same side, so it is only mixed again for another side.
+	AudioFrame *mono_buf = mix_buffer.ptrw();
+	bool mono_valid = false;
+	AuSE::StereoSide mono_side_start = AuSE::STEREO_SIDE_BOTH;
+	AuSE::StereoSide mono_side_final = AuSE::STEREO_SIDE_BOTH;
+
+	for (BusSpeaker *speaker : bus_speaker_list) {
+		const BusSpeaker::State state = speaker->mix_state;
+		if (state == BusSpeaker::AWAITING_DELETION || speaker->bus != p_bus->name) {
+			continue;
+		}
+
+		// Make a copy, the main thread may replace the volumes at any time.
+		SpeakerVolumes volumes = *speaker->volumes.load();
+		const AuSE::StereoSide side_start = speaker->previous_stereo_side;
+		const AuSE::StereoSide side_final = speaker->stereo_side.load();
+
+		// In the editor speakers are silent, so previews sound as always.
+		if (state == BusSpeaker::FADE_OUT_TO_DELETION || Engine::get_singleton()->is_editor_hint()) {
+			for (AudioFrame &volume : volumes.volume) {
+				volume = AudioFrame(0, 0);
+			}
+		}
+
+		for (int k = 0; k < channel_count; k++) {
+			const AudioFrame volume_start = speaker->previous_volumes.volume[k];
+			const AudioFrame volume_final = volumes.volume[k];
+			if (volume_start.left == 0 && volume_start.right == 0 && volume_final.left == 0 && volume_final.right == 0) {
+				continue;
+			}
+			if (speaker->positioned ? !bus_active : !p_bus->channels[k].active) {
+				continue; // Nothing to hear.
+			}
+
+			AudioFrame *source_buf = mono_buf;
+			if (!speaker->positioned) {
+				source_buf = p_bus->channels.write[k].buffer.ptrw();
+			} else if (!mono_valid || mono_side_start != side_start || mono_side_final != side_final) {
+				_mix_down_bus(p_bus, side_start, side_final, mono_buf);
+				mono_valid = true;
+				mono_side_start = side_start;
+				mono_side_final = side_final;
+			}
+
+			AudioFrame *target_buf = p_send ? thread_get_channel_mix_buffer(p_send->index_cache, k) : master_output.write[k].ptrw();
+			_mix_step_for_channel(target_buf, source_buf, volume_start, volume_final, volumes.attenuation_filter_cutoff_hz, volumes.highshelf_gain, &speaker->filter_process[k * 2], &speaker->filter_process[k * 2 + 1]);
+		}
+
+		speaker->previous_volumes = volumes;
+		speaker->previous_stereo_side = side_final;
+		if (state == BusSpeaker::FADE_OUT_TO_DELETION) {
+			speaker->state.store(BusSpeaker::AWAITING_DELETION);
+		}
+	}
+}
+
+static AudioFrame _get_stereo_side_weights(AuSE::StereoSide p_side) {
+	switch (p_side) {
+		case AuSE::STEREO_SIDE_LEFT:
+			return AudioFrame(1, 0);
+		case AuSE::STEREO_SIDE_RIGHT:
+			return AudioFrame(0, 1);
+		case AuSE::STEREO_SIDE_BOTH:
+			break;
+	}
+	return AudioFrame(0.5, 0.5);
+}
+
+void AudioServer::_mix_down_bus(Bus *p_bus, AuSE::StereoSide p_side_start, AuSE::StereoSide p_side_final, AudioFrame *r_buffer) const {
+	for (uint32_t j = 0; j < buffer_size; j++) {
+		r_buffer[j] = AudioFrame(0, 0);
+	}
+
+	// First all channels into left and right.
+	for (int k = 0; k < p_bus->channels.size(); k++) {
+		if (!p_bus->channels[k].active) {
+			continue;
+		}
+		const AudioFrame *buf = p_bus->channels[k].buffer.ptr();
+		if (k == 0) {
+			for (uint32_t j = 0; j < buffer_size; j++) {
+				r_buffer[j] += buf[j];
+			}
+		} else if (k == 1) {
+			// Center on the left, bass on the right. A speaker feeds the bass by itself.
+			for (uint32_t j = 0; j < buffer_size; j++) {
+				r_buffer[j] += buf[j].left * SURROUND_DOWNMIX_GAIN;
+			}
+		} else {
+			for (uint32_t j = 0; j < buffer_size; j++) {
+				r_buffer[j] += buf[j] * SURROUND_DOWNMIX_GAIN;
+			}
+		}
+	}
+
+	// Then the wanted side into one signal.
+	const AudioFrame weights_start = _get_stereo_side_weights(p_side_start);
+	const AudioFrame weights_final = _get_stereo_side_weights(p_side_final);
+	for (uint32_t j = 0; j < buffer_size; j++) {
+		const AudioFrame weighted = r_buffer[j] * weights_start.lerp(weights_final, (float)j / buffer_size);
+		const float mono = weighted.left + weighted.right;
+		r_buffer[j] = AudioFrame(mono, mono);
+	}
+}
+
+void AudioServer::_silence_speakers_without_bus() {
+	for (BusSpeaker *speaker : bus_speaker_list) {
+		if (bus_map.has(speaker->bus)) {
+			continue;
+		}
+		// Fades in when a bus gets this name.
+		for (AudioFrame &volume : speaker->previous_volumes.volume) {
+			volume = AudioFrame(0, 0);
+		}
+		if (speaker->mix_state == BusSpeaker::FADE_OUT_TO_DELETION) {
+			speaker->state.store(BusSpeaker::AWAITING_DELETION);
+		}
+	}
+}
+
+void AudioServer::_resize_master_output() {
+	master_output.resize(channel_count);
+	for (int i = 0; i < channel_count; i++) {
+		master_output.write[i].resize(buffer_size);
 	}
 }
 
@@ -940,6 +1127,131 @@ bool AudioServer::is_bus_bypassing_effects(int p_bus) const {
 	return buses[p_bus]->bypass;
 }
 
+void AudioServer::set_bus_output_mode(int p_bus, AuSE::BusOutputMode p_mode) {
+	ERR_FAIL_INDEX(p_bus, buses.size());
+	ERR_FAIL_INDEX(int(p_mode), AuSE::BUS_OUTPUT_MODE_SPEAKERS_ONLY + 1);
+
+	MARK_EDITED
+
+	if (buses[p_bus]->output.output_mode == p_mode) {
+		return;
+	}
+	buses[p_bus]->output.output_mode = p_mode;
+	// No `bus_layout_changed`: it would reset the values of AudioBusSettings and rebuild the audio panel.
+	emit_signal(SNAME("bus_output_mode_changed"), p_bus, p_mode);
+}
+
+AuSE::BusOutputMode AudioServer::get_bus_output_mode(int p_bus) const {
+	ERR_FAIL_INDEX_V(p_bus, buses.size(), AuSE::BUS_OUTPUT_MODE_AUTO);
+
+	return buses[p_bus]->output.output_mode;
+}
+
+float AudioServer::_get_target_direct_gain(const Bus *p_bus) {
+	// In the editor every bus is heard directly, so previews always sound.
+	if (Engine::get_singleton()->is_editor_hint()) {
+		return 1.0f;
+	}
+	switch (p_bus->output.output_mode) {
+		case AuSE::BUS_OUTPUT_MODE_AUTO:
+			// Volume and distance do not count: out of range of all speakers it is silent.
+			return _is_mixing_bus_speaker(p_bus->name, false) ? 0.0f : 1.0f;
+		case AuSE::BUS_OUTPUT_MODE_DIRECT_AND_SPEAKERS:
+			return 1.0f;
+		case AuSE::BUS_OUTPUT_MODE_SPEAKERS_ONLY:
+			return 0.0f;
+	}
+	return 1.0f;
+}
+
+AudioServer::BusSpeaker *AudioServer::add_bus_speaker(const StringName &p_bus, bool p_positioned, const SpeakerVolumes &p_volumes, AuSE::StereoSide p_stereo_side) {
+	ERR_FAIL_INDEX_V(int(p_stereo_side), AuSE::STEREO_SIDE_RIGHT + 1, nullptr);
+
+	if (p_bus == SceneStringName(Master) && master_output.is_empty()) {
+		lock();
+		_resize_master_output();
+		unlock();
+	}
+
+	BusSpeaker *speaker = memnew(BusSpeaker);
+	speaker->bus = p_bus;
+	speaker->positioned = p_positioned;
+	speaker->volumes.store(memnew(SpeakerVolumes(p_volumes)));
+	speaker->stereo_side.store(p_stereo_side);
+	speaker->previous_stereo_side = p_stereo_side;
+	bus_speaker_list.insert(speaker);
+	return speaker;
+}
+
+void AudioServer::set_bus_speaker_volumes(BusSpeaker *p_speaker, const SpeakerVolumes &p_volumes) {
+	ERR_FAIL_NULL(p_speaker);
+
+	// The audio thread may still copy the old volumes, so they are freed later.
+	speaker_volumes_graveyard.insert(p_speaker->volumes.exchange(memnew(SpeakerVolumes(p_volumes))));
+}
+
+void AudioServer::set_bus_speaker_stereo_side(BusSpeaker *p_speaker, AuSE::StereoSide p_stereo_side) {
+	ERR_FAIL_NULL(p_speaker);
+	ERR_FAIL_INDEX(int(p_stereo_side), AuSE::STEREO_SIDE_RIGHT + 1);
+
+	p_speaker->stereo_side.store(p_stereo_side);
+}
+
+void AudioServer::remove_bus_speaker(BusSpeaker *p_speaker) {
+	ERR_FAIL_NULL(p_speaker);
+
+	// The audio thread fades it out, then `_cleanup_lists()` frees it.
+	p_speaker->removed_msec = OS::get_singleton()->get_ticks_msec();
+	p_speaker->state.store(BusSpeaker::FADE_OUT_TO_DELETION);
+}
+
+int AudioServer::get_bus_speaker_count() {
+	int count = 0;
+	for ([[maybe_unused]] const BusSpeaker *speaker : bus_speaker_list) {
+		count++;
+	}
+	return count;
+}
+
+bool AudioServer::is_bus_streamed(const StringName &p_bus) {
+	// In the editor every bus is heard directly.
+	if (Engine::get_singleton()->is_editor_hint()) {
+		return false;
+	}
+	int index = MAX(get_bus_index(p_bus), 0); // Players on a missing bus play on `Master`.
+	while (true) {
+		const Bus *bus = buses[index];
+		if (bus->output.output_mode != AuSE::BUS_OUTPUT_MODE_AUTO) {
+			return true;
+		}
+		for (const BusSpeaker *speaker : bus_speaker_list) {
+			if (speaker->bus == bus->name && speaker->state.load() == BusSpeaker::PLAYING) {
+				return true;
+			}
+		}
+		if (index == 0) {
+			return false;
+		}
+		// The same way as in the mixer: a missing or invalid send goes to `Master`.
+		const int send = get_bus_index(bus->send);
+		index = send < index ? MAX(send, 0) : 0;
+	}
+}
+
+bool AudioServer::is_playback_streamed(const Ref<AudioStreamPlayback> &p_playback) {
+	const AudioStreamPlaybackListNode *playback_node = _find_playback_list_node(p_playback);
+	if (!playback_node) {
+		return false;
+	}
+	const AudioStreamPlaybackBusDetails *bus_details = playback_node->bus_details.load();
+	for (int i = 0; i < AuSC::MAX_BUSES_PER_PLAYBACK; i++) {
+		if (bus_details->bus_active[i] && is_bus_streamed(bus_details->bus[i])) {
+			return true;
+		}
+	}
+	return false;
+}
+
 void AudioServer::_update_bus_effects(int p_bus) {
 	for (int i = 0; i < buses[p_bus]->channels.size(); i++) {
 		buses.write[p_bus]->channels.write[i].effect_instances.resize(buses[p_bus]->effects.size());
@@ -1175,6 +1487,11 @@ void AudioServer::set_playback_bus_volumes_linear(Ref<AudioStreamPlayback> p_pla
 	if (p_playback->get_is_sample() && p_playback->get_sample_playback().is_valid()) {
 		Ref<AudioSamplePlayback> sample_playback = p_playback->get_sample_playback();
 		AudioDriver::get_singleton()->set_sample_playback_bus_volumes_linear(sample_playback, p_bus_volumes);
+		// The list node gets them only if the sample goes on as a stream. The volumes are shared here, not copied.
+		sample_playback->last_bus_volumes.clear();
+		for (const KeyValue<StringName, Vector<AudioFrame>> &pair : p_bus_volumes) {
+			sample_playback->last_bus_volumes.push_back({ pair.key, pair.value });
+		}
 		return;
 	}
 
@@ -1235,6 +1552,7 @@ void AudioServer::set_playback_pitch_scale(Ref<AudioStreamPlayback> p_playback, 
 	if (p_playback->get_is_sample() && p_playback->get_sample_playback().is_valid()) {
 		Ref<AudioSamplePlayback> sample_playback = p_playback->get_sample_playback();
 		AudioServer::get_singleton()->update_sample_playback_pitch_scale(sample_playback, p_pitch_scale);
+		sample_playback->pitch_scale = p_pitch_scale; // The list node gets it only if the sample goes on as a stream.
 		return;
 	}
 
@@ -1362,6 +1680,10 @@ void AudioServer::init_channels_and_buffers() {
 		}
 		_update_bus_effects(i);
 	}
+
+	if (!master_output.is_empty()) {
+		_resize_master_output();
+	}
 }
 
 void AudioServer::init() {
@@ -1461,6 +1783,8 @@ void AudioServer::update() {
 		ci->callback(ci->userdata);
 	}
 
+	_continue_samples_as_streams();
+
 	int playing_mix_callbacks = 0;
 	for (CallbackItem *ci : mix_callback_list) {
 		if (ci->is_playing) {
@@ -1499,6 +1823,28 @@ void AudioServer::_cleanup_lists() {
 	}
 	bus_details_graveyard.maybe_cleanup();
 	bus_details_graveyard_frame_old.maybe_cleanup();
+
+	for (BusSpeaker *speaker : bus_speaker_list) {
+		const BusSpeaker::State state = speaker->state.load();
+		// While the device sleeps nothing is mixed, so there is no fade-out to wait for.
+		if (state == BusSpeaker::AWAITING_DELETION || (state == BusSpeaker::FADE_OUT_TO_DELETION && OS::get_singleton()->get_ticks_msec() - speaker->removed_msec > SPEAKER_FADE_OUT_LIMIT_MSEC)) {
+			bus_speaker_list.erase(speaker, [](BusSpeaker *p_speaker) {
+				memdelete(p_speaker->volumes.load());
+				memdelete(p_speaker);
+			});
+		}
+	}
+	bus_speaker_list.maybe_cleanup();
+	// As for the bus details, replaced volumes wait one frame.
+	for (SpeakerVolumes *volumes : speaker_volumes_graveyard_frame_old) {
+		speaker_volumes_graveyard_frame_old.erase(volumes, [](SpeakerVolumes *p_volumes) { memdelete(p_volumes); });
+	}
+	for (SpeakerVolumes *volumes : speaker_volumes_graveyard) {
+		speaker_volumes_graveyard_frame_old.insert(volumes);
+		speaker_volumes_graveyard.erase(volumes);
+	}
+	speaker_volumes_graveyard.maybe_cleanup();
+	speaker_volumes_graveyard_frame_old.maybe_cleanup();
 }
 
 void AudioServer::load_default_bus_layout() {
@@ -1661,6 +2007,8 @@ void AudioServer::set_bus_layout(const Ref<AudioBusLayout> &p_bus_layout) {
 		bus->mute = p_bus_layout->buses[i].mute;
 		bus->bypass = p_bus_layout->buses[i].bypass;
 		bus->volume_db = p_bus_layout->buses[i].volume_db;
+		bus->output.output_mode = p_bus_layout->buses[i].output_mode;
+		bus->output.direct_gain = _get_target_direct_gain(bus); // A loaded bus does not fade.
 
 		AudioDriver::get_singleton()->set_sample_bus_solo(i, bus->solo);
 		AudioDriver::get_singleton()->set_sample_bus_mute(i, bus->mute);
@@ -1712,6 +2060,7 @@ Ref<AudioBusLayout> AudioServer::generate_bus_layout() const {
 		state->buses.write[i].solo = buses[i]->solo;
 		state->buses.write[i].bypass = buses[i]->bypass;
 		state->buses.write[i].volume_db = buses[i]->volume_db;
+		state->buses.write[i].output_mode = buses[i]->output.output_mode;
 		for (int j = 0; j < buses[i]->effects.size(); j++) {
 			AudioBusLayout::Bus::Effect fx;
 			fx.effect = buses[i]->effects[j].effect;
@@ -1893,9 +2242,90 @@ void AudioServer::stop_sample_playback(const Ref<AudioSamplePlayback> &p_playbac
 		return;
 	}
 	sample_playback_list.erase(p_playback);
+	lock(); // Called on the main thread, and by polyphonic streams on the audio thread, which already holds the lock.
+	for (uint32_t i = 0; i < default_sample_list.size(); i++) {
+		if (default_sample_list[i].sample == p_playback) {
+			default_sample_list.remove_at_unordered(i);
+			break;
+		}
+	}
+	unlock();
 	AudioDriver::get_singleton()->stop_sample_playback(p_playback);
 	p_playback->stream_playback->set_sample_playback(nullptr);
 	stop_playback_stream(p_playback->stream_playback);
+}
+
+void AudioServer::set_sample_playback_default(const Ref<AudioSamplePlayback> &p_playback, ObjectID p_polyphonic_playback) {
+	ERR_FAIL_COND_MSG(p_playback.is_null(), "Parameter p_playback is null.");
+	lock(); // Polyphonic streams stop their samples on the audio thread.
+	default_sample_list.push_back({ p_playback, p_polyphonic_playback });
+	unlock();
+}
+
+bool AudioServer::_is_sample_streamed(const DefaultSample &p_sample) {
+	if (_find_playback_list_node(p_sample.sample->stream_playback)) {
+		return is_playback_streamed(p_sample.sample->stream_playback);
+	}
+	// A sound of a polyphonic stream: its own bus, or the bus of the player.
+	const Ref<AudioStreamPlayback> polyphonic_playback = ObjectDB::get_ref<AudioStreamPlayback>(p_sample.polyphonic_playback);
+	return is_bus_streamed(p_sample.sample->bus) || (polyphonic_playback.is_valid() && is_playback_streamed(polyphonic_playback));
+}
+
+void AudioServer::_continue_samples_as_streams() {
+	if (default_sample_list.is_empty()) {
+		return;
+	}
+	bool any_bus_streamed = false;
+	for (const Bus *bus : buses) {
+		any_bus_streamed = any_bus_streamed || is_bus_streamed(bus->name);
+	}
+	if (!any_bus_streamed) {
+		return;
+	}
+
+	LocalVector<Ref<AudioSamplePlayback>> samples;
+	lock();
+	for (uint32_t i = 0; i < default_sample_list.size();) {
+		if (_is_sample_streamed(default_sample_list[i])) {
+			samples.push_back(default_sample_list[i].sample);
+			default_sample_list.remove_at_unordered(i);
+		} else {
+			i++;
+		}
+	}
+	unlock();
+
+	for (const Ref<AudioSamplePlayback> &sample : samples) {
+		if (!sample_playback_list.has(sample)) {
+			continue; // Already stopped.
+		}
+		Ref<AudioStreamPlayback> playback = sample->stream_playback;
+		const double position = get_sample_playback_position(sample); // The driver forgets it with the stop.
+		sample_playback_list.erase(sample);
+		AudioDriver::get_singleton()->stop_sample_playback(sample);
+
+		// Not mixed yet, because it is still marked as a sample.
+		playback->start(position);
+		// IMA ADPCM cannot seek and starts at 0, so the part before is mixed and thrown away.
+		AudioFrame skipped[512];
+		for (int todo = (position - playback->get_playback_position()) * get_mix_rate(); todo > 0; todo -= 512) {
+			playback->mix(skipped, 1.0f / playback_speed_scale, MIN(todo, 512));
+		}
+
+		HashMap<StringName, Vector<AudioFrame>> bus_volumes;
+		for (const Pair<StringName, Vector<AudioFrame>> &pair : sample->last_bus_volumes) {
+			bus_volumes[pair.first] = pair.second;
+		}
+
+		lock();
+		playback->set_sample_playback(nullptr);
+		playback->set_is_sample(false);
+		if (!bus_volumes.is_empty()) {
+			set_playback_bus_volumes_linear(playback, bus_volumes);
+		}
+		set_playback_pitch_scale(playback, sample->pitch_scale);
+		unlock();
+	}
 }
 
 void AudioServer::set_sample_playback_pause(const Ref<AudioSamplePlayback> &p_playback, bool p_paused) {
@@ -1949,6 +2379,9 @@ void AudioServer::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("set_bus_bypass_effects", "bus_idx", "enable"), &AudioServer::set_bus_bypass_effects);
 	ClassDB::bind_method(D_METHOD("is_bus_bypassing_effects", "bus_idx"), &AudioServer::is_bus_bypassing_effects);
+
+	ClassDB::bind_method(D_METHOD("set_bus_output_mode", "bus_idx", "mode"), &AudioServer::set_bus_output_mode);
+	ClassDB::bind_method(D_METHOD("get_bus_output_mode", "bus_idx"), &AudioServer::get_bus_output_mode);
 
 	ClassDB::bind_method(D_METHOD("add_bus_effect", "bus_idx", "effect", "at_position"), &AudioServer::add_bus_effect, DEFVAL(-1));
 	ClassDB::bind_method(D_METHOD("remove_bus_effect", "bus_idx", "effect_idx"), &AudioServer::remove_bus_effect);
@@ -2009,6 +2442,7 @@ void AudioServer::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "playback_speed_scale"), "set_playback_speed_scale", "get_playback_speed_scale");
 
 	ADD_SIGNAL(MethodInfo("bus_layout_changed"));
+	ADD_SIGNAL(MethodInfo("bus_output_mode_changed", PropertyInfo(Variant::INT, "bus_index"), PropertyInfo(Variant::INT, "mode", PROPERTY_HINT_NONE, String(), PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_CLASS_IS_ENUM, "AudioServer.BusOutputMode")));
 	ADD_SIGNAL(MethodInfo("bus_renamed", PropertyInfo(Variant::INT, "bus_index"), PropertyInfo(Variant::STRING_NAME, "old_name"), PropertyInfo(Variant::STRING_NAME, "new_name")));
 
 	BIND_ENUM_CONSTANT(AuSE::SPEAKER_MODE_STEREO);
@@ -2020,6 +2454,14 @@ void AudioServer::_bind_methods() {
 	BIND_ENUM_CONSTANT(AuSE::PLAYBACK_TYPE_STREAM);
 	BIND_ENUM_CONSTANT(AuSE::PLAYBACK_TYPE_SAMPLE);
 	BIND_ENUM_CONSTANT(AuSE::PLAYBACK_TYPE_MAX);
+
+	BIND_ENUM_CONSTANT(AuSE::BUS_OUTPUT_MODE_AUTO);
+	BIND_ENUM_CONSTANT(AuSE::BUS_OUTPUT_MODE_DIRECT_AND_SPEAKERS);
+	BIND_ENUM_CONSTANT(AuSE::BUS_OUTPUT_MODE_SPEAKERS_ONLY);
+
+	BIND_ENUM_CONSTANT(AuSE::STEREO_SIDE_BOTH);
+	BIND_ENUM_CONSTANT(AuSE::STEREO_SIDE_LEFT);
+	BIND_ENUM_CONSTANT(AuSE::STEREO_SIDE_RIGHT);
 }
 
 AudioServer::AudioServer() {
@@ -2027,6 +2469,11 @@ AudioServer::AudioServer() {
 }
 
 AudioServer::~AudioServer() {
+	// The mix thread has stopped, so no speaker needs its fade-out anymore.
+	for (BusSpeaker *speaker : bus_speaker_list) {
+		speaker->state.store(BusSpeaker::AWAITING_DELETION);
+	}
+
 	// Cleanup resources while we still have an active AudioServer singleton,
 	// for resources that depend on the singleton still existing.
 	_cleanup_lists();
