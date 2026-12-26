@@ -457,6 +457,7 @@
 #ifndef PHYSICS_2D_DISABLED
 #include "scene/2d/physics/animatable_body_2d.h"
 #include "scene/2d/physics/area_2d.h"
+#include "scene/2d/physics/audio_stream_transition_area_2d.h"
 #include "scene/2d/physics/character_body_2d.h"
 #include "scene/2d/physics/collision_chunk_2d.h"
 #include "scene/2d/physics/collision_polygon_2d.h"
@@ -490,6 +491,7 @@
 #ifndef PHYSICS_3D_DISABLED
 #include "scene/3d/physics/animatable_body_3d.h"
 #include "scene/3d/physics/area_3d.h"
+#include "scene/3d/physics/audio_stream_transition_area_3d.h"
 #include "scene/3d/physics/character_body_3d.h"
 #include "scene/3d/physics/collision_chunk_3d.h"
 #include "scene/3d/physics/collision_polygon_3d.h"
@@ -1063,6 +1065,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(VehicleWheel3D);
 	GDREGISTER_CLASS(Area3D);
 	GDREGISTER_CLASS(EnvironmentTransitionArea3D);
+	GDREGISTER_CLASS(AudioStreamTransitionArea3D);
 	GDREGISTER_CLASS(CollisionShape3D);
 	GDREGISTER_CLASS(CollisionPolygon3D);
 	GDREGISTER_CLASS(CollisionChunk3D);
@@ -1151,6 +1154,7 @@ void register_scene_types() {
 #ifndef _3D_DISABLED
 	GDREGISTER_CLASS(EnvironmentTransitionArea2D);
 #endif // _3D_DISABLED
+	GDREGISTER_CLASS(AudioStreamTransitionArea2D);
 	GDREGISTER_CLASS(CollisionShape2D);
 	GDREGISTER_CLASS(CollisionPolygon2D);
 	GDREGISTER_CLASS(CollisionChunk2D);
