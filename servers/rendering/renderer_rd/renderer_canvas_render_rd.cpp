@@ -341,13 +341,7 @@ RendererCanvasRender::PolygonID RendererCanvasRenderRD::_create_polygon(const Ve
 
 	if (p_indices.size()) {
 		//create indices, as indices were requested
-		Vector<uint8_t> index_buffer;
-		index_buffer.resize(p_count * sizeof(int32_t));
-		{
-			uint8_t *w = index_buffer.ptrw();
-			memcpy(w, p_indices.ptr(), sizeof(int32_t) * p_indices.size());
-		}
-		pb.index_buffer = RD::get_singleton()->index_buffer_create(p_count, RD::INDEX_BUFFER_FORMAT_UINT32, index_buffer);
+		pb.index_buffer = RD::get_singleton()->index_buffer_create(p_count, RD::INDEX_BUFFER_FORMAT_UINT32, Span<int>(p_indices.ptr(), p_count).reinterpret<uint8_t>());
 		pb.indices = RD::get_singleton()->index_array_create(pb.index_buffer, 0, p_count);
 		pb.primitive_count = p_count;
 	}

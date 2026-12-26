@@ -42,17 +42,50 @@ class RendererCanvasCull {
 	static void _dependency_deleted(const RID &p_dependency, DependencyTracker *p_tracker);
 
 public:
+	// A list of a row. It keeps its memory after the row is sent, so that the next row does not have to grow again.
+	template <typename T>
+	struct BatchArray {
+		Vector<T> memory; // What is behind `count` comes from an earlier row.
+		int count = 0;
+
+		// Returns the first of the new elements. They are not initialized.
+		T *add(int p_count) {
+			const int first = count;
+			count += p_count;
+			if (count > memory.size()) {
+				memory.resize(count);
+			}
+			return memory.ptrw() + first;
+		}
+		void add_zeros(int p_count) {
+			T *new_elements = add(p_count);
+			for (int i = 0; i < p_count; i++) {
+				new_elements[i] = T();
+			}
+		}
+		// Returns the row and starts a new one.
+		Vector<T> take() {
+			const int row_count = count;
+			count = 0;
+			if (int64_t(row_count) * 4 < int64_t(memory.capacity())) {
+				return Vector<T>(Span<T>(memory.ptr(), row_count)); // Vector::resize() would free most of the memory.
+			}
+			memory.resize(row_count);
+			return memory;
+		}
+	};
+
 	// Collects the shapes of one canvas item between canvas_item_batch_start() and canvas_item_batch_end().
 	// They are sent as one polygon command, called a row. A new row begins after everything that cannot join,
 	// and between thin lines and all other shapes.
 	struct CanvasItemBatch {
-		Vector<Vector2> points; // `transform` is already calculated in.
-		Vector<Color> colors; // One per point.
-		Vector<Vector2> uvs; // Empty until a shape with UVs joins, then one per point.
+		BatchArray<Vector2> points; // `transform` is already calculated in.
+		BatchArray<Color> colors; // One per point.
+		BatchArray<Vector2> uvs; // Empty until a shape with UVs joins, then one per point.
 		// 1 for the points of rectangles, lines and primitives, else 0. Empty until one of them joins, then one per point.
 		// Their own commands multiply the color with the color of the item before the conversion to linear, polygons after it.
-		Vector<float> multiply_first;
-		Vector<int> indices;
+		BatchArray<float> multiply_first;
+		BatchArray<int> indices;
 		Transform2D transform; // Last one of canvas_item_add_set_transform(), also from before the batch.
 		bool transform_known = true; // If false, `transform` is the identity and the row is drawn with the transform that the renderer has.
 		RSE::PrimitiveType primitive = RSE::PRIMITIVE_TRIANGLES; // PRIMITIVE_LINES for a row of thin lines.
@@ -286,6 +319,10 @@ private:
 	void _batch_send_row(Item *p_item);
 	void _batch_interrupt(Item *p_item);
 	void _batch_close(Item *p_item);
+	void _free_idle_batch();
+
+	CanvasItemBatch *idle_batch = nullptr; // The last closed batch, its memory is used again by the next one.
+	int largest_batch_row = 0; // Points of the largest row since the last frame.
 
 	void _add_primitive(Item *p_item, const Vector2 *p_points, const Color *p_colors, int p_point_count);
 	void _add_feather(Item *p_item, const Vector2 &p_begin_left, const Vector2 &p_begin_right, const Vector2 &p_end_left, const Vector2 &p_end_right, const Vector2 &p_border, const Vector2 &p_border2, const Color &p_color);

@@ -48,6 +48,34 @@ const static float FEATHER_SIZE = 1.25f;
 // The two triangles of a shape with 4 points. A shape with 3 points uses the first one.
 static const int quad_indices[6] = { 0, 1, 2, 0, 2, 3 };
 
+// The points around every circle and ellipse with radius 1, and the triangles to their center, which is the last point.
+struct UnitCircle {
+	static constexpr int SEGMENTS = 64;
+
+	float cosines[SEGMENTS + 1];
+	float sines[SEGMENTS + 1];
+	int indices[SEGMENTS * 3];
+
+	UnitCircle() {
+		const real_t point_step = Math::TAU / SEGMENTS;
+		for (int i = 0; i < SEGMENTS + 1; i++) {
+			const float angle = i * point_step;
+			cosines[i] = Math::cos(angle);
+			sines[i] = Math::sin(angle);
+		}
+		for (int i = 0; i < SEGMENTS; i++) {
+			indices[i * 3 + 0] = SEGMENTS + 1;
+			indices[i * 3 + 1] = i;
+			indices[i * 3 + 2] = i + 1;
+		}
+	}
+};
+
+static const UnitCircle &_get_unit_circle() {
+	static const UnitCircle unit_circle;
+	return unit_circle;
+}
+
 static bool _are_points_finite(const Transform2D &p_transform, const Vector2 *p_points, int p_point_count) {
 	for (int i = 0; i < p_point_count; i++) {
 		if (!p_transform.xform(p_points[i]).is_finite()) {
@@ -1390,7 +1418,8 @@ void RendererCanvasCull::canvas_item_add_ellipse(RID p_item, const Point2 &p_pos
 	Item *canvas_item = canvas_item_owner.get_or_null(p_item);
 	ERR_FAIL_NULL(canvas_item);
 
-	static const int ellipse_segments = 64;
+	const UnitCircle &circle = _get_unit_circle();
+	static constexpr int ellipse_segments = UnitCircle::SEGMENTS;
 
 	float major = p_major;
 	float minor = p_minor;
@@ -1401,44 +1430,25 @@ void RendererCanvasCull::canvas_item_add_ellipse(RID p_item, const Point2 &p_pos
 	}
 
 	{
-		Vector<int> indices;
-		Vector<Vector2> points;
-
-		points.resize(ellipse_segments + 2);
-		Vector2 *points_ptr = points.ptrw();
+		Vector2 points[ellipse_segments + 2];
 
 		// Store ellipse center in the last point.
-		points_ptr[ellipse_segments + 1] = p_pos;
-
-		const real_t ellipse_point_step = Math::TAU / ellipse_segments;
+		points[ellipse_segments + 1] = p_pos;
 
 		for (int i = 0; i < ellipse_segments + 1; i++) {
-			float angle = i * ellipse_point_step;
-			points_ptr[i].x = Math::cos(angle) * major;
-			points_ptr[i].y = Math::sin(angle) * minor;
-			points_ptr[i] += p_pos;
+			points[i].x = circle.cosines[i] * major;
+			points[i].y = circle.sines[i] * minor;
+			points[i] += p_pos;
 		}
 
-		indices.resize(ellipse_segments * 3);
-		int *indices_ptr = indices.ptrw();
-
-		for (int i = 0; i < ellipse_segments; i++) {
-			indices_ptr[i * 3 + 0] = ellipse_segments + 1;
-			indices_ptr[i * 3 + 1] = i;
-			indices_ptr[i * 3 + 2] = i + 1;
-		}
-
-		Vector<Color> color;
-		color.push_back(p_color);
-
-		if (!_batch_add_shape(canvas_item, points.ptr(), points.size(), color.ptr(), color.size(), nullptr, indices.ptr(), indices.size())) {
+		if (!_batch_add_shape(canvas_item, points, ellipse_segments + 2, &p_color, 1, nullptr, circle.indices, ellipse_segments * 3)) {
 			_batch_interrupt(canvas_item);
 
 			Item::CommandPolygon *ellipse = canvas_item->alloc_command<Item::CommandPolygon>();
 			ERR_FAIL_NULL(ellipse);
 
 			ellipse->primitive = RSE::PRIMITIVE_TRIANGLES;
-			ellipse->polygon.create(indices, points, color);
+			ellipse->polygon.create(Vector<int>(Span(circle.indices)), Vector<Vector2>(Span(points)), Vector<Color>({ p_color }));
 		}
 	}
 
@@ -1458,15 +1468,12 @@ void RendererCanvasCull::canvas_item_add_ellipse(RID p_item, const Point2 &p_pos
 		points.resize(2 * ellipse_segments + 2);
 		colors.resize(2 * ellipse_segments + 2);
 
-		const real_t ellipse_point_step = Math::TAU / ellipse_segments;
-
 		Vector2 *points_ptr = points.ptrw();
 		Color *colors_ptr = colors.ptrw();
 
 		for (int i = 0; i < ellipse_segments + 1; i++) {
-			const float angle = i * ellipse_point_step;
-			const float c = Math::cos(angle);
-			const float s = Math::sin(angle);
+			const float c = circle.cosines[i];
+			const float s = circle.sines[i];
 
 			points_ptr[i * 2].x = c * major;
 			points_ptr[i * 2].y = s * minor;
@@ -1908,23 +1915,19 @@ bool RendererCanvasCull::_batch_add_shape(Item *p_item, const Vector2 *p_points,
 		}
 	}
 
-	if (batch->primitive != p_primitive || batch->points.size() + p_point_count > BATCH_MAX_POINTS) {
+	if (batch->primitive != p_primitive || batch->points.count + p_point_count > BATCH_MAX_POINTS) {
 		_batch_send_row(p_item);
 	}
 	batch->primitive = p_primitive;
 
-	const int first_point = batch->points.size();
-	const int first_index = batch->indices.size();
-	const int point_count = first_point + p_point_count;
+	const int first_point = batch->points.count;
 
-	batch->points.resize(point_count);
-	Vector2 *points_ptr = batch->points.ptrw() + first_point;
+	Vector2 *points_ptr = batch->points.add(p_point_count);
 	for (int i = 0; i < p_point_count; i++) {
 		points_ptr[i] = batch->transform.xform(p_points[i]);
 	}
 
-	batch->colors.resize(point_count);
-	Color *colors_ptr = batch->colors.ptrw() + first_point;
+	Color *colors_ptr = batch->colors.add(p_point_count);
 	for (int i = 0; i < p_point_count; i++) {
 		if (p_color_count == p_point_count) {
 			colors_ptr[i] = p_colors[i];
@@ -1933,26 +1936,27 @@ bool RendererCanvasCull::_batch_add_shape(Item *p_item, const Vector2 *p_points,
 		}
 	}
 
-	if (p_uvs || !batch->uvs.is_empty()) {
-		batch->uvs.resize_initialized(point_count); // Shapes without UVs have (0, 0).
+	if (p_uvs || batch->uvs.count > 0) {
+		batch->uvs.add_zeros(first_point - batch->uvs.count); // Shapes without UVs have (0, 0).
 		if (p_uvs) {
-			Vector2 *uvs_ptr = batch->uvs.ptrw() + first_point;
+			Vector2 *uvs_ptr = batch->uvs.add(p_point_count);
 			for (int i = 0; i < p_point_count; i++) {
 				uvs_ptr[i] = p_uvs[i];
 			}
+		} else {
+			batch->uvs.add_zeros(p_point_count);
 		}
 	}
 
-	if (p_multiply_first || !batch->multiply_first.is_empty()) {
-		batch->multiply_first.resize_initialized(point_count); // The points before are not marked.
-		float *multiply_first_ptr = batch->multiply_first.ptrw() + first_point;
+	if (p_multiply_first || batch->multiply_first.count > 0) {
+		batch->multiply_first.add_zeros(first_point - batch->multiply_first.count); // The points before are not marked.
+		float *multiply_first_ptr = batch->multiply_first.add(p_point_count);
 		for (int i = 0; i < p_point_count; i++) {
 			multiply_first_ptr[i] = p_multiply_first ? 1.0f : 0.0f;
 		}
 	}
 
-	batch->indices.resize(first_index + p_index_count);
-	int *indices_ptr = batch->indices.ptrw() + first_index;
+	int *indices_ptr = batch->indices.add(p_index_count);
 	for (int i = 0; i < p_index_count; i++) {
 		indices_ptr[i] = first_point + p_indices[i];
 	}
@@ -1962,9 +1966,10 @@ bool RendererCanvasCull::_batch_add_shape(Item *p_item, const Vector2 *p_points,
 
 void RendererCanvasCull::_batch_send_row(Item *p_item) {
 	CanvasItemBatch *batch = p_item->batch;
-	if (batch->points.is_empty()) {
+	if (batch->points.count == 0) {
 		return;
 	}
+	largest_batch_row = MAX(largest_batch_row, batch->points.count);
 
 	const CommandTransformState *state = p_item->transform_state;
 	if (batch->transform_known && (!state->known || state->transform != Transform2D())) {
@@ -1974,13 +1979,7 @@ void RendererCanvasCull::_batch_send_row(Item *p_item) {
 	Item::CommandPolygon *polygon = p_item->alloc_command<Item::CommandPolygon>();
 	ERR_FAIL_NULL(polygon);
 	polygon->primitive = batch->primitive;
-	polygon->polygon.create_batch(batch->indices, batch->points, batch->colors, batch->uvs, batch->multiply_first);
-
-	batch->points.clear();
-	batch->colors.clear();
-	batch->uvs.clear();
-	batch->multiply_first.clear();
-	batch->indices.clear();
+	polygon->polygon.create_batch(batch->indices.take(), batch->points.take(), batch->colors.take(), batch->uvs.take(), batch->multiply_first.take());
 }
 
 // Call this before a command is added that cannot join. Does nothing if no batch is open.
@@ -2017,14 +2016,33 @@ void RendererCanvasCull::canvas_item_batch_start(RID p_item) {
 		}
 	}
 
-	canvas_item->batch = memnew(CanvasItemBatch);
+	if (idle_batch) {
+		canvas_item->batch = idle_batch;
+		canvas_item->batch->depth = 1;
+		idle_batch = nullptr;
+	} else {
+		canvas_item->batch = memnew(CanvasItemBatch);
+	}
 	_batch_take_transform(canvas_item);
 }
 
 void RendererCanvasCull::_batch_close(Item *p_item) {
 	_batch_interrupt(p_item);
-	memdelete(p_item->batch);
+	if (idle_batch) {
+		memdelete(p_item->batch);
+	} else {
+		idle_batch = p_item->batch;
+	}
 	p_item->batch = nullptr;
+}
+
+// Items that draw a batch in every frame use the memory again. It is freed after a frame that needed none or much less.
+void RendererCanvasCull::_free_idle_batch() {
+	if (idle_batch && int64_t(largest_batch_row) * 4 < int64_t(idle_batch->points.memory.capacity())) {
+		memdelete(idle_batch);
+		idle_batch = nullptr;
+	}
+	largest_batch_row = 0;
 }
 
 void RendererCanvasCull::canvas_item_batch_end(RID p_item) {
@@ -2789,6 +2807,7 @@ void RendererCanvasCull::_update_dirty_item(Item *p_item) {
 
 void RendererCanvasCull::update() {
 	update_dirty_items();
+	_free_idle_batch();
 }
 
 bool RendererCanvasCull::free(RID p_rid) {
@@ -3025,5 +3044,8 @@ RendererCanvasCull::RendererCanvasCull() {
 RendererCanvasCull::~RendererCanvasCull() {
 	memfree(z_list);
 	memfree(z_last_list);
+	if (idle_batch) {
+		memdelete(idle_batch);
+	}
 	_canvas_cull_singleton = nullptr;
 }
