@@ -427,6 +427,18 @@ TEST_CASE("[DataMapper] Flat tables: nested lists and objects, round trip") {
 	CHECK(Array(second["tags"])[1] == "b1");
 }
 
+TEST_CASE("[DataMapper] Flat tables written without a key are read by one (REQ-40)") {
+	const DataMapper *mapper = DataMapper::get_singleton();
+	const Array records = { Dictionary{ { "id", "sword" }, { "tags", Array{ "a", "b" } } }, Dictionary{ { "id", "bow" }, { "tags", Array{ "c" } } } };
+	for (const String key : { "", "id" }) { // The inner rows link to the index or to the key.
+		CAPTURE(key);
+		const Dictionary back = mapper->tables_to_values(mapper->values_to_tables(records, "items", key), "items", "id");
+		REQUIRE(back.size() == 2);
+		CHECK(Dictionary(back["sword"])["tags"] == Variant(Array{ "a", "b" }));
+		CHECK(Dictionary(back["bow"])["tags"] == Variant(Array{ "c" }));
+	}
+}
+
 TEST_CASE("[DataMapper] Flat tables: reserved names, missing inner table, orphan parent") {
 	DataMapper *mapper = DataMapper::get_singleton();
 	Array records;

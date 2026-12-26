@@ -58,7 +58,7 @@
 			<param index="1" name="table_name" type="String" />
 			<param index="2" name="key" type="String" default="&quot;&quot;" />
 			<description>
-				The reverse of [method values_to_tables]. Returns the record list, or a dictionary of records keyed by [param key]. A missing inner table is an error ([constant ERR_FILE_NOT_FOUND]), never read as empty; a [code]parent[/code] without an outer row is [constant ERR_INVALID_DATA].
+				The reverse of [method values_to_tables]. Returns the record list, or a dictionary of records keyed by [param key], also when the tables were made without a key. A missing inner table is an error ([constant ERR_FILE_NOT_FOUND]), never read as empty; a [code]parent[/code] without an outer row is [constant ERR_INVALID_DATA].
 			</description>
 		</method>
 		<method name="to_values" qualifiers="const">
