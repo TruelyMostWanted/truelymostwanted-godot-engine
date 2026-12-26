@@ -585,7 +585,9 @@ void RasterizerSceneGLES3::sky_set_material(RID p_sky, RID p_material) {
 	}
 
 	sky->material = p_material;
-	_invalidate_sky(sky);
+	if (!sky->blend.in_use) { // In a mix, _setup_sky_blend() decides.
+		_invalidate_sky(sky);
+	}
 }
 
 float RasterizerSceneGLES3::sky_get_baked_exposure(RID p_sky) const {
@@ -687,7 +689,7 @@ GLES3::SkyMaterialData *RasterizerSceneGLES3::_get_sky_material_data(RID p_env) 
 	RID sky_material;
 
 	if (sky) {
-		sky_material = sky->material;
+		sky_material = sky->blend.drawing ? sky->blend.material : sky->material;
 
 		if (sky_material.is_valid()) {
 			material_data = static_cast<GLES3::SkyMaterialData *>(material_storage->material_get_data(sky_material, RSE::SHADER_SKY));
@@ -716,6 +718,7 @@ void RasterizerSceneGLES3::_setup_sky(const RenderDataGLES3 *p_render_data, cons
 	ERR_FAIL_NULL(shader_data);
 
 	Sky *sky = sky_owner.get_or_null(environment_get_sky(p_render_data->environment));
+	const GLES3::SkyShaderData *blend_shader = _setup_sky_blend(sky);
 	if (sky) {
 		RSE::SkyMode sky_mode = sky->mode;
 
@@ -732,7 +735,7 @@ void RasterizerSceneGLES3::_setup_sky(const RenderDataGLES3 *p_render_data, cons
 		}
 		sky->internal_mode = sky_mode;
 
-		if (shader_data->uses_time && time - sky->prev_time > 0.00001) {
+		if ((shader_data->uses_time || (blend_shader && blend_shader->uses_time)) && time - sky->prev_time > 0.00001) {
 			sky->prev_time = time;
 			sky->reflection_dirty = true;
 			RenderingServerDefault::redraw_request();
@@ -790,7 +793,7 @@ void RasterizerSceneGLES3::_setup_sky(const RenderDataGLES3 *p_render_data, cons
 			sky->reflection_dirty = true;
 		}
 
-		if (!p_transform.origin.is_equal_approx(sky->prev_position) && shader_data->uses_position) {
+		if (!p_transform.origin.is_equal_approx(sky->prev_position) && (shader_data->uses_position || (blend_shader && blend_shader->uses_position))) {
 			sky->prev_position = p_transform.origin;
 			sky->reflection_dirty = true;
 		}
@@ -801,7 +804,7 @@ void RasterizerSceneGLES3::_setup_sky(const RenderDataGLES3 *p_render_data, cons
 
 	glActiveTexture(GL_TEXTURE0 + GLES3::Config::get_singleton()->max_texture_image_units - 4);
 	glBindTexture(GL_TEXTURE_2D, GLES3::MaterialStorage::get_singleton()->global_shader_parameters_get_texture());
-	if (shader_data->uses_light || sun_scatter_enabled) {
+	if (shader_data->uses_light || (blend_shader && blend_shader->uses_light) || sun_scatter_enabled) {
 		sky_globals.directional_light_count = 0;
 		for (int i = 0; i < (int)p_lights.size(); i++) {
 			GLES3::LightInstance *li = GLES3::LightStorage::get_singleton()->get_light_instance(p_lights[i]);
@@ -972,6 +975,11 @@ void RasterizerSceneGLES3::_draw_sky(RID p_env, const Projection &p_projection, 
 
 	glBindVertexArray(sky_globals.screen_triangle_array);
 	glDrawArrays(GL_TRIANGLES, 0, 3);
+
+	if (_begin_sky_blend(p_env, true)) {
+		_draw_sky(p_env, p_projection, p_transform, p_sky_energy_multiplier, p_luminance_multiplier, p_use_multiview, p_flip_y, p_apply_environment_effects_in_post);
+		_end_sky_blend(p_env);
+	}
 }
 
 void RasterizerSceneGLES3::_update_sky_radiance(RID p_env, const Projection &p_projection, const Transform3D &p_transform, float p_sky_energy_multiplier) {
@@ -986,7 +994,7 @@ void RasterizerSceneGLES3::_update_sky_radiance(RID p_env, const Projection &p_p
 	ERR_FAIL_NULL(shader_data);
 
 	Sky *sky = sky_owner.get_or_null(environment_get_sky(p_env));
-	RSE::SkyMode sky_mode = sky->internal_mode;
+	RSE::SkyMode sky_mode = sky->blend.limit_mode(sky->internal_mode);
 	bool update_single_frame = sky_mode == RSE::SKY_MODE_REALTIME || sky_mode == RSE::SKY_MODE_QUALITY;
 
 	if (sky->processing_layer == 0 && sky_mode == RSE::SKY_MODE_INCREMENTAL) {
@@ -1050,13 +1058,20 @@ void RasterizerSceneGLES3::_update_sky_radiance(RID p_env, const Projection &p_p
 
 		scene_state.reset_gl_state();
 		scene_state.set_gl_cull_mode(RSE::CULL_MODE_DISABLED);
-		scene_state.enable_gl_blend(false);
+		scene_state.enable_gl_blend(sky->blend.drawing);
 
 		for (int i = 0; i < 6; i++) {
 			Basis local_view = Basis::looking_at(view_normals[i], view_up[i]);
 			material_storage->shaders.sky_shader.version_set_uniform(SkyShaderGLES3::ORIENTATION, local_view, shader_data->version, SkyShaderGLES3::MODE_CUBEMAP);
 			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_CUBE_MAP_POSITIVE_X + i, sky->raw_radiance, 0);
 			glDrawArrays(GL_TRIANGLES, 0, 3);
+		}
+
+		if (sky->blend.drawing) {
+			return; // The call below filters the light of both materials.
+		} else if (_begin_sky_blend(p_env, false)) {
+			_update_sky_radiance(p_env, p_projection, p_transform, p_sky_energy_multiplier);
+			_end_sky_blend(p_env);
 		}
 
 		if (update_single_frame) {

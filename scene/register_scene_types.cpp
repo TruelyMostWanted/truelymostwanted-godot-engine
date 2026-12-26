@@ -63,12 +63,16 @@
 #include "scene/gui/audio_device_option_button.h"
 #include "scene/gui/audio_stream_pad.h"
 #include "scene/gui/audio_waveform.h"
+#include "scene/gui/axis_chart.h"
+#include "scene/gui/bar_chart.h"
 #include "scene/gui/bitmask_edit.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/callable_button.h"
 #include "scene/gui/callable_pad.h"
 #include "scene/gui/center_container.h"
+#include "scene/gui/chart.h"
+#include "scene/gui/chart_legend.h"
 #include "scene/gui/check_box.h"
 #include "scene/gui/check_button.h"
 #include "scene/gui/clock_label.h"
@@ -100,6 +104,8 @@
 #include "scene/gui/interval.h"
 #include "scene/gui/item_list.h"
 #include "scene/gui/label.h"
+#include "scene/gui/line_chart.h"
+#include "scene/gui/line_chart_edit.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/link_button.h"
 #include "scene/gui/locale_dialog.h"
@@ -119,8 +125,10 @@
 #include "scene/gui/panel_container.h"
 #include "scene/gui/picker_calendar.h"
 #include "scene/gui/picker_number_field.h"
+#include "scene/gui/pie_chart.h"
 #include "scene/gui/popup_menu.h"
 #include "scene/gui/progress_bar.h"
+#include "scene/gui/radar_chart.h"
 #include "scene/gui/range_slider.h"
 #include "scene/gui/ref_texture_rect.h"
 #include "scene/gui/reference_rect.h"
@@ -129,6 +137,7 @@
 #include "scene/gui/rich_text_effect.h"
 #include "scene/gui/rich_text_label.h"
 #include "scene/gui/safe_area_container.h"
+#include "scene/gui/scatter_chart.h"
 #include "scene/gui/screen_option_button.h"
 #include "scene/gui/scroll_bar.h"
 #include "scene/gui/scroll_container.h"
@@ -216,6 +225,8 @@
 #include "scene/resources/camera_attributes.h"
 #include "scene/resources/camera_texture.h"
 #include "scene/resources/canvas_item_material.h"
+#include "scene/resources/chart_axis.h"
+#include "scene/resources/chart_series.h"
 #include "scene/resources/clip_recording_options.h"
 #include "scene/resources/clock_set.h"
 #include "scene/resources/color_palette.h"
@@ -227,6 +238,7 @@
 #include "scene/resources/data_syntax_highlighter.h"
 #include "scene/resources/drawable_texture_2d.h"
 #include "scene/resources/environment.h"
+#include "scene/resources/environment_transition.h"
 #include "scene/resources/external_texture.h"
 #include "scene/resources/font.h"
 #include "scene/resources/font_file_resource_format.h"
@@ -365,6 +377,7 @@
 #include "scene/3d/copy_transform_modifier_3d.h"
 #include "scene/3d/cpu_particles_3d.h"
 #include "scene/3d/decal.h"
+#include "scene/3d/environment_blend.h"
 #include "scene/3d/fabr_ik_3d.h"
 #include "scene/3d/fog_volume.h"
 #include "scene/3d/gpu_particles_3d.h"
@@ -444,6 +457,7 @@
 #include "scene/2d/physics/collision_chunk_2d.h"
 #include "scene/2d/physics/collision_polygon_2d.h"
 #include "scene/2d/physics/collision_shape_2d.h"
+#include "scene/2d/physics/environment_transition_area_2d.h"
 #include "scene/2d/physics/joints/damped_spring_joint_2d.h"
 #include "scene/2d/physics/joints/groove_joint_2d.h"
 #include "scene/2d/physics/joints/joint_2d.h"
@@ -476,6 +490,7 @@
 #include "scene/3d/physics/collision_chunk_3d.h"
 #include "scene/3d/physics/collision_polygon_3d.h"
 #include "scene/3d/physics/collision_shape_3d.h"
+#include "scene/3d/physics/environment_transition_area_3d.h"
 #include "scene/3d/physics/joints/cone_twist_joint_3d.h"
 #include "scene/3d/physics/joints/generic_6dof_joint_3d.h"
 #include "scene/3d/physics/joints/hinge_joint_3d.h"
@@ -824,6 +839,15 @@ void register_scene_types() {
 	GDREGISTER_CLASS(StatisticLabel); // Fork: shows one statistic (#651).
 	GDREGISTER_CLASS(ClockLabel); // Fork: shows a clock of TimeServer (#790).
 	GDREGISTER_CLASS(TimerLabel); // Fork: shows a Timer (#790).
+	GDREGISTER_ABSTRACT_CLASS(Chart); // Fork: the base of all charts (#937).
+	GDREGISTER_ABSTRACT_CLASS(AxisChart); // Fork: the base of the charts with an x axis and a y axis (#937).
+	GDREGISTER_CLASS(LineChart); // Fork: lines and areas (#937).
+	GDREGISTER_CLASS(LineChartEdit); // Fork: lines whose points a player changes (#937).
+	GDREGISTER_CLASS(BarChart); // Fork: bars, side by side or stacked (#937).
+	GDREGISTER_CLASS(ScatterChart); // Fork: single points (#937).
+	GDREGISTER_CLASS(PieChart); // Fork: slices of a pie or a ring (#937).
+	GDREGISTER_CLASS(RadarChart); // Fork: shapes on axes around a center (#937).
+	GDREGISTER_CLASS(ChartLegend); // Fork: which series of a chart is which (#937).
 	GDREGISTER_CLASS(StatisticsView); // Fork: read-only table of all statistics (#651).
 	GDREGISTER_CLASS(AchievementItem); // Fork: shows one achievement (#652).
 	GDREGISTER_CLASS(AchievementView); // Fork: list of all achievements (#652).
@@ -1031,6 +1055,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(VehicleBody3D);
 	GDREGISTER_CLASS(VehicleWheel3D);
 	GDREGISTER_CLASS(Area3D);
+	GDREGISTER_CLASS(EnvironmentTransitionArea3D);
 	GDREGISTER_CLASS(CollisionShape3D);
 	GDREGISTER_CLASS(CollisionPolygon3D);
 	GDREGISTER_CLASS(CollisionChunk3D);
@@ -1116,6 +1141,9 @@ void register_scene_types() {
 	GDREGISTER_CLASS(CharacterBody2D);
 	GDREGISTER_CLASS(KinematicCollision2D);
 	GDREGISTER_CLASS(Area2D);
+#ifndef _3D_DISABLED
+	GDREGISTER_CLASS(EnvironmentTransitionArea2D);
+#endif // _3D_DISABLED
 	GDREGISTER_CLASS(CollisionShape2D);
 	GDREGISTER_CLASS(CollisionPolygon2D);
 	GDREGISTER_CLASS(CollisionChunk2D);
@@ -1239,6 +1267,7 @@ void register_scene_types() {
 #endif // !defined(PHYSICS_2D_DISABLED) || !defined(PHYSICS_3D_DISABLED)
 	GDREGISTER_CLASS(Compositor);
 	GDREGISTER_CLASS(Environment);
+	GDREGISTER_CLASS(EnvironmentTransition);
 	GDREGISTER_VIRTUAL_CLASS(CameraAttributes);
 	GDREGISTER_CLASS(CameraAttributesPhysical);
 	GDREGISTER_CLASS(CameraAttributesPractical);
@@ -1307,6 +1336,8 @@ void register_scene_types() {
 	GDREGISTER_CLASS(ColorPalette);
 
 	GDREGISTER_CLASS(Curve);
+	GDREGISTER_CLASS(ChartAxis);
+	GDREGISTER_CLASS(ChartSeries);
 
 	GDREGISTER_CLASS(LabelSettings);
 
@@ -1845,6 +1876,7 @@ void unregister_scene_types() {
 	ProceduralSkyMaterial::cleanup_shader();
 	FogMaterial::cleanup_shader();
 	Trail3D::finish_shaders();
+	EnvironmentBlend::clear_rules();
 	TexturePath3D::finish_shaders();
 #endif // _3D_DISABLED
 

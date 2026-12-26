@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="BarChart" inherits="AxisChart" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A chart that draws data as bars, side by side or stacked.
+	</brief_description>
+	<description>
+		Use [BarChart] to compare single things, such as what each item earned. It has everything of [AxisChart], and takes the same [ChartSeries] as a [LineChart].
+		[b]Direction:[/b] bars always grow along the y axis, away from 0. With a [member AxisChart.coordinate_anchor] at the top, they grow downwards.
+		[b]Zero:[/b] every bar starts at 0. An automatic range always has 0 in it. A value below 0 goes the other way.
+		[b]Several series:[/b] at each x, their bars stand side by side, in the order of [member Chart.series]. With [member stacked], they stand on top of each other.
+		[b]Places:[/b] the smallest distance between two x is the room for one place. The x axis gets half a place more at both ends, also with a fixed range. So the first and the last bar are complete.
+		[b]Labels:[/b] stand under the middle of the bars, grid lines between them. If not all fit, only every second, fifth or tenth one is shown. With [member ChartAxis.tick_step], you choose them yourself.
+		[b]Little room:[/b] first the gaps get smaller, then the bars, down to 1 pixel.
+		[b]Gaps:[/b] a value that is [constant @GDScript.NAN] or [constant @GDScript.INF] has no bar. Its room stays free.
+		[b]Tooltip:[/b] the whole height above and below a bar counts, so a small value is easy to hit. In a stack, it is the nearest part.
+		[b]Markers:[/b] with several series, each bar has the marker of its series near its end, if there is room. So color-blind players find it in the legend.
+		[b]Fixed range without 0:[/b] bars are cut off at the edge.
+		[b]Not used:[/b] [member ChartSeries.line_shape] and [member ChartSeries.curve] of a series. If a series has a [Curve], its points are drawn, and the scene dock shows a warning.
+		Like every control in the scene tree, use it only on the main thread. From another thread, use [code]call_deferred()[/code]. It works the same on all platforms and on the web.
+		[codeblocks]
+		[gdscript]
+		@onready var chart: BarChart = $TradeChart
+		const ITEMS = ["Iron", "Wood", "Wheat"]
+
+		func _ready() -&gt; void:
+			var earned := ChartSeries.new()
+			earned.title = "Earned"
+			earned.values = [120, -40, 65]
+			chart.add_series(earned)
+			chart.x_axis.label_callback = func(x: float) -&gt; String: return ITEMS[int(x)]
+		[/gdscript]
+		[csharp]
+		private static readonly string[] Items = { "Iron", "Wood", "Wheat" };
+
+		public override void _Ready()
+		{
+			var chart = GetNode&lt;BarChart&gt;(path: "TradeChart");
+			var earned = new ChartSeries();
+			earned.Title = "Earned";
+			earned.Values = new double[] { 120, -40, 65 };
+			chart.AddSeries(series: earned);
+			chart.XAxis.LabelCallback = Callable.From&lt;double, string&gt;((x) =&gt; Items[(int)x]);
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+		<link title="Charts">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Charts</link>
+	</tutorials>
+	<methods>
+		<method name="get_bar_rect" qualifiers="const">
+			<return type="Rect2" />
+			<param index="0" name="series" type="ChartSeries" />
+			<param index="1" name="index" type="int" />
+			<description>
+				Returns place and size of one bar in the control, in pixels. [param index] is the place of the value in its series. Use it to write a number on a bar, or to find a clicked one. The size is never negative. What a fixed range cuts off is still part of it. For a gap, it is [code]Rect2(0, 0, 0, 0)[/code], without an error. On invalid input: [code]null[/code], a series the chart does not have, or an index that does not exist gives an error in the console and [code]Rect2(0, 0, 0, 0)[/code].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="stacked" type="bool" setter="set_stacked" getter="is_stacked" default="false">
+			If [code]true[/code], the bars at the same x stand on top of each other, the first series next to 0. Values above and below 0 are stacked separately. The automatic range then fits the sums. The tooltip still shows the single value. No input is invalid.
+		</member>
+	</members>
+	<theme_items>
+		<theme_item name="marker_color" data_type="color" type="Color" default="Color(0.16862746, 0.16862746, 0.16862746, 1)">
+			Markers inside the bars.
+		</theme_item>
+		<theme_item name="bar_max_width" data_type="constant" type="int" default="64">
+			Largest width of a bar in pixels, as [code]icon_max_width[/code] of [Button]. [code]0[/code] means no limit.
+		</theme_item>
+		<theme_item name="bar_separation" data_type="constant" type="int" default="2">
+			Space between two bars at the same x, side by side or stacked, in pixels. A negative number counts as 0.
+		</theme_item>
+		<theme_item name="group_separation" data_type="constant" type="int" default="12">
+			Space between the bars of two places, in pixels. A negative number counts as 0.
+		</theme_item>
+	</theme_items>
+</class>
