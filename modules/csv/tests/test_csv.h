@@ -152,6 +152,88 @@ public:
 	TypedArray<DataTimeItem> get_items() const { return items; }
 };
 
+// One typed list per element type that a DataLayout stores as a packed array, each with one value by default.
+class CsvLists : public RefCounted {
+	GDCLASS(CsvLists, RefCounted);
+
+public:
+	static constexpr int LIST_COUNT = 7;
+	static constexpr Variant::Type ELEMENT_TYPES[LIST_COUNT] = { Variant::STRING, Variant::INT, Variant::FLOAT, Variant::VECTOR2, Variant::VECTOR3, Variant::VECTOR4, Variant::COLOR };
+
+private:
+	int amount = 1; // Not a list: an object whose cells are all empty is read as null.
+	Array lists[LIST_COUNT];
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_amount", "value"), &CsvLists::set_amount);
+		ClassDB::bind_method(D_METHOD("get_amount"), &CsvLists::get_amount);
+		ClassDB::bind_method(D_METHOD("set_list", "index", "value"), &CsvLists::set_list);
+		ClassDB::bind_method(D_METHOD("get_list", "index"), &CsvLists::get_list);
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "amount"), "set_amount", "get_amount");
+		for (int i = 0; i < LIST_COUNT; i++) {
+			const String type_name = Variant::get_type_name(ELEMENT_TYPES[i]);
+			ADD_PROPERTYI(PropertyInfo(Variant::ARRAY, "list_" + type_name.to_lower(), PROPERTY_HINT_ARRAY_TYPE, type_name), "set_list", "get_list", i);
+		}
+	}
+
+public:
+	void set_amount(int p_value) { amount = p_value; }
+	int get_amount() const { return amount; }
+	void set_list(int p_index, const Array &p_value) { lists[p_index] = p_value; }
+	Array get_list(int p_index) const { return lists[p_index]; }
+
+	void clear_lists() {
+		for (int i = 0; i < LIST_COUNT; i++) {
+			lists[i].clear();
+		}
+	}
+
+	CsvLists() {
+		for (int i = 0; i < LIST_COUNT; i++) {
+			Variant element;
+			Callable::CallError call_error;
+			Variant::construct(ELEMENT_TYPES[i], element, nullptr, 0, call_error);
+			lists[i].set_typed(ELEMENT_TYPES[i], StringName(), Variant());
+			lists[i].push_back(element);
+		}
+	}
+};
+
+// The same record as an object inside a record and in a list of objects.
+class CsvListHolder : public RefCounted {
+	GDCLASS(CsvListHolder, RefCounted);
+
+	Ref<CsvLists> inner;
+	TypedArray<CsvLists> items;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_inner", "value"), &CsvListHolder::set_inner);
+		ClassDB::bind_method(D_METHOD("get_inner"), &CsvListHolder::get_inner);
+		ClassDB::bind_method(D_METHOD("set_items", "value"), &CsvListHolder::set_items);
+		ClassDB::bind_method(D_METHOD("get_items"), &CsvListHolder::get_items);
+		ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "inner", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT, "CsvLists"), "set_inner", "get_inner");
+		ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "items", PROPERTY_HINT_ARRAY_TYPE, "CsvLists"), "set_items", "get_items");
+	}
+
+public:
+	void set_inner(const Ref<CsvLists> &p_value) { inner = p_value; }
+	Ref<CsvLists> get_inner() const { return inner; }
+	void set_items(const TypedArray<CsvLists> &p_value) { items = p_value; }
+	TypedArray<CsvLists> get_items() const { return items; }
+};
+
+static void _check_empty_lists(const Ref<CsvLists> &p_record) {
+	REQUIRE(p_record.is_valid());
+	for (int i = 0; i < CsvLists::LIST_COUNT; i++) {
+		const Array list = p_record->get_list(i);
+		INFO(Variant::get_type_name(CsvLists::ELEMENT_TYPES[i]));
+		CHECK(list.is_empty());
+		CHECK(list.get_typed_builtin() == uint32_t(CsvLists::ELEMENT_TYPES[i]));
+	}
+}
+
 static void _register_test_classes() {
 	static bool registered = false;
 	if (!registered) {
@@ -160,6 +242,8 @@ static void _register_test_classes() {
 		GDREGISTER_CLASS(CsvTagged);
 		GDREGISTER_CLASS(CsvEvent);
 		GDREGISTER_CLASS(CsvSchedule);
+		GDREGISTER_CLASS(CsvLists);
+		GDREGISTER_CLASS(CsvListHolder);
 	}
 }
 
@@ -784,6 +868,34 @@ TEST_CASE("[CSV] An empty DateTime in a list of objects stays empty, from tables
 	DirAccess::remove_absolute("user://csv_test_schedule.items.csv");
 	REQUIRE(from_files.size() == 1);
 	CHECK(DataTimeItem::are_records(Ref<CsvSchedule>(from_files[0])->get_items()));
+}
+
+TEST_CASE("[CSV] An empty typed list loads again, flat, in an object inside a record and in a list of objects") {
+	_register_test_classes();
+	Ref<CsvLists> emptied;
+	emptied.instantiate();
+	emptied->clear_lists();
+
+	TypedArray<CsvLists> records;
+	records.push_back(emptied);
+	TypedArray<CsvLists> flat;
+	CHECK(CSVDeserializer::deserialize_into(CSVSerializer::serialize(records), flat) == OK);
+	REQUIRE(flat.size() == 1);
+	_check_empty_lists(flat[0]);
+
+	Ref<CsvListHolder> holder;
+	holder.instantiate();
+	holder->set_inner(emptied);
+	holder->set_items(records);
+	TypedArray<CsvListHolder> holders;
+	holders.push_back(holder);
+	TypedArray<CsvListHolder> back;
+	CHECK(CSVDeserializer::deserialize_tables_into(CSVSerializer::serialize_tables(holders), back) == OK);
+	REQUIRE(back.size() == 1);
+	const Ref<CsvListHolder> holder_back = back[0];
+	_check_empty_lists(holder_back->get_inner());
+	REQUIRE(holder_back->get_items().size() == 1);
+	_check_empty_lists(holder_back->get_items()[0]);
 }
 
 } // namespace TestCSV

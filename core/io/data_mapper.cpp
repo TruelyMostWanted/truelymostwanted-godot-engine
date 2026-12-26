@@ -1751,8 +1751,9 @@ Variant DataMapper::_from_plain(const Variant &p_values, const TypeSpec &p_spec,
 			return date;
 		}
 		case Variant::ARRAY: {
-			// A list of simple values may come as one text; the variable being a list is the only reason to split.
-			if (value_type != Variant::ARRAY && value_type != Variant::STRING) {
+			// A list of simple values may come as one text; the variable being a list is the only reason to split. A packed
+			// array is the typed cell of a list: a DataLayout stores an `Array[String]` as PackedStringArray.
+			if (value_type != Variant::ARRAY && value_type != Variant::STRING && !_dm_is_packed_type(value_type)) {
 				break;
 			}
 			const Array source = value_type == Variant::STRING ? text_to_list(p_values) : Array(p_values);
