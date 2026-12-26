@@ -206,7 +206,7 @@ The template for every description is [`.github/PULL_REQUEST_TEMPLATE.md`](../.g
 - **Screenshots** come from the playtests and the wiki (`images/<page>/...` in the wiki repository).
   - Embed them with the full URL `https://raw.githubusercontent.com/wiki/TruelyMostWanted/truelymostwanted-godot-engine/images/<page>/<file>.png`.
   - Every UI change has at least one image.
-- **Title** like commits: what the PR does, issue number at the end (`Subtitles dock: timing tools (#443)`).
+- **Title:** the symbol of its issue (3.0), what the PR does, issue number at the end: `✨ Add timing tools to the Subtitles dock (#443)`. A release or a sync with Godot has no symbol.
 
 ### 3.4 Rules for all issues and PRs
 

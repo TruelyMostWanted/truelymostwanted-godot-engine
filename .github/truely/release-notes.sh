@@ -98,8 +98,10 @@ done <<<"$MAP"
 CATEGORIES=(2D 3D Animation Audio Buildsystem "C#" Core Editor Export GDExtension GDScript GUI Import Input Navigation Network Physics Platforms Rendering Shaders Tests Thirdparty XR)
 TYPES=(Feature Enhancement Bugfix)
 declare -A lines=()
-# Issue types in titles: the forms in .github/ISSUE_TEMPLATE and the older ones.
-TITLE_TYPES='APPROVE FEATURE|APPROVE TASKS|ART|ASSET|BRAINSTORM|BUGFIX|CODE|CONCEPT|CONTRACT|DATAMODEL|DOCS|EPIC|ERROR|FEATURE|FILES|FINALIZE|ITERATE|MOCKUP|PERFORMANCE|PLAYTEST|REQUIREMENTS|RESEARCH|REVIEW FEATURE|REVIEW|TESTS|TRACKER|UI/UX|UI|UXREVIEW'
+# Titles of issues: the symbols of the forms in .github/ISSUE_TEMPLATE, and the type words of older titles.
+TITLE_SYMBOLS='⏱|🧩|📐|✨|📈|❌|♻|⚡|✏|🖼|📄|✅|🧠|✒|💡|🔢|🤝|💻|🧱|🎨|🔊|📦|☑|🔍|🎮|🎯'
+VARIATION=$'\xef\xb8\x8f' # U+FE0F, the invisible sign behind some symbols
+TITLE_TYPES='APPROVE FEATURE|APPROVE TASKS|ART|ASSET|AUDIO|BRAINSTORM|BUGFIX|CODE|CONCEPT|CONTRACT|DATAMODEL|DOCS|ENHANCEMENT|EPIC|ERROR|FEATURE|FILES|FINALIZE|ITERATE|MOCKUP|OPTIMIZE|PERFORMANCE|PLAYTEST|PROOF|REFACTOR|REQUIREMENTS|RESEARCH|REVIEW CODE|REVIEW FEATURE|REVIEW|SPECS|TESTS|TRACKER|UI/UX|UI|UNIT-TESTS|UXREVIEW'
 for n in "${order[@]}"; do
 	# One call for issues and pull requests; squash merges may append the PR number after the issue.
 	if ! info="$(gh api "repos/$REPO/issues/$n" --jq '[(if .pull_request then "pr" else "issue" end), .title, .html_url, ([.labels[].name] | join(","))] | @tsv' 2>/dev/null)"; then
@@ -108,9 +110,9 @@ for n in "${order[@]}"; do
 	fi
 	IFS=$'	' read -r kind title link labels <<<"$info"
 	[ "$kind" = "issue" ] || continue
-	# Drop the template prefix: the issue type and its symbol ("FEATURE 📦 ", "UI/UX 🎨 "), or the
-	# older "[Feature] ". LC_ALL=C makes every byte of a symbol a non-letter.
-	title="$(LC_ALL=C sed -E "s#^($TITLE_TYPES) [^ a-zA-Z0-9]+ +##; s/^\[[^]]*\] *//" <<<"$title")"
+	# Drop the start of the title: its symbol ("✨ "), in older ones the type and its symbol
+	# ("FEATURE 📦 ") or "[Feature] ". LC_ALL=C makes every byte of a symbol a non-letter.
+	title="$(LC_ALL=C sed -E "s#^(($TITLE_SYMBOLS)($VARIATION)?|($TITLE_TYPES) [^ a-zA-Z0-9]+) +##; s/^\[[^]]*\] *//" <<<"$title")"
 	cat="${cat_of_issue[$n]:-}"
 	if [ -z "$cat" ]; then
 		for l in "${label_order[@]+"${label_order[@]}"}"; do
