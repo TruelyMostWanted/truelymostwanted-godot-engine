@@ -34,6 +34,7 @@
 #include "core/os/mutex.h"
 #include "core/os/thread.h"
 #include "core/string/ustring.h"
+#include "core/templates/safe_refcount.h"
 
 class StreamPeerSocket;
 
@@ -72,13 +73,15 @@ private:
 	int in_left = 0;
 	int in_pos = 0;
 	Vector<uint8_t> in_buf;
-	bool connected = false;
-	bool running = false;
+	// Truely: read and written by the main thread and by `thread`.
+	SafeFlag connected;
+	SafeFlag running;
 
 	static void _thread_func(void *p_ud);
 
 	void _poll();
 	void _write_out();
+	bool _has_rest();
 	void _send_rest();
 	void _read_in();
 	void _disconnect_with_error(const String &p_reason);
