@@ -42,6 +42,7 @@ TEST_FORCE_LINK(test_test_runner)
 #include "core/debugger/script_debugger.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/resource_loader.h"
 #include "core/os/os.h"
 #include "core/string/print_string.h"
 #include "scene/debugger/test_runner.h"
@@ -660,6 +661,24 @@ func _size() -> bool:
 		CHECK(project.output[project.output.size() - 1].begins_with("1 failed, 1 passed, 1 not run in "));
 		CHECK(project.get_exit_code() == EXIT_FAILURE);
 	}
+}
+
+TEST_CASE("[SceneTree][TestRunner] A deleted script is not listed (REQ-12)") {
+	TestProject project;
+	const String source = "extends RefCounted\n\n@test\nfunc _open() -> bool:\n\treturn true\n";
+	project.write("door.gd", source);
+	project.write("hang.gd", source);
+	const String hang = project.folder.path_join("hang.gd");
+	const Ref<Resource> cached = ResourceLoader::load(hang); // The editor still holds a script it has read.
+	REQUIRE(DirAccess::remove_absolute(hang) == OK);
+	project.write("hang.gd.uid", "uid://b4x1c7\n");
+	project.write("trap.gd.uid", "uid://c8n2d5\n"); // Never read, as in a new process.
+	project.run();
+
+	REQUIRE(project.get_results().size() == 1);
+	CHECK(project.get_results()[0].path == project.folder.path_join("door.gd"));
+	CHECK(project.get_exit_code() == EXIT_SUCCESS);
+	CHECK(project.errors.is_empty());
 }
 
 TEST_CASE("[SceneTree][TestRunner] The debugger gets every start and every result (REQ-14)") {

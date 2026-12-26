@@ -85,7 +85,12 @@ static void _find_scripts(const String &p_folder, const HashSet<String> &p_exten
 		if (entry.ends_with("/")) {
 			_find_scripts(p_folder.path_join(entry.trim_suffix("/")), p_extensions, r_paths);
 		} else if (p_extensions.has(entry.get_extension())) {
-			r_paths.push_back(p_folder.path_join(entry));
+			const String path = p_folder.path_join(entry);
+			// The list also takes a name from a file beside it, such as the `.uid` a deleted script left.
+			// An exported script may have only its `.remap` or `.gdc` file.
+			if (FileAccess::exists(path) || FileAccess::exists(path + ".remap") || (entry.get_extension() == "gd" && FileAccess::exists(path.get_basename() + ".gdc"))) {
+				r_paths.push_back(path);
+			}
 		}
 	}
 }
