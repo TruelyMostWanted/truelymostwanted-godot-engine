@@ -471,6 +471,8 @@ static Error _kind_of_column(const Ref<DataLayoutColumn> &p_column, const String
 		case Variant::STRING:
 		case Variant::STRING_NAME:
 		case Variant::NODE_PATH:
+		case Variant::TIME_SPAN: // Its fixed text, also of a date.
+		case Variant::DATE_TIME:
 			r_kind = BinaryLayout::FIELD_TEXT;
 			return OK;
 		case Variant::VECTOR2:

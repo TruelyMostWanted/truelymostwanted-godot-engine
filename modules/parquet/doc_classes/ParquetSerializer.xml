@@ -11,7 +11,7 @@
 		- A [DataTable]: its columns and types, also empty ones.
 		- One object: one record.
 		- A list of simple values: one column [code]value[/code].
-		An object inside an object becomes columns such as [code]reward.gold[/code]. A [Color], a [Vector2] and a list of simple values become text. A value that is [code]null[/code] or not there is stored as missing. A column with whole numbers and floats becomes [float]. A column with texts and numbers is an error that names it.
+		An object inside an object becomes columns such as [code]reward.gold[/code]. A [Color], a [Vector2], a [TimeSpan], a [DateTime] and a list of simple values become text. A value that is [code]null[/code] or not there is stored as missing. A column with whole numbers and floats becomes [float]. A column with texts and numbers is an error that names it.
 		A list of objects inside a record is an error too, and nothing is written: leave the variable out with [member DataMapperOptions.selection], or use [JSONSerializer] or [SQLiteSerializer].
 		[b]Threads:[/b] Call it from any thread, as long as nobody changes the value. [method request_serialize_to_file] can only be called on the main thread. On the web it works in small steps.
 		[codeblocks]

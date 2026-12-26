@@ -87,6 +87,41 @@ public:
 		PackedStringArray examples;
 	};
 
+	// What a change of a table takes away, or what stands in its way (#1617).
+	struct TablePart {
+		enum class Kind {
+			RULE,
+			INDEX,
+			TRIGGER,
+			VIEW,
+			FOREIGN_KEY,
+			COLUMN,
+			COMMENT,
+			TABLE,
+		};
+
+		Kind kind = Kind::RULE;
+		String name; // Empty for a rule without a name; the other table of a FOREIGN_KEY.
+		String sql; // Its full text.
+	};
+
+	// A rebuild that was tried in memory and has not run yet: what the question shows is exactly what runs after the OK (#1617).
+	struct TableChangePlan {
+		String table;
+		String create_sql; // The new table, still under a temporary name.
+		PackedStringArray target_columns;
+		PackedStringArray source_sql; // Per target column the old column, or the conversion to its new type.
+		PackedStringArray kept_sql; // The indexes and triggers to make again.
+		Vector<TablePart> removed; // Goes with the OK. Empty: all rules stay.
+		Vector<TablePart> blocked_by; // Parts of others that need the column or the key. Not empty: refused.
+		String refusal; // Why the table cannot be rebuilt. Empty: it can.
+		bool refusal_is_part = false; // `refusal` is the SQL the dock does not understand, else a reason in words.
+		bool key_lost = false; // A deleted column takes a key of several columns with it, and no key is left.
+		int64_t schema_version = -1; // `PRAGMA schema_version` when the plan was made.
+
+		bool is_possible() const { return blocked_by.is_empty() && refusal.is_empty(); }
+	};
+
 	struct Statement {
 		String sql;
 		bool changes = false; // Writes data or structure.
@@ -133,6 +168,8 @@ public:
 	static PackedStringArray get_view_names(const Ref<SQLiteDatabase> &p_database);
 	static PackedStringArray get_index_names(const Ref<SQLiteDatabase> &p_database, const String &p_table);
 	static PackedStringArray get_trigger_names(const Ref<SQLiteDatabase> &p_database, const String &p_table);
+	// The table or view a CREATE TRIGGER statement belongs to.
+	static String get_trigger_table(const String &p_sql);
 
 	static Error create_table(const Ref<SQLiteDatabase> &p_database, const String &p_table, const Vector<ColumnSpec> &p_columns, String &r_message);
 	static Error rename_table(const Ref<SQLiteDatabase> &p_database, const String &p_table, const String &p_new_name, String &r_message);
@@ -143,11 +180,15 @@ public:
 	static Error delete_table(const Ref<SQLiteDatabase> &p_database, const String &p_table, String &r_message);
 	static Error add_column(const Ref<SQLiteDatabase> &p_database, const String &p_table, const ColumnSpec &p_column, String &r_message);
 	static Error rename_column(const Ref<SQLiteDatabase> &p_database, const String &p_table, const String &p_column, const String &p_new_name, String &r_message);
-	static Error delete_column(const Ref<SQLiteDatabase> &p_database, const String &p_table, const String &p_column, String &r_message);
-	// Builds the table again with `p_columns` (in the new order, with new keys, not empty and defaults) in one transaction. A
-	// column with the `old_names` entry at the same index keeps its values: the old name, empty for a new column. `p_convert`
-	// casts the values to the new type, values that do not convert become NULL.
-	static Error rebuild_table(const Ref<SQLiteDatabase> &p_database, const String &p_table, const Vector<ColumnSpec> &p_columns, const PackedStringArray &p_old_names, String &r_message);
+
+	// Tries a rebuild with `p_columns` on the structure in memory. Nothing is written and no row is read. `p_old_names` holds the
+	// name of each column today, empty for a new one; a column missing there is deleted, and the key it is part of goes with it.
+	// Only what differs from get_columns() changes. Values that do not convert to a new type become NULL. A table that is missing or cannot be written back exactly gives a `refusal`.
+	static TableChangePlan plan_rebuild(const Ref<SQLiteDatabase> &p_database, const String &p_table, const Vector<ColumnSpec> &p_columns, const PackedStringArray &p_old_names);
+	static TableChangePlan plan_delete_column(const Ref<SQLiteDatabase> &p_database, const String &p_table, const String &p_column);
+	// Runs a plan in one transaction, an error changes nothing. ERR_UNAVAILABLE: the plan is refused or blocked. ERR_BUSY: the
+	// structure of the database changed since the plan, or another program is writing.
+	static Error rebuild_table(const Ref<SQLiteDatabase> &p_database, const TableChangePlan &p_plan, String &r_message);
 
 	// What changing a column to p_type loses (nothing is changed).
 	static ConversionReport check_conversion(const Ref<SQLiteDatabase> &p_database, const String &p_table, const String &p_column, const String &p_type);

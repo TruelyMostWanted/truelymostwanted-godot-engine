@@ -46,6 +46,7 @@
 #include "core/object/message_queue.h"
 #include "core/object/method_bind.h"
 #include "core/os/os.h"
+#include "tests/core/io/test_data_time_item.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -1653,6 +1654,19 @@ TEST_CASE("[BinaryRecord] REQ-28: a file that a background save still writes is 
 	CHECK(BinaryRecordWriter::open_existing(inner_path, inner_layout)->is_open());
 	DirAccess::remove_absolute(path);
 	DirAccess::remove_absolute(inner_path);
+}
+
+TEST_CASE("[BinaryRecord] A TimeSpan and a DateTime of an object round-trip as text") {
+	const TypedArray<DataTimeItem> items = DataTimeItem::create_records();
+	const Ref<BinaryLayout> layout = BinaryLayout::create_from_class(String("DataTimeItem"));
+	REQUIRE(layout.is_valid());
+	CHECK(layout->get_field_kind(layout->find_field("wait")) == BinaryLayout::FIELD_TEXT);
+	CHECK(layout->get_field_kind(layout->find_field("at")) == BinaryLayout::FIELD_TEXT);
+	const PackedByteArray bytes = BinaryRecordSerializer::serialize(items, layout);
+	CHECK(bytes.size() == 2 * layout->get_record_size());
+	TypedArray<DataTimeItem> back;
+	CHECK(BinaryRecordDeserializer::deserialize_into(bytes, back, layout) == OK);
+	CHECK(DataTimeItem::are_records(back));
 }
 
 } //namespace TestBinaryLayout

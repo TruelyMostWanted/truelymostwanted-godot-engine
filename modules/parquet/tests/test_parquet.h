@@ -52,6 +52,7 @@
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/os/os.h"
+#include "tests/core/io/test_data_time_item.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_macros.h"
 #include "tests/test_tools.h"
@@ -3978,6 +3979,18 @@ TEST_CASE("[Parquet][Deserializer] A list of objects: every kind of value (REQ-6
 		CHECK(second->get_place() == Vector2(0.25, 3));
 		CHECK(second->get_reward().is_null());
 	}
+}
+
+TEST_CASE("[Parquet][Deserializer] A TimeSpan and a DateTime of an object round-trip as text (REQ-6)") {
+	const TypedArray<DataTimeItem> items = DataTimeItem::create_records();
+	const PackedByteArray bytes = ParquetSerializer::serialize(items);
+	const Dictionary types = { { "wait", Variant::STRING }, { "at", Variant::STRING } };
+	CHECK(get_column_types(bytes) == types);
+	TypedArray<DataTimeItem> back;
+	CHECK(ParquetDeserializer::deserialize_into(bytes, back) == OK);
+	CHECK(DataTimeItem::are_records(back));
+	// The columns keep their type also without a record.
+	CHECK(get_column_types(ParquetSerializer::serialize(TypedArray<DataTimeItem>())) == types);
 }
 
 TEST_CASE("[Parquet][Deserializer] Records: missing values, objects inside and escaped names (REQ-6, REQ-12)") {

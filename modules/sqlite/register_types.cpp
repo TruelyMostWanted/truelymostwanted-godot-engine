@@ -67,6 +67,7 @@ void initialize_sqlite_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_INTERNAL_CLASS(SQLiteNewTableDialog);
 		GDREGISTER_INTERNAL_CLASS(SQLiteTableEditor);
 		GDREGISTER_INTERNAL_CLASS(SQLiteDatabaseDockChangeTypeDialog);
+		GDREGISTER_INTERNAL_CLASS(SQLiteDatabaseDockRebuildDialog);
 		GDREGISTER_INTERNAL_CLASS(SQLiteDatabaseDockUnsavedDialog);
 		GDREGISTER_INTERNAL_CLASS(DataSaveInSQLiteDatabaseDialog); // #868
 		GDREGISTER_INTERNAL_CLASS(DataCreateTableDialog);
