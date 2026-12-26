@@ -1485,4 +1485,75 @@ TEST_CASE("[CSV] An empty DateTime stays empty in another name style, in a recor
 	CHECK(Ref<CsvReward>(rewards_back[0])->get_start_at().is_empty());
 }
 
+TEST_CASE("[SceneTree][CSV] Request: typed empty cells keep their type, flat, in an object inside a record and in a list of objects (#3071)") {
+	_register_test_classes();
+	const String flat_path = TestUtils::get_temp_path("csv_request_empty_cells.csv");
+	constexpr int COUNT = 10000; // More than one block without threads.
+	{
+		String text = "gold,tags,start_at\n";
+		for (int i = 0; i < COUNT; i++) {
+			text += itos(i) + ",,\n";
+		}
+		const Ref<FileAccess> file = FileAccess::open(flat_path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(text);
+	}
+
+	const String holder_path = TestUtils::get_temp_path("csv_request_empty_lists.csv");
+	Ref<CsvLists> emptied;
+	emptied.instantiate();
+	emptied->clear_lists();
+	TypedArray<CsvLists> records;
+	records.push_back(emptied);
+	Ref<CsvListHolder> holder;
+	holder.instantiate();
+	holder->set_inner(emptied);
+	holder->set_items(records);
+	TypedArray<CsvListHolder> holders;
+	holders.push_back(holder);
+	REQUIRE(CSVSerializer::serialize_to_file(holder_path, holders) == OK);
+
+	for (int mode = 0; mode < 3; mode++) {
+		CAPTURE(mode); // 0: no threads, 1: worker, 2: also builds on the worker.
+#ifndef THREADS_ENABLED
+		if (mode > 0) {
+			break;
+		}
+#endif
+		DataRequests::set_use_worker(mode > 0);
+		Ref<CSVOptions> options;
+		options.instantiate();
+		options->set_build_on_worker(mode == 2);
+
+		TypedArray<CsvReward> rewards;
+		const Ref<LoadRequest> load_flat = CSVDeserializer::request_deserialize_from_file_into(flat_path, rewards, options);
+		_wait_for_request(load_flat);
+		CHECK(load_flat->is_finished());
+		REQUIRE(rewards.size() == COUNT);
+		bool all_empty = true;
+		for (int i = 0; i < COUNT; i++) {
+			const Ref<CsvReward> reward = rewards[i];
+			const Variant tags = reward->get_tags();
+			all_empty = all_empty && reward->get_gold() == i && tags.get_type() == Variant::PACKED_STRING_ARRAY && PackedStringArray(tags).is_empty() && reward->get_start_at().is_empty();
+		}
+		CHECK(all_empty);
+
+		TypedArray<CsvListHolder> back;
+		const Ref<LoadRequest> load_holders = CSVDeserializer::request_deserialize_from_file_into(holder_path, back, options);
+		_wait_for_request(load_holders);
+		CHECK(load_holders->is_finished());
+		REQUIRE(back.size() == 1);
+		const Ref<CsvListHolder> holder_back = back[0];
+		_check_empty_lists(holder_back->get_inner());
+		REQUIRE(holder_back->get_items().size() == 1);
+		_check_empty_lists(holder_back->get_items()[0]);
+	}
+#ifdef THREADS_ENABLED
+	DataRequests::set_use_worker(true);
+#endif
+	DirAccess::remove_absolute(flat_path);
+	DirAccess::remove_absolute(holder_path);
+	DirAccess::remove_absolute(TestUtils::get_temp_path("csv_request_empty_lists.items.csv"));
+}
+
 } // namespace TestCSV

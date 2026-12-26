@@ -140,7 +140,6 @@ public:
 	// Any thread: true while a save to this file waits or runs. A direct save returns `ERR_BUSY` then.
 	static bool is_writing(const String &p_path);
 
-#ifdef TESTS_ENABLED
-	static void set_use_worker(bool p_enabled) { use_worker = p_enabled; } // Off: the steps of a build without threads.
-#endif
+	// For tests only, off: the steps of a build without threads. Not behind TESTS_ENABLED, that define is not set for the tests themselves.
+	static void set_use_worker(bool p_enabled) { use_worker = p_enabled; }
 };
