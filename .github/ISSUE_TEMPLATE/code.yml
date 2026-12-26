@@ -1,7 +1,7 @@
 name: "Task: CODE"
-description: "Classes with their unit tests. One pull request."
+description: "Classes with their unit tests. One commit."
 title: "CODE 💻 Add "
-labels: ["type: code"]
+labels: ["task: code"]
 body:
   - type: markdown
     attributes:
@@ -56,6 +56,6 @@ body:
       label: "Acceptance"
       description: "One box per requirement: a short sentence, only the part this task does, then the link."
       value: |
-        - [ ] <the part of it this task does> ([REQ-<n>](https://github.com/<owner>/<repo>/issues/<N>))
+        - [ ] <the part of it this task does> ([<requirement_name>](https://github.com/<owner>/<repo>/issues/<N>))
     validations:
       required: true
