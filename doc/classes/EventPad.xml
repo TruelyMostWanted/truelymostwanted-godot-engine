@@ -4,7 +4,7 @@
 		A pad that sends events.
 	</brief_description>
 	<description>
-		Use an [EventPad] if several objects should react to one press and the pad should know none of them. The pad "Dragon" sends [code]dragon/appears[/code]. The roar and the spawner listen with [method EventServer.add_listener]. If exactly one function should run, use a pad that calls it by name. Text, color, key and MIDI note are set on the pad, or in a [PadConfig].
+		Use an [EventPad] if several objects should react to one press and the pad should know none of them. The pad "Dragon" sends [code]dragon/appears[/code]. The roar and the spawner listen with [method EventServer.add_listener]. If exactly one function should run, use a [CallablePad]. Text, color, key and MIDI note are set on the pad, or in a [PadConfig].
 		- One press, with [member BaseButton.toggle_mode] off: every press sends [member events].
 		- On and off, with [member BaseButton.toggle_mode] on: [member events] go out when the pad goes on, [member events_when_off] when it goes off. The pad stays lit while it is on.
 		- Only one, with a [member BaseButton.button_group]: the old pad goes off first and sends its [member events_when_off]. Then the new one sends its [member events]. A lit pad that stays lit sends nothing, also when it is pressed again.

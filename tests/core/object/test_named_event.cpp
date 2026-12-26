@@ -192,10 +192,15 @@ TEST_CASE("[NamedEvent] REQ-4: An event that fails does not stop the others") {
 	{
 		MessageRecorder recorder;
 		events->emit();
+#ifdef DEBUG_ENABLED
+		// Only a debug build checks the number of the values of an engine method.
 		REQUIRE(recorder.messages.size() == 2);
 		CHECK(recorder.messages[0].contains("test/wrong"));
 		CHECK(recorder.messages[0].contains("is_blocking_signals"));
-		CHECK(recorder.messages[1] == "The event name must not be empty.");
+#else
+		REQUIRE(recorder.messages.size() == 1);
+#endif // DEBUG_ENABLED
+		CHECK(recorder.messages[recorder.messages.size() - 1] == "The event name must not be empty.");
 	}
 	CHECK(take_heard() == "test/a=1 test/a=2");
 	memdelete(object);

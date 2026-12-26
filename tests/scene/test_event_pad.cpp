@@ -236,12 +236,21 @@ TEST_CASE("[SceneTree][EventPad] REQ-3, REQ-4, REQ-5, REQ-10: Every event has it
 	{
 		MessageRecorder messages;
 		pad->press();
+#ifdef DEBUG_ENABLED
+		// Only a debug build checks the number of the values of an engine method.
 		REQUIRE(messages.errors.size() == 2);
-		CHECK(messages.errors[0] == "The event name must not be empty.");
 		CHECK(messages.errors[1].contains("pad_test/wrong"));
 		CHECK(messages.errors[1].contains("set_process_priority"));
+#else
+		REQUIRE(messages.errors.size() == 1);
+#endif // DEBUG_ENABLED
+		CHECK(messages.errors[0] == "The event name must not be empty.");
 		pad->press();
+#ifdef DEBUG_ENABLED
 		CHECK(messages.errors.size() == 4);
+#else
+		CHECK(messages.errors.size() == 2);
+#endif // DEBUG_ENABLED
 		CHECK(messages.warnings.is_empty());
 	}
 	CHECK(take_log() == "a b c a b c");
