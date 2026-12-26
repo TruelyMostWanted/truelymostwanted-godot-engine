@@ -92,9 +92,10 @@ private:
 		uint64_t picture_interval_usec = 0;
 		uint64_t next_picture_usec = 0; // Since the start.
 		uint64_t audio_frame_count = 0; // Given to the writer, silence too. Only the writer thread uses it.
-		ClipPicture waiting_pictures[MAX_WAITING_PICTURES]; // A ring that starts at `first_waiting`.
+		ClipPicture waiting_pictures[MAX_WAITING_PICTURES]; // A ring that starts at `first_waiting`, sorted by time.
 		uint32_t first_waiting = 0;
 		uint32_t waiting_count = 0;
+		uint64_t last_taken_usec = 0; // Time of the last picture the writer took. An older one comes too late.
 		Size2i size;
 		uint32_t id = 0; // A picture that arrives late does not get into the next clip.
 		uint32_t picture_count = 0; // With those left out.
@@ -221,7 +222,7 @@ public:
 	// Starts a clip with a writer, which it frees at the end. Without a viewport the pictures come from `add_picture()`.
 	Error start_clip(ClipWriter *p_writer, const String &p_path, const ClipWriter::Settings &p_settings, int p_frames_per_second, double p_max_length, Viewport *p_viewport = nullptr);
 	void expect_picture(); // One is on its way: a clip that stops waits for its `add_picture()` or `fail_picture()`.
-	void add_picture(const ClipPicture &p_picture); // From any thread. Leaves the picture out if too many wait.
+	void add_picture(const ClipPicture &p_picture); // From any thread. Leaves the picture out if too many wait, or if a newer one is written already.
 	void fail_picture(Error p_error); // From any thread. The clip cannot be saved.
 	void add_sound(const AudioFrame *p_frames, int p_frame_count, uint64_t p_time_usec, int p_mix_rate); // From one thread, only for a clip with sound. The time is that since the start.
 	void process(); // Once per frame.

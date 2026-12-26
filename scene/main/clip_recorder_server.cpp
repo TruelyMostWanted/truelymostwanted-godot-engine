@@ -310,11 +310,20 @@ void ClipRecorderServer::_add_picture(uint32_t p_clip_id, const ClipPicture &p_p
 		return; // Too late.
 	}
 	clip.picture_count++;
-	if (clip.waiting_count == MAX_WAITING_PICTURES) {
+	if (clip.waiting_count == MAX_WAITING_PICTURES || p_picture.time_usec < clip.last_taken_usec) {
 		clip.dropped_picture_count++;
 		return;
 	}
-	clip.waiting_pictures[(clip.first_waiting + clip.waiting_count) % MAX_WAITING_PICTURES] = p_picture;
+	// The graphics card may give a newer picture first, but the writer needs them in the order of their times.
+	uint32_t place = clip.waiting_count;
+	for (; place > 0; place--) {
+		ClipPicture &before = clip.waiting_pictures[(clip.first_waiting + place - 1) % MAX_WAITING_PICTURES];
+		if (before.time_usec <= p_picture.time_usec) {
+			break;
+		}
+		SWAP(before, clip.waiting_pictures[(clip.first_waiting + place) % MAX_WAITING_PICTURES]);
+	}
+	clip.waiting_pictures[(clip.first_waiting + place) % MAX_WAITING_PICTURES] = p_picture;
 	clip.waiting_count++;
 	writer_wakeup.notify_one();
 }
@@ -592,6 +601,7 @@ bool ClipRecorderServer::_write_next(Error &r_error) {
 			SWAP(picture, clip.waiting_pictures[clip.first_waiting]);
 			clip.first_waiting = (clip.first_waiting + 1) % MAX_WAITING_PICTURES;
 			clip.waiting_count--;
+			clip.last_taken_usec = picture.time_usec;
 		}
 	}
 

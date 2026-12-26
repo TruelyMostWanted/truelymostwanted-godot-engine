@@ -451,6 +451,56 @@ TEST_CASE("[ClipRecording][ClipRecorderServer] REQ-1: A clip that stops waits fo
 	remove_file(path);
 }
 
+TEST_CASE("[ClipRecording][ClipRecorderServer] REQ-1: Pictures that arrive in the wrong order do not end the clip") {
+	ClipRecorderServer *server = ClipRecorderServer::get_singleton();
+	const String path = TestUtils::get_temp_path("clip_wrong_order.gif");
+	remove_file(path);
+	WrittenClip written;
+	SIGNAL_WATCH(server, "recording_saved");
+	SIGNAL_WATCH(server, "recording_failed");
+
+	REQUIRE(start_slow_clip(&written, path) == OK);
+	server->expect_picture();
+	server->expect_picture();
+	server->expect_picture();
+	add_pictures(1, 1);
+	written.picture_started.wait(); // The writer is busy with it from now on.
+	server->stop_recording();
+	LocalVector<uint64_t> expected = { PICTURE_USEC };
+	int dropped_count = 0;
+
+	SUBCASE("Both still wait: sorted by time") {
+		add_pictures(3, 1);
+		add_pictures(2, 1);
+		expected.push_back(2 * PICTURE_USEC);
+		expected.push_back(3 * PICTURE_USEC);
+	}
+	SUBCASE("Older than the last written one: left out") {
+		add_pictures(0, 1);
+		add_pictures(2, 1);
+		expected.push_back(2 * PICTURE_USEC);
+		dropped_count = 1;
+	}
+
+	written.picture_allowed.post(3);
+	ERR_PRINT_OFF; // The warning about the picture that was left out.
+	REQUIRE(wait_until_idle());
+	ERR_PRINT_ON;
+	CHECK(server->get_dropped_frame_count() == dropped_count);
+	REQUIRE(written.times_usec.size() == expected.size());
+	for (uint32_t i = 0; i < expected.size(); i++) {
+		CHECK(written.times_usec[i] == expected[i]);
+	}
+	CHECK(FileAccess::exists(path));
+	Array saved;
+	saved.push_back(Array({ path }));
+	SIGNAL_CHECK("recording_saved", saved);
+	SIGNAL_CHECK_FALSE("recording_failed");
+	SIGNAL_UNWATCH(server, "recording_saved");
+	SIGNAL_UNWATCH(server, "recording_failed");
+	remove_file(path);
+}
+
 TEST_CASE("[SceneTree][ClipRecording][ClipRecorderServer] REQ-18: When the game quits or the view is removed, the clip is saved") {
 	ClipRecorderServer *server = ClipRecorderServer::get_singleton();
 	const String path = TestUtils::get_temp_path("clip_quit.gif");
