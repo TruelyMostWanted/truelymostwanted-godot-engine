@@ -132,16 +132,16 @@ static const char *BAG_TEXT = "Assertion failed: The bag has 21 items, not 20.";
 
 static Vector<TestInfo> player_tests() {
 	return {
-		{ PLAYER, "_test_armor", "Armor halves the damage", 31, false },
-		{ PLAYER, "_test_health", "Health never goes below 0", 38, false },
-		{ PLAYER, "_test_shield", "Shield is back after 5 frames", 45, false },
+		{ PLAYER, "_test_armor", "Armor halves the damage", 31, false, String() },
+		{ PLAYER, "_test_health", "Health never goes below 0", 38, false, String() },
+		{ PLAYER, "_test_shield", "Shield is back after 5 frames", 45, false, String() },
 	};
 }
 
 static Vector<TestInfo> all_tests() {
 	Vector<TestInfo> tests = player_tests();
-	tests.push_back({ INVENTORY, "_full_bag", "A full bag takes no more items", 6, false });
-	tests.push_back({ INVENTORY, "_save", "_save", 14, false });
+	tests.push_back({ INVENTORY, "_full_bag", "A full bag takes no more items", 6, false, String() });
+	tests.push_back({ INVENTORY, "_save", "_save", 14, false, String() });
 	return tests;
 }
 
@@ -182,7 +182,7 @@ TEST_CASE("[SceneTree][Editor][TestsDebuggerPanel] The tab is created without a 
 
 TEST_CASE("[SceneTree][Editor][TestsDebuggerPanel] A test in the second file of a C# class") {
 	Tab tab;
-	TestInfo info = { "res://Bag.cs", "Full", "A full bag", 12, false };
+	TestInfo info = { "res://Bag.cs", "Full", "A full bag", 12, false, String() };
 	info.file = "res://Bag.More.cs";
 	tab.panel->set_tests({ info });
 
@@ -328,10 +328,10 @@ TEST_CASE("[SceneTree][Editor][TestsDebuggerPanel] Each way to fail") {
 	const String broken_text = "The script has errors, its tests cannot run.";
 	Tab tab;
 	tab.panel->set_tests({
-			{ door, "_key", "Key opens the door", 12, false },
-			{ door, "_sound", "Door loads its sound", 18, false },
-			{ door, "_close", "Door closes by itself", 24, false },
-			{ chest, StringName(), broken_text, 7, false },
+			{ door, "_key", "Key opens the door", 12, false, String() },
+			{ door, "_sound", "Door loads its sound", 18, false, String() },
+			{ door, "_close", "Door closes by itself", 24, false, String() },
+			{ chest, StringName(), broken_text, 7, false, String() },
 	});
 	tab.panel->begin_run(Vector<String>());
 	tab.finish(door, "_key", 1000, { { "Returned false.", door, 12, true } });
@@ -359,9 +359,9 @@ TEST_CASE("[SceneTree][Editor][TestsDebuggerPanel] The run ended early") {
 	const String maze = "res://maze.gd";
 	Tab tab;
 	tab.panel->set_tests({
-			{ maze, "_exit", "Maze has an exit", 40, false },
-			{ maze, "_loops", "Maze has no loops", 47, false },
-			{ maze, "_size", "Maze fits the screen", 55, false },
+			{ maze, "_exit", "Maze has an exit", 40, false, String() },
+			{ maze, "_loops", "Maze has no loops", 47, false, String() },
+			{ maze, "_size", "Maze fits the screen", 55, false, String() },
 	});
 	tab.panel->begin_run(Vector<String>());
 	tab.finish(maze, "_exit", 3000);
@@ -386,7 +386,7 @@ TEST_CASE("[SceneTree][Editor][TestsDebuggerPanel] The run ended early") {
 
 TEST_CASE("[SceneTree][Editor][TestsDebuggerPanel] Messages of a test that passed") {
 	Tab tab;
-	tab.panel->set_tests({ { INVENTORY, "_wrong_slot", "A wrong slot is refused", 21, false } });
+	tab.panel->set_tests({ { INVENTORY, "_wrong_slot", "A wrong slot is refused", 21, false, String() } });
 	tab.panel->begin_run(Vector<String>());
 	tab.finish(INVENTORY, "_wrong_slot", 1000, { { "Slot 99 does not exist.", "res://inventory.gd", 17, false } });
 	tab.panel->end_run();
@@ -435,7 +435,7 @@ TEST_CASE("[SceneTree][Editor][TestsDebuggerPanel] Run only a part") {
 
 TEST_CASE("[SceneTree][Editor][TestsDebuggerPanel] One test does not start another with a longer name") {
 	Vector<TestInfo> tests = player_tests();
-	tests.push_back({ PLAYER, "_test_armor_big", "Big armor", 52, false });
+	tests.push_back({ PLAYER, "_test_armor_big", "Big armor", 52, false, String() });
 	Tab tab;
 	tab.panel->set_tests(tests);
 
