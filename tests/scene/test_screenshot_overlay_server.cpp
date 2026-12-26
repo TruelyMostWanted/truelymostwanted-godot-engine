@@ -342,6 +342,16 @@ TEST_CASE("[ScreenshotOverlayServer] REQ-6: A line asks the game for its value")
 		CHECK(server->make_overlay_text() == "Static: static");
 		ERR_PRINT_ON;
 	}
+	SUBCASE("A method of the engine that needs a parameter, alone and with a bound one") { // Release templates do not check it.
+		server->line_set("Position", Callable(&player, "has_method"));
+		server->line_set("Level", callable_mp(&player, &Player::ask_with_argument).bind(7));
+		server->line_set("Name", Callable(&player, "tr").bind("Farm")); // The second parameter has a default.
+		server->line_set("Unbound", callable_mp(&player, &Player::ask_with_argument).bind(7).unbind(1).bind(8));
+		server->line_set("Missing", callable_mp(&player, &Player::ask_with_argument).unbind(1).bind(8));
+		ERR_PRINT_OFF;
+		CHECK(server->make_overlay_text() == "Static: static\nLevel: 7\nName: Farm\nUnbound: 7");
+		ERR_PRINT_ON;
+	}
 	SUBCASE("A method that removes the lines") {
 		server->line_set("Position", callable_mp(&player, &Player::ask_and_remove_all));
 		CHECK(server->make_overlay_text() == "Position: asked\nStatic: static");

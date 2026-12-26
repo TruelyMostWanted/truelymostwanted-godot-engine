@@ -34,9 +34,12 @@
 #include "core/config/project_settings.h"
 #include "core/io/image.h"
 #include "core/io/resource_loader.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/object/script_instance.h"
 #include "core/os/os.h"
 #include "core/truely_version.h"
+#include "core/variant/callable_bind.h"
 #include "scene/main/node.h"
 #include "scene/main/screenshot_overlay_box.h"
 #include "scene/main/screenshot_overlay_scene.h"
@@ -248,6 +251,31 @@ static String _get_overlay_renderer_name() {
 	return method.is_empty() ? driver : vformat("%s (%s)", driver, method);
 }
 
+// How many arguments are missing in a call with `p_count`. A C++ method checks this only in builds with `DEBUG_ENABLED`; in
+// a release template it reads the missing argument and crashes. Methods of scripts check it in every build.
+static int get_missing_argument_count(const Callable &p_callable, int p_count) {
+	if (p_callable.is_custom()) {
+		CallableCustom *custom = p_callable.get_custom();
+		if (CallableCustomBind *bound = dynamic_cast<CallableCustomBind *>(custom)) {
+			return get_missing_argument_count(bound->get_callable(), p_count + bound->get_binds().size());
+		}
+		if (CallableCustomUnbind *unbound = dynamic_cast<CallableCustomUnbind *>(custom)) {
+			return get_missing_argument_count(unbound->get_callable(), MAX(0, p_count - unbound->get_unbinds()));
+		}
+		return dynamic_cast<CallableCustomMethodPointerBase *>(custom) ? MAX(0, p_callable.get_argument_count() - p_count) : 0;
+	}
+	const Object *object = p_callable.get_object();
+	const StringName method = p_callable.get_method();
+	if (object == nullptr || (object->get_script_instance() && object->get_script_instance()->has_method(method))) {
+		return 0;
+	}
+	const MethodBind *bind = ClassDB::get_method(object->get_class_name(), method);
+	if (bind == nullptr || bind->is_vararg()) {
+		return 0;
+	}
+	return MAX(0, bind->get_argument_count() - bind->get_default_argument_count() - p_count);
+}
+
 String ScreenshotOverlayServer::_call_line(const String &p_name, const Callable &p_callable, bool &r_is_gone) const {
 	r_is_gone = !p_callable.is_valid() && p_callable.get_object() == nullptr; // A static method has no object, but is valid.
 	if (r_is_gone) {
@@ -255,7 +283,13 @@ String ScreenshotOverlayServer::_call_line(const String &p_name, const Callable 
 	}
 	Variant result;
 	Callable::CallError error;
-	p_callable.callp(nullptr, 0, result, error);
+	const int missing_count = get_missing_argument_count(p_callable, 0);
+	if (missing_count > 0) {
+		error.error = Callable::CallError::CALL_ERROR_TOO_FEW_ARGUMENTS;
+		error.expected = missing_count;
+	} else {
+		p_callable.callp(nullptr, 0, result, error);
+	}
 	ERR_FAIL_COND_V_MSG(error.error != Callable::CallError::CALL_OK, String(), vformat("The method of the line \"%s\" of the screenshot overlay cannot be called: %s. The line is left out.", p_name, Variant::get_callable_error_text(p_callable, nullptr, 0, error)));
 	return result.get_type() == Variant::NIL ? String() : result.stringify();
 }
