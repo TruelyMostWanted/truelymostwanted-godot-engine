@@ -115,8 +115,12 @@ void SQLiteDatabaseDockPlanView::_add_line(const SQLiteDatabaseDockSchema::Table
 void SQLiteDatabaseDockPlanView::show_plan(const SQLiteDatabaseDockSchema::TableChangePlan &p_plan) {
 	using TablePart = SQLiteDatabaseDockSchema::TablePart;
 	Vector<TablePart> parts = p_plan.removed;
-	bool all_stay = false;
-	if (!p_plan.refusal.is_empty()) {
+	all_stay = false;
+	if (!p_plan.refusal.is_empty() && !p_plan.refusal_is_part) {
+		parts.clear();
+		head_label->set_text(p_plan.refusal);
+		note_label->set_text(TTR("Nothing was changed."));
+	} else if (!p_plan.refusal.is_empty()) {
 		TablePart part;
 		part.kind = TablePart::Kind::TABLE;
 		part.sql = p_plan.refusal;
@@ -133,7 +137,7 @@ void SQLiteDatabaseDockPlanView::show_plan(const SQLiteDatabaseDockSchema::Table
 		head_label->set_text(TTR("All rules stay."));
 	} else {
 		head_label->set_text(TTR("This cannot stay:"));
-		note_label->set_text(TTR("All other rules stay."));
+		note_label->set_text(p_plan.key_lost ? vformat(TTR("The table %s has no key afterwards. All other rules stay."), p_plan.table) : TTR("All other rules stay."));
 	}
 	while (list->get_child_count() > 0) {
 		Node *line = list->get_child(0);
@@ -144,7 +148,7 @@ void SQLiteDatabaseDockPlanView::show_plan(const SQLiteDatabaseDockSchema::Table
 		_add_line(part, !p_plan.blocked_by.is_empty());
 	}
 	set_visible(true);
-	list_panel->set_visible(!all_stay);
+	list_panel->set_visible(!parts.is_empty());
 	note_label->set_visible(!all_stay);
 	undo_label->set_visible(p_plan.is_possible());
 	_style_lines();
@@ -169,7 +173,7 @@ void SQLiteDatabaseDockPlanView::apply_style(const SQLiteDatabaseDockStyle &p_st
 }
 
 void SQLiteDatabaseDockPlanView::_style_lines() {
-	if (list_panel->is_visible()) {
+	if (!all_stay) {
 		head_label->remove_theme_color_override(SceneStringName(font_color));
 	} else {
 		head_label->add_theme_color_override(SceneStringName(font_color), style.number); // The green of the theme, readable on its panels.

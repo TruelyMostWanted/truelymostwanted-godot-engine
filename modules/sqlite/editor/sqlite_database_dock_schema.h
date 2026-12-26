@@ -115,6 +115,8 @@ public:
 		Vector<TablePart> removed; // Goes with the OK. Empty: all rules stay.
 		Vector<TablePart> blocked_by; // Parts of others that need the column or the key. Not empty: refused.
 		String refusal; // Why the table cannot be rebuilt. Empty: it can.
+		bool refusal_is_part = false; // `refusal` is the SQL the dock does not understand, else a reason in words.
+		bool key_lost = false; // A deleted column takes a key of several columns with it, and no key is left.
 		int64_t schema_version = -1; // `PRAGMA schema_version` when the plan was made.
 
 		bool is_possible() const { return blocked_by.is_empty() && refusal.is_empty(); }
@@ -180,8 +182,8 @@ public:
 	static Error rename_column(const Ref<SQLiteDatabase> &p_database, const String &p_table, const String &p_column, const String &p_new_name, String &r_message);
 
 	// Tries a rebuild with `p_columns` on the structure in memory. Nothing is written and no row is read. `p_old_names` holds the
-	// name of each column today, empty for a new one; a column missing there is deleted. Only what differs from get_columns()
-	// changes. Values that do not convert to a new type become NULL. A table that is missing or cannot be written back exactly gives a `refusal`.
+	// name of each column today, empty for a new one; a column missing there is deleted, and the key it is part of goes with it.
+	// Only what differs from get_columns() changes. Values that do not convert to a new type become NULL. A table that is missing or cannot be written back exactly gives a `refusal`.
 	static TableChangePlan plan_rebuild(const Ref<SQLiteDatabase> &p_database, const String &p_table, const Vector<ColumnSpec> &p_columns, const PackedStringArray &p_old_names);
 	static TableChangePlan plan_delete_column(const Ref<SQLiteDatabase> &p_database, const String &p_table, const String &p_column);
 	// Runs a plan in one transaction, an error changes nothing. ERR_UNAVAILABLE: the plan is refused or blocked. ERR_BUSY: the

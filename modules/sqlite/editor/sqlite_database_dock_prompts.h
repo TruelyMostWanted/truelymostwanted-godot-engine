@@ -43,7 +43,8 @@ class ScrollContainer;
 class VBoxContainer;
 
 // The part of a dialog that shows what a rebuild costs (#1617, mock-up #1692): "All rules stay.", the list of what goes, or who
-// needs the column or what the dock does not understand. One line per part, its tooltip is the full SQL; more than six scroll.
+// needs the column, or what the dock does not understand, or the reason of a refusal. One line per part, its tooltip is the full SQL;
+// more than six scroll.
 struct SQLiteDatabaseDockPlanView {
 	Label *head_label = nullptr;
 	PanelContainer *list_panel = nullptr;
@@ -51,6 +52,7 @@ struct SQLiteDatabaseDockPlanView {
 	VBoxContainer *list = nullptr;
 	Label *note_label = nullptr;
 	Label *undo_label = nullptr;
+	bool all_stay = false;
 	SQLiteDatabaseDockStyle style;
 
 	void make(VBoxContainer *p_body);

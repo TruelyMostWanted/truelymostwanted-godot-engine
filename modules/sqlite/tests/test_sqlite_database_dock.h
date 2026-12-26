@@ -1999,8 +1999,18 @@ CREATE INDEX "by ab" ON "my swords" ("a""b");)");
 		const Ref<SQLiteDatabase> database = _open_with("CREATE TABLE stock (a TEXT, b TEXT, c TEXT, CONSTRAINT both PRIMARY KEY (a, b) ON CONFLICT IGNORE);");
 		const Schema::TableChangePlan plan = Schema::plan_delete_column(database, "stock", "a");
 		CHECK(_list_parts(plan.removed) == "Rule: CONSTRAINT both PRIMARY KEY (a, b) ON CONFLICT IGNORE");
+		REQUIRE(database->execute("INSERT INTO stock VALUES ('x', '1', NULL), ('y', '1', NULL);") == OK); // Unique only together.
 		_run_plan(database, plan);
-		CHECK(_get_sql(database, "stock") == "CREATE TABLE \"stock\" (\n    b TEXT CONSTRAINT both PRIMARY KEY ON CONFLICT IGNORE,\n    c TEXT\n)");
+		CHECK(_get_sql(database, "stock") == "CREATE TABLE \"stock\" (\n    b TEXT,\n    c TEXT\n)");
+		CHECK(_count(database, "SELECT 1 FROM stock WHERE b = '1';") == 2);
+	}
+	SUBCASE("WITHOUT ROWID goes with the key") {
+		const Ref<SQLiteDatabase> database = _open_with("CREATE TABLE stock (a TEXT, b TEXT, c TEXT, PRIMARY KEY (a, b)) WITHOUT ROWID, STRICT; INSERT INTO stock VALUES ('x', '1', NULL), ('x', '2', NULL);");
+		const Schema::TableChangePlan plan = Schema::plan_delete_column(database, "stock", "b");
+		CHECK(_list_parts(plan.removed) == "Rule: PRIMARY KEY (a, b)\nRule: WITHOUT ROWID");
+		_run_plan(database, plan);
+		CHECK(_get_sql(database, "stock") == "CREATE TABLE \"stock\" (\n    a TEXT,\n    c TEXT\n) STRICT");
+		CHECK(_count(database, "SELECT 1 FROM stock WHERE a = 'x';") == 2);
 	}
 	SUBCASE("Comments are named too") {
 		const Ref<SQLiteDatabase> database = _open_with("CREATE TABLE stock (a TEXT, -- the name\n b TEXT /* '--' is no comment */, c TEXT DEFAULT '-- text');");
@@ -2068,6 +2078,27 @@ CREATE TRIGGER loot_added AFTER INSERT ON loot BEGIN UPDATE swords SET price = 0
 	_run_plan(database, _plan_move(database, "swords"));
 }
 
+TEST_CASE("[SQLiteDatabaseDock] REQ-9 A view that needs the column through another view is named too (#1617)") {
+	const Ref<SQLiteDatabase> database = _open_with(R"(CREATE TABLE t (a, b);
+CREATE TABLE log (what);
+CREATE VIEW v AS SELECT * FROM t;
+CREATE VIEW w AS SELECT a FROM v;
+CREATE VIEW x AS SELECT * FROM w;
+CREATE VIEW high AS SELECT b FROM t WHERE a > 1;
+CREATE VIEW top AS SELECT * FROM high;
+CREATE VIEW other AS SELECT b FROM v;
+CREATE TRIGGER added INSTEAD OF INSERT ON x BEGIN SELECT 1; END;
+CREATE TRIGGER logged AFTER INSERT ON log BEGIN DELETE FROM log WHERE what IN (SELECT b FROM top); END;)");
+	const SQLiteDatabaseDockSchema::TableChangePlan plan = SQLiteDatabaseDockSchema::plan_delete_column(database, "t", "a");
+	CHECK(plan.refusal == "");
+	PackedStringArray names;
+	for (const SQLiteDatabaseDockSchema::TablePart &part : plan.blocked_by) {
+		names.push_back(part.name);
+	}
+	CHECK(String(", ").join(names) == "w, x, high, top, added, logged"); // Not v and other: they work without the column.
+	_check_not_run(database, plan);
+}
+
 TEST_CASE("[SQLiteDatabaseDock] REQ-10 A table that cannot be written back exactly is refused with the part (#1617)") {
 	using Schema = SQLiteDatabaseDockSchema;
 	SUBCASE("A virtual table") {
@@ -2121,7 +2152,9 @@ TEST_CASE("[SQLiteDatabaseDock] REQ-12 An error during the rebuild leaves the fi
 	}
 	SUBCASE("ON CONFLICT REPLACE drops no row when the key gets smaller") {
 		REQUIRE(database->execute("CREATE TABLE stock (a TEXT, b TEXT, PRIMARY KEY (a, b) ON CONFLICT REPLACE); INSERT INTO stock VALUES ('x', '1'), ('x', '2');") == OK);
-		plan = Schema::plan_delete_column(database, "stock", "b");
+		Vector<Schema::ColumnSpec> columns = Schema::get_columns(database, "stock");
+		Schema::set_key(columns, 1, Schema::Key::NONE);
+		plan = Schema::plan_rebuild(database, "stock", columns, _get_names(columns));
 		rows_sql = "SELECT a, b FROM stock ORDER BY b;";
 	}
 	REQUIRE_MESSAGE(plan.is_possible(), plan.refusal); // The plan reads no rows.
@@ -2265,6 +2298,8 @@ TEST_CASE("[Editor][SQLiteDatabaseDock] REQ-6 The question says that all rules s
 TEST_CASE("[Editor][SQLiteDatabaseDock] REQ-7 The question names what goes with a deleted column (#1617)") {
 	const Ref<SQLiteDatabase> database = _open_with(String(SWORDS_SQL) + "CREATE INDEX swords_shop ON swords (shop_id); CREATE TRIGGER sold AFTER UPDATE OF shop_id ON swords BEGIN SELECT 1; END;");
 	CHECK(_ask_delete(database, "shop_id", "Delete it?") == "Delete Column\nDelete it?\nThese parts of swords use it and go too:\nRule\nREFERENCES shops(id) ON DELETE CASCADE\nRule\nUNIQUE (price, shop_id)\nIndex\nswords_shop\nTrigger\nsold\nAll other rules stay.\nThis cannot be undone.\n[Cancel]\n[Delete Column]");
+	// One column of a key of two: no key is left.
+	CHECK(_ask_delete(_open_with("CREATE TABLE swords (a TEXT, b TEXT, PRIMARY KEY (a, b)) WITHOUT ROWID;"), "b", "Delete it?") == "Delete Column\nDelete it?\nThese parts of swords use it and go too:\nRule\nPRIMARY KEY (a, b)\nRule\nWITHOUT ROWID\nThe table swords has no key afterwards. All other rules stay.\nThis cannot be undone.\n[Cancel]\n[Delete Column]");
 }
 
 TEST_CASE("[Editor][SQLiteDatabaseDock] REQ-9 A blocked change names the view, trigger or table and leaves only Close (#1617)") {
@@ -2282,6 +2317,12 @@ TEST_CASE("[Editor][SQLiteDatabaseDock] REQ-10 A refused table shows the part an
 	SQLiteDatabaseDockRebuildDialog *dialog = memnew(SQLiteDatabaseDockRebuildDialog);
 	dialog->popup_for("Rebuild Table", "The column body moves.", "Rebuild Table", _plan_move(database, "notes"));
 	CHECK(_get_shown(dialog) == "Rebuild Table\nThe dock cannot rebuild the table notes.\nIt does not understand this part:\nTable\nCREATE VIRTUAL TABLE ... USING fts5\nNothing was changed. Use the Query tab for this table.\n[Close]");
+	// A reason in words is no part of the table.
+	const Ref<SQLiteDatabase> broken = _open_with("CREATE TABLE swords (id INTEGER PRIMARY KEY, price REAL); CREATE VIEW lost AS SELECT gone FROM swords;");
+	const SQLiteDatabaseDockSchema::TableChangePlan plan = _plan_move(broken, "swords");
+	REQUIRE(plan.refusal.contains("lost"));
+	dialog->popup_for("Rebuild Table", "The column price moves.", "Rebuild Table", plan);
+	CHECK(_get_shown(dialog) == "Rebuild Table\nThe dock cannot rebuild the table swords.\n" + plan.refusal + "\nNothing was changed.\n[Close]");
 	// The same dialog asks again after a refusal.
 	dialog->popup_for("Rebuild Table", "The column price moves.", "Rebuild Table", _plan_move(database, "swords"));
 	CHECK(_get_shown(dialog) == "Rebuild Table\nThe column price moves.\nThis rebuilds the table swords.\nAll rules stay.\nThis cannot be undone.\n[Cancel]\n[Rebuild Table]");

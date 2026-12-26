@@ -1653,36 +1653,59 @@ static bool _dock_schema_read_spec(const Ref<SQLiteDatabase> &p_database, const 
 	return _dock_schema_read_head(sql, tokens, r_spec.name, open).is_empty() && _dock_schema_read_body(sql, tokens, open, r_spec);
 }
 
+// Runs p_rename on the structure in memory. A view or trigger that stops it is noted in r_objects and left out of the next try. What
+// needs a view that is left out stops it too, so it is noted the same way. Null and a message: something was broken before.
+static Ref<SQLiteDatabase> _dock_schema_rename_in_copy(Vector<DockSchemaObject> &r_structure, const String &p_rename, HashSet<String> &r_objects, String &r_message) {
+	bool view_left_out = false;
+	while (true) {
+		for (int i = r_structure.size() - 1; i >= 0; i--) {
+			if (r_structure[i].type != "view" || !r_objects.has(r_structure[i].get_id())) {
+				continue;
+			}
+			view_left_out = true;
+			for (int j = r_structure.size() - 1; j > i; j--) { // The triggers stand behind the views.
+				if (r_structure[j].type == "trigger" && _dock_schema_same_name(r_structure[j].table, r_structure[i].name)) {
+					r_objects.insert(r_structure[j].get_id());
+					r_structure.remove_at(j);
+				}
+			}
+			r_structure.remove_at(i);
+		}
+		const Ref<SQLiteDatabase> memory = _dock_schema_copy_structure(r_structure, r_message);
+		if (memory.is_null() || memory->execute(p_rename) == OK) {
+			return memory;
+		}
+		r_message = memory->get_last_error_message();
+		int stopped = -1;
+		for (int i = 0; i < r_structure.size(); i++) {
+			const String start = "error in " + r_structure[i].get_id();
+			if (r_message.begins_with(start + " after rename: ") || (view_left_out && r_message.begins_with(start + ": "))) {
+				stopped = i;
+			}
+		}
+		if (stopped < 0) {
+			return Ref<SQLiteDatabase>(); // Broken before: SQLite names it.
+		}
+		r_objects.insert(r_structure[stopped].get_id());
+		if (r_structure[stopped].type != "view") {
+			r_structure.remove_at(stopped);
+		}
+	}
+}
+
 // Lets SQLite rename the column twice in memory: every text that differs between the two uses it. The first rename also turns
-// "text" into 'text', so the text before it is no measure. p_structure is a copy: a view that reads the column through
-// `SELECT *` stops the rename, it is noted and left out of the next try.
+// "text" into 'text', so the text before it is no measure. A view that reads the column through `SELECT *` stops the rename.
+// False with an empty message: the statement of the table cannot be compared.
 static bool _dock_schema_find_uses(Vector<DockSchemaObject> p_structure, const SQLiteDatabaseDockSchema::TableSpec &p_table, const String &p_column, DockSchemaUses &r_uses, String &r_message) {
 	const String alter = "ALTER TABLE " + SQLiteDatabaseDockSchema::quote(p_table.name) + " RENAME COLUMN ";
 	String probe = "dock__probe";
 	while (_dock_schema_find_column(p_table.columns, probe + "1") >= 0 || _dock_schema_find_column(p_table.columns, probe + "2") >= 0) {
 		probe += "_";
 	}
-	Ref<SQLiteDatabase> memory;
-	while (true) {
-		memory = _dock_schema_copy_structure(p_structure, r_message);
-		if (memory.is_null()) {
-			return false;
-		}
-		if (memory->execute(alter + SQLiteDatabaseDockSchema::quote(p_column) + " TO " + SQLiteDatabaseDockSchema::quote(probe + "1") + ";") == OK) {
-			break;
-		}
-		r_message = memory->get_last_error_message();
-		int stopped = -1;
-		for (int i = 0; i < p_structure.size(); i++) {
-			if (r_message.begins_with("error in " + p_structure[i].get_id() + " after rename: ")) {
-				stopped = i;
-			}
-		}
-		if (stopped < 0) {
-			return false; // Broken before: SQLite names it.
-		}
-		r_uses.objects.insert(p_structure[stopped].get_id());
-		p_structure.remove_at(stopped);
+	const String rename = alter + SQLiteDatabaseDockSchema::quote(p_column) + " TO " + SQLiteDatabaseDockSchema::quote(probe + "1") + ";";
+	const Ref<SQLiteDatabase> memory = _dock_schema_rename_in_copy(p_structure, rename, r_uses.objects, r_message);
+	if (memory.is_null()) {
+		return false;
 	}
 
 	const String objects_sql = "SELECT type || ' ' || name AS id, sql FROM sqlite_master WHERE type <> 'table' AND sql IS NOT NULL ORDER BY rowid;";
@@ -1696,7 +1719,7 @@ static bool _dock_schema_find_uses(Vector<DockSchemaObject> p_structure, const S
 	}
 	complete = _dock_schema_read_spec(memory, p_table.name, second) && complete;
 	const TypedArray<Dictionary> second_objects = memory->query(objects_sql);
-	r_message = p_table.typed_sql;
+	r_message = String();
 	if (!complete || first.columns.size() != p_table.columns.size() || second.columns.size() != p_table.columns.size() || first.extra_sql.size() != p_table.extra_sql.size() || second.extra_sql.size() != p_table.extra_sql.size() || first_objects.size() != second_objects.size()) {
 		return false;
 	}
@@ -1725,8 +1748,8 @@ static bool _dock_schema_find_uses(Vector<DockSchemaObject> p_structure, const S
 			}
 		}
 	}
-	r_message = String();
-	return true;
+	// Once more without the views found by their text: what needs them, is found too.
+	return _dock_schema_rename_in_copy(p_structure, rename, r_uses.objects, r_message).is_valid();
 }
 
 static void _dock_schema_add_part(Vector<DockSchemaPart> &r_parts, DockSchemaPart::Kind p_kind, const String &p_name, const String &p_sql) {
@@ -1766,6 +1789,23 @@ static String _dock_schema_key_sql(const Vector<SQLiteDatabaseDockSchema::Column
 		extra = extra.is_empty() ? _dock_schema_shared_key_extra(p_columns[key].key_extra) : extra;
 	}
 	return _dock_schema_rule_sql("PRIMARY KEY (" + String(", ").join(names) + ")", extra);
+}
+
+// The options of a table without `WITHOUT ROWID`.
+static String _dock_schema_rowid_options(const String &p_options) {
+	const LocalVector<DockSchemaToken> tokens = _dock_schema_tokenize(p_options);
+	const int count = tokens.size();
+	PackedStringArray options;
+	int from = 0;
+	for (int i = 0; i <= count; i++) {
+		if (i == count || tokens[i].kind == ',') {
+			if (i > from && tokens[from].word != "WITHOUT") {
+				options.push_back(_dock_schema_text(p_options, tokens, from, i));
+			}
+			from = i + 1;
+		}
+	}
+	return String(", ").join(options);
 }
 
 static bool _dock_schema_has_token(const String &p_sql, const String &p_word) {
@@ -1832,6 +1872,10 @@ SQLiteDatabaseDockSchema::TableChangePlan SQLiteDatabaseDockSchema::plan_rebuild
 		plan.refusal = p_reason.is_empty() ? TTR("The database can't be read.") : p_reason;
 		return plan;
 	};
+	auto refuse_part = [&](const String &p_part) {
+		plan.refusal_is_part = true;
+		return refuse(p_part);
+	};
 	if (p_database.is_null() || !p_database->is_open()) {
 		return refuse(String());
 	}
@@ -1855,7 +1899,7 @@ SQLiteDatabaseDockSchema::TableChangePlan SQLiteDatabaseDockSchema::plan_rebuild
 		for (uint32_t i = 0; i + 1 < tokens.size() && module.is_empty(); i++) {
 			module = tokens[i].word == "USING" ? _dock_schema_name_of(sql, tokens[i + 1]) : String();
 		}
-		return refuse("CREATE VIRTUAL TABLE ... USING " + module);
+		return refuse_part("CREATE VIRTUAL TABLE ... USING " + module);
 	}
 	TableSpec old_table;
 	String message;
@@ -1869,7 +1913,7 @@ SQLiteDatabaseDockSchema::TableChangePlan SQLiteDatabaseDockSchema::plan_rebuild
 		if (_dock_schema_read_head(sql, tokens, ignored.name, open).is_empty()) {
 			_dock_schema_read_body(sql, tokens, open, ignored, &unknown);
 		}
-		return refuse(unknown.is_empty() ? sql : unknown);
+		return refuse_part(unknown.is_empty() ? sql : unknown);
 	}
 	old_table.name = plan.table;
 
@@ -1885,7 +1929,7 @@ SQLiteDatabaseDockSchema::TableChangePlan SQLiteDatabaseDockSchema::plan_rebuild
 	for (const ColumnSpec &column : shown) {
 		visible.push_back(_dock_schema_find_column(old_table.columns, column.name));
 		if (visible[visible.size() - 1] < 0) {
-			return refuse(sql);
+			return refuse_part(sql);
 		}
 	}
 	Vector<ColumnSpec> changed; // The columns of the caller, with the rules of the statement.
@@ -1926,7 +1970,7 @@ SQLiteDatabaseDockSchema::TableChangePlan SQLiteDatabaseDockSchema::plan_rebuild
 	DockSchemaUses uses;
 	for (int i = 0; i < deleted.size(); i++) {
 		if (!_dock_schema_find_uses(structure, old_table, old_table.columns[deleted[i]].name, uses, message)) {
-			return refuse(message);
+			return message.is_empty() ? refuse_part(sql) : refuse(message);
 		}
 		for (int j = 0; j < old_table.columns.size(); j++) {
 			const PackedStringArray rules = _dock_schema_split_rules(old_table.columns[j].extra_sql);
@@ -1956,28 +2000,28 @@ SQLiteDatabaseDockSchema::TableChangePlan SQLiteDatabaseDockSchema::plan_rebuild
 		new_table.columns.push_back(changed[next++]);
 	}
 
-	// The key: unchanged as long as the caller names the same columns in the same order.
+	// The key: unchanged as long as the caller names the same columns in the same order. A deleted column takes the whole key with
+	// it: what is left of it would be a new rule, and rows that are unique only together would not fit it.
 	const PackedStringArray old_key = _dock_schema_key_names(old_table.columns);
-	const PackedStringArray new_key = _dock_schema_key_names(p_columns);
+	PackedStringArray new_key = _dock_schema_key_names(p_columns);
 	const String old_key_sql = _dock_schema_key_sql(old_table.columns);
 	bool key_deleted = false;
+	PackedStringArray left_key = old_key;
 	for (const int column : deleted) {
 		key_deleted = key_deleted || old_table.columns[column].is_primary();
+		left_key.erase(old_table.columns[column].name.to_lower());
 	}
-	if (old_key != new_key) {
-		String shared_extra; // The name and ON CONFLICT of a key whose first column is deleted.
-		for (const int column : deleted) {
-			if (old_key.size() > 1 && shared_extra.is_empty()) {
-				shared_extra = _dock_schema_shared_key_extra(old_table.columns[column].key_extra);
-			}
+	if (key_deleted) {
+		_dock_schema_apply_key(new_table.columns, PackedStringArray()); // Its name and ON CONFLICT go too.
+		if (new_key == left_key) {
+			new_key.clear(); // The caller names no new key.
 		}
+	}
+	if (key_deleted || old_key != new_key) {
 		_dock_schema_apply_key(new_table.columns, new_key);
-		const Vector<int> keys = _dock_schema_get_keys(new_table.columns);
-		if (!keys.is_empty() && new_table.columns[keys[0]].key_extra.is_empty()) {
-			new_table.columns.write[keys[0]].key_extra = shared_extra;
-		}
 	}
 	const Vector<int> keys = _dock_schema_get_keys(new_table.columns);
+	plan.key_lost = key_deleted && old_key.size() > 1 && keys.is_empty();
 	if (keys.size() == 1 && new_table.columns[keys[0]].type.to_upper() != "INTEGER" && _dock_schema_has_token(new_table.columns[keys[0]].key_extra, "AUTOINCREMENT")) {
 		ColumnSpec &key = new_table.columns.write[keys[0]];
 		key.key_extra = _dock_schema_shared_key_extra(key.key_extra); // SQLite allows AUTOINCREMENT only on one INTEGER key.
@@ -1991,6 +2035,10 @@ SQLiteDatabaseDockSchema::TableChangePlan SQLiteDatabaseDockSchema::plan_rebuild
 				_dock_schema_add_part(plan.removed, Kind::RULE, String(), word);
 			}
 		}
+	}
+	if (keys.is_empty() && _dock_schema_has_token(old_table.options, "WITHOUT")) {
+		new_table.options = _dock_schema_rowid_options(old_table.options); // SQLite allows WITHOUT ROWID only with a key.
+		_dock_schema_add_part(plan.removed, Kind::RULE, String(), "WITHOUT ROWID");
 	}
 
 	// The rules that go: all of a deleted column, and those that use one.
@@ -2124,7 +2172,7 @@ SQLiteDatabaseDockSchema::TableChangePlan SQLiteDatabaseDockSchema::plan_rebuild
 	}
 	expected_rules.sort();
 	if (again.list_locked || _dock_schema_get_rules(again) != expected_rules || _dock_schema_key_sql(again.columns) != new_key_sql) {
-		return refuse(sql);
+		return refuse_part(sql);
 	}
 	if (plan.blocked_by.is_empty()) {
 		TableChangePlan trial = plan;
