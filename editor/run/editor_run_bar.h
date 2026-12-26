@@ -52,6 +52,7 @@ class EditorRunBar : public MarginContainer {
 		RUN_MAIN,
 		RUN_CURRENT,
 		RUN_CUSTOM,
+		RUN_TESTS,
 	};
 
 	enum RunXRModeMenuItem {
@@ -124,6 +125,9 @@ public:
 	void play_main_scene(bool p_from_native = false, const Vector<String> &p_play_args = Vector<String>());
 	void play_current_scene(bool p_reload = false, const Vector<String> &p_play_args = Vector<String>());
 	void play_custom_scene(const String &p_custom, const Vector<String> &p_play_args = Vector<String>());
+
+	// Does nothing while the game or other tests run. `stop_playing()` ends the run.
+	void run_tests(const Vector<String> &p_filters, const Vector<String> &p_places = Vector<String>());
 
 	void stop_playing();
 	bool is_playing() const;

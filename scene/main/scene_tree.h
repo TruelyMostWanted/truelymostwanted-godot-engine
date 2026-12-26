@@ -50,6 +50,7 @@ class MultiplayerAPI;
 class Node;
 class PackedScene;
 class Tween;
+class SubViewport;
 class Viewport;
 class Window;
 
@@ -151,6 +152,8 @@ private:
 	LocalVector<Node *> tagged_nodes; // Every node in the tree with at least one tag.
 	bool tagged_nodes_changed = false; // The order is no longer that of the tree.
 	bool _quit = false;
+	bool closing = false; // The root window leaves the tree for good.
+	ObjectID global_players_id;
 
 	// Static so we can get directly instead of via SceneTree pointer.
 	static bool _physics_interpolation_enabled;
@@ -283,8 +286,6 @@ private:
 	void _main_window_close();
 	void _main_window_go_back();
 	// Web only: there the focus of the canvas is the focus of the game (#944).
-	void _canvas_focus_in();
-	void _canvas_focus_out();
 	void _report_canvas_focus();
 
 	void _report_to_application_server(int p_notification);
@@ -352,6 +353,9 @@ public:
 	}
 
 	void flush_transform_notifications();
+	// Fork (#959): a viewport without a parent, so it is not below the root window and is drawn while that one rests.
+	// `node_added` and `node_removed` still tell of its nodes, because `LocalizedText` needs them.
+	void set_hidden_viewport_inside_tree(SubViewport *p_viewport, bool p_inside);
 
 	bool is_accessibility_enabled() const;
 	bool is_accessibility_supported() const;
@@ -466,6 +470,9 @@ public:
 	TypedArray<Tween> get_processed_tweens();
 
 	void play_theme_sound(const Ref<AudioStream> &p_stream);
+	// Fork: parent of the global players of AudioStreamPlayerServer, created with the first one. Also works while the first
+	// scene enters the tree. Null outside the running game, or if a node of the game has its name.
+	Node *get_or_add_global_players();
 
 	//used by Main::start, don't use otherwise
 	void add_current_scene(Node *p_current);

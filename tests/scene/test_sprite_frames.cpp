@@ -33,6 +33,7 @@
 TEST_FORCE_LINK(test_sprite_frames)
 
 #include "scene/resources/sprite_frames.h"
+#include "tests/signal_watcher.h"
 
 namespace TestSpriteFrames {
 
@@ -248,6 +249,37 @@ TEST_CASE("[SpriteFrames] Frame addition, removal, and retrieval") {
 	CHECK_MESSAGE(
 			frames.get_frame_count(test_animation_name) == 0,
 			"Clears frames.");
+}
+
+TEST_CASE("[SceneTree][SpriteFrames] Every change of an animation emits changed once") {
+	Ref<SpriteFrames> frames;
+	frames.instantiate();
+	Array once;
+	once.push_back(Array());
+	SIGNAL_WATCH(frames.ptr(), CoreStringName(changed));
+
+	frames->add_animation("walk");
+	SIGNAL_CHECK(CoreStringName(changed), once);
+	frames->duplicate_animation("walk", "run");
+	SIGNAL_CHECK(CoreStringName(changed), once);
+	frames->rename_animation("run", "swim");
+	SIGNAL_CHECK(CoreStringName(changed), once);
+	frames->set_animation_speed("walk", 12.0);
+	SIGNAL_CHECK(CoreStringName(changed), once);
+	frames->set_animation_loop_mode("walk", SpriteFrames::LOOP_PINGPONG);
+	SIGNAL_CHECK(CoreStringName(changed), once);
+	frames->remove_animation("swim");
+	SIGNAL_CHECK(CoreStringName(changed), once);
+	frames->clear_all();
+	SIGNAL_CHECK(CoreStringName(changed), once);
+
+	// The same value again and an animation that is not there change nothing.
+	frames->set_animation_speed("default", frames->get_animation_speed("default"));
+	frames->set_animation_loop_mode("default", frames->get_animation_loop_mode("default"));
+	frames->remove_animation("walk");
+	SIGNAL_CHECK_FALSE(CoreStringName(changed));
+
+	SIGNAL_UNWATCH(frames.ptr(), CoreStringName(changed));
 }
 
 } // namespace TestSpriteFrames

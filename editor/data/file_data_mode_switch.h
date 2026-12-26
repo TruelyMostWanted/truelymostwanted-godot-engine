@@ -46,6 +46,10 @@ class FileDataModeSwitch : public PanelContainer {
 	Ref<EditorDataDocument> document;
 	StringName dock; // `edited_in` of the document while this dock edits.
 	String unavailable_note;
+	// A file without a document whose modes the dock keeps, see set_owner_mode().
+	Callable owner_changed;
+	bool owner_edit = false;
+	String owner_note;
 
 	void _update();
 	void _view_pressed();
@@ -60,6 +64,10 @@ public:
 	// A file without a document that the dock edits (above the document limit): both parts are disabled and show `p_note`.
 	// An empty note clears it. Shown with the dock in Edit Mode.
 	void set_unavailable(const String &p_note);
+
+	// A file without a document that has both modes (a Parquet file): the dock keeps the mode, `p_changed` gets the pressed one
+	// (true: Edit Mode). With `p_edit_note` Edit Mode is disabled and shows the note. An invalid Callable ends it.
+	void set_owner_mode(const Callable &p_changed, bool p_edit = false, const String &p_edit_note = String());
 
 	FileDataModeSwitch();
 };

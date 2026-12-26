@@ -28,7 +28,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-function GodotSampleDriver(audioContext, positionWorkletPath) {
+function GodotSampleDriver(audioContext, outputNode, positionWorkletPath) {
 	/** @type {?AudioContext} */
 	let ctx = audioContext;
 	/** @type {?Promise} */
@@ -171,7 +171,7 @@ function GodotSampleDriver(audioContext, positionWorkletPath) {
 					GodotRuntime.error(`Cannot set bus send to null when the bus not at index 0 (current index: ${bus.getId()})`);
 					return;
 				}
-				bus.getOutputNode().connect(ctx.destination);
+				bus.getOutputNode().connect(outputNode);
 			} else {
 				bus.getOutputNode().disconnect();
 				bus.getOutputNode().connect(val.getInputNode());
@@ -663,6 +663,8 @@ const _GodotAudio = {
 	$GodotAudio: {
 		/** @type {AudioContext} */
 		ctx: null,
+		/** Everything the player hears goes through this node, so that a clip can record it. */
+		output: null,
 		input: null,
 		driver: null,
 		sample_driver: null,
@@ -680,6 +682,8 @@ const _GodotAudio = {
 			// opts['latencyHint'] = latency / 1000;
 			const ctx = new (window.AudioContext || window.webkitAudioContext)(opts);
 			GodotAudio.ctx = ctx;
+			GodotAudio.output = ctx.createGain();
+			GodotAudio.output.connect(ctx.destination);
 			ctx.onstatechange = function () {
 				let state = 0;
 				switch (ctx.state) {
@@ -713,7 +717,7 @@ const _GodotAudio = {
 
 			// Initialize sample driver.
 			const path = GodotConfig.locate_file('godot.audio.position.worklet.js');
-			GodotAudio.sample_driver = GodotAudio.GodotSampleDriver(ctx, path);
+			GodotAudio.sample_driver = GodotAudio.GodotSampleDriver(ctx, GodotAudio.output, path);
 
 			return ctx.destination.channelCount;
 		},
@@ -756,6 +760,7 @@ const _GodotAudio = {
 		close_async: function (resolve, reject) {
 			const ctx = GodotAudio.ctx;
 			GodotAudio.ctx = null;
+			GodotAudio.output = null;
 			// Audio was not initialized.
 			if (!ctx) {
 				resolve();
@@ -1140,7 +1145,7 @@ const GodotAudioWorklet = {
 		start: function (in_buf, out_buf, state) {
 			GodotAudioWorklet.promise.then(function () {
 				const node = GodotAudioWorklet.worklet;
-				node.connect(GodotAudio.ctx.destination);
+				node.connect(GodotAudio.output);
 				node.port.postMessage({
 					'cmd': 'start',
 					'data': [state, in_buf, out_buf],
@@ -1216,7 +1221,7 @@ const GodotAudioWorklet = {
 			GodotAudioWorklet.promise.then(function () {
 				const node = GodotAudioWorklet.worklet;
 				const buffer = GodotRuntime.heapSlice(HEAPF32, p_out_buf, p_out_size);
-				node.connect(GodotAudio.ctx.destination);
+				node.connect(GodotAudio.output);
 				node.port.postMessage({
 					'cmd': 'start_nothreads',
 					'data': [buffer, p_in_size],
@@ -1395,7 +1400,7 @@ const GodotAudioScript = {
 					}
 				}
 			};
-			GodotAudioScript.script.connect(GodotAudio.ctx.destination);
+			GodotAudioScript.script.connect(GodotAudio.output);
 		},
 
 		get_node: function () {

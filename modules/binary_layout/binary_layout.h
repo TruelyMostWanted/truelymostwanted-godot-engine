@@ -63,6 +63,12 @@ public:
 		FIELD_OBJECT,
 	};
 
+	// The order of the values in the file (#2216). Saved as a number like the kinds.
+	enum StorageOrder {
+		ORDER_RECORDS,
+		ORDER_FIELDS,
+	};
+
 	struct Field {
 		StringName name;
 		uint32_t offset = 0; // Cached: the sum of the sizes before it.
@@ -74,11 +80,16 @@ public:
 	static constexpr int DEFAULT_TEXT_SIZE = 32;
 	static constexpr int MAX_TEXT_SIZE = 65535;
 	static constexpr int64_t MAX_RECORD_SIZE = 16 * 1024 * 1024;
+	static constexpr int DEFAULT_RECORDS_PER_BLOCK = 4096;
+	static constexpr int MAX_RECORDS_PER_BLOCK = 1048576;
+	static constexpr int64_t MAX_BLOCK_SIZE = 64 * 1024 * 1024;
 
 private:
 	LocalVector<Field> fields;
 	uint64_t record_size = 0;
 	bool truncate = false;
+	uint8_t order = ORDER_RECORDS;
+	int32_t records_per_block = DEFAULT_RECORDS_PER_BLOCK;
 	Dictionary inner_layouts;
 
 	void _update_offsets();
@@ -90,6 +101,7 @@ protected:
 	bool _set(const StringName &p_name, const Variant &p_value);
 	bool _get(const StringName &p_name, Variant &r_ret) const;
 	void _get_property_list(List<PropertyInfo> *p_list) const;
+	void _validate_property(PropertyInfo &p_property) const;
 
 public:
 	// The size of a kind in bytes; 0 for FIELD_TEXT, which takes its size from the field.
@@ -116,6 +128,10 @@ public:
 	// C++: the fields, in order.
 	const LocalVector<Field> &get_fields() const { return fields; }
 
+	void set_order(StorageOrder p_order);
+	StorageOrder get_order() const;
+	void set_records_per_block(int p_count);
+	int get_records_per_block() const;
 	void set_truncate(bool p_truncate);
 	bool is_truncate() const;
 	void set_inner_layouts(const TypedDictionary<StringName, BinaryLayout> &p_layouts);
@@ -137,3 +153,4 @@ public:
 };
 
 VARIANT_ENUM_CAST(BinaryLayout::FieldKind);
+VARIANT_ENUM_CAST(BinaryLayout::StorageOrder);

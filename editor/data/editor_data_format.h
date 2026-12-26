@@ -113,6 +113,8 @@ public:
 	// The class of the `layout` argument of the calls above (`BinaryLayout`); empty: the format takes none. Text formats keep their
 	// DataLayout in `options.layout` and ignore the argument.
 	virtual StringName get_layout_class() const;
+	// C++ only: whether a file of the format is a text with a document. False for a format that takes a layout, and for Parquet.
+	virtual bool has_text() const { return get_layout_class().is_empty(); }
 	// A NEW options object per call, filled like the format's create_from_project_settings(). Null: the format has no options
 	// (a dialog hides its settings and passes null).
 	virtual Ref<Resource> create_options() const;

@@ -1,0 +1,215 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="BitmaskEdit" inherits="Control" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A control with one cell per bit, for the player to switch bit flags.
+	</brief_description>
+	<description>
+		Use [BitmaskEdit] in a menu where the player switches several things on and off that the game keeps as one number, such as the enemies a tower attacks.
+		[b]Bit numbers:[/b] Bits count from 1, as in [method CollisionObject2D.set_collision_layer_value]. Bit 1 has the value 1, bit 2 the value 2, bit 3 the value 4.
+		[b]More than 64 bits:[/b] An [int] has 64 bits. Bits 65 to 128 are in [member high_value]. If bit 64 is on, [member value] is negative. That is normal, the bits are right.
+		[b]Mixed:[/b] A bit that is on in some units and off in others shows a dash, in a number cell also a thin frame, see [method show_values]. In [member value] it counts as off. A click turns it on. The mixed state is not saved.
+		[b]Names:[/b] A cell takes its name from [member bit_names], then from [member names_setting]. Without a name it shows the bit number.
+		[b]Two looks:[/b] Small cells with numbers, or cells with a check icon and the name, see [member names_visible]. In a number cell, the name is the tooltip.
+		[b]Long names:[/b] A name wider than [theme_item name_max_width] is cut with "…". The tooltip shows it in full. Touch has no tooltips: use fewer columns and a larger [theme_item name_max_width] there.
+		[b]Languages:[/b] Names go through the translations of the game, see [member Node.auto_translate_mode]. In languages written from right to left, the cells run from right to left.
+		[b]Mouse:[/b] A click switches a bit. Hold and drag to give all bits on the way the same state.
+		[b]Touch:[/b] A tap switches a bit when the finger lifts. Swiping scrolls the page and switches nothing.
+		[b]Keyboard and gamepad:[/b] Arrows move from cell to cell, at the edge they leave the control. The [code]ui_accept[/code] action, by default Enter and Space, and gamepad A switch a bit. Tab goes to the next control. Call [method Control.grab_focus] when the menu opens.
+		[b]Screen reader:[/b] Reads the name or number of a cell and "on", "off" or "mixed".
+		Bits that are not shown keep their state: those above [member bit_count] and those hidden by [member unnamed_bits_visible].
+		[codeblocks]
+		[gdscript]
+		var targets = BitmaskEdit.new()
+		targets.value = 5 # Bits 1 and 3.
+		targets.set_bit_value(2, true)
+		print(targets.value) # Prints 7
+
+		targets.show_values([5, 4])
+		print(targets.is_bit_mixed(1)) # Prints true
+		print(targets.get_bit_value(3)) # Prints true
+		[/gdscript]
+		[csharp]
+		var targets = new BitmaskEdit();
+		targets.Value = 5; // Bits 1 and 3.
+		targets.SetBitValue(bitNumber: 2, value: true);
+		GD.Print(targets.Value); // Prints 7
+
+		targets.ShowValues(values: [5, 4]);
+		GD.Print(targets.IsBitMixed(bitNumber: 1)); // Prints True
+		GD.Print(targets.GetBitValue(bitNumber: 3)); // Prints True
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+		<link title="Node Tags">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Node-Tags</link>
+		<link title="Bit-Flags">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Bit-Flags</link>
+	</tutorials>
+	<methods>
+		<method name="get_bit_name" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="bit_number" type="int" />
+			<description>
+				Returns the name of the bit, not translated, or an empty text if it has none. A number below 1 or above [member bit_count] gives an error and an empty text.
+			</description>
+		</method>
+		<method name="get_bit_value" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="bit_number" type="int" />
+			<description>
+				Returns [code]true[/code] if the bit is on. A mixed bit gives [code]false[/code]. A number below 1 or above [member bit_count] gives an error and [code]false[/code].
+			</description>
+		</method>
+		<method name="is_bit_mixed" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="bit_number" type="int" />
+			<description>
+				Returns [code]true[/code] if the bit is mixed. A number below 1 or above [member bit_count] gives an error and [code]false[/code].
+			</description>
+		</method>
+		<method name="set_bit_mixed">
+			<return type="void" />
+			<param index="0" name="bit_number" type="int" />
+			<param index="1" name="mixed" type="bool" />
+			<description>
+				Shows the bit as mixed and turns it off in the value. If [param mixed] is [code]false[/code], it ends the mixed state and the bit is off. A bit that is not mixed stays as it is then. Emits no signal.
+				Use it for bits above 64, [method show_values] does the rest. A number below 1 or above [member bit_count] gives an error and changes nothing.
+			</description>
+		</method>
+		<method name="set_bit_value">
+			<return type="void" />
+			<param index="0" name="bit_number" type="int" />
+			<param index="1" name="value" type="bool" />
+			<description>
+				Turns one bit on or off and ends its mixed state. Emits no signal. A number below 1 or above [member bit_count] gives an error and changes nothing.
+			</description>
+		</method>
+		<method name="show_values">
+			<return type="void" />
+			<param index="0" name="values" type="PackedInt64Array" />
+			<description>
+				Shows bits 1 to 64 of several numbers at once, one number per unit. A bit that is on in all of them is on, off in all of them is off, anything else is mixed. Bits above 64 do not change. Emits no signal.
+				An empty list turns bits 1 to 64 off, without an error.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="bit_count" type="int" setter="set_bit_count" getter="get_bit_count" default="32">
+			How many bits the control has, from 1 to 128. Bits above it are not shown and keep their state. A number below 1 or above 128 gives an error and changes nothing.
+		</member>
+		<member name="bit_names" type="PackedStringArray" setter="set_bit_names" getter="get_bit_names" default="PackedStringArray()">
+			Own names, the first one for bit 1. They win over [member names_setting]. An empty text counts as no name, so [member names_setting] or the number is used. Names above [member bit_count] are kept, but not shown. The list may be shorter than [member bit_count].
+		</member>
+		<member name="columns" type="int" setter="set_columns" getter="get_columns" default="8">
+			Cells per row, from 1 to 128. The last row may be shorter. A number below 1 or above 128 gives an error and changes nothing.
+		</member>
+		<member name="editable" type="bool" setter="set_editable" getter="is_editable" default="true">
+			If [code]false[/code], all cells are gray and take no focus. The bits stay readable, and a script can still change them. Changing it sets [member Control.focus_mode].
+		</member>
+		<member name="focus_mode" type="int" setter="set_focus_mode" getter="get_focus_mode" overrides="Control" enum="Control.FocusMode" default="2" />
+		<member name="high_value" type="int" setter="set_high_value" getter="get_high_value" default="0">
+			Bits 65 to 128: bit 65 has the value 1, bit 66 the value 2. Setting it emits no signal and ends the mixed state of these bits. The inspector shows it only if [member bit_count] is above 64.
+		</member>
+		<member name="mouse_filter" type="int" setter="set_mouse_filter" getter="get_mouse_filter" overrides="Control" enum="Control.MouseFilter" default="1" />
+		<member name="names_setting" type="String" setter="set_names_setting" getter="get_names_setting" default="&quot;&quot;">
+			Path in the [ProjectSettings] that holds the names. Two forms work:
+			- A group with one setting per bit: [code]layer_names/2d_physics[/code] reads [code]layer_names/2d_physics/layer_1[/code], [code]layer_2[/code] and so on. The inspector suggests these groups, also [code]layer_names/node_tags[/code] for [member Node.node_tags].
+			- One setting with a list of texts ([PackedStringArray] or [Array]), such as [code]game/targets[/code].
+			If the setting changes, the names change at once. If the path does not exist or holds something else, the bits have no names from there. There is no error, but the scene dock shows a warning.
+		</member>
+		<member name="names_visible" type="bool" setter="set_names_visible" getter="are_names_visible" default="false">
+			If [code]true[/code], each cell shows a check icon and its name. If [code]false[/code], it shows only the bit number, and the name is the tooltip.
+		</member>
+		<member name="unnamed_bits_visible" type="bool" setter="set_unnamed_bits_visible" getter="are_unnamed_bits_visible" default="true">
+			If [code]false[/code], bits without a name have no cell, and the others close the gap. They keep their state. If no bit has a name, the control is empty and the scene dock shows a warning.
+		</member>
+		<member name="value" type="int" setter="set_value" getter="get_value" default="0">
+			Bits 1 to 64 as one number. Setting it emits no signal and ends the mixed state of these bits. All bits are kept, also those above [member bit_count]. The inspector shows cells instead of a number. A negative number has bit 64 on.
+		</member>
+	</members>
+	<signals>
+		<signal name="bit_toggled">
+			<param index="0" name="bit_number" type="int" />
+			<param index="1" name="toggled_on" type="bool" />
+			<description>
+				Emitted when the player switches a bit, before [signal value_changed]. [member value] and [member high_value] are already new. When the mouse drags over several cells, it is emitted once per bit. Not emitted when a script changes a bit.
+			</description>
+		</signal>
+		<signal name="value_changed">
+			<param index="0" name="value" type="int" />
+			<description>
+				Emitted each time the player switches a bit, also one above 64. [param value] holds bits 1 to 64, read [member high_value] for the others. Not emitted when a script changes a bit.
+			</description>
+		</signal>
+	</signals>
+	<theme_items>
+		<theme_item name="font_color" data_type="color" type="Color" default="Color(0.875, 0.875, 0.875, 1)">
+			Text [Color] of a cell that is off.
+		</theme_item>
+		<theme_item name="font_disabled_color" data_type="color" type="Color" default="Color(0.875, 0.875, 0.875, 0.5)">
+			Text [Color] of a number cell that is off or mixed, and of every name, if [member editable] is [code]false[/code].
+		</theme_item>
+		<theme_item name="font_hover_color" data_type="color" type="Color" default="Color(1, 1, 1, 1)">
+			Text [Color] of a cell that is off and under the mouse, of a mixed cell, and of a name that is on.
+		</theme_item>
+		<theme_item name="font_on_color" data_type="color" type="Color" default="Color(0.1, 0.1, 0.1, 1)">
+			Text [Color] of a number cell that is on. If [member editable] is [code]false[/code], it is drawn at 80% of its alpha.
+		</theme_item>
+		<theme_item name="cell_height" data_type="constant" type="int" default="32">
+			Minimum height of a cell in pixels, and minimum width of a number cell. Use 44 for touch. A negative number counts as 0.
+		</theme_item>
+		<theme_item name="h_separation" data_type="constant" type="int" default="4">
+			Space between two cells in a row. A negative number counts as 0.
+		</theme_item>
+		<theme_item name="name_max_width" data_type="constant" type="int" default="200">
+			Widest name in pixels before it is cut. If the control is wider than it has to be, the cells share the room and show more. A negative number counts as 0.
+		</theme_item>
+		<theme_item name="v_separation" data_type="constant" type="int" default="4">
+			Space between two rows. A negative number counts as 0.
+		</theme_item>
+		<theme_item name="font" data_type="font" type="Font">
+			[Font] of the numbers and names.
+		</theme_item>
+		<theme_item name="font_size" data_type="font_size" type="int">
+			Font size of the numbers and names.
+		</theme_item>
+		<theme_item name="checked" data_type="icon" type="Texture2D">
+			Icon in front of the name of a bit that is on.
+		</theme_item>
+		<theme_item name="checked_disabled" data_type="icon" type="Texture2D">
+			Icon in front of the name of a bit that is on, if [member editable] is [code]false[/code].
+		</theme_item>
+		<theme_item name="indeterminate" data_type="icon" type="Texture2D">
+			Icon in front of the name of a mixed bit.
+		</theme_item>
+		<theme_item name="indeterminate_disabled" data_type="icon" type="Texture2D">
+			Icon in front of the name of a mixed bit, if [member editable] is [code]false[/code].
+		</theme_item>
+		<theme_item name="unchecked" data_type="icon" type="Texture2D">
+			Icon in front of the name of a bit that is off.
+		</theme_item>
+		<theme_item name="unchecked_disabled" data_type="icon" type="Texture2D">
+			Icon in front of the name of a bit that is off, if [member editable] is [code]false[/code].
+		</theme_item>
+		<theme_item name="disabled" data_type="style" type="StyleBox">
+			Background of a number cell that is off or mixed, if [member editable] is [code]false[/code].
+		</theme_item>
+		<theme_item name="focus" data_type="style" type="StyleBox">
+			Frame of the current cell, in both looks. A number cell that is on also gets a thin line inside of the frame, in [theme_item font_on_color], so the frame stays visible on it. A [StyleBoxEmpty] removes both.
+		</theme_item>
+		<theme_item name="hover" data_type="style" type="StyleBox">
+			Background of a number cell that is off and under the mouse.
+		</theme_item>
+		<theme_item name="mixed" data_type="style" type="StyleBox">
+			Background of a mixed number cell, with a thin frame. The dash is drawn on top.
+		</theme_item>
+		<theme_item name="off" data_type="style" type="StyleBox">
+			Background of a number cell that is off.
+		</theme_item>
+		<theme_item name="on" data_type="style" type="StyleBox">
+			Background of a number cell that is on.
+		</theme_item>
+		<theme_item name="on_disabled" data_type="style" type="StyleBox">
+			Background of a number cell that is on, if [member editable] is [code]false[/code].
+		</theme_item>
+	</theme_items>
+</class>

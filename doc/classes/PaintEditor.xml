@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PaintEditor" inherits="PanelContainer" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		The ready paint tool: toolbar, canvas, layers and undo.
+	</brief_description>
+	<description>
+		Add it to a menu, set [member picture], and the player can paint. Buttons such as Save and Cancel are yours.
+		[PaintToolbar], [PaintCanvas] and [PaintLayerPanel] are built inside. For another layout, use these three controls one by one. The undo has buttons, [kbd]Ctrl + Z[/kbd] and [kbd]Ctrl + Shift + Z[/kbd]. The oldest steps go when all steps together need more than [member undo_memory_limit].
+		[codeblocks]
+		[gdscript]
+		@onready var editor: PaintEditor = $Editor
+
+		func open(picture: PaintPicture) -&gt; void:
+			editor.picture = picture.duplicate(true)
+			show()
+			editor.get_paint_canvas().grab_focus()
+		[/gdscript]
+		[csharp]
+		public void Open(PaintPicture picture)
+		{
+			var editor = GetNode&lt;PaintEditor&gt;(path: "Editor");
+			editor.Picture = (PaintPicture)picture.Duplicate(deep: true);
+			Show();
+			editor.GetPaintCanvas().GrabFocus();
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_paint_canvas" qualifiers="const">
+			<return type="PaintCanvas" />
+			<description>
+				Returns the canvas inside, to set tool, brush or color. Do not free it.
+			</description>
+		</method>
+		<method name="get_undo_redo" qualifiers="const">
+			<return type="UndoRedo" />
+			<description>
+				Returns the history, for own buttons or to ask [method UndoRedo.has_undo]. It belongs to this control, do not free it. It is empty if [member history_enabled] is [code]false[/code].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="history_enabled" type="bool" setter="set_history_enabled" getter="is_history_enabled" default="true">
+			If [code]false[/code], there are no undo buttons and no history. [signal step_finished] still arrives, so you can keep your own.
+		</member>
+		<member name="layers_visible" type="bool" setter="set_layers_visible" getter="are_layers_visible" default="true">
+			If [code]false[/code], the list of layers is hidden.
+		</member>
+		<member name="picture" type="PaintPicture" setter="set_picture" getter="get_picture">
+			The picture to paint on. Setting it clears the undo. A picture without a layer counts as [code]null[/code], with an error in the console.
+		</member>
+		<member name="undo_memory_limit" type="int" setter="set_undo_memory_limit" getter="get_undo_memory_limit" default="67108864">
+			Bytes that all undo steps together may need. The last step is always kept. A negative number gives an error in the console and changes nothing.
+		</member>
+	</members>
+	<signals>
+		<signal name="step_finished">
+			<param index="0" name="step" type="PaintStep" />
+			<description>
+				Emitted after every finished change of the player, in the picture or in the layers. With [member history_enabled], the step is already in the history. Not emitted by undo and redo.
+			</description>
+		</signal>
+	</signals>
+	<theme_items>
+		<theme_item name="separation" data_type="constant" type="int" default="8">
+			The space between the parts in pixels. A negative number counts as 0.
+		</theme_item>
+		<theme_item name="redo" data_type="icon" type="Texture2D">
+			The icon of the redo button.
+		</theme_item>
+		<theme_item name="undo" data_type="icon" type="Texture2D">
+			The icon of the undo button.
+		</theme_item>
+	</theme_items>
+</class>

@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PieChart" inherits="Chart" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A chart that shows shares of a whole as a pie or as a ring.
+	</brief_description>
+	<description>
+		Use [PieChart] to show parts of a whole, such as where the income came from. It works best with up to six slices.
+		[b]Slice:[/b] each [ChartSeries] is one slice. Its size is the sum of its values. Type one number, or use what a [BarChart] shows: a slice is then all bars of one player together.
+		[b]What fits:[/b] numbers that make sense as a sum. What each item earned does. The money on each day does not, because it counts the same money again and again.
+		[b]Name, color, marker:[/b] those of the series. So [ChartLegend] works as with every chart.
+		[b]Order:[/b] as in [member Chart.series], from the top and clockwise. See [member start_angle_degrees] and [member counterclockwise].
+		[b]Text:[/b] stands beside each slice, see [member slice_label]. A text that would overlap another one is left out. The tooltip still tells it.
+		[b]Ring:[/b] [member inner_radius_ratio] makes a hole. The circle is always in the middle of the control. A [Label] as a child with the layout preset Center is in the middle of the ring.
+		[b]Tooltip:[/b] title, value and share, such as [code]Iron: 320 G (39%)[/code]. There is none in the hole.
+		[b]0 or below 0:[/b] a series with such a sum has no slice. Below 0, the scene dock also shows a warning. The others share the whole circle.
+		[b]No data:[/b] an empty circle, also if every sum is 0.
+		[b]One slice:[/b] a full circle.
+		[b]Tiny slice:[/b] at least 2 pixels wide at the edge, so it does not vanish. Its text is [code]&lt;1%[/code]. The mouse finds it up to 4 pixels beside it.
+		[b]Gaps:[/b] [constant @GDScript.NAN] and [constant @GDScript.INF] are not counted.
+		[b]Screen reader:[/b] reads title, value and share of each slice.
+		[b]Not used:[/b] [member ChartSeries.x_values], [member ChartSeries.line_shape] and [member ChartSeries.curve] of a series. If a series has a [Curve], its points count, and the scene dock shows a warning.
+		Like every control in the scene tree, use it only on the main thread. From another thread, use [code]call_deferred()[/code]. It works the same on all platforms and on the web.
+		[codeblocks]
+		[gdscript]
+		@onready var chart: PieChart = $IncomeChart
+
+		func _ready() -&gt; void:
+			var income := {"Iron": 320, "Wood": 180, "Wheat": 90}
+			for item: String in income:
+				var slice := ChartSeries.new()
+				slice.title = item
+				slice.values = [income[item]]
+				chart.add_series(slice)
+			chart.suffix = " G"
+			chart.inner_radius_ratio = 0.6 # a ring
+		[/gdscript]
+		[csharp]
+		public override void _Ready()
+		{
+			var chart = GetNode&lt;PieChart&gt;(path: "IncomeChart");
+			foreach ((string item, double gold) in new[] { ("Iron", 320.0), ("Wood", 180.0), ("Wheat", 90.0) })
+			{
+				var slice = new ChartSeries();
+				slice.Title = item;
+				slice.Values = new double[] { gold };
+				chart.AddSeries(series: slice);
+			}
+			chart.Suffix = " G";
+			chart.InnerRadiusRatio = 0.6; // a ring
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+		<link title="Charts">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Charts</link>
+	</tutorials>
+	<methods>
+		<method name="get_slice_center" qualifiers="const">
+			<return type="Vector2" />
+			<param index="0" name="series" type="ChartSeries" />
+			<description>
+				Returns the middle of a slice in the control, in pixels. In a ring, it is the middle of the band. Use it to draw an icon on it. If the series has no slice, it is the middle of the circle, without an error. On invalid input: [code]null[/code], or a series the chart does not have, gives an error in the console and [code]Vector2(0, 0)[/code].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="counterclockwise" type="bool" setter="set_counterclockwise" getter="is_counterclockwise" default="false">
+			If [code]true[/code], the slices go the other way round. No input is invalid.
+		</member>
+		<member name="inner_radius_ratio" type="float" setter="set_inner_radius_ratio" getter="get_inner_radius_ratio" default="0.0">
+			Size of the hole, as a part of the radius: [code]0[/code] is a pie, [code]0.6[/code] a ring. On invalid input: below 0 counts as 0, above 0.95 as 0.95. [constant @GDScript.NAN] gives an error in the console and changes nothing.
+		</member>
+		<member name="prefix" type="String" setter="set_prefix" getter="get_prefix" default="&quot;&quot;">
+			Text before every value, such as [code]"$"[/code]. No input is invalid.
+		</member>
+		<member name="slice_label" type="int" setter="set_slice_label" getter="get_slice_label" enum="PieChart.SliceLabel" default="1">
+			What stands beside each slice. On invalid input: an unknown number gives an error in the console and changes nothing.
+		</member>
+		<member name="start_angle_degrees" type="float" setter="set_start_angle_degrees" getter="get_start_angle_degrees" default="0.0">
+			Where the first slice starts, in degrees. [code]0[/code] is at the top, [code]90[/code] on the right, as [member TextureProgressBar.radial_initial_angle]. This is the same in both directions. On invalid input: a number outside 0 to 360 is turned into the same angle inside it. [constant @GDScript.NAN] or [constant @GDScript.INF] gives an error in the console and changes nothing.
+		</member>
+		<member name="suffix" type="String" setter="set_suffix" getter="get_suffix" default="&quot;&quot;">
+			Text after every value, such as [code]" G"[/code]. Write the space yourself. No input is invalid.
+		</member>
+	</members>
+	<constants>
+		<constant name="SLICE_LABEL_NONE" value="0" enum="SliceLabel">
+			No text. The circle uses the room.
+		</constant>
+		<constant name="SLICE_LABEL_PERCENT" value="1" enum="SliceLabel">
+			The share, such as [code]33%[/code], as a whole number.
+		</constant>
+		<constant name="SLICE_LABEL_VALUE" value="2" enum="SliceLabel">
+			The value with [member prefix] and [member suffix], such as [code]320 G[/code].
+		</constant>
+		<constant name="SLICE_LABEL_TITLE" value="3" enum="SliceLabel">
+			The title of the series, such as [code]Iron[/code]. You then need no legend.
+		</constant>
+		<constant name="SLICE_LABEL_MAX" value="4" enum="SliceLabel">
+			Number of values.
+		</constant>
+	</constants>
+	<theme_items>
+		<theme_item name="empty_color" data_type="color" type="Color" default="Color(0.24313726, 0.24313726, 0.24313726, 1)">
+			The empty circle without data.
+		</theme_item>
+		<theme_item name="marker_color" data_type="color" type="Color" default="Color(0.16862746, 0.16862746, 0.16862746, 1)">
+			Markers inside the slices.
+		</theme_item>
+		<theme_item name="slice_separation" data_type="constant" type="int" default="2">
+			Space between two slices in pixels. A negative number counts as 0.
+		</theme_item>
+	</theme_items>
+</class>
