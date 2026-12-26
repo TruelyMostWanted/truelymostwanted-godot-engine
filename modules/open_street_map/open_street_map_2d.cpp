@@ -30,6 +30,7 @@
 
 #include "open_street_map_2d.h"
 
+#include "core/config/engine.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
@@ -111,22 +112,45 @@ void OpenStreetMap2D::_clear_squares() {
 		builder = nullptr;
 	}
 	squares.clear();
+	next_squares.clear();
+	outdated = false;
 	waiting_squares.clear();
 	near_squares = Rect2i();
+	drawn_squares = Rect2i();
 	queue_redraw();
 }
 
+// Prepares all squares again. What is seen stays until the new ones are ready.
+void OpenStreetMap2D::_replace_squares() {
+	if (squares.is_empty() || !is_inside_tree() || !is_visible_in_tree()) {
+		_clear_squares();
+		return;
+	}
+	if (builder) {
+		memdelete(builder);
+		builder = nullptr;
+	}
+	next_squares.clear();
+	waiting_squares.clear();
+	outdated = true;
+}
+
 void OpenStreetMap2D::_map_changed() {
-	_clear_squares();
+	if (map.is_null() || map->get_feature_count() == 0) {
+		_clear_squares();
+	} else {
+		_replace_squares();
+	}
 	update_configuration_warnings();
 }
 
 void OpenStreetMap2D::_style_changed() {
 	if (!builder || _get_style_shape() != style_shape) {
-		_clear_squares();
+		_replace_squares();
 		return;
 	}
-	for (KeyValue<Vector2i, OpenStreetMapSquare> &E : squares) {
+	builder->set_style(_get_used_style());
+	for (KeyValue<Vector2i, OpenStreetMapSquare> &E : _get_new_squares()) {
 		_update_square_colors(E.value);
 	}
 	queue_redraw(); // The background.
@@ -168,7 +192,7 @@ void OpenStreetMap2D::_category_changed(int p_category) {
 		queue_redraw();
 		return;
 	}
-	for (KeyValue<Vector2i, OpenStreetMapSquare> &E : squares) {
+	for (KeyValue<Vector2i, OpenStreetMapSquare> &E : _get_new_squares()) {
 		for (const OpenStreetMapColorRun &run : E.value.color_runs) {
 			if (run.category == p_category) {
 				_update_square_colors(E.value);
@@ -318,10 +342,15 @@ void OpenStreetMap2D::update_view() {
 		builder = memnew(OpenStreetMapSquareBuilder(map, _get_used_style()));
 		style_shape = _get_style_shape();
 	}
+	HashMap<Vector2i, OpenStreetMapSquare> &new_ones = _get_new_squares();
 	if (_update_hidden_rules(zoom)) {
-		for (KeyValue<Vector2i, OpenStreetMapSquare> &E : squares) {
+		for (KeyValue<Vector2i, OpenStreetMapSquare> &E : new_ones) {
 			_update_square_colors(E.value);
 		}
+	}
+	if (!outdated) {
+		drawn_bounds = map->get_bounds();
+		drawn_background = get_category_color(COLOR_CATEGORY_BACKGROUND);
 	}
 
 	// Half a square more on each side, so a moving camera finds the next ones ready.
@@ -336,12 +365,12 @@ void OpenStreetMap2D::update_view() {
 		new_squares.position += too_many / 2;
 		new_squares.size -= too_many;
 	}
-	if (new_squares != near_squares) {
+	if (is_first_view || new_squares != near_squares) {
 		near_squares = new_squares;
 		waiting_squares.clear();
 		for (int y = near_squares.position.y; y < near_squares.get_end().y; y++) {
 			for (int x = near_squares.position.x; x < near_squares.get_end().x; x++) {
-				if (!squares.has(Vector2i(x, y))) {
+				if (!new_ones.has(Vector2i(x, y))) {
 					waiting_squares.push_back(Vector2i(x, y));
 				}
 			}
@@ -353,15 +382,20 @@ void OpenStreetMap2D::update_view() {
 		SortArray<Vector2i, FartherFirst> sorter;
 		sorter.compare.middle = Vector2(near_squares.position) + Vector2(near_squares.size - Vector2i(1, 1)) * 0.5;
 		sorter.sort(waiting_squares.ptr(), waiting_squares.size());
+		if (!outdated) {
+			drawn_squares = near_squares;
+		}
 		queue_redraw();
 	}
-	if (waiting_squares.is_empty()) {
+	if (waiting_squares.is_empty() && !outdated) {
 		return;
 	}
 
 	// The first picture may take longer, it is part of loading. After that a moving camera must not jerk.
-	const uint64_t end = OS::get_singleton()->get_ticks_usec() + (is_first_view ? 200000 : 4000);
-	do {
+	// In the editor a change of a width is seen at once.
+	const bool may_wait = is_first_view && (!outdated || Engine::get_singleton()->is_editor_hint());
+	const uint64_t end = OS::get_singleton()->get_ticks_usec() + (may_wait ? 200000 : 4000);
+	while (!waiting_squares.is_empty()) {
 		OpenStreetMapSquare square;
 		const Vector2i place = waiting_squares[waiting_squares.size() - 1];
 		waiting_squares.resize(waiting_squares.size() - 1);
@@ -369,8 +403,17 @@ void OpenStreetMap2D::update_view() {
 		square.y = place.y;
 		builder->build(square);
 		_update_square_colors(square);
-		squares.insert(place, square);
-	} while (!waiting_squares.is_empty() && OS::get_singleton()->get_ticks_usec() < end);
+		new_ones.insert(place, square);
+		if (OS::get_singleton()->get_ticks_usec() >= end) {
+			break;
+		}
+	}
+	if (outdated && waiting_squares.is_empty()) {
+		SWAP(squares, next_squares);
+		next_squares.clear();
+		outdated = false;
+		drawn_squares = near_squares;
+	}
 	queue_redraw();
 }
 
@@ -378,12 +421,12 @@ void OpenStreetMap2D::_draw_map() {
 	if (map.is_null() || map->get_feature_count() == 0) {
 		return;
 	}
-	const Rect2 bounds = map->get_bounds();
-	draw_rect(Rect2(bounds.position * pixels_per_meter, bounds.size * pixels_per_meter), get_category_color(COLOR_CATEGORY_BACKGROUND));
+	const Rect2 bounds = outdated ? drawn_bounds : map->get_bounds();
+	draw_rect(Rect2(bounds.position * pixels_per_meter, bounds.size * pixels_per_meter), outdated ? drawn_background : get_category_color(COLOR_CATEGORY_BACKGROUND));
 
 	const Transform2D meters_to_pixels = Transform2D().scaled(Vector2(pixels_per_meter, pixels_per_meter));
-	for (int y = near_squares.position.y; y < near_squares.get_end().y; y++) {
-		for (int x = near_squares.position.x; x < near_squares.get_end().x; x++) {
+	for (int y = drawn_squares.position.y; y < drawn_squares.get_end().y; y++) {
+		for (int x = drawn_squares.position.x; x < drawn_squares.get_end().x; x++) {
 			const OpenStreetMapSquare *square = squares.getptr(Vector2i(x, y));
 			if (square && square->mesh.is_valid()) {
 				draw_mesh(square->mesh, Ref<Texture2D>(), meters_to_pixels);
@@ -474,7 +517,7 @@ void OpenStreetMap2D::set_style(const Ref<OpenStreetMapStyle> &p_style) {
 	if (style.is_valid()) {
 		style->connect_changed(changed);
 	}
-	_clear_squares();
+	_style_changed();
 }
 
 void OpenStreetMap2D::set_pixels_per_meter(float p_pixels_per_meter) {

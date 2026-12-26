@@ -78,7 +78,12 @@ private:
 	bool attribution_visible = true;
 
 	OpenStreetMapSquareBuilder *builder = nullptr; // Null until the map is seen, and after a change.
-	HashMap<Vector2i, OpenStreetMapSquare> squares;
+	HashMap<Vector2i, OpenStreetMapSquare> squares; // These are drawn.
+	HashMap<Vector2i, OpenStreetMapSquare> next_squares; // After a change, until all that are near are ready.
+	bool outdated = false; // `squares` are from before the change, so their rules may not exist any more.
+	Rect2i drawn_squares; // `near_squares`, but as the next two it belongs to `squares`.
+	Rect2 drawn_bounds;
+	Color drawn_background;
 	Rect2i near_squares; // The visible ones and those next to them.
 	LocalVector<Vector2i> waiting_squares; // Not prepared yet, the next one is the last.
 	LocalVector<bool> hidden_rules; // Too small on the screen, by their place in the style.
@@ -97,6 +102,8 @@ private:
 	void _map_changed();
 	void _style_changed();
 	void _clear_squares();
+	void _replace_squares();
+	HashMap<Vector2i, OpenStreetMapSquare> &_get_new_squares() { return outdated ? next_squares : squares; }
 	bool _update_hidden_rules(float p_pixels_per_meter);
 	void _update_square_colors(OpenStreetMapSquare &r_square) const;
 	const Color *_find_color_override(int p_category) const;
@@ -120,6 +127,7 @@ protected:
 public:
 	// C++ only: prepares what is in view now. Called once per frame, also while the game is paused.
 	void update_view();
+	// The ones that are drawn. After a change these are the old ones, until the new ones are ready.
 	const HashMap<Vector2i, OpenStreetMapSquare> &get_squares() const { return squares; }
 	Color get_run_color(const OpenStreetMapColorRun &p_run) const;
 	// In pixels of the viewport, as of the last update_view(). Empty if this node shows no credit.

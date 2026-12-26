@@ -83,6 +83,9 @@ public:
 	// The category of the fill or of the edge of a rule, -1 = none.
 	static int get_category(const Ref<OpenStreetMapStyleRule> &p_rule, bool p_outline);
 
+	// Only for a style with the same tags and widths, in the same order.
+	void set_style(const Ref<OpenStreetMapStyle> &p_style) { style = p_style; }
+
 	const Rect2 &get_bounds() const { return bounds; } // Of everything that is drawn, in meters.
 
 	// Fills the mesh and the runs of the square at `x` and `y`.

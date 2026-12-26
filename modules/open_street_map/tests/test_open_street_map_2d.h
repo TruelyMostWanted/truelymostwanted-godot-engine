@@ -284,7 +284,8 @@ TEST_CASE("[SceneTree][OpenStreetMap] REQ-8: a change of the style, a rule or th
 	}
 	SUBCASE("A width") {
 		street->set_width(20);
-		CHECK(screen.node->get_squares().is_empty());
+		REQUIRE(screen.node->get_squares().has(Vector2i(0, 0)));
+		CHECK(screen.node->get_squares()[Vector2i(0, 0)].mesh == before); // The old one until the new one is ready.
 		screen.show();
 		CHECK(screen.node->get_squares()[Vector2i(0, 0)].mesh != before);
 	}
@@ -298,9 +299,23 @@ TEST_CASE("[SceneTree][OpenStreetMap] REQ-8: a change of the style, a rule or th
 		OpenStreetMapData data = _make_town();
 		data.features.resize(1);
 		map->fill(data, String());
-		CHECK(screen.node->get_squares().is_empty());
+		CHECK(screen.node->get_squares().size() == 16); // The old ones until the new ones are ready.
+		CHECK(screen.node->get_squares()[Vector2i(0, 0)].mesh == before);
 		screen.show();
 		CHECK(screen.node->get_squares().size() == 4); // Only the street from west to east, in one row.
+	}
+	SUBCASE("Another style with the same widths: only the colors change") {
+		const Ref<OpenStreetMapStyleRule> night_street = _make_street({ "primary" }, 8);
+		night_street->set_color(Color(0, 0, 1));
+		Ref<OpenStreetMapStyle> night;
+		night.instantiate();
+		night->set_rules({ night_street });
+		screen.node->set_style(night);
+		CHECK(screen.node->get_squares()[Vector2i(0, 0)].mesh == before);
+		CHECK(screen.get_color(0) == Color(0, 0, 1));
+		street->set_width(30); // The style of before says nothing any more.
+		screen.show();
+		CHECK(screen.node->get_squares()[Vector2i(0, 0)].mesh == before);
 	}
 	SUBCASE("Another style") {
 		screen.node->set_style(nullptr);
