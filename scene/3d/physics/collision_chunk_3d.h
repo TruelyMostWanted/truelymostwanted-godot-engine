@@ -123,11 +123,21 @@ private:
 
 	using Walls = HashMap<ObjectID, Wall>;
 
+	// What a full build needs for every node.
+	struct Search {
+		const Vector<Node *> &chunks;
+		const HashSet<RID> &exceptions;
+		AABB area; // In the space of the chunk.
+		Transform3D to_area; // From global space.
+	};
+
 	LocalVector<ChunkBody> bodies;
 	Walls merged;
 	HashMap<ObjectID, Skip> skipped;
 	Transform3D parent_transform;
 	Transform3D frame; // Place and rotation of the parent, without its scale. The colliders are in this space.
+	Transform3D to_parent; // The inverse of `parent_transform`.
+	Transform3D to_frame; // The inverse of `frame`.
 
 	Vector3 size = Vector3(20, 20, 20);
 	TypedArray<StringName> collider_groups;
@@ -140,7 +150,7 @@ private:
 	PackedStringArray shown_warnings; // Of the last build.
 #endif // TOOLS_ENABLED
 
-	static Vector3 _get_body_center(StaticBody3D *p_body);
+	static Vector3 _get_body_center(const StaticBody3D *p_body, const List<uint32_t> &p_owners);
 	static Transform3D _get_frame(const Transform3D &p_transform);
 
 	bool _has_ignored_group() const;
@@ -152,11 +162,11 @@ private:
 
 	static SkipDetail _find_tag(const Node *p_node, bool p_with_groups);
 	Skip _check_groups(const StaticBody3D *p_body, StringName &r_group) const;
-	Skip _check_body(StaticBody3D *p_body, const HashSet<RID> &p_exceptions, Wall &r_wall) const;
-	SkipDetail _get_wall(StaticBody3D *p_body, const StringName &p_group, Wall &r_wall) const;
-	void _find_walls(Node *p_parent, const Vector<Node *> &p_chunks, const HashSet<RID> &p_exceptions, Walls &r_walls);
+	Skip _check_body(const StaticBody3D *p_body, const List<uint32_t> &p_owners, const HashSet<RID> &p_exceptions, Wall &r_wall) const;
+	SkipDetail _get_wall(const StaticBody3D *p_body, const List<uint32_t> &p_owners, const StringName &p_group, Wall &r_wall) const;
+	void _find_walls(Node *p_parent, const Search &p_search, Walls &r_walls);
 
-	void _merge(const Walls &p_walls);
+	void _merge(Walls &&p_walls);
 	void _create_body(ChunkBody &r_body);
 	StaticBody3D *_create_collider(ChunkBody &r_body);
 	StaticBody3D *_get_collider(const ChunkBody &p_body) const;

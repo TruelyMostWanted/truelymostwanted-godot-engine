@@ -93,6 +93,9 @@ bool BoxJoiner3D::normalize(Box &r_box) {
 	if (!r_box.transform.is_finite() || !r_box.size.is_finite()) {
 		return false;
 	}
+	if (basis == Basis()) {
+		return MIN(r_box.size.x, MIN(r_box.size.y, r_box.size.z)) > real_t(CMP_EPSILON); // Mostly it is nothing else.
+	}
 	Vector3 axes[3];
 	Vector3 size;
 	for (int i = 0; i < 3; i++) {
@@ -119,6 +122,31 @@ bool BoxJoiner3D::normalize(Box &r_box) {
 	basis.orthonormalize();
 	r_box.size = size;
 	return true;
+}
+
+// Joins boxes that follow each other in a row along X, as walls are often placed. The sweep would do the same, but it sorts
+// all boxes first, and their number costs most of the time.
+void BoxJoiner3D::_join_rows(LocalVector<Cell> &r_cells, LocalVector<uint32_t> &r_owners) {
+	const auto is_near = [](double p_a, double p_b) { return Math::abs(p_a - p_b) <= GAP_ROUNDING; };
+
+	Cell first = r_cells[0]; // Of the row. Comparing with it keeps small steps from adding up.
+	uint32_t last = 0;
+	for (uint32_t i = 1; i < r_cells.size(); i++) {
+		const Cell cell = r_cells[i];
+		Cell &row = r_cells[last];
+		if (!is_near(cell.begin[0], row.end[0]) || !is_near(cell.begin[1], first.begin[1]) || !is_near(cell.end[1], first.end[1]) || !is_near(cell.begin[2], first.begin[2]) || !is_near(cell.end[2], first.end[2])) {
+			first = cell;
+			r_cells[++last] = cell;
+			continue;
+		}
+		row.end[0] = cell.end[0];
+		for (int j = 1; j < 3; j++) {
+			row.begin[j] = MIN(row.begin[j], cell.begin[j]);
+			row.end[j] = MAX(row.end[j], cell.end[j]);
+		}
+		r_owners[cell.owner] = row.owner;
+	}
+	r_cells.resize(last + 1);
 }
 
 void BoxJoiner3D::_join_axis(LocalVector<Cell> &r_cells, int p_axis, LocalVector<uint32_t> &r_owners) {
@@ -219,6 +247,7 @@ void BoxJoiner3D::_join_cells(LocalVector<Cell> &r_cells, LocalVector<uint32_t> 
 		uint32_t *id = nullptr;
 		bool operator<(const Face &p_other) const { return place < p_other.place; }
 	};
+	_join_rows(r_cells, r_owners);
 	LocalVector<Face> faces;
 	for (int axis = 0; axis < 3; axis++) {
 		faces.clear();
@@ -262,32 +291,38 @@ void BoxJoiner3D::join(const LocalVector<Box> &p_boxes, LocalVector<Box> &r_join
 	HashMap<int, LocalVector<uint32_t>> places; // Of the rotations, by their value.
 	LocalVector<uint32_t> owners;
 	LocalVector<uint32_t> sizes; // The number of boxes per owner.
+	owners.reserve(p_boxes.size());
+	sizes.reserve(p_boxes.size());
+	uint32_t last_rotation = UINT32_MAX;
 
 	for (uint32_t i = 0; i < p_boxes.size(); i++) {
 		const Box &box = p_boxes[i];
 		owners.push_back(i);
 		sizes.push_back(0);
 
-		const int value = int(Math::floor(_get_turn_value(box.transform.basis) * 500.0));
-		Vector3 size;
-		Rotation *rotation = nullptr;
-		for (int j = -1; j <= 1 && !rotation; j++) {
-			const LocalVector<uint32_t> *found = places.getptr(value + j);
-			for (uint32_t k = 0; found && k < found->size(); k++) {
-				if (_get_turned_size(rotations[(*found)[k]].basis, box, size)) {
-					rotation = &rotations[(*found)[k]];
-					break;
+		Vector3 size = box.size;
+		// Mostly it is exactly the rotation of the box before.
+		if (last_rotation == UINT32_MAX || rotations[last_rotation].basis != box.transform.basis) {
+			last_rotation = UINT32_MAX;
+			const int value = int(Math::floor(_get_turn_value(box.transform.basis) * 500.0));
+			for (int j = -1; j <= 1 && last_rotation == UINT32_MAX; j++) {
+				const LocalVector<uint32_t> *found = places.getptr(value + j);
+				for (uint32_t k = 0; found && k < found->size(); k++) {
+					if (_get_turned_size(rotations[(*found)[k]].basis, box, size)) {
+						last_rotation = (*found)[k];
+						break;
+					}
 				}
 			}
+			if (last_rotation == UINT32_MAX) {
+				last_rotation = rotations.size();
+				places[value].push_back(last_rotation);
+				rotations.push_back(Rotation());
+				rotations[last_rotation].basis = box.transform.basis;
+				rotations[last_rotation].origin = box.transform.origin;
+			}
 		}
-		if (!rotation) {
-			places[value].push_back(rotations.size());
-			rotations.push_back(Rotation());
-			rotation = &rotations[rotations.size() - 1];
-			rotation->basis = box.transform.basis;
-			rotation->origin = box.transform.origin;
-			size = box.size;
-		}
+		Rotation *rotation = &rotations[last_rotation];
 
 		const Vector3 distance = box.transform.origin - rotation->origin;
 		Cell cell;

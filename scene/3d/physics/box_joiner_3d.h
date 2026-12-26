@@ -37,6 +37,7 @@
 class BoxJoiner3D {
 	struct Cell;
 
+	static void _join_rows(LocalVector<Cell> &r_cells, LocalVector<uint32_t> &r_owners);
 	static void _join_axis(LocalVector<Cell> &r_cells, int p_axis, LocalVector<uint32_t> &r_owners);
 	static void _drop_inner(LocalVector<Cell> &r_cells, LocalVector<uint32_t> &r_owners);
 	static void _join_cells(LocalVector<Cell> &r_cells, LocalVector<uint32_t> &r_owners);

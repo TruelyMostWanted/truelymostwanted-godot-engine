@@ -77,8 +77,8 @@ static void _add_exceptions(const RID &p_body, const List<RID> &p_others, HashSe
 // All bodies that another one passes through. The server stores it only at the body that asked for it, but it counts for both.
 static void _find_exceptions(const Node *p_node, HashSet<RID> &r_exceptions) {
 	const PhysicsBody3D *body = Object::cast_to<PhysicsBody3D>(p_node);
-	const SoftBody3D *soft_body = Object::cast_to<SoftBody3D>(p_node);
-	const Joint3D *joint = Object::cast_to<Joint3D>(p_node);
+	const SoftBody3D *soft_body = body ? nullptr : Object::cast_to<SoftBody3D>(p_node);
+	const Joint3D *joint = body || soft_body ? nullptr : Object::cast_to<Joint3D>(p_node);
 	if (body) {
 		List<RID> others;
 		PhysicsServer3D::get_singleton()->body_get_collision_exceptions(body->get_rid(), &others);
@@ -138,7 +138,15 @@ bool CollisionChunk3D::ChunkBodyKey::operator==(const ChunkBodyKey &p_key) const
 }
 
 // The center of the box around all shapes.
-Vector3 CollisionChunk3D::_get_body_center(StaticBody3D *p_body) {
+Vector3 CollisionChunk3D::_get_body_center(const StaticBody3D *p_body, const List<uint32_t> &p_owners) {
+	// Most walls have a single box.
+	if (p_owners.size() == 1 && p_body->shape_owner_get_shape_count(p_owners.front()->get()) == 1) {
+		const uint32_t owner = p_owners.front()->get();
+		if (Object::cast_to<BoxShape3D>(p_body->shape_owner_get_shape(owner, 0).ptr())) {
+			return p_body->get_global_transform().xform(p_body->shape_owner_get_transform(owner).origin);
+		}
+	}
+
 	AABB bounds;
 	bool is_first = true;
 	const auto expand = [&](const Vector3 &p_point) {
@@ -150,9 +158,7 @@ Vector3 CollisionChunk3D::_get_body_center(StaticBody3D *p_body) {
 		}
 	};
 
-	List<uint32_t> owners;
-	p_body->get_shape_owners(&owners);
-	for (const uint32_t owner : owners) {
+	for (const uint32_t owner : p_owners) {
 		const Transform3D shape_transform = p_body->shape_owner_get_transform(owner);
 		for (int i = 0; i < p_body->shape_owner_get_shape_count(owner); i++) {
 			const Ref<Shape3D> shape = p_body->shape_owner_get_shape(owner, i);
@@ -242,7 +248,7 @@ Transform3D CollisionChunk3D::_get_parent_transform() const {
 }
 
 CollisionChunk3D::SkipDetail CollisionChunk3D::_find_tag(const Node *p_node, bool p_with_groups) {
-	if (!p_node->get_script().is_null()) {
+	if (p_node->get_script_instance()) {
 		return SKIP_DETAIL_SCRIPT;
 	}
 
@@ -306,11 +312,12 @@ CollisionChunk3D::Skip CollisionChunk3D::_check_groups(const StaticBody3D *p_bod
 }
 
 // The boxes of a body with its values. Every shape has to be a box.
-CollisionChunk3D::SkipDetail CollisionChunk3D::_get_wall(StaticBody3D *p_body, const StringName &p_group, Wall &r_wall) const {
+CollisionChunk3D::SkipDetail CollisionChunk3D::_get_wall(const StaticBody3D *p_body, const List<uint32_t> &p_owners, const StringName &p_group, Wall &r_wall) const {
 	if (Math::is_zero_approx(parent_transform.basis.determinant())) {
 		return SKIP_DETAIL_BROKEN;
 	}
-	r_wall.place = parent_transform.affine_inverse() * p_body->get_global_transform();
+	const Transform3D global_transform = p_body->get_global_transform();
+	r_wall.place = to_parent * global_transform;
 	r_wall.boxes.clear();
 
 	WallBox wall_box;
@@ -324,11 +331,9 @@ CollisionChunk3D::SkipDetail CollisionChunk3D::_get_wall(StaticBody3D *p_body, c
 	key.bounce = physics_material.is_valid() ? physics_material->computed_bounce() : real_t(0.0);
 	key.ray_pickable = p_body->is_ray_pickable() && p_body->is_visible_in_tree();
 
-	const Transform3D body_transform = frame.affine_inverse() * p_body->get_global_transform();
+	const Transform3D body_transform = to_frame * global_transform;
 	SkipDetail detail = SKIP_DETAIL_NONE;
-	List<uint32_t> owners;
-	p_body->get_shape_owners(&owners);
-	for (const uint32_t owner : owners) {
+	for (const uint32_t owner : p_owners) {
 		for (int i = 0; i < p_body->shape_owner_get_shape_count(owner); i++) {
 			const Ref<Shape3D> shape = p_body->shape_owner_get_shape(owner, i);
 			const BoxShape3D *box_shape = Object::cast_to<BoxShape3D>(shape.ptr());
@@ -350,7 +355,7 @@ CollisionChunk3D::SkipDetail CollisionChunk3D::_get_wall(StaticBody3D *p_body, c
 }
 
 // The first reason in the order of `SkipReason` counts. `r_wall` is only valid without a reason.
-CollisionChunk3D::Skip CollisionChunk3D::_check_body(StaticBody3D *p_body, const HashSet<RID> &p_exceptions, Wall &r_wall) const {
+CollisionChunk3D::Skip CollisionChunk3D::_check_body(const StaticBody3D *p_body, const List<uint32_t> &p_owners, const HashSet<RID> &p_exceptions, Wall &r_wall) const {
 	SkipDetail detail = _find_tag(p_body, false);
 	if (detail != SKIP_DETAIL_NONE) {
 		return { SKIP_REASON_TAGGED, detail };
@@ -360,9 +365,7 @@ CollisionChunk3D::Skip CollisionChunk3D::_check_body(StaticBody3D *p_body, const
 	}
 
 	bool is_disabled = !p_body->is_enabled() && p_body->get_disable_mode() == CollisionObject3D::DISABLE_MODE_REMOVE;
-	List<uint32_t> owners;
-	p_body->get_shape_owners(&owners);
-	for (const uint32_t owner : owners) {
+	for (const uint32_t owner : p_owners) {
 		is_disabled = is_disabled || p_body->is_shape_owner_disabled(owner);
 		const Node *node = Object::cast_to<Node>(p_body->shape_owner_get_owner(owner));
 		// A script can also add shapes to the body itself.
@@ -377,7 +380,7 @@ CollisionChunk3D::Skip CollisionChunk3D::_check_body(StaticBody3D *p_body, const
 
 	StringName group;
 	const Skip group_skip = _check_groups(p_body, group);
-	detail = _get_wall(p_body, group, r_wall);
+	detail = _get_wall(p_body, p_owners, group, r_wall);
 	if (detail != SKIP_DETAIL_NONE) {
 		return { SKIP_REASON_SHAPE, detail };
 	}
@@ -390,38 +393,46 @@ CollisionChunk3D::Skip CollisionChunk3D::_check_body(StaticBody3D *p_body, const
 	return group_skip;
 }
 
-void CollisionChunk3D::_find_walls(Node *p_parent, const Vector<Node *> &p_chunks, const HashSet<RID> &p_exceptions, Walls &r_walls) {
-	for (int i = 0; i < p_parent->get_child_count(); i++) {
+// Runs for every node below the parent of the chunk, so what is the same for all of them is in `p_search`.
+void CollisionChunk3D::_find_walls(Node *p_parent, const Search &p_search, Walls &r_walls) {
+	const int child_count = p_parent->get_child_count();
+	for (int i = 0; i < child_count; i++) {
 		Node *child = p_parent->get_child(i);
-		_find_walls(child, p_chunks, p_exceptions, r_walls);
+		_find_walls(child, p_search, r_walls);
 
-		StaticBody3D *body = Object::cast_to<StaticBody3D>(child);
+		StaticBody3D *body = Object::cast_to<StaticBody3D>(Object::cast_to<PhysicsBody3D>(child)); // The first cast is the faster one.
 		if (!body || Object::cast_to<AnimatableBody3D>(body)) {
 			continue;
 		}
 		if (body->get_internal_mode() != INTERNAL_MODE_DISABLED && Object::cast_to<CollisionChunk3D>(p_parent)) {
 			continue; // The collider of a group.
 		}
-		const Vector3 center = _get_body_center(body);
-		if (!_has_body(body, center)) {
+		List<uint32_t> owners;
+		body->get_shape_owners(&owners);
+		const Vector3 center = _get_body_center(body, owners);
+		// The same as `_has_body()`.
+		if (!p_search.area.has_point(p_search.to_area.xform(center))) {
 			continue;
 		}
-		if (_is_taken_before(body, center, p_chunks)) {
+		if (body->get_viewport() != get_viewport() && body->get_world_3d() != get_world_3d()) {
+			continue;
+		}
+		if (_is_taken_before(body, center, p_search.chunks)) {
 			skipped.insert(body->get_instance_id(), { SKIP_REASON_OTHER_CHUNK, SKIP_DETAIL_NONE });
 			continue;
 		}
 		Wall wall;
-		const Skip skip = _check_body(body, p_exceptions, wall);
+		const Skip skip = _check_body(body, owners, p_search.exceptions, wall);
 		if (skip.reason != SKIP_REASON_NONE) {
 			skipped.insert(body->get_instance_id(), skip);
 			continue;
 		}
-		r_walls.insert(body->get_instance_id(), wall);
+		r_walls.insert(body->get_instance_id(), Wall())->value = std::move(wall);
 	}
 }
 
 // Joins the boxes of all walls. A wall without a box that was joined with another one stays single.
-void CollisionChunk3D::_merge(const Walls &p_walls) {
+void CollisionChunk3D::_merge(Walls &&p_walls) {
 	struct Kind {
 		LocalVector<Box> boxes;
 		LocalVector<uint32_t> walls; // Of the boxes, by their place in `p_walls`.
@@ -430,11 +441,17 @@ void CollisionChunk3D::_merge(const Walls &p_walls) {
 	};
 	HashMap<ChunkBodyKey, Kind, ChunkBodyKey> kinds;
 	uint32_t wall_count = 0;
+	const ChunkBodyKey *last_key = nullptr;
+	Kind *last_kind = nullptr;
 	for (const KeyValue<ObjectID, Wall> &E : p_walls) {
 		for (const WallBox &wall_box : E.value.boxes) {
-			Kind &kind = kinds[wall_box.key];
-			kind.boxes.push_back(wall_box.box);
-			kind.walls.push_back(wall_count);
+			// Mostly the kind of the wall before.
+			if (!last_key || !(*last_key == wall_box.key)) {
+				last_key = &wall_box.key;
+				last_kind = &kinds[wall_box.key];
+			}
+			last_kind->boxes.push_back(wall_box.box);
+			last_kind->walls.push_back(wall_count);
 		}
 		wall_count++;
 	}
@@ -462,15 +479,16 @@ void CollisionChunk3D::_merge(const Walls &p_walls) {
 		}
 	}
 
-	merged.clear();
+	merged = std::move(p_walls);
 	LocalVector<ObjectID> wall_ids;
-	uint32_t wall_index = 0;
-	for (const KeyValue<ObjectID, Wall> &E : p_walls) {
+	wall_ids.reserve(wall_count);
+	for (const KeyValue<ObjectID, Wall> &E : merged) {
 		wall_ids.push_back(E.key);
-		if (has_gain[wall_index++]) {
-			merged.insert(E.key, E.value);
-		} else {
-			skipped.insert(E.key, { SKIP_REASON_NO_GAIN, SKIP_DETAIL_NONE });
+	}
+	for (uint32_t i = 0; i < wall_count; i++) {
+		if (!has_gain[i]) {
+			merged.erase(wall_ids[i]);
+			skipped.insert(wall_ids[i], { SKIP_REASON_NO_GAIN, SKIP_DETAIL_NONE });
 		}
 	}
 
@@ -765,6 +783,9 @@ void CollisionChunk3D::_follow_parent() {
 	const Basis old_scale = frame.basis.transposed() * parent_transform.basis;
 	parent_transform = new_transform;
 	frame = _get_frame(parent_transform);
+	to_frame = frame.affine_inverse();
+	// Scaled to 0, it has no inverse. `_get_wall()` stops before it needs one.
+	to_parent = Math::is_zero_approx(parent_transform.basis.determinant()) ? Transform3D() : parent_transform.affine_inverse();
 	if (!old_scale.is_equal_approx(frame.basis.transposed() * parent_transform.basis)) {
 		has_old_boxes = true;
 		if (!merged.is_empty()) {
@@ -888,8 +909,10 @@ void CollisionChunk3D::_on_body_changed(Object *p_body, int p_change) {
 	}
 	if (p_change == CollisionObject3D::CHUNK_CHANGE_SHAPE || p_change == CollisionObject3D::CHUNK_CHANGE_VISIBILITY) {
 		_follow_parent();
+		List<uint32_t> owners;
+		body->get_shape_owners(&owners);
 		Wall now;
-		const bool is_wall = _get_wall(body, wall->boxes[0].key.group, now) == SKIP_DETAIL_NONE && now.boxes.size() == wall->boxes.size();
+		const bool is_wall = _get_wall(body, owners, wall->boxes[0].key.group, now) == SKIP_DETAIL_NONE && now.boxes.size() == wall->boxes.size();
 		bool is_same = is_wall;
 		for (uint32_t i = 0; is_same && i < now.boxes.size(); i++) {
 			is_same = now.boxes[i].key == wall->boxes[i].key && _is_same_box(now.boxes[i].box, wall->boxes[i].box);
@@ -957,7 +980,11 @@ void CollisionChunk3D::_deferred_build() {
 }
 
 void CollisionChunk3D::_build_all() {
-	const Walls old_merged(merged);
+	HashSet<ObjectID> old_merged;
+	old_merged.reserve(merged.size());
+	for (const KeyValue<ObjectID, Wall> &E : merged) {
+		old_merged.insert(E.key);
+	}
 	skipped.clear();
 	has_old_boxes = false;
 
@@ -966,9 +993,10 @@ void CollisionChunk3D::_build_all() {
 	if (enabled && !_is_area_empty() && get_parent()) {
 		HashSet<RID> exceptions;
 		_find_exceptions(_get_scene_root(), exceptions);
-		_find_walls(get_parent(), chunks, exceptions, walls);
+		const Search search = { chunks, exceptions, AABB(size * real_t(-0.5), size), get_global_transform().affine_inverse() };
+		_find_walls(get_parent(), search, walls);
 	}
-	_merge(walls);
+	_merge(std::move(walls));
 
 	// In the same step in which the chunk takes over, so no wall is ever missing.
 	LocalVector<ObjectID> gone;
@@ -988,8 +1016,8 @@ void CollisionChunk3D::_build_all() {
 		merged.erase(id);
 		_queue_build();
 	}
-	for (const KeyValue<ObjectID, Wall> &E : old_merged) {
-		StaticBody3D *body = merged.has(E.key) ? nullptr : ObjectDB::get_instance<StaticBody3D>(E.key);
+	for (const ObjectID &id : old_merged) {
+		StaticBody3D *body = merged.has(id) ? nullptr : ObjectDB::get_instance<StaticBody3D>(id);
 		if (body) {
 			_release_body(body);
 		}
@@ -1017,8 +1045,12 @@ void CollisionChunk3D::_build_changed() {
 		walls.clear();
 		for (const KeyValue<ObjectID, Wall> &E : old_merged) {
 			StaticBody3D *body = ObjectDB::get_instance<StaticBody3D>(E.key);
+			List<uint32_t> owners;
+			if (body) {
+				body->get_shape_owners(&owners);
+			}
 			Wall wall;
-			const SkipDetail detail = body ? _get_wall(body, E.value.boxes[0].key.group, wall) : SKIP_DETAIL_NO_SHAPE;
+			const SkipDetail detail = body ? _get_wall(body, owners, E.value.boxes[0].key.group, wall) : SKIP_DETAIL_NO_SHAPE;
 			if (detail == SKIP_DETAIL_NONE) {
 				walls.insert(E.key, wall);
 			} else {
@@ -1026,7 +1058,7 @@ void CollisionChunk3D::_build_changed() {
 			}
 		}
 	}
-	_merge(walls);
+	_merge(std::move(walls));
 	for (const KeyValue<ObjectID, Wall> &E : old_merged) {
 		StaticBody3D *body = merged.has(E.key) ? nullptr : ObjectDB::get_instance<StaticBody3D>(E.key);
 		if (body) {
