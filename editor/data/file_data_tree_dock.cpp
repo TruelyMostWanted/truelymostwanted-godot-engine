@@ -1265,6 +1265,7 @@ void FileDataTreeDock::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_READY: {
 			if (FileSystemDock::get_singleton()) {
+				FileSystemDock::get_singleton()->connect(SNAME("resource_removed"), callable_mp(this, &FileDataTreeDock::resource_removed));
 				FileSystemDock::get_singleton()->connect(SNAME("file_removed"), callable_mp(this, &FileDataTreeDock::file_removed));
 				FileSystemDock::get_singleton()->connect(SNAME("folder_removed"), callable_mp(this, &FileDataTreeDock::folder_removed));
 				FileSystemDock::get_singleton()->connect(SNAME("files_moved"), callable_mp(this, &FileDataTreeDock::file_moved));
@@ -1302,6 +1303,14 @@ void FileDataTreeDock::shortcut_input(const Ref<InputEvent> &p_event) {
 
 // Deleted in the FileSystem dock: the file closes, as in the Script tab. A file that another program deleted stays open as
 // unsaved (EditorDataDocument::check_missing()).
+
+void FileDataTreeDock::resource_removed(const Ref<Resource> &p_resource) {
+	for (OpenFile &file : open_files) {
+		if (file.resource == p_resource) {
+			file.listed_path = p_resource->get_path(); // Another one after Save As.
+		}
+	}
+}
 
 void FileDataTreeDock::file_removed(const String &p_file) {
 	for (int i = (int)open_files.size() - 1; i >= 0; i--) {

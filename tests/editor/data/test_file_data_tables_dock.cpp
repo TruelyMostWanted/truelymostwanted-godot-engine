@@ -794,6 +794,21 @@ TEST_CASE("[FileDataTablesDock][FileDataTreeDock][SceneTree][Editor] A renamed t
 	CHECK(docks.tree_dock->get_open_file_count() == 1);
 }
 
+TEST_CASE("[FileDataTablesDock][FileDataTreeDock][SceneTree][Editor] A text file saved under another name and then deleted leaves the lists (#3106)") {
+	TextFileDocks docks;
+	const String new_path = docks.folder.path_join("c.json");
+	docks.a->set_path(new_path); // Save As: the docks hear nothing of it.
+	// The order of the FileSystem dock when the file is deleted.
+	docks.scope.dock->resource_removed(docks.a);
+	docks.tree_dock->resource_removed(docks.a);
+	docks.a->set_path("");
+	docks.scope.dock->file_removed(new_path);
+	docks.tree_dock->file_removed(new_path);
+	DockScope::flush();
+	CHECK(docks.scope.dock->get_open_file_count() == 2);
+	CHECK(docks.tree_dock->get_open_file_count() == 1);
+}
+
 TEST_CASE("[FileDataTablesDock][FileDataTreeDock][SceneTree][Editor] A text file moved over a listed one takes its place in both docks (#3106)") {
 	TextFileDocks docks;
 	REQUIRE(DirAccess::remove_absolute(docks.b_path) == OK);

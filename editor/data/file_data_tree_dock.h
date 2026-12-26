@@ -255,6 +255,7 @@ public:
 	// Opens the file in the Files list, or selects it there. With `p_node` (join_path()) the node is selected.
 	void edit(const Ref<Resource> &p_resource, const String &p_node = String());
 	// Signals of the FileSystem dock. A moved file comes here before or after its resource gets the new path.
+	void resource_removed(const Ref<Resource> &p_resource); // Comes first, while the resource still has its path.
 	void file_removed(const String &p_file);
 	void folder_removed(const String &p_folder);
 	void file_moved(const String &p_old_file, const String &p_new_file);

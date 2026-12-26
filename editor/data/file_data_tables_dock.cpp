@@ -927,6 +927,14 @@ void FileDataTablesDock::_document_reloaded(const Ref<EditorDataDocument> &p_doc
 	_queue_update();
 }
 
+void FileDataTablesDock::resource_removed(const Ref<Resource> &p_resource) {
+	for (OpenFile &file : open_files) {
+		if (_get_resource(file) == p_resource) {
+			file.listed_path = p_resource->get_path(); // Another one after Save As.
+		}
+	}
+}
+
 void FileDataTablesDock::file_removed(const String &p_file) {
 	for (int i = (int)open_files.size() - 1; i >= 0; i--) {
 		if (_get_listed_path(open_files[i]) == p_file) {
@@ -4019,6 +4027,7 @@ void FileDataTablesDock::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_READY: {
 			if (FileSystemDock::get_singleton()) {
+				FileSystemDock::get_singleton()->connect(SNAME("resource_removed"), callable_mp(this, &FileDataTablesDock::resource_removed));
 				FileSystemDock::get_singleton()->connect(SNAME("file_removed"), callable_mp(this, &FileDataTablesDock::file_removed));
 				FileSystemDock::get_singleton()->connect(SNAME("folder_removed"), callable_mp(this, &FileDataTablesDock::folder_removed));
 				FileSystemDock::get_singleton()->connect(SNAME("files_moved"), callable_mp(this, &FileDataTablesDock::file_moved));
