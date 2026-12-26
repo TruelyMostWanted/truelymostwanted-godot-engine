@@ -254,6 +254,10 @@ private:
 
 	Transform2D window_transform;
 
+	// What the containers of get_size_group() were last sorted for.
+	Size2i sorted_size;
+	Transform2D sorted_transform;
+
 	friend class Viewport; //friend back, can call the methods below
 
 	void _window_input(const Ref<InputEvent> &p_ev);

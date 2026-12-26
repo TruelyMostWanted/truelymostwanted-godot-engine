@@ -36,6 +36,7 @@ TEST_FORCE_LINK(test_responsive_container)
 #include "core/object/message_queue.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
+#include "scene/gui/popup.h"
 #include "scene/gui/responsive_container.h"
 #include "scene/gui/scroll_container.h"
 #include "scene/main/scene_tree.h"
@@ -467,6 +468,43 @@ TEST_CASE("[SceneTree][ResponsiveContainer] REQ-8: Dragged there and back over t
 	CHECK(container->get_active_rule() == wide);
 
 	memdelete(container);
+}
+
+static int popup_sorts = 0;
+
+static void count_popup_sort(Window *p_popup) {
+	popup_sorts++;
+	if (popup_sorts > 20) {
+		p_popup->set_wrap_controls(false); // Ends an endless sort, so the test fails instead of hanging.
+	}
+}
+
+TEST_CASE("[SceneTree][ResponsiveContainer] REQ-8: In an open popup it comes to rest") {
+	PopupPanel *popup = memnew(PopupPanel);
+	ResponsiveContainer *container = make_column(2, Size2(100, 40));
+	container->set_rules(make_list({ make_rule(150) }));
+	popup->add_child(container);
+	SceneTree::get_singleton()->get_root()->add_child(popup);
+	popup_sorts = 0;
+	container->connect("sort_children", callable_mp_static(&count_popup_sort).bind(popup));
+
+	popup->popup();
+	process_frame();
+	REQUIRE(popup->is_visible());
+	CHECK(popup_sorts > 0);
+	CHECK(popup_sorts <= 10);
+
+	popup_sorts = 0;
+	process_frame();
+	CHECK(popup_sorts == 0);
+
+	// A new size still sorts, and comes to rest too.
+	popup->set_size(popup->get_size() + Size2i(50, 50));
+	process_frame();
+	CHECK(popup_sorts > 0);
+	CHECK(popup_sorts <= 10);
+
+	memdelete(popup);
 }
 
 TEST_CASE("[SceneTree][ResponsiveContainer] REQ-9: It can always get as narrow as its narrowest layout") {

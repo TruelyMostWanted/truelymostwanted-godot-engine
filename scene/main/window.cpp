@@ -1547,7 +1547,10 @@ void Window::_update_viewport_size() {
 	}
 
 	notification(NOTIFICATION_WM_SIZE_CHANGED);
-	if (is_inside_tree()) {
+	// Only after a change: with wrap_controls every sort of a container updates the window again.
+	if (is_inside_tree() && (size != sorted_size || window_transform != sorted_transform)) {
+		sorted_size = size;
+		sorted_transform = window_transform;
 		get_tree()->call_group(get_size_group(), SNAME("queue_sort"));
 	}
 

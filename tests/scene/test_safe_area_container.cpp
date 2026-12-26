@@ -33,6 +33,8 @@
 TEST_FORCE_LINK(test_safe_area_container)
 
 #include "core/config/project_settings.h"
+#include "core/object/callable_mp.h"
+#include "scene/gui/popup.h"
 #include "scene/gui/safe_area_container.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
@@ -277,6 +279,45 @@ TEST_CASE("[SceneTree][SafeAreaContainer] The distance is in the units of the co
 }
 
 #endif // TOOLS_ENABLED && !ANDROID_ENABLED && !APPLE_EMBEDDED_ENABLED
+
+static int popup_sorts = 0;
+
+static void count_popup_sort(Window *p_popup) {
+	popup_sorts++;
+	if (popup_sorts > 20) {
+		p_popup->set_wrap_controls(false); // Ends an endless sort, so the test fails instead of hanging.
+	}
+}
+
+TEST_CASE("[SceneTree][SafeAreaContainer] REQ-17: In an open popup it comes to rest") {
+	PopupPanel *popup = memnew(PopupPanel);
+	SafeAreaContainer *container = memnew(SafeAreaContainer);
+	Control *child = memnew(Control);
+	child->set_custom_minimum_size(Size2(100, 40));
+	container->add_child(child);
+	popup->add_child(container);
+	SceneTree::get_singleton()->get_root()->add_child(popup);
+	popup_sorts = 0;
+	container->connect("sort_children", callable_mp_static(&count_popup_sort).bind(popup));
+
+	popup->popup();
+	process_frame();
+	REQUIRE(popup->is_visible());
+	CHECK(popup_sorts > 0);
+	CHECK(popup_sorts <= 10);
+
+	popup_sorts = 0;
+	process_frame();
+	CHECK(popup_sorts == 0);
+
+	// A new size still sorts, and comes to rest too.
+	popup->set_size(popup->get_size() + Size2i(50, 50));
+	process_frame();
+	CHECK(popup_sorts > 0);
+	CHECK(popup_sorts <= 10);
+
+	memdelete(popup);
+}
 
 TEST_CASE("[SceneTree][SafeAreaContainer] REQ-21: An unknown side gives an error and 0") {
 	SafeAreaContainer *container = memnew(SafeAreaContainer);
