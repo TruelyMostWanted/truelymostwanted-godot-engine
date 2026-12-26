@@ -273,37 +273,46 @@ bool Line2D::get_antialiased() const {
 	return _antialiased;
 }
 
-void Line2D::_draw() {
+bool Line2D::build_line(LineBuilder &r_builder) const {
 	int len = _points.size();
 	if (len <= 1 || _width == 0.f) {
-		return;
+		return false;
 	}
+
+	r_builder.points = _points;
+	r_builder.closed = _closed;
+	r_builder.default_color = _default_color;
+	r_builder.gradient = *_gradient;
+	r_builder.texture_mode = _texture_mode;
+	r_builder.joint_mode = _joint_mode;
+	r_builder.begin_cap_mode = _begin_cap_mode;
+	r_builder.end_cap_mode = _end_cap_mode;
+	r_builder.round_precision = _round_precision;
+	r_builder.sharp_limit = _sharp_limit;
+	r_builder.width = _width;
+	r_builder.curve = *_curve;
+	r_builder.texture_offset = _texture_offset;
+	r_builder.fit_tiles = _fit_tiles;
+	if (_texture.is_valid()) {
+		r_builder.tile_aspect = _texture->get_size().aspect();
+	}
+
+	r_builder.build();
+	return !r_builder.indices.is_empty();
+}
+
+void Line2D::_draw() {
+	_prepare_draw();
 
 	// TODO Maybe have it as member rather than copying parameters and allocating memory?
 	LineBuilder lb;
-	lb.points = _points;
-	lb.closed = _closed;
-	lb.default_color = _default_color;
-	lb.gradient = *_gradient;
-	lb.texture_mode = _texture_mode;
-	lb.joint_mode = _joint_mode;
-	lb.begin_cap_mode = _begin_cap_mode;
-	lb.end_cap_mode = _end_cap_mode;
-	lb.round_precision = _round_precision;
-	lb.sharp_limit = _sharp_limit;
-	lb.width = _width;
-	lb.curve = *_curve;
+	if (!build_line(lb)) {
+		return;
+	}
 
 	RID texture_rid;
 	if (_texture.is_valid()) {
 		texture_rid = _texture->get_scaled_rid();
-
-		lb.tile_aspect = _texture->get_size().aspect();
-	}
-
-	lb.build();
-	if (lb.indices.is_empty()) {
-		return;
 	}
 
 	RS::get_singleton()->canvas_item_add_triangle_array(

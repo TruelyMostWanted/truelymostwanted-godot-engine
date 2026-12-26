@@ -78,6 +78,7 @@
     <Compile Include="Core\Attributes\RpcAttribute.cs" />
     <Compile Include="Core\Attributes\ScriptPathAttribute.cs" />
     <Compile Include="Core\Attributes\SignalAttribute.cs" />
+    <Compile Include="Core\Attributes\TestAttribute.cs" />
     <Compile Include="Core\Attributes\ToolAttribute.cs" />
     <Compile Include="Core\Attributes\IgnoreMemberAttribute.cs" />
     <Compile Include="Core\Basis.cs" />
@@ -88,6 +89,7 @@
     <Compile Include="Core\Bridge\RuntimeMetrics.cs" />
     <Compile Include="Core\Bridge\PropertyInfo.cs" />
     <Compile Include="Core\Bridge\ScriptManagerBridge.cs" />
+    <Compile Include="Core\Bridge\ScriptManagerBridge.tests.cs" />
     <Compile Include="Core\Bridge\ScriptManagerBridge.types.cs" />
     <Compile Include="Core\Callable.cs" />
     <Compile Include="Core\Color.cs" />
@@ -105,6 +107,7 @@
     <Compile Include="Core\Extensions\YamlDeserializerExtensions.cs" />
     <Compile Include="Core\Extensions\TomlDeserializerExtensions.cs" />
     <Compile Include="Core\Extensions\BinaryRecordDeserializerExtensions.cs" />
+    <Compile Include="Core\Extensions\ParquetDeserializerExtensions.cs" />
     <Compile Include="Core\Extensions\SQLiteDeserializerExtensions.cs" />
     <Compile Include="Core\Extensions\DataTableRows.cs" />
     <Compile Include="Core\Attributes\DataTableRowAttribute.cs" />

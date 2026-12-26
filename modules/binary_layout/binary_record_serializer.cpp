@@ -406,18 +406,21 @@ Ref<DataResult> BinaryRecordSerializer::make_tables(const Variant &p_value, cons
 	return DataResult::create(bytes, OK, String(), 0, 0, String(), warnings);
 }
 
-Error BinaryRecordSerializer::write_files(const String &p_path, const Dictionary &p_tables, String &r_message) {
+// The file of a table: the main table is named after the file; `data.effects` becomes `<base>.effects`.
+static String _get_table_path(const String &p_path, const String &p_table) {
 	const String base = p_path.get_file().get_basename();
 	const String directory = p_path.get_base_dir();
 	const String extension = p_path.get_extension();
+	const int dot = p_table.find_char('.');
+	const String table = dot < 0 ? base : base + p_table.substr(dot);
+	return (directory.is_empty() ? String() : directory + "/") + table + (extension.is_empty() ? String() : "." + extension);
+}
+
+Error BinaryRecordSerializer::write_files(const String &p_path, const Dictionary &p_tables, String &r_message) {
 	Vector<Pair<String, String>> files; // temp path, final path
 	Error err = OK;
 	for (const Variant &name : p_tables.get_key_list()) {
-		String table = String(name);
-		// The main table is named after the file; `data.effects` becomes `<base>.effects`.
-		const int dot = table.find_char('.');
-		table = dot < 0 ? base : base + table.substr(dot);
-		const String final_path = (directory.is_empty() ? String() : directory + "/") + table + (extension.is_empty() ? String() : "." + extension);
+		const String final_path = _get_table_path(p_path, String(name));
 		const String temp_path = final_path + ".tmp";
 		Ref<FileAccess> file = FileAccess::open(temp_path, FileAccess::WRITE, &err);
 		if (file.is_null()) {
@@ -534,6 +537,9 @@ public:
 		}
 		String message;
 		const Error err = BinaryRecordSerializer::write_files(path, tables, message);
+		for (const Variant &name : tables.get_key_list()) {
+			BinaryRecordWriter::end_background_save(_get_table_path(path, String(name)));
+		}
 		if (err != OK) {
 			result = DataResult::create(Variant(), err, vformat("BinaryRecordSerializer.request_serialize_to_file(): %s", message));
 		} else {
@@ -544,6 +550,10 @@ public:
 	SerializeWork(const String &p_path, const Dictionary &p_tables, const Ref<DataResult> &p_failed = Ref<DataResult>()) :
 			path(p_path), tables(p_tables) {
 		result = p_failed;
+		// Marked on the calling thread, before the worker starts (#2217). A failed request has no tables.
+		for (const Variant &name : tables.get_key_list()) {
+			BinaryRecordWriter::begin_background_save(_get_table_path(path, String(name)));
+		}
 	}
 };
 } //namespace

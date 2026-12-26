@@ -45,6 +45,7 @@
 #include "core/object/class_db.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "tests/core/io/test_data_time_item.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -697,6 +698,15 @@ TEST_CASE("[JSONReader] A record with more keys than the key cache holds, and an
 	CHECK(broken->get_result()->get_error() == ERR_PARSE_ERROR);
 	CHECK(broken->get_result()->get_error_column() == 15);
 	CHECK(broken->get_result()->get_error_variable() == "a");
+}
+
+TEST_CASE("[JSONSerializer] A TimeSpan and a DateTime of an object round-trip as text") {
+	const String text = JSONSerializer::serialize(DataTimeItem::create_records());
+	CHECK(text.contains("\"wait\": \"-02:00:00\""));
+	CHECK(text.contains("\"at\": \"2026-12-24T17:30:00Z\""));
+	TypedArray<DataTimeItem> back;
+	CHECK(JSONDeserializer::deserialize_into(text, back) == OK);
+	CHECK(DataTimeItem::are_records(back));
 }
 
 } // namespace TestJSONModule

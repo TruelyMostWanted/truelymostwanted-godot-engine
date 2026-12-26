@@ -54,6 +54,9 @@ class LocalizationCatalog;
 class MenuButton;
 class PanelContainer;
 class PopupMenu;
+class ProgressBar;
+class TextureRect;
+class Timer;
 class Tree;
 class VBoxContainer;
 class VSeparator;
@@ -64,15 +67,24 @@ class FileDataTablesGrid : public EditorDataTableGrid {
 	GDCLASS(FileDataTablesGrid, EditorDataTableGrid);
 
 	PackedStringArray suffixes;
+	Ref<DataTableView> view; // A file in pages: its changed cells, new rows and new columns have a color.
+
+	bool _is_new_row(int p_row) const;
 
 protected:
 	virtual String _get_column_title_suffix(int p_column) const override;
 	virtual Ref<Texture2D> _get_column_type_icon(int p_column) const override;
 	virtual String _get_cell_text(int p_row, int p_column) const override;
 	virtual bool _is_cell_italic(int p_row, int p_column) const override;
+	virtual Color _get_cell_background_color(int p_row, int p_column) const override;
 	virtual Color _get_cell_font_color(int p_row, int p_column) const override;
+	virtual Color _get_title_background_color(int p_column) const override;
+	virtual Color _get_row_number_background_color(int p_row) const override;
+	virtual PackedInt32Array _get_column_types(int p_column) const override;
+	virtual bool _is_retype_checked_by_owner() const override { return view.is_valid(); }
 
 public:
+	void set_view(const Ref<DataTableView> &p_view);
 	// The text after each column name (`int`, `String`, `path`).
 	void set_title_suffixes(const PackedStringArray &p_suffixes);
 	// The text a cell shows (`{…}` and `[3]` for nested values).
@@ -139,10 +151,27 @@ private:
 		CATALOG_COLUMN_REMOVE,
 	};
 
+	// Behind the items of the column menu of the grid (a Parquet file).
+	enum PagedColumnMenu {
+		PAGED_COLUMN_MOVE_LEFT = 1000,
+		PAGED_COLUMN_MOVE_RIGHT,
+	};
+
 	enum LayoutMenu {
 		LAYOUT_MENU_NONE,
 		LAYOUT_MENU_LOAD,
 		LAYOUT_MENU_CREATE,
+	};
+
+	// What Save would write into a Parquet file (#2230).
+	struct PagedChanges {
+		int cells = 0; // Cells of rows that are in the file.
+		int rows_added = 0;
+		int rows_deleted = 0;
+		int columns_added = 0;
+		int columns_deleted = 0;
+		int columns_changed = 0; // Another name, type or place.
+		bool is_empty() const { return cells + rows_added + rows_deleted + columns_added + columns_deleted + columns_changed == 0; }
 	};
 
 	struct OpenFile {
@@ -153,6 +182,7 @@ private:
 		Ref<Resource> binary;
 		Array binary_saved; // The records as the file holds them (read or saved last): the table differs from them while it is modified.
 		String binary_error; // Why the layout does not read the file; empty: read, or no layout.
+		String listed_path; // Of a binary or Parquet file: the FileSystem dock takes the path of a deleted resource before it says so.
 		bool binary_read = false;
 		uint64_t binary_time = 0; // Modified time and size of the file when it was read or saved.
 		int64_t binary_size = -1;
@@ -164,6 +194,17 @@ private:
 		String layout_path;
 		bool layout_dirty = false; // Change Type changed a column of the layout: it is saved with this file (#823).
 		bool imported_translation = false; // A CSV whose import settings make it a translation.
+		// A Parquet file (ParquetTableFile of the parquet module, #2229) instead of `file`: no text, no document. A DataTableView
+		// reads it page by page, sorts and filters the whole file; the dock keeps the mode.
+		Ref<Resource> paged;
+		Ref<DataTableView> view; // Null: the file is broken, `paged_error` says why.
+		String paged_error;
+		String view_only; // Why the file can only be looked at; empty: Edit Mode is possible.
+		bool paged_edit = false;
+		String paged_alert; // Why the last edit or Save of a Parquet file did nothing (red bar), until the next one.
+		bool job_saves = false; // What the running job of its table does: Save, or counting for a new column type.
+		int retype_column = -1;
+		Variant::Type retype_type = Variant::NIL;
 		bool too_large = false; // FileDataTable::is_too_large(): listed with a notice, never read into a table.
 	};
 
@@ -185,6 +226,7 @@ private:
 	int menu_column = -1; // Of `catalog_column_menu`.
 	bool adding_note = false; // `column_dialog` asks for a translator note column.
 	ObjectID shown_document;
+	ObjectID shown_view; // The view the filter field belongs to.
 	HashMap<String, Ref<Texture2D>> kind_icons; // Per file kind, until the theme changes.
 
 	// Left.
@@ -207,6 +249,26 @@ private:
 	PanelContainer *notice_bar = nullptr;
 	PanelContainer *status_bar = nullptr;
 	Label *notice_label = nullptr;
+	PanelContainer *alert_bar = nullptr; // Why a Parquet file is view only (amber) or broken (red).
+	TextureRect *alert_icon = nullptr;
+	Label *alert_label = nullptr;
+	// The page bar of a file that is read in pages: first, back, page number, next, last, the rows of the file.
+	PanelContainer *page_panel = nullptr;
+	Button *page_first_button = nullptr;
+	Button *page_previous_button = nullptr;
+	LineEdit *page_edit = nullptr;
+	Label *page_count_label = nullptr;
+	Button *page_next_button = nullptr;
+	Button *page_last_button = nullptr;
+	Label *page_rows_label = nullptr;
+	Label *page_size_label = nullptr;
+	Label *no_rows_label = nullptr; // Below the titles of a table without records.
+	PanelContainer *progress_panel = nullptr; // In place of the status line while a Parquet file is written or counted.
+	Label *progress_label = nullptr;
+	ProgressBar *progress_bar = nullptr;
+	ConfirmationDialog *retype_dialog = nullptr;
+	uint64_t first_job_usec = 100000; // How long the first step of a Save runs: a small file is written at once.
+	Timer *filter_timer = nullptr; // Filtering a whole file waits until the typing pauses.
 	Label *status_label = nullptr;
 	Label *status_issues_label = nullptr;
 	FileDataModeSwitch *mode_switch = nullptr;
@@ -239,6 +301,7 @@ private:
 	EditorFileDialog *pot_dialog = nullptr;
 
 	static String _get_path(const OpenFile &p_file);
+	static String _get_listed_path(const OpenFile &p_file); // Also after the resource lost its path.
 	static Ref<Resource> _get_resource(const OpenFile &p_file);
 	bool _has_step(const OpenFile *p_file, bool p_redo) const;
 	void _reload_binary(OpenFile &p_file);
@@ -248,6 +311,45 @@ private:
 	static bool _is_binary_changed_on_disk(const OpenFile &p_file);
 	// Writes the records of the shown table with the layout of the file; the reason when it does not, else empty.
 	String _save_binary(OpenFile &p_file);
+	void _open_paged(OpenFile &p_file);
+	void _release_paged(OpenFile &p_file);
+	Ref<DataTableView> _get_view() const;
+	void _view_state_changed(int p_state);
+	void _paged_mode_changed(bool p_edit);
+	// True if the shown file is another one on disk now: no page of it can be read. The update opens it again or says so.
+	bool _is_page_outdated();
+	void _go_to_page(int p_page);
+	void _page_step(int p_direction);
+	void _page_last();
+	void _page_submitted(const String &p_text);
+	void _page_input(const Ref<InputEvent> &p_event);
+	void _filter_whole_file();
+	void _filter_submitted(const String &p_text);
+	void _sort_changed();
+	void _build_page_bar(VBoxContainer *p_right);
+	void _build_progress_row(VBoxContainer *p_right);
+	void _update_progress();
+	static String _describe_changes(const PagedChanges &p_changes);
+	static PagedChanges _count_changes(const Ref<DataTableView> &p_view);
+	static int _get_paged_row_count(const Ref<DataTableView> &p_view); // With the added and without the deleted rows.
+	static bool _is_paged_modified(const OpenFile &p_file) { return p_file.view.is_valid() && !_count_changes(p_file.view).is_empty(); }
+	static Ref<FileDataTable> _get_paged_table(const OpenFile &p_file); // Null for another file.
+	static bool _is_job_running(const OpenFile &p_file);
+	// The edits of a Parquet file: one step each in the history of its file, undone through the changes of its view.
+	bool _edit_paged_cells(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values, const String &p_name);
+	void _insert_paged_rows(const PackedInt32Array &p_view_rows, const Array &p_records, const String &p_name);
+	void _remove_paged_rows(const PackedInt32Array &p_rows);
+	// Records a change of the columns that the shown table has taken already; shows the reason when it refused it.
+	void _record_paged_columns(const String &p_name, const Array &p_before, Error p_error);
+	void _paged_column_edit(int p_column, int p_action, const Variant &p_value);
+	void _move_paged_column(int p_column, int p_direction);
+	void _paged_column_menu_id_pressed(int p_id);
+	void _retype_paged_column();
+	void _save_paged(OpenFile &p_file);
+	void _paged_job_done(OpenFile &p_file);
+	void _cancel_paged_job();
+	void _update_page_bar();
+	void _update_alert();
 	OpenFile *_get_file();
 	const OpenFile *_get_file() const;
 	Ref<FileDataTable> _get_table() const;
@@ -292,8 +394,6 @@ private:
 	void _document_reloaded(const Ref<EditorDataDocument> &p_document);
 	// The file was saved: a layout that Change Type changed for it is saved too.
 	void _document_saved(const Ref<EditorDataDocument> &p_document);
-	void _file_removed(const String &p_file);
-	void _folder_removed(const String &p_folder);
 	void _files_selected();
 	void _tables_selected();
 	void _files_menu_requested(const Vector2 &p_position, int p_mouse_button);
@@ -395,9 +495,16 @@ public:
 	// A binary layout file (`.bin`, #819): its records once a BinaryLayout is assigned, else its size.
 	static bool is_binary_file(const Object *p_object);
 	void edit_binary(const Ref<Resource> &p_file);
+	// A Parquet file (#2229): its table in pages of 1000 rows, at any size.
+	static bool is_paged_file(const Object *p_object);
+	void edit_paged(const Ref<Resource> &p_file);
 	// Writes the binary files with edits (Ctrl+S, Save All); a file that cannot be written keeps its edits and says why.
 	void save_binary_files();
 	PackedStringArray get_unsaved_binary_paths() const;
+	// Signals of the FileSystem dock. A moved file comes here before or after its resource gets the new path.
+	void file_removed(const String &p_file);
+	void folder_removed(const String &p_folder);
+	void file_moved(const String &p_old_file, const String &p_new_file);
 	int get_open_file_count() const { return open_files.size(); }
 	// The Tree dock took `p_resource` (bug 23 of the playtest): the dock no longer shows the previous file. A file of the
 	// Files list is selected; any other shows the empty state that names it, until a file of the list is selected.
@@ -417,6 +524,16 @@ public:
 	Ref<FileDataTable> get_shown_table() const { return _get_table(); }
 	String get_status_text() const;
 	String get_empty_text() const;
+	String get_alert_text() const; // The bar of a view only or broken Parquet file; empty while hidden.
+	String get_page_text() const; // The page bar as `Page 1 of 100 | 100,000 rows`; empty while hidden.
+	String get_no_rows_text() const;
+	String get_progress_text() const; // What the shown file is busy with; empty while hidden.
+	// Goes on with the writing and counting of Parquet files; true when none is left. Runs every frame.
+	bool work_jobs(uint64_t p_usec);
+	// Ends every Save that runs: before the game starts and before the editor closes.
+	void finish_saves();
+	// For tests: 0 leaves a Save running.
+	void set_first_job_usec(uint64_t p_usec) { first_job_usec = p_usec; }
 	String get_files_empty_text() const; // The text of the Files list while it lists no file.
 
 	FileDataTablesDock();
@@ -437,6 +554,7 @@ public:
 	virtual void make_visible(bool p_visible) override;
 	virtual String get_unsaved_status(const String &p_for_scene) const override;
 	virtual void save_external_data() override;
+	virtual bool build() override;
 
 	FileDataTablesDockPlugin();
 };

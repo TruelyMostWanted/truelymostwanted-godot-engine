@@ -1161,6 +1161,40 @@ DisplayServerEnums::NotificationID DisplayServer::send_toast_notification(const 
 
 void DisplayServer::hide_toast_notification(DisplayServerEnums::NotificationID p_id) {}
 
+bool DisplayServer::device_notification_is_supported() const {
+	return false;
+}
+
+bool DisplayServer::device_notification_is_scheduling_supported() const {
+	return false;
+}
+
+Error DisplayServer::device_notification_show(const DeviceNotification &p_notification) {
+	return ERR_UNAVAILABLE;
+}
+
+Error DisplayServer::device_notification_schedule(const DeviceNotification &p_notification) {
+	return ERR_UNAVAILABLE;
+}
+
+bool DisplayServer::device_notification_cancel(const String &p_id) {
+	return false;
+}
+
+void DisplayServer::device_notification_cancel_all() {}
+
+LocalVector<DeviceNotification> DisplayServer::device_notification_get_scheduled() const {
+	return LocalVector<DeviceNotification>();
+}
+
+DeviceNotificationServer::PermissionState DisplayServer::device_notification_get_permission_state() const {
+	return device_notification_is_supported() ? DeviceNotificationServer::PERMISSION_STATE_GRANTED : DeviceNotificationServer::PERMISSION_STATE_DENIED;
+}
+
+void DisplayServer::device_notification_request_permission() {
+	DeviceNotificationServer::get_singleton()->post_permission_answer(false);
+}
+
 bool DisplayServer::get_swap_cancel_ok() {
 	return false;
 }

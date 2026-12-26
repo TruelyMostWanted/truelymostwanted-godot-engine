@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="RefTextureRect" inherits="TextureRect" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A [TextureRect] whose texture can also be set and read by its path.
+	</brief_description>
+	<description>
+		Use a [RefTextureRect] when you have the path of an image, for example from a save file, a table or a mod. For everything else it is a [TextureRect].
+		- [member texture_path] is no second value. It always belongs to what is in [member TextureRect.texture].
+		- The texture comes from the resource cache. Two nodes with the same path show the same resource.
+		- The game waits while an image loads that is not in the cache yet.
+		[codeblocks]
+		[gdscript]
+		@onready var icon: RefTextureRect = $Icon
+
+		func show_item(path: String) -&gt; void:
+			icon.texture_path = path
+			if icon.texture == null: # wrong path
+				icon.texture_path = "res://icons/unknown.png"
+			print(icon.texture_path) # res://icons/sword.png
+		[/gdscript]
+		[csharp]
+		private RefTextureRect _icon;
+
+		public override void _Ready()
+		{
+			_icon = GetNode&lt;RefTextureRect&gt;(path: "Icon");
+		}
+
+		public void ShowItem(string path)
+		{
+			_icon.TexturePath = path;
+			if (_icon.Texture == null) // wrong path
+			{
+				_icon.TexturePath = "res://icons/unknown.png";
+			}
+			GD.Print(_icon.TexturePath); // res://icons/sword.png
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="texture_path" type="String" setter="set_texture_path" getter="get_texture_path" default="&quot;&quot;">
+			The path of the resource in [member TextureRect.texture]. Setting it loads the [Texture2D] of this path and puts it into [member TextureRect.texture], in the same line of code. Reading it gives the [member Resource.resource_path] of [member TextureRect.texture], also after [member TextureRect.texture] was set directly. It is empty without a texture, and for a texture that has no path, such as a gradient made in code.
+			An empty path removes only a texture that has a path. A texture without one reads as [code]""[/code] already, so setting [code]""[/code] changes nothing. Setting [member TextureRect.texture] to [code]null[/code] clears both.
+			A path that is missing or is no [Texture2D] sets [member TextureRect.texture] to [code]null[/code] and prints one error with the path.
+			Setting the same path again keeps the cached image, even if its file changed. [method ResourceLoader.load] with [constant ResourceLoader.CACHE_MODE_REPLACE] reads the file again and renews the image in every node that shows it.
+			[b]Note:[/b] A texture made in the inspector has a path inside the scene file once the scene is saved, such as [code]res://hud.tscn::GradientTexture2D_abc12[/code]. Such a path loads only while that scene is loaded, so it does not belong in a save file.
+			[b]Note:[/b] A scene saves only [member TextureRect.texture], never [member texture_path].
+		</member>
+	</members>
+</class>

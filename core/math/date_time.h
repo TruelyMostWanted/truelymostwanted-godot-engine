@@ -57,6 +57,9 @@ struct [[nodiscard]] DateTime {
 	static DateTime from_unix_microseconds(int64_t p_unix_microseconds);
 	// Reads ISO 8601 text. `p_offset_minutes` counts only for a text without an offset.
 	static DateTime from_text(const String &p_text, int64_t p_offset_minutes = LOCAL_TIME);
+	// Reads the same text without printing, local time without an offset. `false` for a text of another form or out of range,
+	// `r_date` is unchanged then.
+	static bool try_from_text(const String &p_text, DateTime &r_date);
 	static DateTime now();
 	static int64_t days_in_month(int64_t p_year, int64_t p_month);
 

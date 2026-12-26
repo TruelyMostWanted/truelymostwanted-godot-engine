@@ -32,10 +32,7 @@
 
 #include "../tile_map_layer.h"
 
-#ifdef TOOLS_ENABLED
-#include "../editor/tile_map_path_graph_style.h"
-#endif
-
+#include "scene/2d/path_graph_style.h"
 #include "scene/resources/packed_scene.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_macros.h"
