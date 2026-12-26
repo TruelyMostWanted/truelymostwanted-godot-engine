@@ -1,6 +1,6 @@
 name: "Tracker"
 description: "One version: date, goal and its features in working order."
-title: "TRACKER ⏱️ Track release "
+title: "⏱️ Track release "
 labels: ["type: tracker", "flag: tracker"]
 body:
   - type: markdown

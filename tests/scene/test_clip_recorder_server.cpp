@@ -45,6 +45,7 @@ TEST_FORCE_LINK(test_clip_recorder_server)
 #include "scene/main/viewport.h"
 #include "scene/main/window.h"
 #include "servers/audio/audio_server.h"
+#include "servers/rendering/rendering_server.h"
 #include "tests/display_server_mock.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
@@ -498,6 +499,40 @@ TEST_CASE("[ClipRecording][ClipRecorderServer] REQ-1: Pictures that arrive in th
 	SIGNAL_CHECK_FALSE("recording_failed");
 	SIGNAL_UNWATCH(server, "recording_saved");
 	SIGNAL_UNWATCH(server, "recording_failed");
+	remove_file(path);
+}
+
+TEST_CASE("[SceneTree][ClipRecording][ClipRecorderServer] REQ-1: A picture is read after its own frame, not after the one before") {
+	ClipRecorderServer *server = ClipRecorderServer::get_singleton();
+	RenderingServer *rs = RenderingServer::get_singleton();
+	const String path = TestUtils::get_temp_path("clip_own_frame.gif");
+	remove_file(path);
+	SubViewport *view = memnew(SubViewport);
+	SceneTree::get_singleton()->get_root()->add_child(view);
+	WrittenClip written;
+	REQUIRE(start_slow_clip(&written, path, 0, view) == OK);
+	SIGNAL_WATCH(server, "recording_failed");
+	ERR_PRINT_OFF; // Without a graphics card, reading the picture fails. So the test sees when it is read.
+	rs->draw(false); // The view is ready.
+
+	// With a render thread, a frame can end after the clip has asked for the picture of the next one.
+	rs->request_frame_drawn_callback(callable_mp(server, &ClipRecorderServer::process));
+	rs->draw(false);
+	for (int i = 0; i < 100; i++) {
+		server->process();
+		OS::get_singleton()->delay_usec(1000);
+	}
+	CHECK_MESSAGE(server->is_recording(), "The frame of the picture is not drawn yet.");
+
+	rs->draw(false);
+	const bool is_idle = wait_until_idle();
+	ERR_PRINT_ON;
+	CHECK(is_idle);
+	Array failed;
+	failed.push_back(Array({ path, ERR_INVALID_DATA }));
+	SIGNAL_CHECK("recording_failed", failed);
+	SIGNAL_UNWATCH(server, "recording_failed");
+	memdelete(view);
 	remove_file(path);
 }
 
