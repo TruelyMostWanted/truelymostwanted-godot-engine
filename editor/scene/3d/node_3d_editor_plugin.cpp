@@ -69,6 +69,7 @@
 #include "editor/scene/3d/gizmos/mesh_instance_3d_gizmo_plugin.h"
 #include "editor/scene/3d/gizmos/occluder_instance_3d_gizmo_plugin.h"
 #include "editor/scene/3d/gizmos/particles_3d_emission_shape_gizmo_plugin.h"
+#include "editor/scene/3d/gizmos/physics/collision_chunk_3d_gizmo_plugin.h"
 #include "editor/scene/3d/gizmos/physics/collision_object_3d_gizmo_plugin.h"
 #include "editor/scene/3d/gizmos/physics/collision_polygon_3d_gizmo_plugin.h"
 #include "editor/scene/3d/gizmos/physics/collision_shape_3d_gizmo_plugin.h"
@@ -3018,6 +3019,7 @@ void Node3DEditor::_register_all_gizmos() {
 	add_gizmo_plugin(Ref<TwoBoneIK3DGizmoPlugin>(memnew(TwoBoneIK3DGizmoPlugin)));
 	add_gizmo_plugin(Ref<ChainIK3DGizmoPlugin>(memnew(ChainIK3DGizmoPlugin)));
 	// Physics gizmo plugins.
+	add_gizmo_plugin(Ref<CollisionChunk3DGizmoPlugin>(memnew(CollisionChunk3DGizmoPlugin)));
 	add_gizmo_plugin(Ref<CollisionObject3DGizmoPlugin>(memnew(CollisionObject3DGizmoPlugin)));
 	add_gizmo_plugin(Ref<CollisionShape3DGizmoPlugin>(memnew(CollisionShape3DGizmoPlugin)));
 	add_gizmo_plugin(Ref<CollisionPolygon3DGizmoPlugin>(memnew(CollisionPolygon3DGizmoPlugin)));
