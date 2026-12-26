@@ -113,8 +113,8 @@ public:
 	virtual int get_mix_rate() const override { return AudioServer::get_singleton()->get_mix_rate(); }
 
 	virtual void update(double p_delta) override {
-		if (!playing || paused) {
-			return;
+		if (!playing || paused || texture->get_width() == 0) {
+			return; // As WebM and Theora, also without a film to decode.
 		}
 		texture->update(Image::create_empty(16, 16, false, Image::FORMAT_RGBA8));
 		position += p_delta;
@@ -461,12 +461,22 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoCommand] REQ-3, REQ-9: A p
 		CHECK(player.node->get_stream_position() == 0.0);
 	}
 	SUBCASE("A playlist") {
-		Player player(make_playlist(2));
+		const Ref<VideoStreamPlaylist> list = make_playlist(2);
+		Player player(list);
 		SIGNAL_WATCH(player.node, "finished");
 		CHECK(player.node->execute(make_seek(end + 50.0f)) == OK);
 		CHECK(player.node->is_playing());
 		CHECK(player.node->get_current_track_index() == 1);
+
+		// After the last film comes the first one, unless the list has an end.
+		CHECK(list->has_loop());
+		CHECK(player.node->execute(make_seek(end + 50.0f)) == OK);
+		CHECK(player.node->is_playing());
+		CHECK(player.node->get_current_track_index() == 0);
 		SIGNAL_CHECK_FALSE("finished");
+
+		list->set_loop(false);
+		CHECK(player.node->execute(make_play_track(1)) == OK);
 		CHECK(player.node->execute(make_seek(end + 50.0f)) == OK);
 		CHECK_FALSE(player.node->is_playing());
 		SIGNAL_CHECK("finished", { {} });
