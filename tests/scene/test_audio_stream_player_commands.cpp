@@ -38,6 +38,7 @@ TEST_FORCE_LINK(test_audio_stream_player_commands)
 #include "core/object/callable_mp.h"
 #include "scene/audio/audio_command.h"
 #include "scene/audio/audio_mixer_server.h"
+#include "scene/audio/audio_speaker.h"
 #include "scene/audio/audio_stream_player.h"
 #include "scene/audio/audio_stream_player_server.h"
 #include "scene/main/scene_tree.h"
@@ -413,6 +414,41 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] REQ-2: A signal may fre
 	check_freed_player<AudioStreamPlayer3D>();
 }
 #endif // _3D_DISABLED
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] REQ-1: Set Volume refuses a volume and a time that are not finite, on a player, a speaker and a channel") {
+	SpeakerMixer mixer;
+	AudioMixerServer *channels = AudioMixerServer::get_singleton();
+	AudioStreamPlayer *player = add_player<AudioStreamPlayer>(make_song());
+	AudioSpeaker *speaker = memnew(AudioSpeaker);
+	SceneTree::get_singleton()->get_root()->add_child(speaker);
+	Ref<AudioMixerChannel> channel;
+	channel.instantiate();
+	channel->set_channel_name("Jukebox");
+	channels->add_channel(channel);
+
+	const float inf = Math::INF;
+	const float nan = Math::NaN;
+	ErrorRecorder errors;
+	for (const Vector2 &values : { Vector2(inf, 0), Vector2(nan, 0), Vector2(-6, inf), Vector2(-6, nan) }) {
+		CAPTURE(values);
+		const Ref<AudioCommand> command = make_command(AudioCommand::COMMAND_SET_VOLUME, values.y);
+		command->set_volume_db(values.x);
+		command->set_channel("Jukebox");
+		CHECK(player->execute(command) == ERR_INVALID_PARAMETER);
+		CHECK(AudioStreamPlayerServer::get_singleton()->execute(command) == ERR_INVALID_PARAMETER);
+		CHECK(speaker->execute(command) == ERR_INVALID_PARAMETER);
+		CHECK(channels->execute(command) == ERR_INVALID_PARAMETER);
+		CHECK(errors.texts.size() == 4);
+		errors.texts.clear();
+	}
+	CHECK(player->get_volume_db() == 0.0f);
+	CHECK(speaker->get_volume_db() == 0.0f);
+	CHECK(channels->get_channel_volume_db("Jukebox") == 0.0f);
+
+	channels->remove_channel("Jukebox");
+	memdelete(speaker);
+	memdelete(player);
+}
 
 static void clear_list_of_changed_player(Node *p_player, bool p_playing, const Ref<AudioCommands> &p_list) {
 	p_list->get_commands().clear();

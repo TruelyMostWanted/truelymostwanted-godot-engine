@@ -109,6 +109,7 @@ public:
 	static String get_command_label(Command p_command);
 	// The Place flags of a command, 0 for an unknown one.
 	static uint32_t get_command_places(Command p_command);
+	String get_volume_error() const; // Empty if "Set Volume" can use the values, and for every other command.
 
 	void set_command_name(const StringName &p_name);
 	StringName get_command_name() const;

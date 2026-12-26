@@ -100,7 +100,7 @@
 			In the Inspector, a file that is picked or dropped is saved as its [code]uid://[/code] path, which still loads after the file moved in the editor. A [code]res://[/code] path that was typed by hand does not follow.
 		</member>
 		<member name="volume_db" type="float" setter="set_volume_db" getter="get_volume_db" default="0.0">
-			The channel volume in dB for [constant COMMAND_SET_VOLUME], or the extra volume of a [constant COMMAND_PLAY_ONE_SHOT].
+			The channel volume in dB for [constant COMMAND_SET_VOLUME], or the extra volume of a [constant COMMAND_PLAY_ONE_SHOT]. Minus infinity is silence. For [constant COMMAND_SET_VOLUME], plus infinity, no number, or a [member fade_time] that is not finite gives [constant ERR_INVALID_PARAMETER] and changes nothing.
 		</member>
 	</members>
 	<constants>

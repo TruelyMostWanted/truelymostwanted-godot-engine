@@ -142,6 +142,18 @@ static String _get_file_filters(const String &p_type) {
 /////////////////////////////////////////////////////////////////////////////
 // AudioCommand.
 
+String AudioCommand::get_volume_error() const {
+	if (command == COMMAND_SET_VOLUME) {
+		if (Math::is_nan(volume_db) || volume_db == Math::INF) { // Minus infinity is silence.
+			return "volume_db must be a number.";
+		}
+		if (!Math::is_finite(fade_time)) {
+			return "fade_time must be a finite number.";
+		}
+	}
+	return String();
+}
+
 String AudioCommand::get_command_label(Command p_command) {
 	const int value = (int)p_command;
 	if (value < 0 || value > (int)COMMAND_USE_TRANSITION) {
@@ -529,6 +541,10 @@ Error AudioCommandRegistry::_dispatch(const AudioCommand &p_command, String &r_m
 	if (!server->has_channel(channel_name)) {
 		r_message = vformat("the audio mixer channel \"%s\" does not exist.", channel_name);
 		return ERR_DOES_NOT_EXIST;
+	}
+	r_message = p_command.get_volume_error();
+	if (!r_message.is_empty()) {
+		return ERR_INVALID_PARAMETER;
 	}
 	const Ref<AudioMixerChannel> config = server->get_channel(channel_name);
 	const float fade = p_command.get_fade_time() >= 0.0f ? p_command.get_fade_time() : (config.is_valid() ? config->get_default_fade_time() : 0.0f);
