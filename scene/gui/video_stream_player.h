@@ -194,7 +194,7 @@ private:
 
 	void _play(bool p_new_start);
 	void _update_playing_state();
-	static bool _is_freed(ObjectID p_player) { return ObjectDB::get_instance(p_player) == nullptr; } // To be asked after each signal: a handler can free the player.
+	static bool _is_freed(ObjectID p_player) { return ObjectDB::get_instance(p_player) == nullptr; } // To be asked after each signal and each call of a format: its script can free the player.
 	void _disconnect_film();
 	void _connect_film();
 
@@ -203,7 +203,8 @@ private:
 	void _prepare_film(VideoTrack *p_track, double p_step);
 	VideoTrack *_open_film(const VideoFilm &p_film);
 	bool _open_next_film();
-	void _close_playback(VideoTrack *p_track);
+	static void _close_playback(VideoTrack *p_track);
+	static void _drop_opened_track(VideoTrack *p_track);
 	void _close_track(VideoTrack *p_track);
 	void _end_track(VideoTrack *p_track);
 	void _free_ending_tracks(bool p_all);
