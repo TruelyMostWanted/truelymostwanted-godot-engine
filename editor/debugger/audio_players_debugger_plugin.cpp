@@ -254,7 +254,8 @@ void AudioPlayersDebuggerPanel::_update_list() {
 	if (!has_answer) {
 		empty_label->set_text(TTR("Run the game to see its audio players."));
 	} else if (!filter.is_empty()) {
-		empty_label->set_text(vformat(TTR("No player or stream contains %s."), String(U"\u201C") + filter + String(U"\u201D")));
+		const String text = playing_only->is_pressed() ? TTR("No playing player or stream contains %s.") : TTR("No player or stream contains %s.");
+		empty_label->set_text(vformat(text, String(U"\u201C") + filter + String(U"\u201D")));
 	} else {
 		empty_label->set_text(TTR("No player is playing. Sounds of AudioMixerServer are not listed here."));
 	}
