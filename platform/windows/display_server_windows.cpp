@@ -2047,33 +2047,43 @@ bool DisplayServerWindows::_is_always_on_top_recursive(DisplayServerEnums::Windo
 void DisplayServerWindows::show_window(DisplayServerEnums::WindowID p_id) {
 	ERR_FAIL_COND(!windows.has(p_id));
 
-	WindowData &wd = windows[p_id];
 	popup_open(p_id);
+	if (!windows.has(p_id)) {
+		return; // Closed by a receiver of the close request.
+	}
+	WindowData &wd = windows[p_id];
 
 	if (p_id != DisplayServerEnums::MAIN_WINDOW_ID) {
 		_update_window_style(p_id);
+		if (!windows.has(p_id)) {
+			return; // Closed by a receiver of the changed rect.
+		}
 	}
 	wd.initialized = true;
 
+	// The calls below can send events, and their receivers can close the window. Do not use `wd` after them.
+	const HWND hWnd = wd.hWnd;
+	const bool no_activate = wd.no_focus || wd.is_popup;
+
 	if (wd.maximized) {
-		ShowWindow(wd.hWnd, SW_SHOWMAXIMIZED);
-		SetForegroundWindow(wd.hWnd); // Slightly higher priority.
-		SetFocus(wd.hWnd); // Set keyboard focus.
+		ShowWindow(hWnd, SW_SHOWMAXIMIZED);
+		SetForegroundWindow(hWnd); // Slightly higher priority.
+		SetFocus(hWnd); // Set keyboard focus.
 	} else if (wd.minimized) {
-		ShowWindow(wd.hWnd, SW_SHOWMINIMIZED);
+		ShowWindow(hWnd, SW_SHOWMINIMIZED);
 	} else if (wd.no_focus) {
 		// https://docs.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-showwindow
-		ShowWindow(wd.hWnd, SW_SHOWNA);
+		ShowWindow(hWnd, SW_SHOWNA);
 	} else if (wd.is_popup) {
-		ShowWindow(wd.hWnd, SW_SHOWNA);
-		SetFocus(wd.hWnd); // Set keyboard focus.
+		ShowWindow(hWnd, SW_SHOWNA);
+		SetFocus(hWnd); // Set keyboard focus.
 	} else {
-		ShowWindow(wd.hWnd, SW_SHOW);
-		SetForegroundWindow(wd.hWnd); // Slightly higher priority.
-		SetFocus(wd.hWnd); // Set keyboard focus.
+		ShowWindow(hWnd, SW_SHOW);
+		SetForegroundWindow(hWnd); // Slightly higher priority.
+		SetFocus(hWnd); // Set keyboard focus.
 	}
-	if (_is_always_on_top_recursive(p_id)) {
-		SetWindowPos(wd.hWnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | ((wd.no_focus || wd.is_popup) ? SWP_NOACTIVATE : 0));
+	if (windows.has(p_id) && _is_always_on_top_recursive(p_id)) {
+		SetWindowPos(hWnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | (no_activate ? SWP_NOACTIVATE : 0));
 	}
 }
 
@@ -2084,6 +2094,9 @@ void DisplayServerWindows::delete_sub_window(DisplayServerEnums::WindowID p_wind
 	ERR_FAIL_COND_MSG(p_window == DisplayServerEnums::MAIN_WINDOW_ID, "Main window cannot be deleted.");
 
 	popup_close(p_window);
+	if (!windows.has(p_window)) {
+		return; // Closed by a receiver of the close request.
+	}
 
 	WindowData &wd = windows[p_window];
 
@@ -2789,6 +2802,9 @@ void DisplayServerWindows::_update_window_style(DisplayServerEnums::WindowID p_w
 	SetWindowPos(wd.hWnd, _is_always_on_top_recursive(p_window) ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | ((wd.no_focus || wd.is_popup) ? SWP_NOACTIVATE : 0));
 
 	if (p_repaint) {
+		if (!windows.has(p_window)) {
+			return; // Closed by a receiver of the changed rect.
+		}
 		RECT rect;
 		GetWindowRect(wd.hWnd, &rect);
 		Vector2i off = (wd.multiwindow_fs || (!wd.fullscreen && wd.borderless && wd.maximized)) ? _get_screen_expand_offset(window_get_current_screen(p_window)) : Vector2i();
@@ -3743,23 +3759,31 @@ void DisplayServerWindows::_update_hdr_output_for_window(DisplayServerEnums::Win
 
 void DisplayServerWindows::_legacy_update_hdr_output_for_tracked_windows(bool p_include_sdr_white_level) {
 	hdr_output_cache.clear();
+	// Copy the IDs, since the receivers of the event can close windows.
+	LocalVector<DisplayServerEnums::WindowID> tracked_windows;
 	for (const KeyValue<DisplayServerEnums::WindowID, WindowData> &E : windows) {
 		if (WinRTUtils::window_has_display_info(E.value.wrt_wd)) {
 			continue; // Updated by "_winrt_adv_color_info_cb" callback.
 		}
 		if (E.value.hdr_output_requested) {
-			int screen = window_get_current_screen(E.key);
-
-			ScreenHdrData data;
-			if (!hdr_output_cache.has(screen)) {
-				data = _get_screen_hdr_data(E.key, p_include_sdr_white_level);
-				hdr_output_cache.insert(screen, data);
-			} else {
-				data = hdr_output_cache[screen];
-			}
-
-			_update_hdr_output_for_window(E.key, E.value, data);
+			tracked_windows.push_back(E.key);
 		}
+	}
+	for (const DisplayServerEnums::WindowID window_id : tracked_windows) {
+		if (!windows.has(window_id)) {
+			continue;
+		}
+		int screen = window_get_current_screen(window_id);
+
+		ScreenHdrData data;
+		if (!hdr_output_cache.has(screen)) {
+			data = _get_screen_hdr_data(window_id, p_include_sdr_white_level);
+			hdr_output_cache.insert(screen, data);
+		} else {
+			data = hdr_output_cache[screen];
+		}
+
+		_update_hdr_output_for_window(window_id, windows[window_id], data);
 	}
 }
 
@@ -4423,6 +4447,10 @@ String DisplayServerWindows::keyboard_get_layout_name(int p_index) const {
 }
 
 Vector2 DisplayServerWindows::_get_raw_mouse_motion(const RAWINPUT &p_raw, DisplayServerEnums::WindowID p_window_id) {
+	if (!windows.has(p_window_id)) {
+		return Vector2(); // Closed by a receiver of an earlier event of the same raw read.
+	}
+
 	if (p_raw.data.mouse.usFlags == MOUSE_MOVE_RELATIVE) {
 		return Vector2(p_raw.data.mouse.lLastX, p_raw.data.mouse.lLastY);
 	} else if (p_raw.data.mouse.usFlags == MOUSE_MOVE_ABSOLUTE) {
@@ -4450,7 +4478,7 @@ Vector2 DisplayServerWindows::_get_raw_mouse_motion(const RAWINPUT &p_raw, Displ
 }
 
 void DisplayServerWindows::_process_raw_mouse_motion(const Vector2 &p_relative, bool p_left_button_down, DisplayServerEnums::WindowID p_window_id) {
-	if (p_relative == Vector2()) {
+	if (p_relative == Vector2() || !windows.has(p_window_id)) {
 		return;
 	}
 
@@ -5563,9 +5591,10 @@ void DisplayServerWindows::_drag_event(DisplayServerEnums::WindowID p_window, fl
 }
 
 void DisplayServerWindows::_send_window_event(const WindowData &wd, DisplayServerEnums::WindowEvent p_event) {
-	if (wd.event_callback.is_valid()) {
+	const Callable callable = wd.event_callback; // Copy, since the callback can erase the window.
+	if (callable.is_valid()) {
 		Variant event = int(p_event);
-		wd.event_callback.call(event);
+		callable.call(event);
 	}
 }
 
@@ -5690,6 +5719,9 @@ void DisplayServerWindows::popup_open(DisplayServerEnums::WindowID p_window) {
 		}
 		if (C) {
 			_send_window_event(windows[C->get()], DisplayServerEnums::WINDOW_EVENT_CLOSE_REQUEST);
+			if (!windows.has(p_window)) {
+				return; // Closed by a receiver of the event.
+			}
 		}
 
 		time_since_popup = OS::get_singleton()->get_ticks_msec();
@@ -5703,12 +5735,15 @@ void DisplayServerWindows::popup_close(DisplayServerEnums::WindowID p_window) {
 	List<DisplayServerEnums::WindowID>::Element *E = popup_list.find(p_window);
 	while (E) {
 		List<DisplayServerEnums::WindowID>::Element *F = E->next();
+		const DisplayServerEnums::WindowID next_id = F ? F->get() : DisplayServerEnums::INVALID_WINDOW_ID;
 		DisplayServerEnums::WindowID win_id = E->get();
 		popup_list.erase(E);
 
 		if (win_id != p_window) {
 			// Only request close on related windows, not this window.  We are already processing it.
 			_send_window_event(windows[win_id], DisplayServerEnums::WINDOW_EVENT_CLOSE_REQUEST);
+			// The receivers may have closed the next popup, and with it all popups after it.
+			F = popup_list.find(next_id);
 		}
 		E = F;
 	}
@@ -6321,7 +6356,7 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 				pointer_button[pen_id] = MouseButton::NONE;
 			}
 
-			ScreenToClient(windows[window_id].hWnd, &coords);
+			ScreenToClient(hWnd, &coords); // The receivers of the close request may have closed this window.
 
 			mb->set_position(Vector2(coords.x, coords.y));
 			mb->set_global_position(Vector2(coords.x, coords.y));
@@ -6370,13 +6405,21 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 						// Leave previous window.
 						_send_window_event(windows[window_mouseover_id], DisplayServerEnums::WINDOW_EVENT_MOUSE_EXIT);
 					}
-					_send_window_event(windows[window_id], DisplayServerEnums::WINDOW_EVENT_MOUSE_ENTER);
+					if (windows.has(window_id)) {
+						_send_window_event(windows[window_id], DisplayServerEnums::WINDOW_EVENT_MOUSE_ENTER);
+					}
 				}
 
 				DisplayServerEnums::CursorShape c = cursor_shape;
 				cursor_shape = DisplayServerEnums::CURSOR_MAX;
 				cursor_set_shape(c);
 				window_mouseover_id = window_id;
+
+				if (!windows.has(window_id)) {
+					// Closed by a receiver of the events above.
+					window_mouseover_id = DisplayServerEnums::INVALID_WINDOW_ID;
+					return 0;
+				}
 
 				// Once-off notification, must call again.
 				track_mouse_leave_event(hWnd);
@@ -6509,7 +6552,11 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 				DisplayServerEnums::CursorShape c = cursor_shape;
 				cursor_shape = DisplayServerEnums::CURSOR_MAX;
 				cursor_set_shape(c);
-				window_mouseover_id = over_id;
+				window_mouseover_id = windows.has(over_id) ? over_id : DisplayServerEnums::INVALID_WINDOW_ID;
+
+				if (!windows.has(window_id)) {
+					return 0; // Closed by a receiver of the events above.
+				}
 
 				// Once-off notification, must call again.
 				track_mouse_leave_event(hWnd);
@@ -6884,11 +6931,17 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 						// Window (borderless) was just maximized and the covers the entire screen.
 						window.maximized_fs = true;
 						_update_window_style(window_id, false);
+						if (!windows.has(window_id)) {
+							return 0; // Closed by a receiver of the changed rect.
+						}
 					}
 					if (window.borderless && (screen_size != usable.size || screen_position != usable.position)) {
 						Point2 pos = usable.position + _get_screens_origin();
 						Size2 size = usable.size;
 						MoveWindow(window.hWnd, pos.x, pos.y, size.width, size.height, TRUE);
+						if (!windows.has(window_id)) {
+							return 0; // Closed by a receiver of the changed rect.
+						}
 					}
 				} else if (window_rect.position == screen_position && window_rect.size == screen_size) {
 					window.fullscreen = true;
@@ -6900,6 +6953,9 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 					// Window (maximized and covering fullscreen) was just non-maximized.
 					window.maximized_fs = false;
 					_update_window_style(window_id, false);
+					if (!windows.has(window_id)) {
+						return 0; // Closed by a receiver of the changed rect.
+					}
 				}
 
 				if (!window.minimized) {
@@ -6913,6 +6969,9 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 				if (window.should_update_mpass) {
 					window.should_update_mpass = false;
 					_update_window_mouse_passthrough(window_id);
+					if (!windows.has(window_id)) {
+						return 0; // Closed by a receiver of the changed rect.
+					}
 				}
 #if defined(RD_ENABLED)
 				if (window.create_completed && rendering_context && window.rendering_context_window_created) {
@@ -6931,6 +6990,9 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 #endif
 #endif
 				_send_window_event(window, DisplayServerEnums::WINDOW_EVENT_MODE_CHANGED);
+				if (!windows.has(window_id)) {
+					return 0; // Closed by a receiver of the event.
+				}
 			}
 
 			if (!window.minimized && (!(window_pos_params->flags & SWP_NOMOVE) || window_pos_params->flags & SWP_FRAMECHANGED)) {
@@ -6939,8 +7001,12 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 			}
 
 			if (rect_changed) {
-				if (window.rect_changed_callback.is_valid()) {
-					window.rect_changed_callback.call(Rect2i(window.last_pos.x, window.last_pos.y, window.width, window.height));
+				const Callable callable = window.rect_changed_callback; // Copy, since the callback can erase the window.
+				if (callable.is_valid()) {
+					callable.call(Rect2i(window.last_pos.x, window.last_pos.y, window.width, window.height));
+					if (!windows.has(window_id)) {
+						return 0;
+					}
 				}
 
 				// Update cursor clip region after window rect has changed.
@@ -6966,6 +7032,9 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 					window.minimized = false;
 
 					_update_window_style(window_id, false);
+					if (!windows.has(window_id)) {
+						return 0; // Closed by a receiver of the changed rect.
+					}
 
 					MoveWindow(window.hWnd, pos.x, pos.y, size.width, size.height, TRUE);
 				}
@@ -6993,6 +7062,9 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 
 		case WM_ENTERSIZEMOVE: {
 			Input::get_singleton()->release_pressed_events();
+			if (!windows.has(window_id)) {
+				return 0; // Closed by a receiver of a flushed event.
+			}
 			windows[window_id].move_timer_id = SetTimer(windows[window_id].hWnd, DisplayServerWindows::TIMER_ID_MOVE_REDRAW, USER_TIMER_MINIMUM, (TIMERPROC) nullptr);
 		} break;
 		case WM_EXITSIZEMOVE: {
@@ -7136,7 +7208,9 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 			Input::get_singleton()->flush_buffered_events();
 			if (window_mouseover_id == window_id) {
 				window_mouseover_id = DisplayServerEnums::INVALID_WINDOW_ID;
-				_send_window_event(windows[window_id], DisplayServerEnums::WINDOW_EVENT_MOUSE_EXIT);
+				if (windows.has(window_id)) { // A receiver of a flushed event may have erased it already.
+					_send_window_event(windows[window_id], DisplayServerEnums::WINDOW_EVENT_MOUSE_EXIT);
+				}
 			}
 		} break;
 		case WM_SETCURSOR: {
@@ -7193,6 +7267,9 @@ void DisplayServerWindows::_process_activate_event(DisplayServerEnums::WindowID 
 		Input::get_singleton()->release_pressed_events();
 		legacy_shift_pressed[0] = false;
 		legacy_shift_pressed[1] = false;
+		if (!windows.has(p_window_id)) {
+			return; // Closed by a receiver of a flushed event.
+		}
 		track_mouse_leave_event(wd.hWnd);
 		// Release capture unconditionally because it can be set due to dragging, in addition to captured mode.
 		// When the user is moving a window, it's important to not ReleaseCapture because it will cause
@@ -7683,6 +7760,7 @@ void DisplayServerWindows::_destroy_window(DisplayServerEnums::WindowID p_window
 	if (wd.drop_target != nullptr) {
 		RevokeDragDrop(wd.hWnd);
 		wd.drop_target->Release();
+		wd.drop_target = nullptr; // DestroyWindow() can run this function again for the same window.
 	}
 
 	if (wd.icon_big) {

@@ -15,7 +15,7 @@ body:
       label: "Goal"
       description: "Which requirement is missed, and by how much."
       value: |
-        - REQ-<n>: <what is too slow or too big>
+        - <requirement_name>: <what is too slow or too big>
     validations:
       required: true
 
@@ -37,7 +37,7 @@ body:
         - [ ] Expected values taken from the requirement
         - [ ] MEASURE: table filled
         - [ ] OPTIMIZE: only the inside, never the signatures, own pull request
-        - [ ] MEASURE again: goal reached, all tests green
+        - [ ] MEASURE again: goal reached, the tests of the feature green
     validations:
       required: true
 
