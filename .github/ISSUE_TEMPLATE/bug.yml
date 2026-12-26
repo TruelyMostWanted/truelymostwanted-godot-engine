@@ -1,6 +1,6 @@
 name: "Bug"
 description: "Something does not work as expected or as planned."
-title: "BUGFIX ❌ Fix "
+title: "❌ Fix "
 labels: ["task: bugfix"]
 body:
   - type: markdown
