@@ -340,6 +340,9 @@ void CollisionObject2D::remove_shape_owner(uint32_t owner) {
 	shape_owner_clear_shapes(owner);
 
 	shapes.erase(owner);
+	if (owner == chunk_shape_owner) {
+		chunk_shape_owner = UINT32_MAX;
+	}
 }
 
 void CollisionObject2D::shape_owner_set_disabled(uint32_t p_owner, bool p_disabled) {
@@ -446,14 +449,18 @@ Vector2 CollisionObject2D::get_shape_owner_one_way_collision_direction(uint32_t 
 
 void CollisionObject2D::get_shape_owners(List<uint32_t> *r_owners) {
 	for (const KeyValue<uint32_t, ShapeData> &E : shapes) {
-		r_owners->push_back(E.key);
+		if (E.key != chunk_shape_owner) {
+			r_owners->push_back(E.key);
+		}
 	}
 }
 
 PackedInt32Array CollisionObject2D::_get_shape_owners() {
 	PackedInt32Array ret;
 	for (const KeyValue<uint32_t, ShapeData> &E : shapes) {
-		ret.push_back(E.key);
+		if (E.key != chunk_shape_owner) {
+			ret.push_back(E.key);
+		}
 	}
 
 	return ret;
@@ -581,8 +588,9 @@ uint32_t CollisionObject2D::shape_find_owner(int p_shape_index) const {
 	ERR_FAIL_V_MSG(UINT32_MAX, "Can't find owner for shape index " + itos(p_shape_index) + ".");
 }
 
-void CollisionObject2D::set_chunk_hook(const Callable &p_on_changed) {
+void CollisionObject2D::set_chunk_hook(const Callable &p_on_changed, bool p_rests) {
 	const bool was_resting = is_chunk_resting();
+	chunk_rests = p_rests;
 	chunk_hook = p_on_changed.is_valid() ? p_on_changed : Callable();
 	if (is_inside_tree()) {
 		chunk_transform = get_global_transform();
@@ -612,7 +620,27 @@ void CollisionObject2D::set_chunk_hook(const Callable &p_on_changed) {
 
 bool CollisionObject2D::is_chunk_resting() const {
 	// Not `is_valid()`: the shapes also rest when the chunk was freed without giving them back.
-	return !chunk_hook.is_null();
+	return chunk_rests && !chunk_hook.is_null();
+}
+
+void CollisionObject2D::set_chunk_shapes(const Vector<Ref<Shape2D>> &p_shapes) {
+	if (p_shapes.is_empty() && chunk_shape_owner == UINT32_MAX) {
+		return;
+	}
+
+	// The chunk knows about this change.
+	const Callable hook = chunk_hook;
+	chunk_hook = Callable();
+	if (chunk_shape_owner != UINT32_MAX) {
+		remove_shape_owner(chunk_shape_owner);
+	}
+	if (!p_shapes.is_empty()) {
+		chunk_shape_owner = create_shape_owner(this);
+		for (const Ref<Shape2D> &shape : p_shapes) {
+			shape_owner_add_shape(chunk_shape_owner, shape);
+		}
+	}
+	chunk_hook = hook;
 }
 
 void CollisionObject2D::notify_chunk(ChunkChange p_change) {

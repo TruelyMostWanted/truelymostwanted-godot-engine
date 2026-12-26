@@ -127,6 +127,7 @@ void Polygon2D::_notification(int p_what) {
 	}
 
 	switch (p_what) {
+		case NOTIFICATION_ENTER_TREE:
 		case NOTIFICATION_LOCAL_TRANSFORM_CHANGED:
 		case NOTIFICATION_VISIBILITY_CHANGED:
 		case NOTIFICATION_UNPARENTED: {

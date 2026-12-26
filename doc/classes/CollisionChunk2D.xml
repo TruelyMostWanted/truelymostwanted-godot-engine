@@ -80,7 +80,7 @@
 	</methods>
 	<members>
 		<member name="bake_polygons" type="bool" setter="set_bake_polygons" getter="is_baking_polygons" default="false">
-			If [code]true[/code], a visible [Polygon2D] directly below a static body counts as a shape too. Use it for walls that are only painted. Grass in front of a wall would become solid as well, so it is off by default. The group of the static body counts. If the painted polygon itself is in a group, the wall stays single. A polygon with fewer than three points is ignored. Changed in the game, it takes effect with the next [method bake].
+			If [code]true[/code], a visible [Polygon2D] directly below a static body counts as a shape too. Use it for walls that are only painted. Grass in front of a wall would become solid as well, so it is off by default. The group of the static body counts. If the painted polygon itself is in a group, the wall stays single. A polygon with fewer than three points is ignored. If a painted wall moves or gets another outline in the game, it stays solid with a collider of its own until the next [method bake]. Changed in the game, it takes effect with the next [method bake].
 		</member>
 		<member name="collider_groups" type="StringName[]" setter="set_collider_groups" getter="get_collider_groups" default="[]">
 			The groups whose walls are merged, each into a collider of its own. The order does not matter. If the list is empty, every wall in a group stays single. A wall in two listed groups, or in a listed and another one, stays single too.

@@ -1900,25 +1900,138 @@ TEST_CASE("[SceneTree][CollisionChunk2D] REQ-10: A painted polygon that changes 
 		_flush();
 		CHECK_MESSAGE(baked_calls == 0, "The outline is still the same.");
 
+		bool is_visible = true;
 		SUBCASE("Moved") {
 			painted->set_position(Vector2(0, 50));
+		}
+		SUBCASE("Moved with its body") {
+			wall->set_position(Vector2(0, 50));
 		}
 		SUBCASE("Other outline") {
 			painted->set_offset(Vector2(0, 50));
 		}
 		SUBCASE("Hidden") {
 			painted->hide();
+			is_visible = false;
 		}
 		SUBCASE("Deleted") {
 			memdelete(painted);
+			is_visible = false;
 		}
 		_flush();
+		// No physics step in between.
+		CHECK_MESSAGE(_get_hit(Vector2(1, 51)).get_collider() == (is_visible ? wall : nullptr), "What is visible is solid at its new place.");
 		CHECK(baked_calls == 1);
 		CHECK_FALSE(_is_hit(Vector2(1, 1)));
 		CHECK(chunk->get_skip_reason(wall) == CollisionChunk2D::SKIP_REASON_CHANGED);
 	}
 
 	memdelete(level);
+}
+
+// A wall that is only painted, merged by a chunk.
+struct PaintedLevel {
+	Node2D *level = nullptr;
+	StaticBody2D *wall = nullptr;
+	Polygon2D *painted = nullptr;
+	CollisionChunk2D *chunk = nullptr;
+
+	// Returns the hit object after a step.
+	Object *hit(const Vector2 &p_point) const {
+		SceneTree::get_singleton()->flush_transform_notifications();
+		PhysicsServer2D::get_singleton()->step(0.01);
+		return _get_hit(p_point).get_collider();
+	}
+
+	PaintedLevel() {
+		level = _add_level();
+		wall = memnew(StaticBody2D);
+		painted = memnew(Polygon2D);
+		painted->set_polygon({ Vector2(-10, -10), Vector2(10, -10), Vector2(10, 10), Vector2(-10, 10) });
+		wall->add_child(painted);
+		level->add_child(wall);
+		chunk = _add_chunk(level, Vector2(), Vector2(400, 400));
+		chunk->set_bake_polygons(true);
+		_flush();
+		CHECK(hit(Vector2(1, 1)) == chunk);
+		chunk->connect("baked", callable_mp_static(&_on_baked));
+		baked_calls = 0;
+	}
+
+	~PaintedLevel() {
+		memdelete(level);
+	}
+};
+
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-11: A painted wall that moves in every frame causes one build") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	PaintedLevel test;
+	Node2D *moved = nullptr;
+	SUBCASE("The body") {
+		moved = test.wall;
+	}
+	SUBCASE("The polygon") {
+		moved = test.painted;
+	}
+	Vector2 place;
+	for (int i = 1; i <= 10; i++) {
+		moved->set_position(Vector2(0, i * 30));
+		_flush();
+		CHECK(test.hit(place + Vector2(1, 1)) == nullptr);
+		place = Vector2(0, i * 30);
+		CHECK(test.hit(place + Vector2(1, 1)) == test.wall);
+	}
+	CHECK(baked_calls == 1);
+	List<uint32_t> owners;
+	test.wall->get_shape_owners(&owners);
+	CHECK_MESSAGE(owners.is_empty(), "A script sees no new shape.");
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-13: Without its chunk, a painted wall that moved is not solid") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	PaintedLevel test;
+	test.wall->set_position(Vector2(0, 50));
+	_flush();
+	CHECK(test.hit(Vector2(1, 51)) == test.wall);
+
+	SUBCASE("Switched off and on") {
+		test.chunk->set_enabled(false);
+		_flush();
+		CHECK(test.hit(Vector2(1, 51)) == nullptr);
+		test.chunk->set_enabled(true);
+		_flush();
+		CHECK(test.hit(Vector2(1, 51)) == test.chunk);
+	}
+	SUBCASE("Deleted") {
+		memdelete(test.chunk);
+		CHECK(test.hit(Vector2(1, 51)) == nullptr);
+	}
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-15: A painted wall that moved is only solid while its polygon is visible") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	PaintedLevel test;
+	test.wall->set_position(Vector2(0, 50));
+	_flush();
+	test.painted->hide();
+	_flush();
+	CHECK(test.hit(Vector2(1, 51)) == nullptr);
+	test.painted->show();
+	_flush();
+	CHECK(test.hit(Vector2(1, 51)) == test.wall);
+	memdelete(test.painted);
+	_flush();
+	CHECK(test.hit(Vector2(1, 51)) == nullptr);
+	CHECK(baked_calls == 1);
 }
 
 static TypedArray<StringName> _make_groups(const Vector<String> &p_names) {
@@ -2172,6 +2285,25 @@ TEST_CASE("[SceneTree][CollisionChunk2D] REQ-27: The walls of a group are solid 
 	CHECK(test.hit_body(0, 0)->get_parent() == test.chunk);
 	CHECK(test.hit_body(0, 0)->is_in_group("wood"));
 	CHECK(test.chunk->get_shape_count() == 3);
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] REQ-27: A painted wall is solid again if a script frees the collider of its group") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	PaintedLevel test;
+	test.wall->add_to_group("wood");
+	test.chunk->set_collider_groups(_make_groups({ "wood" }));
+	test.chunk->bake();
+	_flush();
+	const Vector<StaticBody2D *> colliders = _get_colliders(test.chunk);
+	REQUIRE(colliders.size() == 1);
+	CHECK(test.hit(Vector2(1, 1)) == colliders[0]);
+
+	memdelete(colliders[0]);
+	_flush();
+	CHECK(test.hit(Vector2(1, 1)) == test.wall);
 }
 
 TEST_CASE("[SceneTree][CollisionChunk2D] REQ-28: Empty, double and reserved names in the list do no harm") {

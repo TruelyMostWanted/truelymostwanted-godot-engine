@@ -107,6 +107,12 @@ private:
 		int shape_count = 0; // Its own shapes, that rest now.
 	};
 
+	// A wall that left the merge without `bake()`. Its painted outline is solid through shapes of its own.
+	struct PaintedWall {
+		uint32_t painted_hash = 0; // Of the outlines that are solid now.
+		bool is_changed = true;
+	};
+
 	// A wall during a build.
 	struct Wall {
 		StaticBody2D *body = nullptr;
@@ -119,6 +125,7 @@ private:
 
 	LocalVector<ChunkBody> bodies;
 	HashMap<ObjectID, MergedWall> merged;
+	HashMap<ObjectID, PaintedWall> painted_walls;
 	HashMap<ObjectID, Skip> skipped;
 	HashSet<ChunkBodyKey, ChunkBodyKey> changed_kinds; // They lost a wall and have to be built again.
 	Transform2D parent_transform; // The colliders are in the space of the parent.
@@ -131,6 +138,7 @@ private:
 	bool painted_baked = false; // `bake_polygons` during the last full build.
 	bool dirty = false; // All walls have to be looked at again.
 	bool is_build_queued = false;
+	bool is_painted_update_queued = false;
 	bool is_built = false; // At least once since it is in the tree.
 #ifdef TOOLS_ENABLED
 	PackedStringArray shown_warnings; // Of the last build.
@@ -169,6 +177,10 @@ private:
 	void _drop_body(ObjectID p_body, SkipReason p_reason);
 	static void _release_body(StaticBody2D *p_body);
 	static void _release_late_body(ObjectID p_body);
+	void _release_changed_body(StaticBody2D *p_body);
+	void _queue_painted_update();
+	void _deferred_painted_update();
+	void _update_painted_walls();
 	void _release_kind(const ChunkBodyKey &p_key, const Skip &p_skip);
 	void _release_all();
 	bool _is_in_place(const StaticBody2D *p_body, const Transform2D &p_place) const;

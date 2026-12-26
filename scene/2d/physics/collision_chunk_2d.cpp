@@ -194,6 +194,32 @@ static uint32_t _hash_painted(const Node *p_body) {
 	return h;
 }
 
+// The shapes of the painted outlines, in the space of the body.
+static Vector<Ref<Shape2D>> _make_painted_shapes(const Node *p_body) {
+	Vector<const Polygon2D *> painted;
+	_get_painted_polygons(p_body, painted);
+	Vector<Vector<Vector2>> outlines;
+	for (const Polygon2D *polygon : painted) {
+		for (const Vector<Vector2> &outline : _get_painted_outlines(polygon)) {
+			_add_outline(outline, polygon->get_transform(), outlines);
+		}
+	}
+
+	Vector<Ref<Shape2D>> shapes;
+	for (const Vector<Vector2> &outline : outlines) {
+		if (Math::is_zero_approx(_get_area(outline)) || _is_crossing_itself(outline)) {
+			continue; // As in `_check_body()`.
+		}
+		for (const Vector<Vector2> &points : Geometry2D::decompose_polygon_in_convex(outline)) {
+			Ref<ConvexPolygonShape2D> convex;
+			convex.instantiate();
+			convex->set_points(points);
+			shapes.push_back(convex);
+		}
+	}
+	return shapes;
+}
+
 static bool _is_on_grid(const Vector<Vector2> &p_outline) {
 	for (const Vector2 &point : p_outline) {
 		const Vector2 cell = point / MERGE_GRID;
@@ -1130,6 +1156,7 @@ void CollisionChunk2D::_release_body(StaticBody2D *p_body) {
 		// The physics server refuses it now. Static, because the chunk may be gone by then.
 		callable_mp_static(&CollisionChunk2D::_release_late_body).call_deferred(p_body->get_instance_id());
 	} else {
+		p_body->set_chunk_shapes({});
 		p_body->set_chunk_hook(Callable());
 	}
 }
@@ -1140,15 +1167,67 @@ void CollisionChunk2D::_release_late_body(ObjectID p_body) {
 		return;
 	}
 	if (body->is_inside_tree()) {
-		// A build may have taken it in again since then.
+		// A chunk may have taken it in again since then, or follows its painted outline.
 		for (const Node *node : body->get_tree()->get_nodes_in_group(COLLISION_CHUNKS_GROUP)) {
 			const CollisionChunk2D *chunk = Object::cast_to<CollisionChunk2D>(node);
-			if (chunk && chunk->merged.has(p_body)) {
+			if (chunk && (chunk->merged.has(p_body) || chunk->painted_walls.has(p_body))) {
 				return;
 			}
 		}
 	}
+	body->set_chunk_shapes({});
 	body->set_chunk_hook(Callable());
+}
+
+// It leaves the merge without `bake()`. What is only painted stays solid too.
+void CollisionChunk2D::_release_changed_body(StaticBody2D *p_body) {
+	_release_body(p_body);
+	if (painted_baked && !Engine::get_singleton()->is_editor_hint()) {
+		painted_walls.insert(p_body->get_instance_id(), PaintedWall());
+		_queue_painted_update();
+	}
+}
+
+void CollisionChunk2D::_queue_painted_update() {
+	if (!is_painted_update_queued) {
+		is_painted_update_queued = true;
+		// Before the next physics step, as a build. The physics server may refuse new shapes now.
+		callable_mp(this, &CollisionChunk2D::_deferred_painted_update).call_deferred();
+	}
+}
+
+void CollisionChunk2D::_deferred_painted_update() {
+	is_painted_update_queued = false;
+	_update_painted_walls();
+	_apply_waiting_shapes();
+}
+
+// Only the shapes of the changed walls are made again, the chunk is not built.
+void CollisionChunk2D::_update_painted_walls() {
+	LocalVector<ObjectID> gone;
+	for (KeyValue<ObjectID, PaintedWall> &E : painted_walls) {
+		StaticBody2D *body = ObjectDB::get_instance<StaticBody2D>(E.key);
+		if (!body) {
+			gone.push_back(E.key);
+			continue;
+		}
+		if (!E.value.is_changed) {
+			continue;
+		}
+		body->set_chunk_hook(callable_mp(this, &CollisionChunk2D::_on_body_changed), false);
+		if (!body->is_inside_tree()) {
+			continue; // Its polygons report when they are back.
+		}
+		E.value.is_changed = false;
+		const uint32_t painted_hash = _hash_painted(body);
+		if (E.value.painted_hash != painted_hash) {
+			E.value.painted_hash = painted_hash;
+			body->set_chunk_shapes(_make_painted_shapes(body));
+		}
+	}
+	for (const ObjectID &id : gone) {
+		painted_walls.erase(id);
+	}
 }
 
 // All walls with this key have their own collider again.
@@ -1164,7 +1243,7 @@ void CollisionChunk2D::_release_kind(const ChunkBodyKey &p_key, const Skip &p_sk
 		skipped.insert(id, p_skip);
 		StaticBody2D *body = ObjectDB::get_instance<StaticBody2D>(id);
 		if (body) {
-			_release_body(body);
+			_release_changed_body(body);
 		}
 	}
 }
@@ -1200,19 +1279,21 @@ void CollisionChunk2D::_follow_parent() {
 
 // The shapes of a merged body rest. Another chunk that had it gives it up.
 void CollisionChunk2D::_take_body(StaticBody2D *p_body, const Vector<Node *> &p_chunks) {
-	if (p_body->is_chunk_resting()) {
-		for (Node *node : p_chunks) {
-			CollisionChunk2D *chunk = Object::cast_to<CollisionChunk2D>(node);
-			if (chunk && chunk != this) {
-				chunk->_drop_body(p_body->get_instance_id(), SKIP_REASON_OTHER_CHUNK);
-			}
+	for (Node *node : p_chunks) {
+		CollisionChunk2D *chunk = Object::cast_to<CollisionChunk2D>(node);
+		if (chunk && chunk != this) {
+			chunk->_drop_body(p_body->get_instance_id(), SKIP_REASON_OTHER_CHUNK);
 		}
 	}
+	p_body->set_chunk_shapes({});
 	p_body->set_chunk_hook(callable_mp(this, &CollisionChunk2D::_on_body_changed));
 }
 
 // Its kind is built again without it. Only `bake()` takes it in again.
 void CollisionChunk2D::_drop_body(ObjectID p_body, SkipReason p_reason) {
+	if (p_reason == SKIP_REASON_OTHER_CHUNK && painted_walls.erase(p_body)) {
+		skipped.insert(p_body, { p_reason, SKIP_DETAIL_NONE });
+	}
 	const MergedWall *wall = merged.getptr(p_body);
 	if (wall) {
 		changed_kinds.insert(wall->key);
@@ -1233,7 +1314,14 @@ void CollisionChunk2D::_release_all() {
 			_release_body(body);
 		}
 	}
+	for (const KeyValue<ObjectID, PaintedWall> &E : painted_walls) {
+		StaticBody2D *body = ObjectDB::get_instance<StaticBody2D>(E.key);
+		if (body) {
+			_release_body(body);
+		}
+	}
 	_apply_waiting_shapes();
+	painted_walls.clear();
 	merged.clear();
 	skipped.clear();
 	changed_kinds.clear();
@@ -1264,6 +1352,15 @@ bool CollisionChunk2D::_is_in_place(const StaticBody2D *p_body, const Transform2
 
 void CollisionChunk2D::_on_body_changed(Object *p_body, int p_change) {
 	StaticBody2D *body = Object::cast_to<StaticBody2D>(p_body);
+	PaintedWall *painted_wall = body ? painted_walls.getptr(body->get_instance_id()) : nullptr;
+	if (painted_wall) {
+		// Every other change reaches its collider by itself.
+		if (p_change == CollisionObject2D::CHUNK_CHANGE_PAINTED) {
+			painted_wall->is_changed = true;
+			_queue_painted_update();
+		}
+		return;
+	}
 	const MergedWall *wall = body ? merged.getptr(body->get_instance_id()) : nullptr;
 	if (!wall) {
 		return;
@@ -1285,7 +1382,7 @@ void CollisionChunk2D::_on_body_changed(Object *p_body, int p_change) {
 		return;
 	}
 
-	_release_body(body);
+	_release_changed_body(body);
 	_drop_body(body->get_instance_id(), SKIP_REASON_CHANGED);
 }
 
@@ -1313,6 +1410,7 @@ void CollisionChunk2D::_deferred_build() {
 	} else {
 		_build_changed_kinds();
 	}
+	_update_painted_walls();
 	_apply_waiting_shapes();
 	is_built = true;
 	queue_redraw();
@@ -1331,6 +1429,8 @@ void CollisionChunk2D::_deferred_build() {
 
 void CollisionChunk2D::_build_all() {
 	const HashMap<ObjectID, MergedWall> old_merged(merged);
+	const HashMap<ObjectID, PaintedWall> old_painted(painted_walls);
+	painted_walls.clear();
 	merged.clear();
 	skipped.clear();
 	changed_kinds.clear();
@@ -1357,6 +1457,12 @@ void CollisionChunk2D::_build_all() {
 		}
 	}
 	for (const KeyValue<ObjectID, MergedWall> &E : old_merged) {
+		StaticBody2D *body = merged.has(E.key) ? nullptr : ObjectDB::get_instance<StaticBody2D>(E.key);
+		if (body) {
+			_release_body(body);
+		}
+	}
+	for (const KeyValue<ObjectID, PaintedWall> &E : old_painted) {
 		StaticBody2D *body = merged.has(E.key) ? nullptr : ObjectDB::get_instance<StaticBody2D>(E.key);
 		if (body) {
 			_release_body(body);
@@ -1403,7 +1509,7 @@ void CollisionChunk2D::_build_changed_kinds() {
 		}
 		for (const Wall &wall : walls) {
 			if (!merged.has(wall.body->get_instance_id())) {
-				_release_body(wall.body); // Without the lost wall, merging saves nothing.
+				_release_changed_body(wall.body); // Without the lost wall, merging saves nothing.
 			}
 		}
 	}
