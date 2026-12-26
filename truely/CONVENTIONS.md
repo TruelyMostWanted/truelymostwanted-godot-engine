@@ -125,9 +125,9 @@ For every singleton the C# generator creates two types (`modules/mono/editor/bin
   - Issue #1 -> `01-feature-resource-paths-retrieval`
   - Issue #3 -> `03-feature-path-prefix-server`
   - Issue #123 -> `123-feature-...`
-  - `<kind>` follows the issue type: `feature`, `bug`; for tasks `code`, `art`, `ui`, `files`, `bugfix`.
+  - `<kind>` follows the issue type, for example `feature`, `bug`, `bugfix`, `files`. A task of a feature has no branch of its own.
 - The test project folder and the wiki guide are named after the topic, not the branch. Example: guide `Path-Prefixes`, folder `res://path-prefixes/` (Example + Test, see `FEATURE-WORKFLOW.md` 4.5).
-- Feature branches start from `truely-godot-engine`, task branches (only in features begun with them) from their feature branch. A feature branch is never deleted, a task branch goes after its merge (`FEATURE-WORKFLOW.md` 2.5).
+- Feature branches start from `truely-godot-engine`. A feature branch is never deleted (`FEATURE-WORKFLOW.md` 2.5).
 - PR branches for contributions to Godot start from `master` (see `README.md`).
 
 ---
@@ -191,7 +191,7 @@ Every piece of work has an issue. The plan of a feature stands in its FEATURE is
 
 The template for every description is [`.github/PULL_REQUEST_TEMPLATE.md`](../.github/PULL_REQUEST_TEMPLATE.md): Changes, API, Tests, Measurements, Not in this PR. A PR shows the **result**. The issue stays the place for the plan.
 
-- **Task:** one commit on the feature branch, no pull request of its own. Features begun with task branches keep one pull request per task, `Task #<nr> of #<feature>`.
+- **Task:** one commit on the feature branch, no pull request of its own.
 - **Feature:** one pull request into `truely-godot-engine`, `Closes #<nr>`, a draft from the first task on. It says what was not compiled or not run, and lists what the common build must prove.
 - **Screenshots** come from the playtests and the wiki (`images/<page>/...` in the wiki repository).
   - Embed them with the full URL `https://raw.githubusercontent.com/wiki/TruelyMostWanted/truelymostwanted-godot-engine/images/<page>/<file>.png`.

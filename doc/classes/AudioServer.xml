@@ -80,6 +80,13 @@
 				Returns the name of the bus with the index [param bus_idx].
 			</description>
 		</method>
+		<method name="get_bus_output_mode" qualifiers="const">
+			<return type="int" enum="AudioServer.BusOutputMode" />
+			<param index="0" name="bus_idx" type="int" />
+			<description>
+				Returns how the bus at index [param bus_idx] is heard. If there is no bus with this index, an error is printed and [constant BUS_OUTPUT_MODE_AUTO] is returned.
+			</description>
+		</method>
 		<method name="get_bus_peak_volume_left_db" qualifiers="const">
 			<return type="float" />
 			<param index="0" name="bus_idx" type="int" />
@@ -310,6 +317,16 @@
 				Sets the name of the bus at index [param bus_idx] to [param name].
 			</description>
 		</method>
+		<method name="set_bus_output_mode">
+			<return type="void" />
+			<param index="0" name="bus_idx" type="int" />
+			<param index="1" name="mode" type="int" enum="AudioServer.BusOutputMode" />
+			<description>
+				Sets how the bus at index [param bus_idx] is heard: directly, through speakers, or both. The change is spread over one mix step, so it makes no click. The [code]Master[/code] bus is allowed too. If there is no bus with this index, or [param mode] is unknown, an error is printed and nothing changes.
+				The mode is saved in the [AudioBusLayout], but only if it is not [constant BUS_OUTPUT_MODE_AUTO]. A new mode emits [signal bus_output_mode_changed], but not [signal bus_layout_changed].
+				[b]Note:[/b] In the editor, the mode is saved, but every bus is heard directly.
+			</description>
+		</method>
 		<method name="set_bus_send">
 			<return type="void" />
 			<param index="0" name="bus_idx" type="int" />
@@ -396,6 +413,13 @@
 				Emitted when an audio bus is added, deleted, or moved, and when the whole layout is replaced with [method set_bus_layout].
 			</description>
 		</signal>
+		<signal name="bus_output_mode_changed">
+			<param index="0" name="bus_index" type="int" />
+			<param index="1" name="mode" type="int" enum="AudioServer.BusOutputMode" />
+			<description>
+				Emitted when [method set_bus_output_mode] gives the audio bus at [param bus_index] another mode. [param mode] is the new one. It is not emitted if the bus already has this mode. When a whole layout is loaded, only [signal bus_layout_changed] is emitted.
+			</description>
+		</signal>
 		<signal name="bus_renamed">
 			<param index="0" name="bus_index" type="int" />
 			<param index="1" name="old_name" type="StringName" />
@@ -420,6 +444,7 @@
 		</constant>
 		<constant name="PLAYBACK_TYPE_DEFAULT" value="0" enum="PlaybackType" experimental="">
 			The playback will be considered of the type declared at [member ProjectSettings.audio/general/default_playback_type].
+			[b]Note:[/b] On the web, a sound is played as a stream instead of a sample if its way to the [code]Master[/code] bus meets a speaker, or a bus that is not [constant BUS_OUTPUT_MODE_AUTO]. This also works if the sound started before the speaker. It goes on at its position.
 		</constant>
 		<constant name="PLAYBACK_TYPE_STREAM" value="1" enum="PlaybackType" experimental="">
 			Force the playback to be considered as a stream.
@@ -431,6 +456,24 @@
 		</constant>
 		<constant name="PLAYBACK_TYPE_MAX" value="3" enum="PlaybackType" experimental="">
 			Represents the size of the [enum PlaybackType] enum.
+		</constant>
+		<constant name="BUS_OUTPUT_MODE_AUTO" value="0" enum="BusOutputMode">
+			The bus is heard directly, until a speaker of this bus is switched on. Then it is heard only through the speakers.
+		</constant>
+		<constant name="BUS_OUTPUT_MODE_DIRECT_AND_SPEAKERS" value="1" enum="BusOutputMode">
+			The bus is heard directly and through the speakers.
+		</constant>
+		<constant name="BUS_OUTPUT_MODE_SPEAKERS_ONLY" value="2" enum="BusOutputMode">
+			The bus is heard only through speakers. Without one it is silent.
+		</constant>
+		<constant name="STEREO_SIDE_BOTH" value="0" enum="StereoSide">
+			A speaker with a place plays both sides of its bus as one signal: half of left plus half of right. With surround, center, rear and side are added to left and right with a factor of [code]0.707[/code] before that. The bass channel is left out, because a speaker feeds it by itself.
+		</constant>
+		<constant name="STEREO_SIDE_LEFT" value="1" enum="StereoSide">
+			A speaker with a place plays only the left side of its bus.
+		</constant>
+		<constant name="STEREO_SIDE_RIGHT" value="2" enum="StereoSide">
+			A speaker with a place plays only the right side of its bus.
 		</constant>
 	</constants>
 </class>

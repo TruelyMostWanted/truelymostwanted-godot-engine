@@ -112,6 +112,9 @@ class EditorAudioBus : public PanelContainer {
 	Button *solo = nullptr;
 	Button *mute = nullptr;
 	Button *bypass = nullptr;
+	// Speaker sign, only visible when the output mode is not automatic.
+	MenuButton *output_sign = nullptr;
+	PopupMenu *output_popup = nullptr;
 
 	Tree *effects = nullptr;
 
@@ -134,6 +137,9 @@ class EditorAudioBus : public PanelContainer {
 	void _solo_toggled();
 	void _mute_toggled();
 	void _bypass_toggled();
+	void _output_mode_selected(int p_mode);
+	void _add_output_modes(PopupMenu *p_popup);
+	void _update_output_mode();
 	void _send_selected(int p_which);
 	void _effect_edited();
 	void _effect_add(int p_which);

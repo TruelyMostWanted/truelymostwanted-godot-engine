@@ -1,7 +1,7 @@
 name: "Finalize"
 description: "Leftovers, docs, release line and the end report. Closes the feature."
-title: "FINALIZE 🏁 Finalize "
-labels: ["type: finalize"]
+title: "FINALIZE 🎯 Finalize "
+labels: ["task: finalize"]
 body:
   - type: markdown
     attributes:
@@ -34,7 +34,7 @@ body:
       label: "Checklist"
       value: |
         - [ ] Every task of the feature is closed
-        - [ ] Every `REQ-n` is proven
+        - [ ] Every requirement is proven
         - [ ] No leftovers: debug prints, TODO, dead code, unused assets
         - [ ] Class pages, guide, class reference and glossary match the code
         - [ ] Line for the release notes
