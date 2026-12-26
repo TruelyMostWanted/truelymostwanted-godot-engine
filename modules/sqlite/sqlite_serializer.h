@@ -41,7 +41,8 @@
 // the type comes from the call, never from the table. The caller opens the database; the table name is the argument. A list
 // of objects inside a record is its own table `<table>.<variable>` with a `parent` column, an object inside is spread into
 // columns (`reward.gold`), a value with parts gets one column per part (`grid_size.x`). One write runs in one SAVEPOINT and
-// replaces the rows of the table and of its inner tables.
+// replaces the rows of the table and of its inner tables. The `request_` calls start a data job of `LoadRequest` (#919) in a
+// transaction of its own: every other call on the database is busy until that is committed or rolled back.
 class SQLiteSerializer : public Object {
 	GDCLASS(SQLiteSerializer, Object);
 

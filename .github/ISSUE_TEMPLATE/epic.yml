@@ -1,6 +1,6 @@
 name: "Epic"
 description: "One big thing, always split into at least two features. No tasks of its own."
-title: "EPIC 🧩 Support "
+title: "🧩 Support "
 labels: ["type: epic"]
 body:
   - type: markdown

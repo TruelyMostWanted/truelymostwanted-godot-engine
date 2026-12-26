@@ -41,6 +41,12 @@
 #include "core/io/text_file.h"
 #include "core/io/text_values.h"
 #include "core/object/class_db.h"
+#include "core/object/message_queue.h"
+#include "core/os/os.h"
+#include "scene/main/load_request_data.h"
+#include "scene/main/node.h"
+#include "scene/main/scene_tree.h"
+#include "tests/core/io/test_failed_saves.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -693,6 +699,493 @@ TEST_CASE("[XML] Invalid UTF-8 in a text reads like Godot reads it") {
 	CHECK(Dictionary(records[0])["v"] == String::utf8("a\xFF\xC3"
 													  "b"));
 	CHECK(Dictionary(records[0])["w"] == String::utf8("calf\xC3\xA9"));
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[XML] A save that fails leaves the old file as it was") {
+	TestFailedSaves::check_failed_writer("failed_save.xml", Dictionary{ { "id", 1 }, { "name", "sword" } }, [](const String &p_path) {
+		return XMLWriter::open(p_path);
+	});
+}
+
+// ---- Requests: the data job of `LoadRequest` (#919) ----
+
+static void _frame() {
+	SceneTree::get_singleton()->emit_signal(SNAME("process_frame"));
+	MessageQueue::get_singleton()->flush();
+}
+
+// Frames until the request ends; false if it does not.
+static bool _wait(const Ref<LoadRequest> &p_request) {
+	for (int frame = 0; frame < 20000 && p_request->is_running(); frame++) {
+		_frame();
+		OS::get_singleton()->delay_usec(100);
+	}
+	return !p_request->is_running();
+}
+
+// Like _wait(), and counts how often the progress rose before the end.
+static int _count_progress(const Ref<LoadRequest> &p_request) {
+	int rises = 0;
+	float ratio = p_request->get_ratio();
+	for (int frame = 0; frame < 20000 && p_request->is_running(); frame++) {
+		_frame();
+		if (p_request->is_running()) {
+			CHECK(p_request->get_ratio() >= ratio);
+			rises += p_request->get_ratio() > ratio ? 1 : 0;
+			ratio = p_request->get_ratio();
+		}
+	}
+	return rises;
+}
+
+static Array _numbered_records(int p_count) {
+	Array records;
+	for (int idx = 0; idx < p_count; idx++) {
+		records.push_back(Dictionary{ { "id", idx }, { "name", "sword" } });
+	}
+	return records;
+}
+
+// 0: the steps of a build without threads, 1: worker, 2: also builds on the worker.
+static bool _set_request_mode(int p_mode) {
+#ifdef THREADS_ENABLED
+	DataRequests::set_use_worker(p_mode > 0);
+	return true;
+#else
+	return p_mode == 0;
+#endif
+}
+
+TEST_CASE("[SceneTree][XML] Request: 100,000 records are saved and loaded in order, the progress rises in steps (REQ-12, REQ-13, REQ-14)") {
+	const String path = TestUtils::get_temp_path("request_many.xml");
+	_set_request_mode(0);
+	const Ref<LoadRequest> save = XMLSerializer::request_serialize_to_file(path, _numbered_records(100000));
+	CHECK(save->get_kind() == LoadRequest::KIND_DATA_WRITE);
+	CHECK(save->get_total_count() == 100000);
+	CHECK(_count_progress(save) > 1);
+	REQUIRE(save->is_finished());
+	CHECK(save->get_completed_count() == 100000);
+
+	Array target;
+	const Ref<LoadRequest> load = XMLDeserializer::request_deserialize_from_file_into(path, target);
+	CHECK(load->get_kind() == LoadRequest::KIND_DATA_READ);
+	CHECK(_count_progress(load) > 2);
+	REQUIRE(load->is_finished());
+	CHECK(load->get_completed_count() == 100000);
+	REQUIRE(target.size() == 100000);
+	int misplaced = 0;
+	for (int idx = 0; idx < target.size(); idx++) {
+		misplaced += String(Dictionary(target[idx])["id"]) == itos(idx) ? 0 : 1;
+	}
+	CHECK(misplaced == 0);
+	_set_request_mode(1);
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[SceneTree][XML] Request: the same files and objects as a direct call, with the values of the call (REQ-23)") {
+	_register_classes();
+	const String path = TestUtils::get_temp_path("request_items.xml");
+	const String layout_path = XMLSerializer::get_layout_path(path, String());
+	for (int mode = 0; mode < 3 && _set_request_mode(mode); mode++) {
+		CAPTURE(mode);
+		Array items;
+		for (int idx = 0; idx < 5; idx++) {
+			Ref<XMLTestItem> item;
+			item.instantiate();
+			item->set_id(idx + 1);
+			item->set_position(Vector2(idx, 2.5));
+			item->set_tags({ "a,b", "c" });
+			items.push_back(item);
+		}
+		REQUIRE(XMLSerializer::serialize_to_file(path, items) == OK);
+		const Vector<uint8_t> bytes = FileAccess::get_file_as_bytes(path);
+		const Vector<uint8_t> layout_bytes = FileAccess::get_file_as_bytes(layout_path);
+		REQUIRE_FALSE(bytes.is_empty());
+		REQUIRE_FALSE(layout_bytes.is_empty());
+		DirAccess::remove_absolute(path);
+		DirAccess::remove_absolute(layout_path);
+
+		const Ref<LoadRequest> save = XMLSerializer::request_serialize_to_file(path, items);
+		CHECK(save->is_running());
+		Ref<XMLTestItem>(items[0])->set_id(99);
+		items.clear();
+		REQUIRE(_wait(save));
+		CHECK(save->is_finished());
+		CHECK(FileAccess::get_file_as_bytes(path) == bytes);
+		CHECK(FileAccess::get_file_as_bytes(layout_path) == layout_bytes);
+		CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+		CHECK_FALSE(FileAccess::exists(layout_path + ".tmp"));
+
+		Ref<XMLOptions> options;
+		options.instantiate();
+		options->set_build_on_worker(mode == 2);
+		Array target(Array(), Variant::OBJECT, "XMLTestItem", Variant());
+		const Ref<LoadRequest> load = XMLDeserializer::request_deserialize_from_file_into(path, target, options);
+		CHECK(target.is_empty());
+		REQUIRE(_wait(load));
+		CHECK(load->is_finished());
+		REQUIRE(target.size() == 5);
+		for (int idx = 0; idx < 5; idx++) {
+			const Ref<XMLTestItem> item = target[idx];
+			REQUIRE(item.is_valid());
+			CHECK(item->get_id() == idx + 1);
+			CHECK(item->get_position() == Vector2(idx, 2.5));
+			CHECK(item->get_tags() == PackedStringArray({ "a,b", "c" }));
+		}
+		DirAccess::remove_absolute(path);
+		DirAccess::remove_absolute(layout_path);
+	}
+	_set_request_mode(1);
+}
+
+TEST_CASE("[SceneTree][XML] Request: loads into a typed dictionary and into one object, the warnings count all records") {
+	_register_classes();
+	const String path = TestUtils::get_temp_path("request_targets.xml");
+	Dictionary entries(Dictionary(), Variant::STRING, StringName(), Variant(), Variant::OBJECT, "XMLTestItem", Variant());
+	const Dictionary prototype = entries.duplicate();
+	for (int idx = 0; idx < 3; idx++) {
+		Ref<XMLTestItem> item;
+		item.instantiate();
+		item->set_id(idx + 1);
+		entries["entry" + itos(idx)] = item;
+	}
+	REQUIRE(XMLSerializer::serialize_to_file(path, entries) == OK);
+	Dictionary target = prototype.duplicate();
+	target["old"] = entries["entry0"];
+	Ref<LoadRequest> load = XMLDeserializer::request_deserialize_from_file_into(path, target);
+	REQUIRE(_wait(load));
+	CHECK(load->is_finished());
+	REQUIRE(target.size() == 3);
+	for (int idx = 0; idx < 3; idx++) {
+		CHECK(String(target.get_key_at_index(idx)) == "entry" + itos(idx));
+		const Ref<XMLTestItem> item = target.get_value_at_index(idx);
+		REQUIRE(item.is_valid());
+		CHECK(item->get_id() == idx + 1);
+	}
+
+	REQUIRE(XMLSerializer::serialize_to_file(path, entries["entry2"]) == OK);
+	Ref<XMLTestItem> object;
+	object.instantiate();
+	load = XMLDeserializer::request_deserialize_from_file_into(path, object);
+	REQUIRE(_wait(load));
+	CHECK(load->is_finished());
+	CHECK(object->get_id() == 3);
+
+	TestFailedSaves::store_text(path, "<items><record id=\"1\"/><record id=\"2\"/><record id=\"3\"/></items>");
+	const Array items(Array(), Variant::OBJECT, "XMLTestItem", Variant());
+	const Ref<DataResult> direct = XMLDeserializer::try_deserialize_from_file_into(path, items.duplicate());
+	load = XMLDeserializer::request_deserialize_from_file_into(path, items);
+	REQUIRE(_wait(load));
+	CHECK(items.size() == 3);
+	const PackedStringArray warnings = load->get_result()->get_warnings();
+	CHECK(warnings.has("variable \"label\" missing in 3 records"));
+	CHECK(warnings == direct->get_warnings());
+	DirAccess::remove_absolute(path);
+	DirAccess::remove_absolute(XMLSerializer::get_layout_path(path, String()));
+}
+
+TEST_CASE("[SceneTree][XML] Request: a load that fails keeps the target and names the line or the variable (REQ-19, REQ-28, REQ-43)") {
+	_register_classes();
+	const String path = TestUtils::get_temp_path("request_broken.xml");
+	for (int mode = 0; mode < 3 && _set_request_mode(mode); mode++) {
+		CAPTURE(mode);
+		Ref<XMLOptions> options;
+		options.instantiate();
+		options->set_build_on_worker(mode == 2);
+		ERR_PRINT_OFF;
+		TestFailedSaves::store_text(path, "<a>\n<b>\n</a>");
+		Array target = { 7 };
+		Ref<LoadRequest> load = XMLDeserializer::request_deserialize_from_file_into(path, target, options);
+		REQUIRE(_wait(load));
+		CHECK(load->get_error() == ERR_PARSE_ERROR);
+		CHECK(load->get_result()->get_error_line() == 3);
+		CHECK(target == Array({ 7 }));
+
+		load = XMLDeserializer::request_deserialize_from_file_into(path + ".missing", target, options);
+		REQUIRE(_wait(load));
+		CHECK(load->get_error() == ERR_FILE_NOT_FOUND);
+		CHECK(load->get_result()->get_error_message().contains(path + ".missing"));
+		CHECK(target == Array({ 7 }));
+
+		// The second record does not fit.
+		TestFailedSaves::store_text(path, "<items><record id=\"1\"/><record id=\"x\"/></items>");
+		Array items(Array(), Variant::OBJECT, "XMLTestItem", Variant());
+		Ref<XMLTestItem> item;
+		item.instantiate();
+		items.push_back(item);
+		load = XMLDeserializer::request_deserialize_from_file_into(path, items, options);
+		REQUIRE(_wait(load));
+		CHECK(load->get_error() == ERR_INVALID_DATA);
+		CHECK(load->get_result()->get_error_variable() == "[1].id");
+		REQUIRE(items.size() == 1);
+		CHECK(items[0] == Variant(item));
+
+		// One record in the attributes of the top element is no list.
+		TestFailedSaves::store_text(path, "<data id=\"5\" label=\"axe\"/>");
+		load = XMLDeserializer::request_deserialize_from_file_into(path, items, options);
+		REQUIRE(_wait(load));
+		CHECK(load->get_error() == ERR_INVALID_DATA);
+		CHECK(XMLDeserializer::try_deserialize_from_file_into(path, items, options)->get_error() == ERR_INVALID_DATA);
+		REQUIRE(items.size() == 1);
+		CHECK(items[0] == Variant(item));
+
+		// The third variable of the object does not fit, the first two do.
+		TestFailedSaves::store_text(path, "<item id=\"5\" label=\"axe\" position=\"abc\"/>");
+		item->set_id(1);
+		load = XMLDeserializer::request_deserialize_from_file_into(path, item, options);
+		REQUIRE(_wait(load));
+		ERR_PRINT_ON;
+		CHECK(load->get_error() == ERR_INVALID_DATA);
+		CHECK(load->get_result()->get_error_variable() == "position");
+		CHECK(item->get_id() == 1);
+		CHECK(item->get_label() == "torch");
+	}
+	_set_request_mode(1);
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[SceneTree][XML] REQ-28: a wrong value fails with the line of its record, in a request and in a direct load") {
+	_register_classes();
+	const String path = TestUtils::get_temp_path("record_lines.xml");
+	const Array items(Array(), Variant::OBJECT, "XMLTestItem", Variant());
+	Array numbers;
+	numbers.set_typed(Variant::INT, StringName(), Variant());
+	Dictionary dictionary;
+	dictionary.set_typed(Variant::STRING, StringName(), Variant(), Variant::OBJECT, "XMLTestItem", Variant());
+	Ref<XMLTestItem> object;
+	object.instantiate();
+	struct Case {
+		const char *name; // The entry, or empty.
+		const char *text;
+		Variant target;
+		const char *variable;
+		int line;
+	};
+	const Case cases[] = {
+		{ "", "<!-- Items -->\n<items>\n<record id=\"1\"/>\n\n<!-- Here -->\n<record\n  label=\"b\"\n  id=\"x\"/>\n<record id=\"3\"/>\n</items>\n", items, "[1].id", 6 },
+		{ "items", "<items><record><id>1</id></record>\n<record>\n<id>x</id>\n</record></items>\n", items, "[1].id", 2 },
+		{ "", "<numbers>\n<record value=\"1\"/>\n<record value=\"x\"/>\n</numbers>\n", numbers, "[1]", 3 },
+		{ "", "<shop>\n<record key=\"a\" id=\"1\"/>\n\n<record key=\"b.c\" id=\"x\"/>\n</shop>\n", dictionary, "[b.c].id", 4 },
+		// The last one of a repeated key counts, and its line.
+		{ "", "<shop>\n<record key=\"a\" id=\"1\"/>\n<record key=\"b\" id=\"2\"/>\n<record key=\"a\" id=\"x\"/>\n</shop>\n", dictionary, "[a].id", 4 },
+		// An entry without a key.
+		{ "", "<shop>\n<record key=\"a\" id=\"1\"/>\n<record id=\"2\"/>\n</shop>\n", dictionary, "", 3 },
+		{ "", "<!-- One object -->\n\n<item\n  label=\"axe\"\n  id=\"x\"/>\n", object, "id", 3 },
+		{ "", "\n<item>\n<label>axe</label>\n<id>x</id>\n</item>\n", object, "id", 2 },
+	};
+	for (const Case &c : cases) {
+		CAPTURE(c.text);
+		TestFailedSaves::store_text(path, c.text);
+		const Ref<XMLOptions> options = _named(c.name);
+		const Ref<DataResult> direct = XMLDeserializer::try_deserialize_from_file_into(path, c.target, options);
+		CHECK(direct->get_error() == ERR_INVALID_DATA);
+		CHECK(direct->get_error_line() == c.line);
+		CHECK(direct->get_error_variable() == c.variable);
+		CHECK(XMLDeserializer::try_deserialize_into(c.text, c.target, options)->get_error_line() == c.line);
+		if (c.target.get_type() != Variant::OBJECT) {
+			CHECK(XMLDeserializer::try_deserialize(c.text, c.target, options)->get_error_line() == c.line);
+		}
+		for (int mode = 0; mode < 3 && _set_request_mode(mode); mode++) {
+			CAPTURE(mode);
+			options->set_build_on_worker(mode == 2);
+			ERR_PRINT_OFF;
+			const Ref<LoadRequest> load = XMLDeserializer::request_deserialize_from_file_into(path, c.target, options);
+			REQUIRE(_wait(load));
+			ERR_PRINT_ON;
+			CHECK(load->get_error() == ERR_INVALID_DATA);
+			CHECK(load->get_result()->get_error_line() == c.line);
+			CHECK(load->get_result()->get_error_variable() == c.variable);
+		}
+	}
+	_set_request_mode(1);
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[SceneTree][XML] REQ-19: a wrong value leaves the target as it was, in a request and in a direct load") {
+	_register_classes();
+	const String path = TestUtils::get_temp_path("record_kept.xml");
+	Ref<XMLTestItem> item;
+	item.instantiate();
+	item->set_id(1);
+	Array items(Array(), Variant::OBJECT, "XMLTestItem", Variant());
+	items.push_back(item);
+	Dictionary dictionary;
+	dictionary.set_typed(Variant::STRING, StringName(), Variant(), Variant::OBJECT, "XMLTestItem", Variant());
+	dictionary["old"] = item;
+	const Pair<const char *, Variant> cases[] = {
+		{ "<items><record id=\"5\"/><record id=\"x\"/></items>", items },
+		{ "<items><record key=\"new\" id=\"5\"/><record key=\"old\" id=\"x\"/></items>", dictionary },
+		{ "<item id=\"5\" label=\"axe\" position=\"abc\"/>", item },
+	};
+	const auto check_kept = [&]() {
+		REQUIRE(items.size() == 1);
+		CHECK(items[0] == Variant(item));
+		REQUIRE(dictionary.size() == 1);
+		CHECK(dictionary["old"] == Variant(item));
+		CHECK(item->get_id() == 1);
+		CHECK(item->get_label() == "torch");
+	};
+	for (const Pair<const char *, Variant> &c : cases) {
+		CAPTURE(c.first);
+		TestFailedSaves::store_text(path, c.first);
+		CHECK(XMLDeserializer::try_deserialize_from_file_into(path, c.second)->get_error() == ERR_INVALID_DATA);
+		check_kept();
+		for (int mode = 0; mode < 3 && _set_request_mode(mode); mode++) {
+			CAPTURE(mode);
+			const Ref<XMLOptions> options = _named(String());
+			options->set_build_on_worker(mode == 2);
+			ERR_PRINT_OFF;
+			const Ref<LoadRequest> load = XMLDeserializer::request_deserialize_from_file_into(path, c.second, options);
+			REQUIRE(_wait(load));
+			ERR_PRINT_ON;
+			CHECK(load->get_error() == ERR_INVALID_DATA);
+			check_kept();
+		}
+	}
+	_set_request_mode(1);
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[SceneTree][XML] Request: a canceled load or save changes nothing (REQ-18, REQ-20, REQ-43)") {
+	_register_classes();
+	const String path = TestUtils::get_temp_path("request_cancel.xml");
+	REQUIRE(XMLSerializer::serialize_to_file(path, _numbered_records(20000)) == OK);
+	const Vector<uint8_t> bytes = FileAccess::get_file_as_bytes(path);
+	_set_request_mode(0); // Without threads a frame does a part of the work: the cancel comes in the middle.
+	Array list = { 7 };
+	Dictionary dictionary = { { "old", 7 } };
+	Ref<XMLTestItem> object;
+	object.instantiate();
+	for (const Variant &target : { Variant(list), Variant(dictionary), Variant(object) }) {
+		const Ref<LoadRequest> load = XMLDeserializer::request_deserialize_from_file_into(path, target);
+		for (int frame = 0; frame < 20000 && target.get_type() == Variant::ARRAY && load->get_completed_count() == 0; frame++) {
+			_frame();
+		}
+		REQUIRE(load->is_running());
+		load->cancel();
+		for (int frame = 0; frame < 10; frame++) {
+			_frame();
+		}
+		CHECK(load->get_state() == LoadRequest::STATE_CANCELED);
+	}
+	CHECK(list == Array({ 7 }));
+	CHECK(dictionary.size() == 1);
+	CHECK(dictionary.has("old"));
+	CHECK(object->get_id() == 0);
+
+	const Ref<LoadRequest> save = XMLSerializer::request_serialize_to_file(path, _numbered_records(30000));
+	for (int frame = 0; frame < 20000 && save->get_completed_count() == 0; frame++) {
+		_frame();
+	}
+	REQUIRE(save->is_running());
+	CHECK(FileAccess::exists(path + ".tmp"));
+	save->cancel();
+	for (int frame = 0; frame < 10; frame++) {
+		_frame();
+	}
+	CHECK(save->get_state() == LoadRequest::STATE_CANCELED);
+	CHECK(FileAccess::get_file_as_bytes(path) == bytes);
+	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+	_set_request_mode(1);
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[SceneTree][XML] Request: a save that fails keeps the old file and says what failed (REQ-21)") {
+	const String path = TestUtils::get_temp_path("request_failed.xml");
+	for (int mode = 0; mode < 2 && _set_request_mode(mode); mode++) {
+		CAPTURE(mode);
+		// The second record cannot be written.
+		TestFailedSaves::store_text(path, "old");
+		Array records = _numbered_records(3);
+		records[1] = Dictionary{ { "v", String::chr(1) } };
+		ERR_PRINT_OFF;
+		const Ref<LoadRequest> halfway = XMLSerializer::request_serialize_to_file(path, records);
+		REQUIRE(_wait(halfway));
+		ERR_PRINT_ON;
+		CHECK(halfway->get_error() == ERR_INVALID_DATA);
+		CHECK(halfway->get_completed_count() < 3);
+		CHECK(halfway->get_result()->get_error_variable() == "v");
+		CHECK(TestFailedSaves::has_text(path, "old"));
+		CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+		DirAccess::remove_absolute(path);
+
+		// A folder cannot be replaced by a file.
+		REQUIRE(DirAccess::make_dir_recursive_absolute(path) == OK);
+		ERR_PRINT_OFF;
+		const Ref<LoadRequest> blocked = XMLSerializer::request_serialize_to_file(path, _numbered_records(3));
+		REQUIRE(_wait(blocked));
+		ERR_PRINT_ON;
+		CHECK(blocked->get_state() == LoadRequest::STATE_FAILED);
+		CHECK(blocked->get_result()->get_error_message().contains(path));
+		CHECK(DirAccess::exists(path));
+		CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+		DirAccess::remove_absolute(path);
+	}
+	_set_request_mode(1);
+}
+
+TEST_CASE("[SceneTree][XML] Request: a direct save of the same file is busy, the request ends as normal (REQ-48)") {
+	const String path = TestUtils::get_temp_path("request_busy.xml");
+	_set_request_mode(0);
+	const Ref<LoadRequest> save = XMLSerializer::request_serialize_to_file(path, _numbered_records(3));
+	ERR_PRINT_OFF;
+	CHECK(XMLSerializer::serialize_to_file(path, _numbered_records(1)) == ERR_BUSY);
+	ERR_PRINT_ON;
+	const Ref<DataResult> busy = XMLSerializer::try_serialize_to_file(path, _numbered_records(1));
+	CHECK(busy->get_error() == ERR_BUSY);
+	CHECK(busy->get_error_message().contains(path));
+	const Ref<XMLWriter> writer = XMLWriter::open(path);
+	CHECK(writer->write_record(Dictionary{ { "id", 9 } }) == ERR_BUSY);
+	CHECK(writer->close() == ERR_BUSY);
+	REQUIRE(_wait(save));
+	CHECK(save->is_finished());
+	CHECK(Array(XMLDeserializer::deserialize_from_file(path, Variant::ARRAY)).size() == 3);
+	CHECK(XMLSerializer::serialize_to_file(path, _numbered_records(1)) == OK);
+	_set_request_mode(1);
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[SceneTree][XML] Request: nodes of a load that is canceled or fails are freed (REQ-18, REQ-19)") {
+	const String path = TestUtils::get_temp_path("request_nodes.xml");
+	String records = "<items>";
+	for (int idx = 0; idx < 20000; idx++) {
+		records += String("<record process_priority=\"1\"/>\n");
+	}
+	const Dictionary by_name(Dictionary(), Variant::STRING, StringName(), Variant(), Variant::OBJECT, "Node", Variant());
+	_set_request_mode(0); // The first frames do a part of the work, for certain.
+	int before = 0;
+	for (int round = 0; round < 2; round++) { // The first round fills the caches.
+		before = ObjectDB::get_object_count();
+		TypedArray<Node> nodes;
+		TestFailedSaves::store_text(path, records + "</items>");
+		Ref<LoadRequest> request = XMLDeserializer::request_deserialize_from_file_into(path, nodes);
+		request->set_frame_budget_msec(1);
+		for (int frame = 0; frame < 100 && request->get_completed_count() == 0; frame++) {
+			_frame();
+		}
+		CHECK(request->is_running());
+		CHECK(request->get_completed_count() > 0);
+		request->cancel();
+		_frame();
+
+		ERR_PRINT_OFF;
+		TestFailedSaves::store_text(path, records + "<record process_priority=\"x\"/>" + "</items>");
+		request = XMLDeserializer::request_deserialize_from_file_into(path, nodes);
+		CHECK(_wait(request));
+		CHECK(request->get_error() == ERR_INVALID_DATA);
+		TestFailedSaves::store_text(path, "<data><entry key=\"a\" process_priority=\"1\"/><entry key=\"b\" process_priority=\"x\"/></data>");
+		request = XMLDeserializer::request_deserialize_from_file_into(path, by_name);
+		CHECK(_wait(request));
+		CHECK(request->get_error() == ERR_INVALID_DATA);
+		ERR_PRINT_ON;
+		request.unref();
+		_frame();
+		CHECK(nodes.is_empty());
+		CHECK(by_name.is_empty());
+	}
+	CHECK(ObjectDB::get_object_count() == before);
+	_set_request_mode(1);
 	DirAccess::remove_absolute(path);
 }
 

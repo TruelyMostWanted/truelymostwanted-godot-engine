@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VideoStreamPlaylist" inherits="VideoStream" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Several films that a video player shows one after the other.
+	</brief_description>
+	<description>
+		Holds films in an order, and says if this order is random, if the list repeats and if one film repeats. Use it for the intro of a game, or for a film made of several files. Choose it as [member VideoStreamPlayer.stream] and call [method VideoStreamPlayer.play], or turn on [member VideoStreamPlayer.autoplay].
+		The player opens the next film before it is needed, so there is no empty frame between two films. If it finds a [VideoStreamTransition] for them, it uses it, otherwise it cuts. Each film keeps its own subtitles.
+		An empty entry, a missing or broken file, and a playlist in the playlist give one error of the player each while playing, and the next film comes. The format of the film can add a line that says why. If the file of a film is already missing when a saved list is loaded, the list itself does not load, and the editor shows it empty: this is how Godot loads every resource. If no film is left, the player stops and emits [signal VideoStreamPlayer.finished].
+		A film tells its length only after it is opened, so the playlist has no length and no start times. If the list is edited while it plays, the film that plays goes on, and the next one comes from the new list.
+		[member VideoStreamPlayer.loop] is only for a single film. With a playlist it does nothing, use [member loop] and [member loop_track] instead.
+		[codeblocks]
+		[gdscript]
+		func _ready() -&gt; void:
+			var intro := VideoStreamPlaylist.new()
+			intro.add_stream(preload("res://films/studio.webm"))
+			intro.add_stream(preload("res://films/engine.webm"))
+			intro.add_stream(preload("res://films/story.ogv"))
+			intro.loop = false # An intro plays once.
+			$Player.stream = intro
+			$Player.play()
+		[/gdscript]
+		[csharp]
+		public override void _Ready()
+		{
+			var intro = new VideoStreamPlaylist();
+			intro.AddStream(stream: GD.Load&lt;VideoStream&gt;(path: "res://films/studio.webm"));
+			intro.AddStream(stream: GD.Load&lt;VideoStream&gt;(path: "res://films/engine.webm"));
+			intro.AddStream(stream: GD.Load&lt;VideoStream&gt;(path: "res://films/story.ogv"));
+			intro.Loop = false; // An intro plays once.
+			var player = GetNode&lt;VideoStreamPlayer&gt;(path: "Player");
+			player.Stream = intro;
+			player.Play();
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_stream">
+			<return type="void" />
+			<param index="0" name="stream" type="VideoStream" />
+			<description>
+				Adds [param stream] at the end. [code]null[/code] or another playlist gives an error and changes nothing.
+			</description>
+		</method>
+		<method name="find_stream" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="stream" type="VideoStream" />
+			<description>
+				Returns the index of [param stream], or [code]-1[/code] if it is not in the list. [code]null[/code] finds the first empty entry.
+			</description>
+		</method>
+		<method name="get_stream_name" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns a name for a label: the [member Resource.resource_name] of the film, else its file name without the ending, else an empty text. An index outside the list gives an error and returns an empty text.
+			</description>
+		</method>
+		<method name="insert_stream">
+			<return type="void" />
+			<param index="0" name="index" type="int" />
+			<param index="1" name="stream" type="VideoStream" />
+			<description>
+				Puts [param stream] at [param index]. The later ones move one place down. [param index] can be the number of films to add it at the end. Another index, [code]null[/code] or another playlist gives an error and changes nothing.
+			</description>
+		</method>
+		<method name="move_stream">
+			<return type="void" />
+			<param index="0" name="from" type="int" />
+			<param index="1" name="to" type="int" />
+			<description>
+				Moves the film at [param from] to [param to]. The ones between move by one place. An index outside the list gives an error and changes nothing.
+			</description>
+		</method>
+		<method name="remove_stream">
+			<return type="void" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Removes the film at [param index]. If it plays at the moment, it plays to its end. An index outside the list gives an error and changes nothing.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="loop" type="bool" setter="set_loop" getter="has_loop" default="true">
+			If [code]true[/code], the list has no end: after the last film comes the first one. With [member shuffle], each round has a new order. If [code]false[/code], the list ends after its last film, and the player emits [signal VideoStreamPlayer.finished]. [member loop_track] wins over it. If it changes while the list plays, it counts from the next change of the film on.
+		</member>
+		<member name="loop_track" type="bool" setter="set_loop_track" getter="has_loop_track" default="false">
+			If [code]true[/code], the film that plays starts again at its end, with a cut and without an empty frame. It wins over [member loop], so the list never ends. If it changes while a film plays, it counts at the end of this film.
+		</member>
+		<member name="shuffle" type="bool" setter="set_shuffle" getter="get_shuffle" default="false">
+			If [code]true[/code], the order is random, and each round has a new one. Each film comes once per round. The next film is never the same one by chance, also from one round to the next, if there is another film.
+		</member>
+		<member name="streams" type="VideoStream[]" setter="set_streams" getter="get_streams" default="[]">
+			The films, from first to last. In a script you get a copy, so use [method add_stream] and the other methods to change the list. A [code]null[/code] entry is kept and passed over while playing.
+		</member>
+	</members>
+</class>

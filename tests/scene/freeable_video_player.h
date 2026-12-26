@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  binary_record_request.h                                               */
+/*  freeable_video_player.h                                               */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -30,24 +30,51 @@
 
 #pragma once
 
-#include "core/io/data_result.h"
-#include "core/object/ref_counted.h"
-#include "scene/main/load_request.h"
+#include "scene/gui/video_stream_player.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
+#include "tests/test_macros.h"
 
-// The `request_` calls (#811, #859): one custom LoadRequest step with one unit. The worker part runs on a thread (a slice of the
-// main thread without threads); the main part follows on the main thread, because objects and nodes are built there unless
-// the options say `build_on_worker`. C++ only.
-class BinaryRecordRequestWork {
+// A player in the tree that a handler of its own signals may free. `Object` still writes into the object after
+// such a handler, so the memory stays until the end of the test. A game has no such memory: it uses `queue_free()`.
+class FreeableVideoPlayer {
+	alignas(VideoStreamPlayer) uint8_t memory[sizeof(VideoStreamPlayer)];
+	bool is_freed = false;
+
+	static void _on_error(void *p_self, const char *p_func, const char *p_file, int p_line, const char *p_error, const char *p_message, bool p_editor_notify, ErrorHandlerType p_type) {
+		if (String::utf8(p_error).contains(SIGNAL_ERROR)) {
+			static_cast<FreeableVideoPlayer *>(p_self)->signal_errors++;
+		}
+	}
+
 public:
-	// The outcome, set by run_worker() or run_main(); handed to LoadRequest.finish() on the main thread.
-	Ref<DataResult> result;
-	// True: run_main() follows on the main thread.
-	virtual bool run_worker() = 0;
-	virtual void run_main() {}
-	virtual ~BinaryRecordRequestWork() {}
-};
+	// The error of `Object` for one that is freed in its own signal.
+	static constexpr const char *SIGNAL_ERROR = "was freed or unreferenced while a signal is being emitted from it";
 
-namespace BinaryRecordRequest {
-// Takes ownership of `p_work`. `p_on_worker` false: everything runs on the main thread, deferred.
-Ref<LoadRequest> start(const String &p_name, BinaryRecordRequestWork *p_work, bool p_on_worker);
-} //namespace BinaryRecordRequest
+	VideoStreamPlayer *node = memnew_placement(memory, VideoStreamPlayer);
+	int signal_errors = 0;
+
+	// As `memdelete()`, but without giving the memory back.
+	void free() {
+		if (is_freed) {
+			return;
+		}
+		is_freed = true;
+		ErrorHandlerList handler;
+		handler.errfunc = _on_error;
+		handler.userdata = this;
+		add_error_handler(&handler);
+		if (predelete_handler(node)) {
+			node->~VideoStreamPlayer();
+		}
+		remove_error_handler(&handler);
+	}
+
+	FreeableVideoPlayer() {
+		SceneTree::get_singleton()->get_root()->add_child(node);
+	}
+
+	~FreeableVideoPlayer() {
+		free();
+	}
+};

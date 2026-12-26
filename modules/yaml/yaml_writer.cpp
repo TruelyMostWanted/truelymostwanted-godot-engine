@@ -32,6 +32,7 @@
 
 #include "core/io/dir_access.h"
 #include "core/object/class_db.h"
+#include "scene/main/load_request_data.h"
 
 namespace {
 
@@ -144,6 +145,7 @@ void YAMLWriter::_put(const String &p_text) {
 void YAMLWriter::_flush() {
 	if (file.is_valid() && buffer.size() > 0) {
 		file->store_buffer(buffer.ptr(), buffer.size());
+		written += buffer.size();
 		buffer.clear();
 	}
 }
@@ -302,6 +304,18 @@ Error YAMLWriter::_open(const String &p_path, const Ref<YAMLOptions> &p_options,
 Ref<YAMLWriter> YAMLWriter::open(const String &p_path, const Ref<YAMLOptions> &p_options) {
 	Ref<YAMLWriter> writer;
 	writer.instantiate();
+	if (DataRequests::is_writing(p_path)) {
+		writer->error = ERR_BUSY;
+		writer->error_message = DataRequests::get_busy_message(p_path);
+		return writer;
+	}
+	writer->_open(p_path, p_options, false);
+	return writer;
+}
+
+Ref<YAMLWriter> YAMLWriter::open_for_request(const String &p_path, const Ref<YAMLOptions> &p_options) {
+	Ref<YAMLWriter> writer;
+	writer.instantiate();
 	writer->_open(p_path, p_options, false);
 	return writer;
 }
@@ -403,7 +417,7 @@ Error YAMLWriter::_finish() {
 	return OK;
 }
 
-Error YAMLWriter::close() {
+Error YAMLWriter::close_temp() {
 	if (error != OK) {
 		return error;
 	}
@@ -416,20 +430,22 @@ Error YAMLWriter::close() {
 		return OK;
 	}
 	_flush();
-	const Error file_error = file->get_error();
-	file.unref();
-	if (file_error != OK && file_error != ERR_FILE_EOF) {
+	if (FileAccess::close_temp(file, temp_path, written) != OK) {
 		_fail(ERR_FILE_CANT_WRITE, vformat("Cannot write \"%s\".", temp_path));
-		return error;
-	}
-	// The rename replaces the old file in one step.
-	Ref<DirAccess> dir = DirAccess::create_for_path(path);
-	if (dir.is_null() || dir->rename(temp_path, path) != OK) {
-		_fail(ERR_FILE_CANT_WRITE, vformat("Cannot rename \"%s\" to \"%s\".", temp_path, path));
 		return error;
 	}
 	opened = false;
 	return OK;
+}
+
+Error YAMLWriter::close() {
+	if (!opened || close_temp() != OK || text_mode) {
+		return error;
+	}
+	if (FileAccess::replace_with_temp(temp_path, path) != OK) {
+		_fail(ERR_FILE_CANT_WRITE, vformat("Cannot rename \"%s\" to \"%s\".", temp_path, path));
+	}
+	return error;
 }
 
 String YAMLWriter::get_text() const {

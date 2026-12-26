@@ -84,9 +84,9 @@ struct DataTableRowRemap {
 	int32_t translate(int32_t p_id) const;
 };
 
-// The scan of a file on a worker thread (or in slices of a frame without threads): the indexing pass (counts the rows and
-// leaves the sparse row index in the reader) and the pass for a sort and a filter. The scan reads into private buffers and
-// touches no Object but its reader; one deferred call hands the result to the view. Internal.
+// The scan of a file on a worker thread (or in slices of a frame without threads): the indexing pass (counts the rows) and
+// the pass for a sort and a filter. The scan reads into private buffers and touches no Object but its own reader; one
+// deferred call hands the result to the view. While it runs, the view reads only the atomic values (`rows_done`). Internal.
 class DataTableViewScan : public RefCounted {
 	GDSOFTCLASS(DataTableViewScan, RefCounted);
 	friend class DataTableView;
@@ -109,7 +109,7 @@ private:
 	// The input (copied: the view may change while the scan runs).
 	String path;
 	Ref<DataLayout> layout;
-	Ref<DataTableReader> reader; // The index pass reads with the reader of the view; a view pass opens its own.
+	Ref<DataTableReader> reader; // Opened by the scan; the view takes over the one of a finished index pass.
 	int column_count = 0;
 	int sort_column = -1;
 	bool descending = false;
@@ -131,6 +131,7 @@ private:
 	bool opened = false;
 	bool second_pass = false; // Refining a text sort: reading the next bytes of the rows whose sort keys tie.
 	Error error = OK;
+	String error_message;
 	int64_t rows = 0;
 	// A text sort sorts by the first 8 bytes of the text; runs of rows that tie on them are refined in passes over the file:
 	// each pass reads the next `slice_step` bytes of the rows of the runs (a slice, zero padded), sorts the runs by it and
@@ -209,7 +210,7 @@ public:
 		STATE_INDEXING,
 		STATE_READY,
 		STATE_SCANNING,
-		STATE_ERROR, // The indexing failed: the view takes no page, edit or save; close() it.
+		STATE_ERROR, // The indexing failed: the rows before the broken one can be paged; no sort, edit or save.
 	};
 
 	static constexpr int DEFAULT_PAGE_SIZE = 1000; // One of the sizes of the paging bar; a page reads from the index entry (every 1024 rows) before it.
@@ -221,12 +222,13 @@ public:
 private:
 	String path;
 	Ref<DataLayout> layout;
-	Ref<DataTableReader> reader; // The page reader, main thread (the indexing scan uses it while the state is STATE_INDEXING).
+	Ref<DataTableReader> reader; // The page reader, main thread only.
 	uint64_t lost_time = 0; // The file when a read error closed it, or when it got another name.
 	int64_t lost_size = -1;
 	Ref<DataTable> table;
 	Ref<DataTable> scratch; // The rows of a page in file order.
 	State state = STATE_CLOSED;
+	String error_message; // Why open(), a page or the indexing failed.
 	bool read_only = false; // A CSV, JSON or Parquet file: paged, sorted, filtered and searched, never edited or saved.
 	bool keep_changes = false; // A read-only file whose edits stay in memory: somebody else writes it (#2227).
 	bool saving = false; // Between begin_save() and end_save().
@@ -234,7 +236,7 @@ private:
 	int32_t next_column_id = 0; // 0: no new column yet.
 	int page_size = DEFAULT_PAGE_SIZE;
 	int page = 0;
-	int32_t source_rows = 0; // The rows of the file.
+	int32_t source_rows = 0; // The rows of the file, those found so far in STATE_INDEXING and STATE_ERROR.
 	int32_t next_row_id = 0; // The id of the next inserted row.
 	bool identity = true; // The view is the rows of the file in order; else `view_ids` lists them.
 	LocalVector<int32_t> view_ids;
@@ -272,20 +274,23 @@ private:
 	// After a read error, which closes the reader.
 	void _replace_failed_reader();
 	void _start_index();
+	void _update_index();
+	void _fill_page(bool p_last);
 	void _start_view_scan();
 	void _scan_finished(const Ref<DataTableViewScan> &p_scan);
 	void _materialize();
 	void _rebuild_view();
 	void _commit_spec();
 	void _restore_spec();
-	Error _apply_view_after_index();
+	Error _apply_view_after_index(bool p_keep_page = false);
 	void _file_order(LocalVector<int32_t> &r_order) const;
 	int32_t _get_id(int p_view_row) const;
 	int _find_page_row(int32_t p_id) const;
 	void _sync_reader_columns();
 	void _sync_columns();
 	void _sync_key_column();
-	Error _fetch();
+	bool _has_scratch_columns() const;
+	Error _fetch(bool p_keep_same = false);
 	Error _check_editable() const;
 	void _compute_remap(const LocalVector<int32_t> &p_order, DataTableRowRemap &r_remap) const;
 	// The cells of a row of the file with the changes: other cells, other names and types of the columns.
@@ -305,12 +310,15 @@ public:
 	// True when the file is pageable and its estimate is above the budget (a budget of 0 never pages).
 	static bool needs_view(const String &p_path);
 
-	// Opens the file; the indexing runs in the background (state_changed). ERR_UNAVAILABLE: the format is not pageable (read
-	// the table whole). Errors of the file are the error code.
+	// Opens the file; the indexing runs in the background. While it does, the rows found so far can be paged and state_changed
+	// reports every growth. ERR_UNAVAILABLE: the format is not pageable (read the table whole). Errors of the file are the
+	// error code.
 	Error open(const String &p_path, const Ref<DataLayout> &p_layout = Ref<DataLayout>());
 	void close();
 	String get_path() const { return path; }
 	State get_state() const { return state; }
+	// C++ only: why open(), the last page or the indexing failed (`Line 12: ...`); the Tables dock shows it.
+	String get_error_message() const { return error_message; }
 	// True for a CSV, JSON or Parquet file: its edit calls and save() answer ERR_UNAVAILABLE. A .gdtable view is editable.
 	bool is_read_only() const { return read_only; }
 	bool is_loading() const { return state == STATE_INDEXING || state == STATE_SCANNING; }
@@ -322,11 +330,13 @@ public:
 	void set_threaded(bool p_threaded) { threaded = p_threaded; }
 	// C++ only (tests): the bytes of the texts a refining pass of a text sort holds (0: a quarter of the memory budget).
 	void set_refine_budget(int64_t p_bytes) { refine_budget = p_bytes; }
-	// Frame path: reads for up to `p_usec` and delivers a finished scan.
+	// What a frame does: takes over the rows the indexing found. Frame path: before that, reads for up to `p_usec` and delivers
+	// a finished scan.
 	void step(uint64_t p_usec = DataTableViewScan::FRAME_BUDGET_USEC);
 
 	void set_page_size(int p_size);
 	int get_page_size() const { return page_size; }
+	// A page beyond the rows (found so far) is an error, the page stays.
 	void set_page(int p_page);
 	int get_page() const { return page; }
 	int get_page_count() const;
@@ -342,6 +352,10 @@ public:
 	int get_sort_column() const { return sort_column; }
 	DataTable::SortOrder get_sort_order() const { return sort_order; }
 	String get_filter_text() const { return filter_text; }
+	// C++ only: those of the rows that are shown, until a running scan ends.
+	int get_shown_sort_column() const { return committed.sort_column; }
+	DataTable::SortOrder get_shown_sort_order() const { return committed.sort_order; }
+	String get_shown_filter_text() const { return committed.filter_text; }
 
 	// Edits by page row (ERR_BUSY while a scan runs).
 	Error set_cell(int p_page_row, int p_column, const Variant &p_value);

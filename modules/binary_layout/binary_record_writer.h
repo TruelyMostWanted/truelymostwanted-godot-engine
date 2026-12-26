@@ -59,6 +59,7 @@ class BinaryRecordWriter : public RefCounted {
 	bool overwrite_mode = false; // From open_existing(), also after it failed.
 	bool opened = false;
 	int64_t record_count = 0; // Written so far; with open_existing() the records of the file.
+	uint64_t written = 0; // Bytes stored in the file.
 	Error error = OK;
 	String message;
 	// Only open_existing(): `error` is the last error there, close() returns one of these.
@@ -82,7 +83,10 @@ protected:
 	static void _bind_methods();
 
 public:
+	// `ERR_BUSY` while a request writes the same file: both would use the same temporary file.
 	static Ref<BinaryRecordWriter> open(const String &p_path, const Ref<BinaryLayout> &p_layout);
+	// C++: the writer of the request itself.
+	static Ref<BinaryRecordWriter> open_for_request(const String &p_path, const Ref<BinaryLayout> &p_layout);
 	// C++ only: writes into memory; get_bytes() holds the file.
 	static Ref<BinaryRecordWriter> open_bytes(const Ref<BinaryLayout> &p_layout);
 
@@ -95,6 +99,8 @@ public:
 	Error write_record(const Variant &p_record);
 	Error write_records(const Array &p_records);
 	Error close();
+	// C++: close() without the last step: `<path>.tmp` is complete, the caller replaces the file (`FileAccess::replace_with_temp()`).
+	Error close_temp();
 	bool is_open() const { return opened; }
 	PackedByteArray get_bytes() const;
 	Ref<DataResult> get_result() const;

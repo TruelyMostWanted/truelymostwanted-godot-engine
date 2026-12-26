@@ -473,4 +473,19 @@ TEST_CASE("[FileAccess] A full disk names the cause") {
 	}
 }
 
+TEST_CASE("[FileAccess] A temporary file with a wrong size is removed and never replaces the target") {
+	const String path = TestUtils::get_temp_path("close_temp.txt");
+	const String temp = path + ".tmp";
+	for (const int written : { 3, 4, 5 }) {
+		CAPTURE(written);
+		Ref<FileAccess> f = FileAccess::open(temp, FileAccess::WRITE);
+		REQUIRE(f.is_valid());
+		f->store_string("text");
+		CHECK(FileAccess::close_temp(f, temp, written) == (written == 4 ? OK : ERR_FILE_CANT_WRITE));
+		CHECK(f.is_null());
+		CHECK(FileAccess::exists(temp) == (written == 4));
+	}
+	DirAccess::remove_absolute(temp);
+}
+
 } // namespace TestFileAccess

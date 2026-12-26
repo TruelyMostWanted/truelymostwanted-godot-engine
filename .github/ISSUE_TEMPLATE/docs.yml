@@ -1,6 +1,6 @@
 name: "Docs"
 description: "The class pages and the guide, written before the code. This issue only links them."
-title: "DOCS 📄 Document "
+title: "📄 Document "
 labels: ["plan: docs"]
 body:
   - type: markdown

@@ -33,7 +33,7 @@
 #include "core/config/project_settings.h"
 #include "core/templates/local_vector.h"
 
-// Old name -> new name, in the order of the issues. Add new renames at the end; never remove an entry.
+// Old name -> new name, in the order of the issues. Add new renames at the end; remove an entry only with its setting.
 static const ProjectSettingsMigration::Rename project_settings_renames[] = {
 	// #599: the declared names of CallableServer.
 	{ "application/callable_server/names", "application/callables/declared_names", 599 },
@@ -52,7 +52,6 @@ static const ProjectSettingsMigration::Rename project_settings_renames[] = {
 	{ "achievements/auto_load_packs", "analytics/achievements/auto_load_packs", 638 },
 	// #756: our settings in Godot's sections, without class names, one group per feature.
 	{ "application/callable_server/declared_call_names", "application/callables/declared_names", 756 },
-	{ "application/data_tables/document_limit_mb", "filesystem/data_tables/document_limit_mb", 756 },
 	{ "application/data_tables/undo_confirm_mb", "filesystem/data_tables/undo_confirm_mb", 756 },
 	{ "application/data_tables/memory_budget_mb", "filesystem/data_tables/memory_budget_mb", 756 },
 	{ "audio/info/read_file_tags", "audio/general/read_file_tags", 756 },

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  csv_request.cpp                                                       */
+/*  test_video_stream_playlist_editor_plugin.cpp                          */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -28,70 +28,60 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "csv_request.h"
+#include "tests/test_macros.h"
 
-#include "core/object/callable_mp.h"
-#include "core/object/worker_thread_pool.h"
+TEST_FORCE_LINK(test_video_stream_playlist_editor_plugin)
 
-namespace {
-struct Job {
-	Ref<LoadRequest> request;
-	CSVRequestWork *work = nullptr;
-};
-} //namespace
+#ifdef TOOLS_ENABLED
 
-static void _finish(uint64_t p_job) {
-	Job *job = (Job *)(uintptr_t)p_job;
-	const Ref<DataResult> &result = job->work->result;
-	if (result.is_valid()) {
-		job->request->finish(result->get_error(), result);
-	} else {
-		job->request->complete_unit();
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "editor/inspector/video_stream_playlist_editor_plugin.h"
+#include "scene/resources/video_stream_playlist.h"
+#include "tests/test_utils.h"
+
+namespace TestVideoStreamPlaylistEditorPlugin {
+
+static Ref<VideoStream> make_film(const String &p_file) {
+	Ref<VideoStream> film;
+	film.instantiate();
+	film->set_file(p_file);
+	return film;
+}
+
+TEST_CASE("[VideoStreamPlaylist][Editor] REQ-26: films that cannot play are marked") {
+	const String existing = TestUtils::get_temp_path("video_stream_playlist_studio.webm");
+	const String missing = TestUtils::get_temp_path("video_stream_playlist_old_logo.webm");
+	{
+		Ref<FileAccess> file = FileAccess::open(existing, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_8(0);
 	}
-	memdelete(job->work);
-	memdelete(job);
+	REQUIRE_FALSE(FileAccess::exists(missing));
+
+	Ref<VideoStreamPlaylist> more_films;
+	more_films.instantiate();
+
+	TypedArray<VideoStream> films;
+	films.push_back(make_film(existing));
+	films.push_back(make_film(missing));
+	films.push_back(Ref<VideoStream>());
+	films.push_back(more_films);
+	films.push_back(make_film(String())); // A film of an extension can come without a file.
+
+	const Vector<String> warnings = EditorPropertyVideoStreamList::get_warnings(films);
+	REQUIRE(warnings.size() == 5);
+	CHECK(warnings[0].is_empty());
+	CHECK(warnings[1] == "The file is missing.");
+	CHECK(warnings[2] == "Choose a film.");
+	CHECK(warnings[3] == "A playlist cannot be in a playlist.");
+	CHECK(warnings[4].is_empty());
+
+	DirAccess::remove_absolute(existing);
+	CHECK(EditorPropertyVideoStreamList::get_warnings(films)[0] == "The file is missing.");
+	CHECK(EditorPropertyVideoStreamList::get_warnings(TypedArray<VideoStream>()).is_empty());
 }
 
-static void _main_all(uint64_t p_job) {
-	Job *job = (Job *)(uintptr_t)p_job;
-	if (job->work->run_worker()) {
-		job->work->run_main();
-	}
-	_finish(p_job);
-}
+} // namespace TestVideoStreamPlaylistEditorPlugin
 
-#ifdef THREADS_ENABLED
-static void _main_phase(uint64_t p_job) {
-	Job *job = (Job *)(uintptr_t)p_job;
-	job->work->run_main();
-	_finish(p_job);
-}
-
-static void _worker_task(void *p_job) {
-	Job *job = (Job *)p_job;
-	const bool main_follows = job->work->run_worker();
-	const uint64_t id = (uint64_t)(uintptr_t)job;
-	if (main_follows) {
-		callable_mp_static(&_main_phase).bind(id).call_deferred();
-	} else {
-		callable_mp_static(&_finish).bind(id).call_deferred();
-	}
-}
-#endif // THREADS_ENABLED
-
-Ref<LoadRequest> CSVRequest::start(const String &p_name, CSVRequestWork *p_work, bool p_on_worker) {
-	Job *job = memnew(Job);
-	job->request = LoadRequest::create_custom(p_name, 1);
-	job->work = p_work;
-	Ref<LoadRequest> request = job->request;
-	request->start();
-	const uint64_t id = (uint64_t)(uintptr_t)job;
-#ifdef THREADS_ENABLED
-	if (p_on_worker) {
-		WorkerThreadPool::get_singleton()->add_native_task(&_worker_task, job, false, "CSV request");
-		return request;
-	}
-#endif // THREADS_ENABLED
-	callable_mp_static(&_main_all).bind(id).call_deferred();
-	return request;
-}
+#endif // TOOLS_ENABLED

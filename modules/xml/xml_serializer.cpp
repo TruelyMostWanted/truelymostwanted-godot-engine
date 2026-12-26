@@ -36,10 +36,11 @@
 
 #include "core/io/data_layout_column.h"
 #include "core/io/data_mapper.h"
-#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
-#include "core/object/message_queue.h"
-#include "core/object/worker_thread_pool.h"
+#include "core/templates/hash_map.h"
+#include "core/templates/local_vector.h"
+#include "core/templates/pair.h"
+#include "scene/main/load_request_data.h"
 
 static const char *const LAYOUT_SUFFIX = "_data_layout";
 
@@ -47,10 +48,11 @@ static Ref<DataResult> _failure(Error p_error, const String &p_message, int p_li
 	return DataResult::create(Variant(), p_error, p_message, p_line, 0, p_variable, p_warnings);
 }
 
-static Ref<DataResult> _failure_of(const Ref<DataResult> &p_result, const PackedStringArray &p_warnings = PackedStringArray()) {
+// `p_line`: where the broken record starts, when the error has no line of its own.
+static Ref<DataResult> _failure_of(const Ref<DataResult> &p_result, const PackedStringArray &p_warnings = PackedStringArray(), int p_line = 0) {
 	PackedStringArray warnings = p_warnings;
 	warnings.append_array(p_result->get_warnings());
-	return DataResult::create(Variant(), p_result->get_error(), p_result->get_error_message(), p_result->get_error_line(), p_result->get_error_column(), p_result->get_error_variable(), warnings);
+	return DataResult::create(Variant(), p_result->get_error(), p_result->get_error_message(), p_result->get_error_line() > 0 ? p_result->get_error_line() : p_line, p_result->get_error_column(), p_result->get_error_variable(), warnings);
 }
 
 // Plain calls print the error and return null.
@@ -79,7 +81,7 @@ String XMLSerializer::get_layout_path(const String &p_path, const String &p_name
 }
 
 // The records of a layout file: five fields in a fixed order; the column key is `type` for `value_type`.
-Ref<DataResult> XMLSerializer::write_layout_file(const String &p_path, const Ref<DataLayout> &p_layout, const Ref<XMLOptions> &p_options) {
+Ref<DataResult> XMLSerializer::write_layout_file(const String &p_path, const Ref<DataLayout> &p_layout, const Ref<XMLOptions> &p_options, bool p_temp) {
 	ERR_FAIL_COND_V(p_layout.is_null(), _failure(ERR_INVALID_PARAMETER, "No layout."));
 	// A layout file is always written with the fixed mapper settings: names, snake_case, no selection.
 	Ref<DataMapperOptions> fixed;
@@ -105,9 +107,9 @@ Ref<DataResult> XMLSerializer::write_layout_file(const String &p_path, const Ref
 	if (p_options.is_valid()) {
 		options->set_indent(p_options->get_indent());
 	}
-	Ref<XMLWriter> writer = XMLWriter::open(p_path, options);
+	Ref<XMLWriter> writer = p_temp ? XMLWriter::open_for_request(p_path, options) : XMLWriter::open(p_path, options);
 	Error err = writer->write_records(records);
-	const Error closed = writer->close();
+	const Error closed = p_temp ? writer->close_temp() : writer->close();
 	err = err != OK ? err : closed;
 	return err == OK ? DataResult::create(Variant(), OK) : _failure(err, vformat("Cannot write the layout file \"%s\".", p_path));
 }
@@ -199,8 +201,8 @@ static bool _holds_only_objects(const Dictionary &p_source) {
 // The plain values of a call, ready for the writer: a list of records, or one value. A Dictionary is a list of entries with the
 // attribute `key`, plus `value` for a simple value or the attributes and children of the object. An untyped Dictionary that does
 // not hold only objects is one object.
-static Ref<DataResult> _to_plain(const Variant &p_value, const Ref<XMLOptions> &p_options) {
-	const Ref<DataResult> plain = DataMapper::get_singleton()->try_to_values(p_value, p_options->get_mapping());
+static Ref<DataResult> _to_plain(const Variant &p_value, const Ref<XMLOptions> &p_options, bool &r_needs_copy) {
+	const Ref<DataResult> plain = DataMapper::get_singleton()->to_values_for_save(p_value, p_options->get_mapping(), r_needs_copy);
 	if (!plain->is_ok() || p_value.get_type() != Variant::DICTIONARY || plain->get_value().get_type() != Variant::DICTIONARY) {
 		return plain;
 	}
@@ -237,6 +239,11 @@ static Ref<DataResult> _to_plain(const Variant &p_value, const Ref<XMLOptions> &
 	return DataResult::create(records, OK, String(), 0, 0, String(), plain->get_warnings());
 }
 
+static Ref<DataResult> _write_failure(const Ref<XMLWriter> &p_writer, Error p_error, const String &p_path) {
+	const String message = p_writer->get_error_message();
+	return _failure(p_error, !message.is_empty() ? message : (p_path.is_empty() ? String("The value cannot be written as XML.") : vformat("Cannot write \"%s\".", p_path)), 0, p_writer->get_error_variable());
+}
+
 // The value is the text when `p_path` is empty.
 static Ref<DataResult> _write(const Variant &p_plain, const Ref<XMLOptions> &p_options, const String &p_path) {
 	Ref<XMLWriter> writer = p_path.is_empty() ? XMLWriter::open_text(p_options) : XMLWriter::open(p_path, p_options);
@@ -249,14 +256,17 @@ static Ref<DataResult> _write(const Variant &p_plain, const Ref<XMLOptions> &p_o
 	const Error closed = writer->close();
 	err = err != OK ? err : closed;
 	if (err != OK) {
-		const String message = writer->get_error_message();
-		return _failure(err, !message.is_empty() ? message : (p_path.is_empty() ? String("The value cannot be written as XML.") : vformat("Cannot write \"%s\".", p_path)), 0, writer->get_error_variable());
+		return _write_failure(writer, err, p_path);
 	}
 	return DataResult::create(p_path.is_empty() ? Variant(writer->get_text()) : Variant(), OK);
 }
 
 static Ref<DataResult> _serialize(const Variant &p_value, const Ref<XMLOptions> &p_options, const String &p_path) {
-	const Ref<DataResult> plain = _to_plain(p_value, p_options);
+	if (!p_path.is_empty() && DataRequests::is_writing(p_path)) {
+		return _failure(ERR_BUSY, DataRequests::get_busy_message(p_path));
+	}
+	bool needs_copy = false; // Written before the call returns.
+	const Ref<DataResult> plain = _to_plain(p_value, p_options, needs_copy);
 	if (!plain->is_ok()) {
 		return _failure_of(plain);
 	}
@@ -291,6 +301,37 @@ Ref<DataResult> XMLSerializer::try_serialize_to_file(const String &p_path, const
 }
 
 // ---- Reading ----
+
+// The plain values of a file, and where they start in it for the errors of the mapper.
+struct XMLRead {
+	Ref<DataResult> result;
+	int value_line = 0; // The first line of the whole value.
+	PackedInt32Array record_lines; // Of every element of a list or entry of a dictionary.
+
+	int get_line(int p_record) const { return p_record >= 0 && p_record < record_lines.size() ? record_lines[p_record] : value_line; }
+
+	// The line of the record that an error names (`[2].price`, `[sword].price`), else the line of the whole value.
+	int find_line(const Ref<DataResult> &p_error) const {
+		const String variable = p_error->get_error_variable();
+		const Variant values = result->get_value();
+		int found = -1;
+		if (variable.begins_with("[") && values.get_type() == Variant::ARRAY) {
+			found = variable.substr(1).get_slicec(']', 0).to_int();
+		} else if (variable.begins_with("[") && values.get_type() == Variant::DICTIONARY) {
+			int idx = 0;
+			int length = -1;
+			for (const Variant &key : Dictionary(values).get_key_list()) {
+				const String text = key;
+				if (text.length() > length && variable.begins_with("[" + text + "]")) { // A key may hold a bracket.
+					found = idx;
+					length = text.length();
+				}
+				idx++;
+			}
+		}
+		return get_line(found);
+	}
+};
 
 // What a call asks for: how the file is read and how the records become the value.
 struct XMLShape {
@@ -351,7 +392,8 @@ static Variant _unwrap(const Variant &p_record) {
 }
 
 // The records of a reader as the value of the shape.
-static Ref<DataResult> _read_values(const Ref<XMLReader> &p_reader, const XMLShape &p_shape) {
+static XMLRead _read_values(const Ref<XMLReader> &p_reader, const XMLShape &p_shape) {
+	XMLRead read;
 	Array records;
 	while (p_reader->is_open()) {
 		const Variant record = p_reader->read_record();
@@ -359,22 +401,42 @@ static Ref<DataResult> _read_values(const Ref<XMLReader> &p_reader, const XMLSha
 			break;
 		}
 		records.push_back(record);
+		read.record_lines.push_back(p_reader->get_record_line());
 	}
+	read.value_line = p_reader->get_top_line();
 	const Ref<DataResult> status = p_reader->get_result();
 	if (!status->is_ok()) {
-		return _failure_of(status);
+		read.result = _failure_of(status);
+		return read;
+	}
+	if (p_shape.mode == XMLReader::MODE_LIST && records.is_empty() && p_reader->has_top_attributes()) {
+		// Its values would be dropped and the list or dictionary emptied.
+		read.result = _failure(ERR_INVALID_DATA, "The top element holds one record in its attributes, not a list of child elements.", read.value_line, String(), status->get_warnings());
+		return read;
 	}
 	Variant values;
 	if (p_shape.keyed) {
 		Dictionary entries;
 		for (int i = 0; i < records.size(); i++) {
 			if (records[i].get_type() != Variant::DICTIONARY || !Dictionary(records[i]).has("key")) {
-				return _failure(ERR_INVALID_DATA, vformat("Entry %d of the dictionary has no attribute \"key\".", i + 1), 0, String(), status->get_warnings());
+				read.result = _failure(ERR_INVALID_DATA, vformat("Entry %d of the dictionary has no attribute \"key\".", i + 1), read.get_line(i), String(), status->get_warnings());
+				return read;
 			}
 			Dictionary rest = Dictionary(records[i]).duplicate();
 			const Variant key = rest["key"];
 			rest.erase("key");
 			entries[key] = p_shape.unwrap && rest.size() == 1 && rest.has("value") ? rest["value"] : Variant(rest);
+		}
+		if (entries.size() < records.size()) {
+			// A key is there again: the last one counts.
+			Dictionary last_lines;
+			for (int i = 0; i < records.size(); i++) {
+				last_lines[Dictionary(records[i])["key"]] = read.record_lines[i];
+			}
+			read.record_lines.clear();
+			for (const Variant &key : entries.get_key_list()) {
+				read.record_lines.push_back(last_lines[key]);
+			}
 		}
 		values = entries;
 	} else if (p_shape.mode == XMLReader::MODE_OBJECT || (p_shape.mode == XMLReader::MODE_AUTO && p_reader->is_single())) {
@@ -387,25 +449,26 @@ static Ref<DataResult> _read_values(const Ref<XMLReader> &p_reader, const XMLSha
 	} else {
 		values = records;
 	}
-	return DataResult::create(values, OK, String(), 0, 0, String(), status->get_warnings());
+	read.result = DataResult::create(values, OK, String(), 0, 0, String(), status->get_warnings());
+	return read;
 }
 
-static Ref<DataResult> _read(const String &p_text_or_path, bool p_file, const Ref<XMLOptions> &p_options, const XMLShape &p_shape) {
+static XMLRead _read(const String &p_text_or_path, bool p_file, const Ref<XMLOptions> &p_options, const XMLShape &p_shape) {
 	Ref<XMLReader> reader = p_file ? XMLReader::open(p_text_or_path, p_options) : XMLReader::open_text(p_text_or_path, p_options);
 	reader->set_mode(p_shape.mode);
 	return _read_values(reader, p_shape);
 }
 
-static Ref<DataResult> _with_type(const Ref<DataResult> &p_read, const Variant &p_type, const Ref<XMLOptions> &p_options, const String &p_path) {
-	if (!p_read->is_ok()) {
-		return p_read;
+static Ref<DataResult> _with_type(const XMLRead &p_read, const Variant &p_type, const Ref<XMLOptions> &p_options, const String &p_path) {
+	if (!p_read.result->is_ok()) {
+		return p_read.result;
 	}
 	if (p_type.get_type() != Variant::NIL) {
-		const Ref<DataResult> typed = DataMapper::get_singleton()->try_from_values(p_read->get_value(), p_type, p_options->get_mapping());
-		PackedStringArray warnings = p_read->get_warnings();
+		const Ref<DataResult> typed = DataMapper::get_singleton()->try_from_values(p_read.result->get_value(), p_type, p_options->get_mapping());
+		PackedStringArray warnings = p_read.result->get_warnings();
 		warnings.append_array(typed->get_warnings());
 		if (!typed->is_ok()) {
-			return _failure_of(typed, p_read->get_warnings());
+			return _failure_of(typed, p_read.result->get_warnings(), p_read.find_line(typed));
 		}
 		return DataResult::create(typed->get_value(), OK, String(), 0, 0, String(), warnings);
 	}
@@ -415,27 +478,42 @@ static Ref<DataResult> _with_type(const Ref<DataResult> &p_read, const Variant &
 	}
 	const Ref<DataLayout> layout = layout_result->get_value();
 	if (layout.is_null()) {
-		return p_read;
+		return p_read.result;
 	}
-	const Ref<DataResult> typed = layout->convert_values(p_read->get_value());
-	PackedStringArray warnings = p_read->get_warnings();
+	const Ref<DataResult> typed = layout->convert_values(p_read.result->get_value());
+	PackedStringArray warnings = p_read.result->get_warnings();
 	warnings.append_array(layout_result->get_warnings());
 	warnings.append_array(typed->get_warnings());
 	if (!typed->is_ok()) {
-		return _failure_of(typed, warnings);
+		return _failure_of(typed, warnings, p_read.find_line(typed));
 	}
 	return DataResult::create(typed->get_value(), OK, String(), 0, 0, String(), warnings);
 }
 
-static Ref<DataResult> _with_target(const Ref<DataResult> &p_read, const Variant &p_target, const Ref<XMLOptions> &p_options) {
-	if (!p_read->is_ok()) {
-		return p_read;
+static Ref<DataResult> _with_target(const XMLRead &p_read, const Variant &p_target, const Ref<XMLOptions> &p_options) {
+	if (!p_read.result->is_ok()) {
+		return p_read.result;
 	}
-	const Ref<DataResult> filled = DataMapper::get_singleton()->try_from_values_into(p_read->get_value(), p_target, p_options->get_mapping());
-	PackedStringArray warnings = p_read->get_warnings();
+	// An object that is filled halfway gets its values back.
+	Object *object = p_target.get_type() == Variant::OBJECT ? p_target.get_validated_object() : nullptr;
+	LocalVector<Pair<StringName, Variant>> before;
+	if (object != nullptr) {
+		LocalVector<PropertyInfo> properties;
+		DataMapper::get_stored_properties(object, properties);
+		for (const PropertyInfo &info : properties) {
+			before.push_back({ info.name, object->get(info.name) });
+		}
+	}
+	const Ref<DataResult> filled = DataMapper::get_singleton()->try_from_values_into(p_read.result->get_value(), p_target, p_options->get_mapping());
+	PackedStringArray warnings = p_read.result->get_warnings();
 	warnings.append_array(filled->get_warnings());
 	if (!filled->is_ok()) {
-		return _failure_of(filled, p_read->get_warnings());
+		for (const Pair<StringName, Variant> &value : before) {
+			if (object->get(value.first) != value.second) {
+				object->set(value.first, value.second);
+			}
+		}
+		return _failure_of(filled, p_read.result->get_warnings(), p_read.find_line(filled));
 	}
 	return DataResult::create(Variant(), OK, String(), 0, 0, String(), warnings);
 }
@@ -482,93 +560,190 @@ Ref<DataResult> XMLDeserializer::try_deserialize_from_file_into(const String &p_
 
 // ---- Requests ----
 
-// A request is a custom LoadRequest. The work runs on a worker thread (in a slice of the main thread without threads); the
-// DataResult is handed over to the main thread with finish(). Objects are mapped on the main thread unless `build_on_worker`
-// is set.
-struct XMLJob {
-	Ref<LoadRequest> request;
-	Ref<XMLOptions> options;
-	String path;
-	Variant value; // The plain values to write, or the target to fill.
-	bool reading = false;
+// One load or save in the background (#919). The whole file is one block, its records are built one by one.
+class XMLDataFormat : public DataFormat {
+	static constexpr int MAX_WARNINGS = 100; // Like the mapper in one call.
+
+	Ref<XMLOptions> options; // A copy: the game may change its own while the request runs.
+	Variant type; // Load: an empty list or dictionary typed like the target, null for an object.
 	XMLShape shape;
-	Ref<DataLayout> layout; // Written next to the data after a request to serialize.
-	Ref<DataResult> result;
-	Ref<DataResult> read;
+	XMLRead source; // Load: only the lines, for errors.
+	bool has_converter = false; // Load: it may return an object that belongs to the game.
+	DataBuiltObjects built_objects; // Load.
+	HashMap<String, int> warnings; // Load: of all records, with the number of records.
+	Ref<DataLayout> layout; // Save: written next to the data.
+	Ref<XMLWriter> writer;
+
+	void _count_warnings(const PackedStringArray &p_warnings) {
+		for (const String &warning : p_warnings) { // `variable "x" missing in 1 records`
+			const int split = warning.rfind(" in ");
+			warnings[split < 0 ? warning : warning.substr(0, split)] += split < 0 ? 0 : warning.substr(split + 4).to_int();
+		}
+	}
+
+	PackedStringArray _get_warnings() const {
+		PackedStringArray texts;
+		for (const KeyValue<String, int> &warning : warnings) {
+			if (texts.size() == MAX_WARNINGS) {
+				texts.push_back(vformat("%d more", int(warnings.size()) - MAX_WARNINGS));
+				break;
+			}
+			texts.push_back(warning.value > 0 ? vformat("%s in %d records", warning.key, warning.value) : warning.key);
+		}
+		return texts;
+	}
+
+public:
+	// Nodes and classes with a converter are built on the main thread.
+	bool can_build_on_worker() const {
+		const StringName class_name = type.get_type() == Variant::ARRAY ? Array(type).get_typed_class_name() : (type.get_type() == Variant::DICTIONARY ? Dictionary(type).get_typed_value_class_name() : StringName());
+		return options->is_build_on_worker() && !ClassDB::is_parent_class(class_name, SNAME("Node")) && !has_converter;
+	}
+
+	virtual Ref<DataResult> read_block(const DataJob &p_job, uint64_t p_max_bytes, DataBlock &r_block, bool &r_last) override {
+		r_last = true;
+		const XMLRead read = _read(p_job.files[0].path, true, options, shape);
+		if (!read.result->is_ok()) {
+			return read.result;
+		}
+		source.value_line = read.value_line;
+		source.record_lines = read.record_lines;
+		r_block.byte_end = p_job.byte_size;
+		const Variant values = read.result->get_value();
+		if (type.get_type() == Variant::NIL) {
+			r_block.records.push_back(values);
+			return read.result;
+		}
+		if (type.get_type() == Variant::ARRAY) {
+			r_block.records = values;
+			return read.result;
+		}
+		const Dictionary entries = values;
+		for (const Variant &key : entries.get_key_list()) {
+			Dictionary entry;
+			entry[key] = entries[key];
+			r_block.records.push_back(entry);
+		}
+		return read.result;
+	}
+
+	virtual Ref<DataResult> build_record(const DataJob &p_job, const DataBlock &p_block, int p_record, Variant &r_object) override {
+		if (type.get_type() == Variant::NIL) {
+			return DataFormat::build_record(p_job, p_block, p_record, r_object); // The object is filled in the last step.
+		}
+		const bool is_list = type.get_type() == Variant::ARRAY;
+		Variant values = p_block.records[p_record];
+		if (is_list) {
+			Array single; // The mapper takes the type of an element from its list.
+			single.push_back(values);
+			values = single;
+		}
+		const Ref<DataResult> built = DataMapper::get_singleton()->try_from_values(values, type, options->get_mapping());
+		if (!built->is_ok()) {
+			const String variable = built->get_error_variable();
+			return DataResult::create(Variant(), built->get_error(), built->get_error_message(), source.get_line(p_record), 0, is_list ? vformat("[%d]", p_record) + variable.trim_prefix("[0]") : variable);
+		}
+		_count_warnings(built->get_warnings());
+		r_object = built->get_value();
+		if (is_list) {
+			const Array objects = r_object;
+			if (objects.is_empty()) {
+				return _failure(ERR_INVALID_DATA, vformat("Record %d does not fit the type of the target list.", p_record + 1), source.get_line(p_record));
+			}
+			r_object = objects[0];
+		}
+		if (!has_converter) {
+			built_objects.add(is_list || Dictionary(r_object).is_empty() ? r_object : Dictionary(r_object).get_value_at_index(0));
+		}
+		return Ref<DataResult>();
+	}
+
+	virtual Ref<DataResult> fill_target(const DataJob &p_job) override {
+		Array built = p_job.built;
+		if (type.get_type() == Variant::NIL) {
+			source.result = DataResult::create(built[0], OK);
+			return _with_target(source, p_job.target, options);
+		}
+		if (type.get_type() == Variant::DICTIONARY) {
+			Dictionary merged;
+			for (const Variant &entry : built) {
+				merged.merge(entry, true);
+			}
+			built.clear();
+			built.push_back(merged);
+		}
+		const Ref<DataResult> filled = DataFormat::fill_target(p_job);
+		if (filled.is_valid()) {
+			return filled;
+		}
+		built_objects.keep();
+		return DataResult::create(Variant(), OK, String(), 0, 0, String(), _get_warnings());
+	}
+
+	virtual Ref<DataResult> copy_values(DataJob &r_job, const Variant &p_value) override {
+		bool needs_copy = false;
+		const Ref<DataResult> plain = _to_plain(p_value, options, needs_copy);
+		if (!plain->is_ok()) {
+			return _failure_of(plain);
+		}
+		layout = _layout_for_write(p_value, options);
+		if (layout.is_valid()) {
+			r_job.files.push_back({ XMLSerializer::get_layout_path(r_job.files[0].path, options->get_entry_name()), String() });
+		}
+		return take_values(plain->get_value(), needs_copy, r_job.values);
+	}
+
+	virtual Ref<DataResult> write_step(const DataJob &p_job, int64_t &r_records_done, bool &r_last) override {
+		const String path = p_job.files[0].path;
+		if (writer.is_null()) {
+			writer = XMLWriter::open_for_request(path, options);
+		}
+		const bool is_list = p_job.values.get_type() == Variant::ARRAY;
+		const int64_t count = is_list ? Array(p_job.values).size() : 1;
+		Error err = OK;
+		if (r_records_done < count) {
+			err = is_list ? writer->write_record(Array(p_job.values)[r_records_done]) : writer->write_document(p_job.values);
+			r_records_done++;
+		}
+		r_last = r_records_done >= count;
+		if (err == OK && r_last) {
+			err = writer->close_temp();
+		}
+		if (err != OK) {
+			return _write_failure(writer, err, path);
+		}
+		return r_last && layout.is_valid() ? XMLSerializer::write_layout_file(p_job.files[1].path, layout, options, true) : Ref<DataResult>();
+	}
+
+	explicit XMLDataFormat(const Ref<XMLOptions> &p_options, const Variant &p_target = Variant()) {
+		options = XMLOptions::copy_for_request(p_options);
+		Variant script;
+		StringName class_name;
+		if (p_target.get_type() == Variant::ARRAY) {
+			Array list = Array(p_target).duplicate();
+			list.clear();
+			type = list;
+			script = list.get_typed_script();
+			class_name = list.get_typed_class_name();
+		} else if (p_target.get_type() == Variant::DICTIONARY) {
+			Dictionary dictionary = Dictionary(p_target).duplicate();
+			dictionary.clear();
+			type = dictionary;
+			script = dictionary.get_typed_value_script();
+			class_name = dictionary.get_typed_value_class_name();
+		}
+		has_converter = DataMapper::get_singleton()->has_converter(script.get_type() == Variant::OBJECT ? script : Variant(class_name));
+		shape = _shape_of(p_target);
+	}
 };
 
-static void _finish_job(int64_t p_job) {
-	XMLJob *job = (XMLJob *)(intptr_t)p_job;
-	if (job->reading && job->read.is_valid()) {
-		job->result = _with_target(job->read, job->value, job->options); // The objects are built on the main thread.
-	}
-	job->request->finish(job->result->get_error(), job->result);
-	memdelete(job);
-}
-
-static void _run_job(XMLJob *p_job) {
-	if (p_job->reading) {
-		const Ref<DataResult> read = _read(p_job->path, true, p_job->options, p_job->shape);
-		if (p_job->options->is_build_on_worker()) {
-			p_job->result = _with_target(read, p_job->value, p_job->options);
-		} else {
-			p_job->read = read.is_valid() && read->is_ok() ? read : Ref<DataResult>();
-			p_job->result = read;
-		}
-	} else if (p_job->result.is_null()) {
-		p_job->result = _write(p_job->value, p_job->options, p_job->path);
-		if (p_job->result->is_ok() && p_job->layout.is_valid()) {
-			const Ref<DataResult> layout_result = XMLSerializer::write_layout_file(XMLSerializer::get_layout_path(p_job->path, p_job->options->get_entry_name()), p_job->layout, p_job->options);
-			p_job->result = layout_result->is_ok() ? p_job->result : layout_result;
-		}
-	}
-	MessageQueue::get_singleton()->push_callable(callable_mp_static(&_finish_job).bind((int64_t)(intptr_t)p_job));
-}
-
-#ifdef THREADS_ENABLED
-static void _job_task(void *p_job) {
-	_run_job((XMLJob *)p_job);
-}
-#else
-static void _job_slice(int64_t p_job) {
-	_run_job((XMLJob *)(intptr_t)p_job);
-}
-#endif
-
-static Ref<LoadRequest> _start_job(XMLJob *p_job, const Ref<XMLOptions> &p_options, const StringName &p_name) {
-	p_job->options = XMLOptions::copy_for_request(p_options);
-	p_job->request = LoadRequest::create_custom(p_name, 1);
-	const Ref<LoadRequest> request = p_job->request;
-	request->start();
-#ifdef THREADS_ENABLED
-	WorkerThreadPool::get_singleton()->add_native_task(&_job_task, p_job, false, "XML request");
-#else
-	MessageQueue::get_singleton()->push_callable(callable_mp_static(&_job_slice).bind((int64_t)(intptr_t)p_job));
-#endif
-	return request;
-}
-
 Ref<LoadRequest> XMLSerializer::request_serialize_to_file(const String &p_path, const Variant &p_value, const Ref<XMLOptions> &p_options) {
-	const Ref<XMLOptions> options = XMLOptions::resolve(p_options);
-	const Ref<DataResult> plain = _to_plain(p_value, options);
-	XMLJob *job = memnew(XMLJob);
-	job->path = p_path;
-	job->value = plain->is_ok() ? plain->get_value() : Variant();
-	if (!plain->is_ok()) {
-		job->result = _failure_of(plain); // The worker writes nothing for values that did not map: it reports the failure.
-	} else {
-		job->layout = _layout_for_write(p_value, options);
-	}
-	return _start_job(job, options, "serialize");
+	return DataRequests::start_write(memnew(XMLDataFormat(p_options)), { p_path }, p_value);
 }
 
 Ref<LoadRequest> XMLDeserializer::request_deserialize_from_file_into(const String &p_path, const Variant &p_target, const Ref<XMLOptions> &p_options) {
-	XMLJob *job = memnew(XMLJob);
-	job->path = p_path;
-	job->value = p_target;
-	job->reading = true;
-	job->shape = _shape_of(p_target);
-	return _start_job(job, XMLOptions::resolve(p_options), "deserialize");
+	XMLDataFormat *format = memnew(XMLDataFormat(p_options, p_target));
+	return DataRequests::start_read(format, { p_path }, p_target, Ref<RefCounted>(), Ref<DataLayout>(), format->can_build_on_worker());
 }
 
 void XMLSerializer::_bind_methods() {

@@ -822,7 +822,9 @@ Error DataTableReader::seek_row(int64_t p_row) {
 	}
 	// An error of the file leaves the cursor in the middle of a row: the reader closes.
 	const String message = vformat("Cannot seek row %d of \"%s\": %s", p_row, path, context.error);
+	const bool changed = cursor->is_file_changed();
 	close();
+	file_changed = changed;
 	ERR_FAIL_V_MSG(err, message);
 }
 

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  csv_request.h                                                         */
+/*  video_stream_playlist.h                                               */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -30,24 +30,43 @@
 
 #pragma once
 
-#include "core/io/data_result.h"
-#include "core/object/ref_counted.h"
-#include "scene/main/load_request.h"
+#include "core/variant/typed_array.h"
+#include "scene/resources/video_stream.h"
 
-// The `request_` calls (#811): one custom LoadRequest step with one unit. The worker part runs on a thread (a slice of the
-// main thread without threads); the main part follows on the main thread, because objects and nodes are built there unless
-// the options say `build_on_worker`. C++ only.
-class CSVRequestWork {
+// Several films in an order, and what repeats. It plays nothing itself: VideoStreamPlayer goes through the list.
+class VideoStreamPlaylist : public VideoStream {
+	GDCLASS(VideoStreamPlaylist, VideoStream);
+
+	Vector<Ref<VideoStream>> streams;
+	bool shuffle = false;
+	bool loop = true;
+	bool loop_track = false;
+
+protected:
+	static void _bind_methods();
+	void _validate_property(PropertyInfo &p_property) const;
+
 public:
-	// The outcome, set by run_worker() or run_main(); handed to LoadRequest.finish() on the main thread.
-	Ref<DataResult> result;
-	// True: run_main() follows on the main thread.
-	virtual bool run_worker() = 0;
-	virtual void run_main() {}
-	virtual ~CSVRequestWork() {}
-};
+	void set_loop(bool p_value);
+	bool has_loop() const;
 
-namespace CSVRequest {
-// Takes ownership of `p_work`. `p_on_worker` false: everything runs on the main thread, deferred.
-Ref<LoadRequest> start(const String &p_name, CSVRequestWork *p_work, bool p_on_worker);
-} //namespace CSVRequest
+	void set_loop_track(bool p_value);
+	bool has_loop_track() const;
+
+	void set_shuffle(bool p_value);
+	bool get_shuffle() const;
+
+	void set_streams(const TypedArray<VideoStream> &p_streams);
+	TypedArray<VideoStream> get_streams() const;
+	Vector<Ref<VideoStream>> get_films() const { return streams; } // Not bound: without a copy of the list.
+
+	void add_stream(const Ref<VideoStream> &p_stream);
+	void insert_stream(int p_index, const Ref<VideoStream> &p_stream);
+	void move_stream(int p_from, int p_to);
+	void remove_stream(int p_index);
+	int find_stream(const Ref<VideoStream> &p_stream) const;
+	String get_stream_name(int p_index) const;
+
+	// Always null: the player opens the films of the list one by one.
+	virtual Ref<VideoStreamPlayback> instantiate_playback() override;
+};

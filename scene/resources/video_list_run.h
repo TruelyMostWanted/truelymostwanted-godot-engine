@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  yaml_request.h                                                        */
+/*  video_list_run.h                                                      */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -30,60 +30,42 @@
 
 #pragma once
 
-#include "yaml_options.h"
-#include "yaml_reader.h"
-#include "yaml_writer.h"
+#include "scene/resources/video_stream_playlist.h"
 
-#include "core/object/ref_counted.h"
-#include "scene/main/load_request.h"
+// Where a player is in a playlist. A round plays each film once: in the order of the list, or in a random one.
+// Copied to look ahead: the player takes the copy over when the film really changes.
+class VideoListRun {
+	Ref<VideoStreamPlaylist> playlist;
+	Vector<Ref<VideoStream>> films; // The list that the rounds were made for.
+	bool is_shuffled = false;
 
-// The work behind the request_ calls: reads or writes a file in slices of the frame, on the main thread (one thread model
-// on every platform, the Web export included). The request is a custom step; the result goes in with finish().
-class YAMLRequestJob : public RefCounted {
-	GDCLASS(YAMLRequestJob, RefCounted);
+	// Indices of films. The rounds before and after are kept, so that back and forward find the same films again.
+	Vector<int> previous_round;
+	Vector<int> round;
+	Vector<int> next_round;
+	int position = -1; // In `round`.
+	bool is_removed = false; // The current film is not in the list any more. `position` is the film before it.
 
-public:
-	enum Kind {
-		KIND_READ,
-		KIND_WRITE,
-	};
-
-private:
-	static constexpr uint64_t SLICE_USEC = 4000;
-	static inline LocalVector<Ref<YAMLRequestJob>> running;
-
-	Kind kind = KIND_READ;
-	Ref<LoadRequest> request;
-	Ref<YAMLOptions> options;
-	String path;
-	Variant target; // Read: the target of deserialize_from_file_into. Write: the value.
-	int phase = 0;
-	bool done = false;
-	Ref<YAMLReader> reader;
-	Ref<YAMLWriter> writer;
-	Variant stream_type; // The element type of a typed array target, records are built one by one.
-	bool streaming = false;
-	Array plain;
-	Variant single;
-	Array write_records;
-	int write_index = 0;
-	Ref<DataResult> result;
-	PackedStringArray warnings;
-	int64_t reported = 0;
-
-	void _step();
-	void _schedule();
-	bool _run_slice();
-	bool _read_slice();
-	bool _write_slice();
-	void _end(const Ref<DataResult> &p_result);
-	void _report_progress(int64_t p_position, int64_t p_size);
-
-protected:
-	static void _bind_methods() {}
+	Vector<int> _make_round(int p_first_not, int p_last_not) const;
+	static Vector<int> _find_new_indices(const Vector<Ref<VideoStream>> &p_old, const Vector<Ref<VideoStream>> &p_new);
+	void _move_indices(Vector<int> &r_round, const Vector<int> &p_new_indices) const;
 
 public:
-	static Ref<LoadRequest> start_read(const String &p_path, const Variant &p_target, const Ref<YAMLOptions> &p_options);
-	static Ref<LoadRequest> start_write(const String &p_path, const Variant &p_value, const Ref<YAMLOptions> &p_options);
-	static void cancel_all();
+	// Where a film of a list is after an edit, or -1 if it is not in the list any more. The same film can be in a list several times.
+	static int find_new_index(int p_index, const Vector<Ref<VideoStream>> &p_old, const Vector<Ref<VideoStream>> &p_new);
+
+	// A negative index starts with the first film of the order.
+	void start(const Ref<VideoStreamPlaylist> &p_playlist, int p_index = -1);
+	// Returns false, and changes nothing, if there is no film in this direction. Back stops at the first film if the list does not repeat.
+	bool step(int p_amount);
+	void go_to(int p_index);
+
+	void follow_edits(); // The list may be changed while it plays.
+
+	int get_index() const; // -1 if the film is not in the list any more.
+	Ref<VideoStream> get_film() const;
+	const Vector<Ref<VideoStream>> &get_films() const { return films; }
+	int get_film_count() const { return films.size(); }
+	Ref<VideoStreamPlaylist> get_playlist() const { return playlist; }
+	bool is_up_to_date() const;
 };

@@ -2283,22 +2283,15 @@ Error DataTable::_write_file(const String &p_path, DataTableCodecContext &r_cont
 	PackedByteArray bytes;
 	err = codec.write_bytes(p_source, r_context, bytes);
 	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot save the table to \"%s\": %s", p_path, r_context.error));
-	// Written to <path>.tmp and renamed, like the record writers: a failed write leaves the old file as it was.
+	// Written to <path>.tmp, which replaces the file, like the record writers: a failed write leaves the old file as it was.
 	const String temp_path = p_path + ".tmp";
 	Ref<FileAccess> file = FileAccess::open(temp_path, FileAccess::WRITE, &err);
 	ERR_FAIL_COND_V_MSG(file.is_null(), err, vformat("Cannot open \"%s\" for writing.", temp_path));
 	file->store_buffer(bytes);
-	err = file->get_write_error(ERR_FILE_CANT_WRITE);
-	file.unref();
-	if (err != OK) {
-		DirAccess::remove_absolute(temp_path);
-		ERR_FAIL_V_MSG(err, vformat("Cannot write \"%s\".", temp_path));
-	}
-	Ref<DirAccess> dir = DirAccess::create_for_path(p_path);
-	if (dir->rename(temp_path, p_path) != OK) {
-		DirAccess::remove_absolute(temp_path);
-		ERR_FAIL_V_MSG(FileAccess::get_replace_error(p_path, ERR_FILE_CANT_WRITE), vformat("Cannot rename \"%s\" to \"%s\".", temp_path, p_path));
-	}
+	err = FileAccess::close_temp(file, temp_path, bytes.size());
+	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot write \"%s\".", temp_path));
+	err = FileAccess::replace_with_temp(temp_path, p_path);
+	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("Cannot rename \"%s\" to \"%s\".", temp_path, p_path));
 	return OK;
 }
 

@@ -30,7 +30,6 @@
 
 #include "binary_record_serializer.h"
 
-#include "binary_record_request.h"
 #include "binary_record_writer.h"
 
 #include "core/io/data_mapper.h"
@@ -39,6 +38,7 @@
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
 #include "core/templates/pair.h"
+#include "scene/main/load_request_data.h"
 
 static String _serializer_message(const char *p_call, const Ref<DataResult> &p_result) {
 	return vformat("BinaryRecordSerializer.%s(): %s", p_call, p_result->get_error_message());
@@ -263,7 +263,45 @@ static Dictionary _prepare_row(const Ref<BinaryLayout> &p_layout, const TablePla
 	return record;
 }
 
-Ref<DataResult> BinaryRecordSerializer::make_tables(const Variant &p_value, const Ref<BinaryLayout> &p_layout, const Ref<BinaryRecordOptions> &p_options, const String &p_main) {
+namespace {
+// One table of a save: its flat rows become the records of one file.
+struct TableWrite {
+	String name;
+	Ref<BinaryLayout> layout;
+	Array rows;
+	TablePlan plan;
+	Ref<BinaryRecordWriter> writer;
+	int next_row = 0;
+
+	// Writes the rows before `p_end` that are not written yet.
+	Error write_rows(int p_end) {
+		while (next_row < p_end) {
+			const Error err = writer->write_record(plan.all_direct ? rows[next_row] : Variant(_prepare_row(layout, plan, rows[next_row], next_row)));
+			if (err != OK) {
+				return err;
+			}
+			next_row++;
+		}
+		return OK;
+	}
+
+	// The error of the writer with the name of the table, and `p_warnings` with those of the writer.
+	Ref<DataResult> get_result(const PackedStringArray &p_warnings = PackedStringArray()) const {
+		const Ref<DataResult> written = writer->get_result();
+		if (!written->is_ok()) {
+			return DataResult::create(Variant(), written->get_error(), vformat("Table \"%s\": %s", name, written->get_error_message()), 0, 0, written->get_error_variable(), p_warnings);
+		}
+		PackedStringArray warnings = p_warnings;
+		for (const String &warning : written->get_warnings()) {
+			warnings.push_back(vformat("Table \"%s\": %s", name, warning));
+		}
+		return DataResult::create(Variant(), OK, String(), 0, 0, String(), warnings);
+	}
+};
+} //namespace
+
+// The value as flat rows, one entry per table. They share nothing with the value: a request writes them on the worker.
+static Ref<DataResult> _make_table_writes(const Variant &p_value, const Ref<BinaryLayout> &p_layout, const Ref<BinaryRecordOptions> &p_options, const String &p_main, LocalVector<TableWrite> &r_writes) {
 	if (p_layout.is_null()) {
 		return DataResult::create(Variant(), ERR_INVALID_PARAMETER, "A binary file needs a BinaryLayout: it holds no names and no types.");
 	}
@@ -324,8 +362,8 @@ Ref<DataResult> BinaryRecordSerializer::make_tables(const Variant &p_value, cons
 	String generated_key;
 	if (keyed) {
 		if (key.is_empty()) {
-			generated_key = GENERATED_KEY;
-			key = GENERATED_KEY;
+			generated_key = BinaryRecordSerializer::GENERATED_KEY;
+			key = BinaryRecordSerializer::GENERATED_KEY;
 			if (p_layout->find_field("key") < 0) {
 				return DataResult::create(Variant(), ERR_INVALID_PARAMETER, "The value is a Dictionary of records: the layout needs a field \"key\" for the keys (or set BinaryRecordOptions.key).", 0, 0, "key");
 			}
@@ -376,51 +414,75 @@ Ref<DataResult> BinaryRecordSerializer::make_tables(const Variant &p_value, cons
 	}
 	_add_missing_tables(p_layout, p_main, tables, 0);
 
-	// The bytes of every table.
-	Dictionary bytes;
 	for (const Variant &name : tables.get_key_list()) {
-		const String table_name = String(name);
-		const Ref<BinaryLayout> layout = _serializer_table_layout(p_layout, p_main, table_name);
-		if (layout.is_null()) {
-			return DataResult::create(Variant(), ERR_INVALID_PARAMETER, vformat("BinaryLayout.inner_layouts has no layout for the list \"%s\".", table_name.substr(p_main.length() + 1)), 0, 0, table_name.substr(p_main.length() + 1));
+		TableWrite table;
+		table.name = name;
+		table.layout = _serializer_table_layout(p_layout, p_main, table.name);
+		if (table.layout.is_null()) {
+			const String variable = table.name.substr(p_main.length() + 1);
+			return DataResult::create(Variant(), ERR_INVALID_PARAMETER, vformat("BinaryLayout.inner_layouts has no layout for the list \"%s\".", variable), 0, 0, variable);
 		}
-		const Array table_rows = tables[name];
-		TablePlan plan;
-		if (!table_rows.is_empty()) {
-			_make_plan(layout, table_rows[0], table_name, plan, warnings);
+		table.rows = tables[name];
+		if (!table.rows.is_empty()) {
+			_make_plan(table.layout, table.rows[0], table.name, table.plan, warnings);
 		}
-		Ref<BinaryRecordWriter> writer = BinaryRecordWriter::open_bytes(layout);
-		for (int i = 0; i < table_rows.size() && writer->get_result()->is_ok(); i++) {
-			writer->write_record(plan.all_direct ? table_rows[i] : Variant(_prepare_row(layout, plan, table_rows[i], i)));
-		}
-		writer->close();
-		const Ref<DataResult> written = writer->get_result();
+		r_writes.push_back(table);
+	}
+	return DataResult::create(Variant(), OK, String(), 0, 0, String(), warnings);
+}
+
+Ref<DataResult> BinaryRecordSerializer::make_tables(const Variant &p_value, const Ref<BinaryLayout> &p_layout, const Ref<BinaryRecordOptions> &p_options, const String &p_main) {
+	LocalVector<TableWrite> writes;
+	const Ref<DataResult> mapped = _make_table_writes(p_value, p_layout, p_options, p_main, writes);
+	if (!mapped->is_ok()) {
+		return mapped;
+	}
+	PackedStringArray warnings = mapped->get_warnings();
+	Dictionary bytes;
+	for (TableWrite &table : writes) {
+		table.writer = BinaryRecordWriter::open_bytes(table.layout);
+		table.write_rows(table.rows.size());
+		table.writer->close();
+		const Ref<DataResult> written = table.get_result(warnings);
 		if (!written->is_ok()) {
-			return DataResult::create(Variant(), written->get_error(), vformat("Table \"%s\": %s", table_name, written->get_error_message()), 0, 0, written->get_error_variable(), warnings);
+			return written;
 		}
-		for (const String &warning : written->get_warnings()) {
-			warnings.push_back(vformat("Table \"%s\": %s", table_name, warning));
-		}
-		bytes[name] = writer->get_bytes();
+		warnings = written->get_warnings();
+		bytes[table.name] = table.writer->get_bytes();
+		table.writer.unref();
 	}
 	return DataResult::create(bytes, OK, String(), 0, 0, String(), warnings);
 }
 
-// The file of a table: the main table is named after the file; `data.effects` becomes `<base>.effects`.
-static String _get_table_path(const String &p_path, const String &p_table) {
+// The main table of a file call is named after the file.
+static String _main_table_name(const String &p_path) {
 	const String base = p_path.get_file().get_basename();
-	const String directory = p_path.get_base_dir();
+	return base.is_empty() ? String(BinaryRecordSerializer::MAIN_TABLE) : base;
+}
+
+// The file of a table: `items.effects` goes next to `items.bin`.
+static String _table_file(const String &p_path, const String &p_table) {
+	const String main = _main_table_name(p_path);
+	if (p_table == main) {
+		return p_path;
+	}
 	const String extension = p_path.get_extension();
-	const int dot = p_table.find_char('.');
-	const String table = dot < 0 ? base : base + p_table.substr(dot);
-	return (directory.is_empty() ? String() : directory + "/") + table + (extension.is_empty() ? String() : "." + extension);
+	const String file = p_path.get_file().get_basename() + p_table.substr(main.length());
+	return p_path.get_base_dir().path_join(file + (extension.is_empty() ? String() : "." + extension));
 }
 
 Error BinaryRecordSerializer::write_files(const String &p_path, const Dictionary &p_tables, String &r_message) {
+	for (const Variant &name : p_tables.get_key_list()) {
+		const String final_path = _table_file(p_path, name);
+		if (DataRequests::is_writing(final_path)) {
+			r_message = DataRequests::get_busy_message(final_path);
+			return ERR_BUSY;
+		}
+	}
 	Vector<Pair<String, String>> files; // temp path, final path
 	Error err = OK;
 	for (const Variant &name : p_tables.get_key_list()) {
-		const String final_path = _get_table_path(p_path, String(name));
+		const String final_path = _table_file(p_path, name);
 		const String temp_path = final_path + ".tmp";
 		Ref<FileAccess> file = FileAccess::open(temp_path, FileAccess::WRITE, &err);
 		if (file.is_null()) {
@@ -433,9 +495,7 @@ Error BinaryRecordSerializer::write_files(const String &p_path, const Dictionary
 		if (content.size() > 0) {
 			file->store_buffer(content.ptr(), content.size());
 		}
-		file->flush();
-		const Error file_error = file->get_error();
-		if (file_error != OK && file_error != ERR_FILE_EOF) {
+		if (FileAccess::close_temp(file, temp_path, content.size()) != OK) {
 			r_message = vformat("Cannot write \"%s\".", temp_path);
 			err = ERR_FILE_CANT_WRITE;
 			break;
@@ -444,8 +504,7 @@ Error BinaryRecordSerializer::write_files(const String &p_path, const Dictionary
 	}
 	if (err == OK) {
 		for (const Pair<String, String> &file : files) {
-			Ref<DirAccess> dir = DirAccess::create_for_path(file.second);
-			if (dir.is_null() || dir->rename(file.first, file.second) != OK) {
+			if (FileAccess::replace_with_temp(file.first, file.second) != OK) {
 				r_message = vformat("Cannot rename \"%s\" to \"%s\".", file.first, file.second);
 				err = ERR_FILE_CANT_WRITE;
 				break;
@@ -454,7 +513,9 @@ Error BinaryRecordSerializer::write_files(const String &p_path, const Dictionary
 	}
 	if (err != OK) {
 		for (const Pair<String, String> &file : files) {
-			DirAccess::remove_absolute(file.first);
+			if (FileAccess::exists(file.first)) {
+				DirAccess::remove_absolute(file.first);
+			}
 		}
 	}
 	return err;
@@ -473,8 +534,7 @@ static Ref<DataResult> _to_bytes(const Variant &p_value, const Ref<BinaryLayout>
 }
 
 static Ref<DataResult> _to_file(const String &p_path, const Variant &p_value, const Ref<BinaryLayout> &p_layout, const Ref<BinaryRecordOptions> &p_options) {
-	const String base = p_path.get_file().get_basename();
-	const Ref<DataResult> tables = BinaryRecordSerializer::make_tables(p_value, p_layout, p_options, base.is_empty() ? String(BinaryRecordSerializer::MAIN_TABLE) : base);
+	const Ref<DataResult> tables = BinaryRecordSerializer::make_tables(p_value, p_layout, p_options, _main_table_name(p_path));
 	if (!tables->is_ok()) {
 		return tables;
 	}
@@ -525,48 +585,70 @@ Ref<DataResult> BinaryRecordSerializer::try_serialize_tables(const Variant &p_va
 }
 
 namespace {
-// The values become bytes on the calling thread (objects, scripts); the files are written on the worker.
-class SerializeWork : public BinaryRecordRequestWork {
-	String path;
-	Dictionary tables;
+// A save in the background: the values become flat rows inside the call, the worker writes them record by record.
+class BinaryWriteFormat : public DataFormat {
+	Ref<BinaryLayout> layout;
+	Ref<BinaryRecordOptions> options;
+	LocalVector<TableWrite> tables;
+	bool opened = false;
 
 public:
-	virtual bool run_worker() override {
-		if (result.is_valid()) {
-			return false;
+	virtual Ref<DataResult> copy_values(DataJob &r_job, const Variant &p_value) override {
+		const String path = r_job.files[0].path;
+		const String main = _main_table_name(path);
+		const Ref<DataResult> mapped = _make_table_writes(p_value, layout, options, main, tables);
+		for (const TableWrite &table : tables) {
+			if (table.name == main) {
+				r_job.values = table.rows;
+			} else {
+				r_job.files.push_back({ _table_file(path, table.name), String() });
+			}
 		}
-		String message;
-		const Error err = BinaryRecordSerializer::write_files(path, tables, message);
-		for (const Variant &name : tables.get_key_list()) {
-			BinaryRecordWriter::end_background_save(_get_table_path(path, String(name)));
-		}
-		if (err != OK) {
-			result = DataResult::create(Variant(), err, vformat("BinaryRecordSerializer.request_serialize_to_file(): %s", message));
-		} else {
-			result = DataResult::create(Variant(), OK);
-		}
-		return false;
+		return mapped;
 	}
-	SerializeWork(const String &p_path, const Dictionary &p_tables, const Ref<DataResult> &p_failed = Ref<DataResult>()) :
-			path(p_path), tables(p_tables) {
-		result = p_failed;
-		// Marked on the calling thread, before the worker starts (#2217). A failed request has no tables.
-		for (const Variant &name : tables.get_key_list()) {
-			BinaryRecordWriter::begin_background_save(_get_table_path(path, String(name)));
+
+	virtual Ref<DataResult> write_step(const DataJob &p_job, int64_t &r_records_done, bool &r_last) override {
+		if (!opened) {
+			opened = true;
+			for (TableWrite &table : tables) {
+				table.writer = BinaryRecordWriter::open_for_request(_table_file(p_job.files[0].path, table.name), table.layout);
+			}
 		}
+		// Every record takes its share of the inner rows along: the progress counts the records of the value.
+		const int64_t count = Array(p_job.values).size();
+		const int64_t done = MIN(r_records_done + 1, count);
+		const bool last = done == count;
+		for (TableWrite &table : tables) {
+			const int64_t rows = table.rows.size();
+			Error err = table.write_rows(last ? int(rows) : int(rows * done / count));
+			if (err == OK && last) {
+				err = table.writer->close_temp();
+			}
+			if (err != OK) {
+				return table.get_result();
+			}
+		}
+		r_records_done = done;
+		r_last = last;
+		if (!last) {
+			return Ref<DataResult>();
+		}
+		Ref<DataResult> result;
+		for (const TableWrite &table : tables) {
+			result = table.get_result(result.is_valid() ? result->get_warnings() : PackedStringArray());
+		}
+		return result;
 	}
+
+	BinaryWriteFormat(const Ref<BinaryLayout> &p_layout, const Ref<BinaryRecordOptions> &p_options) :
+			layout(p_layout), options(p_options) {}
 };
 } //namespace
 
 Ref<LoadRequest> BinaryRecordSerializer::request_serialize_to_file(const String &p_path, const Variant &p_value, const Ref<BinaryLayout> &p_layout, const Ref<BinaryRecordOptions> &p_options) {
-	const Ref<BinaryRecordOptions> options = p_options.is_valid() ? p_options->duplicate_for_request() : BinaryRecordOptions::get_default()->duplicate_for_request();
-	const String base = p_path.get_file().get_basename();
-	const Ref<DataResult> tables = make_tables(p_value, p_layout, options, base.is_empty() ? String(MAIN_TABLE) : base);
-	if (!tables->is_ok()) {
-		ERR_PRINT(_serializer_message("request_serialize_to_file", tables));
-		return BinaryRecordRequest::start(p_path, memnew(SerializeWork(String(), Dictionary(), tables)), false);
-	}
-	return BinaryRecordRequest::start(p_path, memnew(SerializeWork(p_path, tables->get_value())), true);
+	const Ref<BinaryRecordOptions> options = (p_options.is_valid() ? p_options : BinaryRecordOptions::get_default())->duplicate_for_request();
+	const Ref<BinaryLayout> layout = p_layout.is_valid() ? p_layout->duplicate_for_request() : Ref<BinaryLayout>(); // Read on the worker.
+	return DataRequests::start_write(memnew(BinaryWriteFormat(layout, options)), { p_path }, p_value, options);
 }
 
 void BinaryRecordSerializer::_bind_methods() {
