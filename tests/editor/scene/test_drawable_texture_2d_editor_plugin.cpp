@@ -37,6 +37,7 @@ TEST_FORCE_LINK(test_drawable_texture_2d_editor_plugin)
 #include "editor/scene/texture/drawable_texture_2d_editor_plugin.h"
 #include "editor/scene/texture/texture_editor_plugin.h"
 #include "scene/resources/paint_picture.h"
+#include "servers/rendering/dummy/storage/texture_storage.h"
 
 namespace TestDrawableTexture2DEditorPlugin {
 
@@ -80,6 +81,37 @@ TEST_CASE("[SceneTree][DrawableTexture2D] REQ-1: a texture without pixels has a 
 	CHECK_FALSE(texture->is_drawn_on());
 	CHECK(plugin->can_handle(texture.ptr()));
 	CHECK_MESSAGE(!texture->is_drawn_on(), "Looking at it does not draw on it.");
+}
+
+// The paint window needs the whole editor, and the renderer of the tests draws nothing. So the drawn pixels are put into
+// the texture by hand, and the picture is made as PaintWindow::edit() makes it. The rest is checked in the playtest.
+TEST_CASE("[SceneTree][DrawableTexture2D] REQ-4: edit_existing_texture_check, the picture has the pixels that code has drawn") {
+	Ref<DrawableTexture2D> texture;
+	texture.instantiate();
+	SUBCASE("RGBA8") {
+		texture->setup(4, 3, DrawableTexture2D::DRAWABLE_FORMAT_RGBA8);
+	}
+	SUBCASE("RGBA8 with sRGB") {
+		texture->setup(4, 3, DrawableTexture2D::DRAWABLE_FORMAT_RGBA8_SRGB);
+	}
+	Ref<Image> drawn = Image::create_empty(4, 3, false, Image::FORMAT_RGBA8);
+	for (int i = 0; i < 12; i++) {
+		drawn->set_pixel(i % 4, i / 4, Color::from_rgba8(i * 20, 255 - i * 10, i, 255 - i * 23)); // Every pixel is different, also in its alpha.
+	}
+	REQUIRE(RendererDummy::TextureStorage::get_singleton());
+	RendererDummy::TextureStorage::get_singleton()->texture_2d_initialize(texture->get_rid(), drawn);
+
+	REQUIRE(texture->is_drawn_on());
+	REQUIRE(PaintWindow::get_not_paintable_reason(texture).is_empty());
+	const Ref<PaintPicture> picture = PaintPicture::create_from_image(texture->get_image());
+	REQUIRE(picture.is_valid());
+	CHECK(picture->get_size() == Vector2i(4, 3));
+	CHECK(picture->get_layer_count() == 1);
+	CHECK(picture->get_layer(0)->get_image()->get_data() == drawn->get_data());
+
+	picture->get_layer(0)->fill_rectangle(Rect2i(0, 0, 2, 2), Color(1, 0, 0));
+	CHECK_MESSAGE(texture->get_image()->get_data() == drawn->get_data(), "The picture is a copy.");
+	CHECK(texture->get_picture().is_null());
 }
 
 } // namespace TestDrawableTexture2DEditorPlugin

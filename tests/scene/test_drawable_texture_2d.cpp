@@ -37,6 +37,7 @@ TEST_FORCE_LINK(test_drawable_texture_2d)
 #include "core/io/resource_saver.h"
 #include "scene/resources/drawable_texture_2d.h"
 #include "scene/resources/paint_picture.h"
+#include "servers/rendering/dummy/storage/texture_storage.h"
 #include "servers/rendering/rendering_server.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_tools.h"
@@ -290,6 +291,32 @@ TEST_CASE("[SceneTree][DrawableTexture2D] REQ-5: a video covers the picture, but
 	CHECK(texture->get_width() == 5);
 	CHECK(texture->get_height() == 3);
 	CHECK(texture->is_set_up_for_video());
+}
+
+TEST_CASE("[SceneTree][DrawableTexture2D] REQ-5: unpainted_texture_check, a video over a painted picture is not saved") {
+	const Ref<PaintPicture> picture = PaintPicture::create(Vector2i(5, 3), Color(0, 0, 1));
+	picture->get_layer(0)->fill_rectangle(Rect2i(1, 1, 2, 2), Color(1, 1, 0));
+	const Vector<uint8_t> painted_pixels = picture->get_image()->get_data();
+	Ref<DrawableTexture2D> texture = _make_texture(picture);
+
+	// The renderer of the tests draws nothing, so the frame of the video is put into its texture by hand.
+	texture->setup_for_video(Size2i(16, 9));
+	Ref<Image> frame = Image::create_empty(5, 3, false, Image::FORMAT_RGBA8);
+	frame->fill(Color(1, 0, 0));
+	REQUIRE(RendererDummy::TextureStorage::get_singleton());
+	RendererDummy::TextureStorage::get_singleton()->texture_2d_initialize(texture->get_rid(), frame);
+	REQUIRE(texture->get_image().is_valid());
+	REQUIRE(texture->get_image()->get_data() == frame->get_data());
+
+	const String path = TestUtils::get_temp_path("drawable_texture_with_video.tres");
+	REQUIRE(ResourceSaver::save(texture, path) == OK);
+	CHECK_MESSAGE(FileAccess::get_file_as_string(path).count("type=\"Image\"") == 1, "Only the image of the painted layer.");
+	const Ref<DrawableTexture2D> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	REQUIRE(loaded.is_valid());
+	REQUIRE(loaded->get_picture().is_valid());
+	CHECK(loaded->get_size() == Size2(5, 3));
+	CHECK(loaded->get_picture()->get_layer_count() == 1);
+	CHECK(loaded->get_picture()->get_image()->get_data() == painted_pixels);
 }
 
 TEST_CASE("[SceneTree][DrawableTexture2D] Only setup() fixes the size for a video, a picture does not") {

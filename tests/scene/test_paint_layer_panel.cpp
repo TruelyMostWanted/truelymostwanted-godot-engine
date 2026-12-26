@@ -39,8 +39,10 @@ TEST_FORCE_LINK(test_paint_layer_panel)
 #include "core/object/message_queue.h"
 #include "scene/gui/button.h"
 #include "scene/gui/label.h"
+#include "scene/gui/line_edit.h"
 #include "scene/gui/paint_layer_panel.h"
 #include "scene/gui/paint_toolbar.h"
+#include "scene/gui/popup.h"
 #include "scene/gui/popup_menu.h"
 #include "scene/gui/slider.h"
 #include "scene/gui/tree.h"
@@ -325,6 +327,41 @@ TEST_CASE("[SceneTree][PaintLayerPanel] REQ-13, REQ-14: dragging the opacity giv
 	test.canvas->set_active_layer(0);
 	CHECK(slider->get_value() == doctest::Approx(1.0));
 	CHECK(received_steps.size() == 2);
+}
+
+TEST_CASE("[SceneTree][PaintLayerPanel] REQ-13, REQ-14: layer_steps_check, renaming in the list gives one step, Escape none") {
+	TestPanel test(Vector2i(16, 16));
+	received_steps.clear();
+	test.panel->connect(SNAME("step_finished"), callable_mp_static(&_receive_step));
+	const String rows = "Scratches 75 %, Star 100 %, Shield 100 %";
+	test.canvas->set_active_layer(1);
+	test.list->grab_focus();
+	SEND_GUI_KEY_EVENT(Key::F2);
+	REQUIRE(test.list->is_editing());
+
+	LineEdit *name_edit = nullptr;
+	for (int i = 0; i < test.list->get_child_count(); i++) {
+		const Popup *popup = Object::cast_to<Popup>(test.list->get_child(i));
+		if (popup && popup->is_visible()) {
+			name_edit = Object::cast_to<LineEdit>(popup->gui_get_focus_owner());
+		}
+	}
+	REQUIRE(name_edit);
+	CHECK(name_edit->get_text() == "Star");
+	name_edit->set_text("Sun");
+
+	SUBCASE("Accepted") {
+		name_edit->emit_signal(SceneStringName(text_submitted), "Sun");
+		CHECK(test.picture->get_layer(1)->get_name() == "Sun");
+		_check_step(test, "Rename Layer", rows, "Scratches 75 %, Sun 100 %, Shield 100 %");
+	}
+	SUBCASE("Escape") {
+		SEND_GUI_KEY_EVENT(Key::ESCAPE);
+		CHECK(test.picture->get_layer(1)->get_name() == "Star");
+		CHECK(test.get_rows() == rows);
+		CHECK(received_steps.is_empty());
+	}
+	CHECK_FALSE(test.list->is_editing());
 }
 
 TEST_CASE("[SceneTree][PaintLayerPanel] REQ-13, REQ-25: buttons that cannot work are gray") {
