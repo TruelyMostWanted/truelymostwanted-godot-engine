@@ -31,6 +31,7 @@
 #include "world_environment.h"
 
 #include "core/object/class_db.h"
+#include "scene/3d/camera_3d.h"
 #include "scene/3d/environment_blend.h"
 #include "scene/3d/node_3d.h"
 #include "scene/main/scene_tree.h"
@@ -76,13 +77,30 @@ void WorldEnvironment::_notification(int p_what) {
 
 		case NOTIFICATION_INTERNAL_PROCESS: {
 			// Only processed during a change, and one frame after a cut.
-			if (blend && blend->advance(get_process_delta_time(), environment)) {
+			if (!blend) {
+				break;
+			}
+			_update_camera_view();
+			if (blend->advance(get_process_delta_time(), environment)) {
 				set_process_internal(false);
 				_update_current_environment();
 				emit_signal(SNAME("transition_finished"), environment); // The last step: a function that hears it may start the next change.
 			}
 		} break;
 	}
+}
+
+void WorldEnvironment::_update_camera_view() {
+	EnvironmentBlend::CameraView view;
+	const Camera3D *camera = get_viewport()->get_camera_3d();
+	if (camera) {
+		view.far_distance = camera->get_far();
+		const Size2 size = get_viewport()->get_camera_rect_size();
+		if (camera->get_projection() == Camera3D::PROJECTION_PERSPECTIVE && size.x > 0 && size.y > 0) {
+			view.fov = camera->get_keep_aspect_mode() == Camera3D::KEEP_WIDTH ? Projection::get_fovy(camera->get_fov(), size.y / size.x) : camera->get_fov();
+		}
+	}
+	blend->set_camera_view(view);
 }
 
 void WorldEnvironment::_update_current_environment() {
@@ -176,6 +194,7 @@ void WorldEnvironment::transition_to(const Ref<Environment> &p_environment, cons
 		if (shown.is_null()) {
 			shown.instantiate();
 		}
+		_update_camera_view();
 		blend->start(shown, p_environment, timing);
 	} else {
 		blend->start_cut();

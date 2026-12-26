@@ -50,6 +50,12 @@ public:
 		bool has_color() const { return base.is_null() || over.is_null(); }
 	};
 
+	// What a 0 in `sky_custom_fov` and `fog_depth_end` stands for. 0 here: there is no such value.
+	struct CameraView {
+		double fov = 0.0; // Vertical, in degrees.
+		double far_distance = 0.0;
+	};
+
 private:
 	enum Phase : uint8_t {
 		PHASE_IDLE,
@@ -60,6 +66,7 @@ private:
 	enum Kind : uint8_t {
 		KIND_MIX,
 		KIND_SWITCH, // Once, at half of the time.
+		KIND_CAMERA, // 0 stands for the value of the camera.
 		KIND_ROTATION,
 		KIND_STRENGTH, // Moves to or from its neutral value while its effect comes or goes.
 		KIND_EFFECT_ON,
@@ -107,6 +114,7 @@ private:
 	SkyFade sky_fade = SKY_FADE_NONE;
 	double elapsed = 0.0;
 	EnvironmentTransitionTiming timing;
+	CameraView camera_view;
 	Phase phase = PHASE_IDLE;
 
 	static Rule _make_rule(const PropertyInfo &p_property);
@@ -121,6 +129,7 @@ private:
 	static Color _get_plain_color(const Ref<Environment> &p_look);
 
 	Moment _get_moment() const;
+	bool _is_color_mix(const Ref<Environment> &p_to) const;
 	SkyFade _get_sky_fade(const Ref<Environment> &p_to) const;
 	void _update_sky_mix(const Ref<Environment> &p_to, const Moment &p_moment);
 	void _update_working_sky();
@@ -137,6 +146,8 @@ public:
 	const Ref<Environment> &get_displayed_environment() const { return displayed_environment; }
 	const SkyMix &get_sky_mix() const { return sky_mix; }
 
+	// Before every start() and advance(): the camera may move its values during a change.
+	void set_camera_view(const CameraView &p_view) { camera_view = p_view; }
 	// `p_shown` is the look to start at when no change runs.
 	void start(const Ref<Environment> &p_shown, const Ref<Environment> &p_to, const EnvironmentTransitionTiming &p_timing);
 	void start_cut();

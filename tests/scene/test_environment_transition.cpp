@@ -35,6 +35,7 @@ TEST_FORCE_LINK(test_environment_transition)
 #ifndef _3D_DISABLED
 
 #include "core/object/callable_mp.h"
+#include "scene/3d/camera_3d.h"
 #include "scene/3d/world_environment.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
@@ -158,6 +159,30 @@ TEST_CASE("[SceneTree][EnvironmentTransition] halfway_value_check") {
 	CHECK_NEAR("Color to Clear Color", place.shown()->get_bg_color().r, 0.4);
 
 	RS::get_singleton()->set_default_clear_color(clear_color);
+
+	// A 0 is the value of the camera. With no camera there is nothing to mix with.
+	place.city->set_sky_custom_fov(70.0);
+	place.field->set_fog_mode(Environment::FOG_MODE_DEPTH);
+	place.city->set_fog_mode(Environment::FOG_MODE_DEPTH);
+	place.field->set_fog_depth_end(0.0);
+	place.city->set_fog_depth_end(100.0);
+	Camera3D *camera = memnew(Camera3D);
+	camera->set_perspective(75.0, 0.05, 4000.0);
+	SceneTree::get_singleton()->get_root()->add_child(camera);
+	camera->make_current();
+	for (const bool has_camera : { true, false }) {
+		if (!has_camera) {
+			memdelete(camera);
+		}
+		place.world->set_environment(place.field);
+		place.world->transition_to(place.city, place.in_3s);
+		place.step(0.1);
+		CHECK_NEAR("Field of view of the sky at 0.1 s", place.shown()->get_sky_custom_fov(), has_camera ? 75.0 - 5.0 * 0.1 / 3.0 : 0.0);
+		CHECK_MESSAGE(place.shown()->get_fog_depth_end() == doctest::Approx(has_camera ? 3870.0 : 0.0), "Fog end at 0.1 s.");
+		place.step(1.5);
+		CHECK_NEAR("Field of view of the sky at 1.6 s", place.shown()->get_sky_custom_fov(), has_camera ? 75.0 - 5.0 * 1.6 / 3.0 : 70.0);
+		CHECK_MESSAGE(place.shown()->get_fog_depth_end() == doctest::Approx(has_camera ? 1920.0 : 100.0), "Fog end at 1.6 s.");
+	}
 }
 
 TEST_CASE("[SceneTree][EnvironmentTransition] curve_shapes_change_check") {
@@ -194,6 +219,9 @@ TEST_CASE("[SceneTree][EnvironmentTransition] switch_values_check") {
 	place.city->set_canvas_max_layer(4);
 	place.field->set_camera_feed_id(1);
 	place.city->set_camera_feed_id(3);
+	place.city->set_sdfgi_enabled(true);
+	place.field->set_sdfgi_energy(1.0);
+	place.city->set_sdfgi_energy(3.0);
 
 	const char *names[] = { "tonemap_mode", "ssr_enabled", "sdfgi_min_cell_size", "background_canvas_max_layer", "background_camera_feed_id" };
 	place.world->transition_to(place.city, place.in_3s);
@@ -205,6 +233,7 @@ TEST_CASE("[SceneTree][EnvironmentTransition] switch_values_check") {
 		for (const char *name : names) {
 			CHECK_MESSAGE(place.shown()->get(name) == expected->get(name), name, " at ", second, " s.");
 		}
+		CHECK_NEAR("Energy of the SDFGI that comes", place.shown()->get_sdfgi_energy(), 3.0);
 	}
 }
 

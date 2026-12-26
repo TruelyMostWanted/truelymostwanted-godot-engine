@@ -209,6 +209,14 @@ TEST_CASE("[SceneTree][EnvironmentTransition] color_to_sky_check") {
 	CHECK_MESSAGE(blend.get_displayed_environment()->get_sky() == blue->get_sky(), "To a canvas the sky stays until half of the time.");
 	blend.advance(0.2, canvas);
 	CHECK_MESSAGE(blend.get_displayed_environment()->get_background() == Environment::BG_CANVAS, "Then the canvas shows.");
+	blend.stop();
+
+	const Ref<Environment> night = _make_sky_look();
+	night->get_sky()->set_material(Ref<Material>());
+	blend.start(gray, night, _seconds(3.0));
+	blend.advance(0.75, night);
+	CHECK_MESSAGE(blend.get_displayed_environment()->get_background() == Environment::BG_COLOR, "A color shows between a color and a sky with no material.");
+	CHECK_MESSAGE(blend.get_displayed_environment()->get_bg_color().is_equal_approx(Color(0.375, 0.375, 0.375)), "It mixes to black.");
 }
 
 TEST_CASE("[SceneTree][EnvironmentTransition] change_frame_cost_check") {

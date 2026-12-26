@@ -77,6 +77,10 @@ EnvironmentBlend::Rule EnvironmentBlend::_make_rule(const PropertyInfo &p_proper
 		rule.kind = KIND_ROTATION;
 		return rule;
 	}
+	if (p_property.name == "sky_custom_fov" || p_property.name == "fog_depth_end") {
+		rule.kind = KIND_CAMERA;
+		return rule;
+	}
 	if (p_property.name == "glow_map") {
 		rule.kind = KIND_GLOW_MAP;
 		return rule;
@@ -181,14 +185,14 @@ Variant EnvironmentBlend::_get_plain_value(const Rule &p_rule, const Ref<Environ
 	switch (p_rule.kind) {
 		case KIND_MIX: {
 			if (p_rule.property == SNAME("background_color")) {
-				// The color of Clear Color is no value of a look. It only counts beside a Color:
-				// two looks with Clear Color show it anyway.
-				const Color clear_color = RS::get_singleton()->get_default_clear_color();
-				if (from_environment->get_background() == Environment::BG_CLEAR_COLOR && p_to->get_background() == Environment::BG_COLOR) {
-					from = clear_color;
-				} else if (from_environment->get_background() == Environment::BG_COLOR && p_to->get_background() == Environment::BG_CLEAR_COLOR) {
-					to = clear_color;
+				// The color of Clear Color or of a black sky is no value of a look. It only counts beside
+				// another kind of color: two looks with Clear Color show it anyway.
+				if (_is_color_mix(p_to)) {
+					from = _get_plain_color(from_environment);
+					to = _get_plain_color(p_to);
 				}
+			} else if (p_rule.property == SNAME("sdfgi_energy") && from_environment->is_sdfgi_enabled() != p_to->is_sdfgi_enabled()) {
+				return p_to->is_sdfgi_enabled() ? to : from; // SDFGI switches, so its energy is the one of the look that has it.
 			} else if (sky_fade == SKY_FADE_BACKGROUND && p_rule.property == SNAME("ambient_light_sky_contribution")) {
 				// The light of a plain background is all of its color, whatever this value says.
 				if (_is_plain_color(from_environment) && from_environment->get_ambient_source() == Environment::AMBIENT_SOURCE_BG) {
@@ -197,6 +201,18 @@ Variant EnvironmentBlend::_get_plain_value(const Rule &p_rule, const Ref<Environ
 				if (_is_plain_color(p_to) && p_to->get_ambient_source() == Environment::AMBIENT_SOURCE_BG) {
 					to = 1.0;
 				}
+			}
+			return _mix(from, to, p_moment.weight);
+		}
+		case KIND_CAMERA: {
+			const bool from_is_camera = double(from) <= 0.0;
+			const bool to_is_camera = double(to) <= 0.0;
+			if (from_is_camera != to_is_camera) {
+				const double camera_value = p_rule.property == SNAME("sky_custom_fov") ? camera_view.fov : camera_view.far_distance;
+				if (camera_value <= 0.0) {
+					break; // Nothing to mix with.
+				}
+				(from_is_camera ? from : to) = camera_value;
 			}
 			return _mix(from, to, p_moment.weight);
 		}
@@ -268,10 +284,7 @@ Variant EnvironmentBlend::_get_sky_value(const Rule &p_rule, const Ref<Environme
 	if (sky_fade == SKY_FADE_BACKGROUND) {
 		return Environment::BG_SKY;
 	}
-	const Environment::BGMode from_mode = from_environment->get_background();
-	const Environment::BGMode to_mode = p_to->get_background();
-	const bool mixes_colors = (from_mode == Environment::BG_COLOR && to_mode == Environment::BG_CLEAR_COLOR) || (from_mode == Environment::BG_CLEAR_COLOR && to_mode == Environment::BG_COLOR);
-	if (mixes_colors && p_rule.property == SNAME("background_mode")) {
+	if (p_rule.property == SNAME("background_mode") && _is_color_mix(p_to)) {
 		return Environment::BG_COLOR; // Shows the mixed `background_color`.
 	}
 	return p_moment.second_half ? p_to->get(p_rule.property) : from_environment->get(p_rule.property);
@@ -298,7 +311,24 @@ Color EnvironmentBlend::_get_plain_color(const Ref<Environment> &p_look) {
 	return p_look->get_background() == Environment::BG_COLOR ? p_look->get_bg_color() : Color();
 }
 
+// Two backgrounds of one color each, but of another kind. A sky with no material is black.
+bool EnvironmentBlend::_is_color_mix(const Ref<Environment> &p_to) const {
+	if (from_environment->get_background() == p_to->get_background()) {
+		return false;
+	}
+	for (const Ref<Environment> &look : { from_environment, p_to }) {
+		const bool is_black_sky = look->get_background() == Environment::BG_SKY && _get_usable_sky(look).is_null();
+		if (!_is_plain_color(look) && !is_black_sky) {
+			return false;
+		}
+	}
+	return true;
+}
+
 EnvironmentBlend::SkyFade EnvironmentBlend::_get_sky_fade(const Ref<Environment> &p_to) const {
+	if (_is_color_mix(p_to)) {
+		return SKY_FADE_NONE;
+	}
 	const bool from_sky = from_environment->get_background() == Environment::BG_SKY;
 	const bool to_sky = p_to->get_background() == Environment::BG_SKY;
 	if (from_sky || to_sky) {

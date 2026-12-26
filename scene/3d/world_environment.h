@@ -47,6 +47,7 @@ class WorldEnvironment : public Node {
 	EnvironmentBlend *blend = nullptr; // Made by the first change.
 
 	void _replace_environment(const Ref<Environment> &p_environment);
+	void _update_camera_view();
 	void _update_current_environment();
 	void _update_current_camera_attributes();
 	void _update_current_compositor();
