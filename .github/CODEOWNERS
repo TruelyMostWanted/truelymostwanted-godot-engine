@@ -620,6 +620,12 @@
 /modules/binary_layout/doc_classes/          @TruelyMostWanted @godotengine/documentation
 /modules/binary_layout/editor/               @TruelyMostWanted @godotengine/editor
 /modules/binary_layout/tests/                @TruelyMostWanted @godotengine/tests
+/modules/parquet/                            @TruelyMostWanted
+/modules/parquet/**/*.py                     @TruelyMostWanted @godotengine/buildsystem
+/modules/parquet/**/SCsub                    @TruelyMostWanted @godotengine/buildsystem
+/modules/parquet/doc_classes/                @TruelyMostWanted @godotengine/documentation
+/modules/parquet/editor/                     @TruelyMostWanted @godotengine/editor
+/modules/parquet/tests/                      @TruelyMostWanted @godotengine/tests
 
 # Truely
 
