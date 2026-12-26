@@ -579,8 +579,9 @@ bool is_document(const String &p_text) {
 	return false;
 }
 
-bool parse_document(const String &p_text, Dictionary &r_root, String &r_error, int &r_line) {
+bool parse_document(const String &p_text, Dictionary &r_root, String &r_error, int &r_line, PackedInt32Array *r_root_lines) {
 	LocalVector<Segment> section;
+	Dictionary repeated; // The line of a key of the root that is there again: the last one counts.
 	const Vector<String> lines = p_text.trim_prefix(String::chr(0xFEFF)).split("\n");
 	for (int i = 0; i < lines.size(); i++) {
 		r_line = i + 1;
@@ -598,6 +599,9 @@ bool parse_document(const String &p_text, Dictionary &r_root, String &r_error, i
 			section.clear();
 			if (!split_path(head, '/', section, r_error) || !place_value(r_root, section, Variant(), true, replaced, r_error)) {
 				return false;
+			}
+			if (r_root_lines && r_root.size() > r_root_lines->size()) {
+				r_root_lines->push_back(r_line);
 			}
 			continue;
 		}
@@ -618,6 +622,20 @@ bool parse_document(const String &p_text, Dictionary &r_root, String &r_error, i
 		}
 		if (!place_value(r_root, full, decode_value(value), false, replaced, r_error)) {
 			return false;
+		}
+		if (r_root_lines && r_root.size() > r_root_lines->size()) {
+			r_root_lines->push_back(r_line);
+		} else if (r_root_lines && replaced && full.size() == 1) {
+			repeated[full[0].text] = r_line;
+		}
+	}
+	if (!repeated.is_empty()) {
+		int idx = 0;
+		for (const Variant &key : r_root.get_key_list()) {
+			if (repeated.has(key)) {
+				r_root_lines->set(idx, repeated[key]);
+			}
+			idx++;
 		}
 	}
 	r_line = 0;

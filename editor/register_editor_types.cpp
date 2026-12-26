@@ -115,6 +115,8 @@
 #include "editor/inspector/sub_viewport_preview_editor_plugin.h"
 #include "editor/inspector/subtitle_editor_plugin.h"
 #include "editor/inspector/tool_button_editor_plugin.h"
+#include "editor/inspector/video_command_editor_plugin.h"
+#include "editor/inspector/video_stream_playlist_editor_plugin.h"
 #include "editor/inspector/video_stream_transition_editor_plugin.h"
 #include "editor/inspector/video_stream_transitions_editor_plugin.h"
 #include "editor/plugins/pck_extract_editor_plugin.h"
@@ -359,6 +361,8 @@ void register_editor_types() {
 	EditorPlugins::add_by_type<ThemeEditorPlugin>();
 	EditorPlugins::add_by_type<ToolButtonEditorPlugin>();
 	EditorPlugins::add_by_type<TransitionTemplateEditorPlugin>();
+	EditorPlugins::add_by_type<VideoCommandEditorPlugin>();
+	EditorPlugins::add_by_type<VideoStreamPlaylistEditorPlugin>();
 	EditorPlugins::add_by_type<VideoStreamTransitionEditorPlugin>();
 	EditorPlugins::add_by_type<VideoStreamTransitionsEditorPlugin>();
 	EditorPlugins::add_by_type<VirtualJoystickEditorPlugin>();
@@ -415,8 +419,6 @@ void register_editor_types() {
 	GLOBAL_DEF(PropertyInfo(Variant::STRING, "editor/script/templates_search_path", PROPERTY_HINT_DIR), "res://script_templates");
 	// Fork (#757): the Preloads tab edits these two; hidden from the General tab like `autoload/`.
 	PreloadsSettingsEditor::hide_settings_from_general();
-	// Fork: the largest data file the Tables and Tree docks read (#873).
-	GLOBAL_DEF(PropertyInfo(Variant::INT, EditorDataDocument::SETTING_MAX_FILE_SIZE, PROPERTY_HINT_RANGE, "1,1024,1,or_greater,suffix:MiB"), EditorDataDocument::DEFAULT_MAX_FILE_SIZE_MB);
 
 	GLOBAL_DEF("editor/naming/default_signal_callback_name", "_on_{node_name}_{signal_name}");
 	GLOBAL_DEF("editor/naming/default_signal_callback_to_self_name", "_on_{signal_name}");

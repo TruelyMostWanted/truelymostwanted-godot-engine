@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  yaml_request.h                                                        */
+/*  video_command_editor_plugin.h                                         */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -30,60 +30,53 @@
 
 #pragma once
 
-#include "yaml_options.h"
-#include "yaml_reader.h"
-#include "yaml_writer.h"
+#include "editor/inspector/command_inspector_plugin.h"
+#include "editor/inspector/editor_properties.h"
+#include "editor/plugins/editor_plugin.h"
+#include "scene/resources/video_command.h"
 
-#include "core/object/ref_counted.h"
-#include "scene/main/load_request.h"
+class Label;
 
-// The work behind the request_ calls: reads or writes a file in slices of the frame, on the main thread (one thread model
-// on every platform, the Web export included). The request is a custom step; the result goes in with finish().
-class YAMLRequestJob : public RefCounted {
-	GDCLASS(YAMLRequestJob, RefCounted);
+// One row of a list of `VideoCommand` (#1602): the command, and its `command_name` at the right.
+class EditorPropertyVideoCommand : public EditorPropertyResource {
+	GDCLASS(EditorPropertyVideoCommand, EditorPropertyResource);
 
-public:
-	enum Kind {
-		KIND_READ,
-		KIND_WRITE,
-	};
+	Label *name_label = nullptr;
+	Ref<VideoCommand> shown_command;
 
-private:
-	static constexpr uint64_t SLICE_USEC = 4000;
-	static inline LocalVector<Ref<YAMLRequestJob>> running;
-
-	Kind kind = KIND_READ;
-	Ref<LoadRequest> request;
-	Ref<YAMLOptions> options;
-	String path;
-	Variant target; // Read: the target of deserialize_from_file_into. Write: the value.
-	int phase = 0;
-	bool done = false;
-	Ref<YAMLReader> reader;
-	Ref<YAMLWriter> writer;
-	Variant stream_type; // The element type of a typed array target, records are built one by one.
-	bool streaming = false;
-	Array plain;
-	Variant single;
-	Array write_records;
-	int write_index = 0;
-	Ref<DataResult> result;
-	PackedStringArray warnings;
-	int64_t reported = 0;
-
-	void _step();
-	void _schedule();
-	bool _run_slice();
-	bool _read_slice();
-	bool _write_slice();
-	void _end(const Ref<DataResult> &p_result);
-	void _report_progress(int64_t p_position, int64_t p_size);
+	void _update_name();
 
 protected:
-	static void _bind_methods() {}
+	void _notification(int p_what);
 
 public:
-	static Ref<LoadRequest> start_read(const String &p_path, const Variant &p_target, const Ref<YAMLOptions> &p_options);
-	static Ref<LoadRequest> start_write(const String &p_path, const Variant &p_value, const Ref<YAMLOptions> &p_options);
-	static void cancel_all();
+	// Shows the name, as wide as it is. A long one leaves room for the command.
+	static void show_name(Label *p_label, const String &p_name);
+
+	virtual void update_property() override;
+
+	EditorPropertyVideoCommand();
+};
+
+// The inspector of a `VideoCommand` and the rows of a list of them (#1602).
+class EditorInspectorPluginVideoCommand : public EditorInspectorPluginCommand {
+	GDCLASS(EditorInspectorPluginVideoCommand, EditorInspectorPluginCommand);
+
+public:
+	static String get_field_label(const String &p_field);
+	// The line "Needs: ... Uses: ..." of a command.
+	static String get_usage_text(VideoCommand::Command p_command);
+	static String get_command_tooltip(int p_command);
+
+	virtual bool can_handle(Object *p_object) override;
+	virtual bool parse_property(Object *p_object, const Variant::Type p_type, const String &p_path, const PropertyHint p_hint, const String &p_hint_text, const BitField<PropertyUsageFlags> p_usage, const bool p_wide = false) override;
+};
+
+class VideoCommandEditorPlugin : public EditorPlugin {
+	GDCLASS(VideoCommandEditorPlugin, EditorPlugin);
+
+public:
+	virtual String get_plugin_name() const override { return "VideoCommand"; }
+
+	VideoCommandEditorPlugin();
 };

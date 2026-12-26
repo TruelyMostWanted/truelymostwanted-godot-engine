@@ -53,6 +53,7 @@ class JSONWriter : public RefCounted, private JSONByteSink {
 	};
 
 	Ref<FileAccess> file;
+	uint64_t written = 0; // Bytes stored in the file.
 	String path;
 	String temp_path;
 	Ref<JSONOptions> options;
@@ -89,7 +90,10 @@ protected:
 	static void _bind_methods();
 
 public:
+	// `ERR_BUSY` while a request writes the same file: both would use the same temporary file.
 	static Ref<JSONWriter> open(const String &p_path, const Ref<JSONOptions> &p_options = Ref<JSONOptions>());
+	// C++: the writer of the request itself.
+	static Ref<JSONWriter> open_for_request(const String &p_path, const Ref<JSONOptions> &p_options);
 	// C++ (text calls): the same printer into a String.
 	static Ref<JSONWriter> open_text(const Ref<JSONOptions> &p_options = Ref<JSONOptions>());
 
@@ -98,6 +102,8 @@ public:
 	// C++: one value instead of a list of records (an Object already mapped to a Dictionary, or any plain value).
 	Error write_document(const Variant &p_value);
 	Error close();
+	// C++: close() without the last step: `<path>.tmp` is complete, the caller replaces the file (`FileAccess::replace_with_temp()`).
+	Error close_temp();
 	// C++: the text of an open_text() writer, after close().
 	String get_text() const;
 	Error get_error() const { return error; }

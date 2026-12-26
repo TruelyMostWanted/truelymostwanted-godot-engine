@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  csv_request.h                                                         */
+/*  command_inspector_plugin.h                                            */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -30,24 +30,22 @@
 
 #pragma once
 
-#include "core/io/data_result.h"
-#include "core/object/ref_counted.h"
-#include "scene/main/load_request.h"
+#include "editor/inspector/editor_inspector.h"
 
-// The `request_` calls (#811): one custom LoadRequest step with one unit. The worker part runs on a thread (a slice of the
-// main thread without threads); the main part follows on the main thread, because objects and nodes are built there unless
-// the options say `build_on_worker`. C++ only.
-class CSVRequestWork {
+// What the inspectors of the command resources share: the list of commands, each with a tooltip that says what it does.
+class EditorInspectorPluginCommand : public EditorInspectorPlugin {
+	GDCLASS(EditorInspectorPluginCommand, EditorInspectorPlugin);
+
+protected:
+	// What a value of an enum does: the first line of its text in the class reference, in the words of the inspector.
+	static String get_constant_text(const StringName &p_class, const StringName &p_enum, int p_value);
+
+	// Adds the editor of the property with the commands. `p_get_tooltip` gets the value of an entry.
+	void add_command_editor(const String &p_path, const String &p_hint_text, String (*p_get_tooltip)(int p_value));
+
 public:
-	// The outcome, set by run_worker() or run_main(); handed to LoadRequest.finish() on the main thread.
-	Ref<DataResult> result;
-	// True: run_main() follows on the main thread.
-	virtual bool run_worker() = 0;
-	virtual void run_main() {}
-	virtual ~CSVRequestWork() {}
+	// The name of a property as the inspector shows it.
+	static String get_property_label(const StringName &p_class, const String &p_property);
+	// A text of the class reference without its tags: properties and values by their names in the inspector, without the sentences "See [method ...].".
+	static String get_readable_text(const StringName &p_class, const StringName &p_enum, const String &p_bbcode);
 };
-
-namespace CSVRequest {
-// Takes ownership of `p_work`. `p_on_worker` false: everything runs on the main thread, deferred.
-Ref<LoadRequest> start(const String &p_name, CSVRequestWork *p_work, bool p_on_worker);
-} //namespace CSVRequest

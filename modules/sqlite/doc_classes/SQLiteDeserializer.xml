@@ -47,7 +47,7 @@
 			<param index="2" name="target" type="Variant" />
 			<param index="3" name="options" type="SQLiteOptions" default="null" />
 			<description>
-				Starts [method deserialize_table_into] as a [LoadRequest]. The rows are read on a worker thread inside one transaction; [param target] is filled on the main thread unless [member SQLiteOptions.build_on_worker] is set. Until the request has finished, failed or was canceled, every other call on [param db] returns [constant ERR_BUSY].
+				Starts [method deserialize_table_into] in the background and returns its [LoadRequest] ([constant LoadRequest.KIND_DATA_READ]). The rows are read on a worker thread inside one transaction. The objects are built on the main thread in steps of [member LoadRequest.frame_budget_msec], or on the worker with [member SQLiteOptions.build_on_worker]; nodes and classes with a converter are always built on the main thread. [method LoadRequest.get_total_count] is [code]0[/code] until every row is read, then the number of records. [param target] is filled in the last step: after [method LoadRequest.cancel] or an error it is as it was. The request holds [param db] until it is done or rolled back: every other call on it returns [constant ERR_BUSY].
 			</description>
 		</method>
 		<method name="try_deserialize_table" qualifiers="static">

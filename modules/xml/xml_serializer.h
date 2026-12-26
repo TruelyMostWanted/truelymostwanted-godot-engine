@@ -57,7 +57,8 @@ public:
 	// The path of the layout file of a data file: `items.xml` gives `items_data_layout.xml`, with the name `items.items_data_layout.xml`.
 	static String get_layout_path(const String &p_path, const String &p_name);
 	// C++: writes and reads a layout file (the columns as records `name`, `type`, `kind`, `enum_names`, `object_class`).
-	static Ref<DataResult> write_layout_file(const String &p_path, const Ref<DataLayout> &p_layout, const Ref<XMLOptions> &p_options);
+	// `p_temp`: leaves the finished `<p_path>.tmp`, the caller replaces the file.
+	static Ref<DataResult> write_layout_file(const String &p_path, const Ref<DataLayout> &p_layout, const Ref<XMLOptions> &p_options, bool p_temp = false);
 	static Ref<DataResult> read_layout_file(const String &p_path, const Ref<XMLOptions> &p_options);
 };
 

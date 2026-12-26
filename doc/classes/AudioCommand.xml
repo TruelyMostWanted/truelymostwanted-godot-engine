@@ -171,7 +171,7 @@
 			Ends the current track; what comes then is as at its end. On a channel: the next queue entry, as at its end.
 		</constant>
 		<constant name="COMMAND_USE_TRANSITION" value="22" enum="Command">
-			Changes a player to [member stream_path] with the [AudioStreamTransition] at [member transition_path]. See [method AudioStreamPlayer.transition_to].
+			Changes a player to the stream at [member stream_path], with the transition file at [member transition_path]. See [method AudioStreamPlayer.transition_to].
 		</constant>
 		<constant name="LOOP_MODE_CHANNEL" value="-1" enum="LoopMode">
 			Keeps the [member AudioMixerChannel.loop_current_entry] setting of the channel.

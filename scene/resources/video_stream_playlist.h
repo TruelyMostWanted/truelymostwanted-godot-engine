@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  csv_request.cpp                                                       */
+/*  video_stream_playlist.h                                               */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -28,70 +28,45 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "csv_request.h"
+#pragma once
 
-#include "core/object/callable_mp.h"
-#include "core/object/worker_thread_pool.h"
+#include "core/variant/typed_array.h"
+#include "scene/resources/video_stream.h"
 
-namespace {
-struct Job {
-	Ref<LoadRequest> request;
-	CSVRequestWork *work = nullptr;
+// Several films in an order, and what repeats. It plays nothing itself: VideoStreamPlayer goes through the list.
+class VideoStreamPlaylist : public VideoStream {
+	GDCLASS(VideoStreamPlaylist, VideoStream);
+
+	Vector<Ref<VideoStream>> streams;
+	bool shuffle = false;
+	bool loop = true;
+	bool loop_track = false;
+
+protected:
+	static void _bind_methods();
+	void _validate_property(PropertyInfo &p_property) const;
+
+public:
+	void set_loop(bool p_value);
+	bool has_loop() const;
+
+	void set_loop_track(bool p_value);
+	bool has_loop_track() const;
+
+	void set_shuffle(bool p_value);
+	bool get_shuffle() const;
+
+	void set_streams(const TypedArray<VideoStream> &p_streams);
+	TypedArray<VideoStream> get_streams() const;
+	Vector<Ref<VideoStream>> get_films() const { return streams; } // Not bound: without a copy of the list.
+
+	void add_stream(const Ref<VideoStream> &p_stream);
+	void insert_stream(int p_index, const Ref<VideoStream> &p_stream);
+	void move_stream(int p_from, int p_to);
+	void remove_stream(int p_index);
+	int find_stream(const Ref<VideoStream> &p_stream) const;
+	String get_stream_name(int p_index) const;
+
+	// Always null: the player opens the films of the list one by one.
+	virtual Ref<VideoStreamPlayback> instantiate_playback() override;
 };
-} //namespace
-
-static void _finish(uint64_t p_job) {
-	Job *job = (Job *)(uintptr_t)p_job;
-	const Ref<DataResult> &result = job->work->result;
-	if (result.is_valid()) {
-		job->request->finish(result->get_error(), result);
-	} else {
-		job->request->complete_unit();
-	}
-	memdelete(job->work);
-	memdelete(job);
-}
-
-static void _main_all(uint64_t p_job) {
-	Job *job = (Job *)(uintptr_t)p_job;
-	if (job->work->run_worker()) {
-		job->work->run_main();
-	}
-	_finish(p_job);
-}
-
-#ifdef THREADS_ENABLED
-static void _main_phase(uint64_t p_job) {
-	Job *job = (Job *)(uintptr_t)p_job;
-	job->work->run_main();
-	_finish(p_job);
-}
-
-static void _worker_task(void *p_job) {
-	Job *job = (Job *)p_job;
-	const bool main_follows = job->work->run_worker();
-	const uint64_t id = (uint64_t)(uintptr_t)job;
-	if (main_follows) {
-		callable_mp_static(&_main_phase).bind(id).call_deferred();
-	} else {
-		callable_mp_static(&_finish).bind(id).call_deferred();
-	}
-}
-#endif // THREADS_ENABLED
-
-Ref<LoadRequest> CSVRequest::start(const String &p_name, CSVRequestWork *p_work, bool p_on_worker) {
-	Job *job = memnew(Job);
-	job->request = LoadRequest::create_custom(p_name, 1);
-	job->work = p_work;
-	Ref<LoadRequest> request = job->request;
-	request->start();
-	const uint64_t id = (uint64_t)(uintptr_t)job;
-#ifdef THREADS_ENABLED
-	if (p_on_worker) {
-		WorkerThreadPool::get_singleton()->add_native_task(&_worker_task, job, false, "CSV request");
-		return request;
-	}
-#endif // THREADS_ENABLED
-	callable_mp_static(&_main_all).bind(id).call_deferred();
-	return request;
-}

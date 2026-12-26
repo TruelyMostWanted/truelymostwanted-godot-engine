@@ -1,6 +1,6 @@
 name: "Requirements"
 description: "What must be true when the feature is finished, each with its proof. Approved with the Documentation."
-title: "REQUIREMENTS ✅ Collect the requirements of "
+title: "✅ Collect the requirements of "
 labels: ["plan: requirements"]
 body:
   - type: markdown

@@ -330,12 +330,17 @@ static Error _read_table(const Dictionary &p_tables, const String &p_name, const
 		r_message = vformat("The table \"%s\" has an index, but no inner table \"%s...\" exists.", p_name, prefix);
 		return ERR_FILE_NOT_FOUND;
 	}
+	// The inner rows link to the generated `index` where the table has one, else to the key: a table that was written without a
+	// key can be read by one (#919).
+	const auto get_link = [&](const Dictionary &p_row, int p_index) {
+		return String(p_key.is_empty() || p_row.has("index") ? p_row.get("index", p_index) : p_row.get(p_key, Variant()));
+	};
 	// Inner rows by the parent they link to.
 	HashMap<String, HashMap<String, Array>> by_parent; // variable -> parent -> items
 	HashSet<String> outer_refs;
 	for (int i = 0; i < rows.size() && !inner.is_empty(); i++) {
 		const Dictionary row = rows[i];
-		outer_refs.insert(String(p_key.is_empty() ? row.get("index", i) : row.get(p_key, Variant())));
+		outer_refs.insert(get_link(row, i));
 	}
 	for (const String &table : inner) {
 		Array items;
@@ -370,7 +375,7 @@ static Error _read_table(const Dictionary &p_tables, const String &p_name, const
 			_set_path(record, column, row[k]);
 		}
 		_null_empty_groups(record);
-		const String ref = inner.is_empty() ? String() : String(p_key.is_empty() ? row.get("index", i) : row.get(p_key, Variant()));
+		const String ref = inner.is_empty() ? String() : get_link(row, i);
 		for (const String &table : inner) {
 			const String variable = table.substr(prefix.length());
 			const HashMap<String, Array>::ConstIterator group = by_parent[variable].find(ref);

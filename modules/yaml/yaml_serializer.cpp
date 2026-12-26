@@ -31,11 +31,49 @@
 #include "yaml_serializer.h"
 
 #include "yaml_layout_file.h"
-#include "yaml_request.h"
 #include "yaml_writer.h"
 
 #include "core/io/data_mapper.h"
 #include "core/object/class_db.h"
+#include "scene/main/load_request_data.h"
+
+// A save in the background: the objects become plain values inside the call, the worker writes them record by record.
+class YAMLWriteFormat : public DataFormat {
+	Ref<YAMLOptions> options;
+	Ref<YAMLWriter> writer;
+
+public:
+	virtual Ref<DataResult> copy_values(DataJob &r_job, const Variant &p_value) override {
+		bool needs_copy = false;
+		const Ref<DataResult> mapped = DataMapper::get_singleton()->to_values_for_save(p_value, options->get_mapping(), needs_copy);
+		const Ref<DataResult> copied = take_values(mapped->get_value(), needs_copy, r_job.values);
+		return copied.is_valid() ? copied : mapped;
+	}
+
+	virtual Ref<DataResult> write_step(const DataJob &p_job, int64_t &r_records_done, bool &r_last) override {
+		if (writer.is_null()) {
+			writer = YAMLWriter::open_for_request(p_job.files[0].path, options);
+		}
+		if (p_job.values.get_type() == Variant::ARRAY) {
+			const Array records = p_job.values;
+			if (r_records_done < records.size() && writer->write_record(records[int(r_records_done)]) == OK) {
+				r_records_done++;
+			}
+			r_last = r_records_done == records.size();
+		} else {
+			writer->write_document(p_job.values);
+			r_records_done = 1;
+			r_last = true;
+		}
+		if (r_last) {
+			writer->close_temp();
+		}
+		return writer->get_error() == OK ? Ref<DataResult>() : DataResult::create(Variant(), writer->get_error(), writer->get_error_message());
+	}
+
+	YAMLWriteFormat(const Ref<YAMLOptions> &p_options) :
+			options(p_options) {}
+};
 
 Ref<DataResult> YAMLSerializer::_serialize(const Variant &p_value, const Ref<YAMLOptions> &p_options, const String *p_path) {
 	const Ref<YAMLOptions> options = YAMLOptions::resolve(p_options);
@@ -81,7 +119,8 @@ Ref<DataResult> YAMLSerializer::try_serialize_to_file(const String &p_path, cons
 }
 
 Ref<LoadRequest> YAMLSerializer::request_serialize_to_file(const String &p_path, const Variant &p_value, const Ref<YAMLOptions> &p_options) {
-	return YAMLRequestJob::start_write(p_path, p_value, p_options);
+	const Ref<YAMLOptions> options = YAMLOptions::copy_for_request(p_options);
+	return DataRequests::start_write(memnew(YAMLWriteFormat(options)), { p_path }, p_value, options);
 }
 
 Error YAMLSerializer::save_layout(const String &p_data_path, const Ref<DataLayout> &p_layout, const String &p_table) {

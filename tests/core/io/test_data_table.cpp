@@ -29,6 +29,7 @@
 /**************************************************************************/
 
 #include "tests/core/io/test_data_table_files.h"
+#include "tests/core/io/test_failed_saves.h"
 #include "tests/test_macros.h"
 
 TEST_FORCE_LINK(test_data_table)
@@ -931,6 +932,52 @@ TEST_CASE("[DataTable] Bad input of the column and row setters") {
 	CHECK_FALSE(table->has_cell(0, 0));
 	CHECK(table->get_cell(0, 1) == Variant("x"));
 	CHECK(table->get_row(1).is_empty());
+}
+
+TEST_CASE("[DataTable] A save that fails leaves the old file as it was") {
+	const Ref<DataTable> table = make_units();
+	SUBCASE("Row by row") {
+		TestFailedSaves::check_failed_save("failed_save.gdtable", [&](const String &p_path) { return table->save(p_path); });
+	}
+	SUBCASE("Column by column") {
+		TestFailedSaves::check_failed_save("failed_save_columns.gdtable", [&](const String &p_path) { return table->save(p_path, true); });
+	}
+	SUBCASE("A format that gives the whole file as bytes") {
+		REQUIRE(DataTable::get_codec(DataTable::FORMAT_INI) == nullptr);
+		DataTableCodec codec;
+		codec.extensions = "failedsave";
+		codec.write_bytes = [](const DataTableRowSource &p_source, DataTableCodecContext &r_context, PackedByteArray &r_bytes) {
+			r_bytes = String("new").to_utf8_buffer();
+			return OK;
+		};
+		DataTable::register_codec(DataTable::FORMAT_INI, codec);
+		TestFailedSaves::check_failed_save("failed_save.failedsave", [&](const String &p_path) { return table->save(p_path); });
+		const String path = TestUtils::get_temp_path("saved.failedsave");
+		CHECK(table->save(path) == OK);
+		CHECK(TestFailedSaves::has_text(path, "new"));
+		CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+		DirAccess::remove_absolute(path);
+		DataTable::unregister_codec(DataTable::FORMAT_INI);
+	}
+}
+
+// Needs a folder on a volume with less than 4 MiB of free space in the environment variable GODOT_TEST_FULL_DISK.
+TEST_CASE("[DataTable] A save on a full disk leaves the old file as it was") {
+	const String folder = OS::get_singleton()->get_environment("GODOT_TEST_FULL_DISK");
+	if (folder.is_empty()) {
+		MESSAGE("Skipped: GODOT_TEST_FULL_DISK is not set.");
+		return;
+	}
+	const String path = folder.path_join("full_disk.gdtable");
+	const Ref<DataTable> table = make_units();
+	table->set_cell(0, 1, String("x").repeat(8 * 1024 * 1024));
+	TestFailedSaves::store_text(path, "old");
+	ERR_PRINT_OFF;
+	CHECK(table->save(path) != OK);
+	ERR_PRINT_ON;
+	CHECK(TestFailedSaves::has_text(path, "old"));
+	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+	DirAccess::remove_absolute(path);
 }
 
 } // namespace TestDataTable

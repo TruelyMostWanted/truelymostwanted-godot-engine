@@ -1,6 +1,6 @@
 name: "Task: AUDIO"
 description: "Music or sounds. One commit."
-title: "AUDIO 🔊 Add "
+title: "🔊 Add "
 labels: ["task: audio"]
 body:
   - type: markdown
