@@ -73,6 +73,8 @@ class DataFormat {
 protected:
 	// For `copy_values()`: a full copy at every depth, or an error. `Variant::duplicate()` would cut deep values off.
 	static Ref<DataResult> copy_deep(const Variant &p_value, Variant &r_copy);
+	// For `copy_values()`: the values of `DataMapper::to_values_for_save()`, copied only when the game may hold a part of them.
+	static Ref<DataResult> take_values(const Variant &p_values, bool p_needs_copy, Variant &r_values);
 
 public:
 	// Save, inside the call: copies the value to `r_job.values`. May fill `files` and `records_total`.

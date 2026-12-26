@@ -96,6 +96,14 @@ Ref<DataResult> DataFormat::copy_deep(const Variant &p_value, Variant &r_copy) {
 	return _error(ERR_INVALID_DATA, vformat("The value is nested deeper than %d levels.", int(Variant::MAX_RECURSION_DEPTH)));
 }
 
+Ref<DataResult> DataFormat::take_values(const Variant &p_values, bool p_needs_copy, Variant &r_values) {
+	if (p_needs_copy) {
+		return copy_deep(p_values, r_values);
+	}
+	r_values = p_values;
+	return Ref<DataResult>();
+}
+
 Ref<DataResult> DataFormat::copy_values(DataJob &r_job, const Variant &p_value) {
 	return copy_deep(p_value, r_job.values);
 }

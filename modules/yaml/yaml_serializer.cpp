@@ -44,8 +44,9 @@ class YAMLWriteFormat : public DataFormat {
 
 public:
 	virtual Ref<DataResult> copy_values(DataJob &r_job, const Variant &p_value) override {
-		const Ref<DataResult> mapped = DataMapper::get_singleton()->try_to_values(p_value, options->get_mapping());
-		const Ref<DataResult> copied = copy_deep(mapped->get_value(), r_job.values); // A converter may return a dictionary the game still uses.
+		bool needs_copy = false;
+		const Ref<DataResult> mapped = DataMapper::get_singleton()->to_values_for_save(p_value, options->get_mapping(), needs_copy);
+		const Ref<DataResult> copied = take_values(mapped->get_value(), needs_copy, r_job.values);
 		return copied.is_valid() ? copied : mapped;
 	}
 

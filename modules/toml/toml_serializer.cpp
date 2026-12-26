@@ -185,8 +185,8 @@ static Ref<DataResult> _layout_for_read(const String &p_path, const Ref<TOMLOpti
 // ---- Writing ----
 
 // The plain values of a call: objects mapped, ready for the writer.
-static Ref<DataResult> _to_plain(const Variant &p_value, const Ref<TOMLOptions> &p_options) {
-	return DataMapper::get_singleton()->try_to_values(p_value, p_options->get_mapping());
+static Ref<DataResult> _to_plain(const Variant &p_value, const Ref<TOMLOptions> &p_options, bool &r_needs_copy) {
+	return DataMapper::get_singleton()->to_values_for_save(p_value, p_options->get_mapping(), r_needs_copy);
 }
 
 static Ref<DataResult> _write_failure(const Ref<TOMLWriter> &p_writer, Error p_error, const String &p_path) {
@@ -215,7 +215,8 @@ static Ref<DataResult> _serialize(const Variant &p_value, const Ref<TOMLOptions>
 	if (!p_path.is_empty() && DataRequests::is_writing(p_path)) {
 		return _failure(ERR_BUSY, vformat("A request is writing \"%s\".", p_path));
 	}
-	const Ref<DataResult> plain = _to_plain(p_value, p_options);
+	bool needs_copy = false; // Written before the call returns.
+	const Ref<DataResult> plain = _to_plain(p_value, p_options, needs_copy);
 	if (!plain->is_ok()) {
 		return _failure_of(plain);
 	}
@@ -533,7 +534,8 @@ public:
 	}
 
 	virtual Ref<DataResult> copy_values(DataJob &r_job, const Variant &p_value) override {
-		const Ref<DataResult> plain = _to_plain(p_value, options);
+		bool needs_copy = false;
+		const Ref<DataResult> plain = _to_plain(p_value, options, needs_copy);
 		if (!plain->is_ok()) {
 			return _failure_of(plain);
 		}
@@ -541,7 +543,7 @@ public:
 		if (layout.is_valid()) {
 			r_job.files.push_back({ TOMLSerializer::get_layout_path(r_job.files[0].path, options->get_entry_name()), String() });
 		}
-		return DataFormat::copy_values(r_job, plain->get_value()); // A converter may return a dictionary the game still uses.
+		return take_values(plain->get_value(), needs_copy, r_job.values);
 	}
 
 	virtual Ref<DataResult> write_step(const DataJob &p_job, int64_t &r_records_done, bool &r_last) override {

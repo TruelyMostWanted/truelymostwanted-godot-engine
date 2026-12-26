@@ -61,6 +61,8 @@ struct DataMapper::Context {
 	String message;
 	String variable;
 	bool converters = true; // False: an object is made without the converter of its class.
+	bool needs_copy = false; // See `to_values_for_save()`.
+	int depth = 0; // Of `_to_plain()`.
 	LocalVector<ObjectID> stack;
 	HashMap<String, int> warning_counts;
 	LocalVector<String> warning_order;
@@ -102,6 +104,19 @@ struct DataMapper::Context {
 		}
 		return warnings;
 	}
+};
+
+// One level of `_to_plain()`. Close to the limit the values are copied: the copy refuses what is nested too deep.
+struct ToPlainLevel {
+	int &depth;
+
+	ToPlainLevel(int &r_depth, bool &r_needs_copy) :
+			depth(r_depth) {
+		if (++depth > Variant::MAX_RECURSION_DEPTH - 3) { // The parts of a Transform3D are up to three levels.
+			r_needs_copy = true;
+		}
+	}
+	~ToPlainLevel() { depth--; }
 };
 
 struct DataMapper::TypeSpec {
@@ -1169,6 +1184,7 @@ Variant DataMapper::_object_to_plain(Object *p_object, Context &p_context, const
 	}
 	Converter converter;
 	if (_find_object_converter(p_object, converter)) {
+		p_context.needs_copy = true; // It may return a dictionary the game still uses.
 		p_context.stack.push_back(id);
 		Variant result = _call_converter(converter.to_values, Variant(p_object), p_context, p_path);
 		p_context.stack.resize(p_context.stack.size() - 1);
@@ -1243,6 +1259,7 @@ static bool _dm_is_simple_list(const Array &p_list) {
 }
 
 Variant DataMapper::_to_plain(const Variant &p_value, const PropertyInfo *p_info, Context &p_context, const String &p_path, const Vector<String> &p_selection) const {
+	const ToPlainLevel level(p_context.depth, p_context.needs_copy);
 	const Variant::Type type = p_value.get_type();
 	switch (type) {
 		case Variant::NIL:
@@ -2090,13 +2107,16 @@ bool DataMapper::_resolve_type(const Variant &p_type, TypeSpec &r_spec, Context 
 	return false;
 }
 
-Ref<DataResult> DataMapper::_run_to_values(const Variant &p_value, const Ref<DataMapperOptions> &p_options) const {
+Ref<DataResult> DataMapper::_run_to_values(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool *r_needs_copy) const {
 	Context context;
 	_init_context(context, p_options);
 	if (context.settings.holder == nullptr && p_value.get_type() == Variant::OBJECT) {
 		context.settings.holder = p_value;
 	}
 	const Variant values = _to_plain(p_value, nullptr, context, "", context.root_selection);
+	if (r_needs_copy != nullptr) {
+		*r_needs_copy = context.needs_copy;
+	}
 	Ref<DataResult> result;
 	result.instantiate();
 	_finish(context, values, result.ptr());
@@ -2195,6 +2215,10 @@ Variant DataMapper::to_values(const Variant &p_value, const Ref<DataMapperOption
 
 Ref<DataResult> DataMapper::try_to_values(const Variant &p_value, const Ref<DataMapperOptions> &p_options) const {
 	return _run_to_values(p_value, p_options);
+}
+
+Ref<DataResult> DataMapper::to_values_for_save(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool &r_needs_copy) const {
+	return _run_to_values(p_value, p_options, &r_needs_copy);
 }
 
 Variant DataMapper::from_values(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options) const {
