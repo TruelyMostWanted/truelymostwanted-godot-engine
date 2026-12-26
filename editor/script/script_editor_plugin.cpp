@@ -48,6 +48,8 @@
 #include "editor/data/editor_data_document.h"
 #include "editor/data/editor_data_format.h"
 #include "editor/data/editor_data_formats.h"
+#include "editor/data/file_data_tables_dock.h"
+#include "editor/data/large_file_notice.h"
 #include "editor/debugger/editor_debugger_node.h"
 #include "editor/debugger/script_editor_debugger.h"
 #include "editor/doc/editor_help.h"
@@ -218,6 +220,10 @@ Variant DocumentList::get_drag_data_fw(const Point2 &p_point, Control *p_from) {
 	if (eh) {
 		preview_name = eh->get_class();
 		preview_icon = get_editor_theme_icon(SNAME("Help"));
+	}
+	if (const ScriptEditorUnloadedFile *unloaded = Object::cast_to<ScriptEditorUnloadedFile>(cur_node)) {
+		preview_name = unloaded->path.get_file();
+		preview_icon = unloaded->get_icon();
 	}
 
 	if (preview_icon.is_valid()) {
@@ -1124,7 +1130,8 @@ void DocumentEditorContainer::_go_to_tab(int p_idx, bool p_save_history) {
 	if (restoring_layout) {
 		return;
 	}
-	if (Object::cast_to<ScriptEditorUnloadedFile>(tab_container->get_tab_control(p_idx))) {
+	ScriptEditorUnloadedFile *unloaded = Object::cast_to<ScriptEditorUnloadedFile>(tab_container->get_tab_control(p_idx));
+	if (unloaded && !unloaded->show_large_file_notice()) {
 		_load_unloaded_file(p_idx); // Comes back here with the loaded file.
 		return;
 	}
@@ -1142,6 +1149,10 @@ void DocumentEditorContainer::_go_to_tab(int p_idx, bool p_save_history) {
 	tab_container->set_current_tab(p_idx);
 
 	c = tab_container->get_current_tab_control();
+
+	if (unloaded && is_visible_in_tree() && !grab_focus_block) {
+		unloaded->focus_large_file_notice();
+	}
 
 	if (ScriptEditorBase *seb = Object::cast_to<ScriptEditorBase>(c)) {
 		if (is_visible_in_tree() && !grab_focus_block) {
@@ -1186,6 +1197,33 @@ void ScriptEditorUnloadedFile::_notification(int p_what) {
 	if (p_what == NOTIFICATION_VISIBILITY_CHANGED && is_visible_in_tree() && load_request.is_valid()) {
 		load_request.call_deferred(get_instance_id());
 	}
+	// The limit was raised while the notice is shown: the file can be read now.
+	if (p_what == EditorSettings::NOTIFICATION_EDITOR_SETTINGS_CHANGED && large_file_notice && is_visible_in_tree() && !LargeFileNotice::is_needed(path)) {
+		load_request.call_deferred(get_instance_id());
+	}
+}
+
+bool ScriptEditorUnloadedFile::show_large_file_notice() {
+	if (large_file_notice && large_file_notice->get_state() == LargeFileNotice::STATE_LOADING) {
+		return true;
+	}
+	if (!LargeFileNotice::is_needed(path)) {
+		return false;
+	}
+	if (!large_file_notice) {
+		set_theme_type_variation(SNAME("FileDataNoticeMargin"));
+		large_file_notice = memnew(LargeFileNotice);
+		large_file_notice->set_v_size_flags(SIZE_SHRINK_BEGIN);
+		add_child(large_file_notice);
+	}
+	large_file_notice->set_file(path, open_text_request.bind(get_instance_id()));
+	return true;
+}
+
+void ScriptEditorUnloadedFile::focus_large_file_notice() {
+	if (large_file_notice) {
+		large_file_notice->focus_main_button();
+	}
 }
 
 Ref<Texture2D> ScriptEditorUnloadedFile::get_icon() const {
@@ -1201,6 +1239,7 @@ bool DocumentEditorContainer::_add_unloaded_file(const String &p_path, bool p_is
 	unloaded->path = p_path;
 	unloaded->type = type;
 	unloaded->load_request = callable_mp(this, &DocumentEditorContainer::_unloaded_file_shown);
+	unloaded->open_text_request = callable_mp(this, &DocumentEditorContainer::_open_large_file_text);
 	tab_container->add_child(unloaded);
 	return true;
 }
@@ -1236,6 +1275,51 @@ void DocumentEditorContainer::_load_unloaded_file(int p_idx) {
 	if (file.is_null()) {
 		_show_error_dialog(path);
 	}
+}
+
+void DocumentEditorContainer::_open_large_file_text(ObjectID p_unloaded) {
+	ScriptEditorUnloadedFile *unloaded = ObjectDB::get_instance<ScriptEditorUnloadedFile>(p_unloaded);
+	if (unloaded) { // Else the tab was closed.
+		large_file_text_path = unloaded->path;
+		_load_unloaded_file(tab_container->get_tab_idx_from_control(unloaded));
+		large_file_text_path = String();
+	}
+}
+
+bool DocumentEditorContainer::open_large_file(const String &p_path, bool p_grab_focus) {
+	const String path = ProjectSettings::get_singleton()->localize_path(ResourceUID::ensure_path(p_path));
+	if (!is_main_editor || path == large_file_text_path || ScriptEditor::get_singleton()->should_use_external_editor(Ref<Script>()) || !LargeFileNotice::is_needed(path)) {
+		return false;
+	}
+	int idx = -1;
+	for (int i = 0; i < tab_container->get_tab_count(); i++) {
+		const ScriptEditorBase *seb = Object::cast_to<ScriptEditorBase>(tab_container->get_tab_control(i));
+		if (seb && seb->get_edited_resource()->get_path() == path) {
+			return false; // Open as text.
+		}
+		const ScriptEditorUnloadedFile *unloaded = Object::cast_to<ScriptEditorUnloadedFile>(tab_container->get_tab_control(i));
+		if (unloaded && unloaded->path == path) {
+			idx = i;
+		}
+	}
+	const bool is_new = idx < 0;
+	if (is_new) {
+		if (!_add_unloaded_file(path, _get_recognized_extensions().find(path.get_extension()))) {
+			return false;
+		}
+		idx = tab_container->get_tab_count() - 1;
+		_update_filenames();
+	}
+	grab_focus_block = !p_grab_focus;
+	_go_to_tab(idx);
+	ensure_select_current();
+	grab_focus_block = false;
+	if (is_new) {
+		_add_recent_script(path);
+		sort_document_editors();
+		_save_layout();
+	}
+	return true;
 }
 
 void DocumentEditorContainer::_add_recent_script(const String &p_path) {
@@ -1286,6 +1370,9 @@ void DocumentEditorContainer::_open_recent_script(int p_idx) {
 	ERR_FAIL_INDEX(p_idx, rc.size());
 
 	String path = rc[p_idx];
+	if (open_large_file(path)) {
+		return; // Truely (#919).
+	}
 	// if its not on disk its a help file or deleted
 	if (FileAccess::exists(path)) {
 		if (_get_recognized_extensions().find(path.get_extension())) {
@@ -1957,6 +2044,9 @@ void DocumentEditorContainer::_menu_option(int p_option) {
 
 			String path = previous_scripts.back()->get();
 			previous_scripts.pop_back();
+			if (open_large_file(path)) {
+				return; // Truely (#919).
+			}
 
 			bool built_in = !path.is_resource_file();
 
@@ -2658,6 +2748,11 @@ bool DocumentEditorContainer::edit(const Ref<Resource> &p_resource, int p_line, 
 		}
 	}
 
+	// Truely (#919): a data file above its size limit that is loaded already, for example by the Inspector: its text is not laid out.
+	if (EditorDataDocument::is_text_resource(p_resource.ptr()) && open_large_file(p_resource->get_path(), p_grab_focus)) {
+		return true;
+	}
+
 	// doesn't have it, make a new one
 	ScriptEditorBase *seb = nullptr;
 
@@ -2952,7 +3047,7 @@ void DocumentEditorContainer::save_all_scripts() {
 	if (!scenes_to_save.is_empty()) {
 		EditorNode::get_singleton()->save_scene_list(scenes_to_save);
 	}
-	EditorDataDocument::save_all(); // Truely (#871 U10): data files open only in a dock.
+	FileDataTablesDock::save_all(); // Truely (#871 U10): data files open only in a dock.
 
 	_update_filenames();
 }
@@ -3105,6 +3200,9 @@ void DocumentEditorContainer::open_text_file_create_dialog(const String &p_base_
 }
 
 Ref<Resource> DocumentEditorContainer::open_file(const String &p_file) {
+	if (open_large_file(p_file)) {
+		return Ref<Resource>(); // Truely (#919): not read, the tab shows the notice.
+	}
 	if (_get_recognized_extensions().find(p_file.get_extension())) {
 		Ref<Resource> scr = ResourceLoader::load(p_file);
 		if (scr.is_null()) {
@@ -3133,6 +3231,10 @@ Ref<Resource> DocumentEditorContainer::open_file(const String &p_file) {
 bool DocumentEditorContainer::can_open_file(const String &p_file) const {
 	if (p_file.is_empty() || !FileAccess::exists(p_file)) {
 		return false;
+	}
+
+	if (is_main_editor && LargeFileNotice::is_needed(p_file)) {
+		return true; // Truely (#919): opens with the notice, the check must not read it.
 	}
 
 	const String &file_type = ResourceLoader::get_resource_type(p_file);
@@ -3361,6 +3463,9 @@ void DocumentEditorContainer::_files_moved(const String &p_old_file, const Strin
 		ScriptEditorUnloadedFile *unloaded = Object::cast_to<ScriptEditorUnloadedFile>(tab_container->get_tab_control(i));
 		if (unloaded && unloaded->path == p_old_file) {
 			unloaded->path = p_new_file;
+			if (i == tab_container->get_current_tab()) {
+				unloaded->show_large_file_notice(); // Its texts and buttons take the new path.
+			}
 		}
 	}
 	if (!script_editor_cache->has_section(p_old_file)) {
@@ -4535,6 +4640,18 @@ void ScriptEditor::focus_editor() {
 	EditorDockManager::get_singleton()->force_focus_dock(this);
 }
 
+bool ScriptEditor::open_large_file(const String &p_path) {
+	if (!script_container->open_large_file(p_path)) {
+		return false;
+	}
+	focus_editor();
+	const String path = ProjectSettings::get_singleton()->localize_path(ResourceUID::ensure_path(p_path));
+	if (EditorDataDocument::is_above_document_limit(path)) {
+		LargeFileNotice::show_in_tables_dock(path); // "It is open in the Tables dock."
+	}
+	return true;
+}
+
 void ScriptEditor::focus_script_editor(const Ref<Resource> &p_for_resource) {
 	if (!should_use_external_editor(p_for_resource)) {
 		focus_editor();
@@ -4566,6 +4683,9 @@ void ScriptEditor::_apply_editor_settings() {
 }
 
 void ScriptEditor::_on_find_in_files_result_selected(const String &fpath, int line_number, int begin, int end) {
+	if (open_large_file(fpath)) {
+		return; // Truely (#919): the text is not read, so it has no line to show.
+	}
 	ScriptEditorNavigationMarker::get_singleton()->locate_begin();
 	if (ResourceLoader::exists(fpath)) {
 		Ref<Resource> res = ResourceLoader::load(fpath);

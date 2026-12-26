@@ -135,6 +135,8 @@ protected:
 
 public:
 	void popup_edit_settings();
+	// Opens the dialog at the section of a setting ("data_files/csv/max_file_size_mb").
+	void popup_edit_setting(const String &p_setting);
 	static void update_3d_navigation_preset();
 	void set_current_section(const String &p_section);
 	void set_advanced_mode_enabled(bool p_enabled);

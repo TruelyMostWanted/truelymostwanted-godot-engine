@@ -191,8 +191,7 @@ void ClipRecorderServer::_create_view(Viewport *p_viewport) {
 	p_viewport->connect(SceneStringName(tree_exiting), callable_mp(this, &ClipRecorderServer::_viewport_exiting));
 
 	// A view that was never drawn has no picture yet, so the first one is read after the next frame.
-	is_view_busy = true;
-	rs->request_frame_drawn_callback(callable_mp(this, &ClipRecorderServer::_view_drawn).bind(clip.id, false));
+	_await_view(false);
 }
 
 void ClipRecorderServer::_free_view() {
@@ -246,8 +245,25 @@ void ClipRecorderServer::_request_picture(uint64_t p_time_usec) {
 	}
 
 	if (_update_view()) {
-		is_view_busy = true;
-		RenderingServer::get_singleton()->request_frame_drawn_callback(callable_mp(this, &ClipRecorderServer::_view_drawn).bind(clip.id, true));
+		_await_view(true);
+	}
+}
+
+// Calls `_view_drawn()` after the next frame. With a render thread, the end of the frame before may still be on its way to
+// the main thread. It would take a callback asked for now along, so that is asked for when the next frame starts.
+void ClipRecorderServer::_await_view(bool p_read) {
+	is_view_busy = true;
+	is_view_read = p_read;
+	const Callable starting_callable = callable_mp(this, &ClipRecorderServer::_view_frame_starting);
+	RenderingServer *rs = RenderingServer::get_singleton();
+	if (!rs->is_connected(SNAME("frame_pre_draw"), starting_callable)) { // A canceled clip may have left it.
+		rs->connect(SNAME("frame_pre_draw"), starting_callable, CONNECT_ONE_SHOT);
+	}
+}
+
+void ClipRecorderServer::_view_frame_starting() {
+	if (is_view_busy) {
+		RenderingServer::get_singleton()->request_frame_drawn_callback(callable_mp(this, &ClipRecorderServer::_view_drawn).bind(clip.id, is_view_read));
 	}
 }
 

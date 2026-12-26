@@ -232,6 +232,56 @@ struct YAMLTextParser {
 	int key_check_colon = -1;
 	KeyCache key_cache; // The plain keys.
 
+	// What the next collection of the first document is, for the lines of the records.
+	enum Role {
+		ROLE_NONE,
+		ROLE_TOP, // The mapping with the key `record_name`.
+		ROLE_RECORDS, // Its elements or keys are the records.
+	};
+	String record_name;
+	Role next_role = ROLE_NONE;
+	int value_line = 0;
+	PackedInt32Array record_lines;
+	HashMap<String, int> repeated_keys; // A key that is there again: the last one counts.
+
+	Role take_role() {
+		const Role role = next_role;
+		next_role = ROLE_NONE;
+		return role;
+	}
+
+	void note_key(const String &p_key, bool p_new, int p_line) {
+		if (p_new) {
+			record_lines.push_back(p_line);
+		} else {
+			repeated_keys[p_key] = p_line;
+		}
+	}
+
+	// Before the value of a key of the top mapping is read.
+	void enter_top_key(const String &p_key, int p_line) {
+		if (p_key == record_name) {
+			next_role = ROLE_RECORDS;
+			value_line = p_line;
+			record_lines.clear();
+		}
+	}
+
+	void apply_repeated_keys(const Dictionary &p_map) {
+		if (repeated_keys.is_empty()) {
+			return;
+		}
+		int idx = 0;
+		for (const KeyValue<Variant, Variant> &kv : p_map) {
+			const int *repeated = repeated_keys.getptr(kv.key);
+			if (repeated) {
+				record_lines.set(idx, *repeated);
+			}
+			idx++;
+		}
+		repeated_keys.clear();
+	}
+
 	struct State {
 		int pos = 0;
 		int line = 1;
@@ -409,7 +459,7 @@ struct YAMLTextParser {
 	bool check_mapping_key(bool &r_is_key);
 	bool parse_key(String &r_key, bool &r_plain);
 	bool parse_block_mapping(int p_indent, Dictionary &r_map, int p_depth);
-	bool parse_block_mapping_entries(int p_indent, Dictionary &r_map, int p_depth, Vector<Dictionary> &r_merges);
+	bool parse_block_mapping_entries(int p_indent, Dictionary &r_map, int p_depth, Vector<Dictionary> &r_merges, Role p_role);
 	bool take_merge(const Variant &p_value, int p_line, int p_column, Vector<Dictionary> &r_merges);
 	static void apply_merges(Dictionary &r_map, const Vector<Dictionary> &p_merges);
 	bool read_anchor_name(String &r_name);
@@ -478,9 +528,14 @@ bool YAMLTextParser::parse(const String &p_text) {
 		anchor_bytes = 0;
 		copy_bytes = 0;
 		if (indent >= 0) {
+			if (documents.is_empty()) {
+				next_role = record_name.is_empty() ? ROLE_RECORDS : ROLE_TOP;
+				value_line = line;
+			}
 			if (!parse_block_node(-1, false, document, 0)) {
 				return false;
 			}
+			next_role = ROLE_NONE;
 			if (!next_content_line(indent)) {
 				return false;
 			}
@@ -643,8 +698,12 @@ bool YAMLTextParser::parse_key(String &r_key, bool &r_plain) {
 
 bool YAMLTextParser::parse_block_mapping(int p_indent, Dictionary &r_map, int p_depth) {
 	Vector<Dictionary> merges;
-	if (!parse_block_mapping_entries(p_indent, r_map, p_depth, merges)) {
+	const Role role = take_role();
+	if (!parse_block_mapping_entries(p_indent, r_map, p_depth, merges, role)) {
 		return false;
+	}
+	if (role == ROLE_RECORDS) {
+		apply_repeated_keys(r_map);
 	}
 	apply_merges(r_map, merges);
 	return true;
@@ -679,7 +738,7 @@ void YAMLTextParser::apply_merges(Dictionary &r_map, const Vector<Dictionary> &p
 	}
 }
 
-bool YAMLTextParser::parse_block_mapping_entries(int p_indent, Dictionary &r_map, int p_depth, Vector<Dictionary> &r_merges) {
+bool YAMLTextParser::parse_block_mapping_entries(int p_indent, Dictionary &r_map, int p_depth, Vector<Dictionary> &r_merges, Role p_role) {
 	while (true) {
 		const int key_line = line;
 		const int key_column = column() + 1;
@@ -689,6 +748,9 @@ bool YAMLTextParser::parse_block_mapping_entries(int p_indent, Dictionary &r_map
 			return false;
 		}
 		skip_blanks();
+		if (p_role == ROLE_TOP) {
+			enter_top_key(key, key_line);
+		}
 		Variant value;
 		if (at_end() || peek() == '\n' || peek() == '#') {
 			skip_comment();
@@ -699,6 +761,7 @@ bool YAMLTextParser::parse_block_mapping_entries(int p_indent, Dictionary &r_map
 		} else if (!parse_inline_value(p_indent, value, p_depth, true)) {
 			return false;
 		}
+		next_role = ROLE_NONE; // The value was no collection.
 		if (plain && key == "<<") {
 			if (!take_merge(value, key_line, key_column, r_merges)) {
 				return false;
@@ -710,6 +773,9 @@ bool YAMLTextParser::parse_block_mapping_entries(int p_indent, Dictionary &r_map
 				warn(key_line, vformat("The key \"%s\" is twice in one mapping, the last one wins.", key));
 			}
 			slot = value;
+			if (p_role == ROLE_RECORDS) {
+				note_key(key, r_map.size() > before, key_line);
+			}
 		}
 
 		int indent = 0;
@@ -736,7 +802,11 @@ bool YAMLTextParser::parse_block_mapping_entries(int p_indent, Dictionary &r_map
 }
 
 bool YAMLTextParser::parse_block_sequence(int p_indent, Array &r_array, int p_depth) {
+	const Role role = take_role();
 	while (true) {
+		if (role == ROLE_RECORDS) {
+			record_lines.push_back(line);
+		}
 		advance(); // '-'
 		skip_blanks();
 		Variant item;
@@ -1459,6 +1529,7 @@ bool YAMLTextParser::parse_flow_collection(int p_parent_indent, Variant &r_value
 	const char32_t close = is_map ? '}' : ']';
 	const int open_line = line;
 	const int open_column = column() + 1;
+	const Role role = take_role();
 	advance();
 	Dictionary map;
 	Array array;
@@ -1499,6 +1570,9 @@ bool YAMLTextParser::parse_flow_collection(int p_parent_indent, Variant &r_value
 			if (!skip_flow_space(p_parent_indent, open_line, open_column, is_map)) {
 				return false;
 			}
+			if (role == ROLE_TOP) {
+				enter_top_key(key, key_line);
+			}
 			Variant value;
 			if (peek() == ':') {
 				advance();
@@ -1511,17 +1585,24 @@ bool YAMLTextParser::parse_flow_collection(int p_parent_indent, Variant &r_value
 					}
 				}
 			}
+			next_role = ROLE_NONE; // The value was no collection.
 			if (plain_key && key == "<<") {
 				if (!take_merge(value, key_line, key_column, merges)) {
 					return false;
 				}
 			} else {
+				if (role == ROLE_RECORDS) {
+					note_key(key, !map.has(key), key_line);
+				}
 				if (map.has(key)) {
 					warn(key_line, vformat("The key \"%s\" is twice in one mapping, the last one wins.", key));
 				}
 				map[key] = value;
 			}
 		} else {
+			if (role == ROLE_RECORDS) {
+				record_lines.push_back(line);
+			}
 			Variant item;
 			if (!parse_flow_node(p_parent_indent, item, p_depth)) {
 				return false;
@@ -1548,6 +1629,9 @@ bool YAMLTextParser::parse_flow_collection(int p_parent_indent, Variant &r_value
 		return fail(vformat("Expected ',' or '%s' in the flow %s that starts on line %d, found '%s'.", String::chr(close), is_map ? "mapping" : "sequence", open_line, String::chr(peek())));
 	}
 	if (is_map) {
+		if (role == ROLE_RECORDS) {
+			apply_repeated_keys(map);
+		}
 		apply_merges(map, merges);
 		r_value = map;
 	} else {
@@ -1970,8 +2054,9 @@ struct YAMLTextEmitter {
 /////////////////////////////////////////////////////////////////////////////
 // YAMLText.
 
-void YAMLText::parse(const String &p_text, ParseResult &r_result) {
+void YAMLText::parse(const String &p_text, ParseResult &r_result, const String &p_record_name) {
 	YAMLTextParser parser;
+	parser.record_name = p_record_name;
 	const bool ok = parser.parse(p_text);
 	r_result.warnings = parser.warnings;
 	if (!ok) {
@@ -1983,6 +2068,8 @@ void YAMLText::parse(const String &p_text, ParseResult &r_result) {
 		return;
 	}
 	r_result.documents = parser.documents;
+	r_result.value_line = parser.value_line;
+	r_result.record_lines = parser.record_lines;
 	r_result.error = OK;
 	r_result.message = String();
 	r_result.line = 0;

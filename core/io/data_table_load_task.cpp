@@ -30,17 +30,11 @@
 
 #include "data_table_load_task.h"
 
-#include "core/config/project_settings.h"
 #include "core/io/data_table.h"
 #include "core/io/file_access.h"
 #include "core/object/callable_mp.h"
 #include "core/os/main_loop.h"
 #include "core/os/os.h"
-
-int64_t DataTableLoadTask::get_document_limit() {
-	const int megabytes = GLOBAL_GET("filesystem/data_tables/document_limit_mb");
-	return int64_t(MAX(megabytes, 0)) * 1024 * 1024;
-}
 
 Error DataTableLoadTask::check_path(const String &p_path) {
 	if (!FileAccess::exists(p_path)) {

@@ -4,9 +4,9 @@
 		Reads JSON into objects, typed arrays and values.
 	</brief_description>
 	<description>
-		[JSONDeserializer] reads JSON text or a file with [JSONReader] and builds the target with [DataMapper]. The file never names its type: the caller passes a class, a script or a typed target. Into a typed [Array] of objects a list file streams record by record, so the list never sits in memory twice. Without a type the plain values come back, typed by [member JSONOptions.layout] or by the layout file next to the data.
+		[JSONDeserializer] reads JSON text or a file with [JSONReader] and builds the target with [DataMapper]. The file never names its type: the caller passes a class, a script or a typed target. Into a typed [Array] of objects a list file streams record by record: no plain copy of the whole list is made. A load that fails leaves the target as it was. Without a type the plain values come back, typed by [member JSONOptions.layout] or by the layout file next to the data.
 
-		The [code]try_[/code] forms return a [DataResult]; an error has line and column (JSON syntax) or the variable path (mapping).
+		The [code]try_[/code] forms return a [DataResult]; an error has line and column (JSON syntax) or line and variable path (mapping). A file that holds a list, read into one object, is an error that says so.
 		[codeblocks]
 		[gdscript]
 		var entries: Array[Statistic] = []
@@ -71,7 +71,24 @@
 			<param index="1" name="target" type="Variant" />
 			<param index="2" name="options" type="JSONOptions" default="null" />
 			<description>
-				Reads a file into [param target] in slices of the frame. The options are copied before the request starts.
+				Reads a file into [param target] in the background and returns the running [LoadRequest]. The file is read on a worker thread in blocks of 1 MiB; a file that holds one object is one block. The objects are built on the main thread within [member LoadRequest.frame_budget_msec], or on the worker with [member JSONOptions.build_on_worker], except nodes and classes with an own converter.
+				[param target] is set in the last step. After [method LoadRequest.cancel] or an error it is as it was; [method LoadRequest.get_result] has the text and the line of the error. The options are copied before the request starts.
+				[codeblocks]
+				[gdscript]
+				var items: Array[Item] = []
+				var request := JSONDeserializer.request_deserialize_from_file_into("user://items.json", items)
+				request.changed.connect(func(): $Bar.value = request.get_ratio())
+				request.finished.connect(func(): print(items.size()))
+				request.failed.connect(func(_error): print(request.get_result().get_error_message()))
+				[/gdscript]
+				[csharp]
+				var items = new Godot.Collections.Array&lt;Item&gt;();
+				LoadRequest request = JsonDeserializer.RequestDeserializeFromFileInto(path: "user://items.json", target: items);
+				request.Changed += () =&gt; GetNode&lt;ProgressBar&gt;(path: "Bar").Value = request.GetRatio();
+				request.Finished += () =&gt; GD.Print(items.Count);
+				request.Failed += error =&gt; GD.Print(request.GetResult().GetErrorMessage());
+				[/csharp]
+				[/codeblocks]
 			</description>
 		</method>
 		<method name="try_deserialize" qualifiers="static">

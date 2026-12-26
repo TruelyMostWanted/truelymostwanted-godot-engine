@@ -145,7 +145,7 @@ private:
 
 	void _init_context(Context &r_context, const Ref<DataMapperOptions> &p_options) const;
 	void _finish(Context &p_context, const Variant &p_value, DataResult *r_result) const;
-	Ref<DataResult> _run_to_values(const Variant &p_value, const Ref<DataMapperOptions> &p_options) const;
+	Ref<DataResult> _run_to_values(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool *r_needs_copy = nullptr) const;
 	Ref<DataResult> _run_from_values(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options) const;
 	Ref<DataResult> _run_from_values_into(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_options) const;
 	bool _resolve_type(const Variant &p_type, TypeSpec &r_spec, Context &p_context) const;
@@ -186,6 +186,12 @@ public:
 	// not known, like a Dictionary variable), a list of records is an Array holding the record shape, one column is null.
 	// `p_type` as in from_values(); a typed Array gives the shape of its records.
 	Variant get_shape(const Variant &p_type, const Settings &p_settings) const;
+	// C++ only, for a save in the background (#919): `try_to_values()` that also tells whether the values must be copied before
+	// another thread uses them. The mapper makes every list and dictionary new, only a converter may return one the game keeps.
+	Ref<DataResult> to_values_for_save(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool &r_needs_copy) const;
+	// C++ only, for DataLayout (#919): a new object of the type with its default values. A converter of the class is not called:
+	// it reads the values of a file, and here are none.
+	Ref<DataResult> try_make_object(const Variant &p_type) const;
 	// The same from an object that is there: nothing of its class is made. Null for a converter, which decides its own values.
 	Variant get_object_shape(const Object *p_object, const Settings &p_settings) const;
 	// The type of a column that holds simple values of `p_type` (`Settings::table`): bool, int, float, String or

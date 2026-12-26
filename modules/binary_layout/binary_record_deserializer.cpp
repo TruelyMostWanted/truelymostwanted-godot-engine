@@ -31,13 +31,14 @@
 #include "binary_record_deserializer.h"
 
 #include "binary_record_reader.h"
-#include "binary_record_request.h"
 
 #include "core/io/data_mapper.h"
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
+#include "core/object/script_language.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
+#include "scene/main/load_request_data.h"
 
 namespace {
 // What the call asks for: a list of records, a Dictionary keyed by a field, one record, or the flat records.
@@ -179,24 +180,48 @@ static Dictionary _plain_record(const Dictionary &p_record, const HashMap<String
 	return plain;
 }
 
-// All records of a reader as rows. `p_plain`: for the mapper (see _plain_record), else as the reader gives them.
-static Ref<DataResult> _read_rows(const Ref<BinaryRecordReader> &p_reader, const Ref<BinaryLayout> &p_layout, bool p_plain, Array &r_rows) {
+namespace {
+// Reads the records of one table as rows, a part per call.
+struct RowReader {
+	Ref<BinaryRecordReader> reader;
 	HashMap<String, uint8_t> kinds;
-	bool has_parts = false; // Else the record of the reader is the plain one already.
-	for (const BinaryLayout::Field &field : p_layout->get_fields()) {
-		kinds[String(field.name)] = field.kind;
-		has_parts = has_parts || field.kind == BinaryLayout::FIELD_VECTOR2 || field.kind == BinaryLayout::FIELD_VECTOR3 || field.kind == BinaryLayout::FIELD_COLOR || field.kind == BinaryLayout::FIELD_OBJECT;
+	bool convert = false; // Else the record of the reader is the row already.
+
+	// `p_plain`: for the mapper (see _plain_record), else as the reader gives them.
+	void open(const Ref<BinaryRecordReader> &p_reader, const Ref<BinaryLayout> &p_layout, bool p_plain) {
+		reader = p_reader;
+		kinds.clear();
+		convert = false;
+		for (const BinaryLayout::Field &field : p_layout->get_fields()) {
+			kinds[String(field.name)] = field.kind;
+			convert = convert || (p_plain && (field.kind == BinaryLayout::FIELD_VECTOR2 || field.kind == BinaryLayout::FIELD_VECTOR3 || field.kind == BinaryLayout::FIELD_COLOR || field.kind == BinaryLayout::FIELD_OBJECT));
+		}
 	}
-	while (true) {
-		const Array batch = p_reader->read_records(1024);
-		if (batch.is_empty()) {
-			break;
-		}
+
+	Ref<DataResult> read(int p_count, Array &r_rows) {
+		const Array batch = reader->read_records(p_count);
 		for (int i = 0; i < batch.size(); i++) {
-			r_rows.push_back(p_plain && has_parts ? _plain_record(batch[i], kinds) : Dictionary(batch[i]));
+			r_rows.push_back(convert ? _plain_record(batch[i], kinds) : Dictionary(batch[i]));
 		}
+		return reader->get_result();
+	}
+};
+} //namespace
+
+// All records of a reader as rows.
+static Ref<DataResult> _read_rows(const Ref<BinaryRecordReader> &p_reader, const Ref<BinaryLayout> &p_layout, bool p_plain, Array &r_rows) {
+	RowReader rows;
+	rows.open(p_reader, p_layout, p_plain);
+	while (!p_reader->is_eof()) {
+		rows.read(1024, r_rows);
 	}
 	return p_reader->get_result();
+}
+
+// The file of an inner table (`items.effects`), next to the main file.
+static String _inner_file(const String &p_path, const String &p_name) {
+	const String extension = p_path.get_extension();
+	return p_path.get_base_dir().path_join(p_name + (extension.is_empty() ? String() : "." + extension));
 }
 
 static bool _has_table(const Dictionary &p_tables, const String &p_name) {
@@ -221,6 +246,55 @@ static bool _is_flat(const Ref<BinaryLayout> &p_layout) {
 		}
 	}
 	return true;
+}
+
+// The field that is the key of the records, empty for none. `r_generated`: the field `key`, which is no variable of the records.
+static Ref<DataResult> _find_key(const Request &p_request, const Ref<BinaryRecordOptions> &p_options, const Ref<BinaryLayout> &p_layout, String &r_key, bool &r_generated) {
+	r_key = p_options->get_key();
+	r_generated = p_request.shape == SHAPE_KEYED && r_key.is_empty();
+	if (r_generated) {
+		r_key = "key";
+	}
+	if (!r_key.is_empty() && p_layout->find_field(r_key) < 0) {
+		return _fail(r_generated ? ERR_INVALID_DATA : ERR_INVALID_PARAMETER, vformat("The layout has no field \"%s\" for the key.", r_key), r_key);
+	}
+	return DataResult::create(Variant(), OK);
+}
+
+// Every key once. `r_seen` holds the keys of the rows before.
+static Ref<DataResult> _check_keys(const Array &p_rows, const String &p_key, HashSet<String> &r_seen) {
+	for (int i = 0; i < p_rows.size() && !p_key.is_empty(); i++) {
+		const Dictionary row = p_rows[i];
+		if (!row.has(p_key)) {
+			// The field name may differ in case from the key.
+			continue;
+		}
+		const String value = String(row[p_key]);
+		if (r_seen.has(value)) {
+			return _fail(ERR_DUPLICATE_SYMBOL, vformat("The key \"%s\" appears twice in the field \"%s\".", value, p_key), p_key);
+		}
+		r_seen.insert(value);
+	}
+	return DataResult::create(Variant(), OK);
+}
+
+// The plain records of the rows (table name -> rows): a list, with a key a Dictionary.
+static Ref<DataResult> _link_rows(const Dictionary &p_rows, const String &p_main_name, const String &p_key, bool p_generated_key, const Ref<BinaryLayout> &p_layout) {
+	const bool is_flat = p_rows.size() == 1 && p_key.is_empty() && _is_flat(p_layout);
+	const Variant values = is_flat ? p_rows[p_main_name] : DataMapper::get_singleton()->tables_to_values(p_rows, p_main_name, p_key);
+	if (values.get_type() == Variant::NIL) {
+		return _fail(p_rows.size() > 1 ? ERR_FILE_NOT_FOUND : ERR_INVALID_DATA, "The tables do not fit together (a missing inner table or a row without a parent).");
+	}
+	if (p_generated_key) {
+		const Dictionary keyed = values;
+		for (const Variant &record_key : keyed.get_key_list()) {
+			if (keyed[record_key].get_type() == Variant::DICTIONARY) {
+				Dictionary record = keyed[record_key];
+				record.erase("key");
+			}
+		}
+	}
+	return DataResult::create(values, OK);
 }
 
 // The plain values of the tables (name -> bytes or rows).
@@ -275,50 +349,29 @@ static Ref<DataResult> _values_of(const Dictionary &p_tables, const Request &p_r
 	}
 	Array main_rows = rows_by_table[main_name];
 
-	String key = p_options->get_key();
-	const bool generated_key = p_request.shape == SHAPE_KEYED && key.is_empty();
-	if (generated_key) {
-		key = "key";
+	String key;
+	bool generated_key = false;
+	const Ref<DataResult> key_found = _find_key(p_request, p_options, p_layout, key, generated_key);
+	if (!key_found->is_ok()) {
+		return key_found;
 	}
-	if (!key.is_empty()) {
-		if (p_layout->find_field(key) < 0) {
-			return _fail(generated_key ? ERR_INVALID_DATA : ERR_INVALID_PARAMETER, vformat("The layout has no field \"%s\" for the key.", key), key);
-		}
-		HashSet<String> seen;
-		for (int i = 0; i < main_rows.size(); i++) {
-			const Dictionary row = main_rows[i];
-			if (!row.has(key)) {
-				// The field name may differ in case from the key.
-				continue;
-			}
-			const String value = String(row[key]);
-			if (seen.has(value)) {
-				return _fail(ERR_DUPLICATE_SYMBOL, vformat("The key \"%s\" appears twice in the field \"%s\".", value, key), key);
-			}
-			seen.insert(value);
-		}
+	HashSet<String> seen;
+	const Ref<DataResult> keys_checked = _check_keys(main_rows, key, seen);
+	if (!keys_checked->is_ok()) {
+		return keys_checked;
 	}
 	if (p_request.shape == SHAPE_PLAIN) {
 		return DataResult::create(main_rows, OK, String(), 0, 0, String(), warnings);
 	}
-	const bool is_flat = p_tables.size() == 1 && key.is_empty() && _is_flat(p_layout);
-	const Variant values = is_flat ? Variant(main_rows) : DataMapper::get_singleton()->tables_to_values(rows_by_table, main_name, key);
-	if (values.get_type() == Variant::NIL) {
-		return _fail(p_tables.size() > 1 ? ERR_FILE_NOT_FOUND : ERR_INVALID_DATA, "The tables do not fit together (a missing inner table or a row without a parent).");
+	const Ref<DataResult> linked = _link_rows(rows_by_table, main_name, key, generated_key, p_layout);
+	if (!linked->is_ok()) {
+		return linked;
 	}
+	const Variant values = linked->get_value();
 	Variant result_value = values;
 	switch (p_request.shape) {
-		case SHAPE_KEYED: {
-			if (generated_key) {
-				const Dictionary keyed = values;
-				for (const Variant &record_key : keyed.get_key_list()) {
-					if (keyed[record_key].get_type() == Variant::DICTIONARY) {
-						Dictionary record = keyed[record_key];
-						record.erase("key");
-					}
-				}
-			}
-		} break;
+		case SHAPE_KEYED:
+			break;
 		case SHAPE_ONE: {
 			const Array list = values.get_type() == Variant::DICTIONARY ? Dictionary(values).values() : Array(values);
 			if (list.size() != 1) {
@@ -335,6 +388,26 @@ static Ref<DataResult> _values_of(const Dictionary &p_tables, const Request &p_r
 	return DataResult::create(result_value, OK, String(), 0, 0, String(), warnings);
 }
 
+// Fills an object. When a value does not fit, the variables that were set already get their old values back.
+static Ref<DataResult> _fill_object(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_mapping) {
+	LocalVector<PropertyInfo> properties;
+	LocalVector<Variant> old_values;
+	if (const Object *object = p_target.get_validated_object()) {
+		DataMapper::get_stored_properties(object, properties);
+		for (const PropertyInfo &property : properties) {
+			old_values.push_back(object->get(property.name));
+		}
+	}
+	const Ref<DataResult> result = DataMapper::get_singleton()->try_from_values_into(p_values, p_target, p_mapping);
+	Object *object = result->is_ok() ? nullptr : p_target.get_validated_object();
+	for (uint32_t i = 0; object && i < properties.size(); i++) {
+		if (!object->get(properties[i].name).identity_compare(old_values[i])) {
+			object->set(properties[i].name, old_values[i]);
+		}
+	}
+	return result;
+}
+
 // A mapper call on the values: the type is built, or the target is filled.
 static Ref<DataResult> _apply(const Ref<DataResult> &p_values, const Request &p_request, const Ref<BinaryRecordOptions> &p_options) {
 	if (!p_values->is_ok()) {
@@ -345,7 +418,11 @@ static Ref<DataResult> _apply(const Ref<DataResult> &p_values, const Request &p_
 	if (p_request.shape == SHAPE_PLAIN) {
 		converted = p_values;
 	} else if (p_request.into) {
-		converted = mapper->try_from_values_into(p_values->get_value(), p_request.type, p_options->get_mapping());
+		if (p_request.type.get_type() == Variant::OBJECT) {
+			converted = _fill_object(p_values->get_value(), p_request.type, p_options->get_mapping());
+		} else {
+			converted = mapper->try_from_values_into(p_values->get_value(), p_request.type, p_options->get_mapping());
+		}
 		if (converted->is_ok()) {
 			converted = DataResult::create(Variant(), OK, String(), 0, 0, String(), converted->get_warnings());
 		}
@@ -394,8 +471,6 @@ static Ref<DataResult> _from_file(const String &p_path, const Variant &p_type, b
 		return _fail(ERR_FILE_NOT_FOUND, vformat("The file \"%s\" does not exist.", p_path));
 	}
 	const String base = p_path.get_file().get_basename();
-	const String directory = p_path.get_base_dir();
-	const String extension = p_path.get_extension();
 	const bool typed = request.shape != SHAPE_PLAIN;
 	Vector<String> names;
 	_inner_names(p_layout, base, 0, names);
@@ -410,7 +485,7 @@ static Ref<DataResult> _from_file(const String &p_path, const Variant &p_type, b
 	}
 	tables[base] = main_rows;
 	for (const String &name : names) {
-		const String inner_path = (directory.is_empty() ? String() : directory + "/") + name + (extension.is_empty() ? String() : "." + extension);
+		const String inner_path = _inner_file(p_path, name);
 		if (!FileAccess::exists(inner_path)) {
 			return _fail(ERR_FILE_NOT_FOUND, vformat("The inner table file \"%s\" is missing.", inner_path));
 		}
@@ -502,22 +577,252 @@ Ref<DataResult> BinaryRecordDeserializer::try_deserialize_tables_into(const Dict
 	return _from_tables(p_tables, p_target, p_layout, p_options);
 }
 
+// The type of the elements of a typed container for DataMapper; null when it is not typed.
+static Variant _get_element_type(uint32_t p_builtin, const StringName &p_class, const Variant &p_script) {
+	if (p_builtin != Variant::OBJECT) {
+		return p_builtin == Variant::NIL ? Variant() : Variant(p_builtin);
+	}
+	// The script is a null Object (not NIL) for a native class.
+	const Ref<Script> script = p_script;
+	return script.is_valid() ? Variant(script) : Variant(String(p_class));
+}
+
+// Nodes and classes with a converter are built on the main thread.
+static bool _can_build_on_worker(const Variant &p_type) {
+	const Ref<Script> script = p_type;
+	const StringName native = script.is_valid() ? script->get_instance_base_type() : StringName(p_type.get_type() == Variant::STRING ? String(p_type) : String());
+	return !DataMapper::get_singleton()->has_converter(p_type) && !(ClassDB::class_exists(native) && ClassDB::is_parent_class(native, SNAME("Node")));
+}
+
 namespace {
-// The file is read and parsed on the worker; objects are built on the main thread unless `build_on_worker` is set and the
-// target is no Node.
-class DeserializeWork : public BinaryRecordRequestWork {
-	String path;
-	Variant target;
+// A load in the background: the worker reads blocks of records, the main thread builds the objects. The files of inner tables
+// link to records anywhere in the main file: with them all rows are read first, a part per call.
+class BinaryReadFormat : public DataFormat {
 	Ref<BinaryLayout> layout;
 	Ref<BinaryRecordOptions> options;
+	Request request;
+	Variant build_type; // Of one record, for a Dictionary target of a Dictionary with one record. Null: plain values.
+
+	// Reading.
+	Vector<String> names; // The tables in the order of the files; empty until the first block.
+	int table = 0;
+	RowReader rows;
+	Dictionary table_rows; // Only with inner tables, until they are linked.
+	Array linked; // Only with inner tables: all records.
+	bool is_linked = false;
+	int64_t record_count = 0;
+	int64_t next_record = 0;
+	String key;
+	bool generated_key = false;
+	HashSet<String> seen_keys;
+
+	// Building. Objects without a reference count (nodes), freed when the target does not take them.
+	bool track_objects = false;
+	LocalVector<ObjectID> uncounted;
+
+	static Ref<DataResult> _file_error(const String &p_path, const Ref<DataResult> &p_result) {
+		const int record = p_result->get_error_line();
+		return DataResult::create(Variant(), p_result->get_error(), vformat("\"%s\": %s%s", p_path, record > 0 ? vformat("Record %d: ", record) : String(), p_result->get_error_message()), record, p_result->get_error_column());
+	}
+
+	static Ref<DataResult> _with_record(const Ref<DataResult> &p_result, int p_record) {
+		if (p_result->is_ok()) {
+			return p_result;
+		}
+		return DataResult::create(Variant(), p_result->get_error(), vformat("Record %d: %s", p_record, p_result->get_error_message()), p_record, 0, p_result->get_error_variable(), p_result->get_warnings());
+	}
+
+	Ref<DataResult> _open_table(const DataJob &p_job) {
+		const String &path = p_job.files[table].path;
+		const Ref<BinaryLayout> table_layout = _deserializer_table_layout(layout, names[0], names[table]);
+		rows.open(BinaryRecordReader::open(path, table_layout), table_layout, true);
+		const Ref<DataResult> result = rows.reader->get_result();
+		return result->is_ok() ? result : _file_error(path, result);
+	}
+
+	Ref<DataResult> _open(const DataJob &p_job) {
+		if (layout.is_null()) {
+			return _fail(ERR_INVALID_PARAMETER, "A binary file needs a BinaryLayout: it holds no names and no types.");
+		}
+		String message;
+		const Error err = _make_request(p_job.target, true, request, message);
+		if (err != OK) {
+			return _fail(err, message);
+		}
+		for (const FileEntry &file : p_job.files) {
+			if (!FileAccess::exists(file.path)) {
+				return _fail(ERR_FILE_NOT_FOUND, vformat(names.is_empty() ? "The file \"%s\" does not exist." : "The inner table file \"%s\" is missing.", file.path));
+			}
+			if (names.is_empty()) {
+				names.push_back(file.path.get_file().get_basename());
+				_inner_names(layout, names[0], 0, names);
+			}
+		}
+		const Ref<DataResult> key_found = _find_key(request, options, layout, key, generated_key);
+		if (!key_found->is_ok()) {
+			return key_found;
+		}
+		const Ref<DataResult> result = _open_table(p_job);
+		record_count = rows.reader->get_record_count();
+		if (result->is_ok() && request.shape == SHAPE_ONE && record_count != 1) {
+			return _fail(ERR_INVALID_DATA, vformat("The file holds %d records, the target is one record: use an Array or a Dictionary.", record_count));
+		}
+		return result;
+	}
+
+	// The next rows of the open file, which is closed after its last one.
+	Ref<DataResult> _read_part(const DataJob &p_job, uint64_t p_max_bytes, Array &r_rows) {
+		const Ref<BinaryLayout> table_layout = _deserializer_table_layout(layout, names[0], names[table]);
+		const Ref<DataResult> result = rows.read(int(MAX(int64_t(1), int64_t(p_max_bytes) / table_layout->get_record_size())), r_rows);
+		if (!result->is_ok()) {
+			return _file_error(p_job.files[table].path, result);
+		}
+		if (rows.reader->is_eof()) {
+			rows.reader->close();
+		}
+		return result;
+	}
+
+	// The records as build_record() takes them: for a Dictionary target every one with its key.
+	Array _to_records(const Variant &p_values) const {
+		if (p_values.get_type() != Variant::DICTIONARY) {
+			return p_values;
+		}
+		const Dictionary keyed = p_values;
+		if (request.shape != SHAPE_KEYED) {
+			return keyed.values();
+		}
+		Array records;
+		for (const Variant &record_key : keyed.get_key_list()) {
+			Dictionary entry;
+			entry[record_key] = keyed[record_key];
+			records.push_back(entry);
+		}
+		return records;
+	}
+
+	// Reads a part of the files, links the rows after the last one.
+	Ref<DataResult> _read_tables(const DataJob &p_job, uint64_t p_max_bytes) {
+		Array part = table_rows.get_or_add(names[table], Array());
+		Ref<DataResult> result = _read_part(p_job, p_max_bytes, part);
+		if (!result->is_ok() || rows.reader->is_open()) {
+			return result;
+		}
+		if (table + 1 < names.size()) {
+			table++;
+			return _open_table(p_job);
+		}
+		result = _check_keys(table_rows[names[0]], key, seen_keys);
+		if (result->is_ok()) {
+			result = _link_rows(table_rows, names[0], key, generated_key, layout);
+		}
+		if (result->is_ok()) {
+			linked = _to_records(result->get_value());
+			is_linked = true;
+			table_rows.clear();
+		}
+		return result;
+	}
 
 public:
-	virtual bool run_worker() override {
-		result = _from_file(path, target, true, layout, options);
-		return false;
+	virtual Ref<DataResult> read_block(const DataJob &p_job, uint64_t p_max_bytes, DataBlock &r_block, bool &r_last) override {
+		if (names.is_empty()) {
+			const Ref<DataResult> opened = _open(p_job);
+			if (!opened->is_ok()) {
+				return opened;
+			}
+		}
+		if (names.size() > 1 && !is_linked) {
+			const Ref<DataResult> read = _read_tables(p_job, p_max_bytes);
+			return read->is_ok() ? Ref<DataResult>() : read; // No records yet.
+		}
+		const int64_t record_size = layout->get_record_size();
+		r_block.byte_start = next_record * record_size;
+		r_block.first_line = int32_t(MIN(next_record + 1, int64_t(INT32_MAX)));
+		if (is_linked) {
+			const int64_t end = MIN(record_count, next_record + MAX(int64_t(1), int64_t(p_max_bytes) / record_size));
+			r_block.records = linked.slice(int(next_record), int(end));
+			next_record = end;
+		} else {
+			Array part;
+			Ref<DataResult> result = _read_part(p_job, p_max_bytes, part);
+			if (result->is_ok()) {
+				result = _check_keys(part, key, seen_keys);
+			}
+			if (result->is_ok()) {
+				Dictionary single;
+				single[names[0]] = part;
+				result = _link_rows(single, names[0], key, generated_key, layout);
+			}
+			if (!result->is_ok()) {
+				return result;
+			}
+			r_block.records = _to_records(result->get_value());
+			next_record += part.size();
+		}
+		r_block.byte_end = next_record * record_size;
+		r_last = next_record >= record_count;
+		return Ref<DataResult>();
 	}
-	DeserializeWork(const String &p_path, const Variant &p_target, const Ref<BinaryLayout> &p_layout, const Ref<BinaryRecordOptions> &p_options) :
-			path(p_path), target(p_target), layout(p_layout), options(p_options) {}
+
+	virtual Ref<DataResult> build_record(const DataJob &p_job, const DataBlock &p_block, int p_record, Variant &r_object) override {
+		if (build_type.get_type() == Variant::NIL) {
+			return DataFormat::build_record(p_job, p_block, p_record, r_object);
+		}
+		const int record = p_block.first_line + p_record;
+		const Ref<DataResult> result = DataMapper::get_singleton()->try_from_values(p_block.records[p_record], build_type, options->get_mapping());
+		if (!result->is_ok()) {
+			return _with_record(result, record);
+		}
+		r_object = result->get_value();
+		Variant object = r_object;
+		if (request.shape == SHAPE_KEYED) {
+			const Array values = Dictionary(r_object).values();
+			if (values.is_empty()) {
+				return _with_record(_fail(ERR_INVALID_DATA, "A value does not fit the type of the target dictionary."), record);
+			}
+			object = values[0];
+		}
+		const Object *built = track_objects ? object.get_validated_object() : nullptr;
+		if (built && !built->is_ref_counted()) {
+			uncounted.push_back(built->get_instance_id());
+		}
+		return result;
+	}
+
+	virtual Ref<DataResult> fill_target(const DataJob &p_job) override {
+		const Array built = p_job.built;
+		Ref<DataResult> result;
+		if (p_job.target.get_type() == Variant::OBJECT) {
+			result = _with_record(_fill_object(built[0], p_job.target, options->get_mapping()), 1);
+		} else if (p_job.target.get_type() == Variant::DICTIONARY) {
+			Dictionary dictionary = p_job.target;
+			if (dictionary.is_read_only()) {
+				return _fail(ERR_INVALID_PARAMETER, "The target dictionary is read-only.");
+			}
+			dictionary.clear();
+			for (int i = 0; i < built.size(); i++) {
+				dictionary.merge(built[i], true); // Built with the types of the target: every entry fits.
+			}
+		} else {
+			result = DataFormat::fill_target(p_job);
+		}
+		if (result.is_null() || result->is_ok()) {
+			uncounted.clear();
+		}
+		return result;
+	}
+
+	BinaryReadFormat(const Ref<BinaryLayout> &p_layout, const Ref<BinaryRecordOptions> &p_options, const Variant &p_build_type, bool p_track_objects) :
+			layout(p_layout), options(p_options), build_type(p_build_type), track_objects(p_track_objects) {}
+
+	~BinaryReadFormat() {
+		for (const ObjectID &id : uncounted) {
+			if (Object *object = ObjectDB::get_instance(id)) {
+				memdelete(object);
+			}
+		}
+	}
 };
 } //namespace
 
@@ -525,9 +830,30 @@ Ref<LoadRequest> BinaryRecordDeserializer::request_deserialize_from_file_into(co
 	const Ref<BinaryRecordOptions> options = (p_options.is_valid() ? p_options : BinaryRecordOptions::get_default())->duplicate_for_request();
 	// The request keeps its own copy of the layout, with its inner layouts: the caller may change the original at once.
 	const Ref<BinaryLayout> layout = p_layout.is_valid() ? p_layout->duplicate_for_request() : Ref<BinaryLayout>();
-	// A Node, or a script object, is filled on the main thread; a typed Array or Dictionary may be filled on the worker.
-	const bool worker = options->is_build_on_worker() && (p_target.get_type() == Variant::ARRAY || p_target.get_type() == Variant::DICTIONARY);
-	return BinaryRecordRequest::start(p_path, memnew(DeserializeWork(p_path, p_target, layout, options)), worker);
+	Vector<String> paths = { p_path };
+	if (layout.is_valid()) {
+		Vector<String> inner;
+		_inner_names(layout, p_path.get_file().get_basename(), 0, inner);
+		for (const String &name : inner) {
+			paths.push_back(_inner_file(p_path, name));
+		}
+	}
+	Variant element_type; // An object is filled in the last step, from plain values.
+	Variant build_type;
+	if (p_target.get_type() == Variant::ARRAY) {
+		const Array target = p_target;
+		element_type = _get_element_type(target.get_typed_builtin(), target.get_typed_class_name(), target.get_typed_script());
+		build_type = element_type;
+	} else if (p_target.get_type() == Variant::DICTIONARY) {
+		const Dictionary target = p_target;
+		element_type = _get_element_type(target.get_typed_value_builtin(), target.get_typed_value_class_name(), target.get_typed_value_script());
+		Dictionary prototype;
+		prototype.set_typed(target.get_key_type(), target.get_value_type());
+		build_type = prototype;
+	}
+	const bool has_converter = DataMapper::get_singleton()->has_converter(element_type); // It may return an object of the game.
+	const bool build_on_worker = options->is_build_on_worker() && _can_build_on_worker(element_type);
+	return DataRequests::start_read(memnew(BinaryReadFormat(layout, options, build_type, !has_converter)), paths, p_target, options, Ref<DataLayout>(), build_on_worker);
 }
 
 void BinaryRecordDeserializer::_bind_methods() {

@@ -34,12 +34,12 @@
 
 #include "core/crypto/crypto_core.h"
 #include "core/io/data_layout_column.h"
-#include "core/object/callable_mp.h"
+#include "core/io/data_mapper.h"
 #include "core/object/class_db.h"
-#include "core/object/message_queue.h"
 #include "core/object/script_language.h"
-#include "core/object/worker_thread_pool.h"
+#include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
+#include "scene/main/load_request_data.h"
 
 #include <sqlite3.h>
 
@@ -87,6 +87,7 @@ struct ReadSpec {
 	Variant type; // The type or the target.
 	bool all_inner = true; // No type: every `<table>.*` table.
 	PackedStringArray inner; // With a type: the inner tables of the type.
+	PackedStringArray converted; // With a type: of a converter, the inner tables that are there.
 };
 
 struct ReadTables {
@@ -102,7 +103,6 @@ struct ReadTables {
 	sqlite3_stmt *stmt = nullptr;
 	HashSet<String> bools;
 	Array rows;
-	int64_t row_total = 0; // The rows of every table at the start (#861: the ratio of a request).
 };
 } //namespace
 
@@ -874,8 +874,9 @@ Ref<DataResult> SQLiteSerializer::try_serialize_to_table(const Ref<SQLiteDatabas
 
 // ---- Reading ----
 
-// The inner tables of a type: every list of objects, also inside an object, as `<table>.<variable>`.
-static void _layout_inner(const Ref<DataLayout> &p_layout, const String &p_table, const String &p_prefix, const Ref<DataMapperOptions> &p_mapping, int p_depth, PackedStringArray &r_names) {
+// The inner tables of a type: every list of objects, also inside an object, as `<table>.<variable>`. `r_converted`: the variables
+// of classes with a converter. It decides whether they have inner tables or a text in the cell, so none is missing.
+static void _layout_inner(const Ref<DataLayout> &p_layout, const String &p_table, const String &p_prefix, const Ref<DataMapperOptions> &p_mapping, int p_depth, PackedStringArray &r_names, PackedStringArray &r_converted) {
 	if (p_layout.is_null() || p_depth > 8) {
 		return;
 	}
@@ -885,13 +886,17 @@ static void _layout_inner(const Ref<DataLayout> &p_layout, const String &p_table
 		if (column.is_null() || column->get_object_class() == StringName()) {
 			continue;
 		}
-		const Ref<DataLayout> inner = DataLayout::create_from_class(String(column->get_object_class()), p_mapping);
 		const String name = p_prefix + DataMapper::escape_name(String(column->get_name()));
+		if (DataMapper::get_singleton()->has_converter(String(column->get_object_class()))) {
+			r_converted.push_back(p_table + "." + name);
+			continue;
+		}
+		const Ref<DataLayout> inner = DataLayout::create_from_class(String(column->get_object_class()), p_mapping);
 		if (column->get_value_type() == Variant::ARRAY) {
 			r_names.push_back(p_table + "." + name);
-			_layout_inner(inner, p_table + "." + name, String(), p_mapping, p_depth + 1, r_names);
+			_layout_inner(inner, p_table + "." + name, String(), p_mapping, p_depth + 1, r_names, r_converted);
 		} else if (column->get_value_type() == Variant::OBJECT) {
-			_layout_inner(inner, p_table, name + ".", p_mapping, p_depth + 1, r_names);
+			_layout_inner(inner, p_table, name + ".", p_mapping, p_depth + 1, r_names, r_converted);
 		}
 	}
 }
@@ -939,11 +944,11 @@ static Ref<DataResult> _make_read_spec(const Variant &p_type, bool p_into, const
 		default:
 			return _fail(ERR_INVALID_PARAMETER, "The type is not a script class, a class name, a typed Array or Dictionary, or a typed target.");
 	}
-	if (record_class.get_type() != Variant::NIL) {
+	if (record_class.get_type() != Variant::NIL && !DataMapper::get_singleton()->has_converter(record_class)) {
 		const Ref<DataLayout> layout = DataLayout::create_from_class(record_class, p_options->get_mapping());
 		if (layout.is_valid()) {
 			r_spec.all_inner = false;
-			_layout_inner(layout, p_table, String(), p_options->get_mapping(), 0, r_spec.inner);
+			_layout_inner(layout, p_table, String(), p_options->get_mapping(), 0, r_spec.inner, r_spec.converted);
 		}
 	}
 	return Ref<DataResult>();
@@ -1029,11 +1034,11 @@ static void _read_close(ReadTables &r_read) {
 	}
 }
 
-// The tables of a read and its key; `p_count` also counts their rows (a request). The rows follow in blocks.
-static Ref<DataResult> _read_open(sqlite3 *p_db, const String &p_table, const ReadSpec &p_spec, const Ref<SQLiteOptions> &p_options, bool p_count, ReadTables &r_read) {
+// The tables of a read and its key. The rows follow in blocks.
+static Ref<DataResult> _read_open(sqlite3 *p_db, const String &p_table, const ReadSpec &p_spec, const Ref<SQLiteOptions> &p_options, ReadTables &r_read) {
 	HashMap<String, bool> existing;
 	String message;
-	Error err = _table_list(p_db, existing, message);
+	const Error err = _table_list(p_db, existing, message);
 	if (err != OK) {
 		return _fail(err, message);
 	}
@@ -1057,20 +1062,19 @@ static Ref<DataResult> _read_open(sqlite3 *p_db, const String &p_table, const Re
 			}
 			names.push_back(found);
 		}
+		for (const String &converted : p_spec.converted) {
+			for (const KeyValue<String, bool> &entry : existing) {
+				if ((entry.key.to_lower() + ".").begins_with(converted.to_lower() + ".")) {
+					names.push_back(entry.key);
+				}
+			}
+		}
 	}
 	for (const String &name : names) {
 		r_read.names.push_back(name);
 		// The mapper names inner tables after the argument: `<table>.<variable>`.
 		r_read.entries.push_back(name == main ? p_table : p_table + name.substr(main.length()));
 		r_read.without_rowid.push_back(existing[name]);
-		if (p_count) {
-			Array counted;
-			err = _query(p_db, "SELECT count(*) AS n FROM " + _quote(name) + ";", Variant(), counted, message);
-			if (err != OK) {
-				return _fail(err, message);
-			}
-			r_read.row_total += int64_t(Dictionary(counted[0])["n"]);
-		}
 	}
 	// The key: `options.key`; a Dictionary without it takes the single primary key column of the table.
 	r_read.key = p_options->get_key();
@@ -1092,8 +1096,8 @@ static Ref<DataResult> _read_open(sqlite3 *p_db, const String &p_table, const Re
 	return Ref<DataResult>();
 }
 
-// The values of the rows, then the objects of the type or the target. Main thread unless `build_on_worker`.
-static Ref<DataResult> _build_values(const ReadTables &p_read, const String &p_table, const ReadSpec &p_spec, const Ref<SQLiteOptions> &p_options) {
+// The plain values of the rows: a list, a dictionary of records or one record.
+static Ref<DataResult> _plain_values(const ReadTables &p_read, const String &p_table, const ReadSpec &p_spec) {
 	const Array main_rows = p_read.tables[p_table];
 	if (!p_read.key.is_empty()) {
 		HashSet<String> seen;
@@ -1139,11 +1143,45 @@ static Ref<DataResult> _build_values(const ReadTables &p_read, const String &p_t
 			}
 		} break;
 	}
-	if (p_spec.shape == READ_PLAIN) {
-		return DataResult::create(plain, OK, String(), 0, 0, String(), p_read.warnings);
+	return DataResult::create(plain, OK, String(), 0, 0, String(), p_read.warnings);
+}
+
+// Fills an object. When a value does not fit, the variables that were set already get their old values back.
+static Ref<DataResult> _fill_object(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_mapping) {
+	LocalVector<PropertyInfo> properties;
+	LocalVector<Variant> old_values;
+	if (const Object *object = p_target.get_validated_object()) {
+		DataMapper::get_stored_properties(object, properties);
+		for (const PropertyInfo &property : properties) {
+			old_values.push_back(object->get(property.name));
+		}
 	}
-	DataMapper *mapper = DataMapper::get_singleton();
-	Ref<DataResult> converted = p_spec.into ? mapper->try_from_values_into(plain, p_spec.type, p_options->get_mapping()) : mapper->try_from_values(plain, p_spec.type, p_options->get_mapping());
+	const Ref<DataResult> result = DataMapper::get_singleton()->try_from_values_into(p_values, p_target, p_mapping);
+	Object *object = result->is_ok() ? nullptr : p_target.get_validated_object();
+	for (uint32_t idx = 0; object && idx < properties.size(); idx++) {
+		if (!object->get(properties[idx].name).identity_compare(old_values[idx])) {
+			object->set(properties[idx].name, old_values[idx]);
+		}
+	}
+	return result;
+}
+
+// The values of the rows, then the objects of the type or the target.
+static Ref<DataResult> _build_values(const ReadTables &p_read, const String &p_table, const ReadSpec &p_spec, const Ref<SQLiteOptions> &p_options) {
+	const Ref<DataResult> plain = _plain_values(p_read, p_table, p_spec);
+	if (!plain->is_ok() || p_spec.shape == READ_PLAIN) {
+		return plain;
+	}
+	const DataMapper *mapper = DataMapper::get_singleton();
+	const Ref<DataMapperOptions> mapping = p_options->get_mapping();
+	Ref<DataResult> converted;
+	if (!p_spec.into) {
+		converted = mapper->try_from_values(plain->get_value(), p_spec.type, mapping);
+	} else if (p_spec.type.get_type() == Variant::OBJECT) {
+		converted = _fill_object(plain->get_value(), p_spec.type, mapping);
+	} else {
+		converted = mapper->try_from_values_into(plain->get_value(), p_spec.type, mapping);
+	}
 	if (!converted->is_ok()) {
 		return _failure_of(converted, p_read.warnings);
 	}
@@ -1163,7 +1201,7 @@ static Ref<DataResult> _deserialize(const Ref<SQLiteDatabase> &p_db, const Strin
 		return failed;
 	}
 	ReadTables read;
-	failed = _read_open(p_db->get_handle(), p_table, spec, p_options, false, read);
+	failed = _read_open(p_db->get_handle(), p_table, spec, p_options, read);
 	if (failed.is_valid()) {
 		return failed;
 	}
@@ -1195,180 +1233,326 @@ Ref<DataResult> SQLiteDeserializer::try_deserialize_table_into(const Ref<SQLiteD
 	return _deserialize(p_db, p_table, p_target, true, SQLiteOptions::resolve(p_options));
 }
 
-// ---- Requests (#864) ----
+// ---- Requests: the data job of LoadRequest (#919) ----
 
-// The block size of #864 (`DATA_BLOCK_BYTES`); core/io/data_stream.h will own it.
-static constexpr int64_t DATA_BLOCK_BYTES = 1 << 20;
-
-// A request holds the database from its start until COMMIT or ROLLBACK ran on the main thread; every other call is busy
-// (ERR_BUSY). The SQL runs inside BEGIN in blocks of rows (#861): one worker task per block (a main-thread slice without
-// threads), and the main thread queues the next block after the previous one ended, so the main thread and a worker
-// never use the connection at the same time. `cancel()` takes effect at the next block boundary: ROLLBACK, then the
-// hold ends. The objects are mapped on the main thread unless `build_on_worker`.
 namespace {
-struct SQLiteJob {
-	Ref<LoadRequest> request;
+// The database of a request: held from its start, so that every other call is busy, with one transaction on the worker.
+// The destructor (main thread, no step runs any more) rolls back what was not committed, then the hold ends.
+class SQLiteHold {
 	Ref<SQLiteDatabase> db;
-	Ref<SQLiteOptions> options;
-	String table;
-	bool reading = false;
 	bool held = false;
-	bool began = false;
-	bool done = false; // Every row is read or written.
-	int64_t row_total = 0;
-	int64_t rows_done = 0;
-	WritePlan plan;
+	bool open = false;
+
+public:
+	Ref<DataResult> hold(const Ref<SQLiteDatabase> &p_db) {
+		if (p_db->is_in_transaction()) { // Also true while another request holds it.
+			return _fail(ERR_BUSY, "The database is in a transaction of the caller: a request needs its own.");
+		}
+		db = p_db;
+		db->set_held_by(db->get_instance_id()); // Until the request exists, see `_name_holder()`.
+		held = true;
+		return Ref<DataResult>();
+	}
+
+	bool is_open() const { return open; }
+	sqlite3 *get_handle() const { return db->get_handle(); }
+
+	Error begin(String &r_message) {
+		const Error err = _exec(db->get_handle(), "BEGIN;", r_message);
+		open = err == OK;
+		return err;
+	}
+
+	Error commit(String &r_message) {
+		const Error err = _exec(db->get_handle(), "COMMIT;", r_message);
+		open = err != OK;
+		return err;
+	}
+
+	~SQLiteHold() {
+		if (open) {
+			String ignored;
+			_exec(db->get_handle(), "ROLLBACK;", ignored);
+		}
+		if (held) {
+			db->set_held_by(ObjectID());
+		}
+	}
+};
+
+// Builds the records for a list or a dictionary. The target takes them at the end; objects without a reference count
+// (nodes) are freed again when that does not happen.
+class SQLiteRecordBuilder {
+	static constexpr int MAX_WARNINGS = 100; // Like the mapper in one call.
+
+	Variant type; // An element of the list, or an empty dictionary typed like the target. Null: plain values.
+	Ref<DataMapperOptions> mapping;
+	bool counted = true;
+	LocalVector<ObjectID> uncounted;
+	HashMap<String, int> warnings; // With the number of records.
+
+public:
+	Ref<DataResult> build(const Variant &p_record, int p_index, Variant &r_object) {
+		if (type.get_type() == Variant::NIL) {
+			r_object = p_record;
+			return Ref<DataResult>();
+		}
+		const bool is_entry = type.get_type() == Variant::DICTIONARY;
+		const Ref<DataResult> result = DataMapper::get_singleton()->try_from_values(p_record, type, mapping);
+		if (!result->is_ok()) {
+			String variable = result->get_error_variable();
+			if (!is_entry) {
+				variable = vformat("[%d]", p_index) + (variable.is_empty() || variable.begins_with("[") ? variable : "." + variable);
+			}
+			return _fail(result->get_error(), result->get_error_message(), variable);
+		}
+		for (const String &warning : result->get_warnings()) { // `variable "x" missing in 1 records`
+			const int split = warning.rfind(" in ");
+			warnings[split < 0 ? warning : warning.substr(0, split)] += split < 0 ? 0 : warning.substr(split + 4).to_int();
+		}
+		r_object = result->get_value();
+		if (!counted) {
+			const Variant value = is_entry ? Dictionary(r_object).get_value_at_index(0) : r_object;
+			const Object *object = value.get_validated_object();
+			if (object && !object->is_ref_counted()) {
+				uncounted.push_back(object->get_instance_id());
+			}
+		}
+		return Ref<DataResult>();
+	}
+
+	void keep_objects() { uncounted.clear(); }
+
+	PackedStringArray get_warnings() const {
+		PackedStringArray texts;
+		for (const KeyValue<String, int> &warning : warnings) {
+			if (texts.size() == MAX_WARNINGS) {
+				texts.push_back(vformat("%d more", int(warnings.size()) - MAX_WARNINGS));
+				break;
+			}
+			texts.push_back(warning.value > 0 ? vformat("%s in %d records", warning.key, warning.value) : warning.key);
+		}
+		return texts;
+	}
+
+	SQLiteRecordBuilder(const Variant &p_type, const Variant &p_object_type, const Ref<DataMapperOptions> &p_mapping) :
+			type(p_type), mapping(p_mapping) {
+		// A converter may return an object that belongs to the game.
+		counted = (p_object_type.get_type() != Variant::STRING && p_object_type.get_type() != Variant::OBJECT) || DataMapper::get_singleton()->has_converter(p_object_type);
+	}
+
+	~SQLiteRecordBuilder() {
+		for (const ObjectID &id : uncounted) {
+			if (Object *object = ObjectDB::get_instance(id)) {
+				memdelete(object);
+			}
+		}
+	}
+};
+
+// A load: the worker reads the rows of the table and its inner tables in blocks. With the last block they become
+// records, then the main thread builds the objects. For an object the one row is filled in the last step.
+class SQLiteReadFormat : public DataFormat {
+	SQLiteHold connection;
+	String table;
+	Ref<SQLiteOptions> options;
 	ReadSpec spec;
 	ReadTables read;
-	Ref<DataResult> result;
+	SQLiteRecordBuilder builder;
+	Ref<DataResult> refused; // Why the request cannot start.
+	int64_t rows = 0;
+
+public:
+	virtual Ref<DataResult> read_block(const DataJob &p_job, uint64_t p_max_bytes, DataBlock &r_block, bool &r_last) override {
+		if (refused.is_valid()) {
+			return refused;
+		}
+		String message;
+		if (!connection.is_open()) {
+			const Error err = connection.begin(message);
+			const Ref<DataResult> failed = err == OK ? _read_open(connection.get_handle(), table, spec, options, read) : _fail(err, message);
+			if (failed.is_valid()) {
+				return failed;
+			}
+		}
+		Error err = _read_block(connection.get_handle(), read, p_max_bytes, rows, message);
+		r_last = err == OK && read.next_table >= read.names.size();
+		if (r_last) {
+			err = connection.commit(message);
+		}
+		if (err != OK) {
+			return _fail(err, message);
+		}
+		if (!r_last) {
+			return Ref<DataResult>();
+		}
+		const Ref<DataResult> plain = _plain_values(read, table, spec);
+		read.tables.clear();
+		if (!plain->is_ok()) {
+			return plain;
+		}
+		if (spec.shape == READ_LIST) {
+			r_block.records = plain->get_value();
+		} else if (spec.shape == READ_KEYED) {
+			const Dictionary entries = plain->get_value();
+			for (const Variant &key : entries.get_key_list()) {
+				Dictionary entry;
+				entry[key] = entries[key];
+				r_block.records.push_back(entry);
+			}
+		} else {
+			r_block.records.push_back(plain->get_value());
+		}
+		return plain;
+	}
+
+	virtual Ref<DataResult> build_record(const DataJob &p_job, const DataBlock &p_block, int p_record, Variant &r_object) override {
+		return builder.build(p_block.records[p_record], p_record, r_object);
+	}
+
+	virtual Ref<DataResult> fill_target(const DataJob &p_job) override {
+		Array built = p_job.built;
+		if (spec.shape == READ_ONE) {
+			return _fill_object(built[0], p_job.target, options->get_mapping());
+		}
+		if (spec.shape == READ_KEYED) {
+			Dictionary merged;
+			for (const Variant &entry : built) {
+				merged.merge(entry, true);
+			}
+			built.clear();
+			built.push_back(merged);
+		}
+		const Ref<DataResult> result = DataFormat::fill_target(p_job);
+		if (result.is_valid() && !result->is_ok()) {
+			return result;
+		}
+		builder.keep_objects();
+		return DataResult::create(Variant(), OK, String(), 0, 0, String(), builder.get_warnings());
+	}
+
+	SQLiteReadFormat(const Ref<SQLiteDatabase> &p_db, const String &p_table, const Variant &p_target, const Ref<SQLiteOptions> &p_options, const Variant &p_type, const Variant &p_object_type) :
+			table(p_table), options(p_options), builder(p_type, p_object_type, p_options->get_mapping()) {
+		refused = _check_arguments(p_db, p_table, false);
+		if (refused.is_null()) {
+			refused = _make_read_spec(p_target, true, options, table, spec);
+			spec.type = Variant(); // The job has the target.
+		}
+		if (refused.is_null()) {
+			refused = connection.hold(p_db);
+		}
+	}
+
+	virtual ~SQLiteReadFormat() override {
+		_read_close(read); // Before the transaction ends.
+	}
+};
+
+// A save: the values become rows inside the call, the worker inserts them one by one.
+class SQLiteWriteFormat : public DataFormat {
+	SQLiteHold connection;
+	Ref<SQLiteDatabase> db;
+	String table;
+	Ref<SQLiteOptions> options;
+	WritePlan plan;
+
+public:
+	virtual Ref<DataResult> copy_values(DataJob &r_job, const Variant &p_value) override {
+		Ref<DataResult> refused = _check_arguments(db, table, true);
+		if (refused.is_null()) {
+			refused = _make_plan(p_value, table, options, plan); // Its rows are new and flat: nothing is shared with the game.
+		}
+		if (refused.is_null()) {
+			refused = connection.hold(db);
+		}
+		r_job.values = Array(); // The rows stay in the plan.
+		r_job.records_total = _plan_rows(plan);
+		return refused;
+	}
+
+	virtual Ref<DataResult> write_step(const DataJob &p_job, int64_t &r_records_done, bool &r_last) override {
+		String message;
+		Error err = OK;
+		if (!connection.is_open()) {
+			err = connection.begin(message);
+			if (err == OK) {
+				err = _apply_schema(connection.get_handle(), plan, message);
+			}
+		}
+		if (err == OK) {
+			err = _insert_block(connection.get_handle(), plan, 1, r_records_done, message); // The smallest block: one row.
+		}
+		r_last = plan.next_table >= plan.tables.size();
+		return err == OK ? Ref<DataResult>() : _fail(err, message, String(), plan.warnings);
+	}
+
+	virtual Ref<DataResult> commit_write(const DataJob &p_job) override {
+		String message;
+		const Error err = connection.commit(message);
+		return _fail(err, message, String(), plan.warnings); // Also the result with OK.
+	}
+
+	SQLiteWriteFormat(const Ref<SQLiteDatabase> &p_db, const String &p_table, const Ref<SQLiteOptions> &p_options) :
+			db(p_db), table(p_table), options(p_options) {}
+
+	virtual ~SQLiteWriteFormat() override {
+		_insert_close(plan); // Before the transaction ends.
+	}
 };
 } //namespace
 
-static void _queue_block(SQLiteJob *p_job);
-
-static void _finish_job(SQLiteJob *p_job) {
-	const bool canceled = p_job->request->get_state() == LoadRequest::STATE_CANCELED;
-	_read_close(p_job->read);
-	_insert_close(p_job->plan);
-	if (p_job->began) {
-		const bool ok = p_job->result.is_null() || p_job->result->is_ok();
-		String message;
-		if (ok && !canceled) {
-			const Error err = _exec(p_job->db->get_handle(), "COMMIT;", message);
-			if (err != OK) {
-				String ignored;
-				_exec(p_job->db->get_handle(), "ROLLBACK;", ignored);
-				p_job->result = _fail(err, message);
-			}
-		} else {
-			_exec(p_job->db->get_handle(), "ROLLBACK;", message);
-		}
-	}
-	if (p_job->held) {
-		p_job->db->set_held_by(ObjectID());
-	}
-	if (!canceled) {
-		if (p_job->result.is_null()) {
-			if (p_job->reading) {
-				p_job->result = _build_values(p_job->read, p_job->table, p_job->spec, p_job->options);
-			} else {
-				p_job->result = DataResult::create(Variant(), OK, String(), 0, 0, String(), p_job->plan.warnings);
-			}
-		}
-		p_job->request->finish(p_job->result->get_error(), p_job->result);
-	}
-	memdelete(p_job);
+// The options of a request: a copy, the game may change its own while it runs.
+static Ref<SQLiteOptions> _copy_options(const Ref<SQLiteOptions> &p_options) {
+	return SQLiteOptions::resolve(p_options)->duplicate_deep(RESOURCE_DEEP_DUPLICATE_ALL);
 }
 
-// Main thread, after each block: the end, or the progress and the next block.
-static void _block_done(int64_t p_job) {
-	SQLiteJob *job = (SQLiteJob *)(intptr_t)p_job;
-	if (job->done || job->result.is_valid() || job->request->get_state() == LoadRequest::STATE_CANCELED) {
-		_finish_job(job);
-		return;
+// A database that the new request holds gets its ID. A request that failed inside the call has released it already.
+static Ref<LoadRequest> _name_holder(const Ref<SQLiteDatabase> &p_db, const Ref<LoadRequest> &p_request) {
+	if (p_db.is_valid() && p_request.is_valid() && p_db->get_held_by() == p_db->get_instance_id()) {
+		p_db->set_held_by(p_request->get_instance_id());
 	}
-	job->request->set_total_count(int(MIN(MAX(job->row_total, int64_t(1)), int64_t(INT32_MAX))));
-	job->request->set_completed_count(int(MIN(job->rows_done, int64_t(INT32_MAX))));
-	_queue_block(job);
+	return p_request;
 }
 
-// One block on a worker: BEGIN and the tables first, then rows until DATA_BLOCK_BYTES.
-static void _run_block(SQLiteJob *p_job) {
-	if (p_job->result.is_null()) {
-		sqlite3 *db = p_job->db->get_handle();
-		String message;
-		Error err = OK;
-		if (!p_job->began) {
-			err = _exec(db, "BEGIN;", message);
-			if (err == OK) {
-				p_job->began = true;
-				if (p_job->reading) {
-					p_job->result = _read_open(db, p_job->table, p_job->spec, p_job->options, true, p_job->read);
-					p_job->row_total = p_job->read.row_total;
-				} else {
-					err = _apply_schema(db, p_job->plan, message);
-					p_job->row_total = _plan_rows(p_job->plan);
-				}
-			}
-		}
-		if (err == OK && p_job->result.is_null()) {
-			if (p_job->reading) {
-				err = _read_block(db, p_job->read, DATA_BLOCK_BYTES, p_job->rows_done, message);
-				p_job->done = err == OK && p_job->read.next_table >= p_job->read.names.size();
-				if (p_job->done && p_job->options->is_build_on_worker()) {
-					p_job->result = _build_values(p_job->read, p_job->table, p_job->spec, p_job->options);
-				}
-			} else {
-				err = _insert_block(db, p_job->plan, DATA_BLOCK_BYTES, p_job->rows_done, message);
-				p_job->done = err == OK && p_job->plan.next_table >= p_job->plan.tables.size();
-			}
-		}
-		if (err != OK && p_job->result.is_null()) {
-			p_job->result = _fail(err, message, String(), p_job->plan.warnings);
-		}
+// The type of the elements of a typed container for DataMapper; null when it is not typed.
+static Variant _get_element_type(uint32_t p_builtin, const StringName &p_class, const Variant &p_script) {
+	if (p_builtin != Variant::OBJECT) {
+		return p_builtin == Variant::NIL ? Variant() : Variant(p_builtin);
 	}
-	MessageQueue::get_singleton()->push_callable(callable_mp_static(&_block_done).bind((int64_t)(intptr_t)p_job));
+	// The script is a null Object (not NIL) for a native class.
+	const Ref<Script> script = p_script;
+	return script.is_valid() ? Variant(script) : Variant(String(p_class));
 }
 
-#ifdef THREADS_ENABLED
-static void _block_task(void *p_job) {
-	_run_block((SQLiteJob *)p_job);
-}
-#else
-static void _block_slice(int64_t p_job) {
-	_run_block((SQLiteJob *)(intptr_t)p_job);
-}
-#endif
-
-static void _queue_block(SQLiteJob *p_job) {
-#ifdef THREADS_ENABLED
-	WorkerThreadPool::get_singleton()->add_native_task(&_block_task, p_job, false, "SQLite request block");
-#else
-	MessageQueue::get_singleton()->push_callable(callable_mp_static(&_block_slice).bind((int64_t)(intptr_t)p_job));
-#endif
-}
-
-// The main-thread part of the start: the checks, the hold, then the first block. A failure reaches the caller through
-// `failed`.
-static Ref<LoadRequest> _start_job(SQLiteJob *p_job, const StringName &p_name) {
-	p_job->request = LoadRequest::create_custom(p_name, 1);
-	const Ref<LoadRequest> request = p_job->request;
-	request->start();
-	if (p_job->result.is_null()) {
-		if (p_job->db->is_in_transaction()) {
-			p_job->result = _fail(ERR_BUSY, "The database is in a transaction of the caller: a request needs its own.");
-		} else {
-			p_job->db->set_held_by(request->get_instance_id());
-			p_job->held = true;
-		}
-	}
-	_queue_block(p_job);
-	return request;
+// Nodes and classes with a converter are built on the main thread.
+static bool _can_build_on_worker(const Variant &p_type) {
+	const Ref<Script> script = p_type;
+	const StringName native = script.is_valid() ? script->get_instance_base_type() : StringName(p_type.get_type() == Variant::STRING ? String(p_type) : String());
+	return !DataMapper::get_singleton()->has_converter(p_type) && !(ClassDB::class_exists(native) && ClassDB::is_parent_class(native, SNAME("Node")));
 }
 
 Ref<LoadRequest> SQLiteSerializer::request_serialize_to_table(const Ref<SQLiteDatabase> &p_db, const String &p_table, const Variant &p_value, const Ref<SQLiteOptions> &p_options) {
-	SQLiteJob *job = memnew(SQLiteJob);
-	job->db = p_db;
-	job->table = p_table;
-	job->options = Ref<SQLiteOptions>(SQLiteOptions::resolve(p_options)->duplicate_deep(RESOURCE_DEEP_DUPLICATE_ALL));
-	job->result = _check_arguments(p_db, p_table, true);
-	if (job->result.is_null()) {
-		job->result = _make_plan(p_value, p_table, job->options, job->plan);
-	}
-	return _start_job(job, "serialize");
+	const Ref<SQLiteOptions> options = _copy_options(p_options);
+	return _name_holder(p_db, DataRequests::start_write(memnew(SQLiteWriteFormat(p_db, p_table, options)), Vector<String>(), p_value, options));
 }
 
 Ref<LoadRequest> SQLiteDeserializer::request_deserialize_table_into(const Ref<SQLiteDatabase> &p_db, const String &p_table, const Variant &p_target, const Ref<SQLiteOptions> &p_options) {
-	SQLiteJob *job = memnew(SQLiteJob);
-	job->db = p_db;
-	job->table = p_table;
-	job->reading = true;
-	job->options = Ref<SQLiteOptions>(SQLiteOptions::resolve(p_options)->duplicate_deep(RESOURCE_DEEP_DUPLICATE_ALL));
-	job->result = _check_arguments(p_db, p_table, false);
-	if (job->result.is_null()) {
-		job->result = _make_read_spec(p_target, true, job->options, p_table, job->spec);
+	const Ref<SQLiteOptions> options = _copy_options(p_options);
+	Variant type; // Of one record. An object is filled in the last step, from plain values.
+	Variant element_type;
+	if (p_target.get_type() == Variant::ARRAY) {
+		const Array target = p_target;
+		element_type = _get_element_type(target.get_typed_builtin(), target.get_typed_class_name(), target.get_typed_script());
+		type = element_type;
+	} else if (p_target.get_type() == Variant::DICTIONARY) {
+		const Dictionary target = p_target;
+		element_type = _get_element_type(target.get_typed_value_builtin(), target.get_typed_value_class_name(), target.get_typed_value_script());
+		Dictionary prototype;
+		prototype.set_typed(target.get_key_type(), target.get_value_type());
+		type = prototype;
 	}
-	return _start_job(job, "deserialize");
+	const bool build_on_worker = options->is_build_on_worker() && _can_build_on_worker(element_type);
+	return _name_holder(p_db, DataRequests::start_read(memnew(SQLiteReadFormat(p_db, p_table, p_target, options, type, element_type)), Vector<String>(), p_target, options, Ref<DataLayout>(), build_on_worker));
 }
 
 void SQLiteSerializer::_bind_methods() {

@@ -50,10 +50,14 @@ struct ParseResult {
 	int line = 0; // 1-based, 0 = none.
 	int column = 0;
 	PackedStringArray warnings;
+	// Of the first document, for errors behind the parser: the line where the value of the records starts, and the line of
+	// each of its elements or keys (none when it is no collection, or an alias).
+	int value_line = 0;
+	PackedInt32Array record_lines;
 };
 
-// Parses every document of the text.
-void parse(const String &p_text, ParseResult &r_result);
+// Parses every document of the text. The records are the value of the key `p_record_name` at the top, or the whole document.
+void parse(const String &p_text, ParseResult &r_result, const String &p_record_name = String());
 
 struct EmitOptions {
 	int indent_width = 2;

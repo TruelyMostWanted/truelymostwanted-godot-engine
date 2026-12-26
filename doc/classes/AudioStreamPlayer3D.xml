@@ -53,6 +53,14 @@
 				Lowers the fade gain to [code]0.0[/code] over [param duration] seconds and emits [signal fade_finished] at the end. If [param stop_at_end] is [code]true[/code], playback stops when the fade ends; otherwise it keeps playing muted until [method fade_in] or [method play]. Does nothing if the player has no playback.
 			</description>
 		</method>
+		<method name="finish_track">
+			<return type="void" />
+			<description>
+				Ends the current track of an [AudioStreamPlaylist]. The playlist then does what it does at the end of a track: it goes to the next track, begins again with [member AudioStreamPlaylist.loop], or ends. With [member AudioStreamPlaylist.loop_track], the same track starts again. During a change, the track that comes in counts as ended.
+				If nothing plays, the playlist starts with its first track. While the player is paused, the call counts, and the change comes when the sound goes on.
+				A stream that is no playlist, a playlist without a track that can play, or a player outside the scene tree gives an error and changes nothing.
+			</description>
+		</method>
 		<method name="get_current_track_index">
 			<return type="int" />
 			<description>
@@ -113,6 +121,40 @@
 			<param index="0" name="from_position" type="float" default="0.0" />
 			<description>
 				Queues the audio to play on the next physics frame, from the given position [param from_position], in seconds.
+			</description>
+		</method>
+		<method name="play_next_track">
+			<return type="void" />
+			<param index="0" name="amount" type="int" default="1" />
+			<description>
+				Goes [param amount] tracks forward in the [AudioStreamPlaylist], in the order in which the tracks play. The change sounds as at the end of a track, with the transition of the two tracks or [member AudioStreamPlaylist.fade_time], but it starts at once. [signal track_changed] is emitted when the new track starts to sound. Tracks that cannot play are passed over and do not count.
+				With [member AudioStreamPlaylist.loop], the first track comes after the last one. Without it, the last track fades out, then the player stops and emits [signal finished]. During a change, it counts from the track that comes in, so two calls go two tracks forward.
+				If nothing plays, the playlist starts with its first track, whatever [param amount] is. While the player is paused, the call counts, and the new track comes when the sound goes on. If [member max_polyphony] is above 1, the playlist that was started last changes.
+				If [param amount] is 0, nothing changes. A negative [param amount], a stream that is no playlist, a playlist without a track that can play, or a player outside the scene tree gives an error and changes nothing.
+			</description>
+		</method>
+		<method name="play_previous_track">
+			<return type="void" />
+			<param index="0" name="amount" type="int" default="1" />
+			<description>
+				Goes [param amount] tracks back in the [AudioStreamPlaylist]. With [member AudioStreamPlaylist.shuffle], these are the tracks that were heard before, also in the last round.
+				With [member AudioStreamPlaylist.loop], the last track comes before the first one. Without it, it stops at the first track. All the rest is as in [method play_next_track].
+			</description>
+		</method>
+		<method name="play_track">
+			<return type="void" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Goes to the track at [param index] of [member AudioStreamPlaylist.streams]. If it plays already, it goes on. If nothing plays, the playlist starts with this track. With [member AudioStreamPlaylist.shuffle], the tracks of the round that were not heard yet still come.
+				If this track cannot play, an error is printed and the next one comes. An [param index] outside the list, a stream that is no playlist, a playlist without a track that can play, or a player outside the scene tree gives an error and changes nothing.
+			</description>
+		</method>
+		<method name="restart_track">
+			<return type="void" />
+			<description>
+				Plays the current track of an [AudioStreamPlaylist] again from its start. The order stays, and [signal track_changed] is emitted again with the same index. During a change, the track that comes in starts again.
+				If nothing plays, the playlist starts with its first track. While the player is paused, the call counts, and the track starts again when the sound goes on.
+				A stream that is no playlist, a playlist without a track that can play, or a player outside the scene tree gives an error and changes nothing.
 			</description>
 		</method>
 		<method name="seek">

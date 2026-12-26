@@ -260,6 +260,13 @@ public:
 	// Error of a failed replace or rename onto `p_target`: `p_before`, or the cause that opening the target names.
 	static Error get_replace_error(const String &p_target, Error p_before);
 
+	// The end of a save that writes `p_temp` first and replaces the target only when everything was written. In two steps, so
+	// that a save can write all its files before it replaces the first one. On an error the target stays as it was, `p_temp` is removed.
+	// Closes the file. ERR_FILE_CANT_WRITE, or the cause, also if the disk does not hold the `p_written` bytes: a full disk loses the last ones silently.
+	static Error close_temp(Ref<FileAccess> &r_file, const String &p_temp, uint64_t p_written);
+	// `p_temp` becomes `p_target`, in one step where the platform can (DirAccess::replace_file()).
+	static Error replace_with_temp(const String &p_temp, const String &p_target);
+
 	static CreateFunc get_create_func(AccessType p_access);
 	static bool exists(const String &p_name); ///< return true if a file exists
 	static uint64_t get_modified_time(const String &p_file);

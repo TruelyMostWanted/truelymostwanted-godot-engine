@@ -1,6 +1,6 @@
 name: "Task: FILES"
 description: "Scenes, resources and scripts that use the finished classes. One commit."
-title: "FILES 📦 Add "
+title: "📦 Add "
 labels: ["task: files"]
 body:
   - type: markdown

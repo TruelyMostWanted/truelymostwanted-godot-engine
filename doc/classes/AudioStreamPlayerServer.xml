@@ -131,6 +131,14 @@
 				Returns every player that fits [param pattern], or an empty array without an error if there is none. The array is a copy. An empty pattern or one that can never fit gives an error and an empty array.
 			</description>
 		</method>
+		<method name="finish_track">
+			<return type="int" />
+			<param index="0" name="pattern" type="String" />
+			<description>
+				Calls [method AudioStreamPlayer.finish_track] on every player that fits [param pattern], and returns on how many it worked. A player without an [AudioStreamPlaylist] is passed over. One that plays nothing starts its playlist.
+				An empty pattern or one that can never fit gives an error and 0.
+			</description>
+		</method>
 		<method name="get_or_add_global_player">
 			<return type="AudioStreamPlayer" />
 			<param index="0" name="name" type="StringName" />
@@ -188,6 +196,41 @@
 			<description>
 				Plays every player that fits [param pattern] from [param from_position] in seconds, and returns how many started. A player without a stream is skipped. One that plays already does the same as with its own [method AudioStreamPlayer.play].
 				An empty pattern, one that can never fit or a negative [param from_position] gives an error and 0.
+			</description>
+		</method>
+		<method name="play_next_track">
+			<return type="int" />
+			<param index="0" name="pattern" type="String" />
+			<param index="1" name="amount" type="int" default="1" />
+			<description>
+				Calls [method AudioStreamPlayer.play_next_track] on every player that fits [param pattern], and returns on how many it worked. A player without an [AudioStreamPlaylist] is passed over. One that plays nothing starts its playlist.
+				An empty pattern, one that can never fit or a negative [param amount] gives an error and 0.
+			</description>
+		</method>
+		<method name="play_previous_track">
+			<return type="int" />
+			<param index="0" name="pattern" type="String" />
+			<param index="1" name="amount" type="int" default="1" />
+			<description>
+				Calls [method AudioStreamPlayer.play_previous_track] on every player that fits [param pattern], and returns on how many it worked. A player without an [AudioStreamPlaylist] is passed over. One that plays nothing starts its playlist.
+				An empty pattern, one that can never fit or a negative [param amount] gives an error and 0.
+			</description>
+		</method>
+		<method name="play_track">
+			<return type="int" />
+			<param index="0" name="pattern" type="String" />
+			<param index="1" name="index" type="int" />
+			<description>
+				Calls [method AudioStreamPlayer.play_track] on every player that fits [param pattern], and returns on how many it worked. A player without an [AudioStreamPlaylist] is passed over. One that plays nothing starts its playlist.
+				An empty pattern or one that can never fit gives an error and 0. A player whose playlist has no track at [param index] gives an error and is not counted, the others change.
+			</description>
+		</method>
+		<method name="restart_track">
+			<return type="int" />
+			<param index="0" name="pattern" type="String" />
+			<description>
+				Calls [method AudioStreamPlayer.restart_track] on every player that fits [param pattern], and returns on how many it worked. A player without an [AudioStreamPlaylist] is passed over. One that plays nothing starts its playlist.
+				An empty pattern or one that can never fit gives an error and 0.
 			</description>
 		</method>
 		<method name="resume">

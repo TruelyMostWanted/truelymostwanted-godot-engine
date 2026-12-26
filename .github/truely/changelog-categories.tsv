@@ -5,10 +5,10 @@
 # Categories follow the topic groups of Godot's interactive changelog, in this order:
 # 2D, 3D, Animation, Audio, Buildsystem, C#, Core, Editor, Export, GDExtension, GDScript, GUI, Import,
 # Input, Navigation, Network, Physics, Platforms, Rendering, Shaders, Tests, Thirdparty, XR.
-# Type: "type: feature" = Feature, "type: refactoring" = Enhancement, "type: bug" = Bugfix.
-# "type: task" and "type: concept" appear (as Enhancement) only with an issue override here, since only
-# the author knows whether they shipped code; without one they are left out. "type: review" and
-# "type: playtest" are always left out.
+# Type: "type: feature" = Feature, "type: enhancement" and "type: refactor" = Enhancement,
+# "type: performance" = Performance, "type: bugfix" = Bugfix. "task: bugfix" = Bugfix, but only when its
+# feature is not new in the same release. Every other "task: ..." and "plan: concept" appear (as
+# Enhancement) only with an issue override here, since only the author knows whether they shipped code.
 1	Core
 2	Core
 3	Core

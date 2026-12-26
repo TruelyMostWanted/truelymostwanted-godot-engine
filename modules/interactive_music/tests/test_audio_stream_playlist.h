@@ -33,6 +33,7 @@
 #include "../audio_stream_playlist.h"
 
 #include "core/io/marshalls.h"
+#include "core/templates/hash_set.h"
 #include "scene/resources/audio/audio_stream_transition.h"
 #include "scene/resources/audio/audio_stream_wav.h"
 #include "servers/audio/audio_server.h"
@@ -636,6 +637,553 @@ TEST_CASE("[Audio][AudioStreamPlaylist] Transitions: other tracks in the list dr
 	playback->start();
 	CHECK(is_loud(mix_seconds(playback, 0.45), 0.4, 1.0, 0.0));
 	playback->stop();
+}
+
+// Moves of a script through the tracks. A move changes the order at once, and the sound in the next mix.
+
+static constexpr AudioStreamPlayback::TrackMove STEP = AudioStreamPlayback::TRACK_MOVE_STEP;
+static constexpr AudioStreamPlayback::TrackMove GO_TO = AudioStreamPlayback::TRACK_MOVE_TO;
+static constexpr AudioStreamPlayback::TrackMove RESTART = AudioStreamPlayback::TRACK_MOVE_RESTART;
+static constexpr AudioStreamPlayback::TrackMove FINISH = AudioStreamPlayback::TRACK_MOVE_FINISH;
+
+static Ref<AudioStreamPlaylist> make_silent_playlist(int p_tracks, bool p_loop, bool p_shuffle = false, double p_seconds = 2.0) {
+	Ref<AudioStreamPlaylist> playlist;
+	playlist.instantiate();
+	playlist->set_loop(p_loop);
+	playlist->set_shuffle(p_shuffle);
+	for (int i = 0; i < p_tracks; i++) {
+		playlist->add_stream(make_track(p_seconds));
+	}
+	return playlist;
+}
+
+static Ref<AudioStreamPlaybackPlaylist> start_playlist(const Ref<AudioStreamPlaylist> &p_playlist) {
+	const Ref<AudioStreamPlaybackPlaylist> playback = p_playlist->instantiate_playback();
+	playback->start();
+	mix_seconds(playback, 0.05);
+	return playback;
+}
+
+// Runs one move and returns the track that plays then.
+static int move_to(const Ref<AudioStreamPlaybackPlaylist> &p_playback, AudioStreamPlayback::TrackMove p_move, int p_value = 0) {
+	p_playback->move_track(p_move, p_value);
+	mix_seconds(p_playback, 0.05);
+	return p_playback->get_current_index();
+}
+
+static uint32_t get_serial(const Ref<AudioStreamPlaybackPlaylist> &p_playback) {
+	AudioStreamPlayback::TrackInfo info;
+	p_playback->get_track_info(info);
+	return info.serial;
+}
+
+// A track that starts may be loud at once, but nothing may get quiet at once.
+static int count_clicks(const Vector<AudioFrame> &p_frames) {
+	int clicks = 0;
+	for (int i = 1; i < p_frames.size(); i++) {
+		clicks += p_frames[i - 1].left - p_frames[i].left > 0.01f || p_frames[i - 1].right - p_frames[i].right > 0.01f ? 1 : 0;
+	}
+	return clicks;
+}
+
+TEST_CASE("[Audio][AudioStreamPlaylist] REQ-4: with a loop, moves go around in both directions") {
+	const Ref<AudioStreamPlaybackPlaylist> playback = start_playlist(make_silent_playlist(3, true));
+	CHECK(move_to(playback, STEP, -1) == 2);
+	CHECK(move_to(playback, STEP, 1) == 0);
+	CHECK(move_to(playback, STEP, 7) == 1);
+	CHECK(move_to(playback, STEP, -8) == 2);
+	CHECK(move_to(playback, STEP, INT32_MAX) == (2 + INT32_MAX % 3) % 3); // Does not take forever.
+	playback->stop();
+	CHECK_FALSE(playback->move_track(STEP, 1));
+}
+
+TEST_CASE("[Audio][AudioStreamPlaylist] REQ-5: without a loop, the list has two ends") {
+	const Ref<AudioStreamPlaylist> playlist = make_loud_playlist(2.0, false);
+	playlist->set_fade_time(0.2f);
+	const Ref<AudioStreamPlaybackPlaylist> playback = start_playlist(playlist);
+	const uint32_t serial = get_serial(playback);
+	CHECK(move_to(playback, STEP, -5) == 0);
+	CHECK(get_serial(playback) == serial); // The first track goes on.
+	CHECK(move_to(playback, STEP, 1) == 1);
+	mix_seconds(playback, 0.3);
+
+	SUBCASE("Forward from the last track fades it out") {
+		playback->move_track(STEP, 1);
+		const Vector<AudioFrame> frames = mix_seconds(playback, 0.3);
+		CHECK(is_loud(frames, 0.1, 0.0, 0.5));
+		CHECK(is_loud(frames, 0.21, 0.0, 0.0));
+		CHECK(count_clicks(frames) == 0);
+		CHECK_FALSE(playback->is_playing());
+	}
+
+	SUBCASE("Back while it fades out makes it loud again") {
+		playback->move_track(STEP, 1);
+		CHECK(is_loud(mix_seconds(playback, 0.11), 0.1, 0.0, 0.5));
+		playback->move_track(STEP, -1);
+		const Vector<AudioFrame> frames = mix_seconds(playback, 0.5);
+		CHECK(is_loud(frames, 0.25, 0.0, 1.0));
+		CHECK(playback->is_playing());
+		CHECK(playback->get_current_index() == 1);
+		CHECK(get_serial(playback) == serial + 1);
+	}
+
+	SUBCASE("Further than the list has tracks") {
+		CHECK(move_to(playback, STEP, -1) == 0);
+		playback->move_track(STEP, 9);
+		mix_seconds(playback, 0.5);
+		CHECK_FALSE(playback->is_playing());
+	}
+}
+
+TEST_CASE("[Audio][AudioStreamPlaylist] REQ-6: in a random order, back leads to the tracks heard before") {
+	const Ref<AudioStreamPlaybackPlaylist> playback = start_playlist(make_silent_playlist(6, true, true));
+	Vector<int> heard;
+	heard.push_back(playback->get_current_index());
+	for (int i = 0; i < 9; i++) { // Into the second round.
+		heard.push_back(move_to(playback, STEP, 1));
+	}
+	bool same_back = true;
+	for (int i = 8; i >= 0; i--) {
+		same_back = move_to(playback, STEP, -1) == heard[i] && same_back;
+	}
+	CHECK(same_back);
+	bool same_forward = true;
+	for (int i = 1; i < 10; i++) {
+		same_forward = move_to(playback, STEP, 1) == heard[i] && same_forward;
+	}
+	CHECK(same_forward);
+	playback->stop();
+}
+
+TEST_CASE("[Audio][AudioStreamPlaylist] REQ-7: in a random order, a chosen track keeps the others in the round") {
+	constexpr int TRACKS = 6;
+	const Ref<AudioStreamPlaybackPlaylist> playback = start_playlist(make_silent_playlist(TRACKS, false, true));
+	const int first = playback->get_current_index();
+	const int chosen = (first + 3) % TRACKS;
+	HashSet<int> heard;
+	heard.insert(first);
+	CHECK(move_to(playback, GO_TO, chosen) == chosen);
+	heard.insert(chosen);
+	CHECK(move_to(playback, STEP, -1) == first);
+	CHECK(move_to(playback, STEP, 1) == chosen);
+	for (int i = 2; i < TRACKS; i++) {
+		heard.insert(move_to(playback, STEP, 1));
+	}
+	CHECK(heard.size() == TRACKS);
+	// One that was heard already can come again, and back leads to the one before it.
+	const int last = playback->get_current_index();
+	CHECK(move_to(playback, GO_TO, first) == first);
+	CHECK(move_to(playback, STEP, -1) == last);
+	playback->stop();
+}
+
+TEST_CASE("[Audio][AudioStreamPlaylist] REQ-8: a move to the track that plays lets it go on") {
+	const Ref<AudioStreamPlaybackPlaylist> playback = start_playlist(make_silent_playlist(3, true));
+	const uint32_t serial = get_serial(playback);
+	playback->move_track(GO_TO, 0);
+	playback->move_track(STEP, 3);
+	playback->move_track(STEP, 0);
+	mix_seconds(playback, 0.05);
+	CHECK(get_serial(playback) == serial);
+	CHECK(playback->get_position_in_stream() == doctest::Approx(0.1).epsilon(0.02));
+	playback->stop();
+}
+
+TEST_CASE("[Audio][AudioStreamPlaylist] REQ-9: in a random order, a step never stays at the same track") {
+	const Ref<AudioStreamPlaybackPlaylist> playback = start_playlist(make_silent_playlist(3, true, true));
+	bool stayed = false;
+	int before = playback->get_current_index();
+	for (int i = 0; i < 100; i++) {
+		const int now = move_to(playback, STEP, i % 7 == 3 ? 3 : 1);
+		stayed = stayed || now == before;
+		before = now;
+	}
+	CHECK_FALSE(stayed);
+	playback->stop();
+}
+
+TEST_CASE("[Audio][AudioStreamPlaylist] REQ-10, REQ-29: quick calls count from the track that comes in") {
+	const Ref<AudioStreamPlaybackPlaylist> playback = start_playlist(make_silent_playlist(5, true));
+	playback->move_track(STEP, 1);
+	CHECK(move_to(playback, STEP, 1) == 2);
+	// Also during a change that is heard already.
+	CHECK(move_to(playback, STEP, 1) == 3);
+	CHECK(move_to(playback, FINISH) == 4);
+	playback->move_track(FINISH);
+	CHECK(move_to(playback, FINISH) == 1);
+	playback->stop();
+
+	// Moves before the start count too. The players in 2D and 3D start a moment later.
+	const Ref<AudioStreamPlaybackPlaylist> early = make_silent_playlist(5, true)->instantiate_playback();
+	CHECK(early->move_track(STEP, -1));
+	early->start();
+	mix_seconds(early, 0.05);
+	CHECK(early->get_current_index() == 4);
+	early->stop();
+
+	// The track that comes in starts again, the old one still fades out.
+	const Ref<AudioStreamPlaylist> loud = make_loud_playlist(2.0, true);
+	loud->set_fade_time(0.5f);
+	const Ref<AudioStreamPlaybackPlaylist> change = start_playlist(loud);
+	change->move_track(STEP, 1);
+	mix_seconds(change, 0.1);
+	const uint32_t serial = get_serial(change);
+	change->move_track(RESTART);
+	const Vector<AudioFrame> frames = mix_seconds(change, 0.2);
+	CHECK(is_loud(frames, 0.1, 0.6, 1.0));
+	CHECK(count_clicks(frames) == 0);
+	CHECK(change->get_current_index() == 1);
+	CHECK(change->get_position_in_stream() == doctest::Approx(0.19).epsilon(0.02));
+	CHECK(get_serial(change) == serial + 1);
+	change->stop();
+}
+
+TEST_CASE("[Audio][AudioStreamPlaylist] REQ-11: a move sounds as the end of a track, only now") {
+	const Ref<AudioStreamPlaylist> playlist = make_loud_playlist(5.0, true);
+	playlist->set_fade_time(0.4f);
+	const Ref<AudioStreamPlaybackPlaylist> playback = playlist->instantiate_playback();
+
+	SUBCASE("Without a transition: the fade time of the list") {
+		playback->start();
+		mix_seconds(playback, 0.1);
+		playback->move_track(STEP, 1);
+		const Vector<AudioFrame> frames = mix_seconds(playback, 0.5);
+		CHECK(is_loud(frames, 0.01, 0.975, 1.0));
+		CHECK(is_loud(frames, 0.2, 0.5, 1.0));
+		CHECK(is_loud(frames, 0.41, 0.0, 1.0));
+	}
+
+	SUBCASE("Crossfade") {
+		playback->set_track_transitions(make_table(2, make_track_transition(AudioStreamTransition::MODE_CROSSFADE, 0.4f, 0.2f)));
+		playback->start();
+		mix_seconds(playback, 0.1);
+		playback->move_track(FINISH);
+		const Vector<AudioFrame> frames = mix_seconds(playback, 0.5);
+		CHECK(is_loud(frames, 0.1, 0.75, 0.5));
+		CHECK(is_loud(frames, 0.41, 0.0, 1.0));
+	}
+
+	SUBCASE("Fade out and in") {
+		playback->set_track_transitions(make_table(2, make_track_transition(AudioStreamTransition::MODE_FADE_OUT_IN, 0.4f, 0.2f)));
+		playback->start();
+		mix_seconds(playback, 0.1);
+		playback->move_track(STEP, 1);
+		const Vector<AudioFrame> out = mix_seconds(playback, 0.39);
+		CHECK(is_loud(out, 0.2, 0.5, 0.0));
+		CHECK(playback->get_current_index() == 0); // The next track does not sound yet.
+		const Vector<AudioFrame> in = mix_seconds(playback, 0.3);
+		CHECK(is_loud(in, 0.11, 0.0, 0.5));
+		CHECK(is_loud(in, 0.22, 0.0, 1.0));
+		CHECK(playback->get_current_index() == 1);
+	}
+
+	SUBCASE("Cut") {
+		playback->set_track_transitions(make_table(2, make_track_transition(AudioStreamTransition::MODE_CUT, 0.0f, 0.0f)));
+		playback->start();
+		mix_seconds(playback, 0.1);
+		playback->move_track(STEP, 1);
+		const Vector<AudioFrame> frames = mix_seconds(playback, 0.1);
+		CHECK(is_loud(frames, 0.005, 0.5, 0.0));
+		CHECK(is_loud(frames, 0.011, 0.0, 1.0));
+	}
+
+	SUBCASE("The fade takes at most the time that is left") {
+		playback->start(4.8);
+		mix_seconds(playback, 0.1);
+		playback->move_track(STEP, 1);
+		const Vector<AudioFrame> frames = mix_seconds(playback, 0.2);
+		CHECK(is_loud(frames, 0.05, 0.5, 1.0)); // 0.1 seconds were left.
+		CHECK(is_loud(frames, 0.11, 0.0, 1.0));
+	}
+
+	playback->stop();
+}
+
+TEST_CASE("[Audio][AudioStreamPlaylist] REQ-12, REQ-13: many quick moves do not click, and at most two tracks sound") {
+	for (int mode = 0; mode < 5; mode++) {
+		CAPTURE(mode);
+		// Left, right, left, right: three tracks at once would be louder than one on a side.
+		const Ref<AudioStreamPlaylist> playlist = make_loud_playlist(3.0, true);
+		playlist->add_stream(make_loud_track(3.0, true, false));
+		playlist->add_stream(make_loud_track(3.0, false, true));
+		playlist->set_fade_time(mode == 0 ? 0.0f : 0.3f);
+		const Ref<AudioStreamPlaybackPlaylist> playback = playlist->instantiate_playback();
+		if (mode >= 2) {
+			playback->set_track_transitions(make_table(4, make_track_transition(AudioStreamTransition::Mode(mode - 2), 0.3f, 0.2f)));
+		}
+		playback->start();
+		Vector<AudioFrame> frames = mix_seconds(playback, 0.1);
+		const int steps[] = { 1, 1, -1, 1, 2, -1, -1, 1, 1, 1, 0, 0 };
+		for (int i = 0; i < 12; i++) {
+			if (i == 6) {
+				playback->move_track(RESTART);
+			} else if (i == 9) {
+				playback->move_track(FINISH);
+			} else {
+				playback->move_track(STEP, steps[i]);
+			}
+			frames.append_array(mix_seconds(playback, 0.013 * (1 + i % 4)));
+		}
+		CHECK(count_clicks(frames) == 0);
+		bool too_loud = false;
+		for (const AudioFrame &frame : frames) {
+			too_loud = too_loud || frame.left + frame.right > LEVEL * 2.05f;
+		}
+		CHECK_FALSE(too_loud);
+		mix_seconds(playback, 1.0);
+		const AudioFrame frame = mix_seconds(playback, 0.01)[0] / LEVEL;
+		CHECK(frame.left + frame.right == doctest::Approx(1.0).epsilon(0.02)); // One track is left, at full volume.
+		playback->stop();
+	}
+}
+
+TEST_CASE("[Audio][AudioStreamPlaylist] REQ-14: back to a track that still fades out makes it loud again where it is") {
+	const Ref<AudioStreamPlaylist> playlist = make_loud_playlist(5.0, true);
+	playlist->set_fade_time(1.0f);
+	const Ref<AudioStreamPlaybackPlaylist> playback = playlist->instantiate_playback();
+	playback->start();
+	mix_seconds(playback, 0.5);
+	playback->move_track(STEP, 1);
+	mix_seconds(playback, 0.5);
+	const uint32_t serial = get_serial(playback);
+	playback->move_track(STEP, -1);
+	const Vector<AudioFrame> frames = mix_seconds(playback, 1.1);
+	CHECK(is_loud(frames, 0.0, 0.5, 1.0));
+	CHECK(is_loud(frames, 0.5, 0.75, 0.5));
+	CHECK(is_loud(frames, 1.01, 1.0, 0.0));
+	CHECK(count_clicks(frames) == 0);
+	CHECK(playback->get_current_index() == 0);
+	CHECK(playback->get_position_in_stream() == doctest::Approx(2.1).epsilon(0.01));
+	CHECK(get_serial(playback) == serial + 1);
+	playback->stop();
+}
+
+TEST_CASE("[Audio][AudioStreamPlaylist] REQ-12, REQ-14: back to a track in its last seconds does not click and does not start again") {
+	const Ref<AudioStreamPlaylist> playlist = make_loud_playlist(5.0, true);
+	for (int i = 0; i < 2; i++) {
+		// `loop_end` is the last frame that is played. One more would be read behind the data, and its random value counts as a click.
+		const Ref<AudioStreamWAV> track = playlist->get_list_stream(i);
+		track->set_loop_end(track->get_loop_end() - 1);
+	}
+	const Ref<AudioStreamPlaybackPlaylist> playback = playlist->instantiate_playback();
+
+	SUBCASE("During the crossfade at its end") {
+		playback->set_track_transitions(make_table(2, make_track_transition(AudioStreamTransition::MODE_CROSSFADE, 1.0f, 1.0f)));
+		playback->start();
+		mix_seconds(playback, 4.5);
+		REQUIRE(playback->get_current_index() == 1);
+		playback->move_track(STEP, -1);
+		Vector<AudioFrame> frames = mix_seconds(playback, 0.2);
+		CHECK(playback->get_current_index() == 0);
+		CHECK(playback->get_position_in_stream() == doctest::Approx(4.7).epsilon(0.01));
+		// Loud after half of the 0.5 seconds, then the change to the next track in the other half.
+		frames.append_array(mix_seconds(playback, 0.5));
+		CHECK(is_loud(frames, 0.249, 1.0, 0.0));
+		CHECK(count_clicks(frames) == 0);
+		CHECK(playback->get_current_index() == 1);
+	}
+
+	SUBCASE("Without a transition, after a jump shortly before its end") {
+		playlist->set_fade_time(0.3f);
+		playback->start(4.75);
+		mix_seconds(playback, 0.01);
+		playback->move_track(STEP, 1);
+		mix_seconds(playback, 0.1);
+		REQUIRE(playback->get_current_index() == 1);
+		playback->move_track(STEP, -1);
+		Vector<AudioFrame> frames = mix_seconds(playback, 0.1);
+		CHECK(playback->get_current_index() == 0);
+		CHECK(playback->get_position_in_stream() == doctest::Approx(4.96).epsilon(0.01));
+		frames.append_array(mix_seconds(playback, 0.3));
+		CHECK(count_clicks(frames) == 0);
+		CHECK(playback->get_current_index() == 1);
+	}
+
+	SUBCASE("Too little is left: it starts from its beginning") {
+		playlist->set_fade_time(0.3f);
+		playback->start(4.9);
+		mix_seconds(playback, 0.01);
+		playback->move_track(STEP, 1);
+		mix_seconds(playback, 0.078); // 0.012 seconds are left.
+		playback->move_track(STEP, -1);
+		CHECK(count_clicks(mix_seconds(playback, 0.4)) == 0);
+		CHECK(playback->get_current_index() == 0);
+		CHECK(playback->get_position_in_stream() == doctest::Approx(0.39).epsilon(0.03));
+	}
+
+	playback->stop();
+}
+
+TEST_CASE("[Audio][AudioStreamPlaylist] REQ-18: entries that cannot play are passed over and do not count") {
+	Ref<AudioStreamPlaylist> playlist;
+	playlist.instantiate();
+	Ref<AudioStreamPlaylist> no_length; // An empty playlist has no length.
+	no_length.instantiate();
+	playlist->add_stream(Ref<AudioStream>());
+	playlist->add_stream(make_track(2.0));
+	playlist->add_stream(no_length);
+	playlist->add_stream(Ref<AudioStream>());
+	playlist->add_stream(make_track(2.0));
+	playlist->add_stream(make_track(2.0));
+	CHECK(playlist->can_play_track(1));
+	CHECK_FALSE(playlist->can_play_track(0));
+	CHECK_FALSE(playlist->can_play_track(2));
+	CHECK_FALSE(playlist->can_play_track(6));
+
+	const Ref<AudioStreamPlaybackPlaylist> playback = start_playlist(playlist);
+	CHECK(playback->get_current_index() == 1);
+	CHECK(move_to(playback, STEP, 1) == 4);
+	CHECK(move_to(playback, STEP, -1) == 1);
+	CHECK(move_to(playback, STEP, 2) == 5);
+	CHECK(move_to(playback, STEP, 1) == 1);
+	CHECK(move_to(playback, STEP, -1) == 5);
+	CHECK(move_to(playback, GO_TO, 2) == 4); // The next one comes.
+	playback->stop();
+
+	const Ref<AudioStreamPlaybackPlaylist> chosen = playlist->instantiate_playback();
+	chosen->set_start_track(2);
+	chosen->start();
+	CHECK(chosen->get_current_index() == 4);
+	chosen->stop();
+}
+
+TEST_CASE("[Audio][AudioStreamPlaylist] REQ-25: a list without a move sounds as before") {
+	const Ref<AudioStreamPlaylist> playlist = make_loud_playlist(0.5, true);
+	playlist->set_fade_time(0.2f);
+	const Ref<AudioStreamPlaybackPlaylist> playback = playlist->instantiate_playback();
+	playback->start();
+	const Vector<AudioFrame> frames = mix_seconds(playback, 1.3);
+	CHECK(is_loud(frames, 0.49, 1.0, 0.0));
+	CHECK(is_loud(frames, 0.6, 0.5, 1.0));
+	CHECK(is_loud(frames, 0.75, 0.0, 1.0));
+	CHECK(is_loud(frames, 1.1, 1.0, 0.5));
+
+	// Moves that lead nowhere do not change a single sample.
+	const Ref<AudioStreamPlaybackPlaylist> moved = playlist->instantiate_playback();
+	moved->start();
+	moved->move_track(STEP, 0);
+	moved->move_track(GO_TO, 0);
+	const Vector<AudioFrame> moved_frames = mix_seconds(moved, 1.3);
+	int different = 0;
+	for (int i = 0; i < frames.size(); i++) {
+		different += frames[i].left != moved_frames[i].left || frames[i].right != moved_frames[i].right ? 1 : 0;
+	}
+	CHECK(different == 0);
+	playback->stop();
+	moved->stop();
+}
+
+TEST_CASE("[Audio][AudioStreamPlaylist] REQ-26: a restart plays the same track from its start") {
+	const Ref<AudioStreamPlaybackPlaylist> playback = make_loud_playlist(2.0, true)->instantiate_playback();
+	playback->start();
+	mix_seconds(playback, 0.5);
+	const uint32_t serial = get_serial(playback);
+	playback->move_track(RESTART);
+	const Vector<AudioFrame> frames = mix_seconds(playback, 0.11);
+	CHECK(is_loud(frames, 0.005, 0.5, 0.0));
+	CHECK(is_loud(frames, 0.02, 1.0, 0.0));
+	CHECK(count_clicks(frames) == 0);
+	CHECK(playback->get_current_index() == 0);
+	CHECK(playback->get_position_in_stream() == doctest::Approx(0.1).epsilon(0.02));
+	CHECK(playback->get_position_in_playlist() == doctest::Approx(0.1).epsilon(0.02));
+	CHECK(get_serial(playback) == serial + 1);
+	playback->stop();
+
+	// The random order stays.
+	const Ref<AudioStreamPlaybackPlaylist> shuffled = start_playlist(make_silent_playlist(6, true, true));
+	const int first = shuffled->get_current_index();
+	const int second = move_to(shuffled, STEP, 1);
+	const int third = move_to(shuffled, STEP, 1);
+	CHECK(move_to(shuffled, STEP, -1) == second);
+	CHECK(move_to(shuffled, RESTART) == second);
+	CHECK(move_to(shuffled, STEP, 1) == third);
+	CHECK(move_to(shuffled, STEP, -2) == first);
+	shuffled->stop();
+}
+
+TEST_CASE("[Audio][AudioStreamPlaylist] REQ-27: finishing a track goes on as at its end") {
+	const Ref<AudioStreamPlaylist> playlist = make_silent_playlist(2, true);
+	playlist->set_fade_time(0.1f);
+	const Ref<AudioStreamPlaybackPlaylist> playback = start_playlist(playlist);
+	CHECK(move_to(playback, FINISH) == 1);
+	CHECK(move_to(playback, FINISH) == 0);
+	CHECK(playback->get_loop_count() == 1);
+	playlist->set_loop(false);
+	CHECK(move_to(playback, FINISH) == 1);
+	playback->move_track(FINISH);
+	mix_seconds(playback, 0.15);
+	CHECK_FALSE(playback->is_playing());
+
+	// The only track of a list starts again.
+	const Ref<AudioStreamPlaybackPlaylist> single = start_playlist(make_silent_playlist(1, true));
+	const uint32_t serial = get_serial(single);
+	CHECK(move_to(single, FINISH) == 0);
+	CHECK(get_serial(single) == serial + 1);
+	CHECK(single->get_position_in_stream() == doctest::Approx(0.04).epsilon(0.02));
+	single->stop();
+}
+
+TEST_CASE("[Audio][AudioStreamPlaylist] REQ-31, REQ-34, REQ-36: a track repeats at its end") {
+	bool loop = true;
+	SUBCASE("The list repeats too") {}
+	SUBCASE("The list does not repeat") {
+		loop = false;
+	}
+	const Ref<AudioStreamPlaylist> playlist = make_loud_playlist(0.2, loop);
+	playlist->set_fade_time(0.1f);
+	const Ref<AudioStreamPlaybackPlaylist> playback = playlist->instantiate_playback();
+	playback->set_track_transitions(make_table(2, make_track_transition(AudioStreamTransition::MODE_CROSSFADE, 0.1f, 0.1f)));
+	playback->start(0.21); // The last track.
+	mix_seconds(playback, 0.04);
+	playlist->set_loop_track(true); // Counts at the end of this track.
+	const uint32_t serial = get_serial(playback);
+	const Vector<AudioFrame> frames = mix_seconds(playback, 0.5);
+	CHECK(is_loud(frames, 0.14, 0.0, 1.0));
+	CHECK(is_loud(frames, 0.16, 0.0, 1.0));
+	CHECK(is_loud(frames, 0.4, 0.0, 1.0));
+	CHECK(playback->get_current_index() == 1);
+	CHECK(get_serial(playback) == serial + 2);
+	CHECK(playback->get_position_in_stream() == doctest::Approx(0.15).epsilon(0.02));
+
+	playlist->set_loop_track(false);
+	mix_seconds(playback, 0.1);
+	CHECK(playback->is_playing() == loop);
+	CHECK(playback->get_current_index() == (loop ? 0 : -1));
+	playback->stop();
+}
+
+TEST_CASE("[Audio][AudioStreamPlaylist] REQ-32, REQ-33, REQ-35: moves while a track repeats") {
+	const Ref<AudioStreamPlaylist> playlist = make_silent_playlist(4, true, true, 0.2);
+	playlist->set_fade_time(0.0f);
+	playlist->set_loop_track(true);
+	const Ref<AudioStreamPlaybackPlaylist> playback = start_playlist(playlist);
+	const int first = playback->get_current_index();
+	const int second = move_to(playback, STEP, 1);
+	CHECK(second != first);
+	mix_seconds(playback, 0.5);
+	CHECK(playback->get_current_index() == second); // The new track repeats, and the round stays.
+	const uint32_t serial = get_serial(playback);
+	CHECK(move_to(playback, FINISH) == second);
+	CHECK(get_serial(playback) == serial + 1);
+	CHECK(playback->get_position_in_stream() == doctest::Approx(0.04).epsilon(0.05));
+	CHECK(move_to(playback, RESTART) == second);
+	CHECK(get_serial(playback) == serial + 2);
+	CHECK(move_to(playback, STEP, -1) == first);
+	const int chosen = (first + 1) % 4;
+	CHECK(move_to(playback, GO_TO, chosen) == chosen);
+	mix_seconds(playback, 0.3);
+	CHECK(playback->get_current_index() == chosen);
+	playback->stop();
+}
+
+TEST_CASE("[Audio][AudioStreamPlaylist] REQ-37: repeating one track is off at first") {
+	Ref<AudioStreamPlaylist> playlist;
+	playlist.instantiate();
+	CHECK_FALSE(playlist->has_loop_track());
+	playlist->set("loop_track", true);
+	CHECK(playlist->has_loop_track());
+	CHECK(playlist->get("loop_track") == Variant(true));
+	CHECK(playlist->has_loop());
 }
 
 } // namespace TestAudioStreamPlaylist

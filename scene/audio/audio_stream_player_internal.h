@@ -34,10 +34,9 @@
 #include "core/templates/local_vector.h"
 #include "core/templates/safe_refcount.h"
 #include "scene/audio/audio_fade.h"
+#include "scene/resources/audio/audio_stream.h"
 #include "servers/audio/audio_server_enums.h"
 
-class AudioStream;
-class AudioStreamPlayback;
 class AudioStreamTransition;
 class AudioStreamTransitions;
 class AudioSamplePlayback;
@@ -94,6 +93,7 @@ private:
 	bool keep_fade_on_play = false;
 	ObjectID track_playback;
 	uint32_t track_serial = 0;
+	int start_track = -1; // Of a playlist, for the next play_basic() only.
 	double position_signal_elapsed = 0.0;
 	bool playing_state = false; // Last value of `playing_changed`.
 	bool restarting = false; // Stop and start of seek() and monophonic restarts: no `playing_changed`.
@@ -180,6 +180,12 @@ public:
 	Ref<AudioStream> get_current_track_stream();
 	double get_track_position();
 	double get_position_in_playlist();
+
+	// Moves through the playlist in `stream`, for the playback that was started last. If nothing plays, the playlist
+	// starts. They return whether it worked; on invalid input they print an error and change nothing.
+	bool is_playlist() const;
+	bool step_tracks(int p_amount, bool p_forward);
+	bool move_track(AudioStreamPlayback::TrackMove p_move, int p_value = 0);
 
 	AudioStreamPlayerInternal(Node *p_node, const Callable &p_play_callable, const Callable &p_stop_callable, bool p_physical);
 };

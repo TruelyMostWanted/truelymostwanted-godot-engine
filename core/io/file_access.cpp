@@ -770,6 +770,32 @@ Error FileAccess::get_replace_error(const String &p_target, Error p_before) {
 	return pick_file_error(open_error, p_before);
 }
 
+Error FileAccess::close_temp(Ref<FileAccess> &r_file, const String &p_temp, uint64_t p_written) {
+	ERR_FAIL_COND_V(r_file.is_null(), ERR_INVALID_PARAMETER);
+	Error err = r_file->get_write_error(ERR_FILE_CANT_WRITE);
+	r_file->close();
+	r_file.unref();
+	if (err == OK && get_size(_resolve_prefixed_path(p_temp)) != int64_t(p_written)) {
+		err = ERR_FILE_CANT_WRITE;
+	}
+	if (err != OK) {
+		DirAccess::remove_absolute(p_temp);
+	}
+	return err;
+}
+
+Error FileAccess::replace_with_temp(const String &p_temp, const String &p_target) {
+	// On the file system like DirAccess::rename_absolute(): with a mounted pack the access for `res://` cannot replace files.
+	const Ref<DirAccess> dir = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+	const ProjectSettings *settings = ProjectSettings::get_singleton();
+	Error err = dir.is_valid() ? dir->replace_file(settings->globalize_path(p_temp), settings->globalize_path(p_target)) : ERR_CANT_CREATE;
+	if (err != OK) {
+		err = get_replace_error(p_target, err == FAILED ? ERR_FILE_CANT_WRITE : err);
+		DirAccess::remove_absolute(p_temp);
+	}
+	return err;
+}
+
 Error FileAccess::set_unix_permissions(const String &p_file, BitField<FileAccess::UnixPermissionFlags> p_permissions) {
 	if (PackedData::get_singleton() && !PackedData::get_singleton()->is_disabled() && (PackedData::get_singleton()->has_path(p_file) || PackedData::get_singleton()->has_directory(p_file))) {
 		return ERR_UNAVAILABLE;

@@ -34,6 +34,7 @@
 #include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
 #include "core/variant/dictionary.h"
+#include "core/variant/variant.h"
 
 // The text rules of the TOML module (#856): the parser of TOML 1.0, the emitter of the writer and the statements of an old file
 // that a named write copies through. Internal, not bound.
@@ -45,9 +46,17 @@ constexpr int64_t MAX_FILE_SIZE = 256 * 1024 * 1024;
 
 bool is_bare_key_char(char32_t p_c);
 
+// Where the records of a document start, for errors behind the parser.
+struct RecordLines {
+	String name; // Input: the key at the top that holds the records. Empty: the only key, when it is a list.
+	int value_line = 0; // The first line of the value of that key, or of the document.
+	PackedInt32Array top; // Of every key at the top.
+	PackedInt32Array records; // Of every element or key of that value.
+};
+
 // Parses a TOML document into a tree of Dictionary, Array, String, int, float and bool in file order. Dates and times stay
 // text in the form of the file. On an error, `r_line` and `r_column` (1-based) point at the problem.
-Error parse(const String &p_text, Dictionary &r_data, String &r_error, int &r_line, int &r_column, int *r_line_count = nullptr);
+Error parse(const String &p_text, Dictionary &r_data, String &r_error, int &r_line, int &r_column, int *r_line_count = nullptr, RecordLines *r_lines = nullptr);
 
 // A whole tree of values as text, as the settings files and catalogs are written.
 Error write(const Dictionary &p_data, String &r_text, String &r_error);

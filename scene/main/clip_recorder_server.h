@@ -154,6 +154,7 @@ private:
 	RID view_shader;
 	RID view_material;
 	bool is_view_busy = false; // A picture is asked for, but not drawn yet.
+	bool is_view_read = false; // The picture is read once it is drawn.
 
 	uint64_t _get_running_usec() const;
 	void _set_state(State p_state);
@@ -167,6 +168,8 @@ private:
 	void _free_view();
 	bool _update_view();
 	void _request_picture(uint64_t p_time_usec);
+	void _await_view(bool p_read);
+	void _view_frame_starting();
 	void _view_drawn(uint32_t p_clip_id, bool p_read);
 	static void _read_on_render_thread(RID p_texture, const Size2i &p_size, uint32_t p_clip_id, uint64_t p_time_usec);
 	static void _picture_read(const PackedByteArray &p_data, const Size2i &p_size, uint32_t p_clip_id, uint64_t p_time_usec);

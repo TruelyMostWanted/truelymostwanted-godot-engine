@@ -1,6 +1,6 @@
 name: "Mockup"
 description: "How it looks: a finished picture of every screen in every state, and the scene tree. No code."
-title: "MOCKUP 🖼️ Sketch "
+title: "🖼️ Sketch "
 labels: ["plan: mockup"]
 body:
   - type: markdown

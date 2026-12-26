@@ -48,6 +48,7 @@ class TOMLWriter : public RefCounted {
 	String path;
 	String temp_path;
 	Ref<FileAccess> file;
+	uint64_t written = 0; // Bytes stored in the file.
 	bool text_mode = false;
 	bool closed = false;
 	TOMLText::Emitter emitter;
@@ -74,7 +75,10 @@ protected:
 	static void _bind_methods();
 
 public:
+	// `ERR_BUSY` while a request writes the same file: both would use the same temporary file.
 	static Ref<TOMLWriter> open(const String &p_path, const Ref<TOMLOptions> &p_options = Ref<TOMLOptions>());
+	// C++: the writer of the request itself.
+	static Ref<TOMLWriter> open_for_request(const String &p_path, const Ref<TOMLOptions> &p_options);
 
 	// C++: writes into memory; get_text() after close().
 	static Ref<TOMLWriter> open_text(const Ref<TOMLOptions> &p_options = Ref<TOMLOptions>());
@@ -87,6 +91,8 @@ public:
 	// C++: one record alone: its values at the top of the file, or under `[name]` with a name.
 	Error write_document(const Variant &p_value);
 	Error close();
+	// C++: close() without the last step: `<path>.tmp` is complete, the caller replaces the file (`FileAccess::replace_with_temp()`).
+	Error close_temp();
 
 	~TOMLWriter();
 };

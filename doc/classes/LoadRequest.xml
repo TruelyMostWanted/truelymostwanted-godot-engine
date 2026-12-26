@@ -152,7 +152,7 @@
 		<method name="cancel">
 			<return type="void" />
 			<description>
-				Cancels this request and all its steps: [method get_state] becomes [constant STATE_CANCELED] and neither [signal finished] nor [signal failed] follows. Files that already load finish in the background and are released then. A scene that is being built is freed; spawned instances stay.
+				Cancels this request and all its steps: [method get_state] becomes [constant STATE_CANCELED] and neither [signal finished] nor [signal failed] follows. Files that already load finish in the background and are released then. A scene that is being built is freed; spawned instances stay. A data request leaves its target or the old file as it was; after its last step, when the target is set or the file is replaced, this does nothing.
 			</description>
 		</method>
 		<method name="complete_unit">
@@ -173,7 +173,7 @@
 		<method name="get_completed_count" qualifiers="const">
 			<return type="int" />
 			<description>
-				Returns the completed units: the files loaded (and failed) of a resource, manifest or preloads step, the files loaded plus the nodes built of a scene step, the instances added by a spawn step, the completed units of a custom step, the sum over the steps of a group (steps that left the group with [member keep_finished_steps] off included).
+				Returns the completed units: the files loaded (and failed) of a resource, manifest or preloads step, the files loaded plus the nodes built of a scene step, the instances added by a spawn step, the completed units of a custom step, the records built or written of a data request, the sum over the steps of a group (steps that left the group with [member keep_finished_steps] off included). In a group a data request counts as one unit, like one file.
 			</description>
 		</method>
 		<method name="get_current_status_text" qualifiers="const">
@@ -215,7 +215,7 @@
 		<method name="get_ratio" qualifiers="const">
 			<return type="float" />
 			<description>
-				Returns the progress from [code]0.0[/code] to [code]1.0[/code]. For a group it is weighted by [member weight_mode]; for a resource, manifest or preloads step it includes the load steps inside files that are still loading. It is [code]1.0[/code] exactly when the request is finished, and it never goes back while the request runs: once [signal changed] reported a value, later steps or totals do not lower it. Changing [member weight_mode] or a [member weight] starts over from the new value. Canceled steps count as complete for their group. A request without units returns [code]0.0[/code] until it is finished.
+				Returns the progress from [code]0.0[/code] to [code]1.0[/code]. For a group it is weighted by [member weight_mode]; for a resource, manifest or preloads step it includes the load steps inside files that are still loading; for a data request it is the part of the bytes used when loading, and of the records written when saving. It is [code]1.0[/code] exactly when the request is finished, and it never goes back while the request runs: once [signal changed] reported a value, later steps or totals do not lower it. Changing [member weight_mode] or a [member weight] starts over from the new value. Canceled steps count as complete for their group. A request without units returns [code]0.0[/code] until it is finished.
 			</description>
 		</method>
 		<method name="get_resource" qualifiers="const">
@@ -234,7 +234,7 @@
 		<method name="get_result" qualifiers="const">
 			<return type="DataResult" />
 			<description>
-				Returns the [DataResult] given to [method finish], or [code]null[/code].
+				Returns the [DataResult] given to [method finish], or the one of a data request with its error, text and line. It is [code]null[/code] while a data request runs, after [method cancel] and for other kinds.
 			</description>
 		</method>
 		<method name="get_state" qualifiers="const">
@@ -259,7 +259,7 @@
 		<method name="get_total_count" qualifiers="const">
 			<return type="int" />
 			<description>
-				Returns the total units: the files of a resource (with its dependencies), manifest or preloads step once its files are collected, the files plus the nodes of a scene step (the nodes once the file is loaded), the [code]count[/code] of a spawn step, the units of a custom step, the sum over the steps of a group (steps that left the group included). The files of a step are collected after [method start], off the main thread where threads exist, so the total of a file step is [code]0[/code] until the next flush.
+				Returns the total units: the files of a resource (with its dependencies), manifest or preloads step once its files are collected, the files plus the nodes of a scene step (the nodes once the file is loaded), the [code]count[/code] of a spawn step, the units of a custom step, the records of a data request (when loading, [code]0[/code] until the file is read), the sum over the steps of a group (steps that left the group included). The files of a step are collected after [method start], off the main thread where threads exist, so the total of a file step is [code]0[/code] until the next flush.
 			</description>
 		</method>
 		<method name="is_finished" qualifiers="const">
@@ -296,6 +296,9 @@
 		</method>
 	</methods>
 	<members>
+		<member name="frame_budget_msec" type="int" setter="set_frame_budget_msec" getter="get_frame_budget_msec" default="0">
+			The time in milliseconds per frame that this request may use to build objects. [code]0[/code] uses [member ProjectSettings.application/run/load_request_frame_budget_msec]. It can change while the request runs and counts from the next frame. When several requests build in the same frame, they share the largest of their budgets. On a group it counts for all steps that have [code]0[/code]. A negative number is an error and changes nothing.
+		</member>
 		<member name="indeterminate" type="bool" setter="set_indeterminate" getter="is_indeterminate" default="false">
 			If [code]true[/code], the progress has no meaningful ratio right now, for example the place in a queue. A bar can show an indeterminate state then, like [member ProgressBar.indeterminate].
 		</member>
@@ -363,7 +366,13 @@
 		<constant name="KIND_SPAWN" value="6" enum="Kind">
 			Instances of a scene added in slices, see [method add_spawn].
 		</constant>
-		<constant name="KIND_MAX" value="7" enum="Kind">
+		<constant name="KIND_DATA_READ" value="7" enum="Kind">
+			A data file that is loaded into a target. The target is filled in the last step. If nothing is connected to [signal failed], an error is printed.
+		</constant>
+		<constant name="KIND_DATA_WRITE" value="8" enum="Kind">
+			Values that are saved into a data file. They are copied when the request is made, the file is replaced at the end. Saves of the same file run in order, and the engine waits for them when the game quits.
+		</constant>
+		<constant name="KIND_MAX" value="9" enum="Kind">
 			Represents the size of the [enum Kind] enum.
 		</constant>
 		<constant name="STATE_IDLE" value="0" enum="State">

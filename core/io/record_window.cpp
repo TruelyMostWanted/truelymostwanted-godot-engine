@@ -36,6 +36,7 @@ int RecordWindow::_fill() {
 	chunk_start += chunk_length;
 	chunk_position = 0;
 	chunk_length = 0;
+	_open_again();
 	if (file.is_null()) {
 		return -1;
 	}
@@ -50,6 +51,26 @@ int RecordWindow::_fill() {
 	}
 	chunk_length = (int)file->get_buffer(chunk.ptr(), want);
 	return chunk_length > 0 ? chunk[0] : -1;
+}
+
+void RecordWindow::release_file(const String &p_path) {
+	if (file.is_valid() && !p_path.is_empty()) {
+		released_path = p_path;
+		file.unref();
+		live_count.decrement();
+	}
+}
+
+void RecordWindow::_open_again() {
+	if (file.is_valid() || released_path.is_empty()) {
+		return;
+	}
+	file = FileAccess::open(released_path, FileAccess::READ);
+	if (file.is_valid()) {
+		released_path = String();
+		live_count.increment();
+		file->seek(chunk_start + chunk_length);
+	}
 }
 
 void RecordWindow::open(const Ref<FileAccess> &p_file) {
@@ -69,6 +90,7 @@ void RecordWindow::close() {
 		file.unref();
 		live_count.decrement();
 	}
+	released_path = String();
 	chunk.reset();
 	chunk_start = 0;
 	chunk_length = 0;
@@ -130,6 +152,9 @@ bool RecordWindow::read_line(LocalVector<uint8_t> &r_line, int64_t p_max, bool &
 
 const char *RecordWindow::view(int p_min, int &r_available) {
 	int available = chunk_length - chunk_position;
+	if (available < p_min) {
+		_open_again();
+	}
 	if (available < p_min && file.is_valid()) {
 		if (chunk_position > 0) {
 			if (available > 0) {

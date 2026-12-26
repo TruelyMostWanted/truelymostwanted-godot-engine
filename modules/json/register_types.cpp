@@ -35,7 +35,6 @@
 #include "json_formatter.h"
 #include "json_options.h"
 #include "json_reader.h"
-#include "json_request.h"
 #include "json_row_cursor.h"
 #include "json_serializer.h"
 #include "json_writer.h"
@@ -85,7 +84,6 @@ void uninitialize_json_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 
-	JSONRequestJob::cancel_all();
 	unregister_json_row_cursor();
 	JSONOptions::unregister_settings();
 }
