@@ -1128,6 +1128,24 @@
 		<member name="display/screenshots/format" type="String" setter="" getter="" default="&quot;png&quot;">
 			The image format of screenshots saved by [ScreenshotServer]: [code]png[/code] (lossless), [code]jpg[/code] or [code]webp[/code] (lossy, see [member display/screenshots/quality]).
 		</member>
+		<member name="display/screenshots/overlay/corner" type="int" setter="" getter="" default="3">
+			The corner of the picture with the info lines: top left, top right, bottom right or bottom left. Start value of [member ScreenshotOverlayServer.corner].
+		</member>
+		<member name="display/screenshots/overlay/enabled" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], every screenshot that [ScreenshotServer] takes and saves in one call has info lines, such as version, graphics card and date. They are only in the file, never on the screen. Start value of [member ScreenshotOverlayServer.enabled].
+		</member>
+		<member name="display/screenshots/overlay/layout" type="int" setter="" getter="" default="0">
+			A box with one value per row, or one line from left to right. Start value of [member ScreenshotOverlayServer.layout].
+		</member>
+		<member name="display/screenshots/overlay/scene" type="String" setter="" getter="" default="&quot;&quot;">
+			The path of a scene that is drawn over the picture instead of box and line, with your own logo, font and colors. Empty means box or line. The file is loaded for the first picture. Start value of [member ScreenshotOverlayServer.scene].
+		</member>
+		<member name="display/screenshots/overlay/text" type="String" setter="" getter="" default="&quot;{project} {version} {engine} {cpu} {gpu} {ram} {year}-{month}-{day} {hour}:{minute}:{second}&quot;">
+			The lines in the picture. Placeholders: all of [member display/screenshots/file_name], and [code]{version}[/code], [code]{engine}[/code], [code]{os}[/code], [code]{gpu}[/code], [code]{cpu}[/code], [code]{ram}[/code], [code]{renderer}[/code], [code]{fps}[/code], [code]{physics_frame}[/code]. An empty placeholder leaves no gap. No placeholder tells the name of the player or the device, or a folder. Start value of [member ScreenshotOverlayServer.text].
+		</member>
+		<member name="display/screenshots/overlay/text_scale" type="float" setter="" getter="" default="1.0">
+			Makes the letters of box and line larger or smaller, from [code]0.5[/code] to [code]4.0[/code]. Start value of [member ScreenshotOverlayServer.text_scale].
+		</member>
 		<member name="display/screenshots/quality" type="float" setter="" getter="" default="0.9">
 			The quality of [code]jpg[/code] and [code]webp[/code] screenshots saved by [ScreenshotServer], from [code]0.01[/code] to [code]1.0[/code].
 		</member>
