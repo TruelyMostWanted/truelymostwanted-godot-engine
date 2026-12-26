@@ -784,6 +784,25 @@ TEST_CASE("[SceneTree][ClipRecording][ClipRecorderServer] REQ-19: Without a pict
 	memdelete(view);
 }
 
+TEST_CASE("[SceneTree][ClipRecording][ClipRecorderServer] A window with HDR output is recorded as one with HDR 2D") {
+	Window *window = SceneTree::get_singleton()->get_root();
+	REQUIRE_FALSE(window->is_using_hdr_2d());
+	CHECK_FALSE(ClipRecorderServer::is_drawn_with_hdr_2d(window));
+
+	ERR_PRINT_OFF; // The headless display has no HDR output.
+	window->set_hdr_output_requested(true);
+	ERR_PRINT_ON;
+	CHECK_FALSE(window->is_using_hdr_2d());
+	CHECK(ClipRecorderServer::is_drawn_with_hdr_2d(window));
+	window->set_hdr_output_requested(false);
+	CHECK_FALSE(ClipRecorderServer::is_drawn_with_hdr_2d(window));
+
+	window->set_use_hdr_2d(true);
+	CHECK(ClipRecorderServer::is_drawn_with_hdr_2d(window));
+	window->set_use_hdr_2d(false);
+	CHECK_FALSE(ClipRecorderServer::is_drawn_with_hdr_2d(window));
+}
+
 TEST_CASE("[ClipRecording][ClipRecorderServer] A view without a size gives no clip size") {
 	CHECK(ClipRecorderServer::get_clip_size(Size2i(100, 0), ClipRecordingOptions::FORMAT_WEBM, 0) == Size2i());
 	CHECK(ClipRecorderServer::get_clip_size(Size2i(0, 100), ClipRecordingOptions::FORMAT_GIF, 0) == Size2i());
