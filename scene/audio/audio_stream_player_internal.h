@@ -45,6 +45,8 @@ struct AudioFrame;
 class AudioStreamPlayerInternal : public Object {
 	GDCLASS(AudioStreamPlayerInternal, Object);
 
+	friend class AudioSpectrumTexture; // Reads the playbacks.
+
 private:
 	struct ParameterData {
 		StringName path;

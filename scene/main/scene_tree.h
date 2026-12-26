@@ -285,8 +285,6 @@ private:
 	void _main_window_close();
 	void _main_window_go_back();
 	// Web only: there the focus of the canvas is the focus of the game (#944).
-	void _canvas_focus_in();
-	void _canvas_focus_out();
 	void _report_canvas_focus();
 
 	void _report_to_application_server(int p_notification);
