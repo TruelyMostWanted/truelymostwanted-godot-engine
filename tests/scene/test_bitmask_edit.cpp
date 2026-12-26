@@ -68,6 +68,13 @@ TEST_FORCE_LINK(test_bitmask_edit)
 #include "editor/themes/theme_truely.h"
 #endif
 
+#include "modules/modules_enabled.gen.h" // IWYU pragma: keep. Needed for MODULE_TEXT_SERVER_FB_ENABLED and MODULE_TEXT_SERVER_ADV_ENABLED definitions.
+
+// Without a text server, every text is 0 wide and 0 high.
+#if defined(MODULE_TEXT_SERVER_FB_ENABLED) || defined(MODULE_TEXT_SERVER_ADV_ENABLED)
+#define WITH_TEXT_SERVER
+#endif
+
 namespace TestBitmaskEdit {
 
 // Changes a project setting and brings the old value back at the end of the test.
@@ -697,9 +704,11 @@ TEST_CASE("[SceneTree][BitmaskEdit] REQ-19: sizes come from the theme") {
 	edit->add_theme_constant_override("cell_height", 44);
 	CHECK(edit->get_minimum_size() == Size2(332, 188));
 
+#ifdef WITH_TEXT_SERVER
 	// The digits stand as high as in the mockup, with the default font.
 	CHECK(edit->get_text_baseline(32) == 22);
 	CHECK(edit->get_text_baseline(44) == 28);
+#endif
 
 	edit->add_theme_constant_override("h_separation", 10);
 	edit->add_theme_constant_override("v_separation", 0);
@@ -768,7 +777,9 @@ TEST_CASE("[SceneTree][BitmaskEdit] REQ-4, REQ-5: the grid of the name cells") {
 	// Each column is as wide as its widest name.
 	const float first_width = NAME_CELL_MARGIN + get_text_width(edit, "Swimmers");
 	const float second_width = NAME_CELL_MARGIN + MAX(get_text_width(edit, "Flyers"), get_text_width(edit, "Bosses"));
+#ifdef WITH_TEXT_SERVER
 	REQUIRE(first_width > second_width);
+#endif
 	CHECK(edit->get_minimum_size() == Size2(first_width + 4 + second_width, 68));
 	edit->set_size(Size2());
 	CHECK(edit->get_cell_rect(1) == Rect2(0, 0, first_width, 32));
@@ -819,7 +830,9 @@ TEST_CASE("[SceneTree][BitmaskEdit] REQ-6: a long name is cut, the tooltip shows
 	edit->set_columns(1);
 	edit->set_bit_names({ "Walkers", LONG_NAME });
 	const float full_width = NAME_CELL_MARGIN + get_text_width(edit, LONG_NAME);
+#ifdef WITH_TEXT_SERVER
 	REQUIRE(full_width > 234);
+#endif
 
 	// In a number cell the name is the tooltip. Without a name it is the one of the control.
 	edit->set_size(Size2());
@@ -828,16 +841,24 @@ TEST_CASE("[SceneTree][BitmaskEdit] REQ-6: a long name is cut, the tooltip shows
 	CHECK(edit->get_tooltip(edit->get_cell_rect(3).get_center()) == "Targets");
 
 	edit->set_names_visible(true);
+#ifdef WITH_TEXT_SERVER
 	CHECK(edit->get_minimum_size() == Size2(234, 104));
+#endif
 	edit->set_size(Size2());
+#ifdef WITH_TEXT_SERVER
 	CHECK(edit->get_name_rect(edit->get_cell_rect(2)).size.width == 200);
+#endif
 	CHECK(edit->get_tooltip(edit->get_cell_rect(1).get_center()) == "Targets");
+#ifdef WITH_TEXT_SERVER
 	CHECK(edit->get_tooltip(edit->get_cell_rect(2).get_center()) == LONG_NAME);
+#endif
 	CHECK(edit->get_tooltip(edit->get_cell_rect(3).get_center()) == "Targets");
 
 	SUBCASE("The theme sets the limit") {
 		edit->add_theme_constant_override("name_max_width", 100);
+#ifdef WITH_TEXT_SERVER
 		CHECK(edit->get_minimum_size().width == 134);
+#endif
 		edit->add_theme_constant_override("name_max_width", 1000);
 		CHECK(edit->get_minimum_size().width == full_width);
 
@@ -848,18 +869,22 @@ TEST_CASE("[SceneTree][BitmaskEdit] REQ-6: a long name is cut, the tooltip shows
 
 	SUBCASE("A wider control shows more") {
 		edit->set_size(Size2(full_width - 1, 104));
+#ifdef WITH_TEXT_SERVER
 		CHECK(edit->get_cell_rect(2).size.width == full_width - 1);
 		CHECK(edit->get_tooltip(edit->get_cell_rect(2).get_center()) == LONG_NAME);
+#endif
 		edit->set_size(Size2(full_width, 104));
 		CHECK(edit->get_tooltip(edit->get_cell_rect(2).get_center()) == "Targets");
 	}
 
 	SUBCASE("The cut column gets the room first") {
 		edit->set_columns(2);
+#ifdef WITH_TEXT_SERVER
 		const float walkers_width = edit->get_cell_rect(1).size.width;
 		edit->set_size(Size2(edit->get_minimum_size().width + 10, 68));
 		CHECK(edit->get_cell_rect(1).size.width == walkers_width);
 		CHECK(edit->get_cell_rect(2).size.width == 244);
+#endif
 
 		edit->set_size(Size2(4 + 2 * (full_width + 20), 68));
 		CHECK(edit->get_cell_rect(1).size.width == full_width + 20);
@@ -886,7 +911,9 @@ TEST_CASE("[SceneTree][BitmaskEdit] REQ-20: names are translated, the icon is on
 	edit->set_names_visible(true);
 	const float width = NAME_CELL_MARGIN + get_text_width(edit, "Swimmers");
 	const float translated_width = NAME_CELL_MARGIN + get_text_width(edit, translated_name);
+#ifdef WITH_TEXT_SERVER
 	REQUIRE(translated_width > width);
+#endif
 	CHECK(edit->get_minimum_size().width == width);
 
 	edit->set_translation_domain("bitmask_edit_test");
@@ -959,14 +986,18 @@ TEST_CASE("[SceneTree][BitmaskEdit] REQ-19: a taller fallback font changes only 
 	edit->add_theme_constant_override("cell_height", 0);
 
 	const float digit_height = font->get_string_size("8", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).height;
+#ifdef WITH_TEXT_SERVER
 	REQUIRE(digit_height > 0);
 	REQUIRE(digit_height < 80);
 	REQUIRE(font->get_height(font_size) == 80);
+#endif
 	CHECK(edit->get_minimum_size().height == digit_height);
 	CHECK(edit->get_cell_rect(8).size.height == digit_height);
 
 	edit->set_names_visible(true);
+#ifdef WITH_TEXT_SERVER
 	CHECK(edit->get_minimum_size().height == 80);
+#endif
 	memdelete(edit);
 }
 
@@ -989,7 +1020,9 @@ TEST_CASE("[SceneTree][BitmaskEdit] REQ-2, REQ-5: a renamed layer changes the si
 	layer_1.set_value("Swimmers");
 	MessageQueue::get_singleton()->flush();
 	const float swimmers_width = NAME_CELL_MARGIN + get_text_width(edit, "Swimmers");
+#ifdef WITH_TEXT_SERVER
 	REQUIRE(swimmers_width > walkers_width);
+#endif
 	CHECK(edit->get_combined_minimum_size() == Size2(swimmers_width, 32));
 	CHECK(edit->get_size() == Size2(swimmers_width, 32));
 	memdelete(edit);
