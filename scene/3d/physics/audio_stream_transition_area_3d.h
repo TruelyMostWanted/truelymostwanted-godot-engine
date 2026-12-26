@@ -49,7 +49,13 @@ private:
 
 	AudioStreamTransitionAreaInternal *internal = nullptr;
 
+	static bool _is_counted(Node *p_body);
+	void _body_entered(Node *p_body);
+	void _body_exited(Node *p_body);
+
 #ifdef TOOLS_ENABLED
+	void _node_warning_changed(Node *p_node);
+	void _node_added_or_removed(Node *p_node);
 	void _swap_enter_changes(int p_a, int p_b);
 	void _swap_exit_changes(int p_a, int p_b);
 #endif // TOOLS_ENABLED
@@ -58,6 +64,7 @@ protected:
 	bool _set(const StringName &p_name, const Variant &p_value);
 	bool _get(const StringName &p_name, Variant &r_ret) const;
 	void _get_property_list(List<PropertyInfo> *p_list) const;
+	void _notification(int p_what);
 	static void _bind_methods();
 
 public:
@@ -79,6 +86,8 @@ public:
 
 	void set_required_bodies(int p_count);
 	int get_required_bodies() const;
+
+	PackedStringArray get_configuration_warnings() const override;
 
 	AudioStreamTransitionArea3D();
 	~AudioStreamTransitionArea3D();

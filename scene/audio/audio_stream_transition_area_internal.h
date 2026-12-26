@@ -78,6 +78,12 @@ private:
 	Node *node = nullptr; // The area that owns this object.
 	LocalVector<Change> changes[EVENT_MAX];
 	int required_bodies = 1;
+	int inside_bodies = 0;
+	int resume_wait_frames = 0; // Physics frames until the check after the area can process again.
+	bool entered = false; // The last event was On Enter.
+
+	// Every area whose count changed in this frame, 2D and 3D, so one order holds for both.
+	static LocalVector<AudioStreamTransitionAreaInternal *> pending_areas;
 
 	static PropertyInfo _get_field_info(Field p_field);
 	static bool _is_field_used(Field p_field, Action p_action);
@@ -85,7 +91,16 @@ private:
 	bool _find_field(const StringName &p_name, Event &r_event, int &r_row, Field &r_field) const;
 	int _find_row(Event p_event, const NodePath &p_player) const;
 	void _set_change(Event p_event, const Change &p_change);
+	void _set_command(Change &r_change, const Ref<AudioCommand> &p_command);
 	void _rows_changed();
+
+	void _queue_update();
+	static void _update_pending();
+	bool _can_check() const;
+	bool _take_event(Event p_event);
+	static void _start_event(ObjectID p_area_id, Event p_event, const LocalVector<Change> &p_changes);
+
+	bool _is_player_set(const NodePath &p_player) const;
 
 public:
 	static void register_row_documentation(const StringName &p_class, PropertyListHelper *p_helpers);
@@ -107,5 +122,11 @@ public:
 	void set_required_bodies(int p_count);
 	int get_required_bodies() const { return required_bodies; }
 
+	void change_inside_bodies(int p_change);
+	void notification(int p_what);
+	void add_warnings(PackedStringArray &r_warnings) const;
+	static bool is_player(const Node *p_node);
+
 	explicit AudioStreamTransitionAreaInternal(Node *p_node);
+	~AudioStreamTransitionAreaInternal();
 };

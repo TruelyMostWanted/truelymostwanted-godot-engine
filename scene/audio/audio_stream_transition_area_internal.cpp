@@ -30,10 +30,53 @@
 
 #include "audio_stream_transition_area_internal.h"
 
+#include "core/config/engine.h"
+#include "core/config/project_settings.h"
+#include "core/object/callable_mp.h"
+#include "scene/audio/audio_stream_player.h"
 #include "scene/main/node.h"
 #include "scene/property_list_helper.h"
 
+#ifndef _2D_DISABLED
+#include "scene/2d/audio_stream_player_2d.h"
+#endif // _2D_DISABLED
+
+#ifndef _3D_DISABLED
+#include "scene/3d/audio_stream_player_3d.h"
+#endif // _3D_DISABLED
+
 static constexpr const char *TRANSITION_AREA_ROW_PREFIXES[] = { "enter_changes/", "exit_changes/" }; // In the order of Event.
+static constexpr const char *TRANSITION_AREA_EVENT_NAMES[] = { "On Enter", "On Exit" };
+
+LocalVector<AudioStreamTransitionAreaInternal *> AudioStreamTransitionAreaInternal::pending_areas;
+
+// Runs the change if the node is a player of this class. A signal of the player may free it, so it is not used afterwards.
+template <typename T>
+static bool _transition_area_change_player(Node *p_node, const AudioStreamTransitionAreaInternal::Change &p_change) {
+	T *player = Object::cast_to<T>(p_node);
+	if (!player) {
+		return false;
+	}
+	switch (p_change.action) {
+		case AudioStreamTransitionAreaInternal::ACTION_CHANGE_STREAM:
+			player->transition_to(p_change.stream, p_change.transition);
+			break;
+		case AudioStreamTransitionAreaInternal::ACTION_FADE_OUT:
+			if (p_change.transition.is_null()) {
+				player->fade_out(1.0f);
+			} else {
+				const bool is_cut = p_change.transition->get_mode() == AudioStreamTransition::MODE_CUT;
+				player->fade_out(is_cut ? 0.0f : p_change.transition->get_fade_out_duration(), p_change.transition->get_curve());
+			}
+			break;
+		case AudioStreamTransitionAreaInternal::ACTION_RUN_COMMAND:
+			player->execute(p_change.command); // It prints its own error.
+			break;
+		case AudioStreamTransitionAreaInternal::ACTION_MAX:
+			break;
+	}
+	return true;
+}
 
 PropertyInfo AudioStreamTransitionAreaInternal::_get_field_info(Field p_field) {
 	switch (p_field) {
@@ -101,17 +144,164 @@ int AudioStreamTransitionAreaInternal::_find_row(Event p_event, const NodePath &
 
 // Replaces the change of the same player or adds a row at the end.
 void AudioStreamTransitionAreaInternal::_set_change(Event p_event, const Change &p_change) {
-	const int row = _find_row(p_event, p_change.player);
+	int row = _find_row(p_event, p_change.player);
 	if (row < 0) {
-		changes[p_event].push_back(p_change);
-	} else {
-		changes[p_event][row] = p_change;
+		row = changes[p_event].size();
+		changes[p_event].push_back(Change());
 	}
+	Change &change = changes[p_event][row];
+	_set_command(change, p_change.command);
+	change = p_change;
 	_rows_changed();
+}
+
+void AudioStreamTransitionAreaInternal::_set_command(Change &r_change, const Ref<AudioCommand> &p_command) {
+#ifdef TOOLS_ENABLED
+	// The warning about a command that no player runs. Several rows may name the same command.
+	const Callable update_warnings = callable_mp(node, &Node::update_configuration_warnings);
+	if (r_change.command.is_valid() && r_change.command->is_connected(CoreStringName(changed), update_warnings)) {
+		r_change.command->disconnect(CoreStringName(changed), update_warnings);
+	}
+	if (p_command.is_valid() && Engine::get_singleton()->is_editor_hint()) {
+		p_command->connect(CoreStringName(changed), update_warnings, Object::CONNECT_REFERENCE_COUNTED);
+	}
+#endif // TOOLS_ENABLED
+
+	r_change.command = p_command;
 }
 
 void AudioStreamTransitionAreaInternal::_rows_changed() {
 	node->notify_property_list_changed();
+	node->update_configuration_warnings();
+}
+
+void AudioStreamTransitionAreaInternal::_queue_update() {
+	if (pending_areas.has(this)) {
+		return;
+	}
+	if (pending_areas.is_empty()) {
+		callable_mp_static(&AudioStreamTransitionAreaInternal::_update_pending).call_deferred();
+	}
+	pending_areas.push_back(this);
+}
+
+void AudioStreamTransitionAreaInternal::_update_pending() {
+	struct TreeOrder {
+		bool operator()(const AudioStreamTransitionAreaInternal *p_a, const AudioStreamTransitionAreaInternal *p_b) const {
+			return p_b->node->is_greater_than(p_a->node);
+		}
+	};
+	struct Start {
+		ObjectID area_id;
+		Event event = EVENT_ENTER;
+		LocalVector<Change> changes;
+	};
+
+	LocalVector<AudioStreamTransitionAreaInternal *> areas;
+	for (AudioStreamTransitionAreaInternal *area : pending_areas) {
+		if (area->_can_check()) {
+			areas.push_back(area);
+		}
+	}
+	pending_areas.reset();
+	areas.sort_custom<TreeOrder>();
+
+	// Exits from the bottom of the tree to the top, then enters from the top to the bottom: the last call to a player wins.
+	LocalVector<Start> starts;
+	for (uint32_t i = areas.size(); i > 0; i--) {
+		AudioStreamTransitionAreaInternal *area = areas[i - 1];
+		if (area->_take_event(EVENT_EXIT)) {
+			starts.push_back({ area->node->get_instance_id(), EVENT_EXIT, LocalVector<Change>(area->changes[EVENT_EXIT]) });
+		}
+	}
+	for (AudioStreamTransitionAreaInternal *area : areas) {
+		if (area->_take_event(EVENT_ENTER)) {
+			starts.push_back({ area->node->get_instance_id(), EVENT_ENTER, LocalVector<Change>(area->changes[EVENT_ENTER]) });
+		}
+	}
+
+	for (const Start &start : starts) {
+		_start_event(start.area_id, start.event, start.changes);
+	}
+}
+
+bool AudioStreamTransitionAreaInternal::_can_check() const {
+	return resume_wait_frames == 0 && node->can_process(); // False outside the tree, too.
+}
+
+// Returns true once when the count has reached or left the required number.
+bool AudioStreamTransitionAreaInternal::_take_event(Event p_event) {
+	const bool reached = inside_bodies >= required_bodies;
+	if (reached == entered || reached != (p_event == EVENT_ENTER)) {
+		return false;
+	}
+	entered = reached;
+	return true;
+}
+
+// Takes a copy of the rows. A script that hears of a changed player may change or free the area and other players.
+void AudioStreamTransitionAreaInternal::_start_event(ObjectID p_area_id, Event p_event, const LocalVector<Change> &p_changes) {
+	for (uint32_t i = 0; i < p_changes.size(); i++) {
+		const Node *area = ObjectDB::get_instance<Node>(p_area_id);
+		if (!area || !area->is_inside_tree()) {
+			return;
+		}
+
+		const Change &change = p_changes[i];
+		Node *player = change.player.is_empty() ? nullptr : area->get_node_or_null(change.player);
+		String missing;
+		if (!is_player(player)) {
+			missing = change.player.is_empty() ? String("no player is set") : vformat("there is no audio player at '%s'", String(change.player));
+		} else if (change.action == ACTION_CHANGE_STREAM && change.stream.is_null()) {
+			missing = "no stream is set";
+		} else if (change.action == ACTION_RUN_COMMAND && change.command.is_null()) {
+			missing = "no command is set";
+		}
+		if (!missing.is_empty()) {
+			ERR_PRINT(vformat("The area '%s', %s, row %d: %s. The row was skipped.", String(area->get_path()), TRANSITION_AREA_EVENT_NAMES[p_event], i + 1, missing));
+			continue;
+		}
+
+		if (_transition_area_change_player<AudioStreamPlayer>(player, change)) {
+			continue;
+		}
+#ifndef _2D_DISABLED
+		if (_transition_area_change_player<AudioStreamPlayer2D>(player, change)) {
+			continue;
+		}
+#endif // _2D_DISABLED
+#ifndef _3D_DISABLED
+		_transition_area_change_player<AudioStreamPlayer3D>(player, change);
+#endif // _3D_DISABLED
+	}
+}
+
+bool AudioStreamTransitionAreaInternal::is_player(const Node *p_node) {
+	if (Object::cast_to<AudioStreamPlayer>(p_node)) {
+		return true;
+	}
+#ifndef _2D_DISABLED
+	if (Object::cast_to<AudioStreamPlayer2D>(p_node)) {
+		return true;
+	}
+#endif // _2D_DISABLED
+#ifndef _3D_DISABLED
+	if (Object::cast_to<AudioStreamPlayer3D>(p_node)) {
+		return true;
+	}
+#endif // _3D_DISABLED
+	return false;
+}
+
+// For the warnings. An autoload is not in the edited scene, so its path is only compared with the project settings.
+bool AudioStreamTransitionAreaInternal::_is_player_set(const NodePath &p_player) const {
+	if (p_player.is_empty()) {
+		return false;
+	}
+	if (p_player.is_absolute()) {
+		return p_player.get_name_count() >= 2 && p_player.get_name(0) == SNAME("root") && ProjectSettings::get_singleton()->has_autoload(p_player.get_name(1));
+	}
+	return is_player(node->get_node_or_null(p_player));
 }
 
 // Only for the class reference: the tooltips of the rows. The rows themselves are read and written below.
@@ -143,6 +333,7 @@ bool AudioStreamTransitionAreaInternal::set(const StringName &p_name, const Vari
 	switch (field) {
 		case FIELD_PLAYER:
 			change.player = p_value;
+			node->update_configuration_warnings();
 			break;
 		case FIELD_ACTION: {
 			const int action = p_value;
@@ -154,12 +345,14 @@ bool AudioStreamTransitionAreaInternal::set(const StringName &p_name, const Vari
 		} break;
 		case FIELD_STREAM:
 			change.stream = p_value;
+			node->update_configuration_warnings();
 			break;
 		case FIELD_TRANSITION:
 			change.transition = p_value;
 			break;
 		case FIELD_COMMAND:
-			change.command = p_value;
+			_set_command(change, p_value);
+			node->update_configuration_warnings();
 			break;
 		case FIELD_MAX:
 			break;
@@ -219,6 +412,9 @@ void AudioStreamTransitionAreaInternal::set_change_count(Event p_event, int p_co
 	if (p_count == old_count) {
 		return;
 	}
+	for (int i = p_count; i < old_count; i++) {
+		_set_command(changes[p_event][i], Ref<AudioCommand>());
+	}
 	changes[p_event].resize(p_count);
 	for (int i = old_count; i < p_count; i++) {
 		changes[p_event][i].action = p_event == EVENT_EXIT ? ACTION_FADE_OUT : ACTION_CHANGE_STREAM;
@@ -270,6 +466,7 @@ void AudioStreamTransitionAreaInternal::remove_change(Event p_event, const NodeP
 	if (row < 0) {
 		return;
 	}
+	_set_command(changes[p_event][row], Ref<AudioCommand>());
 	changes[p_event].remove_at(row);
 	_rows_changed();
 }
@@ -285,8 +482,90 @@ Ref<AudioStream> AudioStreamTransitionAreaInternal::get_stream(Event p_event, co
 
 void AudioStreamTransitionAreaInternal::set_required_bodies(int p_count) {
 	required_bodies = MAX(1, p_count);
+	if (!_can_check()) {
+		return; // It counts at the next check.
+	}
+	for (const Event event : { EVENT_ENTER, EVENT_EXIT }) {
+		if (_take_event(event)) {
+			const LocalVector<Change> rows(changes[event]);
+			_start_event(node->get_instance_id(), event, rows);
+			return; // The area may be freed now.
+		}
+	}
+}
+
+void AudioStreamTransitionAreaInternal::change_inside_bodies(int p_change) {
+	if (Engine::get_singleton()->is_editor_hint()) {
+		return;
+	}
+	inside_bodies += p_change;
+	_queue_update();
+}
+
+void AudioStreamTransitionAreaInternal::notification(int p_what) {
+	switch (p_what) {
+		case Node::NOTIFICATION_ENTER_TREE: {
+			// The physics server reports the bodies inside again.
+			pending_areas.erase(this);
+			inside_bodies = 0;
+			entered = false;
+			resume_wait_frames = 0;
+			node->set_physics_process_internal(false);
+		} break;
+
+		case Node::NOTIFICATION_UNPAUSED:
+		case Node::NOTIFICATION_UNSUSPENDED:
+		case Node::NOTIFICATION_ENABLED: {
+			// A switched off area forgets its bodies: they are back after two physics frames.
+			if (node->is_inside_tree() && !Engine::get_singleton()->is_editor_hint()) {
+				resume_wait_frames = 2;
+				node->set_physics_process_internal(true);
+			}
+		} break;
+
+		case Node::NOTIFICATION_INTERNAL_PHYSICS_PROCESS: {
+			// Only processed during this wait.
+			resume_wait_frames--;
+			if (resume_wait_frames <= 0) {
+				resume_wait_frames = 0;
+				node->set_physics_process_internal(false);
+				_queue_update();
+			}
+		} break;
+	}
+}
+
+void AudioStreamTransitionAreaInternal::add_warnings(PackedStringArray &r_warnings) const {
+	if (changes[EVENT_ENTER].is_empty() && changes[EVENT_EXIT].is_empty()) {
+		r_warnings.push_back(RTR("On Enter and On Exit have no rows, so this area changes nothing. Add a player to one of them."));
+	}
+
+	const String event_names[EVENT_MAX] = { RTR("On Enter"), RTR("On Exit") };
+	for (int event = 0; event < EVENT_MAX; event++) {
+		for (uint32_t i = 0; i < changes[event].size(); i++) {
+			const Change &change = changes[event][i];
+			if (!_is_player_set(change.player)) {
+				r_warnings.push_back(vformat(RTR("%s, row %d: no player is set."), event_names[event], i + 1));
+			}
+			if (change.action == ACTION_CHANGE_STREAM && change.stream.is_null()) {
+				r_warnings.push_back(vformat(RTR("%s, row %d: no stream is set."), event_names[event], i + 1));
+			}
+			if (change.action != ACTION_RUN_COMMAND) {
+				continue;
+			}
+			if (change.command.is_null()) {
+				r_warnings.push_back(vformat(RTR("%s, row %d: no command is set."), event_names[event], i + 1));
+			} else if (!(AudioCommand::get_command_places(change.command->get_command()) & AudioCommand::PLACE_PLAYER)) {
+				r_warnings.push_back(vformat(RTR("%s, row %d: the command \"%s\" does not work on an audio player. Choose another command."), event_names[event], i + 1, AudioCommand::get_command_label(change.command->get_command())));
+			}
+		}
+	}
 }
 
 AudioStreamTransitionAreaInternal::AudioStreamTransitionAreaInternal(Node *p_node) :
 		node(p_node) {
+}
+
+AudioStreamTransitionAreaInternal::~AudioStreamTransitionAreaInternal() {
+	pending_areas.erase(this);
 }
