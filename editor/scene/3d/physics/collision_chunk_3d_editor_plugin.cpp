@@ -148,11 +148,15 @@ void CollisionChunk3DInfo::_add_row(VBoxContainer *p_list, Control *p_icon, Cont
 	p_icon->set_v_size_flags(SIZE_SHRINK_CENTER);
 	name_box->add_child(p_icon);
 	p_name->set_h_size_flags(SIZE_EXPAND_FILL);
+	p_name->set_v_size_flags(SIZE_SHRINK_CENTER); // A `LinkButton` draws its text at the top.
 	name_box->add_child(p_name);
 
 	Label *label = memnew(Label(p_text));
 	label->set_h_size_flags(SIZE_EXPAND_FILL);
-	label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+	label->set_stretch_ratio(1.5);
+	// A long reason takes a second line in a narrow dock.
+	label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	label->set_custom_minimum_size(Size2(100 * EDSCALE, 0));
 	label->set_tooltip_text(p_text);
 	label->set_mouse_filter(MOUSE_FILTER_PASS);
 	label->add_theme_color_override(SceneStringName(font_color), p_color);
