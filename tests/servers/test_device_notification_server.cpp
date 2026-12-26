@@ -520,7 +520,7 @@ TEST_CASE("[SceneTree][DeviceNotificationServer] REQ-18 A headless game sends no
 	Device device(DisplayServerMock::NOTIFICATION_DEVICE_PHONE);
 	device.allow();
 	CHECK(device.server->is_supported());
-	device.screen->plays_headless = true;
+	device.screen->set_name("headless");
 	CHECK_FALSE(device.server->is_supported());
 	CHECK_FALSE(device.server->is_scheduling_supported());
 	CHECK(device.server->get_permission_state() == DeviceNotificationServer::PERMISSION_STATE_DENIED);
