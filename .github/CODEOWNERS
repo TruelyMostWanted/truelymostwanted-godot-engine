@@ -400,6 +400,12 @@
 /modules/objectdb_profiler/**/*.py            @godotengine/debugger @godotengine/buildsystem
 /modules/objectdb_profiler/**/SCsub           @godotengine/debugger @godotengine/buildsystem
 /modules/objectdb_profiler/editor/            @godotengine/debugger @godotengine/editor
+/modules/open_street_map/                     @TruelyMostWanted
+/modules/open_street_map/**/*.py              @TruelyMostWanted @godotengine/buildsystem
+/modules/open_street_map/**/SCsub             @TruelyMostWanted @godotengine/buildsystem
+/modules/open_street_map/doc_classes/         @TruelyMostWanted @godotengine/documentation
+/modules/open_street_map/editor/              @TruelyMostWanted @godotengine/editor
+/modules/open_street_map/tests/               @TruelyMostWanted @godotengine/tests
 /modules/tilemap/                             @godotengine/2d-nodes
 /modules/tilemap/**/*.py                      @godotengine/2d-nodes @godotengine/buildsystem
 /modules/tilemap/**/SCsub                     @godotengine/2d-nodes @godotengine/buildsystem
@@ -556,6 +562,8 @@
 /.agents/                                     @TruelyMostWanted
 /servers/subtitle/                            @TruelyMostWanted
 /servers/subtitle/**/SCsub                    @TruelyMostWanted @godotengine/buildsystem
+/servers/device_notification/                 @TruelyMostWanted
+/servers/device_notification/**/SCsub         @TruelyMostWanted @godotengine/buildsystem
 /servers/tts/                                 @TruelyMostWanted
 /servers/tts/**/SCsub                         @TruelyMostWanted @godotengine/buildsystem
 /modules/toml/                                @TruelyMostWanted
@@ -600,6 +608,8 @@
 /modules/mono/tests/                          @TruelyMostWanted @godotengine/dotnet @godotengine/tests
 /servers/user_values/                         @TruelyMostWanted
 /servers/user_values/**/SCsub                 @TruelyMostWanted @godotengine/buildsystem
+/servers/color_tokens/                        @TruelyMostWanted
+/servers/color_tokens/**/SCsub                @TruelyMostWanted @godotengine/buildsystem
 /modules/xml/                                @TruelyMostWanted
 /modules/xml/**/*.py                         @TruelyMostWanted @godotengine/buildsystem
 /modules/xml/**/SCsub                        @TruelyMostWanted @godotengine/buildsystem
@@ -618,6 +628,12 @@
 /modules/animated_image/doc_classes/          @TruelyMostWanted @godotengine/documentation
 /modules/animated_image/editor/               @TruelyMostWanted @godotengine/editor
 /modules/animated_image/tests/                @TruelyMostWanted @godotengine/tests
+/modules/parquet/                            @TruelyMostWanted
+/modules/parquet/**/*.py                     @TruelyMostWanted @godotengine/buildsystem
+/modules/parquet/**/SCsub                    @TruelyMostWanted @godotengine/buildsystem
+/modules/parquet/doc_classes/                @TruelyMostWanted @godotengine/documentation
+/modules/parquet/editor/                     @TruelyMostWanted @godotengine/editor
+/modules/parquet/tests/                      @TruelyMostWanted @godotengine/tests
 
 # Truely
 

@@ -491,6 +491,14 @@ bool DisplayServerX11::is_dark_mode() const {
 	}
 }
 
+bool DisplayServerX11::has_dark_mode_preference() const {
+	if (!is_dark_mode_supported()) {
+		return false;
+	}
+	const uint32_t color_scheme = portal_desktop->get_appearance_color_scheme();
+	return color_scheme == 1 || color_scheme == 2; // 0 is "no preference", also when the desktop does not answer.
+}
+
 Color DisplayServerX11::get_accent_color() const {
 	if (!portal_desktop) {
 		return Color();

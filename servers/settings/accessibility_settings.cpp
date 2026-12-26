@@ -86,6 +86,15 @@ bool AccessibilitySettings::is_speaking_focused_controls() const {
 	return speak_focused_controls;
 }
 
+void AccessibilitySettings::set_speak_toasts(bool p_enabled) {
+	speak_toasts = p_enabled;
+	emit_changed();
+}
+
+bool AccessibilitySettings::is_speaking_toasts() const {
+	return speak_toasts;
+}
+
 void AccessibilitySettings::set_speech_persona(const String &p_persona) {
 	speech_persona = p_persona;
 	emit_changed();
@@ -162,6 +171,8 @@ void AccessibilitySettings::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_focus_outline_width"), &AccessibilitySettings::get_focus_outline_width);
 	ClassDB::bind_method(D_METHOD("set_speak_focused_controls", "enabled"), &AccessibilitySettings::set_speak_focused_controls);
 	ClassDB::bind_method(D_METHOD("is_speaking_focused_controls"), &AccessibilitySettings::is_speaking_focused_controls);
+	ClassDB::bind_method(D_METHOD("set_speak_toasts", "value"), &AccessibilitySettings::set_speak_toasts);
+	ClassDB::bind_method(D_METHOD("is_speaking_toasts"), &AccessibilitySettings::is_speaking_toasts);
 	ClassDB::bind_method(D_METHOD("set_speech_persona", "persona"), &AccessibilitySettings::set_speech_persona);
 	ClassDB::bind_method(D_METHOD("get_speech_persona"), &AccessibilitySettings::get_speech_persona);
 	ClassDB::bind_method(D_METHOD("set_reduce_motion", "enabled"), &AccessibilitySettings::set_reduce_motion);
@@ -185,6 +196,7 @@ void AccessibilitySettings::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "focus_outline_width", PROPERTY_HINT_RANGE, "0,8,1,suffix:px"), "set_focus_outline_width", "get_focus_outline_width");
 	ADD_GROUP("Speech", "");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "speak_focused_controls"), "set_speak_focused_controls", "is_speaking_focused_controls");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "speak_toasts"), "set_speak_toasts", "is_speaking_toasts");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "speech_persona"), "set_speech_persona", "get_speech_persona");
 	ADD_GROUP("Game", "");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "reduce_motion"), "set_reduce_motion", "is_reducing_motion");

@@ -327,6 +327,7 @@ void LineBuilder::build() {
 			// If the width curve is not seamless, we might need to fetch the line's start points to use them for the final connection.
 			Vector2 first_pos_center = (first_pos_up + first_pos_down) / 2;
 			strip_add_quad(first_pos_center.lerp(first_pos_up, width_factor), first_pos_center.lerp(first_pos_down, width_factor), color1, uvx1);
+			transform_uvs(total_distance, wrap_around);
 			return;
 		} else {
 			strip_add_quad(pos_up1, pos_down1, color1, uvx1);
@@ -428,6 +429,31 @@ void LineBuilder::build() {
 			}
 			new_arc(pos1, pos_up1 - pos1, Math::PI, color, Rect2(uvx1 - 0.5f * dist, 0.f, dist, 1.f));
 		}
+	}
+
+	transform_uvs(total_distance, wrap_around);
+}
+
+void LineBuilder::transform_uvs(float p_total_distance, bool p_wrap_around) {
+	if (texture_mode == Line2D::LINE_TEXTURE_NONE || (texture_offset == 0.0 && !fit_tiles)) {
+		return;
+	}
+
+	double tile_length = p_total_distance;
+	double factor = 1.0;
+	if (texture_mode == Line2D::LINE_TEXTURE_TILE) {
+		tile_length = (double)width * tile_aspect;
+		if (fit_tiles && p_wrap_around) {
+			const double tiles = p_total_distance / tile_length;
+			factor = MAX(1.0, Math::round(tiles)) / tiles;
+			tile_length /= factor;
+		}
+	}
+
+	// Only the part of a tile counts. So U stays small and exact, however far the texture has moved.
+	const double shift = Math::fposmod(texture_offset / tile_length, 1.0);
+	for (Vector2 &uv : uvs) {
+		uv.x = uv.x * factor - shift;
 	}
 }
 

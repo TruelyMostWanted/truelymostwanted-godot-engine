@@ -42,6 +42,7 @@
 #include "scene/gui/texture_rect.h"
 #include "scene/resources/animated_texture.h"
 #include "scene/resources/atlas_texture.h"
+#include "scene/resources/audio/audio_spectrum_texture.h"
 #include "scene/resources/compressed_texture.h"
 #include "scene/resources/dpi_texture.h"
 #include "scene/resources/gradient_texture.h"
@@ -373,7 +374,7 @@ TexturePreview::TexturePreview(Ref<Texture2D> p_texture, bool p_show_metadata) {
 }
 
 bool EditorInspectorPluginTexture::can_handle(Object *p_object) {
-	if (Object::cast_to<GradientTexture1D>(p_object) || Object::cast_to<GradientTexture2D>(p_object)) {
+	if (Object::cast_to<GradientTexture1D>(p_object) || Object::cast_to<GradientTexture2D>(p_object) || Object::cast_to<AudioSpectrumTexture>(p_object)) {
 		return false;
 	}
 	if (p_object != nullptr && p_object->is_class("AnimatedImageTexture")) { // Null for a value of type Variant.

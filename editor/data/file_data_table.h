@@ -32,13 +32,14 @@
 
 #include "core/io/data_layout.h"
 #include "core/io/data_result.h"
-#include "core/io/data_table.h"
+#include "core/io/data_table_view.h"
 #include "core/object/ref_counted.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
 
 class EditorDataFormat;
+struct FileDataTableJob;
 
 // A table of a data file in the Tables dock (#526, #879): a DataTable the dock edits, read from the text of the file and written
 // back as edits of that text. The text is read through the EditorDataFormat of the file (CSV, INI, JSON, YAML, TOML, CFG, XML:
@@ -120,8 +121,19 @@ private:
 	bool stale = false; // The file changed while hidden: the rows are old.
 	Error last_error = OK; // The error of the last write-back, see take_last_error().
 	String last_error_message;
+	Ref<DataTableView> view; // The changes of a Parquet file, see use_view().
+	uint64_t view_time = 0; // The file as the view read it: Save refuses another one.
+	uint64_t view_size = 0;
+	FileDataTableJob *job = nullptr;
+	int64_t misfit_count = 0;
 	bool reload_after_commit = false; // The file differs from the table after _commit(): flush() reloads.
 
+	Error _fail(Error p_error, const String &p_message);
+	bool _is_view_file_changed() const;
+	void _note_view_file();
+	Error _begin_job(bool p_write);
+	bool _work_job(uint64_t p_usec);
+	void _finish_save();
 	void _file_changed();
 	void _table_changed();
 	void _rows_inserted(int p_row, int p_count);
@@ -178,6 +190,37 @@ public:
 	// The table of this one becomes a table that something else fills and owns, the page of a DataTableView (#557): no
 	// row of it is tracked, flush() has nothing to write.
 	void use_table(const Ref<DataTable> &p_table);
+	// The table becomes the page of `p_view`, a Parquet file (#2227). OK: cells, rows and columns can be changed, and the view
+	// keeps the changes of all pages until start_save(). Else the file can only be looked at; get_last_error_message() says why.
+	Error use_view(const Ref<DataTableView> &p_view);
+	Ref<DataTableView> get_view() const { return view; }
+	// The file of the view was renamed or moved. A running job ends without a result, the changes stay.
+	void move_view_file(const String &p_path);
+	// Why a page of a Parquet file cannot be read, as the end of a sentence; empty: it can. Reads up to `p_count` records.
+	static String get_view_file_error(const String &p_path, int64_t p_first, int p_count);
+	// A column of a Parquet file holds whole numbers, floats, yes or no, text or bytes.
+	static bool is_view_column_type(Variant::Type p_type);
+	Error insert_column(int p_at, const StringName &p_name, Variant::Type p_type);
+	Error rename_column(int p_column, const StringName &p_name);
+	// `p_to`: the place of the column afterwards.
+	Error move_column(int p_column, int p_to);
+	Error remove_column(int p_column);
+	// Values that do not fit are empty afterwards: start_count() tells how many.
+	Error change_column_type(int p_column, Variant::Type p_type);
+	// The columns as a value for the undo history: `[[name, id, type], ...]`.
+	Array get_column_state() const;
+	Error set_column_state(const Array &p_state);
+	// Counts the values of the whole file, with the changes, that do not fit `p_type`.
+	Error start_count(int p_column, Variant::Type p_type);
+	int64_t get_misfit_count() const { return misfit_count; }
+	// Writes the file with all changes group by group to `<path>.tmp`, then replaces the file. A failed or cancelled save leaves
+	// the file and the changes as they were.
+	Error start_save();
+	// One of the two runs: work_job() goes on for up to `p_usec` and is true when it ended, get_last_error() says how.
+	bool work_job(uint64_t p_usec);
+	bool is_job_running() const { return job != nullptr; }
+	float get_job_progress() const;
+	void cancel_job();
 	Ref<DataTable> get_table() const { return table; }
 	Ref<Resource> get_resource() const { return resource; }
 	// The text of the file as patched by the edits. The Tables dock keeps the text change of each edit, so undo gives the file
@@ -233,4 +276,5 @@ public:
 	void set_issues(const Vector<CellIssue> &p_issues);
 
 	FileDataTable();
+	~FileDataTable();
 };

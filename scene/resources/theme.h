@@ -119,6 +119,9 @@ protected:
 
 	virtual void reset_state() override;
 
+	// False for a theme that builds its items itself (#938). They are not in its property list then.
+	virtual bool _is_listing_items() const { return true; }
+
 public:
 	static bool is_valid_type_name(const String &p_name);
 	static bool is_valid_item_name(const String &p_name);
