@@ -477,6 +477,9 @@ protected:
 	void _set_theme_constant_property(const StringName &p_name, int p_value);
 	static void _strip_theme_constant_property_storage(PropertyInfo &p_property);
 
+	// Fork: for controls that look up other theme types than `get_theme_*()` does (#929).
+	ThemeOwner *_get_theme_owner() const { return data.theme_owner; }
+
 	// Localization
 
 	virtual StringName _get_translation_context_with_override(const StringName &p_context) const override;
