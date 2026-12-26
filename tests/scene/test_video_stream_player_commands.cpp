@@ -137,8 +137,14 @@ public:
 class Film : public VideoStream {
 public:
 	bool is_broken = false;
+	FreeableVideoPlayer *freed_player = nullptr; // As a script of a format that frees the player while the film is opened.
 
-	virtual Ref<VideoStreamPlayback> instantiate_playback() override { return memnew(FilmPlayback(is_broken)); }
+	virtual Ref<VideoStreamPlayback> instantiate_playback() override {
+		if (freed_player != nullptr) {
+			freed_player->free();
+		}
+		return memnew(FilmPlayback(is_broken));
+	}
 };
 
 static Ref<Film> make_film(const String &p_path = String()) {
@@ -408,6 +414,18 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoCommand] REQ-2: A signal m
 		CHECK(errors.texts.is_empty());
 	}
 	CHECK(ObjectDB::get_instance(player_id) == nullptr);
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoCommand] REQ-3, REQ-14: A film frees the player while a command opens it") {
+	const Ref<Film> film = make_film(FILM_PATH);
+	for (const Ref<VideoCommand> &command : { make_play(FILM_PATH), make_change(FILM_PATH) }) {
+		FreeableVideoPlayer freeable;
+		freeable.node->set_name("TV");
+		film->freed_player = &freeable;
+		ErrorText errors;
+		CHECK(freeable.node->execute(command) == ERR_UNAVAILABLE);
+		CHECK(errors.take() == vformat("'%s' ended early: the player 'TV' was freed while the film was opened.", VideoCommand::get_command_label(command->get_command())));
+	}
 }
 
 TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoCommand] REQ-3: A signal takes the player out of the tree before the new film plays") {

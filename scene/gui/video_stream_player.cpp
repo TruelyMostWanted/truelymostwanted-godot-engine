@@ -842,7 +842,7 @@ bool VideoStreamPlayer::_transition_to(const Ref<VideoStream> &p_stream, const R
 		new_track = _open_film(new_film);
 	}
 	if (_is_freed(player_id)) {
-		return;
+		return false;
 	}
 	if (new_track == nullptr || id != change_id || !is_inside_tree()) { // The film is broken, or a script of its format changed the player.
 		_close_track(new_track);
@@ -1819,6 +1819,7 @@ static Ref<T> _load_for_command(const String &p_path) {
 bool VideoStreamPlayer::_can_open(const Ref<VideoStream> &p_stream) {
 	const Ref<VideoStreamPlaylist> playlist = p_stream;
 	const Vector<Ref<VideoStream>> films = playlist.is_valid() ? playlist->get_films() : Vector<Ref<VideoStream>>({ p_stream });
+	const ObjectID player_id = get_instance_id();
 	for (const Ref<VideoStream> &stream : films) {
 		VideoFilm film;
 		film.stream = stream;
@@ -1826,6 +1827,9 @@ bool VideoStreamPlayer::_can_open(const Ref<VideoStream> &p_stream) {
 		if (opened_track != nullptr) {
 			_close_track(opened_track);
 			return true;
+		}
+		if (_is_freed(player_id)) {
+			return false;
 		}
 	}
 	return false;
@@ -1884,12 +1888,14 @@ Error VideoStreamPlayer::execute(const Ref<VideoCommand> &p_command) {
 			ERR_FAIL_COND_V_MSG(starts_film && playlist.is_valid() && playlist->get_films().is_empty(), ERR_FILE_NOT_FOUND, vformat("'%s' needs a film in the playlist of the player '%s'.", label, player_name));
 			const float position = is_play ? held->get_position() : 0.0f;
 			ERR_FAIL_COND_V_MSG(!Math::is_finite(position), ERR_INVALID_PARAMETER, vformat("'%s' needs a finite number as position.", label));
+			const ObjectID player_id = get_instance_id();
 			if (starts_film) {
 				const Ref<VideoStream> source = new_stream.is_valid() ? new_stream : get_stream();
 				const String film_name = path.is_empty() ? vformat("the stream of the player '%s'", player_name) : vformat("'%s'", path);
-				ERR_FAIL_COND_V_MSG(!_can_open(source), ERR_FILE_NOT_FOUND, vformat("'%s' cannot open %s. %s", label, film_name, unchanged));
+				const bool can_open = _can_open(source);
+				ERR_FAIL_COND_V_MSG(_is_freed(player_id), ERR_UNAVAILABLE, vformat("'%s' ended early: the player '%s' was freed while the film was opened.", label, player_name));
+				ERR_FAIL_COND_V_MSG(!can_open, ERR_FILE_NOT_FOUND, vformat("'%s' cannot open %s. %s", label, film_name, unchanged));
 			}
-			const ObjectID player_id = get_instance_id();
 			if (new_stream.is_valid()) {
 				set_stream(new_stream);
 				ERR_FAIL_COND_V_MSG(_is_freed(player_id), ERR_UNAVAILABLE, vformat("'%s' ended early: the player '%s' was freed by a signal.", label, player_name));
@@ -1974,7 +1980,10 @@ Error VideoStreamPlayer::execute(const Ref<VideoCommand> &p_command) {
 			const String transition_path = held->get_transition_path();
 			const Ref<VideoStreamTransition> transition = _load_for_command<VideoStreamTransition>(transition_path);
 			ERR_FAIL_COND_V_MSG(transition.is_null() && !transition_path.is_empty(), ERR_FILE_NOT_FOUND, vformat("'%s' cannot load '%s'. %s", label, transition_path, unchanged));
-			return _transition_to(new_stream, transition) ? OK : ERR_FILE_NOT_FOUND; // The film cannot be opened, which has its own message.
+			const ObjectID player_id = get_instance_id();
+			const bool is_done = _transition_to(new_stream, transition);
+			ERR_FAIL_COND_V_MSG(!is_done && _is_freed(player_id), ERR_UNAVAILABLE, vformat("'%s' ended early: the player '%s' was freed while the film was opened.", label, player_name));
+			return is_done ? OK : ERR_FILE_NOT_FOUND; // The film cannot be opened, which has its own message.
 		}
 	}
 	ERR_FAIL_V_MSG(ERR_INVALID_PARAMETER, vformat("%d is not a valid video command. %s", (int)type, unchanged));
