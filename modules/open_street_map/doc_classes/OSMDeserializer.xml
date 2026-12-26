@@ -42,6 +42,9 @@
 		- [constant @GlobalScope.ERR_DOES_NOT_EXIST]: Nothing is at the chosen center. The text names the part of the world that is in the file.
 		- [constant @GlobalScope.ERR_OUT_OF_MEMORY]: The map has more points than [member OSMOptions.max_points]. The text says to set [member OSMOptions.size].
 		- [constant @GlobalScope.ERR_INVALID_PARAMETER]: The options are wrong, such as a latitude of 200.
+		A file that would cost far more memory or time than a real map is refused too, by all three calls:
+		- [constant @GlobalScope.ERR_OUT_OF_MEMORY]: Too many tags or parts for [member OSMOptions.max_points].
+		- [constant @GlobalScope.ERR_FILE_CORRUPT]: A tag longer than 1 MB, more than 100 elements inside each other, more than 1,048,576 texts or groups in one block, or an area with far too many borders and holes.
 		Parts that are missing in the file are no error. Every file cuts through a border or a river somewhere. The rest loads, with one warning that counts the missing parts. Points beyond 85 degrees north or south are left out and counted too.
 		The direct calls can run on any thread.
 	</description>

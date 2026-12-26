@@ -36,7 +36,7 @@
 			East or west, in degrees from -180 to 180. Another number stops the import with an error.
 		</member>
 		<member name="max_points" type="int" setter="" getter="" default="2000000">
-			Reading stops with an error when the map gets more points than this. 2,000,000 points need about 34 MB. Raise it only if you know the memory of your players. A number below 1 stops the import with an error.
+			Reading stops with an error when the map gets more points than this. 2,000,000 points need about 34 MB. Raise it only if you know the memory of your players. Tags and parts are limited with it, see [member OSMOptions.max_points]. A number below 1 stops the import with an error.
 		</member>
 		<member name="size" type="Vector2" setter="" getter="" default="Vector2(0, 0)">
 			Width and height in meters. [code]Vector2(0, 0)[/code] reads the whole file. A negative number, or only one of the two at 0, stops the import with an error.

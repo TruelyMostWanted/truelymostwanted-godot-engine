@@ -89,13 +89,14 @@
 			Shows the credit of the map. Switch it off only if your game names the source in another place, such as a splash screen or the credits page.
 		</member>
 		<member name="map" type="OpenStreetMap" setter="set_map" getter="get_map">
-			The map to show. A map that is loaded again is drawn again by itself. With [code]null[/code], nothing is drawn.
+			The map to show. A map that is loaded again is drawn again by itself. The old picture stays until the new one is ready. A hidden node, and a map without features, are cleared at once. With [code]null[/code], nothing is drawn.
 		</member>
 		<member name="pixels_per_meter" type="float" setter="set_pixels_per_meter" getter="get_pixels_per_meter" default="1.0">
 			How long a meter is. With 8, a car of 4 m is 32 pixels long. Use it instead of [member Node2D.scale], so child nodes and their pictures keep their size. A number that is 0, negative or not finite gives an error and changes nothing.
 		</member>
 		<member name="style" type="OpenStreetMapStyle" setter="set_style" getter="get_style">
 			The look. Color overrides of the node stay when you change it. [code]null[/code] uses the built-in one, see [method OpenStreetMapStyle.create_default].
+			After a change of widths or of what is drawn, the old picture stays until the new one is ready. New colors alone are seen at once.
 		</member>
 	</members>
 	<constants>
