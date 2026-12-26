@@ -193,7 +193,10 @@ void EnvironmentTransitionAreaInternal::notification(int p_what) {
 		} break;
 
 		case Node::NOTIFICATION_INTERNAL_PHYSICS_PROCESS: {
-			// Only processed during this wait.
+			// Only processed during this wait. In a pause the physics servers stand still and report no body.
+			if (node->get_tree()->is_paused()) {
+				break;
+			}
 			resume_wait_frames--;
 			if (resume_wait_frames <= 0) {
 				resume_wait_frames = 0;

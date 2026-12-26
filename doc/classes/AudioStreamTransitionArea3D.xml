@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AudioStreamTransitionArea3D" inherits="Area3D" api_type="core" keywords="trigger, fade, music, ambience, crossfade" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		An area that changes the streams of audio players when bodies walk in or out.
+	</brief_description>
+	<description>
+		Lay one area with a collision shape over a place, such as a city. When bodies walk in, it starts the changes of On Enter, when they walk out those of On Exit, with no script. A change names one [AudioStreamPlayer], [AudioStreamPlayer2D] or [AudioStreamPlayer3D] and what happens to it: a new stream, a fade out or an [AudioCommand]. The player runs the change, the area only starts it.
+		[codeblock]
+		var area := AudioStreamTransitionArea3D.new()
+		var shape := CollisionShape3D.new()
+		shape.shape = BoxShape3D.new()
+		area.add_child(shape)
+		add_child(area)
+		area.set_enter_change(^"../Music", preload("res://music/city.ogg"))
+		area.set_enter_fade_out(^"../Rain")
+		area.set_exit_fade_out(^"../Music")
+		[/codeblock]
+		The area does not remember what played before, and the last call to a player wins. Events of the same frame run in one order: every exit from the bottom of the scene tree to the top, then every enter from the top to the bottom. So an area for a place inside another place stands below it in the scene tree, and its On Exit names the stream of the outer place.
+		A body that is inside at the start, or that is teleported in, counts as walking in. A body that is freed counts as walking out. When the area leaves the scene tree, nothing starts. While the area cannot process, nothing starts either; two physics frames after it can process again, it compares the count once.
+		A change without its player, its stream or its command is skipped with an error that names the area.
+		[b]Note:[/b] A [ConcavePolygonShape3D] is hollow and does not find a body in its middle. Use a [CollisionPolygon3D] or a solid shape.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_enter_change_stream" qualifiers="const">
+			<return type="AudioStream" />
+			<param index="0" name="player" type="NodePath" />
+			<description>
+				Returns the stream of the change that On Enter has for [param player]. Returns [code]null[/code] if it has none, or if that change is a fade out or a command.
+			</description>
+		</method>
+		<method name="get_exit_change_stream" qualifiers="const">
+			<return type="AudioStream" />
+			<param index="0" name="player" type="NodePath" />
+			<description>
+				Same as [method get_enter_change_stream], for On Exit.
+			</description>
+		</method>
+		<method name="remove_enter_change">
+			<return type="void" />
+			<param index="0" name="player" type="NodePath" />
+			<description>
+				Removes the change that On Enter has for [param player]. If it has none, nothing happens.
+			</description>
+		</method>
+		<method name="remove_exit_change">
+			<return type="void" />
+			<param index="0" name="player" type="NodePath" />
+			<description>
+				Same as [method remove_enter_change], for On Exit.
+			</description>
+		</method>
+		<method name="set_enter_change">
+			<return type="void" />
+			<param index="0" name="player" type="NodePath" />
+			<param index="1" name="stream" type="AudioStream" />
+			<param index="2" name="transition" type="AudioStreamTransition" default="null" />
+			<description>
+				On Enter changes [param player] to [param stream] with [method AudioStreamPlayer.transition_to]. If [param transition] is [code]null[/code], the lists of transitions of the player and of the project decide, else it is a crossfade of 1 second.
+				[param player] is the path from the area to the player, or an absolute path such as [code]/root/GameMusic[/code]. The node may be missing while you call this. Each event has one change per player: an older one is replaced and keeps its row. Two paths mean the same player only if they are written the same.
+				The change counts from the next event on. An empty [param player], or [code]null[/code] as [param stream], gives an error and changes nothing.
+			</description>
+		</method>
+		<method name="set_enter_command">
+			<return type="void" />
+			<param index="0" name="player" type="NodePath" />
+			<param index="1" name="command" type="AudioCommand" />
+			<description>
+				On Enter runs [param command] on [param player] with [method AudioStreamPlayer.execute]. It replaces any change of that player, see [method set_enter_change]. The area keeps the command itself, no copy.
+				A command that the player refuses is not checked here: its error comes when the event starts. An empty [param player], or [code]null[/code] as [param command], gives an error and changes nothing.
+			</description>
+		</method>
+		<method name="set_enter_fade_out">
+			<return type="void" />
+			<param index="0" name="player" type="NodePath" />
+			<param index="1" name="transition" type="AudioStreamTransition" default="null" />
+			<description>
+				On Enter makes [param player] silent and stops it with [method AudioStreamPlayer.fade_out]. It replaces any change of that player, see [method set_enter_change].
+				The time and the curve are [member AudioStreamTransition.fade_out_duration] and [member AudioStreamTransition.curve] of [param transition]; with [constant AudioStreamTransition.MODE_CUT] the player stops at once. If [param transition] is [code]null[/code], it takes 1 second. An empty [param player] gives an error and changes nothing.
+			</description>
+		</method>
+		<method name="set_exit_change">
+			<return type="void" />
+			<param index="0" name="player" type="NodePath" />
+			<param index="1" name="stream" type="AudioStream" />
+			<param index="2" name="transition" type="AudioStreamTransition" default="null" />
+			<description>
+				Same as [method set_enter_change], for On Exit.
+			</description>
+		</method>
+		<method name="set_exit_command">
+			<return type="void" />
+			<param index="0" name="player" type="NodePath" />
+			<param index="1" name="command" type="AudioCommand" />
+			<description>
+				Same as [method set_enter_command], for On Exit.
+			</description>
+		</method>
+		<method name="set_exit_fade_out">
+			<return type="void" />
+			<param index="0" name="player" type="NodePath" />
+			<param index="1" name="transition" type="AudioStreamTransition" default="null" />
+			<description>
+				Same as [method set_enter_fade_out], for On Exit.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="enter_change_count" type="int" setter="set_enter_change_count" getter="get_enter_change_count" default="0">
+			The number of changes of On Enter. A larger number adds changes with [constant ACTION_CHANGE_STREAM] at the end, a smaller number removes changes from the end. A negative number gives an error and changes nothing.
+		</member>
+		<member name="enter_changes/{index}/action" type="int" setter="" getter="" default="0">
+			What happens to the player, one of the [enum Action] constants. Fields that the action does not use are hidden, and stay saved.
+		</member>
+		<member name="enter_changes/{index}/command" type="AudioCommand" setter="" getter="">
+			The command that the player runs. Only used by [constant ACTION_RUN_COMMAND].
+		</member>
+		<member name="enter_changes/{index}/player" type="NodePath" setter="" getter="" default="NodePath(&quot;&quot;)">
+			The path from the area to an [AudioStreamPlayer], [AudioStreamPlayer2D] or [AudioStreamPlayer3D]. For a player that is an autoload, or below one, type its path, such as [code]/root/GameMusic[/code].
+		</member>
+		<member name="enter_changes/{index}/stream" type="AudioStream" setter="" getter="">
+			The stream that the player changes to. If it plays already, it goes on. Only used by [constant ACTION_CHANGE_STREAM].
+		</member>
+		<member name="enter_changes/{index}/transition" type="AudioStreamTransition" setter="" getter="">
+			How the change sounds. A fade out only uses its [member AudioStreamTransition.fade_out_duration] and its curve. If [code]null[/code], the lists of transitions decide, else the change takes 1 second. Not used by [constant ACTION_RUN_COMMAND].
+		</member>
+		<member name="exit_change_count" type="int" setter="set_exit_change_count" getter="get_exit_change_count" default="0">
+			The number of changes of On Exit. A larger number adds changes with [constant ACTION_FADE_OUT] at the end, a smaller number removes changes from the end. A negative number gives an error and changes nothing.
+		</member>
+		<member name="exit_changes/{index}/action" type="int" setter="" getter="" default="1">
+			What happens to the player, one of the [enum Action] constants. Fields that the action does not use are hidden, and stay saved.
+		</member>
+		<member name="exit_changes/{index}/command" type="AudioCommand" setter="" getter="">
+			The command that the player runs. Only used by [constant ACTION_RUN_COMMAND].
+		</member>
+		<member name="exit_changes/{index}/player" type="NodePath" setter="" getter="" default="NodePath(&quot;&quot;)">
+			The path from the area to an [AudioStreamPlayer], [AudioStreamPlayer2D] or [AudioStreamPlayer3D]. For a player that is an autoload, or below one, type its path, such as [code]/root/GameMusic[/code].
+		</member>
+		<member name="exit_changes/{index}/stream" type="AudioStream" setter="" getter="">
+			The stream that the player changes to. If it plays already, it goes on. Only used by [constant ACTION_CHANGE_STREAM].
+		</member>
+		<member name="exit_changes/{index}/transition" type="AudioStreamTransition" setter="" getter="">
+			How the change sounds. A fade out only uses its [member AudioStreamTransition.fade_out_duration] and its curve. If [code]null[/code], the lists of transitions decide, else the change takes 1 second. Not used by [constant ACTION_RUN_COMMAND].
+		</member>
+		<member name="required_bodies" type="int" setter="set_required_bodies" getter="get_required_bodies" default="1">
+			How many bodies must be inside. On Enter starts when the count reaches this number, On Exit when it falls below it again. A value below 1 is stored as 1. Set by a script, it is compared at once.
+			Only a [CharacterBody3D], a [RigidBody3D] and classes built on them, such as [VehicleBody3D], count. Static and animatable bodies, a [GridMap], CSG shapes, a [PhysicalBone3D], a [SoftBody3D] and other areas never do. The collision mask chooses among the bodies that count.
+		</member>
+	</members>
+	<constants>
+		<constant name="ACTION_CHANGE_STREAM" value="0" enum="Action">
+			The player changes to the stream of the change.
+		</constant>
+		<constant name="ACTION_FADE_OUT" value="1" enum="Action">
+			The player gets silent and stops. If it plays nothing, nothing happens.
+		</constant>
+		<constant name="ACTION_RUN_COMMAND" value="2" enum="Action">
+			The player runs the audio command of the change.
+		</constant>
+	</constants>
+</class>
