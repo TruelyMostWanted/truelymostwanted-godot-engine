@@ -96,7 +96,7 @@ public:
 	Array build_arrays() const;
 	Ref<ArrayMesh> get_band_mesh() const;
 	// The faces that a click hits. A band that faces the camera is as wide as a tube around the path, from every side.
-	Ref<TriangleMesh> generate_triangle_mesh() const;
+	virtual Ref<TriangleMesh> generate_triangle_mesh() const override;
 
 	void set_width(float p_width);
 	float get_width() const;
