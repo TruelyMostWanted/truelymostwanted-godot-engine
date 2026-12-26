@@ -142,7 +142,7 @@ bool OSMPBFSource::is_pbf(const Ref<FileAccess> &p_file) {
 }
 
 bool OSMPBFSource::_fail_damaged() {
-	return _fail(ERR_FILE_CORRUPT, vformat("The block at byte %d is damaged.", unpacked_offset));
+	return _fail(ERR_FILE_CORRUPT, vformat("Block %d is damaged.", unpacked_number));
 }
 
 static bool _inflate(const OSMPBFSource::Bytes &p_bytes, LocalVector<uint8_t> &r_unpacked) {
@@ -163,6 +163,7 @@ static bool _inflate(const OSMPBFSource::Bytes &p_bytes, LocalVector<uint8_t> &r
 
 bool OSMPBFSource::_unpack(const Block &p_block) {
 	unpacked_offset = p_block.offset;
+	unpacked_number = p_block.number;
 	packed.resize(p_block.size);
 	file->seek(p_block.offset);
 	if (file->get_buffer(packed.ptr(), p_block.size) != p_block.size) {
@@ -258,6 +259,7 @@ bool OSMPBFSource::open(const String &p_path) {
 
 	int bounds_count = 0;
 	uint64_t offset = 0;
+	uint32_t number = 0;
 	while (offset < length) {
 		file->seek(offset);
 		String type;
@@ -267,6 +269,7 @@ bool OSMPBFSource::open(const String &p_path) {
 		}
 		Block found;
 		found.offset = file->get_position();
+		found.number = ++number;
 		if (size > MAX_BLOCK_SIZE) {
 			return _fail(ERR_FILE_CORRUPT, vformat("The block at byte %d is larger than the format allows.", found.offset));
 		}

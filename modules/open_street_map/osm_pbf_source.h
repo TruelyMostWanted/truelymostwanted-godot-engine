@@ -68,6 +68,7 @@ private:
 	struct Block {
 		uint64_t offset = 0;
 		uint32_t size = 0;
+		uint32_t number = 0; // Counts all blocks of the file, from 1.
 		int kinds = OSMElement::KIND_ALL; // What is in it, as soon as it was read once.
 	};
 
@@ -94,6 +95,7 @@ private:
 	LocalVector<uint8_t> packed;
 	LocalVector<uint8_t> unpacked;
 	uint64_t unpacked_offset = 0; // Where the block in `unpacked` stands in the file.
+	uint32_t unpacked_number = 0;
 	LocalVector<Bytes> groups;
 	uint32_t next_group = 0;
 	Message group;

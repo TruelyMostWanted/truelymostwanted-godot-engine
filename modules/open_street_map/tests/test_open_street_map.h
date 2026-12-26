@@ -340,4 +340,37 @@ TEST_CASE("[OpenStreetMap] Invalid input gives an error and an empty value") {
 #undef CHECK_OSM_ERROR
 }
 
+// Keeps the text of the last error.
+struct ErrorText {
+	ErrorHandlerList handler;
+	String text;
+
+	static void _handle(void *p_self, const char *p_func, const char *p_file, int p_line, const char *p_error, const char *p_errorexp, bool p_editor_notify, ErrorHandlerType p_type) {
+		((ErrorText *)p_self)->text = String::utf8(p_errorexp);
+	}
+
+	ErrorText() {
+		handler.errfunc = _handle;
+		handler.userdata = this;
+		add_error_handler(&handler);
+	}
+	~ErrorText() { remove_error_handler(&handler); }
+};
+
+TEST_CASE("[OpenStreetMap] A wrong index and a wrong place are named in the error") {
+	const Ref<OpenStreetMap> map = _make_map();
+	ErrorText error;
+	ERR_PRINT_OFF;
+	CHECK(map->get_feature_tags(9000).is_empty());
+	const String index_text = error.text;
+	CHECK(map->get_position(190.2, 9.5) == Vector2());
+	const String latitude_text = error.text;
+	CHECK(map->get_position(47.1, 190.2) == Vector2());
+	const String longitude_text = error.text;
+	ERR_PRINT_ON;
+	CHECK(index_text == "The map has no feature 9000. It has 4.");
+	CHECK(latitude_text == "Latitude 190.2 is not between -85 and 85. First latitude, then longitude.");
+	CHECK(longitude_text == "Longitude 190.2 is not between -180 and 180.");
+}
+
 } // namespace TestOpenStreetMap

@@ -377,13 +377,17 @@ PackedInt32Array OpenStreetMap::find_features(const String &p_tag_key, const Str
 	return found;
 }
 
+static String _get_index_error(int p_index, int p_count) {
+	return vformat("The map has no feature %d. It has %d.", p_index, p_count);
+}
+
 OpenStreetMap::FeatureType OpenStreetMap::get_feature_type(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, get_feature_count(), FEATURE_TYPE_POINT);
+	ERR_FAIL_INDEX_V_MSG(p_index, get_feature_count(), FEATURE_TYPE_POINT, _get_index_error(p_index, get_feature_count()));
 	return FeatureType(data.features[p_index].type);
 }
 
 String OpenStreetMap::get_feature_id(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, get_feature_count(), String());
+	ERR_FAIL_INDEX_V_MSG(p_index, get_feature_count(), String(), _get_index_error(p_index, get_feature_count()));
 	static const char *sources[OpenStreetMapFeature::SOURCE_MAX] = { "node/", "way/", "relation/" };
 	const OpenStreetMapFeature &feature = data.features[p_index];
 	return sources[feature.source] + itos(feature.id);
@@ -391,7 +395,7 @@ String OpenStreetMap::get_feature_id(int p_index) const {
 
 Dictionary OpenStreetMap::get_feature_tags(int p_index) const {
 	Dictionary tags;
-	ERR_FAIL_INDEX_V(p_index, get_feature_count(), tags);
+	ERR_FAIL_INDEX_V_MSG(p_index, get_feature_count(), tags, _get_index_error(p_index, get_feature_count()));
 	const OpenStreetMapFeature &feature = data.features[p_index];
 	for (int i = 0; i < feature.tag_count; i++) {
 		const OpenStreetMapTag &tag = data.tags[feature.first_tag + i];
@@ -401,13 +405,13 @@ Dictionary OpenStreetMap::get_feature_tags(int p_index) const {
 }
 
 PackedVector2Array OpenStreetMap::get_feature_points(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, get_feature_count(), PackedVector2Array());
+	ERR_FAIL_INDEX_V_MSG(p_index, get_feature_count(), PackedVector2Array(), _get_index_error(p_index, get_feature_count()));
 	return _get_ring(data.features[p_index].first_ring);
 }
 
 TypedArray<PackedVector2Array> OpenStreetMap::get_feature_holes(int p_index) const {
 	TypedArray<PackedVector2Array> holes;
-	ERR_FAIL_INDEX_V(p_index, get_feature_count(), holes);
+	ERR_FAIL_INDEX_V_MSG(p_index, get_feature_count(), holes, _get_index_error(p_index, get_feature_count()));
 	const OpenStreetMapFeature &feature = data.features[p_index];
 	for (int i = 1; i < feature.ring_count; i++) {
 		holes.push_back(_get_ring(feature.first_ring + i));
@@ -416,7 +420,7 @@ TypedArray<PackedVector2Array> OpenStreetMap::get_feature_holes(int p_index) con
 }
 
 Vector2 OpenStreetMap::get_feature_center(int p_index) const {
-	ERR_FAIL_INDEX_V(p_index, get_feature_count(), Vector2());
+	ERR_FAIL_INDEX_V_MSG(p_index, get_feature_count(), Vector2(), _get_index_error(p_index, get_feature_count()));
 	const OpenStreetMapFeature &feature = data.features[p_index];
 	const OpenStreetMapRing &ring = data.rings[feature.first_ring];
 	const Vector2 *points = data.points.ptr();
@@ -432,7 +436,8 @@ Vector2 OpenStreetMap::get_feature_center(int p_index) const {
 
 Vector2 OpenStreetMap::get_position(double p_latitude, double p_longitude) const {
 	ERR_FAIL_COND_V_MSG(data.features.is_empty(), Vector2(), "The map is empty, so it has no center.");
-	ERR_FAIL_COND_V_MSG(!OpenStreetMapProjection::is_valid_place(p_latitude, p_longitude), Vector2(), vformat("Latitude %s and longitude %s are no place on the map. The latitude goes to 85 degrees, the longitude to 180.", p_latitude, p_longitude));
+	ERR_FAIL_COND_V_MSG(!OpenStreetMapProjection::is_valid_place(p_latitude, 0.0), Vector2(), vformat("Latitude %s is not between -85 and 85. First latitude, then longitude.", p_latitude));
+	ERR_FAIL_COND_V_MSG(!OpenStreetMapProjection::is_valid_place(p_latitude, p_longitude), Vector2(), vformat("Longitude %s is not between -180 and 180.", p_longitude));
 	return projection.get_position(p_latitude, p_longitude);
 }
 

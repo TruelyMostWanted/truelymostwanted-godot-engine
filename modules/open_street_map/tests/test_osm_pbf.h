@@ -434,6 +434,9 @@ TEST_CASE("[OpenStreetMap][OSMDeserializer] REQ-18: a damaged or wrong .osm.pbf 
 	}
 	CHECK(_read_error(_file(Writer().field(2, uint64_t(10)).field(3, PackedByteArray({ 1, 2, 3 })).bytes)) == ERR_FILE_CORRUPT);
 	CHECK(_read_error(_file(Writer().field(2, uint64_t(10)).field(7, PackedByteArray({ 1, 2, 3 })).bytes)) == ERR_FILE_CORRUPT);
+	// The head of the file is block 1.
+	const String broken_path = _write("error.osm.pbf", _file(Writer().field(2, uint64_t(10)).field(3, PackedByteArray({ 1, 2, 3 })).bytes));
+	CHECK(OSMDeserializer::try_deserialize_from_file(broken_path)->get_error_message().ends_with(": Block 2 is damaged."));
 
 	// Wrong bytes in a block that is not packed, wherever they are: an error or another map, but no crash.
 	format.packing = PACKING_NONE;
