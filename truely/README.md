@@ -136,10 +136,10 @@ python truely/dev-pipeline.py --out ../../truely-dev-builds  # start, wait, down
 
 [`release-notes.sh`](../.github/truely/release-notes.sh) writes them from the Git history.
 
-- **Commits:** first-parent commits since the last release tag (without a tag: the last 50), without `[skip ci]` commits. Merge commits count only for features: a subject that ends with `(#N)` and does not start with "Merge", or the default merge subject of a `<N>-feature-<name>` branch. Syncs with Godot and branch updates stay out.
-- **Issue lookup:** the issue number `(#N)` at the end of the subject line is looked up with `gh`.
-- **Grouping:** by topic, in the order of Godot's interactive changelog (2D, 3D, Animation, Audio, ..., Core, Editor, ..., XR). Inside a topic the order is Feature, Enhancement, Bugfix (from the labels `type: feature`, `type: refactoring`, `type: bug`).
-- **Topic of an issue:** its row in [`changelog-categories.tsv`](../.github/truely/changelog-categories.tsv) (an issue number overrides), else the first label row it matches, else "Core". The category `-` leaves an issue out. `type: task` and `type: concept` appear only with an override there; `type: review` and `type: playtest` never appear.
+- **Commits:** first-parent commits since the last release tag (without a tag: the last 50), without `[skip ci]` commits. Merge commits count only for issues: a subject that ends with `(#N)` and does not start with "Merge", or the default merge subject of a `<N>-<kind>-<name>` branch (feature, enhancement, performance, optimize, refactor, bugfix, bug). Syncs with Godot and branch updates stay out.
+- **Issue lookup:** the issue number `(#N)` at the end of the subject line is looked up with `gh`. A pull request leads to the issue of its branch.
+- **Grouping:** by topic, in the order of Godot's interactive changelog (2D, 3D, Animation, Audio, ..., Core, Editor, ..., XR). Inside a topic the order is Feature (`type: feature`), Enhancement (`type: enhancement`, `type: refactor`), Performance (`type: performance`), Bugfix (`type: bugfix`). A `task: bugfix` appears only when its feature is not new in the same release.
+- **Topic of an issue:** its row in [`changelog-categories.tsv`](../.github/truely/changelog-categories.tsv) (an issue number overrides), else the first label row it matches, else "Core". The category `-` leaves an issue out. Every other `task: ...` and `plan: concept` appear only with an override there.
 - **Header:** the Truely version (e.g. "Truely v0.1.0 → v0.2.0", from `truely/version.txt`), a link to the wiki, the Godot base (e.g. "Godot 4.8 beta4 → beta5", from `version.py` and `godot-status.txt`), the carried Godot PRs from [`upstream-prs.tsv`](upstream-prs.tsv), install notes and the link to the full diff.
 - **Test locally** (Git Bash, `gh` logged in): `bash .github/truely/release-notes.sh HEAD <tag> 4.8.beta5 [<previous-tag>]`.
 

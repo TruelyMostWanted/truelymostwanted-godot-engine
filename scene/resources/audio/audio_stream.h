@@ -138,6 +138,16 @@ public:
 	virtual double get_track_length(int p_index) const { return 0.0; }
 	virtual void set_track_transitions(const TrackTransitions &p_transitions) {}
 
+	// Moves through the tracks of a playlist, called by the stream players on the main thread. Not bound.
+	enum TrackMove {
+		TRACK_MOVE_STEP, // By the value: forward, or back if it is negative.
+		TRACK_MOVE_TO, // To the list index in the value.
+		TRACK_MOVE_RESTART,
+		TRACK_MOVE_FINISH,
+	};
+	virtual void set_start_track(int p_index) {} // Before the start: begins with this track.
+	virtual bool move_track(TrackMove p_move, int p_value = 0) { return false; } // False if nothing plays any more.
+
 	AudioStreamPlayback();
 	~AudioStreamPlayback();
 
@@ -246,6 +256,10 @@ public:
 	virtual Ref<AudioSample> generate_sample() const;
 
 	virtual bool is_meta_stream() const { return false; }
+
+	// Playlists that the stream players can move through. -1: this stream is no playlist.
+	virtual int get_playlist_size() const { return -1; }
+	virtual bool can_play_track(int p_index) const { return false; }
 
 	// Format (read-only). Streams without audio data (`load_info()`) return the values read from the file header.
 	virtual int get_sample_rate() const;

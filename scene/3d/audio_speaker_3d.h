@@ -34,6 +34,8 @@
 #include "scene/3d/node_3d.h"
 #include "servers/audio/audio_server.h"
 
+class AudioCommand;
+class AudioCommands;
 class AudioSpeakerInternal;
 
 class AudioSpeaker3D : public Node3D {
@@ -107,6 +109,9 @@ public:
 
 	void set_attenuation_filter_db(float p_db);
 	float get_attenuation_filter_db() const;
+
+	Error execute(const Ref<AudioCommand> &p_command);
+	Error execute_commands(const Ref<AudioCommands> &p_commands);
 
 	AudioSpeaker3D();
 	~AudioSpeaker3D();

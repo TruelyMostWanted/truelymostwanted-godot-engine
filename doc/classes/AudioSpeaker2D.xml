@@ -36,7 +36,43 @@
 	</description>
 	<tutorials>
 		<link title="Audio speakers">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Audio-Speakers</link>
+		<link title="Audio commands on players">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Audio-Commands-On-Players</link>
 	</tutorials>
+	<methods>
+		<method name="execute">
+			<return type="int" enum="Error" />
+			<param index="0" name="command" type="AudioCommand" />
+			<description>
+				Runs [constant AudioCommand.COMMAND_SET_VOLUME] on this speaker: [member volume_db] moves to [member AudioCommand.volume_db] over [member AudioCommand.fade_time] seconds. A negative time sets the value at once. [member AudioCommand.channel] is not read.
+				A new move starts where the old one stands. Setting [member volume_db] or [member volume_linear] ends a move. The move runs in the process step of the speaker, so it waits in a pause unless [member Node.process_mode] says otherwise. When the speaker leaves the tree, the move ends and the value stays where it stands.
+				The heard volume adds up in decibels: the player, then the bus, then the speaker. A player at +6 dB, a bus at -3 dB and a speaker at +2 dB give +5 dB, before distance.
+				Returns [constant OK], or an error that changes nothing: [constant ERR_INVALID_PARAMETER] if [param command] is [code]null[/code], [constant ERR_UNCONFIGURED] if the speaker is not in the scene tree, and [constant ERR_UNAVAILABLE] for every other command. Those belong to the player of the bus.
+				[codeblocks]
+				[gdscript]
+				var down = AudioCommand.new()
+				down.command = AudioCommand.COMMAND_SET_VOLUME
+				down.volume_db = -80.0
+				down.fade_time = 0.5
+				$AudioSpeaker2D.execute(down)
+				[/gdscript]
+				[csharp]
+				var down = new AudioCommand();
+				down.Command = AudioCommand.CommandEnum.SetVolume;
+				down.VolumeDb = -80.0f;
+				down.FadeTime = 0.5f;
+				GetNode&lt;AudioSpeaker2D&gt;("AudioSpeaker2D").Execute(down);
+				[/csharp]
+				[/codeblocks]
+			</description>
+		</method>
+		<method name="execute_commands">
+			<return type="int" enum="Error" />
+			<param index="0" name="commands" type="AudioCommands" />
+			<description>
+				Runs all commands in order, each like [method execute]. If one fails, the others still run. Returns [constant OK] or the first error. If [param commands] is [code]null[/code], prints an error and returns [constant ERR_INVALID_PARAMETER].
+			</description>
+		</method>
+	</methods>
 	<members>
 		<member name="attenuation" type="float" setter="set_attenuation" getter="get_attenuation" default="1.0">
 			The volume falls with the distance as an exponent of this value: [code]1.0[/code] is a straight line, more falls faster near the speaker. [constant @GDScript.NAN] gives an error and changes nothing.

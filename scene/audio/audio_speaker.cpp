@@ -31,6 +31,7 @@
 #include "audio_speaker.h"
 
 #include "core/object/class_db.h"
+#include "scene/audio/audio_command.h"
 #include "scene/audio/audio_speaker_internal.h"
 
 AudioServer::SpeakerVolumes AudioSpeaker::_get_volumes(const Node *p_node) {
@@ -84,6 +85,14 @@ float AudioSpeaker::get_volume_linear() const {
 	return internal->get_volume_linear();
 }
 
+Error AudioSpeaker::execute(const Ref<AudioCommand> &p_command) {
+	return internal->execute(p_command);
+}
+
+Error AudioSpeaker::execute_commands(const Ref<AudioCommands> &p_commands) {
+	return internal->execute_commands(p_commands);
+}
+
 void AudioSpeaker::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_bus", "bus"), &AudioSpeaker::set_bus);
 	ClassDB::bind_method(D_METHOD("get_bus"), &AudioSpeaker::get_bus);
@@ -96,6 +105,9 @@ void AudioSpeaker::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("set_volume_linear", "volume_linear"), &AudioSpeaker::set_volume_linear);
 	ClassDB::bind_method(D_METHOD("get_volume_linear"), &AudioSpeaker::get_volume_linear);
+
+	ClassDB::bind_method(D_METHOD("execute", "command"), &AudioSpeaker::execute);
+	ClassDB::bind_method(D_METHOD("execute_commands", "commands"), &AudioSpeaker::execute_commands);
 
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "bus", PROPERTY_HINT_AUDIO_BUS), "set_bus", "get_bus");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "enabled"), "set_enabled", "is_enabled");

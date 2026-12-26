@@ -3546,6 +3546,13 @@ Variant EditorPropertyNodePath::_get_cache_value(const StringName &p_prop, bool 
 }
 
 void EditorPropertyNodePath::_node_selected(const NodePath &p_path, bool p_absolute) {
+	// Truely (#3010): the typed path of an autoload, such as "/root/GameMusic". It is not in the edited scene, so it is kept as it is.
+	if (!editing_node && p_path.is_absolute() && p_path.get_name_count() >= 2 && p_path.get_name(0) == SNAME("root") && ProjectSettings::get_singleton()->has_autoload(p_path.get_name(1))) {
+		emit_changed(get_edited_property(), p_path);
+		update_property();
+		return;
+	}
+
 	NodePath path = p_path;
 	Node *base_node = get_base_node();
 

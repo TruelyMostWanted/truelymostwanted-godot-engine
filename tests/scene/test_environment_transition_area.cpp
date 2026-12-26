@@ -535,6 +535,21 @@ TEST_CASE("[SceneTree][EnvironmentTransitionArea] pause_holds_change_check") {
 		stage.frames();
 		CHECK_MESSAGE(stage.target() == stage.forest, "Switching the area on fires nothing.");
 
+		// An area that also processes in the pause is switched off and on again during it.
+		area->set_process_mode(Node::PROCESS_MODE_ALWAYS);
+		stage.frames();
+		tree->set_pause(true);
+		area->set_process_mode(Node::PROCESS_MODE_DISABLED);
+		stage.frames();
+		area->set_process_mode(Node::PROCESS_MODE_ALWAYS);
+		stage.frames();
+		CHECK_MESSAGE(stage.target() == stage.forest, "Switched on again in the pause it fires nothing.");
+		tree->set_pause(false);
+		stage.frames();
+		CHECK_MESSAGE(stage.target() == stage.forest, "It fires nothing after that pause.");
+		area->set_process_mode(Node::PROCESS_MODE_INHERIT);
+		stage.frames();
+
 		tree->set_pause(true);
 		stage.walk(body, -5);
 		CHECK_MESSAGE(stage.target() == stage.forest, "A body moved out in the pause waits.");
