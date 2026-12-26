@@ -1964,6 +1964,8 @@ void FileDataTablesDock::_update_toolbar() {
 		rows_filter_edit->set_text(view_id.is_valid() ? file->view->get_filter_text() : grid->get_filter_text());
 	}
 	rows_filter_edit->set_placeholder(paged ? TTR("Filter the whole file") : TTR("Filter rows"));
+	rows_filter_edit->set_right_icon(paged ? get_editor_theme_icon(SNAME("Search")) : Ref<Texture2D>());
+	rows_filter_edit->set_custom_minimum_size(Size2(paged ? 190 : 150, 0) * EDSCALE); // Room for the text and the magnifier.
 	rows_filter_edit->set_editable(!paged || (file->view.is_valid() && !busy));
 	const int selected_rows = grid->get_selected_row_count();
 	const bool sorted = grid->get_sort_column() != DataTableGrid::SORT_COLUMN_NONE;

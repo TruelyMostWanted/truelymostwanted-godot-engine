@@ -150,6 +150,7 @@ void DataSerializeSettingsPopup::_add_group(const String &p_title, Object *p_obj
 				edit->set_editable(false);
 			} else if (SpinBox *spin = Object::cast_to<SpinBox>(control)) {
 				spin->set_editable(false);
+				spin->get_line_edit()->set_theme_type_variation(SNAME("FileDataLockableLineEdit")); // Gray, as the other fields.
 			}
 		}
 	}
