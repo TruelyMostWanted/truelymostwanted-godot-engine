@@ -207,6 +207,7 @@
 #include "scene/resources/data_syntax_highlighter.h"
 #include "scene/resources/drawable_texture_2d.h"
 #include "scene/resources/environment.h"
+#include "scene/resources/environment_transition.h"
 #include "scene/resources/external_texture.h"
 #include "scene/resources/font.h"
 #include "scene/resources/font_file_resource_format.h"
@@ -332,6 +333,7 @@
 #include "scene/3d/copy_transform_modifier_3d.h"
 #include "scene/3d/cpu_particles_3d.h"
 #include "scene/3d/decal.h"
+#include "scene/3d/environment_blend.h"
 #include "scene/3d/fabr_ik_3d.h"
 #include "scene/3d/fog_volume.h"
 #include "scene/3d/gpu_particles_3d.h"
@@ -1179,6 +1181,7 @@ void register_scene_types() {
 #endif // !defined(PHYSICS_2D_DISABLED) || !defined(PHYSICS_3D_DISABLED)
 	GDREGISTER_CLASS(Compositor);
 	GDREGISTER_CLASS(Environment);
+	GDREGISTER_CLASS(EnvironmentTransition);
 	GDREGISTER_VIRTUAL_CLASS(CameraAttributes);
 	GDREGISTER_CLASS(CameraAttributesPhysical);
 	GDREGISTER_CLASS(CameraAttributesPractical);
@@ -1754,6 +1757,7 @@ void unregister_scene_types() {
 	ProceduralSkyMaterial::cleanup_shader();
 	FogMaterial::cleanup_shader();
 	Trail3D::finish_shaders();
+	EnvironmentBlend::clear_rules();
 #endif // _3D_DISABLED
 
 	ParticleProcessMaterial::finish_shaders();

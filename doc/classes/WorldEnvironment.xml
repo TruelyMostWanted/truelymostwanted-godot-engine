@@ -13,6 +13,33 @@
 		<link title="3D Material Testers Demo">https://store.godotengine.org/asset/godot-foundation/material-testers-demo/</link>
 		<link title="Third Person Shooter (TPS) Demo">https://store.godotengine.org/asset/godot-foundation/third-person-shooter-demo/</link>
 	</tutorials>
+	<methods>
+		<method name="get_displayed_environment" qualifiers="const">
+			<return type="Environment" />
+			<description>
+				Returns the [Environment] that is shown now: a private copy during a change started by [method transition_to], else [member environment].
+				[b]Note:[/b] The copy is mixed in every frame, so a value written into it is lost. Do not keep it: it is no longer shown when the change ends.
+			</description>
+		</method>
+		<method name="is_transitioning" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] from a [method transition_to] that started a change until that change has ended, also while the game is paused. After a change with a duration of 0 seconds it is [code]false[/code] at once.
+			</description>
+		</method>
+		<method name="transition_to">
+			<return type="void" />
+			<param index="0" name="environment" type="Environment" />
+			<param index="1" name="transition" type="EnvironmentTransition" default="null" />
+			<description>
+				Changes the look softly from what is shown now to [param environment]. [param transition] gives the duration, the curve and the ease. With [code]null[/code] the look changes evenly within 1 second.
+				Numbers and colors mix. Lists, switches and textures change once, at half of the time. An effect that is on in one look only fades: fog, volumetric fog, glow, SSAO, SSIL and the adjustments. The files of both looks are never written.
+				[member environment] is the target from the call on, [method get_displayed_environment] returns the mixed look. If [param environment] is shown or coming already, nothing happens. During another change, the new one starts at the values of that moment. If the node has no environment, the change starts at [member World3D.fallback_environment].
+				The change stands still while the node cannot process. It goes on when the caller is freed. [signal transition_finished] is emitted at its end.
+				If [param environment] is [code]null[/code] or the node is outside the scene tree, an error is printed and nothing changes.
+			</description>
+		</method>
+	</methods>
 	<members>
 		<member name="camera_attributes" type="CameraAttributes" setter="set_camera_attributes" getter="get_camera_attributes">
 			The default [CameraAttributes] resource to use if none set on the [Camera3D].
@@ -22,6 +49,16 @@
 		</member>
 		<member name="environment" type="Environment" setter="set_environment" getter="get_environment">
 			The [Environment] resource used by this [WorldEnvironment], defining the default properties.
+			During a change started by [method transition_to], this is the look that is coming. Setting it ends the change: the new environment is shown in the same frame, and [signal transition_finished] is emitted inside the setter.
 		</member>
 	</members>
+	<signals>
+		<signal name="transition_finished">
+			<param index="0" name="environment" type="Environment" />
+			<description>
+				Emitted once when a change started by [method transition_to] has ended, with the look that is shown then. After a duration of 0 seconds it comes one frame after the call. It is also emitted when [member environment] is set during a change.
+				A change that another one takes over emits nothing, and neither does a call that starts nothing: ask [method is_transitioning] before you wait. A function that hears the signal may start the next change.
+			</description>
+		</signal>
+	</signals>
 </class>
