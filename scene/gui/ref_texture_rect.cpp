@@ -57,6 +57,16 @@ String RefTextureRect::get_texture_path() const {
 	return current.is_valid() ? current->get_path() : String();
 }
 
+// Undo in the inspector sets these back too: it also brings back a texture without a path.
+// `ADD_LINKED_PROPERTY` only links properties of one class, and `texture` belongs to TextureRect.
+PackedStringArray RefTextureRect::_get_linked_undo_properties(const String &p_property, const Variant &p_new_value) const {
+	PackedStringArray properties;
+	if (p_property == "texture_path") {
+		properties.push_back("texture");
+	}
+	return properties;
+}
+
 bool RefTextureRect::_property_can_revert(const StringName &p_name) const {
 	return p_name == "texture_path";
 }
@@ -74,7 +84,7 @@ bool RefTextureRect::_property_get_revert(const StringName &p_name, Variant &r_p
 void RefTextureRect::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_texture_path", "value"), &RefTextureRect::set_texture_path);
 	ClassDB::bind_method(D_METHOD("get_texture_path"), &RefTextureRect::get_texture_path);
+	ClassDB::bind_method(D_METHOD("_get_linked_undo_properties", "for_property", "for_value"), &RefTextureRect::_get_linked_undo_properties);
 
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "texture_path", PROPERTY_HINT_FILE_PATH, "*.png,*.jpg,*.jpeg,*.webp,*.svg,*.bmp,*.tga,*.exr,*.hdr,*.dds,*.ktx,*.ktx2,*.tres,*.res", PROPERTY_USAGE_EDITOR), "set_texture_path", "get_texture_path");
-	ADD_LINKED_PROPERTY("texture_path", "texture"); // Undo also brings back a texture without a path.
 }
