@@ -183,6 +183,9 @@ public:
 	// C++ only: the file was replaced or deleted after release_file(). Its rows are not read any more; open() reads the new file.
 	bool is_file_changed() const { return cursor ? cursor->is_file_changed() : file_changed; }
 
+	// C++ only: why the last open() or read failed (`Line 12: ...`), also after the error closed the reader.
+	String get_error_message() const { return context.error; }
+
 	TypedArray<DataLayoutColumn> get_columns() const;
 	// The column of the row keys (DataTable.key_column) the file declares, or an empty name.
 	StringName get_key_column() const { return context.key_column; }

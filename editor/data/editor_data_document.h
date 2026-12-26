@@ -48,7 +48,8 @@ class UndoRedo;
 //   read-only. MODE_EDIT: the Script tab is locked, the docks edit and the text follows.
 // - One undo history (`history_id`) for the text and the docks: Ctrl+Z, `(*)` and Save read it.
 // - Registry: one document per TextFile instance (get_for()); users keep a Ref, the last one frees it and the history goes
-//   with it. A moved file keeps its document. SQLite, binary and Parquet files and files above the document limit have none.
+//   with it. A moved file keeps its document. SQLite, binary and Parquet files and CSV and JSON files above their size limit have
+//   none.
 // - A table resource (is_table_resource(): a localization catalog, Achievements, ...) has a document without a text: its mode,
 //   history and save work as for a text file, no Script tab is locked. Without a path of its own it is saved with its scene.
 class EditorDataDocument : public RefCounted {
@@ -165,22 +166,27 @@ public:
 	// After a table edit, an undo or a redo: shows the resource's text in the open Script tab right away.
 	static void push_text(const Ref<Resource> &p_resource);
 
-	// The Project Setting with the largest file the docks read, in MiB (#823 decision of 2026-12-15); at least 1.
-	static constexpr const char *SETTING_MAX_FILE_SIZE = "data_files/docks/max_file_size_mb";
+	// The size limit of a data file (#919): one Editor Setting per format, `data_files/<format>/max_file_size_mb`, in MiB.
 	static constexpr int DEFAULT_MAX_FILE_SIZE_MB = 4;
-	// The largest file the docks read, in bytes: the Project Setting SETTING_MAX_FILE_SIZE, at most the document limit (larger
-	// files open as text only, #420).
-	static int64_t get_max_file_size();
-	// A text data file above get_max_file_size() (its kept text or its file on disk): the docks show a notice instead of reading
-	// it into a table or a tree, which would block the editor (#873).
+	// The format that decides the limit of a file: the name of the format of its ending (`JSON`, `Binary`), without one the ending.
+	static String get_limit_format_of_path(const String &p_path);
+	// The same for a resource; one that is not saved yet has the format of its class (get_format_of()).
+	static String get_limit_format_of(const Ref<Resource> &p_resource);
+	// The Editor Setting of a format; CFG has the one of INI.
+	static String get_max_file_size_setting(const String &p_format);
+	// The largest file of a format that is loaded as a whole, in bytes: its Editor Setting, at least 1 MiB; 4 MiB for a format
+	// without one.
+	static int64_t get_max_file_size(const String &p_format);
+	// A text data file above the limit of its format (its kept text or its file on disk): the docks show a notice instead of
+	// reading it into a table or a tree, which would block the editor (#873).
 	static bool is_too_large(const Ref<Resource> &p_resource);
-	// The text of the docks for a file that is too large: its limit and the Project Setting that sets it.
-	static String get_too_large_hint();
-	// A data file that has no document because of its size. The docks say so; the Script tab opens it as plain text.
+	// The text of the docks for a file that is too large: its size, its limit and the Editor Setting that sets it.
+	static String get_too_large_hint(const String &p_format, int64_t p_file_size);
+	// A data file that has no document because of its size. The docks and the Script tab say so (LargeFileNotice).
 	static bool is_above_document_limit(const String &p_path);
 	// Opened with the file on double-click in the Tables dock (#420, #823): every CSV (also a path CSV), INI files with numbered
 	// sections, a record with plain values (a table of one row), a list of records with a shared key, at least two XML elements
-	// of one tag; not .cfg and not above get_max_file_size().
+	// of one tag; not .cfg and not too large.
 	static bool can_open_automatically(const Ref<Resource> &p_resource);
 
 	// The names of `edited_in`: the docks that can switch to MODE_EDIT.
@@ -188,7 +194,7 @@ public:
 	static const StringName &tree_dock();
 
 	// True for a text file with a format (get_format_of()) that is not above the document limit, and for a table resource. False
-	// for SQLite, binary and Parquet files, large files.
+	// for SQLite, binary and Parquet files, large CSV and JSON files.
 	static bool is_supported(const Ref<Resource> &p_resource);
 	// The document of a file; created on first use. Null when !is_supported().
 	static Ref<EditorDataDocument> get_for(const Ref<Resource> &p_resource);

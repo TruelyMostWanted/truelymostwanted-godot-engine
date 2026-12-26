@@ -39,13 +39,21 @@
 #include "../json_writer.h"
 
 #include "core/io/data_layout.h"
+#include "core/io/data_mapper.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/object/message_queue.h"
+#include "core/os/os.h"
+#include "core/variant/typed_dictionary.h"
+#include "scene/main/load_request_data.h"
+#include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "tests/core/io/test_data_time_item.h"
+#include "tests/core/io/test_failed_saves.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -104,10 +112,33 @@ public:
 	PackedStringArray get_tags() const { return tags; }
 };
 
+class JsonTestNode : public Node {
+	GDCLASS(JsonTestNode, Node);
+
+	int price = 0;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_price", "value"), &JsonTestNode::set_price);
+		ClassDB::bind_method(D_METHOD("get_price"), &JsonTestNode::get_price);
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "price"), "set_price", "get_price");
+	}
+
+public:
+	static inline int alive = 0;
+
+	void set_price(int p_value) { price = p_value; }
+	int get_price() const { return price; }
+
+	JsonTestNode() { alive++; }
+	~JsonTestNode() { alive--; }
+};
+
 static void register_test_classes() {
 	static bool registered = false;
 	if (!registered) {
 		GDREGISTER_CLASS(JsonTestItem);
+		GDREGISTER_CLASS(JsonTestNode);
 		registered = true;
 	}
 }
@@ -494,6 +525,50 @@ TEST_CASE("[JSONSerializer] A layout file keeps the column key type and loads ba
 	CHECK(none->get_error() == ERR_FILE_NOT_FOUND);
 }
 
+// ---- Requests: the data job of LoadRequest (#2522) ----
+
+static void next_frame() {
+	if (SceneTree *tree = SceneTree::get_singleton()) {
+		tree->emit_signal(SNAME("process_frame"));
+	}
+	MessageQueue::get_singleton()->flush();
+}
+
+// Frames until the request ends. Returns how many different values its progress had before 1.0.
+static int wait_for_request(const Ref<LoadRequest> &p_request) {
+	int steps = 0;
+	float ratio = p_request->get_ratio();
+	const uint64_t start = OS::get_singleton()->get_ticks_msec();
+	while (p_request->is_running() && OS::get_singleton()->get_ticks_msec() - start < 60000) {
+		next_frame();
+		const float now = p_request->get_ratio();
+		CHECK(now >= ratio);
+		steps += now > ratio && now < 1.0f ? 1 : 0;
+		ratio = now;
+		OS::get_singleton()->delay_usec(100);
+	}
+	REQUIRE_FALSE(p_request->is_running());
+	return steps;
+}
+
+// The steps of a build without threads; the worker again at the end.
+struct NoWorker {
+	NoWorker() { DataRequests::set_use_worker(false); }
+	~NoWorker() {
+#ifdef THREADS_ENABLED
+		DataRequests::set_use_worker(true);
+#endif
+	}
+};
+
+static Array make_records(int p_count) {
+	Array records;
+	for (int i = 0; i < p_count; i++) {
+		records.push_back(Dictionary{ { "id", i }, { "name", vformat("Item number %d with a longer name", i) }, { "tags", Array{ "melee", "metal" } } });
+	}
+	return records;
+}
+
 TEST_CASE("[JSONDeserializer] request_ reads a typed array and reports the result") {
 	register_test_classes();
 	SceneTree *tree = SceneTree::get_singleton();
@@ -509,9 +584,343 @@ TEST_CASE("[JSONDeserializer] request_ reads a typed array and reports the resul
 	TypedArray<JsonTestItem> target;
 	Ref<LoadRequest> request = JSONDeserializer::request_deserialize_from_file_into(path, target);
 	REQUIRE(request.is_valid());
+	wait_for_request(request); // Works without a SceneTree too, but never ends inside the call.
 	REQUIRE(request->get_result().is_valid());
 	CHECK(request->get_result()->is_ok());
 	CHECK(target.size() == 2);
+	DirAccess::remove_file_or_error(path);
+}
+
+TEST_CASE("[SceneTree][JSON] Request: 100,000 records keep their order, the progress rises in steps (REQ-12, REQ-13, REQ-14)") {
+	const String path = TestUtils::get_temp_path("json_request_large.json");
+	const Array records = make_records(100000);
+	const Ref<LoadRequest> save = JSONSerializer::request_serialize_to_file(path, records);
+	CHECK(save->get_kind() == LoadRequest::KIND_DATA_WRITE);
+	CHECK(save->get_total_count() == 100000);
+	CHECK(wait_for_request(save) > 1);
+	CHECK(save->is_finished());
+	CHECK(save->get_completed_count() == 100000);
+
+	Array target;
+	const Ref<LoadRequest> load = JSONDeserializer::request_deserialize_from_file_into(path, target);
+	CHECK(load->get_kind() == LoadRequest::KIND_DATA_READ);
+	CHECK(wait_for_request(load) > 1);
+	CHECK(load->is_finished());
+	CHECK(load->get_total_count() == 100000);
+	CHECK(target == records);
+	DirAccess::remove_file_or_error(path);
+}
+
+TEST_CASE("[SceneTree][JSON] Request: the values of the start are saved, objects build on both threads (REQ-23)") {
+	register_test_classes();
+	const String path = TestUtils::get_temp_path("json_request_objects.json");
+	for (int mode = 0; mode < 3; mode++) {
+		CAPTURE(mode); // 0: no threads, 1: worker, 2: also builds on the worker.
+#ifndef THREADS_ENABLED
+		if (mode > 0) {
+			break;
+		}
+#endif
+		DataRequests::set_use_worker(mode > 0);
+		TypedArray<JsonTestItem> items;
+		for (int i = 0; i < 2000; i++) {
+			items.push_back(make_item(vformat("item %d", i), i, i % 3));
+		}
+		const Ref<LoadRequest> save = JSONSerializer::request_serialize_to_file(path, items);
+		Ref<JsonTestItem>(items[1999])->set_price(-1); // Too late for the file.
+		items.clear();
+		wait_for_request(save);
+		CHECK(save->is_finished());
+		CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+
+		Ref<JSONOptions> options;
+		options.instantiate();
+		options->set_build_on_worker(mode == 2);
+		TypedArray<JsonTestItem> target;
+		target.push_back(make_item("old", 0, 0));
+		const Ref<LoadRequest> load = JSONDeserializer::request_deserialize_from_file_into(path, target, options);
+		CHECK(target.size() == 1); // Set in the last step.
+		wait_for_request(load);
+		CHECK(load->is_finished());
+		REQUIRE(target.size() == 2000);
+		bool in_order = true;
+		for (int i = 0; i < 2000; i++) {
+			const Ref<JsonTestItem> item = target[i];
+			in_order = in_order && item.is_valid() && item->get_price() == i && item->get_rarity() == i % 3;
+		}
+		CHECK(in_order);
+	}
+#ifdef THREADS_ENABLED
+	DataRequests::set_use_worker(true);
+#endif
+	DirAccess::remove_file_or_error(path);
+}
+
+// A converter that returns a dictionary the game keeps.
+inline Dictionary shared_values;
+inline Variant shared_to_values(const Variant &p_item) {
+	return shared_values;
+}
+inline Variant shared_from_values(const Variant &p_values) {
+	return Variant();
+}
+
+TEST_CASE("[SceneTree][JSON] Request: a dictionary of a converter is copied too (REQ-23)") {
+	register_test_classes();
+	const String path = TestUtils::get_temp_path("json_request_converter.json");
+	DataMapper *mapper = DataMapper::get_singleton();
+	REQUIRE(mapper->register_converter("JsonTestItem", callable_mp_static(&shared_to_values), callable_mp_static(&shared_from_values)) == OK);
+	shared_values["price"] = 1;
+	DataRequests::set_use_worker(false); // Nothing is written before the next frame.
+	const Ref<LoadRequest> save = JSONSerializer::request_serialize_to_file(path, make_item("shared", 0, 0));
+	shared_values["price"] = 2; // Too late for the file.
+	wait_for_request(save);
+#ifdef THREADS_ENABLED
+	DataRequests::set_use_worker(true);
+#endif
+	CHECK(mapper->unregister_converter("JsonTestItem"));
+	shared_values = Dictionary(); // Freed before the engine ends.
+	CHECK(save->is_finished());
+	CHECK(read_file(path).contains("\"price\": 1"));
+	DirAccess::remove_file_or_error(path);
+}
+
+TEST_CASE("[SceneTree][JSON] Request: a named entry, one object and a dictionary of objects") {
+	register_test_classes();
+	const String path = TestUtils::get_temp_path("json_request_named.json");
+	write_file(path, "{ \"before\": [1, 2], \"items\": [\"old\"], \"after\": { \"k\": \"v\" } }");
+	const Ref<LoadRequest> save = JSONSerializer::request_serialize_to_file(path, Array{ 5, 6 }, named("items"));
+	wait_for_request(save);
+	CHECK(save->is_finished());
+	CHECK(read_file(path).contains("\"before\": [1, 2]"));
+	CHECK(read_file(path).contains("\"after\": { \"k\": \"v\" }"));
+	TypedArray<int> numbers;
+	wait_for_request(JSONDeserializer::request_deserialize_from_file_into(path, numbers, named("items")));
+	REQUIRE(numbers.size() == 2);
+	CHECK(int(numbers[1]) == 6);
+
+	wait_for_request(JSONSerializer::request_serialize_to_file(path, make_item("solo", 7, 1)));
+	Ref<JsonTestItem> item = make_item("old", 0, 0);
+	const Ref<LoadRequest> load = JSONDeserializer::request_deserialize_from_file_into(path, item);
+	wait_for_request(load);
+	CHECK(load->is_finished());
+	CHECK(item->get_item_name() == "solo");
+	CHECK(item->get_price() == 7);
+
+	write_file(path, "{ \"a\": { \"price\": 3 }, \"b\": { \"price\": 4 } }");
+	TypedDictionary<String, JsonTestItem> by_name;
+	wait_for_request(JSONDeserializer::request_deserialize_from_file_into(path, by_name));
+	REQUIRE(by_name.size() == 2);
+	CHECK(Ref<JsonTestItem>(by_name["b"])->get_price() == 4);
+	DirAccess::remove_file_or_error(path);
+}
+
+TEST_CASE("[SceneTree][JSON] Request: cancel leaves the target and the old file as they were (REQ-18, REQ-20, REQ-43)") {
+	register_test_classes();
+	const NoWorker no_worker; // The first frame does a part of the work, for certain.
+	const String path = TestUtils::get_temp_path("json_request_cancel.json");
+	REQUIRE(JSONSerializer::serialize_to_file(path, make_records(20000)) == OK);
+	const String old_text = read_file(path);
+
+	Array list = { 7 };
+	Ref<LoadRequest> request = JSONDeserializer::request_deserialize_from_file_into(path, list);
+	request->set_frame_budget_msec(1);
+	for (int frame = 0; frame < 100 && request->get_completed_count() == 0; frame++) {
+		next_frame(); // Reading the first block may take the whole budget.
+	}
+	CHECK(request->is_running());
+	CHECK(request->get_completed_count() > 0);
+	request->cancel();
+	next_frame();
+	CHECK(request->get_state() == LoadRequest::STATE_CANCELED);
+	CHECK(list == Array{ 7 });
+
+	request = JSONSerializer::request_serialize_to_file(path, make_records(20000));
+	request->set_frame_budget_msec(1);
+	next_frame();
+	CHECK(request->is_running());
+	CHECK(request->get_completed_count() > 0);
+	CHECK(FileAccess::exists(path + ".tmp"));
+	request->cancel();
+	next_frame();
+	CHECK(request->get_state() == LoadRequest::STATE_CANCELED);
+	CHECK(read_file(path) == old_text);
+	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+
+	write_file(path, "{ \"item_name\": \"new\", \"price\": 9 }");
+	Dictionary dictionary = { { "k", 1 } };
+	Ref<JsonTestItem> item = make_item("old", 1, 0);
+	const Ref<LoadRequest> into_dictionary = JSONDeserializer::request_deserialize_from_file_into(path, dictionary);
+	const Ref<LoadRequest> into_object = JSONDeserializer::request_deserialize_from_file_into(path, item);
+	into_dictionary->cancel();
+	into_object->cancel();
+	next_frame();
+	next_frame();
+	CHECK(dictionary == Dictionary{ { "k", 1 } });
+	CHECK(item->get_item_name() == "old");
+	CHECK(item->get_price() == 1);
+	DirAccess::remove_file_or_error(path);
+}
+
+TEST_CASE("[SceneTree][JSON] Request: a load that fails names the line and leaves the target as it was (REQ-19, REQ-28, REQ-36, REQ-43)") {
+	register_test_classes();
+	const String path = TestUtils::get_temp_path("json_request_broken.json");
+	TypedArray<JsonTestItem> list;
+	list.push_back(make_item("old", 1, 0));
+	const auto load = [&](const Variant &p_target) {
+		const Ref<LoadRequest> request = JSONDeserializer::request_deserialize_from_file_into(path, p_target);
+		ERR_PRINT_OFF;
+		wait_for_request(request);
+		ERR_PRINT_ON;
+		CHECK(request->get_state() == LoadRequest::STATE_FAILED);
+		REQUIRE(request->get_result().is_valid());
+		return request->get_result();
+	};
+
+	write_file(path, "[\n{ \"price\": 1 },\n{ \"price\": }\n]");
+	Ref<DataResult> result = load(list);
+	CHECK(result->get_error() == ERR_PARSE_ERROR);
+	CHECK(result->get_error_line() == 3);
+
+	// A value that does not fit, behind a record of three lines.
+	write_file(path, "[\n{\n\"price\": 1\n},\n{ \"price\": \"many\" },\n{ \"price\": 3 }\n]");
+	result = load(list);
+	CHECK(result->get_error() == ERR_INVALID_DATA);
+	CHECK(result->get_error_line() == 5);
+	CHECK(result->get_error_variable() == "price");
+	result = JSONDeserializer::try_deserialize_from_file_into(path, list);
+	CHECK(result->get_error_line() == 5);
+
+	// The file holds a list, the target is one object.
+	Ref<JsonTestItem> item = make_item("old", 1, 0);
+	CHECK(load(item)->get_error_message().contains("holds a list"));
+	CHECK(JSONDeserializer::try_deserialize_from_file_into(path, item)->get_error_message().contains("holds a list"));
+	CHECK(JSONDeserializer::try_deserialize_from_file(path, "JsonTestItem")->get_error_message().contains("holds a list"));
+
+	// The name fits and the price does not: the name goes back.
+	write_file(path, "{ \"item_name\": \"new\", \"price\": \"many\" }");
+	result = load(item);
+	CHECK(result->get_error() == ERR_INVALID_DATA);
+	CHECK(result->get_error_line() == 1);
+	CHECK(result->get_error_variable() == "price");
+	CHECK(item->get_item_name() == "old");
+	CHECK(item->get_price() == 1);
+	CHECK(load(list)->get_error() == ERR_INVALID_DATA); // One object, no list.
+	TypedDictionary<String, int> dictionary;
+	dictionary["k"] = 1;
+	CHECK(load(dictionary)->get_error() == ERR_INVALID_DATA);
+	CHECK(dictionary.size() == 1);
+	CHECK(dictionary.has("k"));
+
+	DirAccess::remove_file_or_error(path);
+	CHECK(load(list)->get_error() == ERR_FILE_NOT_FOUND);
+	REQUIRE(list.size() == 1);
+	CHECK(Ref<JsonTestItem>(list[0])->get_item_name() == "old");
+}
+
+TEST_CASE("[SceneTree][JSON] Request: the nodes of a typed dictionary are freed when the load fails or is canceled") {
+	register_test_classes();
+	const String path = TestUtils::get_temp_path("json_request_nodes.json");
+	TypedDictionary<String, JsonTestNode> by_name;
+
+	write_file(path, "{ \"a\": { \"price\": 1 }, \"b\": { \"price\": 2 }, \"c\": { \"price\": \"many\" } }");
+	const Ref<LoadRequest> failed = JSONDeserializer::request_deserialize_from_file_into(path, by_name);
+	ERR_PRINT_OFF;
+	wait_for_request(failed);
+	ERR_PRINT_ON;
+	CHECK(failed->get_state() == LoadRequest::STATE_FAILED);
+	REQUIRE(failed->get_result().is_valid());
+	CHECK(failed->get_result()->get_error_line() == 1);
+	CHECK(failed->get_result()->get_error_variable() == "[c].price");
+	CHECK(by_name.is_empty());
+	CHECK(JsonTestNode::alive == 0);
+
+	// A load that ends well keeps its nodes, in the order of the file.
+	write_file(path, "{ \"b\": { \"price\": 1 }, \"a\": { \"price\": 2 } }");
+	const Ref<LoadRequest> done = JSONDeserializer::request_deserialize_from_file_into(path, by_name);
+	wait_for_request(done);
+	CHECK(done->is_finished());
+	CHECK(JsonTestNode::alive == 2);
+	REQUIRE(by_name.size() == 2);
+	CHECK(by_name.keys() == Array{ "b", "a" });
+	for (const Variant &value : by_name.values()) {
+		JsonTestNode *node = Object::cast_to<JsonTestNode>(value);
+		REQUIRE(node != nullptr);
+		CHECK(node->get_price() > 0);
+		memdelete(node);
+	}
+	by_name.clear();
+
+	const NoWorker no_worker; // The cancel comes in the middle of the build, for certain.
+	Dictionary entries;
+	for (int i = 0; i < 20000; i++) {
+		entries[vformat("node_%d", i)] = Dictionary{ { "price", i } };
+	}
+	REQUIRE(JSONSerializer::serialize_to_file(path, entries) == OK);
+	const Ref<LoadRequest> canceled = JSONDeserializer::request_deserialize_from_file_into(path, by_name);
+	canceled->set_frame_budget_msec(1);
+	for (int frame = 0; frame < 100 && JsonTestNode::alive == 0; frame++) {
+		next_frame(); // Reading the file may take the whole budget.
+	}
+	CHECK(canceled->is_running());
+	CHECK(JsonTestNode::alive > 0);
+	canceled->cancel();
+	next_frame();
+	CHECK(canceled->get_state() == LoadRequest::STATE_CANCELED);
+	CHECK(by_name.is_empty());
+	CHECK(JsonTestNode::alive == 0);
+	DirAccess::remove_file_or_error(path);
+}
+
+TEST_CASE("[SceneTree][JSON] Request: a save that fails halfway leaves the old file and says why (REQ-21)") {
+	const String path = TestUtils::get_temp_path("json_request_failed_save.json");
+	write_file(path, "[1, 2, 3]");
+	Array deep;
+	for (int i = 0; i < 520; i++) {
+		deep = Array{ Variant(deep) };
+	}
+	Array records = make_records(10);
+	records.push_back(deep);
+	const Ref<LoadRequest> save = JSONSerializer::request_serialize_to_file(path, records);
+	ERR_PRINT_OFF;
+	wait_for_request(save);
+	ERR_PRINT_ON;
+	CHECK(save->get_state() == LoadRequest::STATE_FAILED);
+	REQUIRE(save->get_result().is_valid());
+	CHECK(save->get_result()->get_error() == ERR_INVALID_DATA);
+	CHECK(save->get_result()->get_error_message().contains("nested deeper"));
+	CHECK(read_file(path) == "[1, 2, 3]");
+	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+	DirAccess::remove_file_or_error(path);
+}
+
+TEST_CASE("[SceneTree][JSON] Request: a save keeps values nested deeper than 100 levels (REQ-23)") {
+	const String path = TestUtils::get_temp_path("json_request_deep.json");
+	Variant deep = "end";
+	for (int i = 0; i < 300; i++) {
+		deep = i % 2 == 0 ? Variant(Array{ deep }) : Variant(Dictionary{ { "a", deep } });
+	}
+	const Array records = { deep };
+	const Ref<LoadRequest> save = JSONSerializer::request_serialize_to_file(path, records);
+	wait_for_request(save);
+	CHECK(save->is_finished());
+	CHECK(read_file(path).strip_edges() == JSONSerializer::serialize(records).strip_edges());
+	DirAccess::remove_file_or_error(path);
+}
+
+TEST_CASE("[SceneTree][JSON] Request: a direct save of the same file is busy (REQ-48)") {
+	const String path = TestUtils::get_temp_path("json_request_busy.json");
+	const Ref<LoadRequest> save = JSONSerializer::request_serialize_to_file(path, Array{ 1, 2 });
+	ERR_PRINT_OFF;
+	CHECK(JSONSerializer::serialize_to_file(path, Array{ 3 }) == ERR_BUSY);
+	ERR_PRINT_ON;
+	CHECK(JSONSerializer::try_serialize_to_file(path, Array{ 3 })->get_error() == ERR_BUSY);
+	CHECK(JSONWriter::open(path)->write_record(3) == ERR_BUSY);
+	wait_for_request(save);
+	CHECK(save->is_finished());
+	CHECK(read_file(path) == "[\n\t1,\n\t2\n]\n");
+	CHECK(JSONSerializer::serialize_to_file(path, Array{ 3 }) == OK);
+	CHECK(read_file(path) == "[\n\t3\n]\n");
 	DirAccess::remove_file_or_error(path);
 }
 
@@ -700,6 +1109,12 @@ TEST_CASE("[JSONReader] A record with more keys than the key cache holds, and an
 	CHECK(broken->get_result()->get_error_variable() == "a");
 }
 
+TEST_CASE("[JSONWriter] A save that fails leaves the old file as it was") {
+	TestFailedSaves::check_failed_writer("failed_save.json", Dictionary{ { "id", 1 }, { "name", "sword" } }, [](const String &p_path) {
+		return JSONWriter::open(p_path);
+	});
+}
+
 TEST_CASE("[JSONSerializer] A TimeSpan and a DateTime of an object round-trip as text") {
 	const String text = JSONSerializer::serialize(DataTimeItem::create_records());
 	CHECK(text.contains("\"wait\": \"-02:00:00\""));
@@ -707,6 +1122,85 @@ TEST_CASE("[JSONSerializer] A TimeSpan and a DateTime of an object round-trip as
 	TypedArray<DataTimeItem> back;
 	CHECK(JSONDeserializer::deserialize_into(text, back) == OK);
 	CHECK(DataTimeItem::are_records(back));
+}
+
+// A converter that returns an object of another class.
+inline Variant wrong_from_values(const Variant &p_values) {
+	return Ref<RefCounted>(memnew(RefCounted));
+}
+
+TEST_CASE("[SceneTree][JSON] A converter of another class fails and leaves the target, also with as many values as before (REQ-19)") {
+	register_test_classes();
+	const String path = TestUtils::get_temp_path("wrong_class.json");
+	DataMapper *mapper = DataMapper::get_singleton();
+	REQUIRE(mapper->register_converter("JsonTestItem", callable_mp_static(&shared_to_values), callable_mp_static(&wrong_from_values)) == OK);
+	const Ref<JsonTestItem> old = memnew(JsonTestItem);
+	TypedArray<JsonTestItem> list;
+	list.push_back(old);
+	TypedDictionary<String, JsonTestItem> by_name;
+	by_name["a"] = old;
+	ERR_PRINT_OFF;
+	TestFailedSaves::store_text(path, "[{\"price\": 1}]");
+	CHECK(JSONDeserializer::try_deserialize_from_file_into(path, list)->get_error() == ERR_INVALID_DATA);
+	Ref<LoadRequest> request = JSONDeserializer::request_deserialize_from_file_into(path, list);
+	wait_for_request(request);
+	CHECK(request->get_error() == ERR_INVALID_DATA);
+	TestFailedSaves::store_text(path, "{\"a\": {\"price\": 1}}");
+	CHECK(JSONDeserializer::try_deserialize_from_file_into(path, by_name)->get_error() == ERR_INVALID_DATA);
+	request = JSONDeserializer::request_deserialize_from_file_into(path, by_name);
+	wait_for_request(request);
+	CHECK(request->get_error() == ERR_INVALID_DATA);
+	ERR_PRINT_ON;
+	CHECK(mapper->unregister_converter("JsonTestItem"));
+	REQUIRE(list.size() == 1);
+	CHECK(list[0] == Variant(old));
+	REQUIRE(by_name.size() == 1);
+	CHECK(by_name["a"] == Variant(old));
+	DirAccess::remove_absolute(path);
+}
+
+// The errors printed while it is alive.
+struct ErrorCollector {
+	Vector<String> errors;
+	ErrorHandlerList handler;
+
+	static void collect(void *p_self, const char *, const char *, int, const char *p_error, const char *p_message, bool, ErrorHandlerType) {
+		static_cast<ErrorCollector *>(p_self)->errors.push_back(String::utf8(p_message && *p_message ? p_message : p_error)); // The text a person reads, not the condition of ERR_FAIL_COND_MSG().
+	}
+	ErrorCollector() {
+		handler.errfunc = collect;
+		handler.userdata = this;
+		add_error_handler(&handler);
+		ERR_PRINT_OFF;
+	}
+	~ErrorCollector() {
+		ERR_PRINT_ON;
+		remove_error_handler(&handler);
+	}
+};
+
+TEST_CASE("[SceneTree][JSON] Request: the texts of an error in the Debugger (REQ-19, REQ-26)") {
+	const String path = TestUtils::get_temp_path("json_request_texts.json");
+	TestFailedSaves::store_text(path, "[\n{\"price\": 1}\n{\"price\": 2}]");
+	DataRequests::set_use_worker(false); // The save below still runs when the direct one comes.
+	Array target;
+	Vector<String> errors;
+	{
+		const ErrorCollector console;
+		const Ref<LoadRequest> load = JSONDeserializer::request_deserialize_from_file_into(path, target);
+		load->set_frame_budget_msec(-5);
+		wait_for_request(load);
+		const Ref<LoadRequest> save = JSONSerializer::request_serialize_to_file(path, Array{ 1 });
+		CHECK(JSONSerializer::try_serialize_to_file(path, Array{ 2 })->get_error_message() == vformat("Saving \"%s\" failed: a background save writes this file. Use request_serialize_to_file(), it waits.", path));
+		wait_for_request(save);
+		errors = console.errors;
+	}
+#ifdef THREADS_ENABLED
+	DataRequests::set_use_worker(true);
+#endif
+	CHECK(errors.has("frame_budget_msec cannot be negative (-5)."));
+	CHECK_MESSAGE(errors.has(vformat("Loading \"%s\" failed in line 3: expected a comma or a closing bracket. The target was not changed.", path)), String("\n").join(errors));
+	DirAccess::remove_absolute(path);
 }
 
 } // namespace TestJSONModule

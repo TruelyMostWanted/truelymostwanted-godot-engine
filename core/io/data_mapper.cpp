@@ -60,6 +60,9 @@ struct DataMapper::Context {
 	Error error = OK;
 	String message;
 	String variable;
+	bool converters = true; // False: an object is made without the converter of its class.
+	bool needs_copy = false; // See `to_values_for_save()`.
+	int depth = 0; // Of `_to_plain()`.
 	LocalVector<ObjectID> stack;
 	HashMap<String, int> warning_counts;
 	LocalVector<String> warning_order;
@@ -101,6 +104,19 @@ struct DataMapper::Context {
 		}
 		return warnings;
 	}
+};
+
+// One level of `_to_plain()`. Close to the limit the values are copied: the copy refuses what is nested too deep.
+struct ToPlainLevel {
+	int &depth;
+
+	ToPlainLevel(int &r_depth, bool &r_needs_copy) :
+			depth(r_depth) {
+		if (++depth > Variant::MAX_RECURSION_DEPTH - 3) { // The parts of a Transform3D are up to three levels.
+			r_needs_copy = true;
+		}
+	}
+	~ToPlainLevel() { depth--; }
 };
 
 struct DataMapper::TypeSpec {
@@ -931,6 +947,9 @@ bool DataMapper::_find_converter(const Ref<Script> &p_script, const StringName &
 		native = script->get_instance_base_type();
 		script = script->get_base_script();
 	}
+	if (!ClassDB::class_exists(native)) {
+		return false; // A class of a script that has no global name.
+	}
 	for (StringName c = native; c != StringName(); c = ClassDB::get_parent_class(c)) {
 		const Converter *found = native_converters.getptr(c);
 		if (found != nullptr) {
@@ -946,8 +965,23 @@ bool DataMapper::_find_object_converter(const Object *p_object, Converter &r_con
 	return _find_converter(script, p_object->get_class_name(), r_converter);
 }
 
+static Ref<Script> _load_global_script(const StringName &p_class) {
+	if (p_class == StringName() || ClassDB::class_exists(p_class) || !ScriptServer::is_global_class(p_class)) {
+		return Ref<Script>();
+	}
+	return ResourceLoader::load(ScriptServer::get_global_class_path(p_class), Script::get_class_static());
+}
+
 bool DataMapper::_find_spec_converter(const TypeSpec &p_spec, Converter &r_converter) const {
-	return _find_converter(p_spec.script, p_spec.class_name, r_converter);
+	{
+		RWLockRead read(lock);
+		if (native_converters.is_empty() && script_converters.is_empty()) {
+			return false;
+		}
+	}
+	// A variable names a script class only by its name (#919).
+	const Ref<Script> script = p_spec.script.is_valid() ? p_spec.script : _load_global_script(p_spec.class_name);
+	return _find_converter(script, p_spec.class_name, r_converter);
 }
 
 Error DataMapper::_get_converter_key(const Variant &p_type, Ref<Script> &r_script, StringName &r_native) const {
@@ -1174,6 +1208,7 @@ Variant DataMapper::_object_to_plain(Object *p_object, Context &p_context, const
 	}
 	Converter converter;
 	if (_find_object_converter(p_object, converter)) {
+		p_context.needs_copy = true; // It may return a dictionary the game still uses.
 		p_context.stack.push_back(id);
 		Variant result = _call_converter(converter.to_values, Variant(p_object), p_context, p_path);
 		p_context.stack.resize(p_context.stack.size() - 1);
@@ -1253,6 +1288,7 @@ static bool _dm_is_simple_list(const Array &p_list) {
 }
 
 Variant DataMapper::_to_plain(const Variant &p_value, const PropertyInfo *p_info, Context &p_context, const String &p_path, const Vector<String> &p_selection) const {
+	const ToPlainLevel level(p_context.depth, p_context.needs_copy);
 	const Variant::Type type = p_value.get_type();
 	switch (type) {
 		case Variant::NIL:
@@ -1445,13 +1481,6 @@ static void _make_spec(const PropertyInfo &p_info, const Variant &p_current, Var
 	}
 }
 
-static Ref<Script> _load_global_script(const StringName &p_class) {
-	if (p_class == StringName() || ClassDB::class_exists(p_class) || !ScriptServer::is_global_class(p_class)) {
-		return Ref<Script>();
-	}
-	return ResourceLoader::load(ScriptServer::get_global_class_path(p_class), Script::get_class_static());
-}
-
 Variant DataMapper::_object_from_plain(const Variant &p_values, const TypeSpec &p_spec, Context &p_context, const String &p_path, const Vector<String> &p_selection) const {
 	if (p_values.get_type() == Variant::NIL) {
 		return Variant();
@@ -1474,7 +1503,7 @@ Variant DataMapper::_object_from_plain(const Variant &p_values, const TypeSpec &
 		return node;
 	}
 	Converter converter;
-	if (_find_spec_converter(p_spec, converter)) {
+	if (p_context.converters && _find_spec_converter(p_spec, converter)) {
 		return _call_converter(converter.from_values, p_values, p_context, p_path);
 	}
 	if (p_values.get_type() == Variant::STRING || p_values.get_type() == Variant::STRING_NAME) {
@@ -1809,6 +1838,10 @@ Variant DataMapper::_from_plain(const Variant &p_values, const TypeSpec &p_spec,
 					return Variant();
 				}
 				out.push_back(converted);
+				if (out.size() == i) { // An object of another class, from a converter.
+					p_context.fail(ERR_INVALID_DATA, "The value does not fit the type of the list.", _index_path(p_path, i));
+					return Variant();
+				}
 			}
 			return out;
 		}
@@ -1836,7 +1869,10 @@ Variant DataMapper::_from_plain(const Variant &p_values, const TypeSpec &p_spec,
 				if (p_context.failed()) {
 					return Variant();
 				}
-				out[converted_key] = converted;
+				if (!out.set(converted_key, converted)) { // An object of another class, from a converter.
+					p_context.fail(ERR_INVALID_DATA, "The value does not fit the type of the dictionary.", key_path);
+					return Variant();
+				}
 			}
 			return out;
 		}
@@ -2176,13 +2212,16 @@ bool DataMapper::_resolve_type(const Variant &p_type, TypeSpec &r_spec, Context 
 	return false;
 }
 
-Ref<DataResult> DataMapper::_run_to_values(const Variant &p_value, const Ref<DataMapperOptions> &p_options) const {
+Ref<DataResult> DataMapper::_run_to_values(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool *r_needs_copy) const {
 	Context context;
 	_init_context(context, p_options);
 	if (context.settings.holder == nullptr && p_value.get_type() == Variant::OBJECT) {
 		context.settings.holder = p_value;
 	}
 	const Variant values = _to_plain(p_value, nullptr, context, "", context.root_selection);
+	if (r_needs_copy != nullptr) {
+		*r_needs_copy = context.needs_copy;
+	}
 	Ref<DataResult> result;
 	result.instantiate();
 	_finish(context, values, result.ptr());
@@ -2198,6 +2237,20 @@ Ref<DataResult> DataMapper::_run_from_values(const Variant &p_values, const Vari
 	Variant value;
 	if (_resolve_type(p_type, spec, context)) {
 		value = _from_plain(p_values, spec, context, "", context.root_selection);
+	}
+	_finish(context, value, result.ptr());
+	return result;
+}
+
+Ref<DataResult> DataMapper::try_make_object(const Variant &p_type) const {
+	Context context;
+	context.converters = false;
+	Ref<DataResult> result;
+	result.instantiate();
+	TypeSpec spec;
+	Variant value;
+	if (_resolve_type(p_type, spec, context)) {
+		value = _from_plain(Dictionary(), spec, context, "", Vector<String>());
 	}
 	_finish(context, value, result.ptr());
 	return result;
@@ -2267,6 +2320,10 @@ Variant DataMapper::to_values(const Variant &p_value, const Ref<DataMapperOption
 
 Ref<DataResult> DataMapper::try_to_values(const Variant &p_value, const Ref<DataMapperOptions> &p_options) const {
 	return _run_to_values(p_value, p_options);
+}
+
+Ref<DataResult> DataMapper::to_values_for_save(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool &r_needs_copy) const {
+	return _run_to_values(p_value, p_options, &r_needs_copy);
 }
 
 Variant DataMapper::from_values(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options) const {

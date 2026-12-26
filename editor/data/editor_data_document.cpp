@@ -30,7 +30,6 @@
 
 #include "editor_data_document.h"
 
-#include "core/config/project_settings.h"
 #include "core/io/data_table.h"
 #include "core/io/data_table_codec.h"
 #include "core/io/data_table_load_task.h"
@@ -51,6 +50,7 @@
 #include "editor/gui/editor_toaster.h"
 #include "editor/script/script_editor_base.h"
 #include "editor/script/script_editor_plugin.h"
+#include "editor/settings/editor_settings.h"
 #include "scene/gui/dialogs.h"
 #include "scene/gui/text_edit.h"
 #include "scene/scene_string_names.h"
@@ -300,28 +300,45 @@ void EditorDataDocument::push_text(const Ref<Resource> &p_resource) {
 	}
 }
 
-int64_t EditorDataDocument::get_max_file_size() {
-	const ProjectSettings *settings = ProjectSettings::get_singleton();
-	const int megabytes = settings && settings->has_setting(SETTING_MAX_FILE_SIZE) ? int(settings->get_setting(SETTING_MAX_FILE_SIZE)) : DEFAULT_MAX_FILE_SIZE_MB;
-	const int64_t limit = int64_t(MAX(megabytes, 1)) * 1024 * 1024;
-	// Above the document limit a file gets no EditorDataDocument, so the docks could not even say it is too large.
-	const int64_t document_limit = DataTableLoadTask::get_document_limit();
-	return document_limit > 0 ? MIN(limit, document_limit) : limit;
+String EditorDataDocument::get_limit_format_of_path(const String &p_path) {
+	const EditorDataFormats *formats = EditorDataFormats::get_singleton();
+	const Ref<EditorDataFormat> format = formats ? formats->get_format_for_file(p_path) : Ref<EditorDataFormat>();
+	return format.is_valid() ? format->get_format_name() : p_path.get_extension();
 }
 
-String EditorDataDocument::get_too_large_hint() {
-	const int64_t limit = get_max_file_size();
-	const int64_t document_limit = DataTableLoadTask::get_document_limit();
-	// The smaller one of two settings counts: raising the other one would change nothing.
-	const String setting = document_limit > 0 && document_limit <= limit ? String("filesystem/data_tables/document_limit_mb") : String(SETTING_MAX_FILE_SIZE);
-	return vformat(TTR("The docks show files up to %s (Project Setting \"%s\"). Edit the file in the script editor, split it into smaller files, or raise the setting."), String::humanize_size(limit), setting);
+String EditorDataDocument::get_limit_format_of(const Ref<Resource> &p_resource) {
+	const Ref<EditorDataFormat> format = get_format_of(p_resource);
+	return format.is_valid() ? format->get_format_name() : get_limit_format_of_path(get_path_of(p_resource.ptr()));
+}
+
+String EditorDataDocument::get_max_file_size_setting(const String &p_format) {
+	const String format = p_format.to_lower();
+	return vformat("data_files/%s/max_file_size_mb", format == "cfg" ? String("ini") : format);
+}
+
+int64_t EditorDataDocument::get_max_file_size(const String &p_format) {
+	const EditorSettings *settings = EditorSettings::get_singleton();
+	const String setting = get_max_file_size_setting(p_format);
+	const int megabytes = settings && settings->has_setting(setting) ? int(settings->get_setting(setting)) : DEFAULT_MAX_FILE_SIZE_MB;
+	return int64_t(MAX(megabytes, 1)) * 1024 * 1024;
+}
+
+String EditorDataDocument::get_too_large_hint(const String &p_format, int64_t p_file_size) {
+	const String size = String::humanize_size(p_file_size);
+	const String limit = String::humanize_size(get_max_file_size(p_format));
+	const String setting = get_max_file_size_setting(p_format);
+	const EditorSettings *settings = EditorSettings::get_singleton();
+	if (settings && !settings->has_setting(setting)) { // A format of a plugin: no setting to name.
+		return vformat(TTR("The file has %s, the docks show files up to %s. Edit the file in the script editor or split it into smaller files."), size, limit);
+	}
+	return vformat(TTR("The file has %s, the docks show files up to %s (Editor Setting \"%s\"). Edit the file in the script editor, split it into smaller files, or raise the setting."), size, limit, setting);
 }
 
 bool EditorDataDocument::is_too_large(const Ref<Resource> &p_resource) {
 	if (!is_text_resource(p_resource.ptr())) {
 		return false;
 	}
-	const int64_t limit = get_max_file_size();
+	const int64_t limit = get_max_file_size(get_limit_format_of(p_resource));
 	if (get_text_of(p_resource.ptr()).length() > limit) {
 		return true;
 	}
@@ -484,7 +501,8 @@ const StringName &EditorDataDocument::tree_dock() {
 	return name;
 }
 
-// A text data file above the document limit is no document of the docks; it opens as plain text.
+// A data file that loads as a streamed table (CSV, JSON) above the limit of its format is no document of the docks; it opens
+// as plain text.
 bool EditorDataDocument::is_above_document_limit(const String &p_path) {
 	if (p_path.contains("::") || DataTableLoadTask::check_path(p_path) != OK) {
 		return false;
@@ -497,7 +515,7 @@ bool EditorDataDocument::is_above_document_limit(const String &p_path) {
 	if (format.is_null() || format->get_format_name() == "Markdown") {
 		return false;
 	}
-	return FileAccess::get_size(p_path) > DataTableLoadTask::get_document_limit();
+	return FileAccess::get_size(p_path) > get_max_file_size(format->get_format_name());
 }
 
 bool EditorDataDocument::is_supported(const Ref<Resource> &p_resource) {

@@ -159,8 +159,10 @@ void SectionedInspector::_section_selected() {
 }
 
 void SectionedInspector::set_current_section(const String &p_section) {
-	if (section_map.has(p_section)) {
-		TreeItem *item = section_map[p_section];
+	const String category = p_section.get_slicec('/', 0);
+	const String section = category == single_page_category ? category : p_section;
+	if (section_map.has(section)) {
+		TreeItem *item = section_map[section];
 		item->select(0);
 		sections->scroll_to_item(item);
 	}
@@ -269,7 +271,7 @@ void SectionedInspector::update_category_list() {
 		Vector<String> sectionarr = pi.name.split("/");
 		String metasection;
 
-		int sc = MIN(2, sectionarr.size() - 1);
+		int sc = MIN(sectionarr[0] == single_page_category ? 1 : 2, sectionarr.size() - 1);
 
 		for (int i = 0; i < sc; i++) {
 			TreeItem *parent = section_map[metasection];

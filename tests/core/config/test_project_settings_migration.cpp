@@ -61,7 +61,7 @@ TEST_CASE("[ProjectSettingsMigration] The table has unique old names and no chai
 }
 
 TEST_CASE("[ProjectSettingsMigration] get_new_name() maps names, feature overrides and domains") {
-	CHECK(ProjectSettingsMigration::get_new_name("application/data_tables/document_limit_mb") == "filesystem/data_tables/document_limit_mb");
+	CHECK(ProjectSettingsMigration::get_new_name("application/data_tables/undo_confirm_mb") == "filesystem/data_tables/undo_confirm_mb");
 	CHECK(ProjectSettingsMigration::get_new_name("application/data_tables/memory_budget_mb.web") == "filesystem/data_tables/memory_budget_mb.web");
 	CHECK(ProjectSettingsMigration::get_new_name("application/callable_server/names") == "application/callables/declared_names");
 	CHECK(ProjectSettingsMigration::get_new_name("settings/startup/custom_servers") == "settings/general/custom_servers");
@@ -72,14 +72,14 @@ TEST_CASE("[ProjectSettingsMigration] get_new_name() maps names, feature overrid
 	// Not renamed: Godot's settings, the new names, longer names with the same start, deeper paths.
 	CHECK(ProjectSettingsMigration::get_new_name("application/config/name").is_empty());
 	CHECK(ProjectSettingsMigration::get_new_name("filesystem/data_tables/document_limit_mb").is_empty());
-	CHECK(ProjectSettingsMigration::get_new_name("application/data_tables/document_limit_mb_extra").is_empty());
+	CHECK(ProjectSettingsMigration::get_new_name("application/data_tables/undo_confirm_mb_extra").is_empty());
 	CHECK(ProjectSettingsMigration::get_new_name("settings/defaults/").is_empty());
 	CHECK(ProjectSettingsMigration::get_new_name("settings/defaults/window/extra").is_empty());
 }
 
 TEST_CASE("[ProjectSettingsMigration] migrate() moves old values to the new names") {
 	ProjectSettings *settings = ProjectSettings::get_singleton();
-	const String limit = "filesystem/data_tables/document_limit_mb";
+	const String limit = "filesystem/data_tables/undo_confirm_mb";
 	const String budget_web = "filesystem/data_tables/memory_budget_mb.web";
 	const String layer = "navigation/path_graph/neighbors_data_layer";
 	REQUIRE(settings->has_setting(limit));
@@ -91,7 +91,7 @@ TEST_CASE("[ProjectSettingsMigration] migrate() moves old values to the new name
 	// Like a project.godot of an earlier build: the registered new names still have their defaults.
 	settings->set_setting(limit, settings->property_get_revert(limit));
 	settings->set_setting(budget_web, settings->property_get_revert(budget_web));
-	settings->set_setting("application/data_tables/document_limit_mb", 12);
+	settings->set_setting("application/data_tables/undo_confirm_mb", 12);
 	settings->set_setting("application/data_tables/memory_budget_mb.web", 7);
 	settings->set_setting("settings/defaults/test_migration_domain", "res://defaults.tres");
 	// A new name that is set in the project keeps its value.
@@ -103,7 +103,7 @@ TEST_CASE("[ProjectSettingsMigration] migrate() moves old values to the new name
 	CHECK(int(settings->get_setting(budget_web)) == 7);
 	CHECK(String(settings->get_setting("settings/test_migration_domain/defaults")) == "res://defaults.tres");
 	CHECK(String(settings->get_setting(layer)) == "kept");
-	CHECK_FALSE(settings->has_setting("application/data_tables/document_limit_mb"));
+	CHECK_FALSE(settings->has_setting("application/data_tables/undo_confirm_mb"));
 	CHECK_FALSE(settings->has_setting("application/data_tables/memory_budget_mb.web"));
 	CHECK_FALSE(settings->has_setting("settings/defaults/test_migration_domain"));
 	CHECK_FALSE(settings->has_setting("tile_map/path_graph/neighbors_data_layer"));

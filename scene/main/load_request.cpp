@@ -45,6 +45,7 @@
 #include "core/os/os.h"
 #include "core/os/thread.h"
 #include "core/templates/safe_refcount.h"
+#include "scene/main/load_request_data.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/resources/scene_instantiation.h"
@@ -237,14 +238,12 @@ void LoadRequest::_push_units(ObjectID p_request, int p_units) {
 	}
 }
 
-void LoadRequest::_mark_dirty() {
+// Any thread.
+void LoadRequest::_queue_flush() {
 	LoadRequestRegistry *reg = registry;
-	if (dirty || !reg) {
+	if (!reg) {
 		return;
 	}
-	ERR_FAIL_COND_MSG(!Thread::is_main_thread(), "LoadRequest: change a request on the main thread (complete_unit() works on any thread).");
-	dirty = true;
-	reg->dirty.push_back(get_instance_id());
 	bool queue = false;
 	{
 		MutexLock lock(reg->mutex);
@@ -253,6 +252,17 @@ void LoadRequest::_mark_dirty() {
 	if (queue) {
 		_push_flush();
 	}
+}
+
+void LoadRequest::_mark_dirty() {
+	LoadRequestRegistry *reg = registry;
+	if (dirty || !reg) {
+		return;
+	}
+	ERR_FAIL_COND_MSG(!Thread::is_main_thread(), "LoadRequest: change a request on the main thread (complete_unit() works on any thread).");
+	dirty = true;
+	reg->dirty.push_back(get_instance_id());
+	_queue_flush();
 }
 
 // Main thread: applies the events, then updates every changed request and emits its signals once, steps first.
@@ -283,6 +293,7 @@ void LoadRequest::flush_events() {
 		}
 		memdelete(job);
 	}
+	DataRequests::flush();
 	for (const LoadRequestEvent &event : events) {
 		LoadRequest *request = ObjectDB::get_instance<LoadRequest>(event.request);
 		if (!request) {
@@ -345,6 +356,7 @@ void LoadRequest::flush_events() {
 				owner->_retire_step(request);
 			}
 		} else if (request->state == STATE_FAILED) {
+			request->_print_unheard_error();
 			request->emit_signal(SNAME("failed"), request->error);
 		}
 	}
@@ -356,8 +368,8 @@ void LoadRequest::_retire_step(const Ref<LoadRequest> &p_step) {
 	double step_total = 0.0;
 	p_step->_get_units(step_done, step_total);
 	retired_units += step_total;
-	retired_completed += p_step->get_completed_count();
-	retired_count += p_step->get_total_count();
+	retired_completed += p_step->_get_group_count(false);
+	retired_count += p_step->_get_group_count(true);
 	retired_weight += double(p_step->weight);
 	retired_durations[p_step->step_name] = p_step->duration_msec;
 	p_step->parent = nullptr;
@@ -800,6 +812,13 @@ void LoadRequest::_start_build() {
 	_schedule_build();
 }
 
+void LoadRequest::_queue_build(const Ref<LoadRequest> &p_request) {
+	if (registry) {
+		registry->building.push_back(p_request);
+		_schedule_build();
+	}
+}
+
 void LoadRequest::_schedule_build() {
 	LoadRequestRegistry *reg = registry;
 	if (!reg || reg->build_scheduled || reg->in_build || reg->building.is_empty()) {
@@ -845,6 +864,7 @@ void LoadRequest::_release(bool p_get) {
 	if (!reg) {
 		return;
 	}
+	DataRequests::finish_all();
 	_drop_builds();
 #ifdef THREADS_ENABLED
 	for (const WorkerThreadPool::TaskID task : reg->collect_tasks) {
@@ -915,7 +935,11 @@ bool LoadRequest::_build_slice() {
 	if (!reg || reg->in_build) {
 		return false;
 	}
-	const uint64_t budget_usec = uint64_t(MAX(int(GLOBAL_GET("application/run/load_request_frame_budget_msec")), 0)) * 1000;
+	int budget_msec = 0; // Requests that build in the same frame share the largest of their budgets.
+	for (const Ref<LoadRequest> &request : reg->building) {
+		budget_msec = MAX(budget_msec, request->_get_budget_msec());
+	}
+	const uint64_t budget_usec = uint64_t(budget_msec) * 1000;
 	const uint64_t slice_start = OS::get_singleton()->get_ticks_usec();
 	uint64_t used_usec = 0;
 	bool first = true;
@@ -939,6 +963,9 @@ bool LoadRequest::_build_slice() {
 // Builds as many units as fit into `p_left_usec` by the average time of the units so far (at least one): the next
 // nodes of a scene, or the next instances of a spawn. The time is checked between batches, not per node.
 LoadRequest::BuildResult LoadRequest::_build_units(uint64_t p_left_usec, bool p_first) {
+	if (_is_data()) {
+		return DataRequests::build(this, p_left_usec) ? BUILD_MORE : BUILD_DONE;
+	}
 	if (built) {
 		return BUILD_DONE;
 	}
@@ -1055,6 +1082,45 @@ void LoadRequest::_end_build(Error p_error) {
 	_mark_dirty();
 }
 
+// The end of a data request; the flush sends the signal.
+void LoadRequest::_end_data(const Ref<DataResult> &p_result) {
+	custom_result = p_result;
+	build_error = p_result->get_error();
+	built = true;
+	_mark_dirty();
+}
+
+void LoadRequest::_print_unheard_error() const {
+	if (!_is_data()) {
+		return;
+	}
+	for (const LoadRequest *request = this; request; request = request->parent) {
+		if (request->has_connections(SNAME("failed"))) {
+			return;
+		}
+	}
+	const int line = custom_result->get_error_line();
+	String reason = custom_result->get_error_message().trim_suffix(".");
+	if (reason.length() > 1 && !is_unicode_upper_case(reason[1])) { // Not `XML ...`.
+		reason = reason.left(1).to_lower() + reason.substr(1);
+	}
+	const bool loads = kind == KIND_DATA_READ;
+	String text = vformat("%s \"%s\" failed%s: %s.", loads ? "Loading" : "Saving", step_name, line > 0 ? vformat(" in line %d", line) : String(), reason);
+	if (loads && custom_result->get_error() != ERR_DOES_NOT_EXIST) { // That one: the target was freed.
+		text += " The target was not changed.";
+	}
+	ERR_PRINT(text);
+}
+
+int LoadRequest::_get_budget_msec() const {
+	for (const LoadRequest *request = this; request; request = request->parent) {
+		if (request->frame_budget_msec > 0) {
+			return request->frame_budget_msec;
+		}
+	}
+	return MAX(int(GLOBAL_GET("application/run/load_request_frame_budget_msec")), 0);
+}
+
 void LoadRequest::_unwait(uint32_t p_file) {
 	LoadRequestRegistry *reg = registry;
 	if (!reg) {
@@ -1131,6 +1197,9 @@ void LoadRequest::cancel() {
 	for (const Ref<LoadRequest> &step : steps) {
 		step->cancel();
 	}
+	if (state == STATE_RUNNING && _is_data() && (built || !DataRequests::cancel(this))) {
+		return; // The file or the target is set already.
+	}
 	if (state == STATE_IDLE || state == STATE_RUNNING) {
 		// Files that already load finish in the background and are released then.
 		const bool was_running = state == STATE_RUNNING;
@@ -1191,7 +1260,9 @@ void LoadRequest::_update_state() {
 			first_error = custom_error;
 			done = total_units > 0 && completed_units >= total_units;
 		} break;
-		case KIND_SPAWN: {
+		case KIND_SPAWN:
+		case KIND_DATA_READ:
+		case KIND_DATA_WRITE: {
 			first_error = build_error;
 			done = built;
 		} break;
@@ -1284,6 +1355,12 @@ void LoadRequest::_get_units(double &r_done, double &r_total) const {
 			r_total = build_total;
 			r_done = built_count;
 		} break;
+		case KIND_DATA_READ:
+		case KIND_DATA_WRITE: {
+			// One unit, like a file.
+			r_total = 1.0;
+			r_done = state == STATE_FINISHED ? 1.0 : MIN(DataRequests::get_progress(*data, kind == KIND_DATA_WRITE), 0.9999);
+		} break;
 		default: {
 			r_total = files.size();
 			for (const File &file : files) {
@@ -1375,12 +1452,19 @@ float LoadRequest::get_ratio() const {
 	return MIN(_get_uncapped_ratio(), 0.9999f);
 }
 
+int LoadRequest::_get_group_count(bool p_total) const {
+	if (_is_data()) {
+		return p_total || state == STATE_FINISHED ? 1 : 0; // One unit, like a file.
+	}
+	return p_total ? get_total_count() : get_completed_count();
+}
+
 int LoadRequest::get_completed_count() const {
 	switch (kind) {
 		case KIND_GROUP: {
 			int count = retired_completed;
 			for (const Ref<LoadRequest> &step : steps) {
-				count += step->get_completed_count();
+				count += step->_get_group_count(false);
 			}
 			return count;
 		}
@@ -1388,6 +1472,9 @@ int LoadRequest::get_completed_count() const {
 			return completed_units;
 		case KIND_SPAWN:
 			return built_count;
+		case KIND_DATA_READ:
+		case KIND_DATA_WRITE:
+			return int(MIN(DataRequests::get_count(*data, false), int64_t(INT32_MAX)));
 		default:
 			return int(files_done) + built_count; // A scene: its files and its built nodes.
 	}
@@ -1398,7 +1485,7 @@ int LoadRequest::get_total_count() const {
 		case KIND_GROUP: {
 			int count = retired_count;
 			for (const Ref<LoadRequest> &step : steps) {
-				count += step->get_total_count();
+				count += step->_get_group_count(true);
 			}
 			return count;
 		}
@@ -1406,6 +1493,9 @@ int LoadRequest::get_total_count() const {
 			return total_units;
 		case KIND_SPAWN:
 			return build_total;
+		case KIND_DATA_READ:
+		case KIND_DATA_WRITE:
+			return int(MIN(DataRequests::get_count(*data, true), int64_t(INT32_MAX)));
 		default:
 			return int(files.size()) + build_total;
 	}
@@ -1445,7 +1535,7 @@ Error LoadRequest::get_error() const {
 }
 
 Ref<DataResult> LoadRequest::get_result() const {
-	return custom_result;
+	return _is_data() && state != STATE_FINISHED && state != STATE_FAILED ? Ref<DataResult>() : custom_result;
 }
 
 bool LoadRequest::is_finished() const {
@@ -1602,7 +1692,19 @@ String LoadRequest::get_timing_profile() const {
 	return timing_profile;
 }
 
+void LoadRequest::set_frame_budget_msec(int p_msec) {
+	ERR_FAIL_COND_MSG(p_msec < 0, vformat("frame_budget_msec cannot be negative (%d).", p_msec));
+	frame_budget_msec = p_msec;
+}
+
+int LoadRequest::get_frame_budget_msec() const {
+	return frame_budget_msec;
+}
+
 LoadRequest::~LoadRequest() {
+	if (data) {
+		memdelete(data);
+	}
 	if (pending_collect) {
 		memdelete(pending_collect);
 	}
@@ -1651,6 +1753,8 @@ void LoadRequest::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("is_keep_finished_steps"), &LoadRequest::is_keep_finished_steps);
 	ClassDB::bind_method(D_METHOD("set_timing_profile", "path"), &LoadRequest::set_timing_profile);
 	ClassDB::bind_method(D_METHOD("get_timing_profile"), &LoadRequest::get_timing_profile);
+	ClassDB::bind_method(D_METHOD("set_frame_budget_msec", "msec"), &LoadRequest::set_frame_budget_msec);
+	ClassDB::bind_method(D_METHOD("get_frame_budget_msec"), &LoadRequest::get_frame_budget_msec);
 	ClassDB::bind_method(D_METHOD("set_completed_count", "count"), &LoadRequest::set_completed_count);
 	ClassDB::bind_method(D_METHOD("get_completed_count"), &LoadRequest::get_completed_count);
 	ClassDB::bind_method(D_METHOD("set_total_count", "count"), &LoadRequest::set_total_count);
@@ -1671,6 +1775,7 @@ void LoadRequest::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "weigh_files_by_size"), "set_weigh_files_by_size", "is_weigh_files_by_size");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "keep_finished_steps"), "set_keep_finished_steps", "is_keep_finished_steps");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "timing_profile", PROPERTY_HINT_SAVE_FILE, "*.cfg"), "set_timing_profile", "get_timing_profile");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "frame_budget_msec", PROPERTY_HINT_RANGE, "0,100,1,or_greater,suffix:ms"), "set_frame_budget_msec", "get_frame_budget_msec");
 
 	ADD_SIGNAL(MethodInfo("started"));
 	ADD_SIGNAL(MethodInfo("changed"));
@@ -1684,6 +1789,8 @@ void LoadRequest::_bind_methods() {
 	BIND_ENUM_CONSTANT(KIND_CUSTOM);
 	BIND_ENUM_CONSTANT(KIND_SCENE);
 	BIND_ENUM_CONSTANT(KIND_SPAWN);
+	BIND_ENUM_CONSTANT(KIND_DATA_READ);
+	BIND_ENUM_CONSTANT(KIND_DATA_WRITE);
 	BIND_ENUM_CONSTANT(KIND_MAX);
 
 	BIND_ENUM_CONSTANT(STATE_IDLE);

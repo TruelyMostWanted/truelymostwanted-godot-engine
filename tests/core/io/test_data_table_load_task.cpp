@@ -32,7 +32,6 @@
 
 TEST_FORCE_LINK(test_data_table_load_task)
 
-#include "core/config/project_settings.h"
 #include "core/io/data_table.h"
 #include "core/io/data_table_load_task.h"
 #include "core/io/data_table_reader.h"
@@ -119,9 +118,7 @@ TEST_CASE("[DataTableReader] widen_type()") {
 }
 
 #ifdef MODULE_CSV_ENABLED
-TEST_CASE("[DataTableLoadTask] The project setting and check_path()") {
-	CHECK(ProjectSettings::get_singleton()->has_setting("filesystem/data_tables/document_limit_mb"));
-	CHECK(DataTableLoadTask::get_document_limit() == 4 * 1024 * 1024);
+TEST_CASE("[DataTableLoadTask] check_path()") {
 	const String path = write_numbers("check_path.csv", 1);
 	CHECK(DataTableLoadTask::check_path(path) == OK);
 	CHECK(DataTableLoadTask::check_path(path + ".missing") == ERR_FILE_NOT_FOUND);

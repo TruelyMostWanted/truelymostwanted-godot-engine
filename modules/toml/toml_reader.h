@@ -49,6 +49,8 @@ class TOMLReader : public RefCounted {
 	bool eof = true;
 	bool single = false;
 	int line_count = 0;
+	int value_line = 0;
+	PackedInt32Array record_lines;
 	Error error = OK;
 	String error_message;
 	int error_line = 0;
@@ -77,6 +79,10 @@ public:
 
 	// C++: the file is one record that is not an element of a list (the top table, or the table of `options.name`).
 	bool is_single() const { return single; }
+	// C++, for errors: the first line of the value that holds the records, and of each of them (of a key when the one record
+	// is a table).
+	int get_value_line() const { return value_line; }
+	PackedInt32Array get_record_lines() const { return record_lines; }
 
 	~TOMLReader();
 };

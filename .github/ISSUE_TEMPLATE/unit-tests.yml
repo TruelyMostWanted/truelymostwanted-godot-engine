@@ -1,6 +1,6 @@
 name: "Unit-Tests"
 description: "Every test of the feature runs on the common build and is green. Writing the tests is part of each Coding task."
-title: "UNIT-TESTS ☑️ Run every test of the feature: "
+title: "☑️ Run every test of the feature: "
 labels: ["task: unit-tests"]
 body:
   - type: markdown

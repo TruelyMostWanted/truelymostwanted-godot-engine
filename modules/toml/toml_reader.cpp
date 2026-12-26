@@ -68,12 +68,16 @@ void TOMLReader::_load(const String &p_text, const Ref<TOMLOptions> &p_options) 
 	String message;
 	int line = 0;
 	int column = 0;
-	if (TOMLText::parse(p_text, top, message, line, column, &line_count) != OK) {
+	const String name = options->get_entry_name();
+	TOMLText::RecordLines lines;
+	lines.name = name;
+	if (TOMLText::parse(p_text, top, message, line, column, &line_count, &lines) != OK) {
 		line_count = p_text.count("\n") + 1;
 		_fail(ERR_PARSE_ERROR, message, line, column);
 		return;
 	}
-	const String name = options->get_entry_name();
+	value_line = lines.value_line;
+	record_lines = lines.records;
 	if (!name.is_empty()) {
 		if (!top.has(name)) {
 			_fail(ERR_DOES_NOT_EXIST, vformat("The file has no entry \"%s\".", name));
@@ -91,6 +95,7 @@ void TOMLReader::_load(const String &p_text, const Ref<TOMLOptions> &p_options) 
 	} else if (!top.is_empty()) {
 		records.push_back(top);
 		single = true;
+		record_lines = lines.top;
 	}
 	opened = true;
 	eof = records.is_empty();
