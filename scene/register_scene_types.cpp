@@ -115,6 +115,7 @@
 #include "scene/gui/popup_menu.h"
 #include "scene/gui/progress_bar.h"
 #include "scene/gui/range_slider.h"
+#include "scene/gui/ref_texture_rect.h"
 #include "scene/gui/reference_rect.h"
 #include "scene/gui/resolution_option_button.h"
 #include "scene/gui/rich_text_effect.h"
@@ -680,6 +681,7 @@ void register_scene_types() {
 
 	GDREGISTER_CLASS(Container);
 	GDREGISTER_CLASS(TextureRect);
+	GDREGISTER_CLASS(RefTextureRect);
 	GDREGISTER_CLASS(ColorRect);
 	GDREGISTER_CLASS(NinePatchRect);
 	GDREGISTER_CLASS(ReferenceRect);
