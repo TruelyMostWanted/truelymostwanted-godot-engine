@@ -138,6 +138,7 @@ class SQLiteDatabaseDock : public EditorDock {
 	Callable continue_after_save;
 	Vector<SQLiteDatabaseDockSchema::ColumnSpec> pending_columns; // A rebuild waiting for the question.
 	PackedStringArray pending_old_names;
+	SQLiteDatabaseDockSchema::TableChangePlan pending_plan; // What the open question shows, it runs after the OK.
 	String pending_script;
 	SQLiteDatabaseDockStyle style;
 	Page page = PAGE_ROWS;
@@ -146,7 +147,6 @@ class SQLiteDatabaseDock : public EditorDock {
 	bool updating = false;
 	String name_target; // The table or column the name dialog works on.
 	String unsaved_table; // The scope of the open question: a table, empty for the database.
-	String pending_delete_column;
 	int pending_select_column = -1;
 
 	// Panels and bars of the mock-up layout.
@@ -232,8 +232,7 @@ class SQLiteDatabaseDock : public EditorDock {
 	LineEdit *name_edit = nullptr;
 	Label *name_message = nullptr;
 	ConfirmationDialog *delete_dialog = nullptr;
-	ConfirmationDialog *delete_column_dialog = nullptr;
-	ConfirmationDialog *rebuild_dialog = nullptr;
+	SQLiteDatabaseDockRebuildDialog *rebuild_dialog = nullptr;
 	ConfirmationDialog *run_dialog = nullptr;
 	AcceptDialog *error_dialog = nullptr;
 	EditorFileDialog *file_dialog = nullptr;
@@ -314,14 +313,16 @@ class SQLiteDatabaseDock : public EditorDock {
 	void _add_column();
 	void _rename_column_requested();
 	void _change_type_requested();
-	void _type_confirmed(const String &p_column, const String &p_type);
+	void _show_change_type(const String &p_column);
+	void _type_confirmed();
 	void _delete_column_requested();
-	void _show_delete_column();
-	void _delete_column_confirmed();
+	void _show_delete_column(const String &p_column);
 	void _apply_rename_column(const String &p_column, const String &p_new_name);
 	void _move_column(int p_direction);
-	void _prepare_rebuild(const Vector<SQLiteDatabaseDockSchema::ColumnSpec> &p_columns, const PackedStringArray &p_old_names, const String &p_reason);
-	void _request_rebuild(const String &p_reason);
+	void _prepare_rebuild(const Vector<SQLiteDatabaseDockSchema::ColumnSpec> &p_columns, const PackedStringArray &p_old_names, const String &p_reason, const String &p_blocked_reason = String());
+	void _request_rebuild(const String &p_reason, const String &p_blocked_reason);
+	Ref<SQLiteDatabase> _open_unchanged();
+	void _run_plan(const SQLiteDatabaseDockSchema::TableChangePlan &p_plan);
 	void _rebuild_confirmed();
 	void _after_structure_change(const String &p_select);
 

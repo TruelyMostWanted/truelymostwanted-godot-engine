@@ -535,8 +535,9 @@ static bool _dock_schema_read_table_rule(const String &p_sql, const LocalVector<
 	return true;
 }
 
-// Fills the table from a statement SQLite has accepted; p_open is its opening parenthesis. False when a part has no field.
-static bool _dock_schema_read_body(const String &p_sql, const LocalVector<DockSchemaToken> &p_tokens, int p_open, SQLiteDatabaseDockSchema::TableSpec &r_table) {
+// Fills the table from a statement SQLite has accepted; p_open is its opening parenthesis. False when a part has no field,
+// `r_unknown` is then the first one.
+static bool _dock_schema_read_body(const String &p_sql, const LocalVector<DockSchemaToken> &p_tokens, int p_open, SQLiteDatabaseDockSchema::TableSpec &r_table, String *r_unknown = nullptr) {
 	bool complete = true;
 	bool rules = false;
 	int depth = 0;
@@ -556,6 +557,9 @@ static bool _dock_schema_read_body(const String &p_sql, const LocalVector<DockSc
 			SQLiteDatabaseDockSchema::ColumnSpec column;
 			complete = _dock_schema_read_column(p_sql, p_tokens, from, i, column) && complete;
 			r_table.columns.push_back(column);
+		}
+		if (!complete && r_unknown != nullptr && r_unknown->is_empty()) {
+			*r_unknown = _dock_schema_text(p_sql, p_tokens, from, i);
 		}
 		from = i + 1;
 		if (depth == 0) {
@@ -915,6 +919,13 @@ Error SQLiteDatabaseDockSchema::check_references(const Ref<SQLiteDatabase> &p_da
 	return OK;
 }
 
+// SQLite returns a default without the parentheses around it: `datetime('now')` for `DEFAULT (datetime('now'))` (#1687).
+static String _dock_schema_default_from_info(const String &p_default) {
+	const LocalVector<DockSchemaToken> tokens = _dock_schema_tokenize(p_default);
+	const bool is_signed = tokens.size() == 2 && (tokens[0].kind == '-' || tokens[0].kind == '+') && tokens[1].kind == DockSchemaToken::LITERAL;
+	return tokens.size() <= 1 || is_signed ? p_default : "(" + p_default + ")";
+}
+
 Vector<SQLiteDatabaseDockSchema::ColumnSpec> SQLiteDatabaseDockSchema::get_columns(const Ref<SQLiteDatabase> &p_database, const String &p_table) {
 	Vector<ColumnSpec> specs;
 	ERR_FAIL_COND_V(p_database.is_null(), specs);
@@ -927,7 +938,7 @@ Vector<SQLiteDatabaseDockSchema::ColumnSpec> SQLiteDatabaseDockSchema::get_colum
 		spec.key_order = column->get_primary_key_index();
 		spec.key = spec.key_order > 0 ? Key::PRIMARY : Key::NONE;
 		spec.not_null = column->is_not_null();
-		spec.default_sql = column->get_default_value();
+		spec.default_sql = _dock_schema_default_from_info(column->get_default_value());
 		specs.push_back(spec);
 	}
 	return specs;
@@ -989,6 +1000,17 @@ PackedStringArray SQLiteDatabaseDockSchema::get_trigger_names(const Ref<SQLiteDa
 	return _dock_schema_object_names(p_database, "trigger", p_table);
 }
 
+String SQLiteDatabaseDockSchema::get_trigger_table(const String &p_sql) {
+	const LocalVector<DockSchemaToken> tokens = _dock_schema_tokenize(p_sql);
+	for (uint32_t i = 0; i + 1 < tokens.size(); i++) {
+		if (tokens[i].word == "ON") {
+			const bool has_schema = i + 3 < tokens.size() && tokens[i + 2].kind == '.';
+			return _dock_schema_name_of(p_sql, tokens[has_schema ? i + 3 : i + 1]);
+		}
+	}
+	return String();
+}
+
 // Runs the statements in one transaction; any error rolls everything back.
 static Error _dock_schema_run(const Ref<SQLiteDatabase> &p_database, const PackedStringArray &p_statements, String &r_message) {
 	ERR_FAIL_COND_V(p_database.is_null(), ERR_INVALID_PARAMETER);
@@ -1009,6 +1031,16 @@ static Error _dock_schema_run(const Ref<SQLiteDatabase> &p_database, const Packe
 	return err;
 }
 
+static bool _dock_schema_get_pragma(const Ref<SQLiteDatabase> &p_database, const String &p_name) {
+	const TypedArray<Dictionary> rows = p_database->query("PRAGMA " + p_name + ";");
+	return !rows.is_empty() && int64_t(Dictionary(rows[0])[p_name]) != 0;
+}
+
+static int64_t _dock_schema_get_version(const Ref<SQLiteDatabase> &p_database) {
+	const TypedArray<Dictionary> rows = p_database->query("PRAGMA schema_version;");
+	return rows.is_empty() ? int64_t(-1) : int64_t(Dictionary(rows[0])["schema_version"]);
+}
+
 Error SQLiteDatabaseDockSchema::create_table(const Ref<SQLiteDatabase> &p_database, const String &p_table, const Vector<ColumnSpec> &p_columns, String &r_message) {
 	PackedStringArray statements;
 	statements.push_back(build_create_sql(p_table.strip_edges(), p_columns));
@@ -1022,28 +1054,54 @@ Error SQLiteDatabaseDockSchema::rename_table(const Ref<SQLiteDatabase> &p_databa
 }
 
 Error SQLiteDatabaseDockSchema::duplicate_table(const Ref<SQLiteDatabase> &p_database, const String &p_table, const String &p_new_name, String &r_message) {
-	const Vector<ColumnSpec> specs = get_columns(p_database, p_table);
+	ERR_FAIL_COND_V(p_database.is_null(), ERR_INVALID_PARAMETER);
+	const String new_name = p_new_name.strip_edges();
+	const TypedArray<Dictionary> tables = p_database->query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ? COLLATE NOCASE;", varray(p_table));
+	if (tables.is_empty()) {
+		r_message = vformat(TTR("The database has no table %s."), p_table);
+		return ERR_DOES_NOT_EXIST;
+	}
+	// SQLite renames the table in memory and writes the statement of the copy: every rule stays, a foreign key to itself follows.
+	const Ref<SQLiteDatabase> memory = _dock_schema_create_in_memory(Dictionary(tables[0])["sql"], r_message);
+	if (memory.is_null()) {
+		return ERR_INVALID_DATA;
+	}
+	TypedArray<Dictionary> renamed;
+	if (memory->execute("ALTER TABLE " + quote(p_table) + " RENAME TO " + quote(new_name) + ";") == OK) {
+		renamed = memory->query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?;", varray(new_name));
+	}
+	if (renamed.is_empty()) {
+		r_message = memory->get_last_error_message();
+		return ERR_INVALID_DATA;
+	}
 	PackedStringArray names;
-	for (const ColumnSpec &spec : specs) {
+	for (const ColumnSpec &spec : get_columns(p_database, p_table)) {
 		names.push_back(quote(spec.name));
 	}
 	const String column_list = String(", ").join(names);
-	const String target = quote(p_new_name.strip_edges());
 	PackedStringArray statements;
-	statements.push_back(build_create_sql(p_new_name.strip_edges(), specs));
-	statements.push_back("INSERT INTO " + target + " (" + column_list + ") SELECT " + column_list + " FROM " + quote(p_table) + ";");
+	statements.push_back(String(Dictionary(renamed[0])["sql"]) + ";");
+	// OR ABORT: a rule with ON CONFLICT IGNORE or REPLACE must not drop rows.
+	statements.push_back("INSERT OR ABORT INTO " + quote(new_name) + " (" + column_list + ") SELECT " + column_list + " FROM " + quote(p_table) + ";");
 	// The indexes and triggers come along (#877): `<new table>_<name>` on the copy. Automatic indexes have no SQL.
 	const TypedArray<Dictionary> objects = p_database->query("SELECT type, name, sql FROM sqlite_master WHERE tbl_name = ? AND type IN ('index', 'trigger') AND sql IS NOT NULL ORDER BY type, name;", varray(p_table));
 	for (int i = 0; i < objects.size(); i++) {
 		const Dictionary object = objects[i];
-		const String copy = copy_object_sql(object["sql"], object["name"], p_table, p_new_name.strip_edges());
+		const String copy = copy_object_sql(object["sql"], object["name"], p_table, new_name);
 		if (copy.is_empty()) {
 			r_message = vformat(TTR("The %s \"%s\" could not be copied."), String(object["type"]), String(object["name"]));
 			return ERR_PARSE_ERROR;
 		}
 		statements.push_back(copy + ";");
 	}
-	return _dock_schema_run(p_database, statements, r_message);
+	// Rows that point to nothing are copied as they are.
+	const bool foreign_keys = _dock_schema_get_pragma(p_database, "foreign_keys");
+	p_database->execute("PRAGMA foreign_keys = OFF;");
+	const Error err = _dock_schema_run(p_database, statements, r_message);
+	if (foreign_keys) {
+		p_database->execute("PRAGMA foreign_keys = ON;");
+	}
+	return err;
 }
 
 static int _dock_schema_find_name(const String &p_sql, const String &p_name, int p_from) {
@@ -1174,29 +1232,6 @@ Error SQLiteDatabaseDockSchema::rename_column(const Ref<SQLiteDatabase> &p_datab
 	return _dock_schema_run(p_database, statements, r_message);
 }
 
-Error SQLiteDatabaseDockSchema::delete_column(const Ref<SQLiteDatabase> &p_database, const String &p_table, const String &p_column, String &r_message) {
-	Vector<ColumnSpec> specs = get_columns(p_database, p_table);
-	PackedStringArray old_names;
-	bool is_key = false;
-	for (int i = 0; i < specs.size(); i++) {
-		if (specs[i].name == p_column) {
-			is_key = specs[i].is_primary();
-			specs.remove_at(i);
-			break;
-		}
-	}
-	for (const ColumnSpec &spec : specs) {
-		old_names.push_back(spec.name);
-	}
-	if (is_key) {
-		// DROP COLUMN refuses a key column; the table is built again without it.
-		return rebuild_table(p_database, p_table, specs, old_names, r_message);
-	}
-	PackedStringArray statements;
-	statements.push_back("ALTER TABLE " + quote(p_table) + " DROP COLUMN " + quote(p_column) + ";");
-	return _dock_schema_run(p_database, statements, r_message);
-}
-
 static String _dock_schema_affinity_key(const String &p_type) {
 	switch (SQLiteColumn::get_affinity_for_type(p_type)) {
 		case SQLiteColumn::AFFINITY_INTEGER:
@@ -1253,66 +1288,909 @@ SQLiteDatabaseDockSchema::ConversionReport SQLiteDatabaseDockSchema::check_conve
 	return report;
 }
 
-Error SQLiteDatabaseDockSchema::rebuild_table(const Ref<SQLiteDatabase> &p_database, const String &p_table, const Vector<ColumnSpec> &p_columns, const PackedStringArray &p_old_names, String &r_message) {
-	ERR_FAIL_COND_V(p_database.is_null() || p_old_names.size() != p_columns.size(), ERR_INVALID_PARAMETER);
-	r_message = String();
-	const Vector<ColumnSpec> old_specs = get_columns(p_database, p_table);
+// The foreign keys of a table and of every table that points to it: the rows without a target, or -1 and the message of
+// SQLite when a foreign key points to columns that are no key.
+struct DockSchemaOrphans {
+	int64_t count = 0;
+	String message;
+};
 
-	// Indexes and triggers of the table are created again after the rebuild; one that names a lost column is skipped.
-	PackedStringArray extras;
-	const TypedArray<Dictionary> objects = p_database->query("SELECT sql FROM sqlite_master WHERE tbl_name = ? AND type IN ('index', 'trigger') AND sql IS NOT NULL;", varray(p_table));
-	for (int i = 0; i < objects.size(); i++) {
-		extras.push_back(String(Dictionary(objects[i])["sql"]));
+static HashMap<String, DockSchemaOrphans> _dock_schema_count_orphans(const Ref<SQLiteDatabase> &p_database, const String &p_table) {
+	HashMap<String, DockSchemaOrphans> orphans;
+	const TypedArray<Dictionary> tables = p_database->query("SELECT DISTINCT m.name AS name FROM sqlite_master AS m JOIN pragma_foreign_key_list(m.name) AS f WHERE m.type = 'table' AND (f.\"table\" = ? COLLATE NOCASE OR m.name = ? COLLATE NOCASE);", varray(p_table, p_table));
+	for (int i = 0; i < tables.size(); i++) {
+		const String name = Dictionary(tables[i])["name"];
+		const TypedArray<Dictionary> rows = p_database->query("SELECT count(*) AS n FROM pragma_foreign_key_check(?);", varray(name));
+		DockSchemaOrphans found;
+		if (rows.is_empty()) {
+			found.count = -1;
+			found.message = p_database->get_last_error_message();
+		} else {
+			found.count = Dictionary(rows[0])["n"];
+		}
+		orphans[name] = found;
 	}
+	return orphans;
+}
 
-	String temporary = p_table + "__rebuild";
-	while (p_database->has_table(temporary)) {
-		temporary += "_";
+// `rowid` or another name of it when the rows have a rowid that no column of the new table holds, else empty (#1617).
+static String _dock_schema_find_rowid(const Ref<SQLiteDatabase> &p_database, const String &p_table, const String &p_new_table) {
+	const String rowid_sql = "SELECT 1 FROM pragma_table_list WHERE schema = 'main' AND type = 'table' AND wr = 0 AND name = ? COLLATE NOCASE;";
+	const String key_sql = "SELECT 1 WHERE EXISTS (SELECT 1 FROM pragma_table_info(?) WHERE pk > 0) AND NOT EXISTS (SELECT 1 FROM pragma_index_list(?) WHERE origin = 'pk');";
+	if (p_database->query(rowid_sql, varray(p_table)).is_empty() || p_database->query(rowid_sql, varray(p_new_table)).is_empty() || !p_database->query(key_sql, varray(p_new_table, p_new_table)).is_empty()) {
+		return String();
 	}
-	PackedStringArray targets;
-	PackedStringArray sources;
-	for (int i = 0; i < p_columns.size(); i++) {
-		if (p_old_names[i].is_empty()) {
+	for (const String &name : { String("rowid"), String("_rowid_"), String("oid") }) {
+		if (p_database->query("SELECT 1 FROM pragma_table_xinfo(?) WHERE name = ? COLLATE NOCASE UNION ALL SELECT 1 FROM pragma_table_xinfo(?) WHERE name = ? COLLATE NOCASE;", varray(p_table, name, p_new_table, name)).is_empty()) {
+			return name;
+		}
+	}
+	return String();
+}
+
+// Runs a plan in one transaction (https://www.sqlite.org/lang_altertable.html#otheralter): the new table is made and filled, takes
+// the place of the old one and gets its indexes, triggers and AUTOINCREMENT counter. Before the commit SQLite has to understand
+// every view and trigger, and no foreign key may lose its target; else everything is rolled back (#1687). A plan without a
+// `schema_version` is not compared with the database.
+static Error _dock_schema_run_plan(const Ref<SQLiteDatabase> &p_database, const SQLiteDatabaseDockSchema::TableChangePlan &p_plan, String &r_message) {
+	const LocalVector<DockSchemaToken> create_tokens = _dock_schema_tokenize(p_plan.create_sql);
+	String temporary_name;
+	int open = 0;
+	r_message = _dock_schema_read_head(p_plan.create_sql, create_tokens, temporary_name, open);
+	ERR_FAIL_COND_V(!r_message.is_empty(), ERR_INVALID_PARAMETER);
+	const String table = SQLiteDatabaseDockSchema::quote(p_plan.table);
+	const String temporary = SQLiteDatabaseDockSchema::quote(temporary_name);
+	// Foreign keys cannot be switched inside a transaction. With `legacy_alter_table` SQLite leaves the views and triggers alone
+	// while the table is missing.
+	const bool foreign_keys = _dock_schema_get_pragma(p_database, "foreign_keys");
+	const bool legacy_alter = _dock_schema_get_pragma(p_database, "legacy_alter_table");
+	p_database->execute("PRAGMA foreign_keys = OFF; PRAGMA legacy_alter_table = ON;");
+
+	auto run = [&](const String &p_sql, const Variant &p_params = Variant()) {
+		const Error result = p_database->execute(p_sql, p_params);
+		if (result != OK) {
+			r_message = p_database->get_last_error_message();
+		}
+		return result;
+	};
+	Error err = run("BEGIN;");
+	if (err == OK && p_plan.schema_version >= 0 && _dock_schema_get_version(p_database) != p_plan.schema_version) {
+		err = ERR_BUSY;
+		r_message = TTR("The database changed in the meantime. Nothing was changed here. Try again.");
+	}
+	HashMap<String, DockSchemaOrphans> before;
+	TypedArray<Dictionary> counter;
+	if (err == OK) {
+		before = _dock_schema_count_orphans(p_database, p_plan.table);
+		err = run(p_plan.create_sql);
+	}
+	if (err == OK && !p_plan.target_columns.is_empty()) {
+		PackedStringArray targets;
+		for (const String &column : p_plan.target_columns) {
+			targets.push_back(SQLiteDatabaseDockSchema::quote(column));
+		}
+		PackedStringArray sources = p_plan.source_sql;
+		const String rowid = _dock_schema_find_rowid(p_database, p_plan.table, temporary_name);
+		if (!rowid.is_empty()) {
+			targets.push_back(rowid);
+			sources.push_back(rowid);
+		}
+		// OR ABORT: a rule with ON CONFLICT IGNORE or REPLACE must not drop rows.
+		err = run("INSERT OR ABORT INTO " + temporary + " (" + String(", ").join(targets) + ") SELECT " + String(", ").join(sources) + " FROM " + table + ";");
+	}
+	if (err == OK) {
+		if (!p_database->query("SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence';").is_empty()) {
+			counter = p_database->query("SELECT seq FROM sqlite_sequence WHERE name = ? COLLATE NOCASE;", varray(p_plan.table));
+		}
+		err = run("DROP TABLE " + table + "; ALTER TABLE " + temporary + " RENAME TO " + table + ";");
+	}
+	for (int i = 0; err == OK && i < p_plan.kept_sql.size(); i++) {
+		const String &sql = p_plan.kept_sql[i];
+		err = run(sql);
+		if (err != OK) {
+			// SQLite names only the column that is missing.
+			const LocalVector<DockSchemaToken> tokens = _dock_schema_tokenize(sql);
+			int at = 0;
+			while (at < int(tokens.size()) && tokens[at].word != "INDEX" && tokens[at].word != "TRIGGER") {
+				at++;
+			}
+			const String name = at + 1 < int(tokens.size()) ? _dock_schema_name_of(sql, tokens[at + 1]) : sql;
+			r_message = vformat(TTR("%s of the table %s needs what the change removes: %s"), name, p_plan.table, r_message);
+		}
+	}
+	bool counts = false;
+	for (const DockSchemaToken &token : create_tokens) {
+		counts = counts || token.word == "AUTOINCREMENT";
+	}
+	if (err == OK && counts && !counter.is_empty()) {
+		err = run("DELETE FROM sqlite_sequence WHERE name = ?;", varray(p_plan.table));
+		if (err == OK) {
+			err = run("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?);", varray(p_plan.table, Dictionary(counter[0])["seq"]));
+		}
+	}
+	if (err == OK) {
+		// A rename reads every view and trigger: SQLite names the first one that does not fit any more.
+		err = run("PRAGMA legacy_alter_table = OFF; SAVEPOINT dock_check; ALTER TABLE " + table + " RENAME TO " + temporary + "; ROLLBACK TO dock_check; RELEASE dock_check;");
+	}
+	if (err == OK) {
+		for (const KeyValue<String, DockSchemaOrphans> &after : _dock_schema_count_orphans(p_database, p_plan.table)) {
+			const DockSchemaOrphans *old = before.getptr(after.key);
+			const int64_t old_count = old ? old->count : 0;
+			if (old_count < 0 || (after.value.count >= 0 && after.value.count <= old_count)) {
+				continue; // As before the rebuild.
+			}
+			err = ERR_INVALID_DATA;
+			r_message = after.value.count < 0 ? after.value.message : vformat(TTR("Rows of the table %s would point to rows that do not exist."), after.key);
+			break;
+		}
+	}
+	if (err == OK) {
+		err = run("COMMIT;");
+	}
+	if (err != OK && p_database->is_in_transaction()) {
+		p_database->rollback();
+	}
+	p_database->execute(String("PRAGMA legacy_alter_table = ") + (legacy_alter ? "ON" : "OFF") + "; PRAGMA foreign_keys = " + (foreign_keys ? "ON" : "OFF") + ";");
+	return err;
+}
+
+// The old column, or the conversion of its values when the new type stores them in another way.
+static String _dock_schema_source_sql(const SQLiteDatabaseDockSchema::ColumnSpec &p_old, const String &p_type) {
+	const bool same_kind = _dock_schema_affinity_key(p_old.type) == _dock_schema_affinity_key(p_type);
+	return same_kind ? SQLiteDatabaseDockSchema::quote(p_old.name) : SQLiteDatabaseDockSchema::build_conversion_sql(p_old.name, p_type);
+}
+
+// ---- The plan of a rebuild (#1617) ----
+
+using DockSchemaPart = SQLiteDatabaseDockSchema::TablePart;
+
+struct DockSchemaObject {
+	String type; // As in sqlite_master: table, index, view, trigger.
+	String name;
+	String table;
+	String sql;
+
+	String get_id() const { return type + " " + name; } // A trigger may have the name of a table.
+};
+
+static bool _dock_schema_same_name(const String &p_a, const String &p_b) {
+	return p_a.nocasecmp_to(p_b) == 0;
+}
+
+static bool _dock_schema_is_virtual(const String &p_sql) {
+	const LocalVector<DockSchemaToken> tokens = _dock_schema_tokenize(p_sql);
+	return tokens.size() > 1 && tokens[1].word == "VIRTUAL";
+}
+
+// Everything with a statement of its own; the shadow tables of a virtual table come with it.
+static Vector<DockSchemaObject> _dock_schema_read_structure(const Ref<SQLiteDatabase> &p_database) {
+	Vector<DockSchemaObject> structure;
+	const TypedArray<Dictionary> rows = p_database->query(
+			"SELECT type, name, tbl_name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' "
+			"AND NOT (type = 'table' AND name IN (SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'shadow')) "
+			"ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'index' THEN 1 WHEN 'view' THEN 2 ELSE 3 END, rowid;");
+	for (int i = 0; i < rows.size(); i++) {
+		const Dictionary row = rows[i];
+		DockSchemaObject object;
+		object.type = row["type"];
+		object.name = row["name"];
+		object.table = row["tbl_name"];
+		object.sql = row["sql"];
+		structure.push_back(object);
+	}
+	return structure;
+}
+
+// The structure without any row in a database in memory. Null and a message when SQLite does not take a statement any more.
+static Ref<SQLiteDatabase> _dock_schema_copy_structure(const Vector<DockSchemaObject> &p_structure, String &r_message) {
+	Ref<SQLiteDatabase> memory;
+	memory.instantiate();
+	Error err = memory->open(":memory:");
+	if (err == OK) {
+		err = memory->execute("PRAGMA foreign_keys = OFF;");
+	}
+	for (int i = 0; err == OK && i < p_structure.size(); i++) {
+		err = memory->execute(p_structure[i].sql);
+		if (err != OK && _dock_schema_is_virtual(p_structure[i].sql)) {
+			err = OK; // Its module is missing here. What reads it is found as broken.
+		}
+	}
+	if (err != OK) {
+		r_message = memory->get_last_error_message();
+		return Ref<SQLiteDatabase>();
+	}
+	return memory;
+}
+
+// The rules in the `extra_sql` of a column, one per entry, each with its name.
+static PackedStringArray _dock_schema_split_rules(const String &p_sql) {
+	const LocalVector<DockSchemaToken> tokens = _dock_schema_tokenize(p_sql);
+	const int count = tokens.size();
+	PackedStringArray rules;
+	int from = 0;
+	while (from < count) {
+		const int rule = tokens[from].word == "CONSTRAINT" ? MIN(from + 2, count - 1) : from;
+		const int end = _dock_schema_next_rule(tokens, rule, count);
+		rules.push_back(_dock_schema_text(p_sql, tokens, from, end));
+		from = end;
+	}
+	return rules;
+}
+
+// The comments between the tokens of a statement: the list does not keep them.
+static PackedStringArray _dock_schema_get_comments(const String &p_sql) {
+	PackedStringArray comments;
+	const LocalVector<DockSchemaToken> tokens = _dock_schema_tokenize(p_sql);
+	int from = 0;
+	for (int i = 0; i <= int(tokens.size()); i++) {
+		const int end = i < int(tokens.size()) ? tokens[i].start : p_sql.length();
+		int at = from;
+		while (at < end) {
+			if (_dock_schema_is_space(p_sql[at])) {
+				at++;
+				continue;
+			}
+			const bool line = p_sql[at] == '-';
+			const int close = line ? p_sql.find_char('\n', at) : p_sql.find("*/", at + 2);
+			const int stop = close < 0 ? end : MIN(end, close + (line ? 0 : 2));
+			comments.push_back(p_sql.substr(at, stop - at).strip_edges());
+			at = MAX(stop, at + 1);
+		}
+		from = i < int(tokens.size()) ? tokens[i].end : end;
+	}
+	return comments;
+}
+
+static bool _dock_schema_is_generated(const String &p_rule) {
+	const LocalVector<DockSchemaToken> tokens = _dock_schema_tokenize(p_rule);
+	const uint32_t at = tokens.size() > 2 && tokens[0].word == "CONSTRAINT" ? 2 : 0;
+	return at < tokens.size() && (tokens[at].word == "GENERATED" || tokens[at].word == "AS");
+}
+
+static String _dock_schema_reference_sql(const SQLiteDatabaseDockSchema::ColumnSpec &p_column) {
+	const String target = p_column.references_column.is_empty() ? String() : "(" + _dock_schema_write_name(p_column.references_column) + ")";
+	return _dock_schema_rule_sql("REFERENCES " + _dock_schema_write_name(p_column.references_table) + target, p_column.references_extra);
+}
+
+// A foreign key as it is written: at a column, or as a rule of the table.
+struct DockSchemaReference {
+	String table; // The table it points to.
+	PackedStringArray targets; // Empty: the key of that table.
+	int size = 1; // Its number of columns.
+	int column = -1;
+	int rule = -1;
+	String sql;
+};
+
+static Vector<DockSchemaReference> _dock_schema_get_references(const SQLiteDatabaseDockSchema::TableSpec &p_table) {
+	Vector<DockSchemaReference> references;
+	for (int i = 0; i < p_table.columns.size(); i++) {
+		const SQLiteDatabaseDockSchema::ColumnSpec &column = p_table.columns[i];
+		if (column.is_foreign()) {
+			DockSchemaReference reference;
+			reference.table = column.references_table;
+			if (!column.references_column.is_empty()) {
+				reference.targets.push_back(column.references_column);
+			}
+			reference.column = i;
+			reference.sql = _dock_schema_reference_sql(column);
+			references.push_back(reference);
+		}
+	}
+	for (int i = 0; i < p_table.extra_sql.size(); i++) {
+		const String &sql = p_table.extra_sql[i];
+		const LocalVector<DockSchemaToken> tokens = _dock_schema_tokenize(sql);
+		const int count = tokens.size();
+		int at = count > 2 && tokens[0].word == "CONSTRAINT" ? 2 : 0;
+		if (at >= count || tokens[at].word != "FOREIGN") {
 			continue;
 		}
-		String old_type;
-		for (const ColumnSpec &old_spec : old_specs) {
-			if (old_spec.name == p_old_names[i]) {
-				old_type = old_spec.type;
+		DockSchemaReference reference;
+		reference.rule = i;
+		reference.sql = sql;
+		// The names in the parentheses that open at p_open.
+		auto read_names = [&](int p_open, PackedStringArray &r_names) {
+			int name = p_open + 1;
+			while (name < count && tokens[name].kind != ')') {
+				if (tokens[name].kind != ',') {
+					r_names.push_back(_dock_schema_name_of(sql, tokens[name]));
+				}
+				name++;
+			}
+			return name + 1;
+		};
+		PackedStringArray own;
+		at = read_names(at + 2, own); // FOREIGN KEY (
+		reference.size = own.size();
+		if (at + 1 >= count || tokens[at].word != "REFERENCES") {
+			continue;
+		}
+		reference.table = _dock_schema_name_of(sql, tokens[at + 1]);
+		if (at + 2 < count && tokens[at + 2].kind == '(') {
+			read_names(at + 2, reference.targets);
+		}
+		references.push_back(reference);
+	}
+	return references;
+}
+
+// Whether a foreign key finds its key in p_table. SQLite decides, with a child table made for the question.
+static bool _dock_schema_has_key_for(const Ref<SQLiteDatabase> &p_memory, const String &p_table, const DockSchemaReference &p_reference) {
+	PackedStringArray columns;
+	for (int i = 0; i < p_reference.size; i++) {
+		columns.push_back("c" + itos(i));
+	}
+	PackedStringArray targets;
+	for (const String &target : p_reference.targets) {
+		targets.push_back(SQLiteDatabaseDockSchema::quote(target));
+	}
+	const String list = String(", ").join(columns);
+	const String target_list = targets.is_empty() ? String() : " (" + String(", ").join(targets) + ")";
+	if (p_memory->execute("CREATE TABLE dock__child (" + list + ", FOREIGN KEY (" + list + ") REFERENCES " + SQLiteDatabaseDockSchema::quote(p_table) + target_list + ");") != OK) {
+		return false;
+	}
+	const bool found = !p_memory->query("SELECT count(*) FROM pragma_foreign_key_check('dock__child');").is_empty();
+	p_memory->execute("DROP TABLE dock__child;");
+	return found;
+}
+
+// What uses a column of a table, by place: rules in the spec of the table, everything else by its id.
+struct DockSchemaUses {
+	HashSet<int> references; // Columns whose foreign key to the table itself points to the column.
+	HashSet<String> column_rules; // "<column>:<rule>", see _dock_schema_split_rules().
+	HashSet<int> table_rules;
+	HashSet<String> objects;
+};
+
+static bool _dock_schema_read_spec(const Ref<SQLiteDatabase> &p_database, const String &p_table, SQLiteDatabaseDockSchema::TableSpec &r_spec) {
+	const TypedArray<Dictionary> rows = p_database->query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ? COLLATE NOCASE;", varray(p_table));
+	if (rows.is_empty()) {
+		return false;
+	}
+	const String sql = Dictionary(rows[0])["sql"];
+	const LocalVector<DockSchemaToken> tokens = _dock_schema_tokenize(sql);
+	int open = 0;
+	return _dock_schema_read_head(sql, tokens, r_spec.name, open).is_empty() && _dock_schema_read_body(sql, tokens, open, r_spec);
+}
+
+// Runs p_rename on the structure in memory. A view or trigger that stops it is noted in r_objects and left out of the next try. What
+// needs a view that is left out stops it too, so it is noted the same way. Null and a message: something was broken before.
+static Ref<SQLiteDatabase> _dock_schema_rename_in_copy(Vector<DockSchemaObject> &r_structure, const String &p_rename, HashSet<String> &r_objects, String &r_message) {
+	bool view_left_out = false;
+	while (true) {
+		for (int i = r_structure.size() - 1; i >= 0; i--) {
+			if (r_structure[i].type != "view" || !r_objects.has(r_structure[i].get_id())) {
+				continue;
+			}
+			view_left_out = true;
+			for (int j = r_structure.size() - 1; j > i; j--) { // The triggers stand behind the views.
+				if (r_structure[j].type == "trigger" && _dock_schema_same_name(r_structure[j].table, r_structure[i].name)) {
+					r_objects.insert(r_structure[j].get_id());
+					r_structure.remove_at(j);
+				}
+			}
+			r_structure.remove_at(i);
+		}
+		const Ref<SQLiteDatabase> memory = _dock_schema_copy_structure(r_structure, r_message);
+		if (memory.is_null() || memory->execute(p_rename) == OK) {
+			return memory;
+		}
+		r_message = memory->get_last_error_message();
+		int stopped = -1;
+		for (int i = 0; i < r_structure.size(); i++) {
+			const String start = "error in " + r_structure[i].get_id();
+			if (r_message.begins_with(start + " after rename: ") || (view_left_out && r_message.begins_with(start + ": "))) {
+				stopped = i;
 			}
 		}
-		targets.push_back(quote(p_columns[i].name));
-		const bool same_kind = _dock_schema_affinity_key(old_type) == _dock_schema_affinity_key(p_columns[i].type);
-		sources.push_back(same_kind ? quote(p_old_names[i]) : build_conversion_sql(p_old_names[i], p_columns[i].type));
-	}
-
-	// Foreign keys are checked per statement and cannot be switched inside a transaction.
-	bool foreign_keys = false;
-	const TypedArray<Dictionary> pragma = p_database->query("PRAGMA foreign_keys;");
-	if (!pragma.is_empty()) {
-		foreign_keys = int64_t(Dictionary(pragma[0])["foreign_keys"]) != 0;
-	}
-	if (foreign_keys) {
-		p_database->execute("PRAGMA foreign_keys = OFF;");
-	}
-
-	PackedStringArray statements;
-	statements.push_back(build_create_sql(temporary, p_columns));
-	if (!targets.is_empty()) {
-		statements.push_back("INSERT INTO " + quote(temporary) + " (" + String(", ").join(targets) + ") SELECT " + String(", ").join(sources) + " FROM " + quote(p_table) + ";");
-	}
-	statements.push_back("DROP TABLE " + quote(p_table) + ";");
-	statements.push_back("ALTER TABLE " + quote(temporary) + " RENAME TO " + quote(p_table) + ";");
-	Error err = _dock_schema_run(p_database, statements, r_message);
-	if (err == OK) {
-		for (const String &extra : extras) {
-			p_database->execute(extra);
+		if (stopped < 0) {
+			return Ref<SQLiteDatabase>(); // Broken before: SQLite names it.
+		}
+		r_objects.insert(r_structure[stopped].get_id());
+		if (r_structure[stopped].type != "view") {
+			r_structure.remove_at(stopped);
 		}
 	}
-	if (foreign_keys) {
-		p_database->execute("PRAGMA foreign_keys = ON;");
+}
+
+// Lets SQLite rename the column twice in memory: every text that differs between the two uses it. The first rename also turns
+// "text" into 'text', so the text before it is no measure. A view that reads the column through `SELECT *` stops the rename.
+// False with an empty message: the statement of the table cannot be compared.
+static bool _dock_schema_find_uses(Vector<DockSchemaObject> p_structure, const SQLiteDatabaseDockSchema::TableSpec &p_table, const String &p_column, DockSchemaUses &r_uses, String &r_message) {
+	const String alter = "ALTER TABLE " + SQLiteDatabaseDockSchema::quote(p_table.name) + " RENAME COLUMN ";
+	String probe = "dock__probe";
+	while (_dock_schema_find_column(p_table.columns, probe + "1") >= 0 || _dock_schema_find_column(p_table.columns, probe + "2") >= 0) {
+		probe += "_";
 	}
-	return err;
+	const String rename = alter + SQLiteDatabaseDockSchema::quote(p_column) + " TO " + SQLiteDatabaseDockSchema::quote(probe + "1") + ";";
+	const Ref<SQLiteDatabase> memory = _dock_schema_rename_in_copy(p_structure, rename, r_uses.objects, r_message);
+	if (memory.is_null()) {
+		return false;
+	}
+
+	const String objects_sql = "SELECT type || ' ' || name AS id, sql FROM sqlite_master WHERE type <> 'table' AND sql IS NOT NULL ORDER BY rowid;";
+	SQLiteDatabaseDockSchema::TableSpec first;
+	SQLiteDatabaseDockSchema::TableSpec second;
+	bool complete = _dock_schema_read_spec(memory, p_table.name, first);
+	const TypedArray<Dictionary> first_objects = memory->query(objects_sql);
+	if (memory->execute(alter + SQLiteDatabaseDockSchema::quote(probe + "1") + " TO " + SQLiteDatabaseDockSchema::quote(probe + "2") + ";") != OK) {
+		r_message = memory->get_last_error_message();
+		return false;
+	}
+	complete = _dock_schema_read_spec(memory, p_table.name, second) && complete;
+	const TypedArray<Dictionary> second_objects = memory->query(objects_sql);
+	r_message = String();
+	if (!complete || first.columns.size() != p_table.columns.size() || second.columns.size() != p_table.columns.size() || first.extra_sql.size() != p_table.extra_sql.size() || second.extra_sql.size() != p_table.extra_sql.size() || first_objects.size() != second_objects.size()) {
+		return false;
+	}
+	for (int i = 0; i < first_objects.size(); i++) {
+		if (Dictionary(first_objects[i])["sql"] != Dictionary(second_objects[i])["sql"]) {
+			r_uses.objects.insert(Dictionary(first_objects[i])["id"]);
+		}
+	}
+	for (int i = 0; i < p_table.extra_sql.size(); i++) {
+		if (first.extra_sql[i] != second.extra_sql[i]) {
+			r_uses.table_rules.insert(i);
+		}
+	}
+	for (int i = 0; i < p_table.columns.size(); i++) {
+		if (first.columns[i].references_column != second.columns[i].references_column) {
+			r_uses.references.insert(i);
+		}
+		const PackedStringArray first_rules = _dock_schema_split_rules(first.columns[i].extra_sql);
+		const PackedStringArray second_rules = _dock_schema_split_rules(second.columns[i].extra_sql);
+		if (first_rules.size() != second_rules.size() || first_rules.size() != _dock_schema_split_rules(p_table.columns[i].extra_sql).size()) {
+			return false;
+		}
+		for (int j = 0; j < first_rules.size(); j++) {
+			if (first_rules[j] != second_rules[j]) {
+				r_uses.column_rules.insert(itos(i) + ":" + itos(j));
+			}
+		}
+	}
+	// Once more without the views found by their text: what needs them, is found too.
+	return _dock_schema_rename_in_copy(p_structure, rename, r_uses.objects, r_message).is_valid();
+}
+
+static void _dock_schema_add_part(Vector<DockSchemaPart> &r_parts, DockSchemaPart::Kind p_kind, const String &p_name, const String &p_sql) {
+	DockSchemaPart part;
+	part.kind = p_kind;
+	part.name = p_name;
+	part.sql = p_sql;
+	r_parts.push_back(part);
+}
+
+// The rules of a table as text, sorted, without the primary key.
+static PackedStringArray _dock_schema_get_rules(const SQLiteDatabaseDockSchema::TableSpec &p_table) {
+	PackedStringArray rules = p_table.extra_sql;
+	for (const SQLiteDatabaseDockSchema::ColumnSpec &column : p_table.columns) {
+		rules.append_array(_dock_schema_split_rules(column.extra_sql));
+		if (column.is_foreign()) {
+			rules.push_back(_dock_schema_reference_sql(column));
+		}
+	}
+	rules.sort();
+	return rules;
+}
+
+// The key as it is written: `PRIMARY KEY AUTOINCREMENT` or `PRIMARY KEY (a, b)`. Empty without one.
+static String _dock_schema_key_sql(const Vector<SQLiteDatabaseDockSchema::ColumnSpec> &p_columns) {
+	const Vector<int> keys = _dock_schema_get_keys(p_columns);
+	if (keys.is_empty()) {
+		return String();
+	}
+	if (keys.size() == 1) {
+		return _dock_schema_rule_sql("PRIMARY KEY", p_columns[keys[0]].key_extra);
+	}
+	PackedStringArray names;
+	String extra;
+	for (const int key : keys) {
+		names.push_back(_dock_schema_write_name(p_columns[key].name));
+		extra = extra.is_empty() ? _dock_schema_shared_key_extra(p_columns[key].key_extra) : extra;
+	}
+	return _dock_schema_rule_sql("PRIMARY KEY (" + String(", ").join(names) + ")", extra);
+}
+
+// The options of a table without `WITHOUT ROWID`.
+static String _dock_schema_rowid_options(const String &p_options) {
+	const LocalVector<DockSchemaToken> tokens = _dock_schema_tokenize(p_options);
+	const int count = tokens.size();
+	PackedStringArray options;
+	int from = 0;
+	for (int i = 0; i <= count; i++) {
+		if (i == count || tokens[i].kind == ',') {
+			if (i > from && tokens[from].word != "WITHOUT") {
+				options.push_back(_dock_schema_text(p_options, tokens, from, i));
+			}
+			from = i + 1;
+		}
+	}
+	return String(", ").join(options);
+}
+
+static bool _dock_schema_has_token(const String &p_sql, const String &p_word) {
+	for (const DockSchemaToken &token : _dock_schema_tokenize(p_sql)) {
+		if (token.word == p_word) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// The names of the primary key in its order.
+static PackedStringArray _dock_schema_key_names(const Vector<SQLiteDatabaseDockSchema::ColumnSpec> &p_columns) {
+	PackedStringArray names;
+	for (const int key : _dock_schema_get_keys(p_columns)) {
+		names.push_back(p_columns[key].name.to_lower());
+	}
+	return names;
+}
+
+// Gives the columns the key p_names (lower case, in order).
+static void _dock_schema_apply_key(Vector<SQLiteDatabaseDockSchema::ColumnSpec> &r_columns, const PackedStringArray &p_names) {
+	using Key = SQLiteDatabaseDockSchema::Key;
+	// First what joins, then what leaves: so the name and ON CONFLICT of the key find a column that stays.
+	for (const bool joins : { true, false }) {
+		for (int i = 0; i < r_columns.size(); i++) {
+			const bool wanted = p_names.has(r_columns[i].name.to_lower());
+			if (wanted == joins && wanted != r_columns[i].is_primary()) {
+				const bool foreign = r_columns[i].is_foreign();
+				SQLiteDatabaseDockSchema::set_key(r_columns, i, wanted ? (foreign ? Key::PRIMARY_FOREIGN : Key::PRIMARY) : (foreign ? Key::FOREIGN : Key::NONE));
+			}
+		}
+	}
+	for (SQLiteDatabaseDockSchema::ColumnSpec &column : r_columns) {
+		column.key_order = p_names.find(column.name.to_lower()) + 1;
+	}
+}
+
+SQLiteDatabaseDockSchema::TableChangePlan SQLiteDatabaseDockSchema::plan_delete_column(const Ref<SQLiteDatabase> &p_database, const String &p_table, const String &p_column) {
+	Vector<ColumnSpec> columns;
+	if (p_database.is_valid() && p_database->is_open() && p_database->has_table(p_table)) {
+		columns = get_columns(p_database, p_table);
+		const int column = _dock_schema_find_column(columns, p_column);
+		if (column < 0) {
+			TableChangePlan plan;
+			plan.table = p_table;
+			plan.refusal = vformat(TTR("The table %s has no column %s."), p_table, p_column);
+			return plan;
+		}
+		columns.remove_at(column);
+	}
+	PackedStringArray old_names;
+	for (const ColumnSpec &column : columns) {
+		old_names.push_back(column.name);
+	}
+	return plan_rebuild(p_database, p_table, columns, old_names);
+}
+
+SQLiteDatabaseDockSchema::TableChangePlan SQLiteDatabaseDockSchema::plan_rebuild(const Ref<SQLiteDatabase> &p_database, const String &p_table, const Vector<ColumnSpec> &p_columns, const PackedStringArray &p_old_names) {
+	using Kind = TablePart::Kind;
+	TableChangePlan plan;
+	plan.table = p_table;
+	auto refuse = [&](const String &p_reason) {
+		plan.refusal = p_reason.is_empty() ? TTR("The database can't be read.") : p_reason;
+		return plan;
+	};
+	auto refuse_part = [&](const String &p_part) {
+		plan.refusal_is_part = true;
+		return refuse(p_part);
+	};
+	if (p_database.is_null() || !p_database->is_open()) {
+		return refuse(String());
+	}
+
+	// The structure as it is. The version is read first: a change right after it is seen by rebuild_table().
+	plan.schema_version = _dock_schema_get_version(p_database);
+	const Vector<DockSchemaObject> structure = _dock_schema_read_structure(p_database);
+	String sql;
+	for (const DockSchemaObject &object : structure) {
+		if (object.type == "table" && _dock_schema_same_name(object.name, p_table)) {
+			plan.table = object.name;
+			sql = object.sql;
+		}
+	}
+	if (sql.is_empty()) {
+		return refuse(vformat(TTR("The database has no table %s."), p_table));
+	}
+	const LocalVector<DockSchemaToken> tokens = _dock_schema_tokenize(sql);
+	if (_dock_schema_is_virtual(sql)) {
+		String module;
+		for (uint32_t i = 0; i + 1 < tokens.size() && module.is_empty(); i++) {
+			module = tokens[i].word == "USING" ? _dock_schema_name_of(sql, tokens[i + 1]) : String();
+		}
+		return refuse_part("CREATE VIRTUAL TABLE ... USING " + module);
+	}
+	TableSpec old_table;
+	String message;
+	if (read_create_sql(sql, old_table, message) != OK) {
+		return refuse(message);
+	}
+	if (old_table.list_locked) {
+		TableSpec ignored;
+		int open = 0;
+		String unknown;
+		if (_dock_schema_read_head(sql, tokens, ignored.name, open).is_empty()) {
+			_dock_schema_read_body(sql, tokens, open, ignored, &unknown);
+		}
+		return refuse_part(unknown.is_empty() ? sql : unknown);
+	}
+	old_table.name = plan.table;
+
+	// What the caller changes, measured against the columns the dock shows. `visible` leads from there into the statement.
+	const Vector<ColumnSpec> shown = get_columns(p_database, plan.table);
+	if (p_columns.is_empty()) {
+		return refuse(vformat(TTR("The table %s needs at least one column."), plan.table));
+	}
+	if (p_old_names.size() != p_columns.size()) {
+		return refuse(TTR("Every column needs its old name."));
+	}
+	Vector<int> visible;
+	for (const ColumnSpec &column : shown) {
+		visible.push_back(_dock_schema_find_column(old_table.columns, column.name));
+		if (visible[visible.size() - 1] < 0) {
+			return refuse_part(sql);
+		}
+	}
+	Vector<ColumnSpec> changed; // The columns of the caller, with the rules of the statement.
+	HashSet<int> kept_columns;
+	for (int i = 0; i < p_columns.size(); i++) {
+		const ColumnSpec &wanted = p_columns[i];
+		if (p_old_names[i].is_empty()) {
+			ColumnSpec added = wanted;
+			added.key = added.is_foreign() ? Key::FOREIGN : Key::NONE; // The key is set below.
+			changed.push_back(added);
+			continue;
+		}
+		const int old = _dock_schema_find_column(shown, p_old_names[i]);
+		if (old < 0 || kept_columns.has(visible[old])) {
+			return refuse(vformat(TTR("The table %s has no column %s."), plan.table, p_old_names[i]));
+		}
+		if (wanted.name != shown[old].name) {
+			return refuse(vformat(TTR("Rename the column %s on its own."), shown[old].name));
+		}
+		kept_columns.insert(visible[old]);
+		ColumnSpec column = old_table.columns[visible[old]];
+		column.type = wanted.type == shown[old].type ? column.type : wanted.type;
+		column.not_null = wanted.not_null == shown[old].not_null ? column.not_null : wanted.not_null;
+		column.default_sql = wanted.default_sql == shown[old].default_sql ? column.default_sql : wanted.default_sql;
+		changed.push_back(column);
+		plan.target_columns.push_back(column.name);
+		plan.source_sql.push_back(_dock_schema_source_sql(shown[old], wanted.type));
+	}
+
+	// Everything that uses a deleted column. A generated column that reads it is deleted too, and may be used itself.
+	Vector<int> deleted;
+	for (const int column : visible) {
+		if (!kept_columns.has(column)) {
+			deleted.push_back(column);
+		}
+	}
+	const int asked = deleted.size();
+	DockSchemaUses uses;
+	for (int i = 0; i < deleted.size(); i++) {
+		if (!_dock_schema_find_uses(structure, old_table, old_table.columns[deleted[i]].name, uses, message)) {
+			return message.is_empty() ? refuse_part(sql) : refuse(message);
+		}
+		for (int j = 0; j < old_table.columns.size(); j++) {
+			const PackedStringArray rules = _dock_schema_split_rules(old_table.columns[j].extra_sql);
+			for (int k = 0; k < rules.size(); k++) {
+				if (!deleted.has(j) && uses.column_rules.has(itos(j) + ":" + itos(k)) && _dock_schema_is_generated(rules[k])) {
+					deleted.push_back(j);
+				}
+			}
+		}
+	}
+
+	// The new table. A generated column, which the dock does not show, keeps its place among the others.
+	TableSpec new_table;
+	new_table.name = plan.table;
+	new_table.options = old_table.options;
+	int next = 0;
+	for (int i = 0; i < old_table.columns.size(); i++) {
+		if (visible.has(i)) {
+			if (kept_columns.has(i)) {
+				new_table.columns.push_back(changed[next++]);
+			}
+		} else if (!deleted.has(i)) {
+			new_table.columns.push_back(old_table.columns[i]);
+		}
+	}
+	while (next < changed.size()) {
+		new_table.columns.push_back(changed[next++]);
+	}
+
+	// The key: unchanged as long as the caller names the same columns in the same order. A deleted column takes the whole key with
+	// it: what is left of it would be a new rule, and rows that are unique only together would not fit it.
+	const PackedStringArray old_key = _dock_schema_key_names(old_table.columns);
+	PackedStringArray new_key = _dock_schema_key_names(p_columns);
+	const String old_key_sql = _dock_schema_key_sql(old_table.columns);
+	bool key_deleted = false;
+	PackedStringArray left_key = old_key;
+	for (const int column : deleted) {
+		key_deleted = key_deleted || old_table.columns[column].is_primary();
+		left_key.erase(old_table.columns[column].name.to_lower());
+	}
+	if (key_deleted) {
+		_dock_schema_apply_key(new_table.columns, PackedStringArray()); // Its name and ON CONFLICT go too.
+		if (new_key == left_key) {
+			new_key.clear(); // The caller names no new key.
+		}
+	}
+	if (key_deleted || old_key != new_key) {
+		_dock_schema_apply_key(new_table.columns, new_key);
+	}
+	const Vector<int> keys = _dock_schema_get_keys(new_table.columns);
+	plan.key_lost = key_deleted && old_key.size() > 1 && keys.is_empty();
+	if (keys.size() == 1 && new_table.columns[keys[0]].type.to_upper() != "INTEGER" && _dock_schema_has_token(new_table.columns[keys[0]].key_extra, "AUTOINCREMENT")) {
+		ColumnSpec &key = new_table.columns.write[keys[0]];
+		key.key_extra = _dock_schema_shared_key_extra(key.key_extra); // SQLite allows AUTOINCREMENT only on one INTEGER key.
+	}
+	const String new_key_sql = _dock_schema_key_sql(new_table.columns);
+	if (key_deleted) {
+		_dock_schema_add_part(plan.removed, Kind::RULE, String(), old_key_sql);
+	} else {
+		for (const String &word : { String("AUTOINCREMENT"), String("DESC") }) {
+			if (_dock_schema_has_token(old_key_sql, word) && !_dock_schema_has_token(new_key_sql, word)) {
+				_dock_schema_add_part(plan.removed, Kind::RULE, String(), word);
+			}
+		}
+	}
+	if (keys.is_empty() && _dock_schema_has_token(old_table.options, "WITHOUT")) {
+		new_table.options = _dock_schema_rowid_options(old_table.options); // SQLite allows WITHOUT ROWID only with a key.
+		_dock_schema_add_part(plan.removed, Kind::RULE, String(), "WITHOUT ROWID");
+	}
+
+	// The rules that go: all of a deleted column, and those that use one.
+	PackedStringArray expected_rules = _dock_schema_get_rules(old_table);
+	for (int i = 0; i < old_table.columns.size(); i++) {
+		const ColumnSpec &column = old_table.columns[i];
+		const bool gone = deleted.has(i);
+		const bool follows = deleted.find(i) >= asked; // A generated column: its rules stand in its own line.
+		if (follows) {
+			_dock_schema_add_part(plan.removed, Kind::COLUMN, column.name, _dock_schema_column_sql(column, false));
+		}
+		const int at = gone ? -1 : _dock_schema_find_column(new_table.columns, column.name);
+		if (column.is_foreign() && (gone || uses.references.has(i))) {
+			const String reference = _dock_schema_reference_sql(column);
+			_dock_schema_add_part(plan.removed, Kind::RULE, String(), reference);
+			expected_rules.erase(reference);
+			if (at >= 0) {
+				ColumnSpec &target = new_table.columns.write[at];
+				target.key = target.is_primary() ? Key::PRIMARY : Key::NONE;
+			}
+		}
+		const PackedStringArray rules = _dock_schema_split_rules(column.extra_sql);
+		PackedStringArray staying;
+		for (int j = 0; j < rules.size(); j++) {
+			if (!gone && !uses.column_rules.has(itos(i) + ":" + itos(j))) {
+				staying.push_back(rules[j]);
+				continue;
+			}
+			expected_rules.erase(rules[j]);
+			if (!follows && rules[j].to_upper() != "NULL") {
+				_dock_schema_add_part(plan.removed, Kind::RULE, String(), rules[j]);
+			}
+		}
+		if (at >= 0 && staying.size() != rules.size()) {
+			new_table.columns.write[at].extra_sql = String(" ").join(staying);
+		}
+	}
+	for (int i = 0; i < old_table.extra_sql.size(); i++) {
+		if (uses.table_rules.has(i)) {
+			_dock_schema_add_part(plan.removed, Kind::RULE, String(), old_table.extra_sql[i]);
+			expected_rules.erase(old_table.extra_sql[i]);
+		} else {
+			new_table.extra_sql.push_back(old_table.extra_sql[i]);
+		}
+	}
+	for (int i = 0; i < p_columns.size(); i++) {
+		if (p_old_names[i].is_empty()) {
+			TableSpec added;
+			added.columns.push_back(p_columns[i]);
+			expected_rules.append_array(_dock_schema_get_rules(added));
+		}
+	}
+
+	// The indexes and triggers of the table go or stay, what belongs to others stands in the way.
+	Vector<TablePart> removed_objects;
+	for (const DockSchemaObject &object : structure) {
+		const bool own = object.type != "view" && _dock_schema_same_name(object.table, plan.table);
+		if (object.type == "table") {
+			continue;
+		}
+		const Kind kind = object.type == "view" ? Kind::VIEW : (object.type == "index" ? Kind::INDEX : Kind::TRIGGER);
+		if (uses.objects.has(object.get_id())) {
+			_dock_schema_add_part(own ? removed_objects : plan.blocked_by, kind, object.name, object.sql);
+		} else if (own) {
+			plan.kept_sql.push_back(object.sql + ";");
+		}
+	}
+
+	// The foreign keys that point to this table and lose their key. One of the table itself goes too, another one stands in the way.
+	const Ref<SQLiteDatabase> old_memory = _dock_schema_copy_structure(structure, message);
+	Ref<SQLiteDatabase> new_memory = _dock_schema_create_in_memory(build_create_sql(new_table), message);
+	if (old_memory.is_null() || new_memory.is_null()) {
+		return refuse(message);
+	}
+	for (const String &kept : plan.kept_sql) {
+		if (_dock_schema_tokenize(kept)[1].word != "TRIGGER") {
+			new_memory->execute(kept); // A unique index is a key too.
+		}
+	}
+	for (const DockSchemaObject &object : structure) {
+		const bool own = object.name == plan.table;
+		TableSpec other;
+		if (object.type != "table" || _dock_schema_is_virtual(object.sql)) {
+			continue;
+		}
+		if (own) {
+			other = new_table;
+		} else {
+			_dock_schema_read_spec(old_memory, object.name, other);
+		}
+		const Vector<DockSchemaReference> references = _dock_schema_get_references(other);
+		for (int i = references.size() - 1; i >= 0; i--) { // From the last: a rule is taken out by its index.
+			const DockSchemaReference &reference = references[i];
+			if (!_dock_schema_same_name(reference.table, plan.table) || !_dock_schema_has_key_for(old_memory, plan.table, reference) || _dock_schema_has_key_for(new_memory, plan.table, reference)) {
+				continue;
+			}
+			if (!own) {
+				_dock_schema_add_part(plan.blocked_by, Kind::FOREIGN_KEY, object.name, reference.sql);
+				continue;
+			}
+			_dock_schema_add_part(plan.removed, Kind::RULE, String(), reference.sql);
+			expected_rules.erase(reference.sql);
+			if (reference.rule >= 0) {
+				new_table.extra_sql.remove_at(reference.rule);
+			} else {
+				ColumnSpec &column = new_table.columns.write[reference.column];
+				column.key = column.is_primary() ? Key::PRIMARY : Key::NONE;
+			}
+		}
+	}
+	plan.removed.append_array(removed_objects);
+	for (const String &comment : _dock_schema_get_comments(sql)) {
+		_dock_schema_add_part(plan.removed, Kind::COMMENT, String(), comment);
+	}
+
+	// The safety net: the statement is read back and has to hold exactly the rules that are not named, then the whole plan runs in
+	// memory.
+	bool taken = true;
+	new_table.name = plan.table + "__rebuild";
+	while (taken) {
+		taken = false;
+		for (const DockSchemaObject &object : structure) {
+			taken = taken || _dock_schema_same_name(object.name, new_table.name);
+		}
+		new_table.name += taken ? "_" : "";
+	}
+	plan.create_sql = build_create_sql(new_table);
+	TableSpec again;
+	if (read_create_sql(plan.create_sql, again, message) != OK) {
+		return refuse(message);
+	}
+	expected_rules.sort();
+	if (again.list_locked || _dock_schema_get_rules(again) != expected_rules || _dock_schema_key_sql(again.columns) != new_key_sql) {
+		return refuse_part(sql);
+	}
+	if (plan.blocked_by.is_empty()) {
+		TableChangePlan trial = plan;
+		trial.schema_version = -1;
+		if (_dock_schema_run_plan(old_memory, trial, message) != OK) {
+			return refuse(message);
+		}
+	}
+	return plan;
+}
+
+Error SQLiteDatabaseDockSchema::rebuild_table(const Ref<SQLiteDatabase> &p_database, const TableChangePlan &p_plan, String &r_message) {
+	ERR_FAIL_COND_V(p_database.is_null(), ERR_INVALID_PARAMETER);
+	if (!p_plan.is_possible() || p_plan.create_sql.is_empty()) {
+		r_message = p_plan.refusal.is_empty() ? TTR("Other parts of the database use it.") : p_plan.refusal;
+		return ERR_UNAVAILABLE;
+	}
+	return _dock_schema_run_plan(p_database, p_plan, r_message);
 }
 
 // The first word of a statement after spaces and comments, upper case.
