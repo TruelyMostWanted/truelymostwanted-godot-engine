@@ -224,6 +224,79 @@ static Vector<Vector2> _grow_outline(const Vector<Vector2> &p_outline) {
 	return grown;
 }
 
+// Joins rectangles side by side in a row: the same area from fewer outlines, and their number costs most of the merge.
+// Only for outlines on the grid.
+static void _join_rows(Vector<Vector<Vector2>> &r_outlines) {
+	struct Rectangle {
+		Vector2 from;
+		Vector2 to;
+		// In cells of the grid, rounded as the merge does it.
+		double left = 0;
+		double top = 0;
+		double right = 0;
+		double bottom = 0;
+
+		bool operator<(const Rectangle &p_other) const {
+			if (top != p_other.top) {
+				return top < p_other.top;
+			}
+			return bottom != p_other.bottom ? bottom < p_other.bottom : left < p_other.left;
+		}
+	};
+	const auto to_cell = [](real_t p_value) { return Math::round(double(p_value) * 100.0); };
+	const auto is_corner = [&](const Vector2 &p_point, const Vector2 &p_x, const Vector2 &p_y) {
+		return to_cell(p_point.x) == to_cell(p_x.x) && to_cell(p_point.y) == to_cell(p_y.y);
+	};
+
+	LocalVector<Rectangle> rectangles;
+	Vector<Vector<Vector2>> joined;
+	for (const Vector<Vector2> &outline : r_outlines) {
+		if (outline.size() == 4) {
+			const Vector2 &a = outline[0];
+			const Vector2 &b = outline[2]; // Across from `a`.
+			Rectangle rectangle;
+			rectangle.from = a.min(b);
+			rectangle.to = a.max(b);
+			rectangle.left = to_cell(rectangle.from.x);
+			rectangle.top = to_cell(rectangle.from.y);
+			rectangle.right = to_cell(rectangle.to.x);
+			rectangle.bottom = to_cell(rectangle.to.y);
+			const bool is_straight = (is_corner(outline[1], a, b) && is_corner(outline[3], b, a)) || (is_corner(outline[1], b, a) && is_corner(outline[3], a, b));
+			if (is_straight && rectangle.left < rectangle.right && rectangle.top < rectangle.bottom) {
+				rectangles.push_back(rectangle);
+				continue;
+			}
+		}
+		joined.push_back(outline);
+	}
+	if (rectangles.size() < 2) {
+		return;
+	}
+
+	rectangles.sort();
+	uint32_t last = 0;
+	for (uint32_t i = 1; i < rectangles.size(); i++) {
+		Rectangle &row = rectangles[last];
+		const Rectangle &next = rectangles[i];
+		if (next.top != row.top || next.bottom != row.bottom || next.left > row.right) {
+			last++;
+			rectangles[last] = next;
+		} else if (next.right > row.right) {
+			row.right = next.right;
+			row.to.x = next.to.x;
+		}
+	}
+	if (last + 1 == rectangles.size()) {
+		return; // Nothing to join.
+	}
+	for (uint32_t i = 0; i <= last; i++) {
+		const Rectangle &row = rectangles[i];
+		// Wound as `_add_outline()` does it.
+		joined.push_back({ row.from, Vector2(row.to.x, row.from.y), row.to, Vector2(row.from.x, row.to.y) });
+	}
+	r_outlines = joined;
+}
+
 // Takes out the points that rounding leaves on a straight edge. Every one of them would cost a shape.
 static Vector<Vector2> _simplify_outline(const Vector<Vector2> &p_outline) {
 	const int size = p_outline.size();
@@ -775,6 +848,10 @@ bool CollisionChunk2D::_merge_outlines(const LocalVector<Wall> &p_walls, Vector<
 		for (const Vector<Vector2> &outline : wall.outlines) {
 			outlines.push_back(is_on_grid ? outline : _grow_outline(outline));
 		}
+	}
+
+	if (is_on_grid) {
+		_join_rows(outlines);
 	}
 
 	Vector<Vector<Vector2>> outer;
