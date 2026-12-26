@@ -69,6 +69,8 @@ struct OpenStreetMapTag {
 
 // Everything a map holds, except its credit (#1512). A reader fills one of these and swaps it in.
 struct OpenStreetMapData {
+	static constexpr real_t MAX_DISTANCE = 1e8; // Meters, more than twice around the earth. Damaged data can hold any number.
+
 	double origin_latitude = 0.0;
 	double origin_longitude = 0.0;
 	Rect2 bounds;

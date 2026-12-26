@@ -304,7 +304,6 @@ void OpenStreetMapSquareBuilder::build(OpenStreetMapSquare &r_square) const {
 OpenStreetMapSquareBuilder::OpenStreetMapSquareBuilder(const Ref<OpenStreetMap> &p_map, const Ref<OpenStreetMapStyle> &p_style) :
 		map(p_map), style(p_style) {
 	constexpr real_t MAX_SQUARES = 64;
-	constexpr real_t MAX_DISTANCE = 1e8; // Meters, more than twice around the earth. Damaged data can hold any number.
 
 	for (const Ref<OpenStreetMapStyleRule> &rule : style->get_rule_list()) {
 		categories.push_back(rule.is_valid() ? get_category(rule, false) : -1);
@@ -333,7 +332,7 @@ OpenStreetMapSquareBuilder::OpenStreetMapSquareBuilder(const Ref<OpenStreetMap> 
 		const real_t line_width = feature.type == OpenStreetMap::FEATURE_TYPE_LINE ? rule->get_width() * 0.5f : 0.0f;
 		shape.bounds = shape.bounds.grow(line_width + rule->get_outline_width());
 		const Vector2 end = shape.bounds.get_end();
-		if (!(MIN(shape.bounds.position.x, shape.bounds.position.y) > -MAX_DISTANCE && MAX(end.x, end.y) < MAX_DISTANCE)) {
+		if (!(MIN(shape.bounds.position.x, shape.bounds.position.y) > -OpenStreetMapData::MAX_DISTANCE && MAX(end.x, end.y) < OpenStreetMapData::MAX_DISTANCE)) {
 			continue;
 		}
 

@@ -275,6 +275,38 @@ TEST_CASE("[OpenStreetMap] REQ-18: a map is saved and loaded, damaged data leave
 	CHECK(Dictionary(map->get("_data")).is_empty());
 }
 
+TEST_CASE("[OpenStreetMap] REQ-18: a saved map with a hole far beyond the earth is damaged") {
+	Dictionary data = _make_data();
+	PackedVector2Array points = data["points"];
+	int hole = -1;
+	{
+		// The last ring of the area with two of them is its hole.
+		const PackedInt32Array ring_counts = data["ring_counts"];
+		const PackedInt32Array ring_sizes = data["ring_sizes"];
+		int ring = 0;
+		int first_point = 0;
+		for (const int32_t count : ring_counts) {
+			for (int i = 0; i < count; i++) {
+				if (i > 0) {
+					hole = first_point;
+				}
+				first_point += ring_sizes[ring++];
+			}
+		}
+	}
+	REQUIRE(hole >= 0);
+	points.set(hole, Vector2(1e30, 0));
+	data["points"] = points;
+	Ref<OpenStreetMap> map;
+	map.instantiate();
+	ErrorDetector detector;
+	ERR_PRINT_OFF;
+	map->set("_data", data);
+	ERR_PRINT_ON;
+	CHECK(detector.has_error);
+	CHECK(map->get_feature_count() == 0);
+}
+
 TEST_CASE("[OpenStreetMap] Emits changed once when it is filled") {
 	Ref<OpenStreetMap> source = _make_map();
 	Ref<OpenStreetMap> map;

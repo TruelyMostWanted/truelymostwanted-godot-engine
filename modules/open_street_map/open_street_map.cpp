@@ -247,6 +247,9 @@ String OpenStreetMap::_read_data(const Dictionary &p_data, OpenStreetMapData &r_
 		if (!points[i].is_finite()) {
 			return "\"points\" has a position that is not finite.";
 		}
+		if (MAX(Math::abs(points[i].x), Math::abs(points[i].y)) >= OpenStreetMapData::MAX_DISTANCE) {
+			return "\"points\" has a position that is farther away than the earth is large.";
+		}
 		r_data.points[i] = points[i];
 	}
 
