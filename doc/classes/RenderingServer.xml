@@ -3832,6 +3832,13 @@
 				[b]Note:[/b] [param size] should be a 2:1 aspect ratio for the generated panorama to have square pixels. For radiance maps, there is no point in using a height greater than [member Sky.radiance_size], as it won't increase detail. Irradiance maps only contain low-frequency data, so there is usually no point in going past a size of 128×64 pixels when saving an irradiance map.
 			</description>
 		</method>
+		<method name="sky_create">
+			<return type="RID" />
+			<description>
+				Creates an empty sky and adds it to the RenderingServer. It can be accessed with the RID that is returned. This RID will be used in all [code]sky_*[/code] RenderingServer functions.
+				Once finished with your RID, you will want to free the RID using the RenderingServer's [method free_rid] method.
+			</description>
+		</method>
 		<method name="sky_set_blend">
 			<return type="void" />
 			<param index="0" name="sky" type="RID" />
@@ -3840,13 +3847,6 @@
 			<description>
 				Shows the sky [param sky] as a mix of two sky materials: its own, set with [method sky_set_material], and [param material] drawn over it. With a [param weight] of [code]0.0[/code] only its own material is seen, with [code]1.0[/code] only [param material]. The background and the light that comes from the sky both follow the mix. An empty [RID] as [param material] ends it.
 				A new [param material] at a [param weight] of [code]0.0[/code] does not rebuild the light of the sky, so no longer frame comes. A [param weight] outside of [code]0.0[/code] to [code]1.0[/code] is held at the nearer end.
-			</description>
-		</method>
-		<method name="sky_create">
-			<return type="RID" />
-			<description>
-				Creates an empty sky and adds it to the RenderingServer. It can be accessed with the RID that is returned. This RID will be used in all [code]sky_*[/code] RenderingServer functions.
-				Once finished with your RID, you will want to free the RID using the RenderingServer's [method free_rid] method.
 			</description>
 		</method>
 		<method name="sky_set_material">

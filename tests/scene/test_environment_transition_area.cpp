@@ -635,7 +635,13 @@ TEST_CASE("[SceneTree][EnvironmentTransitionArea] inspector_fields_check") {
 				rows.push_back(vformat("[%s|%s]", property.name, property.hint_string));
 			} else if (property.usage & PROPERTY_USAGE_EDITOR) {
 				rows.push_back(property.name);
-				CHECK_MESSAGE((property.type == Variant::INT || area->get(property.name) == Variant()), "A new area has an empty ", property.name, ".");
+				const Variant value = area->get(property.name);
+				if (property.name == "required_bodies") {
+					CHECK_MESSAGE(value.get_type() == Variant::INT, "The number of required bodies is an int.");
+				} else {
+					// An empty field is an object that is null, not a value of the type Nil.
+					CHECK_MESSAGE((value.get_type() == Variant::OBJECT && value.operator Object *() == nullptr), "A new area has an empty ", property.name, ".");
+				}
 			}
 		}
 		CHECK_MESSAGE(String(" ").join(rows) == "[On Enter|enter_,0,unfoldable] enter_environment enter_transition [On Exit|exit_,0,unfoldable] exit_environment exit_transition [Trigger|] required_bodies", "The rows of the inspector: ", String(" ").join(rows));
