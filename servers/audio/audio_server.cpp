@@ -2368,6 +2368,7 @@ void AudioServer::stop_sample_playback(const Ref<AudioSamplePlayback> &p_playbac
 			break;
 		}
 	}
+	default_sample_count.set(default_sample_list.size());
 	unlock();
 	AudioDriver::get_singleton()->stop_sample_playback(p_playback);
 	p_playback->stream_playback->set_sample_playback(nullptr);
@@ -2378,6 +2379,7 @@ void AudioServer::set_sample_playback_default(const Ref<AudioSamplePlayback> &p_
 	ERR_FAIL_COND_MSG(p_playback.is_null(), "Parameter p_playback is null.");
 	lock(); // Polyphonic streams stop their samples on the audio thread.
 	default_sample_list.push_back({ p_playback, p_polyphonic_playback });
+	default_sample_count.set(default_sample_list.size());
 	unlock();
 }
 
@@ -2391,7 +2393,7 @@ bool AudioServer::_is_sample_streamed(const DefaultSample &p_sample) {
 }
 
 void AudioServer::_continue_samples_as_streams() {
-	if (default_sample_list.is_empty()) {
+	if (default_sample_count.get() == 0) {
 		return;
 	}
 	bool any_bus_streamed = false;
@@ -2412,6 +2414,7 @@ void AudioServer::_continue_samples_as_streams() {
 			i++;
 		}
 	}
+	default_sample_count.set(default_sample_list.size());
 	unlock();
 
 	for (const Ref<AudioSamplePlayback> &sample : samples) {

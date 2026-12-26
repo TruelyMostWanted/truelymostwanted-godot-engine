@@ -274,7 +274,8 @@ private:
 		Ref<AudioSamplePlayback> sample;
 		ObjectID polyphonic_playback; // What plays the sample, if that is a polyphonic stream.
 	};
-	LocalVector<DefaultSample> default_sample_list;
+	LocalVector<DefaultSample> default_sample_list; // Only under the lock, as above.
+	SafeNumeric<uint32_t> default_sample_count;
 	bool _is_sample_streamed(const DefaultSample &p_sample);
 	void _continue_samples_as_streams();
 

@@ -45,6 +45,7 @@ TEST_FORCE_LINK(test_audio_spectrum_texture)
 #include "scene/main/window.h"
 #include "scene/resources/audio/audio_spectrum_texture.h"
 #include "scene/resources/audio/audio_stream.h"
+#include "scene/resources/audio/audio_stream_polyphonic.h"
 #include "scene/resources/audio/audio_stream_wav.h"
 #include "scene/resources/packed_scene.h"
 #include "servers/audio/audio_driver_dummy.h"
@@ -1952,6 +1953,39 @@ TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] A sample on another bus is n
 	CHECK(log.take().is_empty());
 	memdelete(player);
 }
+
+#ifdef THREADS_ENABLED
+void take_audio_lock(void *p_taken) {
+	AudioServer::get_singleton()->lock();
+	static_cast<SafeFlag *>(p_taken)->set();
+	AudioServer::get_singleton()->unlock();
+}
+
+TEST_CASE("[Audio][AudioTap] A polyphonic stream with two sounds releases the lock when it stops") {
+	Ref<AudioStreamPolyphonic> stream;
+	stream.instantiate();
+	Ref<AudioStreamPlaybackPolyphonic> playback = stream->instantiate_playback();
+	playback->start();
+	for (int i = 0; i < 2; i++) {
+		REQUIRE(playback->play_stream(make_stream(0.5f, 0.5f), 0, 0, 1, AuSE::PLAYBACK_TYPE_STREAM) != AudioStreamPlaybackPolyphonic::INVALID_ID);
+	}
+	playback->stop();
+
+	// The lock is recursive, so only another thread can tell.
+	SafeFlag taken;
+	Thread thread;
+	thread.start(take_audio_lock, &taken);
+	for (int i = 0; i < 2000 && !taken.is_set(); i++) {
+		OS::get_singleton()->delay_usec(1000);
+	}
+	const bool released = taken.is_set();
+	if (!released) {
+		AudioServer::get_singleton()->unlock(); // Lets the thread end, and the tests after this one.
+	}
+	thread.wait_to_finish();
+	CHECK(released);
+}
+#endif // THREADS_ENABLED
 
 TEST_CASE("[SceneTree][Audio][AudioSpectrumTexture] The path is saved and loading brings it back without a message (REQ-21)") {
 	Ref<AudioSpectrumTexture> texture;
