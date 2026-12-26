@@ -71,7 +71,10 @@ static String _get_file_filter(const StringName &p_type) {
 	ResourceLoader::get_recognized_extensions_for_type(p_type, &extensions);
 	PackedStringArray filters;
 	for (const String &extension : extensions) {
-		filters.push_back("*." + extension);
+		const String filter = "*." + extension;
+		if (!filters.has(filter)) { // Two loaders can know the same extension.
+			filters.push_back(filter);
+		}
 	}
 	return String(",").join(filters);
 }
