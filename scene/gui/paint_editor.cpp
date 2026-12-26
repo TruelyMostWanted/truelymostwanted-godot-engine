@@ -47,8 +47,8 @@ void PaintEditor::_update_theme() {
 	top_box->add_theme_constant_override("separation", separation);
 	middle_box->add_theme_constant_override("separation", separation);
 
-	// The two buttons look like the other ones of the toolbar.
-	const int side = MAX(0, toolbar->get_theme_constant(SNAME("button_size")));
+	// The two buttons look like the other ones of the toolbar, which hears of a new theme only after this.
+	const int side = MAX(0, get_theme_constant(SNAME("button_size"), SNAME("PaintToolbar")));
 	undo_button->set_button_icon(theme_cache.undo);
 	redo_button->set_button_icon(theme_cache.redo);
 	undo_button->set_custom_minimum_size(Size2(side, side));

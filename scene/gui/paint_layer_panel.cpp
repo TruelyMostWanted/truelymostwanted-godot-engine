@@ -136,6 +136,7 @@ void PaintLayerPanel::_update_layers() {
 	_queue_previews();
 }
 
+// The list hears of a new theme after the panel, so the panel asks for the values of a tree itself.
 void PaintLayerPanel::_update_theme() {
 	const Ref<Texture2D> icons[ACTION_BUTTON_MAX] = { theme_cache.add, theme_cache.duplicate, theme_cache.remove, theme_cache.move_up, theme_cache.move_down };
 	const int button_size = MAX(0, theme_cache.button_size);
@@ -145,7 +146,7 @@ void PaintLayerPanel::_update_theme() {
 	}
 
 	const int row_height = MAX(0, theme_cache.row_height);
-	const Color name_color = list->get_theme_color(SceneStringName(font_color));
+	const Color name_color = get_theme_color(SceneStringName(font_color), SNAME("Tree"));
 	for (TreeItem *item : items) {
 		item->set_custom_minimum_height(row_height);
 		item->set_custom_color(COLUMN_OPACITY, Color(name_color, name_color.a * 0.7f));
@@ -157,20 +158,20 @@ void PaintLayerPanel::_update_theme() {
 	const float scale = get_theme_default_base_scale();
 	opacity_margin->set_custom_minimum_size(Size2(Math::round(4 * scale), 0));
 	const int right_margin = MAX(get_theme_constant(SNAME("inner_item_margin_right"), SNAME("Tree")), int(Math::round(6 * scale)));
-	if (list->get_theme_constant(SNAME("inner_item_margin_right")) != right_margin) {
+	if (!list->has_theme_constant_override(SNAME("inner_item_margin_right")) || list->get_theme_constant(SNAME("inner_item_margin_right")) != right_margin) {
 		list->add_theme_constant_override("inner_item_margin_right", right_margin);
 	}
 	// As wide as its longest text, or the tree cuts off the percent sign.
 	int opacity_width = Math::round(56 * scale);
-	const Ref<Font> list_font = list->get_theme_font(SceneStringName(font));
+	const Ref<Font> list_font = get_theme_font(SceneStringName(font), SNAME("Tree"));
 	if (list_font.is_valid()) {
-		const int text_width = int(Math::ceil(list_font->get_string_size("100 %", HORIZONTAL_ALIGNMENT_LEFT, -1, list->get_theme_font_size(SceneStringName(font_size))).x)) + 1;
-		opacity_width = MAX(opacity_width, text_width + list->get_theme_constant(SNAME("h_separation")) + list->get_theme_constant(SNAME("inner_item_margin_left")) + right_margin);
+		const int text_width = int(Math::ceil(list_font->get_string_size("100 %", HORIZONTAL_ALIGNMENT_LEFT, -1, get_theme_font_size(SceneStringName(font_size), SNAME("Tree"))).x)) + 1;
+		opacity_width = MAX(opacity_width, text_width + get_theme_constant(SNAME("h_separation"), SNAME("Tree")) + get_theme_constant(SNAME("inner_item_margin_left"), SNAME("Tree")) + right_margin);
 	}
 	list->set_column_custom_minimum_width(COLUMN_OPACITY, opacity_width);
 
 	// The list is as high as its rows if there is room, and scrolls if not. Four rows can always be seen.
-	const Ref<StyleBox> list_panel = list->get_theme_stylebox(SceneStringName(panel));
+	const Ref<StyleBox> list_panel = get_theme_stylebox(SceneStringName(panel), SNAME("Tree"));
 	const int border = list_panel.is_valid() ? int(Math::ceil(list_panel->get_minimum_size().y)) : 0;
 	list->set_custom_minimum_size(Size2(0, row_height * CLAMP(int(items.size()), 1, 4) + border));
 	list->set_custom_maximum_size(Size2(-1, row_height * MAX(int(items.size()), 1) + border));

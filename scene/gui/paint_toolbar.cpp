@@ -49,10 +49,10 @@ void PaintSlider::_update_value_label() {
 void PaintSlider::_notification(int p_what) {
 	if (p_what == NOTIFICATION_THEME_CHANGED) {
 		slider->set_custom_minimum_size(Size2(90 * get_theme_default_base_scale(), 0));
-		// As wide as its longest text, so nothing jumps while the slider moves.
-		const Ref<Font> font = value_label->get_theme_font(SceneStringName(font));
+		// As wide as its longest text, so nothing jumps while the slider moves. The label hears of a new theme only after this.
+		const Ref<Font> font = get_theme_font(SceneStringName(font), SNAME("Label"));
 		if (font.is_valid()) {
-			value_label->set_custom_minimum_size(Size2(font->get_string_size(percent ? "100 %" : "512 px", HORIZONTAL_ALIGNMENT_LEFT, -1, value_label->get_theme_font_size(SceneStringName(font_size))).x, 0));
+			value_label->set_custom_minimum_size(Size2(font->get_string_size(percent ? "100 %" : "512 px", HORIZONTAL_ALIGNMENT_LEFT, -1, get_theme_font_size(SceneStringName(font_size), SNAME("Label"))).x, 0));
 		}
 	}
 }
