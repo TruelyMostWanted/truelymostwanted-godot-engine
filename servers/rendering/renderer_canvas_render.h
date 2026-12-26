@@ -133,6 +133,12 @@ public:
 
 	typedef uint64_t PolygonID;
 	virtual PolygonID request_polygon(const Vector<int> &p_indices, const Vector<Point2> &p_points, const Vector<Color> &p_colors, const Vector<Point2> &p_uvs = Vector<Point2>(), const Vector<int> &p_bones = Vector<int>(), const Vector<float> &p_weights = Vector<float>(), int p_count = -1) = 0;
+	// The row of a draw batch. `p_multiply_first` has one value per point or is empty: 1 if the color is multiplied with the color
+	// of the item before the conversion to linear (like rectangles and primitives), 0 if after it (like polygons).
+	// Only for renderers that convert colors in the shader.
+	virtual PolygonID request_batch_polygon(const Vector<int> &p_indices, const Vector<Point2> &p_points, const Vector<Color> &p_colors, const Vector<Point2> &p_uvs, const Vector<float> &p_multiply_first) {
+		return request_polygon(p_indices, p_points, p_colors, p_uvs, Vector<int>(), Vector<float>(), p_indices.size());
+	}
 	virtual void free_polygon(PolygonID p_polygon) = 0;
 
 	//also easier to wrap to avoid mistakes
@@ -144,15 +150,23 @@ public:
 			ERR_FAIL_COND(polygon_id != 0);
 			int count = p_count < 0 ? p_indices.size() : p_count * 3;
 			ERR_FAIL_COND(count > p_indices.size());
-			{
-				uint32_t pc = p_points.size();
-				const Vector2 *v2 = p_points.ptr();
-				rect_cache.position = *v2;
-				for (uint32_t i = 1; i < pc; i++) {
-					rect_cache.expand_to(v2[i]);
-				}
-			}
+			_update_rect_cache(p_points);
 			polygon_id = singleton->request_polygon(p_indices, p_points, p_colors, p_uvs, p_bones, p_weights, count);
+		}
+
+		_FORCE_INLINE_ void create_batch(const Vector<int> &p_indices, const Vector<Point2> &p_points, const Vector<Color> &p_colors, const Vector<Point2> &p_uvs, const Vector<float> &p_multiply_first) {
+			ERR_FAIL_COND(polygon_id != 0);
+			_update_rect_cache(p_points);
+			polygon_id = singleton->request_batch_polygon(p_indices, p_points, p_colors, p_uvs, p_multiply_first);
+		}
+
+		_FORCE_INLINE_ void _update_rect_cache(const Vector<Point2> &p_points) {
+			uint32_t pc = p_points.size();
+			const Vector2 *v2 = p_points.ptr();
+			rect_cache.position = *v2;
+			for (uint32_t i = 1; i < pc; i++) {
+				rect_cache.expand_to(v2[i]);
+			}
 		}
 
 		_FORCE_INLINE_ Polygon() { polygon_id = 0; }

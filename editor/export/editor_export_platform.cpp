@@ -1360,6 +1360,19 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 		}
 	}
 
+	// Add the video stream transitions of the project and their dependencies to each export, with the lists for other feature tags.
+	List<PropertyInfo> settings;
+	ProjectSettings::get_singleton()->get_property_list(&settings);
+	for (const PropertyInfo &setting : settings) {
+		if (setting.name != "video/transitions/default_list" && !setting.name.begins_with("video/transitions/default_list.")) {
+			continue;
+		}
+		const String list_path = ResourceUID::ensure_path_nocheck(ProjectSettings::get_singleton()->get_setting(setting.name));
+		if (!list_path.is_empty() && FileAccess::exists(list_path)) {
+			_export_find_dependencies(list_path, paths);
+		}
+	}
+
 	//add native icons to non-resource include list
 	_edit_filter_list(paths, String("*.icns"), false);
 	_edit_filter_list(paths, String("*.ico"), false);

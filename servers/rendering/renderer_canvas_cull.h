@@ -42,6 +42,82 @@ class RendererCanvasCull {
 	static void _dependency_deleted(const RID &p_dependency, DependencyTracker *p_tracker);
 
 public:
+	// A list of a row. It keeps its memory after the row is sent, so that the next row does not have to grow again.
+	template <typename T>
+	struct BatchArray {
+		Vector<T> memory; // What is behind `count` comes from an earlier row.
+		int count = 0;
+
+		// Returns the first of the new elements. They are not initialized.
+		T *add(int p_count) {
+			const int first = count;
+			count += p_count;
+			if (count > memory.size()) {
+				memory.resize(count);
+			}
+			return memory.ptrw() + first;
+		}
+		void add_zeros(int p_count) {
+			T *new_elements = add(p_count);
+			for (int i = 0; i < p_count; i++) {
+				new_elements[i] = T();
+			}
+		}
+		// Returns the row and starts a new one.
+		Vector<T> take() {
+			const int row_count = count;
+			count = 0;
+			if (int64_t(row_count) * 4 < int64_t(memory.capacity())) {
+				return Vector<T>(Span<T>(memory.ptr(), row_count)); // Vector::resize() would free most of the memory.
+			}
+			memory.resize(row_count);
+			return memory;
+		}
+	};
+
+	// Collects the shapes of one canvas item between canvas_item_batch_start() and canvas_item_batch_end().
+	// They are sent as one polygon command, called a row. A new row begins after everything that cannot join,
+	// and between thin lines and all other shapes.
+	struct CanvasItemBatch {
+		BatchArray<Vector2> points; // `transform` is already calculated in.
+		BatchArray<Color> colors; // One per point.
+		BatchArray<Vector2> uvs; // Empty until a shape with UVs joins, then one per point.
+		// 1 for the points of rectangles, lines and primitives, else 0. Empty until one of them joins, then one per point.
+		// Their own commands multiply the color with the color of the item before the conversion to linear, polygons after it.
+		BatchArray<float> multiply_first;
+		BatchArray<int> indices;
+		Transform2D transform; // Last one of canvas_item_add_set_transform(), also from before the batch.
+		bool transform_known = true; // If false, `transform` is the identity and the row is drawn with the transform that the renderer has.
+		RSE::PrimitiveType primitive = RSE::PRIMITIVE_TRIANGLES; // PRIMITIVE_LINES for a row of thin lines.
+		uint32_t depth = 1; // How many batches are open inside each other.
+	};
+
+	// Follows the transform that the renderer has after the last command of a canvas item. The renderer also skips the
+	// transform commands of a hidden animation slice, so after a slice with its own transform it is not known.
+	struct CommandTransformState {
+		Transform2D transform;
+		bool known = true;
+		bool in_slice = false;
+		bool slice_known = true;
+		Transform2D slice_transform; // From before the current slice. It stays if the slice is hidden.
+
+		void set_transform(const Transform2D &p_transform) {
+			transform = p_transform;
+			known = true;
+		}
+		void begin_slice() {
+			if (in_slice && (!slice_known || transform != slice_transform)) {
+				known = false;
+			}
+			in_slice = true;
+			slice_known = known;
+			slice_transform = transform;
+		}
+	};
+
+	// A row is sent before it would hold more points. A larger single shape is drawn on its own.
+	static constexpr int BATCH_MAX_POINTS = 1048576;
+
 	struct Item : public RendererCanvasRender::Item {
 		RID parent; // canvas it belongs to
 		RID self;
@@ -91,6 +167,9 @@ public:
 
 		bool update_dependencies = false;
 
+		CanvasItemBatch *batch = nullptr; // Only while a batch is open.
+		CommandTransformState *transform_state = nullptr; // Since the first batch, items without a batch have none.
+
 		Item() :
 				update_item(this) {
 			children_order_dirty = true;
@@ -110,6 +189,15 @@ public:
 			dependency_tracker.userdata = this;
 			dependency_tracker.changed_callback = &RendererCanvasCull::_dependency_changed;
 			dependency_tracker.deleted_callback = &RendererCanvasCull::_dependency_deleted;
+		}
+
+		~Item() {
+			if (batch) {
+				memdelete(batch);
+			}
+			if (transform_state) {
+				memdelete(transform_state);
+			}
 		}
 	};
 
@@ -225,6 +313,21 @@ private:
 	bool _is_leaf_off_screen(Item *p_item, const Rect2 &p_view_in_parent) const;
 	void _mark_ysort_dirty(RendererCanvasCull::Item *ysort_owner);
 
+	void _add_transform_command(Item *p_item, const Transform2D &p_transform);
+	bool _batch_add_shape(Item *p_item, const Vector2 *p_points, int p_point_count, const Color *p_colors, int p_color_count, const Vector2 *p_uvs, const int *p_indices, int p_index_count, RSE::PrimitiveType p_primitive = RSE::PRIMITIVE_TRIANGLES, bool p_multiply_first = false);
+	void _batch_take_transform(Item *p_item);
+	void _batch_send_row(Item *p_item);
+	void _batch_interrupt(Item *p_item);
+	void _batch_close(Item *p_item);
+	void _free_idle_batch();
+
+	CanvasItemBatch *idle_batch = nullptr; // The last closed batch, its memory is used again by the next one.
+	int largest_batch_row = 0; // Points of the largest row since the last frame.
+
+	void _add_primitive(Item *p_item, const Vector2 *p_points, const Color *p_colors, int p_point_count);
+	void _add_feather(Item *p_item, const Vector2 &p_begin_left, const Vector2 &p_begin_right, const Vector2 &p_end_left, const Vector2 &p_end_right, const Vector2 &p_border, const Vector2 &p_border2, const Color &p_color);
+	void _add_triangle_strip(Item *p_item, const Vector<Vector2> &p_points, const Vector<Color> &p_colors);
+
 	static constexpr int z_range = RSE::CANVAS_ITEM_Z_MAX - RSE::CANVAS_ITEM_Z_MIN + 1;
 
 	RendererCanvasRender::Item **z_list;
@@ -291,6 +394,10 @@ public:
 	void canvas_item_add_set_transform(RID p_item, const Transform2D &p_transform);
 	void canvas_item_add_clip_ignore(RID p_item, bool p_ignore);
 	void canvas_item_add_animation_slice(RID p_item, double p_animation_length, double p_slice_begin, double p_slice_end, double p_offset);
+
+	void canvas_item_batch_start(RID p_item);
+	void canvas_item_batch_end(RID p_item);
+	void canvas_item_batch_end_all(RID p_item);
 
 	void canvas_item_set_sort_children_by_y(RID p_item, bool p_enable);
 	void canvas_item_set_z_index(RID p_item, int p_z);
