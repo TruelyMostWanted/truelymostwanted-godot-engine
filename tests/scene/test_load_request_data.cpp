@@ -260,6 +260,7 @@ TEST_CASE("[LoadRequest][SceneTree] Data request: frame budget of the project, m
 			}
 			frames[run] += built > before ? 1 : 0;
 			before = built;
+			OS::get_singleton()->delay_usec(200); // The worker needs time to read the file, 8000 empty frames take none.
 		}
 		CHECK(load->is_finished());
 		CHECK(target.size() == 120);
