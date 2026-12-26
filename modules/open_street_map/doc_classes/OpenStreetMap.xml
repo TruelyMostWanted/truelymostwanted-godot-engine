@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="OpenStreetMap" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		The streets, areas and places of a part of the world, in meters.
+	</brief_description>
+	<description>
+		A map file in the project becomes an [OpenStreetMap] by itself.
+		[b]Features:[/b] Every street, house, forest or bus stop is one feature with a number from 0. It has a type, a shape and tags. The numbers change when the file is read again, so save [method get_feature_id] instead.
+		[b]Tags[/b] are pairs of words from the file, such as [code]highway[/code] = [code]residential[/code] or [code]name[/code] = [code]Landstrasse[/code]. The [url=https://wiki.openstreetmap.org/wiki/Map_features]list of all tags[/url] is in the OpenStreetMap wiki.
+		[b]Positions[/b] are meters from the center of the map. [code]x[/code] points east and [code]y[/code] points south, as everywhere in 2D.
+		The projection is Mercator on the WGS84 ellipsoid, with the scale of the center. Within 20 km of it, distances are less than 1 % wrong, up to 70 degrees north or south.
+		The sea is not included. The file only has its coastline, a line with [code]natural[/code] = [code]coastline[/code].
+		[codeblocks]
+		[gdscript]
+		var city: OpenStreetMap = load("res://maps/liechtenstein.osm.pbf")
+		for index in city.find_features("amenity", "school"):
+			var tags := city.get_feature_tags(index)
+			print(tags.get("name", "School"), " at ", city.get_feature_center(index))
+		[/gdscript]
+		[csharp]
+		var city = GD.Load&lt;OpenStreetMap&gt;("res://maps/liechtenstein.osm.pbf");
+		foreach (int index in city.FindFeatures("amenity", "school"))
+		{
+		    var tags = city.GetFeatureTags(index);
+		    string name = tags.TryGetValue("name", out Variant value) ? value.AsString() : "School";
+		    GD.Print($"{name} at {city.GetFeatureCenter(index)}");
+		}
+		[/csharp]
+		[/codeblocks]
+		Emits [signal Resource.changed] when a file is loaded into it. The methods only read, so they can be called from several threads, as long as the map is not loaded again at the same time.
+		[b]Note:[/b] OpenStreetMap and OSM are trademarks of the OpenStreetMap Foundation, used here as its [url=https://osmfoundation.org/wiki/Trademark_Policy]trademark policy[/url] allows. This engine and its classes are not endorsed by or affiliated with the OpenStreetMap Foundation.
+	</description>
+	<tutorials>
+		<link title="City maps">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/City-Maps</link>
+	</tutorials>
+	<methods>
+		<method name="find_features" qualifiers="const">
+			<return type="PackedInt32Array" />
+			<param index="0" name="tag_key" type="String" />
+			<param index="1" name="tag_value" type="String" default="&quot;&quot;" />
+			<description>
+				Returns the numbers of all features with this tag, in the order of the file. Without [param tag_value], every value counts: [code]find_features("building")[/code] finds all houses. Upper and lower case matter. An unknown key or value gives an empty list. An empty [param tag_key] gives an error and an empty list.
+			</description>
+		</method>
+		<method name="get_bounds" qualifiers="const">
+			<return type="Rect2" />
+			<description>
+				Returns the part of the world that was read, in meters. Features at the edge are whole, so they can reach out of it. An empty map gives an empty rectangle.
+			</description>
+		</method>
+		<method name="get_feature_center" qualifiers="const">
+			<return type="Vector2" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns a position to put a marker or a name: the place itself, the middle of a line along its length, or a point inside an area. An index that does not exist gives an error and [code]Vector2(0, 0)[/code].
+			</description>
+		</method>
+		<method name="get_feature_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how many features the map has. An empty map has 0.
+			</description>
+		</method>
+		<method name="get_feature_holes" qualifiers="const">
+			<return type="PackedVector2Array[]" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns the holes of an area, such as courtyards or islands. Lines, points and most areas have none. An index that does not exist gives an error and an empty list.
+			</description>
+		</method>
+		<method name="get_feature_id" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns the name of the feature in OpenStreetMap, such as [code]way/28712183[/code]. Behind [code]https://www.openstreetmap.org/[/code] it is a link to it. Two features can have the same one, if an area has several parts. An index that does not exist gives an error and an empty text.
+			</description>
+		</method>
+		<method name="get_feature_points" qualifiers="const">
+			<return type="PackedVector2Array" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns the shape in meters: one position for a place, all points of a line, or the border of an area. The first point of a border is not repeated at the end. An index that does not exist gives an error and an empty list.
+			</description>
+		</method>
+		<method name="get_feature_tags" qualifiers="const">
+			<return type="Dictionary" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns all tags, keys and values as [String]. It is a copy, so changes do not change the map. An index that does not exist gives an error and an empty [Dictionary].
+			</description>
+		</method>
+		<method name="get_feature_type" qualifiers="const">
+			<return type="int" enum="OpenStreetMap.FeatureType" />
+			<param index="0" name="index" type="int" />
+			<description>
+				Returns whether the feature is a place, a line or an area. An index that does not exist gives an error and [constant FEATURE_TYPE_POINT].
+			</description>
+		</method>
+		<method name="get_latitude" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="position" type="Vector2" />
+			<description>
+				Returns the latitude in degrees of a position in meters. [code]get_latitude(Vector2.ZERO)[/code] is the center of the map. An empty map, or a position that is not a finite number, gives an error and 0.
+			</description>
+		</method>
+		<method name="get_longitude" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="position" type="Vector2" />
+			<description>
+				Returns the longitude in degrees of a position in meters, from -180 to 180. An empty map, or a position that is not a finite number, gives an error and 0.
+			</description>
+		</method>
+		<method name="get_position" qualifiers="const">
+			<return type="Vector2" />
+			<param index="0" name="latitude" type="float" />
+			<param index="1" name="longitude" type="float" />
+			<description>
+				Returns the position in meters of a place on earth. It can be outside of the map. First north or south, then east or west, as in most map apps. An empty map, a latitude beyond 85 degrees, a longitude beyond 180 degrees, or a number that is not finite gives an error and [code]Vector2(0, 0)[/code].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="attribution" type="String" setter="set_attribution" getter="get_attribution" default="&quot;&quot;">
+			The credit that has to be shown with the map. Map files get "© OpenStreetMap contributors, openstreetmap.org/copyright" here. Use it for your own credits page too.
+			Change it only to add to it, or for a map you have drawn yourself. An empty text shows nothing.
+		</member>
+	</members>
+	<constants>
+		<constant name="FEATURE_TYPE_POINT" value="0" enum="FeatureType">
+			One place, such as a bus stop, a tree or a shop.
+		</constant>
+		<constant name="FEATURE_TYPE_LINE" value="1" enum="FeatureType">
+			A street, a river, a wall.
+		</constant>
+		<constant name="FEATURE_TYPE_AREA" value="2" enum="FeatureType">
+			A house, a lake, a forest.
+		</constant>
+	</constants>
+</class>

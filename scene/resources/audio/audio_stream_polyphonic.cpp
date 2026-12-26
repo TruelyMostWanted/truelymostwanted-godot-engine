@@ -84,7 +84,7 @@ void AudioStreamPlaybackPolyphonic::stop() {
 
 	bool locked = false;
 	for (Stream &s : streams) {
-		if (s.active.is_set()) {
+		if (!locked && s.active.is_set()) {
 			// Need locking because something may still be mixing.
 			locked = true;
 			AudioServer::get_singleton()->lock();

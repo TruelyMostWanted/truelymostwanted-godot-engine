@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ColorTokenServer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Knows whether the game is light, dark or in high contrast, and gives the color of a name.
+	</brief_description>
+	<description>
+		Call [method get_color] wherever a game draws something itself, and draw again on [signal tokens_changed]. The colors are in a [ColorTokens] resource, at the start the one of [member ProjectSettings.gui/colors/tokens].
+		[b]Which look counts:[/b]
+		- The player has a high contrast scheme of [AccessibilitySettingsServer] on: high contrast, light or dark like the scheme. [member mode] does not count.
+		- [member mode] is [constant MODE_LIGHT] or [constant MODE_DARK]: light or dark.
+		- [member mode] is [constant MODE_SYSTEM]: as the system, on the web as the browser.
+		- The system does not tell: [member ProjectSettings.gui/colors/default_mode], if it is [b]Light[/b] or [b]Dark[/b], otherwise dark.
+		A custom scheme of the player counts as dark if its surface is darker than its text. Its colors win over those of the project for all common names that have a scheme color.
+		Controls do not need this class, see [ColorTokenTheme].
+		[method get_color] has a new color at once. The signal follows at the end of the frame, once for all changes. Do not keep a color in a constant or in a variable that is set once: it does not change with the look.
+		[b]Shaders:[/b] each name is a global shader parameter with the prefix [code]token_[/code], such as [code]token_ink[/code]. They exist only if the project has a resource, in the game and in the editor. If the project already has a parameter with that name, its own stays and an error names it.
+		[codeblock lang=text]
+		shader_type canvas_item;
+
+		global uniform vec4 token_water : source_color;
+
+		void fragment() {
+			COLOR = token_water;
+		}
+		[/codeblock]
+		The server asks the system at the start, when the system reports a change, and when the window gets the focus. [method DisplayServer.set_system_theme_change_callback] has room for one callback: if the game sets its own, a change arrives with the next focus.
+		[codeblocks]
+		[gdscript]
+		extends Node2D
+
+		func _ready():
+			ColorTokenServer.tokens_changed.connect(queue_redraw)
+
+		func _draw():
+			draw_rect(Rect2(0, 0, 640, 360), ColorTokenServer.get_color(&amp;"background"))
+			draw_line(Vector2(40, 300), Vector2(600, 60), ColorTokenServer.get_color(&amp;"text"), 3.0)
+		[/gdscript]
+		[csharp]
+		using Godot;
+
+		public partial class Map : Node2D
+		{
+			public override void _EnterTree() =&gt; ColorTokenServer.Singleton.TokensChanged += QueueRedraw;
+
+			public override void _ExitTree() =&gt; ColorTokenServer.Singleton.TokensChanged -= QueueRedraw;
+
+			public override void _Draw()
+			{
+				DrawRect(rect: new Rect2(x: 0, y: 0, width: 640, height: 360), color: ColorTokenServer.GetColor(token: "background"));
+				DrawLine(from: new Vector2(x: 40, y: 300), to: new Vector2(x: 600, y: 60), color: ColorTokenServer.GetColor(token: "text"), width: 3.0f);
+			}
+		}
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] If the system does not tell its choice, as a Linux desktop without a color preference, the project setting [member ProjectSettings.gui/colors/default_mode] decides. [b]System[/b] means dark then.
+		[b]Note:[/b] A server without a screen has colors too, but no shader parameters.
+		[b]Note:[/b] Use this class on the main thread.
+	</description>
+	<tutorials>
+		<link title="Color Tokens">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Color-Tokens</link>
+	</tutorials>
+	<methods>
+		<method name="get_appearance" qualifiers="const">
+			<return type="int" enum="ColorTokens.Appearance" />
+			<description>
+				Returns the look that counts now.
+			</description>
+		</method>
+		<method name="get_color" qualifiers="const">
+			<return type="Color" />
+			<param index="0" name="token" type="StringName" />
+			<param index="1" name="default" type="Color" default="Color(1, 0, 1, 1)" />
+			<description>
+				Returns the color of [param token] in the look of now. If the look has no color for it, the next one that exists is used, see [ColorTokens].
+				An unknown name returns [param default] and prints one warning per name, not one per call. With a [param default] of your own there is no warning, so an addon also works in projects without that name.
+			</description>
+		</method>
+		<method name="get_token_names" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns all names that have a color now: those of [member tokens], then the common names that are missing there.
+			</description>
+		</method>
+		<method name="is_dark" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if [method get_appearance] is [constant ColorTokens.APPEARANCE_DARK] or [constant ColorTokens.APPEARANCE_HIGH_CONTRAST_DARK]. Use it to swap a picture.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="mode" type="int" setter="set_mode" getter="get_mode" enum="ColorTokenServer.Mode">
+			What the player wants. At the start it has the value of [member ProjectSettings.gui/colors/default_mode]. It is not saved. While a high contrast scheme is on, the value is kept but does not count. A value outside of the enum gives an error and changes nothing.
+		</member>
+		<member name="tokens" type="ColorTokens" setter="set_tokens" getter="get_tokens">
+			The colors of the project, at the start the resource of [member ProjectSettings.gui/colors/tokens]. Set another one to change the palette while the game runs. With [code]null[/code] only the common names have a color, and shaders have no tokens: a shader that uses [code]token_ink[/code] then draws black.
+		</member>
+	</members>
+	<signals>
+		<signal name="tokens_changed">
+			<description>
+				Emitted at the end of a frame in which at least one color changed: by [member mode], by [member tokens] or a change inside of it, by the system or browser, or by [AccessibilitySettingsServer]. At most once per frame, and not if all colors are the same as before. Shaders and themes are already new.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="MODE_SYSTEM" value="0" enum="Mode">
+			As the system or browser.
+		</constant>
+		<constant name="MODE_LIGHT" value="1" enum="Mode">
+			Always light.
+		</constant>
+		<constant name="MODE_DARK" value="2" enum="Mode">
+			Always dark.
+		</constant>
+		<constant name="MODE_MAX" value="3" enum="Mode">
+			Represents the size of the [enum Mode] enum.
+		</constant>
+	</constants>
+</class>

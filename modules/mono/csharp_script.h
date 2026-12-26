@@ -279,6 +279,8 @@ private:
 	static bool _callp_static(const CSharpScript *p_script, const StringName &p_method,
 			const Variant **p_args, int p_argcount, Callable::CallError &r_error, Variant &r_ret);
 
+	static void GD_CLR_STDCALL _finish_test_callback(uint64_t p_state_id, const Variant *p_value, const String *p_exception_type, const String *p_exception_message, const String *p_function, const String *p_file, int32_t p_line);
+
 protected:
 	static void _bind_methods();
 
@@ -349,6 +351,9 @@ public:
 	Variant callp(const StringName &p_method, const Variant **p_args, int p_argcount, Callable::CallError &r_error) override;
 
 	int get_member_line(const StringName &p_member) const override;
+
+	void get_test_list(Vector<TestInfo> *r_tests) const override;
+	Ref<RefCounted> call_test(Object *p_object, const StringName &p_function, const Callable &p_finished) override;
 
 	const Variant get_rpc_config() const override;
 
