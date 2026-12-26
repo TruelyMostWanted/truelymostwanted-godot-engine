@@ -265,8 +265,8 @@ Ref<EditorDataFormat> EditorDataDocument::get_format_of(const Ref<Resource> &p_r
 	// A file that is not saved yet, or whose ending no format takes: the format has the name of its class (`CSV`).
 	const Ref<EditorDataFormat> by_ending = formats->get_format_for_file(get_path_of(p_resource.ptr()));
 	const Ref<EditorDataFormat> format = by_ending.is_valid() ? by_ending : formats->get_format(p_resource->get_class());
-	// A format that needs a layout (binary) has no text.
-	return format.is_valid() && format->get_layout_class().is_empty() ? format : Ref<EditorDataFormat>();
+	// Binary and Parquet files have no text.
+	return format.is_valid() && format->has_text() ? format : Ref<EditorDataFormat>();
 }
 
 bool EditorDataDocument::is_data_file(const Ref<Resource> &p_resource) {

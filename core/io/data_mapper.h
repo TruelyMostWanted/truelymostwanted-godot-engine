@@ -59,6 +59,9 @@ public:
 		Object *holder = nullptr;
 		// The values go into a format that holds no lists (CSV, INI, XML, SQLite): a list of simple values is one text.
 		bool text = false;
+		// With `text`: the values go into a table that knows its types (Parquet). A value with parts and a Color are one text, bytes
+		// stay bytes, and get_shape() names the type of each column (a Variant::Type as int, null if it is not known).
+		bool table = false;
 	};
 
 	// C++ only hooks for variables that hold a Node. Scene code sets them in register_scene_types() and clears them in
@@ -136,6 +139,7 @@ private:
 	Variant _object_to_plain(Object *p_object, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
 	Variant _object_from_plain(const Variant &p_values, const TypeSpec &p_spec, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
 	Variant _shape(const TypeSpec &p_spec, Context &p_context, HashSet<String> &r_open, const Vector<String> &p_selection, bool p_top) const;
+	Dictionary _object_shape(const Object *p_object, Context &p_context, HashSet<String> &r_open, const Vector<String> &p_selection) const;
 	Variant _call_converter(const Callable &p_callable, const Variant &p_argument, Context &p_context, const String &p_path) const;
 	Ref<DataMapperOptions> _get_options(Context &p_context) const;
 
@@ -188,6 +192,11 @@ public:
 	// C++ only, for DataLayout (#919): a new object of the type with its default values. A converter of the class is not called:
 	// it reads the values of a file, and here are none.
 	Ref<DataResult> try_make_object(const Variant &p_type) const;
+	// The same from an object that is there: nothing of its class is made. Null for a converter, which decides its own values.
+	Variant get_object_shape(const Object *p_object, const Settings &p_settings) const;
+	// The type of a column that holds simple values of `p_type` (`Settings::table`): bool, int, float, String or
+	// PackedByteArray; NIL if only the values tell it.
+	static Variant::Type get_table_type(Variant::Type p_type);
 
 	DataMapper();
 	~DataMapper();

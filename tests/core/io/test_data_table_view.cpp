@@ -44,7 +44,11 @@ TEST_FORCE_LINK(test_data_table_view)
 #include "tests/test_tools.h"
 #include "tests/test_utils.h"
 
-#include "modules/modules_enabled.gen.h" // For csv, json.
+#include "modules/modules_enabled.gen.h" // For csv, json, parquet.
+
+#ifdef MODULE_PARQUET_ENABLED
+#include "modules/parquet/parquet_serializer.h"
+#endif
 
 namespace TestDataTableView {
 
@@ -558,6 +562,190 @@ TEST_CASE("[DataTableView] A keyed .gdtable keeps its key column across a save")
 	CHECK(reopened->get_row_count() == 120);
 	CHECK(int(reopened->get_table()->get_cell(33, reopened->get_table()->find_column("x"))) == 4242);
 }
+
+#ifdef MODULE_PARQUET_ENABLED
+TEST_CASE("[DataTableView] Pages, sorts and filters a Parquet file, read-only (REQ-19)") {
+	const String path = TestUtils::get_temp_path("view_rows.parquet");
+	const Ref<DataTable> source = make_table(700);
+	REQUIRE(ParquetSerializer::serialize_to_file(path, source) == OK);
+	CHECK(DataTableView::is_pageable(path));
+	for (const bool threaded : { false, true }) {
+		Ref<DataTableView> view = open_view(path, threaded, 100);
+		CHECK(view->is_read_only());
+		CHECK(view->get_row_count() == 700);
+		CHECK(view->get_table()->get_column_types() == source->get_column_types());
+		view->set_page(3);
+		CHECK(view->get_table()->get_row(5) == source->get_row(305));
+		CHECK_FALSE(view->get_table()->has_cell(4, 2)); // Row 304 has no score.
+
+		CHECK(view->sort(2, DataTable::SORT_ORDER_DESCENDING) == OK);
+		wait_ready(view, threaded);
+		Vector<int> sorted_ids;
+		for (const int32_t row : source->get_sorted_rows(2, DataTable::SORT_ORDER_DESCENDING)) {
+			sorted_ids.push_back(row);
+		}
+		CHECK(collect_ids(view) == sorted_ids);
+		CHECK(view->filter("mango", 1) == OK);
+		wait_ready(view, threaded);
+		CHECK(view->get_row_count() == source->find_rows(1, "mango").size());
+
+		ERR_PRINT_OFF;
+		CHECK(view->set_cell(0, 0, 5) == ERR_UNAVAILABLE);
+		CHECK(view->save() == ERR_UNAVAILABLE);
+		ERR_PRINT_ON;
+		view->close();
+	}
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[DataTableView] A shown Parquet file can be written again and deleted, no page mixes two files (REQ-20, REQ-24)") {
+	const String path = TestUtils::get_temp_path("view_released.parquet");
+	const Ref<DataTable> source = make_table(700);
+	Ref<ParquetOptions> options;
+	options.instantiate();
+	options->set_records_per_group(100); // Every page of the view needs the file.
+	REQUIRE(ParquetSerializer::serialize_to_file(path, source, options) == OK);
+	const bool safe_save = FileAccess::is_backup_save_enabled();
+	FileAccess::set_backup_save(true); // As in the editor: Windows lets nobody write a file that is read.
+	Ref<DataTableView> view = open_view(path);
+	view->set_page(3);
+	CHECK(view->get_table()->get_row(5) == source->get_row(305)); // Opened again for this page.
+	CHECK(view->get_row_values(605) == source->get_row(605));
+
+	CHECK(ParquetSerializer::serialize_to_file(path, make_table(650), options) == OK);
+	ERR_PRINT_OFF;
+	view->set_page(5);
+	CHECK(view->get_table()->get_row_count() == 0);
+	view->set_page(4);
+	CHECK(view->get_table()->get_row_count() == 0);
+	ERR_PRINT_ON;
+	REQUIRE(view->open(path) == OK);
+	CHECK(view->get_row_count() == 650);
+	CHECK(DirAccess::remove_absolute(path) == OK);
+	view->close();
+	FileAccess::set_backup_save(safe_save);
+}
+
+TEST_CASE("[DataTableView] The values of a row say when the file cannot be read (#3091)") {
+	const String path = TestUtils::get_temp_path("view_unread_row.parquet");
+	const Ref<DataTable> source = make_table(700);
+	Ref<ParquetOptions> options;
+	options.instantiate();
+	options->set_records_per_group(100);
+	REQUIRE(ParquetSerializer::serialize_to_file(path, source, options) == OK);
+	Ref<DataTableView> view = open_view(path);
+	Dictionary values;
+	CHECK(view->read_row_values(305, values) == OK);
+	CHECK(values == source->get_row(305));
+	CHECK(view->read_row_values(699, values) == OK); // The last one: the reader is at its end.
+	CHECK(values == source->get_row(699));
+
+	CHECK(DirAccess::remove_absolute(path) == OK);
+	ERR_PRINT_OFF;
+	CHECK(view->read_row_values(5, values) != OK);
+	ERR_PRINT_ON;
+	CHECK(values.is_empty());
+}
+
+TEST_CASE("[DataTableView] The changes of cells are read and put back, also to the value of the file (REQ-23, REQ-25)") {
+	const String path = TestUtils::get_temp_path("view_cell_changes.parquet");
+	const Ref<DataTable> source = make_table(300); // id, name, score, ratio.
+	REQUIRE(ParquetSerializer::serialize_to_file(path, source) == OK);
+	Ref<DataTableView> view = open_view(path, false, 100);
+	const Ref<DataTable> table = view->get_table();
+	REQUIRE(view->set_keep_changes(true) == OK);
+	const PackedInt32Array ids = { 1, 2, 205 };
+	const PackedInt32Array columns = { 2, 1, 2 };
+	const Array before = view->get_cell_changes(ids, columns);
+	CHECK(before == Array({ Variant(), Variant(), Variant() }));
+
+	// Another value, an erased cell, a cell of another page.
+	Array changes;
+	changes.push_back(Array({ 5000 }));
+	changes.push_back(Array());
+	changes.push_back(Array({ 7000 }));
+	REQUIRE(view->set_cell_changes(ids, columns, changes) == OK);
+	CHECK(int(table->get_cell(1, 2)) == 5000);
+	CHECK_FALSE(table->has_cell(2, 1));
+	CHECK(int(view->get_row_values(205)["score"]) == 7000);
+	CHECK(view->get_cell_changes(ids, columns) == changes);
+
+	// One value does not fit: none is set.
+	Array wrong;
+	wrong.push_back(Array({ 1 }));
+	wrong.push_back(Array({ "name" }));
+	wrong.push_back(Array({ "many" }));
+	CHECK(view->set_cell_changes(ids, columns, wrong) == ERR_INVALID_DATA);
+	CHECK(view->get_cell_changes(ids, columns) == changes);
+
+	// Back: nothing is left to save.
+	REQUIRE(view->set_cell_changes(ids, columns, before) == OK);
+	CHECK(table->get_cell(1, 2) == source->get_cell(1, 2));
+	CHECK(table->get_cell(2, 1) == source->get_cell(2, 1));
+	CHECK_FALSE(view->is_modified());
+	view->close();
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[DataTableView] Changed columns keep their cells by the id of the column (REQ-23, REQ-25)") {
+	const String path = TestUtils::get_temp_path("view_columns.parquet");
+	const Ref<DataTable> source = make_table(300); // id, name, score, ratio.
+	REQUIRE(ParquetSerializer::serialize_to_file(path, source) == OK);
+	for (const bool threaded : { false, true }) {
+		Ref<DataTableView> view = open_view(path, threaded, 100);
+		const Ref<DataTable> table = view->get_table();
+		REQUIRE(view->set_keep_changes(true) == OK);
+		CHECK(view->set_row_cell(205, 2, 5000) == OK); // On another page.
+		CHECK(view->set_row_cell(0, 2, "many") == ERR_INVALID_DATA);
+		CHECK(view->sort(2, DataTable::SORT_ORDER_DESCENDING) == OK);
+		wait_ready(view, threaded);
+		CHECK(view->get_row_id(0) == 205);
+
+		// score in front as `points`, `name` gone, a new column.
+		const LocalVector<ChangedColumn> before = view->get_changed_columns();
+		REQUIRE(before.size() == 4);
+		const int32_t new_id = view->make_column_id();
+		CHECK(new_id == 4);
+		LocalVector<ChangedColumn> columns;
+		columns.push_back({ "points", 2, Variant::INT });
+		columns.push_back({ "id", 0, Variant::STRING });
+		columns.push_back({ "rare", new_id, Variant::BOOL });
+		columns.push_back({ "ratio", 3, Variant::FLOAT });
+		REQUIRE(view->set_changed_columns(columns) == OK);
+		CHECK(table->get_column_name(0) == StringName("points"));
+		CHECK(view->get_sort_column() == 0);
+		CHECK(int(table->get_cell(0, 0)) == 5000);
+		CHECK(table->get_cell(0, 1) == Variant("205"));
+		CHECK_FALSE(table->has_cell(0, 2));
+		CHECK(view->set_row_cell(205, 2, true) == OK);
+		CHECK(view->filter("true", 2) == OK);
+		wait_ready(view, threaded);
+		CHECK(collect_ids(view) == Vector<int>({ 205 }));
+		CHECK(view->get_row_values(205) == Dictionary({ { "points", 5000 }, { "id", "205" }, { "rare", true }, { "ratio", source->get_cell(205, 3) } }));
+
+		// Back: the filter goes with its column, the cells are those of before.
+		REQUIRE(view->set_changed_columns(before) == OK);
+		wait_ready(view, threaded);
+		CHECK(view->get_filter_text().is_empty());
+		CHECK(view->get_row_count() == 300);
+		CHECK(view->get_changes().columns.is_empty());
+		CHECK(table->get_column_types() == source->get_column_types());
+		CHECK(view->sort(-1) == OK);
+		wait_ready(view, threaded);
+		view->set_page(2);
+		CHECK(int(table->get_cell(5, 2)) == 5000);
+		CHECK(table->get_cell(6, 1) == source->get_cell(206, 1));
+		CHECK(view->make_column_id() == 5);
+
+		LocalVector<ChangedColumn> twice = view->get_changed_columns();
+		twice[1].name = "id";
+		CHECK(view->set_changed_columns(twice) == ERR_ALREADY_EXISTS);
+		CHECK(view->save() == ERR_UNAVAILABLE);
+		view->close();
+	}
+	DirAccess::remove_absolute(path);
+}
+#endif // MODULE_PARQUET_ENABLED
 
 #if defined(MODULE_CSV_ENABLED) && defined(MODULE_JSON_ENABLED)
 TEST_CASE("[DataTableView] A CSV or JSON file is read-only, a .gdtable file is not") {

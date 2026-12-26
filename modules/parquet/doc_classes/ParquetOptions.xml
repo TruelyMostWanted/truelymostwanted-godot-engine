@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ParquetOptions" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		How a Parquet file is written and read.
+	</brief_description>
+	<description>
+		[ParquetOptions] holds the settings of one Parquet call: [member columns], [member compression], [member records_per_group], [member key] and [member mapping]. Most calls need no options. The defaults give a small file. Take options to read only some columns, to choose the compression, or to name the key of a [Dictionary].
+		[codeblocks]
+		[gdscript]
+		var options := ParquetOptions.new()
+		options.columns = ["item_name", "price"]
+		var drops: Array[DroppedItem] = []
+		ParquetDeserializer.deserialize_from_file_into("user://drops.parquet", drops, options)
+		[/gdscript]
+		[csharp]
+		var options = new ParquetOptions { Columns = ["item_name", "price"] };
+		var drops = new Godot.Collections.Array&lt;DroppedItem&gt;();
+		ParquetDeserializer.DeserializeFromFileInto(path: "user://drops.parquet", target: Variant.From(from: drops), options: options);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="create_from_project_settings" qualifiers="static">
+			<return type="ParquetOptions" />
+			<description>
+				Returns options with the mapping of the Project Settings [code]data_files/mapping/*[/code]. A call without options does the same. Always gives an object, there is no invalid input.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="build_on_worker" type="bool" setter="set_build_on_worker" getter="is_build_on_worker" default="false">
+			If [code]true[/code], a [code]request_[/code] call also builds the objects on the worker thread. Nodes and classes with an own converter are always built on the main thread. On the web it changes nothing.
+		</member>
+		<member name="columns" type="PackedStringArray" setter="set_columns" getter="get_columns" default="PackedStringArray()">
+			The columns to read. Empty: all. The others are not unpacked, so reading gets faster. Variables without a column keep the default of their class. Use it also to leave out a column the engine cannot read. Writing ignores it: choose the variables with [code]mapping.selection[/code]. On invalid input: a name the file does not have fails the call with [constant @GlobalScope.ERR_DOES_NOT_EXIST], the message names it.
+		</member>
+		<member name="compression" type="int" setter="set_compression" getter="get_compression" enum="ParquetOptions.CompressionKind" default="1">
+			How the values are packed when writing. Reading finds it out by itself. On invalid input: a number that is no [enum CompressionKind] is an error and changes nothing.
+		</member>
+		<member name="key" type="String" setter="set_key" getter="get_key" default="&quot;&quot;">
+			The column that holds the keys of a [Dictionary] of records. Empty: a [Dictionary] gets a column [code skip-lint]key[/code]. On invalid input: a name that is no column fails the call with [constant @GlobalScope.ERR_INVALID_PARAMETER]. A key that appears twice fails reading with [constant @GlobalScope.ERR_DUPLICATE_SYMBOL].
+		</member>
+		<member name="layout" type="DataLayout" setter="set_layout" getter="get_layout">
+			Names and types of the columns, for writing. You only need it with [ParquetWriter], when the first records do not show every column or type. A variable without a column in the layout is left out, with a warning. Reading takes the types from the file.
+		</member>
+		<member name="mapping" type="DataMapperOptions" setter="set_mapping" getter="get_mapping" default="null">
+			How objects become values: enum form, color form, name case and selection, see [DataMapperOptions]. [code]null[/code] gives the defaults.
+		</member>
+		<member name="records_per_group" type="int" setter="set_records_per_group" getter="get_records_per_group" default="65536">
+			How many records the writer collects before it packs them and writes them. More records in a group need more memory while writing. On invalid input: a number below 1 or above 1048576 is an error and changes nothing.
+			The writer stores this number in the file, as the entry [code]truely.records_per_group[/code] at its end. A file that the Tables dock saves again keeps it. Reading needs no setting: a reader takes groups of any size.
+		</member>
+	</members>
+	<constants>
+		<constant name="COMPRESSION_NONE" value="0" enum="CompressionKind">
+			The values are stored as they are.
+		</constant>
+		<constant name="COMPRESSION_ZSTD" value="1" enum="CompressionKind">
+			Small and fast.
+		</constant>
+		<constant name="COMPRESSION_GZIP" value="2" enum="CompressionKind">
+			Can be a little smaller than zstd.
+		</constant>
+	</constants>
+</class>

@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="WaypointGraph2D" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Points in 2D space and the connections between them.
+	</brief_description>
+	<description>
+		[WaypointGraph2D] holds points with a position, a weight and a closed state, and the connections between them. It does not search for ways itself.
+		Every point gets a number from [method add_point]. The number stays the same when other points are removed, and is never used twice. Positions are relative to the node that uses the graph.
+		[codeblocks]
+		[gdscript]
+		var roads := WaypointGraph2D.new()
+		var gate := roads.add_point(Vector2(96, 320))
+		var bridge := roads.add_point(Vector2(480, 320))
+		var ford := roads.add_point(Vector2(480, 480), 3.0)
+		roads.connect_points(gate, bridge)
+		roads.connect_points(gate, ford)
+		[/gdscript]
+		[csharp]
+		var roads = new WaypointGraph2D();
+		long gate = roads.AddPoint(position: new Vector2(x: 96, y: 320));
+		long bridge = roads.AddPoint(position: new Vector2(x: 480, y: 320));
+		long ford = roads.AddPoint(position: new Vector2(x: 480, y: 480), weightScale: 3.0f);
+		roads.ConnectPoints(id: gate, toId: bridge);
+		roads.ConnectPoints(id: gate, toId: ford);
+		[/csharp]
+		[/codeblocks]
+		Every change emits [signal Resource.changed]. A change is seen by every node that uses the graph. For changes in one level only, work with [method Resource.duplicate].
+		The graph is saved in a scene or in a file of its own. A damaged file gives errors, and what is still valid loads.
+		[b]Note:[/b] Change the graph from the main thread only.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="add_point">
+			<return type="int" />
+			<param index="0" name="position" type="Vector2" />
+			<param index="1" name="weight_scale" type="float" default="1.0" />
+			<description>
+				Adds a point without connections and returns its number. If [param position] or [param weight_scale] is not a finite number, or [param weight_scale] is below [code]0.0[/code], an error is printed and [code]-1[/code] is returned. The same happens when all numbers up to [code]2147483647[/code] are used.
+			</description>
+		</method>
+		<method name="are_points_connected" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="id" type="int" />
+			<param index="1" name="to_id" type="int" />
+			<param index="2" name="bidirectional" type="bool" default="true" />
+			<description>
+				Returns [code]true[/code] if the two points are connected in any direction. If [param bidirectional] is [code]false[/code], only the direction from [param id] to [param to_id] counts. An unknown number prints an error and returns [code]false[/code].
+			</description>
+		</method>
+		<method name="clear">
+			<return type="void" />
+			<description>
+				Removes all points and connections. New points still get new numbers.
+			</description>
+		</method>
+		<method name="connect_points">
+			<return type="void" />
+			<param index="0" name="id" type="int" />
+			<param index="1" name="to_id" type="int" />
+			<param index="2" name="bidirectional" type="bool" default="true" />
+			<description>
+				Connects two points. If [param bidirectional] is [code]false[/code], the connection leads only from [param id] to [param to_id]. A second call for the other direction makes it two-way. A direction that exists already is never removed, see [method disconnect_points].
+				An unknown number, or a point connected to itself, prints an error and changes nothing.
+			</description>
+		</method>
+		<method name="disconnect_points">
+			<return type="void" />
+			<param index="0" name="id" type="int" />
+			<param index="1" name="to_id" type="int" />
+			<param index="2" name="bidirectional" type="bool" default="true" />
+			<description>
+				Removes the connection between two points. If [param bidirectional] is [code]false[/code], only the direction from [param id] to [param to_id] is removed and the other one stays. Two points without a connection stay as they are.
+				An unknown number prints an error and changes nothing.
+			</description>
+		</method>
+		<method name="get_point_connections" qualifiers="const">
+			<return type="PackedInt64Array" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Returns the numbers of all points that can be reached directly from this one. An unknown number prints an error and returns an empty array.
+			</description>
+		</method>
+		<method name="get_point_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of points.
+			</description>
+		</method>
+		<method name="get_point_ids" qualifiers="const">
+			<return type="PackedInt64Array" />
+			<description>
+				Returns the numbers of all points, smallest first.
+			</description>
+		</method>
+		<method name="get_point_position" qualifiers="const">
+			<return type="Vector2" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Returns the position of the point, relative to the node that uses the graph. An unknown number prints an error and returns [code]Vector2(0, 0)[/code].
+			</description>
+		</method>
+		<method name="get_point_weight_scale" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Returns the weight of the point, see [method set_point_weight_scale]. An unknown number prints an error and returns [code]0.0[/code].
+			</description>
+		</method>
+		<method name="has_point" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Returns [code]true[/code] if the graph has a point with this number.
+			</description>
+		</method>
+		<method name="is_point_disabled" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Returns [code]true[/code] if the point is closed in the graph itself. An unknown number prints an error and returns [code]false[/code].
+			</description>
+		</method>
+		<method name="remove_point">
+			<return type="void" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Removes the point and all its connections. The other points keep their numbers. An unknown number prints an error and changes nothing.
+			</description>
+		</method>
+		<method name="set_point_disabled">
+			<return type="void" />
+			<param index="0" name="id" type="int" />
+			<param index="1" name="disabled" type="bool" default="true" />
+			<description>
+				Closes or opens the point in the graph itself, for all nodes that use it. An unknown number prints an error and changes nothing.
+			</description>
+		</method>
+		<method name="set_point_position">
+			<return type="void" />
+			<param index="0" name="id" type="int" />
+			<param index="1" name="position" type="Vector2" />
+			<description>
+				Moves the point. An unknown number, or a position that is not a finite number, prints an error and changes nothing.
+			</description>
+		</method>
+		<method name="set_point_weight_scale">
+			<return type="void" />
+			<param index="0" name="id" type="int" />
+			<param index="1" name="weight_scale" type="float" />
+			<description>
+				Sets how slow the way to this point is. [code]1.0[/code] is normal, [code]3.0[/code] counts as three times the length. An unknown number, a value below [code]0.0[/code], or one that is not a finite number, prints an error and changes nothing.
+				[b]Note:[/b] [method PathGraph2D.get_global_path] finds the cheapest way with every weight. A weight near [code]0.0[/code] makes the search slower.
+			</description>
+		</method>
+	</methods>
+</class>

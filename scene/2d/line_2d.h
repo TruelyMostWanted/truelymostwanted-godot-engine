@@ -34,6 +34,8 @@
 #include "scene/resources/curve.h"
 #include "scene/resources/gradient.h"
 
+class LineBuilder;
+
 class Line2D : public Node2D {
 	GDCLASS(Line2D, Node2D);
 
@@ -80,7 +82,7 @@ public:
 	void set_closed(bool p_closed);
 	bool is_closed() const;
 
-	void set_width(float width);
+	virtual void set_width(float width);
 	float get_width() const;
 
 	void set_curve(const Ref<Curve> &curve);
@@ -92,7 +94,7 @@ public:
 	void set_gradient(const Ref<Gradient> &gradient);
 	Ref<Gradient> get_gradient() const;
 
-	void set_texture(const Ref<Texture2D> &texture);
+	virtual void set_texture(const Ref<Texture2D> &texture);
 	Ref<Texture2D> get_texture() const;
 
 	void set_texture_mode(const LineTextureMode mode);
@@ -116,7 +118,18 @@ public:
 	void set_antialiased(bool p_antialiased);
 	bool get_antialiased() const;
 
+	// Fills `r_builder` with the triangles of the line. Returns false if there is nothing to draw.
+	bool build_line(LineBuilder &r_builder) const;
+
 protected:
+	// How far the texture is moved along the line, in pixels. Only for subclasses, 0 for a plain line.
+	double _texture_offset = 0.0;
+	// Stretches a tiled texture, so that a closed line shows it a whole number of times. Only for subclasses.
+	bool _fit_tiles = false;
+
+	// Called before the line is drawn. A subclass that owns the points sets them here.
+	virtual void _prepare_draw() {}
+
 	void _notification(int p_what);
 	void _draw();
 

@@ -48,7 +48,8 @@ class UndoRedo;
 //   read-only. MODE_EDIT: the Script tab is locked, the docks edit and the text follows.
 // - One undo history (`history_id`) for the text and the docks: Ctrl+Z, `(*)` and Save read it.
 // - Registry: one document per TextFile instance (get_for()); users keep a Ref, the last one frees it and the history goes
-//   with it. A moved file keeps its document. SQLite, binary files and CSV and JSON files above their size limit have none.
+//   with it. A moved file keeps its document. SQLite, binary and Parquet files and CSV and JSON files above their size limit have
+//   none.
 // - A table resource (is_table_resource(): a localization catalog, Achievements, ...) has a document without a text: its mode,
 //   history and save work as for a text file, no Script tab is locked. Without a path of its own it is saved with its scene.
 class EditorDataDocument : public RefCounted {
@@ -148,7 +149,7 @@ public:
 	// The path of the file; for a TextFile that is not in the resource cache the path it was read from.
 	static String get_path_of(const Resource *p_resource);
 	// The format by the ending, without a known ending by the name of the class (a file that is not saved yet). Null: none, or
-	// a format without text (binary).
+	// a format without text (binary, Parquet).
 	static Ref<EditorDataFormat> get_format_of(const Ref<Resource> &p_resource);
 	// True when get_format_of() gives a data format; Markdown is a text document.
 	static bool is_data_file(const Ref<Resource> &p_resource);
@@ -193,7 +194,7 @@ public:
 	static const StringName &tree_dock();
 
 	// True for a text file with a format (get_format_of()) that is not above the document limit, and for a table resource. False
-	// for SQLite, binary files, large CSV and JSON files.
+	// for SQLite, binary and Parquet files, large CSV and JSON files.
 	static bool is_supported(const Ref<Resource> &p_resource);
 	// The document of a file; created on first use. Null when !is_supported().
 	static Ref<EditorDataDocument> get_for(const Ref<Resource> &p_resource);

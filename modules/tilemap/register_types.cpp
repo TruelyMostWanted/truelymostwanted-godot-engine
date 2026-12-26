@@ -39,6 +39,7 @@
 #include "tile_set.h"
 
 #ifdef TOOLS_ENABLED
+#include "editor/tile_map_cell_statistics_editor.h"
 #include "editor/tiles_editor_plugin.h"
 #endif
 
@@ -71,6 +72,7 @@ void initialize_tilemap_module(ModuleInitializationLevel p_level) {
 	}
 #ifdef TOOLS_ENABLED
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		GDREGISTER_INTERNAL_CLASS(EditorTileMapCellStatistics); // It connects to its own signal in the constructor.
 		EditorPlugins::add_by_type<TileSetEditorPlugin>();
 		EditorPlugins::add_by_type<TileMapEditorPlugin>();
 	}

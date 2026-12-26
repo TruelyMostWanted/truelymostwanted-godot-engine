@@ -35,6 +35,7 @@
 #include "../tile_map_layer.h"
 #include "../tile_map_path_graph.h"
 #include "../tile_set.h"
+#include "tile_map_cell_statistics_editor.h"
 #include "tile_set_editor.h"
 
 #include "core/object/callable_mp.h"
@@ -459,7 +460,25 @@ void EditorPropertyTileMapCells::setup_layer(TileMapLayer *p_layer) {
 }
 
 bool EditorInspectorPluginTileMapCells::can_handle(Object *p_object) {
-	return Object::cast_to<TileMapLayer>(p_object) || Object::cast_to<MultiNodeEdit>(p_object);
+	return Object::cast_to<TileMapLayer>(p_object) || Object::cast_to<TileMapCells>(p_object) || Object::cast_to<MultiNodeEdit>(p_object);
+}
+
+void EditorInspectorPluginTileMapCells::parse_begin(Object *p_object) {
+	TileMapCells *cells = Object::cast_to<TileMapCells>(p_object);
+	if (!cells) {
+		return;
+	}
+	// The inspector leaves out a class without properties to show, so its header comes from here.
+	const String class_name = TileMapCells::get_class_static();
+	EditorInspectorCategory *category = memnew(EditorInspectorCategory);
+	category->set_property_info(PropertyInfo(Variant::NIL, class_name, PROPERTY_HINT_NONE, class_name, PROPERTY_USAGE_CATEGORY));
+	category->set_doc_class_name(class_name);
+	category->set_tooltip_text("class|" + class_name + "|");
+	add_custom_control(category);
+
+	EditorTileMapCellStatistics *statistics = memnew(EditorTileMapCellStatistics);
+	statistics->edit_cells(cells, category);
+	add_custom_control(statistics);
 }
 
 bool EditorInspectorPluginTileMapCells::parse_property(Object *p_object, const Variant::Type p_type, const String &p_path, const PropertyHint p_hint, const String &p_hint_text, const BitField<PropertyUsageFlags> p_usage, const bool p_wide) {
@@ -474,6 +493,13 @@ bool EditorInspectorPluginTileMapCells::parse_property(Object *p_object, const V
 	EditorPropertyTileMapCells *editor = memnew(EditorPropertyTileMapCells);
 	editor->setup_layer(layer);
 	add_property_editor(p_path, editor);
+
+	EditorTileMapCellStatistics *statistics = memnew(EditorTileMapCellStatistics);
+	statistics->edit_layer(layer);
+	if (tile_map_plugin_singleton) { // Not in unit tests.
+		statistics->set_select_callback(callable_mp(tile_map_plugin_singleton, &TileMapEditorPlugin::select_cells).bind(layer->get_instance_id()));
+	}
+	add_custom_control(statistics);
 	return true;
 }
 
@@ -659,6 +685,17 @@ void TileMapEditorPlugin::forward_canvas_draw_over_viewport(Control *p_overlay) 
 
 bool TileMapEditorPlugin::is_editor_visible() const {
 	return editor->is_visible_in_tree();
+}
+
+void TileMapEditorPlugin::select_cells(const TypedArray<Vector2i> &p_cells, ObjectID p_layer_id) {
+	TileMapLayer *layer = ObjectDB::get_instance<TileMapLayer>(p_layer_id);
+	if (!layer || !layer->is_inside_tree()) {
+		return;
+	}
+	if (tile_map_layer_id != p_layer_id) {
+		edit(layer); // An inspector can still show another layer than the one edited last.
+	}
+	editor->select_cells(p_cells);
 }
 
 TileMapEditorPlugin::TileMapEditorPlugin() {

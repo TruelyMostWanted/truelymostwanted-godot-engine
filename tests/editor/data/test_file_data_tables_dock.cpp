@@ -36,6 +36,7 @@ TEST_FORCE_LINK(test_file_data_tables_dock)
 
 #include "core/io/data_table.h"
 #include "core/io/data_table_load_task.h"
+#include "core/io/data_table_view.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
@@ -57,6 +58,8 @@ TEST_FORCE_LINK(test_file_data_tables_dock)
 #include "editor/settings/editor_command_palette.h"
 #include "editor/settings/editor_settings.h"
 #include "scene/gui/button.h"
+#include "scene/gui/dialogs.h"
+#include "scene/gui/line_edit.h"
 #include "scene/gui/popup_menu.h"
 #include "scene/gui/tree.h"
 #include "scene/main/scene_tree.h"
@@ -68,6 +71,11 @@ TEST_FORCE_LINK(test_file_data_tables_dock)
 
 #include "modules/modules_enabled.gen.h" // For binary_layout, freetype.
 
+#ifdef MODULE_PARQUET_ENABLED
+#include "modules/parquet/editor/parquet_table_file.h"
+#include "modules/parquet/parquet_deserializer.h"
+#include "modules/parquet/parquet_serializer.h"
+#endif
 #ifdef MODULE_BINARY_LAYOUT_ENABLED
 #include "modules/binary_layout/binary_layout.h"
 #include "modules/binary_layout/binary_record_reader.h"
@@ -1739,6 +1747,560 @@ static Array read_binary(const String &p_path, const Ref<BinaryLayout> &p_layout
 	const Ref<BinaryRecordReader> reader = BinaryRecordReader::open(p_path, p_layout);
 	return reader.is_valid() && reader->is_open() ? reader->read_records(int(reader->get_record_count())) : Array();
 }
+
+#ifdef MODULE_PARQUET_ENABLED
+// A Parquet file with `p_rows` drops, every tenth without a level, shown in a dock.
+struct ParquetDock {
+	const String path = TestUtils::get_temp_path("tables_dock_drops.parquet");
+	DockScope scope = DockScope("JSON", ITEMS);
+	FileDataTablesDock *dock = scope.dock;
+	LineEdit *filter = nullptr;
+
+	explicit ParquetDock(int p_rows, int p_cut = 0) {
+		Array records;
+		for (int i = 0; i < p_rows; i++) {
+			Dictionary record({ { "item_name", vformat("Item %d", i) }, { "level", i % 50 }, { "price", p_rows - i } });
+			if (i % 10 == 2) {
+				record.erase("level");
+			}
+			records.push_back(record);
+		}
+		Ref<ParquetOptions> options;
+		if (p_rows == 0) { // Without a record only a layout names the columns.
+			options.instantiate();
+			options->set_layout(make_layout("item_name", Variant::STRING));
+		}
+		const PackedByteArray bytes = ParquetSerializer::serialize(records, options);
+		write(bytes.slice(0, bytes.size() - p_cut));
+		const Ref<Resource> file = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		REQUIRE(FileDataTablesDock::is_paged_file(file.ptr()));
+		CHECK(FileDataTablesDock::can_open_automatically(file.ptr()));
+		CHECK_FALSE(FileDataTreeDock::can_open_automatically(file.ptr()));
+		dock->edit_paged(file);
+		DockScope::flush();
+		filter = find_edit(dock, "Filter the whole file");
+		REQUIRE(filter);
+	}
+	void write(const PackedByteArray &p_bytes) const {
+		const Ref<FileAccess> access = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(access.is_valid());
+		access->store_buffer(p_bytes);
+	}
+	static LineEdit *find_edit(Node *p_parent, const String &p_placeholder) {
+		for (Node *node : p_parent->iterate_children()) {
+			LineEdit *edit = Object::cast_to<LineEdit>(node);
+			if (edit && edit->get_placeholder() == p_placeholder) {
+				return edit;
+			}
+			edit = find_edit(node, p_placeholder);
+			if (edit) {
+				return edit;
+			}
+		}
+		return nullptr;
+	}
+	// The button of the mode switch or of the page bar with this start of its tooltip.
+	Button *button(const String &p_tooltip, Node *p_parent = nullptr) const {
+		for (Node *node : (p_parent ? p_parent : dock)->iterate_children()) {
+			Button *found = Object::cast_to<Button>(node);
+			if (found && found->get_tooltip_text().begins_with(p_tooltip)) {
+				return found;
+			}
+			found = button(p_tooltip, node);
+			if (found) {
+				return found;
+			}
+		}
+		return nullptr;
+	}
+	void press(const String &p_tooltip) const {
+		Button *found = button(p_tooltip);
+		REQUIRE(found);
+		REQUIRE_FALSE(found->is_disabled());
+		found->emit_signal(SceneStringName(pressed));
+		DockScope::flush();
+	}
+	// Undo or redo, as Ctrl+Z: the dock has no visible button for a file in pages.
+	void step(bool p_redo) const {
+		dock->get_tool_button(p_redo ? FileDataTablesDock::TOOL_REDO : FileDataTablesDock::TOOL_UNDO)->emit_signal(SceneStringName(pressed));
+		DockScope::flush();
+	}
+	Ref<DataTableView> view() const { return dock->get_shown_table()->get_view(); }
+	// Runs a started sort or filter to its end.
+	void finish() const {
+		for (int i = 0; i < 10000 && view()->is_loading(); i++) {
+			view()->step();
+		}
+		REQUIRE(view()->get_state() == DataTableView::STATE_READY);
+		DockScope::flush();
+	}
+	void filter_rows(const String &p_text) const {
+		view()->set_threaded(false);
+		filter->set_text(p_text);
+		filter->emit_signal(SceneStringName(text_submitted), p_text);
+		finish();
+	}
+	~ParquetDock() { DirAccess::remove_absolute(path); }
+};
+
+TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] A Parquet file opens in pages, without any setup (REQ-19)") {
+	const ParquetDock parquet(2500);
+	FileDataTablesDock *dock = parquet.dock;
+	REQUIRE(dock->get_shown_table().is_valid());
+	CHECK(dock->get_page_text() == "Page 1 of 3 | 2,500 rows");
+	CHECK(dock->get_shown_table()->get_row_count() == 1000);
+	CHECK(dock->get_alert_text() == "");
+	CHECK(dock->get_empty_text() == "");
+	CHECK(dock->get_no_rows_text() == "");
+	CHECK_FALSE(dock->get_grid()->is_editable());
+	CHECK_FALSE(parquet.button("Edit Mode: the dock edits the file.")->is_disabled());
+	CHECK_FALSE(dock->get_tool_button(FileDataTablesDock::TOOL_ADD_ROW)->is_visible());
+
+	// A missing value is empty, not 0.
+	CHECK(dock->get_grid()->get_shown_text(0, 1) == "0");
+	CHECK_FALSE(dock->get_shown_table()->has_cell(2, 1));
+	CHECK(dock->get_grid()->get_absent_text() == " ");
+
+	// Every button of the page bar.
+	CHECK(parquet.button("First page")->is_disabled());
+	CHECK(parquet.button("Previous page")->is_disabled());
+	parquet.press("Next page");
+	CHECK(dock->get_page_text() == "Page 2 of 3 | 2,500 rows");
+	CHECK(dock->get_shown_table()->get_cell(0, 0) == Variant("Item 1000"));
+	CHECK(dock->get_grid()->get_row_number_offset() == 1000);
+	parquet.press("Last page");
+	CHECK(dock->get_page_text() == "Page 3 of 3 | 2,500 rows");
+	CHECK(dock->get_shown_table()->get_row_count() == 500);
+	CHECK(parquet.button("Next page")->is_disabled());
+	CHECK(parquet.button("Last page")->is_disabled());
+	parquet.press("Previous page");
+	CHECK(dock->get_page_text() == "Page 2 of 3 | 2,500 rows");
+	parquet.press("First page");
+	CHECK(dock->get_page_text() == "Page 1 of 3 | 2,500 rows");
+
+	// The other files have no page bar, and their missing values keep the dash.
+	dock->edit(parquet.scope.file);
+	DockScope::flush();
+	CHECK(dock->get_page_text() == "");
+	CHECK(dock->get_grid()->get_absent_text() == "");
+	CHECK(dock->get_grid()->get_row_number_offset() == 0);
+	CHECK(dock->get_tool_button(FileDataTablesDock::TOOL_ADD_ROW)->is_visible());
+}
+
+TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] A file clicked again stays one entry (REQ-19, REQ-23)") {
+	const ParquetDock parquet(3);
+	const String other_path = TestUtils::get_temp_path("tables_dock_between.parquet");
+	REQUIRE(DirAccess::copy_absolute(parquet.path, other_path) == OK);
+	{
+		const Ref<Resource> file = ResourceLoader::load(parquet.path);
+		CHECK(ResourceLoader::load(parquet.path) == file);
+		CHECK(ResourceLoader::load(parquet.path, "", ResourceFormatLoader::CACHE_MODE_IGNORE) != file);
+		parquet.dock->edit_paged(ResourceLoader::load(other_path));
+		DockScope::flush();
+		parquet.dock->edit_paged(file); // The dock has another instance of it.
+		DockScope::flush();
+	}
+	int entries = 0;
+	const TypedArray<Node> trees = parquet.dock->find_children("*", "Tree", true, false);
+	for (int i = 0; i < trees.size(); i++) {
+		const TreeItem *root = Object::cast_to<Tree>(trees[i])->get_root();
+		for (const TreeItem *item = root ? root->get_first_child() : nullptr; item; item = item->get_next()) {
+			entries += item->get_text(0).contains(".parquet") ? 1 : 0;
+		}
+	}
+	CHECK(entries == 2);
+	CHECK(parquet.view()->get_path() == parquet.path);
+	DirAccess::remove_absolute(other_path);
+}
+
+TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] The filter keeps the focus in Edit Mode (REQ-25)") {
+	const ParquetDock parquet(30);
+	parquet.press("Edit Mode");
+	parquet.filter->grab_focus();
+	REQUIRE(parquet.filter->has_focus());
+	parquet.filter_rows("Item 2");
+	CHECK(parquet.view()->get_row_count() == 11);
+	CHECK(parquet.filter->has_focus());
+}
+
+TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] Sort and filter look at the whole file (REQ-19)") {
+	const ParquetDock parquet(2500);
+	FileDataTablesDock *dock = parquet.dock;
+	parquet.view()->set_threaded(false);
+	dock->get_grid()->set_sort_column(2);
+	parquet.finish();
+	CHECK(dock->get_shown_table()->get_cell(0, 0) == Variant("Item 2499")); // The lowest price is on the last page.
+
+	parquet.filter_rows("Item 249");
+	CHECK(dock->get_page_text() == "Page 1 of 1 | 11 of 2,500 rows"); // 249 and 2490 to 2499.
+	parquet.filter_rows("nothing like this");
+	CHECK(dock->get_shown_table()->get_row_count() == 0);
+	CHECK(dock->get_no_rows_text() == ""); // The file has rows.
+	CHECK(dock->get_empty_text() == "No row matches the filter.");
+	CHECK_FALSE(dock->get_grid()->is_visible());
+	CHECK(dock->get_page_text() == "Page 1 of 1 | 0 of 2,500 rows"); // The page bar stays.
+	parquet.filter_rows("");
+	CHECK(dock->get_empty_text() == "");
+	CHECK(dock->get_grid()->is_visible());
+	CHECK(dock->get_page_text() == "Page 1 of 3 | 2,500 rows");
+}
+
+TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] A file without records shows its columns and says so (REQ-19)") {
+	const ParquetDock parquet(0);
+	REQUIRE(parquet.dock->get_shown_table().is_valid());
+	CHECK(parquet.dock->get_shown_table()->get_column_count() == 1);
+	CHECK(parquet.dock->get_no_rows_text() == "This table has no rows.");
+	CHECK(parquet.dock->get_page_text() == "Page 1 of 1 | 0 rows");
+}
+
+TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] A cut file shows the reason, the dock goes on (REQ-15)") {
+	ERR_PRINT_OFF;
+	const ParquetDock parquet(20, 9);
+	ERR_PRINT_ON;
+	FileDataTablesDock *dock = parquet.dock;
+	CHECK(dock->get_alert_text() == "tables_dock_drops.parquet is broken: the end of the file is missing.");
+	CHECK(dock->get_shown_table().is_null());
+	CHECK(dock->get_page_text() == "");
+	const Button *edit = parquet.button("tables_dock_drops.parquet is broken");
+	REQUIRE(edit);
+	CHECK(edit->is_disabled());
+	dock->edit(parquet.scope.file);
+	DockScope::flush();
+	CHECK(dock->get_alert_text() == "");
+	CHECK(dock->get_shown_table().is_valid());
+}
+TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] Changes on two pages are counted, undone and saved (REQ-23, REQ-25)") {
+	const ParquetDock parquet(2500);
+	FileDataTablesDock *dock = parquet.dock;
+	FileDataTablesGrid *grid = dock->get_grid();
+	parquet.view()->set_threaded(false);
+	parquet.press("Edit Mode");
+	REQUIRE(grid->is_editable());
+	CHECK_FALSE(dock->get_tool_button(FileDataTablesDock::TOOL_ADD_ROW)->is_disabled());
+	CHECK(dock->get_tool_button(FileDataTablesDock::TOOL_DELETE_ROWS)->is_disabled());
+
+	// A cell of the first page, a missing one of the second.
+	grid->emit_signal(SNAME("cell_edited"), 1, 2, 20);
+	parquet.press("Next page");
+	grid->emit_signal(SNAME("cell_edited"), 2, 1, 7);
+	DockScope::flush();
+	CHECK(dock->get_status_text().ends_with("2 cells changed, not saved"));
+	CHECK(dock->get_unsaved_binary_paths().has(parquet.path));
+
+	// A row below the first one, and a column. They count too, the cells of the new row do not.
+	grid->select_row(0);
+	dock->get_tool_button(FileDataTablesDock::TOOL_ADD_ROW)->emit_signal(SceneStringName(pressed));
+	DockScope::flush();
+	CHECK(dock->get_page_text() == "Page 2 of 3 | 2,501 rows");
+	CHECK_FALSE(dock->get_shown_table()->has_cell(1, 0));
+	grid->emit_signal(SNAME("cell_edited"), 1, 0, "Torch");
+	grid->emit_signal(SNAME("column_edit_requested"), 3, int(DataTableGrid::COLUMN_ACTION_INSERT), Dictionary({ { "name", "rare" }, { "type", int(Variant::BOOL) } }));
+	DockScope::flush();
+	CHECK(dock->get_shown_table()->get_column_type(3) == Variant::BOOL);
+	CHECK(dock->get_status_text().ends_with("2 cells changed, 1 row and 1 column added, not saved"));
+
+	// Back to the file as it is, and forward again. The page of the change is shown.
+	for (int i = 0; i < 5; i++) {
+		CHECK(EditorDataDocument::test_undo_redo->has_undo());
+		parquet.step(false);
+	}
+	CHECK_FALSE(EditorDataDocument::test_undo_redo->has_undo());
+	CHECK(dock->get_unsaved_binary_paths().is_empty());
+	CHECK(dock->get_page_text() == "Page 1 of 3 | 2,500 rows");
+	CHECK(dock->get_shown_table()->get_cell(1, 2) == Variant(2499));
+	for (int i = 0; i < 5; i++) {
+		parquet.step(true);
+	}
+	CHECK(dock->get_status_text().ends_with("2 cells changed, 1 row and 1 column added, not saved"));
+
+	// Only Save writes. Undo starts new then.
+	dock->save_binary_files();
+	dock->finish_saves();
+	parquet.finish();
+	CHECK(dock->get_alert_text() == "");
+	CHECK(dock->get_unsaved_binary_paths().is_empty());
+	CHECK_FALSE(EditorDataDocument::test_undo_redo->has_undo());
+	const Array saved = ParquetDeserializer::deserialize_from_file(parquet.path);
+	REQUIRE(saved.size() == 2501);
+	CHECK(Dictionary(saved[1])["price"] == Variant(20));
+	CHECK(Dictionary(saved[1001])["item_name"] == Variant("Torch"));
+	CHECK(Dictionary(saved[1003])["level"] == Variant(7));
+}
+
+TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] Rows and columns are deleted, moved and renamed with undo (REQ-23)") {
+	const ParquetDock parquet(20);
+	FileDataTablesDock *dock = parquet.dock;
+	FileDataTablesGrid *grid = dock->get_grid();
+	parquet.view()->set_threaded(false);
+	parquet.press("Edit Mode");
+
+	grid->emit_signal(SNAME("rows_removal_requested"), PackedInt32Array({ 3, 1 }));
+	DockScope::flush();
+	CHECK(dock->get_page_text() == "Page 1 of 1 | 18 rows");
+	CHECK(dock->get_status_text().ends_with("2 rows deleted, not saved"));
+	parquet.step(false);
+	CHECK(dock->get_shown_table()->get_cell(1, 0) == Variant("Item 1"));
+	CHECK(dock->get_shown_table()->get_cell(3, 0) == Variant("Item 3"));
+
+	grid->select_row(4);
+	dock->get_tool_button(FileDataTablesDock::TOOL_DUPLICATE_ROWS)->emit_signal(SceneStringName(pressed));
+	DockScope::flush();
+	CHECK(dock->get_shown_table()->get_cell(5, 0) == Variant("Item 4"));
+	parquet.step(false);
+
+	grid->emit_signal(SNAME("column_edit_requested"), 2, int(DataTableGrid::COLUMN_ACTION_RENAME), "cost");
+	grid->emit_signal(SNAME("column_edit_requested"), 1, int(DataTableGrid::COLUMN_ACTION_REMOVE), Variant());
+	DockScope::flush();
+	REQUIRE(dock->get_shown_table()->get_column_count() == 2);
+	CHECK(dock->get_shown_table()->get_column_name(1) == StringName("cost"));
+	CHECK(dock->get_status_text().ends_with("1 column changed, 1 column deleted, not saved"));
+	// A name that is taken: the red bar, nothing changes.
+	grid->emit_signal(SNAME("column_edit_requested"), 1, int(DataTableGrid::COLUMN_ACTION_RENAME), "item_name");
+	DockScope::flush();
+	CHECK(dock->get_alert_text() == "The table has a column of this name.");
+	parquet.step(false);
+	parquet.step(false);
+	DockScope::flush();
+	CHECK(dock->get_shown_table()->get_column_name(2) == StringName("price"));
+	CHECK(dock->get_unsaved_binary_paths().is_empty());
+}
+
+TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] A value that does not fit, and a new column type (REQ-23)") {
+	const ParquetDock parquet(20);
+	FileDataTablesDock *dock = parquet.dock;
+	FileDataTablesGrid *grid = dock->get_grid();
+	parquet.view()->set_threaded(false);
+	parquet.press("Edit Mode");
+
+	grid->emit_signal(SNAME("cells_refused"), PackedInt32Array({ 1 }), PackedInt32Array({ 2 }), PackedStringArray({ "cheap" }), "");
+	DockScope::flush();
+	CHECK(dock->get_alert_text() == "\"cheap\" is no int. The cell keeps 19.");
+	CHECK(dock->get_unsaved_binary_paths().is_empty());
+
+	// Every int fits a String: no question.
+	grid->emit_signal(SNAME("column_edit_requested"), 2, int(DataTableGrid::COLUMN_ACTION_RETYPE), int(Variant::STRING));
+	DockScope::flush();
+	CHECK(dock->get_alert_text() == "");
+	CHECK(dock->get_shown_table()->get_cell(1, 2) == Variant("19"));
+
+	// No name is an int: the dialog says how many become empty, and changes nothing before Change.
+	grid->emit_signal(SNAME("column_edit_requested"), 0, int(DataTableGrid::COLUMN_ACTION_RETYPE), int(Variant::INT));
+	DockScope::flush();
+	ConfirmationDialog *dialog = nullptr;
+	for (Node *node : dock->iterate_children()) {
+		ConfirmationDialog *found = Object::cast_to<ConfirmationDialog>(node);
+		dialog = found && found->get_title() == "Change Column Type" ? found : dialog;
+	}
+	REQUIRE(dialog);
+	CHECK(dialog->get_text() == "\"item_name\" from String to int:\n20 values are no int. They become empty.");
+	CHECK(dock->get_shown_table()->get_column_type(0) == Variant::STRING);
+	dialog->emit_signal(SceneStringName(confirmed));
+	DockScope::flush();
+	CHECK(dock->get_shown_table()->get_column_type(0) == Variant::INT);
+	CHECK_FALSE(dock->get_shown_table()->has_cell(0, 0));
+	parquet.step(false);
+	CHECK(dock->get_shown_table()->get_cell(0, 0) == Variant("Item 0"));
+}
+
+TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] A cancelled or refused Save keeps the file and the changes (REQ-24, REQ-25)") {
+	const ParquetDock parquet(2500);
+	FileDataTablesDock *dock = parquet.dock;
+	const PackedByteArray old_file = FileAccess::get_file_as_bytes(parquet.path);
+	parquet.view()->set_threaded(false);
+	parquet.press("Edit Mode");
+	dock->get_grid()->emit_signal(SNAME("cell_edited"), 1, 2, 20);
+	DockScope::flush();
+
+	// Cancelled between two groups of rows. Paging works meanwhile, editing does not.
+	dock->set_first_job_usec(0);
+	dock->save_binary_files();
+	CHECK_FALSE(dock->work_jobs(0));
+	parquet.press("Next page");
+	CHECK(dock->get_page_text() == "Page 2 of 3 | 2,500 rows");
+	CHECK(dock->get_progress_text() == "Saving tables_dock_drops.parquet");
+	CHECK_FALSE(dock->get_grid()->is_editable());
+	CHECK(dock->get_tool_button(FileDataTablesDock::TOOL_ADD_ROW)->is_disabled());
+	parquet.press("Stop. The file and the changes");
+	CHECK(dock->get_progress_text() == "");
+	CHECK(dock->get_grid()->is_editable());
+	CHECK(FileAccess::get_file_as_bytes(parquet.path) == old_file);
+	CHECK_FALSE(FileAccess::exists(parquet.path + ".tmp"));
+	CHECK(dock->get_status_text().ends_with("1 cell changed, not saved"));
+
+	// The temp file cannot be written: a folder has its name.
+	REQUIRE(DirAccess::make_dir_absolute(parquet.path + ".tmp") == OK);
+	dock->save_binary_files();
+	DockScope::flush();
+	DirAccess::remove_absolute(parquet.path + ".tmp");
+	CHECK(dock->get_alert_text().begins_with("tables_dock_drops.parquet was not saved: "));
+	CHECK(dock->get_alert_text().ends_with("The old file is still there, and so are your changes."));
+	CHECK(dock->get_unsaved_binary_paths().has(parquet.path));
+
+	// Another program wrote the file: Save does not touch it, undoing the edits reads it.
+	Array records;
+	records.push_back(Dictionary({ { "item_name", "Sword" } }));
+	const PackedByteArray other = ParquetSerializer::serialize(records);
+	parquet.write(other);
+	dock->save_binary_files();
+	DockScope::flush();
+	CHECK(dock->get_alert_text().begins_with("tables_dock_drops.parquet changed on disk since it was read."));
+	CHECK(FileAccess::get_file_as_bytes(parquet.path) == other);
+	ERR_PRINT_OFF; // The view still reads the old file until the edit is undone.
+	parquet.step(false);
+	ERR_PRINT_ON;
+	CHECK(dock->get_alert_text() == "");
+	CHECK(dock->get_page_text() == "Page 1 of 1 | 1 row");
+}
+
+TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] A file or folder deleted in the FileSystem dock leaves the list (#3091)") {
+	const ParquetDock parquet(3);
+	FileDataTablesDock *dock = parquet.dock;
+	const int listed = dock->get_open_file_count();
+	const String folder = TestUtils::get_temp_path("tables_dock_deleted");
+	REQUIRE(DirAccess::make_dir_recursive_absolute(folder) == OK);
+	const String path = folder.path_join("drops.parquet");
+	const String binary_path = folder.path_join("items.bin");
+	const Ref<BinaryLayout> layout = make_binary_layout();
+	REQUIRE(ResourceSaver::save(layout, BinaryRecordFile::get_default_layout_path(binary_path)) == OK);
+	for (const bool whole_folder : { false, true }) {
+		CAPTURE(whole_folder);
+		REQUIRE(DirAccess::copy_absolute(parquet.path, path) == OK);
+		const Ref<BinaryRecordWriter> writer = BinaryRecordWriter::open(binary_path, layout);
+		REQUIRE(writer->write_records(Array{ Dictionary{ { "name", "sword" }, { "hp", 5 } } }) == OK);
+		REQUIRE(writer->close() == OK);
+		const Ref<Resource> file = ResourceLoader::load(path);
+		const Ref<Resource> binary = ResourceLoader::load(binary_path);
+		dock->edit_paged(file);
+		dock->edit_binary(binary);
+		DockScope::flush();
+		REQUIRE(dock->get_open_file_count() == listed + 2);
+
+		// The order of the FileSystem dock: the path of the resource goes first.
+		file->set_path("");
+		binary->set_path("");
+		CHECK(DirAccess::remove_absolute(path) == OK);
+		CHECK(DirAccess::remove_absolute(binary_path) == OK);
+		if (whole_folder) {
+			dock->folder_removed(folder + "/");
+		} else {
+			dock->file_removed(path);
+			CHECK(dock->get_open_file_count() == listed + 1);
+			dock->file_removed(binary_path);
+		}
+		DockScope::flush();
+		CHECK(dock->get_open_file_count() == listed);
+	}
+	DirAccess::remove_absolute(BinaryRecordFile::get_default_layout_path(binary_path));
+	DirAccess::remove_absolute(folder);
+}
+
+TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] A renamed file keeps its edits and Save writes it (#3091)") {
+	bool inspected = false;
+	SUBCASE("The resource gets its path after the signal") {}
+	SUBCASE("The resource is in the inspector, which sets its path before the dock hears the signal") {
+		inspected = true;
+	}
+	const ParquetDock parquet(2500);
+	FileDataTablesDock *dock = parquet.dock;
+	const String old_path = TestUtils::get_temp_path("tables_dock_old_name.parquet");
+	const String new_path = TestUtils::get_temp_path("tables_dock_new_name.parquet");
+	REQUIRE(DirAccess::copy_absolute(parquet.path, old_path) == OK);
+	const Ref<Resource> file = ResourceLoader::load(old_path);
+	dock->edit_paged(file);
+	DockScope::flush();
+	parquet.press("Edit Mode");
+	dock->get_grid()->emit_signal(SNAME("cell_edited"), 1, 2, 20);
+	DockScope::flush();
+
+	REQUIRE(DirAccess::rename_absolute(old_path, new_path) == OK);
+	if (inspected) {
+		file->set_path(new_path);
+	}
+	dock->file_moved(old_path, new_path);
+	file->set_path(new_path);
+	DockScope::flush();
+	CHECK(dock->get_alert_text() == "");
+	CHECK(dock->get_unsaved_binary_paths().has(new_path));
+	parquet.press("Next page");
+	CHECK(dock->get_shown_table()->get_cell(0, 0) == Variant("Item 1000"));
+	parquet.step(false);
+	CHECK(dock->get_unsaved_binary_paths().is_empty());
+	parquet.step(true);
+	parquet.filter_rows("Item 2499");
+	CHECK(parquet.view()->get_row_count() == 1);
+
+	dock->save_binary_files();
+	dock->finish_saves();
+	parquet.finish();
+	CHECK(dock->get_alert_text() == "");
+	CHECK(dock->get_unsaved_binary_paths().is_empty());
+	CHECK_FALSE(FileAccess::exists(old_path));
+	const Array saved = ParquetDeserializer::deserialize_from_file(new_path);
+	REQUIRE(saved.size() == 2500);
+	CHECK(Dictionary(saved[1])["price"] == Variant(20));
+	DirAccess::remove_absolute(new_path);
+}
+
+TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] A file moved over a listed one takes its place (#3091)") {
+	const ParquetDock parquet(3);
+	FileDataTablesDock *dock = parquet.dock;
+	const int listed = dock->get_open_file_count();
+	const String moved_path = TestUtils::get_temp_path("tables_dock_moved.parquet");
+	const String target_path = TestUtils::get_temp_path("tables_dock_target.parquet");
+	REQUIRE(DirAccess::copy_absolute(parquet.path, moved_path) == OK);
+	REQUIRE(ParquetSerializer::serialize_to_file(target_path, Array{ Dictionary{ { "item_name", "Old" } } }) == OK);
+	const Ref<Resource> target = ResourceLoader::load(target_path); // Held elsewhere too, as by the inspector.
+	const Ref<Resource> moved = ResourceLoader::load(moved_path);
+	dock->edit_paged(target);
+	dock->edit_paged(moved);
+	DockScope::flush();
+	REQUIRE(dock->get_open_file_count() == listed + 2);
+
+	REQUIRE(DirAccess::remove_absolute(target_path) == OK);
+	REQUIRE(DirAccess::rename_absolute(moved_path, target_path) == OK);
+	dock->file_moved(moved_path, target_path);
+	moved->set_path(target_path);
+	DockScope::flush();
+	CHECK(dock->get_open_file_count() == listed + 1);
+	CHECK(moved->get_path() == target_path);
+	REQUIRE(dock->get_shown_table().is_valid());
+	CHECK(parquet.view()->get_path() == target_path);
+	CHECK(dock->get_page_text() == "Page 1 of 1 | 3 rows");
+	CHECK(dock->get_alert_text() == "");
+	DirAccess::remove_absolute(target_path);
+}
+
+TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] Duplicate Rows adds nothing when the file cannot be read (#3091)") {
+	const ParquetDock parquet(3);
+	FileDataTablesDock *dock = parquet.dock;
+	const String path = TestUtils::get_temp_path("tables_dock_unread.parquet");
+	Array records;
+	for (int i = 0; i < 700; i++) {
+		records.push_back(Dictionary({ { "item_name", vformat("Item %d", i) } }));
+	}
+	Ref<ParquetOptions> options;
+	options.instantiate();
+	options->set_records_per_group(100); // The first row is read from the file again.
+	REQUIRE(ParquetSerializer::serialize_to_file(path, records, options) == OK);
+	dock->edit_paged(ResourceLoader::load(path));
+	DockScope::flush();
+	parquet.press("Edit Mode");
+
+	records.resize(650);
+	REQUIRE(ParquetSerializer::serialize_to_file(path, records, options) == OK); // Another program.
+	dock->get_grid()->select_row(0);
+	ERR_PRINT_OFF;
+	dock->get_tool_button(FileDataTablesDock::TOOL_DUPLICATE_ROWS)->emit_signal(SceneStringName(pressed));
+	DockScope::flush();
+	ERR_PRINT_ON;
+	CHECK(dock->get_alert_text() == "The selected rows cannot be read from the file. No row was added.");
+	CHECK(dock->get_page_text() == "Page 1 of 1 | 650 rows");
+	CHECK(dock->get_unsaved_binary_paths().is_empty());
+	CHECK_FALSE(EditorDataDocument::test_undo_redo->has_undo());
+	DirAccess::remove_absolute(path);
+}
+
+#endif // MODULE_PARQUET_ENABLED
 
 TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A binary layout file opens as a table, edits through its layout and saves its records (#874 T7)") {
 	const String path = TestUtils::get_temp_path("tables_dock_items.bin");
