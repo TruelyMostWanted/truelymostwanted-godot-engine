@@ -669,6 +669,10 @@ Files extracted from upstream source:
 
 - `*`, except `example/`
 
+Patches:
+
+- `0001-vp9-row-threads.patch`
+
 
 ## libtheora
 

@@ -1,0 +1,88 @@
+diff --git a/thirdparty/libsimplewebm/decoder/VPXDecoder.cpp b/thirdparty/libsimplewebm/decoder/VPXDecoder.cpp
+index ea698641de..1dd1ffbdaa 100644
+--- a/thirdparty/libsimplewebm/decoder/VPXDecoder.cpp
++++ b/thirdparty/libsimplewebm/decoder/VPXDecoder.cpp
+@@ -33,6 +33,27 @@
+ #include <cstdlib>
+ #include <cstring>
+ 
++// Opens a decoder. VP9 shares its work by rows instead of tiles, a film has too few tiles for all threads.
++static bool initContext(vpx_codec_ctx_t *ctx, vpx_codec_iface_t *iface, unsigned int threads)
++{
++	const vpx_codec_dec_cfg_t codecCfg = {
++		threads,
++		0,
++		0
++	};
++
++	if (vpx_codec_dec_init(ctx, iface, &codecCfg, 0))
++		return false;
++
++	// libvpx has no threads on the web, and rows need them.
++#if !defined(LIBSIMPLEWEBM_DISABLE_VP9) && !defined(__EMSCRIPTEN__)
++	if (threads > 1 && iface == vpx_codec_vp9_dx())
++		vpx_codec_control(ctx, VP9D_SET_ROW_MT, 1);
++#endif
++
++	return true;
++}
++
+ VPXDecoder::VPXDecoder(const WebMDemuxer &demuxer, unsigned int threads) :
+ 	m_ctx(NULL),
+ 	m_alphaCtx(NULL),
+@@ -49,12 +70,6 @@ VPXDecoder::VPXDecoder(const WebMDemuxer &demuxer, unsigned int threads) :
+ 	
+ 	m_threads = threads;
+ 
+-	const vpx_codec_dec_cfg_t codecCfg = {
+-		threads,
+-		0,
+-		0
+-	};
+-
+ 	vpx_codec_iface_t *codecIface = NULL;
+ 
+ 	switch (demuxer.getVideoCodec())
+@@ -79,7 +94,7 @@ VPXDecoder::VPXDecoder(const WebMDemuxer &demuxer, unsigned int threads) :
+ 
+ 	m_ctx = new vpx_codec_ctx_t;
+ 
+-	if (vpx_codec_dec_init(m_ctx, codecIface, &codecCfg, 0))
++	if (!initContext(m_ctx, codecIface, threads))
+ 	{
+ 		delete m_ctx;
+ 		m_ctx = NULL;
+@@ -123,15 +138,9 @@ bool VPXDecoder::decode(const WebMFrame &frame)
+ 	{
+ 		if (!m_alphaCtx)
+ 		{
+-			const vpx_codec_dec_cfg_t alphaCodecCfg = {
+-				m_threads,
+-				0,
+-				0
+-			};
+-
+ 			m_alphaCtx = new vpx_codec_ctx_t;
+ 
+-			if (vpx_codec_dec_init(m_alphaCtx, m_codecIface, &alphaCodecCfg, 0))
++			if (!initContext(m_alphaCtx, m_codecIface, m_threads))
+ 			{
+ 				delete m_alphaCtx;
+ 				m_alphaCtx = NULL;
+@@ -262,15 +271,9 @@ bool VPXDecoder::reset()
+     delete m_ctx;
+     m_ctx = NULL;
+ 
+-    const vpx_codec_dec_cfg_t codecCfg = {
+-        m_threads,
+-        0,
+-        0
+-    };
+-
+     m_ctx = new vpx_codec_ctx_t;
+ 
+-    if (vpx_codec_dec_init(m_ctx, m_codecIface, &codecCfg, 0))
++    if (!initContext(m_ctx, m_codecIface, m_threads))
+     {
+         delete m_ctx;
+         m_ctx = NULL;
