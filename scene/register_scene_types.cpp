@@ -139,6 +139,7 @@
 #include "scene/gui/time_span_dialog.h"
 #include "scene/gui/time_span_picker.h"
 #include "scene/gui/timer_label.h"
+#include "scene/gui/toast_view.h"
 #include "scene/gui/tree.h"
 #include "scene/gui/tts_voice_option_button.h"
 #include "scene/gui/video_stream_player.h"
@@ -172,6 +173,7 @@
 #include "scene/main/subtitle_player.h"
 #include "scene/main/time_server.h"
 #include "scene/main/timer.h"
+#include "scene/main/toast_server.h"
 #include "scene/main/transition_screen.h"
 #include "scene/main/viewport.h"
 #include "scene/main/viewport_server.h"
@@ -259,6 +261,7 @@
 #include "scene/resources/texture.h"
 #include "scene/resources/texture_rd.h"
 #include "scene/resources/theme.h"
+#include "scene/resources/toast_message.h"
 #include "scene/resources/video_stream.h"
 #include "scene/resources/world_2d.h"
 #include "scene/theme/theme_db.h"
@@ -488,6 +491,7 @@ static TimeServer *time_server = nullptr;
 static SceneNotificationServer *scene_notification_server = nullptr;
 static StatisticsServer *statistics_server = nullptr;
 static AchievementsServer *achievements_server = nullptr;
+static ToastServer *toast_server = nullptr;
 static ApplicationServer *application_server = nullptr;
 
 static Ref<ResourceFormatSaverAudioStreamWAV> resource_saver_audio_stream_wav;
@@ -784,6 +788,8 @@ void register_scene_types() {
 	GDREGISTER_CLASS(AchievementItem); // Fork: shows one achievement (#652).
 	GDREGISTER_CLASS(AchievementView); // Fork: list of all achievements (#652).
 	GDREGISTER_CLASS(AchievementProgressBar); // Fork: progress of one achievement (#652).
+	GDREGISTER_CLASS(ToastView); // Fork: shows the toasts of ToastServer (#2570).
+	GDREGISTER_INTERNAL_CLASS(ToastViewItem);
 	GDREGISTER_CLASS(AchievementPopup); // Fork: shows unlocks one after another (#652).
 	GDREGISTER_CLASS(RichTextEffect);
 	GDREGISTER_CLASS(CharFXTransform);
@@ -1279,6 +1285,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(Statistics); // Fork: statistic definitions of a game or pack (#659).
 	GDREGISTER_CLASS(Achievements); // Fork: achievements of a game or pack (#659).
 	GDREGISTER_CLASS(AchievementState); // Fork: read-only copy of the state of one achievement (#652).
+	GDREGISTER_CLASS(ToastMessage); // Fork: one short message for the player (#2568).
 
 	GDREGISTER_CLASS(SkeletonProfile);
 	GDREGISTER_CLASS(SkeletonProfileHumanoid);
@@ -1675,6 +1682,10 @@ void unregister_scene_types() {
 		memdelete(scene_notification_server);
 		scene_notification_server = nullptr;
 	}
+	if (toast_server) {
+		memdelete(toast_server);
+		toast_server = nullptr;
+	}
 	if (achievements_server) {
 		memdelete(achievements_server); // Before StatisticsServer: it disconnects from its signals.
 		achievements_server = nullptr;
@@ -1829,6 +1840,10 @@ void register_scene_singletons() {
 	GDREGISTER_ABSTRACT_CLASS(ApplicationServer); // Fork: focus and background of the whole game (#944).
 	application_server = memnew(ApplicationServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("ApplicationServer", ApplicationServer::get_singleton()));
+
+	GDREGISTER_ABSTRACT_CLASS(ToastServer); // Fork: queue of the short messages in the game (#2569).
+	toast_server = memnew(ToastServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("ToastServer", ToastServer::get_singleton()));
 
 	OS::get_singleton()->benchmark_end_measure("Scene", "Register Singletons");
 }

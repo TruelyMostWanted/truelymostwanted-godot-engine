@@ -1811,6 +1811,9 @@
 		<member name="TimeServer" type="TimeServer" setter="" getter="">
 			The [TimeServer] singleton.
 		</member>
+		<member name="ToastServer" type="ToastServer" setter="" getter="">
+			The [ToastServer] singleton.
+		</member>
 		<member name="TranslationServer" type="TranslationServer" setter="" getter="">
 			The [TranslationServer] singleton.
 		</member>
