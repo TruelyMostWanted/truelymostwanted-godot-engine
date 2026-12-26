@@ -91,8 +91,9 @@ FileDataInspectorPlugin::Summary FileDataInspectorPlugin::summarize(const String
 			break;
 		}
 	}
-	if (bytes > EditorDataDocument::get_max_file_size()) {
-		summary.content = TTR("Too large for a preview.") + " " + EditorDataDocument::get_too_large_hint(); // Not read: it would block the editor.
+	const String limit_format = EditorDataDocument::get_limit_format_of_path(p_path);
+	if (bytes > EditorDataDocument::get_max_file_size(limit_format)) {
+		summary.content = TTR("Too large for a preview.") + " " + EditorDataDocument::get_too_large_hint(limit_format, bytes); // Not read: it would block the editor.
 		return summary;
 	}
 	if (!p_unsaved && EditorDataDocument::is_not_utf8(p_path)) {

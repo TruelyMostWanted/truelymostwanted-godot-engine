@@ -28,7 +28,8 @@
 			<param index="1" name="value" type="Variant" />
 			<param index="2" name="options" type="CSVOptions" default="null" />
 			<description>
-				Like [method serialize_to_file], but the files are written on a worker thread and the call returns a [LoadRequest] at once. The outcome is in [method LoadRequest.get_result] (a [DataResult]) and [method LoadRequest.get_error] when the request is done.
+				Writes [param value] to [param path] and one file next to it per inner table in the background and returns the running [LoadRequest]. The values and the options are copied inside the call: later changes are not in the files. The progress counts the written lines of all files.
+				The old files are replaced in the last step. After [method LoadRequest.cancel] or an error before that they are as they were, and no temporary file stays behind. When a file cannot be replaced, the error in [method LoadRequest.get_result] names the files that are replaced already. A second request for the same file waits for the first one.
 			</description>
 		</method>
 		<method name="serialize" qualifiers="static">
@@ -53,7 +54,7 @@
 			<param index="1" name="value" type="Variant" />
 			<param index="2" name="options" type="CSVOptions" default="null" />
 			<description>
-				Writes [param value] to [param path] and one file next to it per inner table. The files are written as [code].tmp[/code] files and renamed together.
+				Writes [param value] to [param path] and one file next to it per inner table. The files are written as [code].tmp[/code] files and renamed together. Returns [constant @GlobalScope.ERR_BUSY] while a request of [method request_serialize_to_file] writes one of these files.
 			</description>
 		</method>
 		<method name="try_serialize" qualifiers="static">

@@ -1,6 +1,6 @@
 name: "Performance"
 description: "A measured requirement is missed: optimize the inside, measure again."
-title: "PERFORMANCE ⚡ Measure "
+title: "⚡ Measure "
 labels: ["type: performance"]
 body:
   - type: markdown

@@ -33,10 +33,12 @@
 TEST_FORCE_LINK(test_data_table_view)
 
 #include "core/config/project_settings.h"
+#include "core/io/data_layout.h"
 #include "core/io/data_table.h"
 #include "core/io/data_table_view.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/object/callable_mp.h"
 #include "core/object/message_queue.h"
 #include "core/os/os.h"
 #include "tests/test_tools.h"
@@ -484,6 +486,55 @@ TEST_CASE("[DataTableView] Pages a JSON file, also a dictionary of records") {
 	CHECK(view->get_table()->get_key_column() != StringName());
 	CHECK(int(view->get_table()->get_cell(3, view->get_table()->find_column("x"))) == 33);
 }
+
+TEST_CASE("[DataTableView] A sort scan has its own layout while the page changes") {
+	constexpr int ROWS = 20000;
+	const String path = TestUtils::get_temp_path("view_scan_layout.json");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("[\n");
+		for (int row = 0; row < ROWS; row++) {
+			// Only the last rows have the column "late", which the layout does not name.
+			file->store_string(vformat("{\"id\": %d%s}%s\n", row, row < ROWS - 10 ? "" : ", \"late\": \"x\"", row < ROWS - 1 ? "," : ""));
+		}
+		file->store_string("]\n");
+	}
+	for (const bool threaded : { false, true }) {
+		CAPTURE(threaded);
+		Dictionary record;
+		record["id"] = 0;
+		const Ref<DataLayout> layout = DataLayout::create_from_record(record);
+		REQUIRE(layout.is_valid());
+		Ref<DataTableView> view;
+		view.instantiate();
+		view->set_threaded(threaded);
+		view->set_page_size(100);
+		REQUIRE(view->open(path, layout) == OK);
+		wait_ready(view, threaded);
+
+		const int references = layout->get_reference_count();
+		CHECK(view->sort(0, DataTable::SORT_ORDER_DESCENDING) == OK);
+		view->step(1);
+		// The end of the scan arrives with a deferred call: without a flush the view stays in STATE_SCANNING.
+		REQUIRE(view->get_state() == DataTableView::STATE_SCANNING);
+		view->set_page(ROWS / 100 - 1);
+		const int late = view->get_table()->find_column("late");
+		REQUIRE(late != -1);
+		CHECK(String(view->get_table()->get_cell(95, late)) == "x");
+		// Neither the scan nor its reader holds the layout of the view.
+		CHECK(layout->get_reference_count() == references);
+
+		wait_ready(view, threaded);
+		const Vector<int> ids = collect_ids(view);
+		REQUIRE(ids.size() == ROWS);
+		bool ordered = true;
+		for (int i = 0; i < ROWS; i++) {
+			ordered = ordered && ids[i] == ROWS - 1 - i;
+		}
+		CHECK(ordered);
+	}
+}
 #endif // MODULE_JSON_ENABLED
 
 TEST_CASE("[DataTableView] A keyed .gdtable keeps its key column across a save") {
@@ -754,8 +805,9 @@ TEST_CASE("[DataTableView] An indexing pass that fails ends in the error state")
 	ERR_PRINT_ON;
 	if (err == OK) {
 		CHECK(view->get_state() == DataTableView::STATE_ERROR);
-		CHECK(view->get_row_count() == 0);
-		CHECK(view->get_table()->get_row_count() == 0);
+		// The rows read before the broken one stay (#919).
+		CHECK(view->get_row_count() == 500);
+		CHECK(view->get_table()->get_row_count() == 500);
 		ERR_PRINT_OFF;
 		CHECK(view->save() == ERR_UNAVAILABLE);
 		CHECK(view->sort(0) == ERR_UNAVAILABLE);
@@ -766,6 +818,287 @@ TEST_CASE("[DataTableView] An indexing pass that fails ends in the error state")
 	}
 }
 #endif // MODULE_JSON_ENABLED
+
+#if defined(MODULE_CSV_ENABLED) || defined(MODULE_JSON_ENABLED)
+// The formats that are counted while the first page is shown.
+static Vector<String> get_counted_formats() {
+	Vector<String> formats;
+#ifdef MODULE_CSV_ENABLED
+	formats.push_back("csv");
+#endif
+#ifdef MODULE_JSON_ENABLED
+	formats.push_back("json");
+#endif
+	return formats;
+}
+
+// The rows id = 0, 1, ... and name = "n<id>"; with `p_broken_row` this row is broken and rows follow it.
+static String write_counted(const String &p_name, int p_rows, int p_broken_row = -1) {
+	const String path = TestUtils::get_temp_path(p_name);
+	const bool json = p_name.get_extension() == "json";
+	Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+	REQUIRE(file.is_valid());
+	file->store_string(json ? "[\n" : "id,name\n");
+	for (int row = 0; row < p_rows; row++) {
+		if (json) {
+			file->store_string(row == p_broken_row ? String("{\"id\": ]\n") : vformat("{\"id\": %d, \"name\": \"n%d\"}%s\n", row, row, row < p_rows - 1 ? "," : ""));
+		} else {
+			file->store_string(row == p_broken_row ? String("1,2,3,4\n") : vformat("%d,n%d\n", row, row));
+		}
+	}
+	if (json) {
+		file->store_string("]\n");
+	}
+	return path;
+}
+
+static void check_counted_page(const Ref<DataTableView> &p_view, int p_rows) {
+	const Ref<DataTable> table = p_view->get_table();
+	const int first = p_view->get_page() * p_view->get_page_size();
+	REQUIRE(table->get_row_count() == p_rows);
+	bool same = true;
+	for (int row = 0; row < p_rows; row++) {
+		same = same && int(table->get_cell(row, 0)) == first + row && String(table->get_cell(row, 1)) == "n" + itos(first + row);
+	}
+	CHECK(same);
+}
+
+// Whether an error names the text.
+struct ErrorTextDetector {
+	ErrorHandlerList handler;
+	String text;
+	SafeFlag found;
+
+	static void _detect(void *p_self, const char *p_func, const char *p_file, int p_line, const char *p_error, const char *p_message, bool p_editor_notify, ErrorHandlerType p_type) {
+		ErrorTextDetector *self = static_cast<ErrorTextDetector *>(p_self);
+		if (String::utf8(p_message).contains(self->text)) {
+			self->found.set();
+		}
+	}
+
+	ErrorTextDetector(const String &p_text) :
+			text(p_text) {
+		handler.errfunc = _detect;
+		handler.userdata = this;
+		add_error_handler(&handler);
+	}
+	~ErrorTextDetector() { remove_error_handler(&handler); }
+};
+
+static LocalVector<int> recorded_states;
+static void record_state(int p_state) {
+	recorded_states.push_back(p_state);
+}
+
+TEST_CASE("[DataTableView] REQ-1: The first page is there while the file is counted") {
+	for (const String &format : get_counted_formats()) {
+		CAPTURE(format);
+		const String path = write_counted("view_first_page." + format, 20000);
+		for (const bool threaded : { false, true }) {
+			CAPTURE(threaded);
+			Ref<DataTableView> view;
+			view.instantiate();
+			view->set_threaded(threaded);
+			view->set_page_size(100);
+			REQUIRE(view->open(path) == OK);
+			const Ref<DataTable> table = view->get_table();
+			// The end of the counting arrives with a deferred call: without a flush the view stays in STATE_INDEXING.
+			for (int i = 0; i < 100000 && table->get_row_count() < 100; i++) {
+				view->step(1);
+				OS::get_singleton()->delay_usec(threaded ? 100 : 0);
+			}
+			CHECK(view->get_state() == DataTableView::STATE_INDEXING);
+			CHECK(view->get_row_count() >= 100);
+			check_counted_page(view, 100);
+			CHECK(view->sort(0) == ERR_BUSY);
+			CHECK(view->filter("n1") == ERR_BUSY);
+			wait_ready(view, threaded);
+			CHECK(view->get_table() == table);
+			CHECK(view->get_row_count() == 20000);
+			CHECK(view->get_page_count() == 200);
+			check_counted_page(view, 100);
+		}
+	}
+}
+
+TEST_CASE("[DataTableView] REQ-1: The row and page counts grow while the file is counted") {
+	for (const String &format : get_counted_formats()) {
+		CAPTURE(format);
+		Ref<DataTableView> view;
+		view.instantiate();
+		view->set_threaded(false);
+		view->set_page_size(100);
+		recorded_states.clear();
+		view->connect("state_changed", callable_mp_static(&record_state));
+		REQUIRE(view->open(write_counted("view_grows." + format, 20000)) == OK);
+		int growths = 0;
+		int rows = 0;
+		int pages = view->get_page_count();
+		bool page_reported = false;
+		for (int i = 0; i < 100000 && view->is_loading(); i++) {
+			const uint32_t reported = recorded_states.size();
+			view->step(1);
+			CHECK(view->get_row_count() >= rows);
+			CHECK(view->get_page_count() >= pages);
+			if (view->is_loading() && view->get_row_count() > rows) {
+				growths++;
+				CHECK(recorded_states.size() == reported + 1);
+				page_reported = page_reported || view->get_page_count() > pages;
+			}
+			rows = view->get_row_count();
+			pages = view->get_page_count();
+		}
+		CHECK(growths > 1);
+		CHECK(page_reported);
+		CHECK(rows == 20000);
+		CHECK(pages == 200);
+		// The start, one per growth, the end.
+		REQUIRE(recorded_states.size() == uint32_t(growths + 2));
+		for (int i = 0; i <= growths; i++) {
+			CHECK(recorded_states[i] == DataTableView::STATE_INDEXING);
+		}
+		CHECK(recorded_states[growths + 1] == DataTableView::STATE_READY);
+	}
+	recorded_states.reset(); // Freed before the engine ends.
+}
+
+TEST_CASE("[DataTableView] The progress moves while a file is counted, sorted and filtered (#3136)") {
+	for (const String &format : get_counted_formats()) {
+		CAPTURE(format);
+		Ref<DataTableView> view;
+		view.instantiate();
+		view->set_threaded(false);
+		REQUIRE(view->open(write_counted("view_progress." + format, 20000)) == OK);
+		for (const String &pass : Vector<String>{ "count", "sort", "filter" }) {
+			CAPTURE(pass);
+			if (pass == "sort") {
+				REQUIRE(view->sort(0) == OK);
+			} else if (pass == "filter") {
+				REQUIRE(view->filter("n1") == OK);
+			}
+			view->step(1); // One small part of the file.
+			CHECK(view->is_loading());
+			CHECK(view->get_progress() > 0.0f);
+			CHECK(view->get_progress() < 1.0f);
+			wait_ready(view, false);
+		}
+	}
+}
+
+TEST_CASE("[DataTableView] REQ-2: Every page found so far can be shown, a page beyond is an error") {
+	for (const String &format : get_counted_formats()) {
+		CAPTURE(format);
+		const String path = write_counted("view_found_pages." + format, 5050);
+		for (const bool threaded : { false, true }) {
+			CAPTURE(threaded);
+			Ref<DataTableView> view;
+			view.instantiate();
+			view->set_threaded(threaded);
+			view->set_page_size(100);
+			REQUIRE(view->open(path) == OK);
+			for (int i = 0; i < 100000 && view->get_row_count() < 500; i++) {
+				view->step(1);
+				OS::get_singleton()->delay_usec(threaded ? 100 : 0);
+			}
+			REQUIRE(view->get_state() == DataTableView::STATE_INDEXING);
+			for (const int page : { 4, 1, 3 }) {
+				view->set_page(page);
+				CHECK(view->get_page() == page);
+				check_counted_page(view, 100);
+				CHECK(view->get_row_id(7) == page * 100 + 7);
+			}
+			ERR_PRINT_OFF;
+			view->set_page(view->get_page_count());
+			CHECK(view->get_page() == 3);
+			view->set_page(-1);
+			CHECK(view->get_page() == 3);
+			ERR_PRINT_ON;
+			check_counted_page(view, 100);
+			// The end of the counting keeps the page.
+			wait_ready(view, threaded);
+			CHECK(view->get_page() == 3);
+			CHECK(view->get_page_count() == 51);
+			for (int page = 0; page < 51; page++) {
+				view->set_page(page);
+				check_counted_page(view, page < 50 ? 100 : 50);
+			}
+			ERR_PRINT_OFF;
+			view->set_page(51);
+			ERR_PRINT_ON;
+			CHECK(view->get_page() == 50);
+			check_counted_page(view, 50);
+		}
+	}
+}
+
+TEST_CASE("[DataTableView] REQ-2: A column whose type changes after the first page keeps the values of the file") {
+	for (const String &format : get_counted_formats()) {
+		CAPTURE(format);
+		const String path = TestUtils::get_temp_path("view_late_type." + format);
+		{
+			Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+			REQUIRE(file.is_valid());
+			const bool json = format == "json";
+			file->store_string(json ? "[\n" : "id,value\n");
+			for (int row = 0; row < 3000; row++) {
+				const String value = row < 2990 ? itos(row) : String(json ? "\"late\"" : "late");
+				file->store_string(json ? vformat("{\"id\": %d, \"value\": %s}%s\n", row, value, row < 2999 ? "," : "") : vformat("%d,%s\n", row, value));
+			}
+			if (json) {
+				file->store_string("]\n");
+			}
+		}
+		Ref<DataTableView> view = open_view(path, false, 100);
+		CHECK(view->get_table()->get_row_count() == 100);
+		CHECK(String(view->get_table()->get_cell(5, 1)) == "5");
+		view->set_page(29);
+		CHECK(String(view->get_table()->get_cell(89, 1)) == "2989");
+		CHECK(String(view->get_table()->get_cell(90, 1)) == "late");
+	}
+}
+
+TEST_CASE("[DataTableView] REQ-28: A broken row ends in the error state and the rows before it stay") {
+	for (const String &format : get_counted_formats()) {
+		CAPTURE(format);
+		const String path = write_counted("view_broken_row." + format, 1000, 450);
+		for (const bool threaded : { false, true }) {
+			CAPTURE(threaded);
+			Ref<DataTableView> view;
+			view.instantiate();
+			view->set_threaded(threaded);
+			view->set_page_size(200);
+			ErrorDetector errors;
+			ErrorTextDetector line("Line 452"); // Row 450 after the first line of the file.
+			ERR_PRINT_OFF; // Before open(): the worker can reach the broken row at once.
+			const Error err = view->open(path);
+			const Ref<DataTable> table = view->get_table();
+			for (int i = 0; i < 100000 && view->is_loading(); i++) {
+				view->step();
+				if (threaded) {
+					MessageQueue::get_singleton()->flush();
+					OS::get_singleton()->delay_usec(100);
+				}
+			}
+			ERR_PRINT_ON;
+			REQUIRE(err == OK);
+			CHECK(errors.has_error);
+			CHECK(line.found.is_set());
+			CHECK(view->get_state() == DataTableView::STATE_ERROR);
+			CHECK(view->get_table() == table);
+			check_counted_page(view, 200);
+			CHECK(view->get_row_count() == 450);
+			CHECK(view->get_page_count() == 3);
+			view->set_page(2);
+			check_counted_page(view, 50);
+			ERR_PRINT_OFF;
+			CHECK(view->sort(0) == ERR_UNAVAILABLE);
+			CHECK(view->filter("n1") == ERR_UNAVAILABLE);
+			ERR_PRINT_ON;
+			check_counted_page(view, 50);
+		}
+	}
+}
+#endif // MODULE_CSV_ENABLED || MODULE_JSON_ENABLED
 
 TEST_CASE("[DataTableView] A cancelled scan leaves the page, sort and filter as they were") {
 	const String path = write_gdtable("view_cancel.gdtable", 3000);

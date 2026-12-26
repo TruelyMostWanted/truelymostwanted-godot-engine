@@ -33,7 +33,7 @@
 			<param index="0" name="path" type="String" />
 			<param index="1" name="options" type="INIOptions" default="null" />
 			<description>
-				Opens [param path] for writing. Always returns a writer; an error shows at the first write or at [method close].
+				Opens [param path] for writing. Always returns a writer; an error shows at the first write or at [method close]. The error is [constant @GlobalScope.ERR_BUSY] while a background save writes the same file.
 			</description>
 		</method>
 		<method name="write_record">
