@@ -1828,14 +1828,13 @@ static PackedStringArray _dock_schema_key_names(const Vector<SQLiteDatabaseDockS
 
 // Gives the columns the key p_names (lower case, in order).
 static void _dock_schema_apply_key(Vector<SQLiteDatabaseDockSchema::ColumnSpec> &r_columns, const PackedStringArray &p_names) {
-	using Key = SQLiteDatabaseDockSchema::Key;
 	// First what joins, then what leaves: so the name and ON CONFLICT of the key find a column that stays.
 	for (const bool joins : { true, false }) {
 		for (int i = 0; i < r_columns.size(); i++) {
 			const bool wanted = p_names.has(r_columns[i].name.to_lower());
 			if (wanted == joins && wanted != r_columns[i].is_primary()) {
 				const bool foreign = r_columns[i].is_foreign();
-				SQLiteDatabaseDockSchema::set_key(r_columns, i, wanted ? (foreign ? Key::PRIMARY_FOREIGN : Key::PRIMARY) : (foreign ? Key::FOREIGN : Key::NONE));
+				SQLiteDatabaseDockSchema::set_key(r_columns, i, wanted ? (foreign ? SQLiteDatabaseDockSchema::Key::PRIMARY_FOREIGN : SQLiteDatabaseDockSchema::Key::PRIMARY) : (foreign ? SQLiteDatabaseDockSchema::Key::FOREIGN : SQLiteDatabaseDockSchema::Key::NONE));
 			}
 		}
 	}
