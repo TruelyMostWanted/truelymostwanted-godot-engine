@@ -315,6 +315,7 @@ const HashMap<EditorBuildProfile::BuildOption, LocalVector<String>> EditorBuildP
 			"RenderingDevice",
 	} },
 	{ BUILD_OPTION_PHYSICS_2D, {
+			"CollisionChunk2D",
 			"CollisionObject2D",
 			"CollisionPolygon2D",
 			"CollisionShape2D",
