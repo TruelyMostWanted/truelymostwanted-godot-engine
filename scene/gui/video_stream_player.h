@@ -41,6 +41,8 @@
 #include "servers/audio/audio_rb_resampler.h"
 
 class BlitMaterial;
+class VideoCommand;
+class VideoCommands;
 class VideoStreamTransitions;
 
 class VideoStreamPlayer : public Control {
@@ -116,6 +118,15 @@ private:
 		bool is_mixed() const { return is_frozen || has_mixed_picture(); }
 	};
 
+	// The volume on its way to another one, after the command "Set Volume".
+	struct VideoVolumeMove {
+		float from_db = 0.0f;
+		float to_db = 0.0f;
+		float duration = 0.0f; // In seconds, as the next one.
+		float elapsed = 0.0f;
+		bool active = false;
+	};
+
 	// What comes after the current film of a playlist. Exists only in the last part of the film.
 	struct VideoPlan {
 		VideoListRun run;
@@ -153,7 +164,10 @@ private:
 	bool playing_state = false; // Last value of `playing_changed`.
 	bool being_freed = false; // A handler of `playing_changed` could free the player a second time.
 	bool autoplay = false;
+	bool film_processing = false; // The films need the internal processing. A volume move can need it without them.
+	VideoVolumeMove volume_move;
 	float volume = 1.0;
+	float mixed_volume = 1.0f; // At the end of the last mix block. Guarded by the lock of the AudioServer.
 	float speed_scale = 1.0;
 	bool expand = false;
 	bool loop = false;
@@ -201,7 +215,8 @@ private:
 	Ref<VideoStreamTransition> _find_transition(const VideoFilm &p_from, const VideoFilm &p_to) const;
 	void _picture_arrived();
 	void _prepare_film(VideoTrack *p_track, double p_step);
-	VideoTrack *_open_film(const VideoFilm &p_film);
+	VideoTrack *_open_film(const VideoFilm &p_film, bool p_is_quiet = false);
+	bool _can_open(const Ref<VideoStream> &p_stream);
 	bool _open_next_film();
 	static void _close_playback(VideoTrack *p_track);
 	static void _drop_opened_track(VideoTrack *p_track);
@@ -210,6 +225,7 @@ private:
 	void _free_ending_tracks(bool p_all);
 	void _update_film(VideoTrack *p_track, double p_step);
 	void _set_films_paused(bool p_paused);
+	bool _transition_to(const Ref<VideoStream> &p_stream, const Ref<VideoStreamTransition> &p_transition);
 	bool _turn_change(const Ref<VideoStream> &p_stream, bool p_cut);
 	void _start_change(VideoTrack *p_new_track, const Ref<VideoStreamTransition> &p_transition, bool p_nothing_plays);
 	VideoTrack *_switch_film(VideoTrack *p_new_track);
@@ -236,11 +252,17 @@ private:
 	bool _can_go_through_list() const;
 	void _step_track(int p_amount, bool p_is_end);
 
+	void _set_film_processing(bool p_enabled);
+	void _apply_volume_db(float p_db);
+	void _seek_or_finish(double p_position);
+	void _advance_volume_move(double p_delta);
+	void _end_volume_move();
+
 	void _update_mixing(VideoTrack *p_track);
 	void _flush_sound(VideoTrack *p_track);
 	void _set_up_sound(VideoTrack *p_track);
 	void _mix_audio();
-	void _mix_audio_of(VideoTrack *p_track);
+	void _mix_audio_of(VideoTrack *p_track, float p_volume_from);
 	static int _audio_mix_callback(void *p_udata, const float *p_data, int p_frames);
 	static void _mix_audios(void *p_self);
 
@@ -295,6 +317,9 @@ public:
 
 	void set_speed_scale(float p_speed_scale);
 	float get_speed_scale() const;
+
+	Error execute(const Ref<VideoCommand> &p_command);
+	Error execute_commands(const Ref<VideoCommands> &p_commands);
 
 	String get_stream_name() const;
 	double get_stream_length() const;

@@ -30,13 +30,13 @@
 
 #pragma once
 
-#include "editor/inspector/editor_inspector.h"
+#include "editor/inspector/command_inspector_plugin.h"
 #include "editor/plugins/editor_plugin.h"
 #include "scene/audio/audio_command.h"
 
 // The list of commands of an `AudioCommand` in the Inspector (#1589): each entry says in its tooltip what it does and where it works.
-class EditorInspectorPluginAudioCommand : public EditorInspectorPlugin {
-	GDCLASS(EditorInspectorPluginAudioCommand, EditorInspectorPlugin);
+class EditorInspectorPluginAudioCommand : public EditorInspectorPluginCommand {
+	GDCLASS(EditorInspectorPluginAudioCommand, EditorInspectorPluginCommand);
 
 public:
 	// The line "Works on: ..." of a command.

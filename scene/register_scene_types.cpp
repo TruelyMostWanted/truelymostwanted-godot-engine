@@ -295,6 +295,7 @@
 #include "scene/resources/texture_rd.h"
 #include "scene/resources/theme.h"
 #include "scene/resources/toast_message.h"
+#include "scene/resources/video_command.h"
 #include "scene/resources/video_stream.h"
 #include "scene/resources/video_stream_playlist.h"
 #include "scene/resources/video_stream_transition.h"
@@ -782,6 +783,8 @@ void register_scene_types() {
 	GDREGISTER_VIRTUAL_CLASS(VideoStreamPlayback);
 	GDREGISTER_VIRTUAL_CLASS(VideoStream);
 	GDREGISTER_CLASS(VideoStreamPlaylist);
+	GDREGISTER_CLASS(VideoCommand);
+	GDREGISTER_CLASS(VideoCommands);
 	GDREGISTER_CLASS(VideoStreamTransition);
 	GDREGISTER_CLASS(VideoStreamTransitionRule);
 	GDREGISTER_CLASS(VideoStreamTransitions);

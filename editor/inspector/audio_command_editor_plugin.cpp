@@ -31,9 +31,6 @@
 #include "audio_command_editor_plugin.h"
 
 #include "core/object/class_db.h"
-#include "editor/doc/editor_help.h"
-#include "editor/inspector/editor_properties.h"
-#include "scene/gui/option_button.h"
 
 String EditorInspectorPluginAudioCommand::get_places_text(AudioCommand::Command p_command) {
 	const uint32_t places = AudioCommand::get_command_places(p_command);
@@ -54,17 +51,7 @@ String EditorInspectorPluginAudioCommand::get_places_text(AudioCommand::Command 
 }
 
 String EditorInspectorPluginAudioCommand::get_command_tooltip(AudioCommand::Command p_command) {
-	String tooltip = AudioCommand::get_command_label(p_command) + "\n";
-	// What it does stands once, in the class reference.
-	List<StringName> constants;
-	ClassDB::get_enum_constants("AudioCommand", "Command", &constants);
-	for (const StringName &constant : constants) {
-		if (ClassDB::get_integer_constant("AudioCommand", constant) == (int64_t)p_command) {
-			tooltip += EditorHelpBit::get_as_plain_text(vformat("constant|AudioCommand|%s", constant)) + "\n";
-			break;
-		}
-	}
-	return tooltip + get_places_text(p_command);
+	return AudioCommand::get_command_label(p_command) + "\n" + get_constant_text(AudioCommand::get_class_static(), "Command", p_command) + "\n" + get_places_text(p_command);
 }
 
 bool EditorInspectorPluginAudioCommand::can_handle(Object *p_object) {
@@ -75,13 +62,7 @@ bool EditorInspectorPluginAudioCommand::parse_property(Object *p_object, const V
 	if (p_path != "command") {
 		return false;
 	}
-	EditorPropertyEnum *editor = memnew(EditorPropertyEnum);
-	editor->setup(p_hint_text.split(","));
-	OptionButton *options = editor->get_option_button();
-	for (int i = 0; i < options->get_item_count(); i++) {
-		options->set_item_tooltip(i, get_command_tooltip(AudioCommand::Command((int)options->get_item_metadata(i))));
-	}
-	add_property_editor(p_path, editor);
+	add_command_editor(p_path, p_hint_text, [](int p_value) { return get_command_tooltip(AudioCommand::Command(p_value)); });
 	return true;
 }
 
