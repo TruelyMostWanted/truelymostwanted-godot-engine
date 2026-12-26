@@ -107,6 +107,9 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 **Bindings**: registration of a C++ class for scripts in `_bind_methods()` (`ClassDB::bind_method`, `ADD_PROPERTY`, `ADD_SIGNAL`, `BIND_ENUM_CONSTANT`). Files: `truely/CONVENTIONS.md`.
   Details: In this fork the C++ object is the API: GDScript sees it directly, C# through the generated glue. See `truely/CONVENTIONS.md` (1.1).
 
+**BitmaskEdit** (feature #946, #1825): `Control` for up to 128 bit flags, numbered from 1: `value` holds bits 1 to 64, `high_value` bits 65 to 128. A bit takes its name from `bit_names`, then from the project setting in `names_setting` (#1829). It draws one cell per bit, `columns` in a row, sized by the theme constant `cell_height` (#1832). With `names_visible` a cell shows a check icon and the translated name, cut at the theme constant `name_max_width` (#1836). The player switches bits with mouse, touch, keys or gamepad, and the signals `bit_toggled` and `value_changed` report it (#1840). The inspector shows `value` and `high_value` as cells, `EditorPropertyBitmaskEdit` (#1844). Files: `scene/gui/bitmask_edit.*`, `editor/inspector/bitmask_edit_editor_plugin.*`, look in the editor `editor/themes/bitmask_edit_styles.*` (`BitmaskEditStyles`). Wiki: [Bit-Flags](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Bit-Flags), [Class-BitmaskEdit](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-BitmaskEdit).
+  Details: A bit is on, off or mixed (`show_values()`, `set_bit_mixed()`); a mixed bit is off in the value and not saved. Bits above `bit_count` keep their state. Changes by a script emit no signal.
+
 **Bus output mode** (`AudioServer.BusOutputMode`, #926, #1895): how an audio bus is heard: automatic, directly and through speakers, or only through speakers. Files: `servers/audio/audio_server.*`, `servers/audio/audio_bus_layout.*`. Wiki: [Audio-Speakers](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Audio-Speakers).
   Details: `get_bus_output_mode()`, `set_bus_output_mode()`, signal `bus_output_mode_changed`; saved in the layout as `bus/<n>/output_mode`, only if not automatic. The mixer moves the direct gain (0 or 1) of the bus within one mix step, behind the meter; in the editor every bus is heard directly.
 
@@ -835,6 +838,7 @@ One table per feature area; the first column is the term to search for.
 | Events | `EventServer`, `EventsDebuggerPlugin` | `core/object/event_server.*`, `editor/debugger/events_debugger_plugin.*` | `tests/core/object/test_event_server.cpp`, `tests/editor/debugger/test_events_debugger_panel.cpp` |
 | Collision chunks | `CollisionChunk2D` | `scene/2d/physics/collision_chunk_2d.*`, `editor/scene/2d/physics/collision_chunk_2d_editor_plugin.*` | `tests/scene/test_collision_chunk_2d.cpp`, test project `collision-chunks` |
 | Trail 2D | `Trail2D` | `scene/2d/trail_2d.*` | `tests/scene/test_trail_2d.cpp` |
+| Bit flags | `BitmaskEdit` | `scene/gui/bitmask_edit.*` | `tests/scene/test_bitmask_edit.cpp` |
 | Texture paths | `TexturePath2D`, `TexturePath3D` | `scene/2d/texture_path_2d.*`, `scene/3d/texture_path_3d.*` | `tests/scene/test_texture_path_2d.cpp`, `tests/scene/test_texture_path_3d.cpp` |
 | Free paths in 2D | `PathGraph2D`, `WaypointGraph2D` | `scene/2d/path_graph_2d.*`, `scene/resources/2d/waypoint_graph_2d.*` | `tests/scene/test_path_graph_2d.cpp`, `tests/scene/test_waypoint_graph_2d.cpp` |
 
