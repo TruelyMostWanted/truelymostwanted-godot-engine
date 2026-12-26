@@ -182,6 +182,7 @@ private:
 		Ref<Resource> binary;
 		Array binary_saved; // The records as the file holds them (read or saved last): the table differs from them while it is modified.
 		String binary_error; // Why the layout does not read the file; empty: read, or no layout.
+		String listed_path; // Of a binary or Parquet file: the FileSystem dock takes the path of a deleted resource before it says so.
 		bool binary_read = false;
 		uint64_t binary_time = 0; // Modified time and size of the file when it was read or saved.
 		int64_t binary_size = -1;
@@ -300,6 +301,7 @@ private:
 	EditorFileDialog *pot_dialog = nullptr;
 
 	static String _get_path(const OpenFile &p_file);
+	static String _get_listed_path(const OpenFile &p_file); // Also after the resource lost its path.
 	static Ref<Resource> _get_resource(const OpenFile &p_file);
 	bool _has_step(const OpenFile *p_file, bool p_redo) const;
 	void _reload_binary(OpenFile &p_file);
@@ -392,8 +394,6 @@ private:
 	void _document_reloaded(const Ref<EditorDataDocument> &p_document);
 	// The file was saved: a layout that Change Type changed for it is saved too.
 	void _document_saved(const Ref<EditorDataDocument> &p_document);
-	void _file_removed(const String &p_file);
-	void _folder_removed(const String &p_folder);
 	void _files_selected();
 	void _tables_selected();
 	void _files_menu_requested(const Vector2 &p_position, int p_mouse_button);
@@ -501,6 +501,10 @@ public:
 	// Writes the binary files with edits (Ctrl+S, Save All); a file that cannot be written keeps its edits and says why.
 	void save_binary_files();
 	PackedStringArray get_unsaved_binary_paths() const;
+	// Signals of the FileSystem dock. A moved file comes here before its resource gets the new path.
+	void file_removed(const String &p_file);
+	void folder_removed(const String &p_folder);
+	void file_moved(const String &p_old_file, const String &p_new_file);
 	int get_open_file_count() const { return open_files.size(); }
 	// The Tree dock took `p_resource` (bug 23 of the playtest): the dock no longer shows the previous file. A file of the
 	// Files list is selected; any other shows the empty state that names it, until a file of the list is selected.

@@ -397,6 +397,11 @@ String FileDataTablesDock::_get_path(const OpenFile &p_file) {
 	return resource.is_valid() ? resource->get_path() : String();
 }
 
+String FileDataTablesDock::_get_listed_path(const OpenFile &p_file) {
+	const String path = _get_path(p_file);
+	return path.is_empty() ? p_file.listed_path : path;
+}
+
 Ref<Resource> FileDataTablesDock::_get_resource(const OpenFile &p_file) {
 	return p_file.paged.is_valid() ? p_file.paged : (p_file.binary.is_valid() ? p_file.binary : p_file.file);
 }
@@ -921,19 +926,36 @@ void FileDataTablesDock::_document_reloaded(const Ref<EditorDataDocument> &p_doc
 	_queue_update();
 }
 
-void FileDataTablesDock::_file_removed(const String &p_file) {
+void FileDataTablesDock::file_removed(const String &p_file) {
 	for (int i = (int)open_files.size() - 1; i >= 0; i--) {
-		if (_get_path(open_files[i]) == p_file) {
+		if (_get_listed_path(open_files[i]) == p_file) {
 			_close_file(i);
 		}
 	}
 }
 
-void FileDataTablesDock::_folder_removed(const String &p_folder) {
+void FileDataTablesDock::folder_removed(const String &p_folder) {
 	for (int i = (int)open_files.size() - 1; i >= 0; i--) {
-		if (_get_path(open_files[i]).begins_with(p_folder.trim_suffix("/") + "/")) {
+		if (_get_listed_path(open_files[i]).begins_with(p_folder.trim_suffix("/") + "/")) {
 			_close_file(i);
 		}
+	}
+}
+
+void FileDataTablesDock::file_moved(const String &p_old_file, const String &p_new_file) {
+	for (OpenFile &file : open_files) {
+		if ((file.paged.is_null() && file.binary.is_null()) || _get_listed_path(file) != p_old_file) {
+			continue;
+		}
+		file.listed_path = p_new_file;
+		const Ref<FileDataTable> table = _get_paged_table(file);
+		if (table.is_valid()) {
+			if (table->is_job_running() && file.job_saves) {
+				file.paged_alert = vformat(TTR("%s was not saved: %s The old file is still there, and so are your changes."), p_new_file.get_file(), TTR("it was renamed or moved meanwhile."));
+			}
+			table->move_view_file(p_new_file);
+		}
+		_queue_update();
 	}
 }
 
@@ -1120,6 +1142,7 @@ void FileDataTablesDock::edit_paged(const Ref<Resource> &p_file) {
 	open_files.push_back(OpenFile());
 	OpenFile &file = open_files[open_files.size() - 1];
 	file.paged = p_file;
+	file.listed_path = p_file->get_path();
 	file.history_id = EditorDataDocument::create_history_id(); // No document: the dock owns the history.
 	_open_paged(file);
 	p_file->connect_changed(callable_mp(this, &FileDataTablesDock::_resource_changed));
@@ -1391,6 +1414,7 @@ void FileDataTablesDock::edit_binary(const Ref<Resource> &p_file) {
 	open_files.push_back(OpenFile());
 	OpenFile &file = open_files[open_files.size() - 1];
 	file.binary = p_file;
+	file.listed_path = p_file->get_path();
 	file.history_id = EditorDataDocument::acquire_history(p_file);
 	_reload_binary(file);
 	p_file->connect_changed(callable_mp(this, &FileDataTablesDock::_resource_changed));
@@ -2372,7 +2396,7 @@ void FileDataTablesDock::_duplicate_rows() {
 	if (!_can_edit(callable_mp(this, &FileDataTablesDock::_duplicate_rows))) {
 		return;
 	}
-	const OpenFile *file = _get_file();
+	OpenFile *file = _get_file();
 	const Ref<FileDataTable> table = _get_table();
 	// A table resource refuses a key twice.
 	const StringName key_name = _get_catalog().is_valid() ? StringName("key") : (table->is_resource_table() ? table->get_table()->get_key_column() : StringName());
@@ -2386,7 +2410,18 @@ void FileDataTablesDock::_duplicate_rows() {
 		Array records;
 		for (int i = 0; i < rows.size(); i++) {
 			view_rows.push_back(file->view->get_page() * file->view->get_page_size() + rows[i] + i + 1); // Each copy moves the next one down.
-			records.push_back(file->view->get_row_values(file->view->get_row_id(rows[i])));
+			Dictionary record;
+			if (file->view->read_row_values(file->view->get_row_id(rows[i]), record) != OK) {
+				if (_is_binary_changed_on_disk(*file) && !_is_paged_modified(*file)) {
+					_open_paged(*file); // As the next update would, which takes the message away.
+				}
+				if (file->paged_error.is_empty()) {
+					file->paged_alert = TTR("The selected rows cannot be read from the file. No row was added.");
+				}
+				_queue_update();
+				return;
+			}
+			records.push_back(record);
 		}
 		if (!rows.is_empty()) {
 			_insert_paged_rows(view_rows, records, TTR("Duplicate Rows"));
@@ -3784,8 +3819,9 @@ void FileDataTablesDock::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_READY: {
 			if (FileSystemDock::get_singleton()) {
-				FileSystemDock::get_singleton()->connect(SNAME("file_removed"), callable_mp(this, &FileDataTablesDock::_file_removed));
-				FileSystemDock::get_singleton()->connect(SNAME("folder_removed"), callable_mp(this, &FileDataTablesDock::_folder_removed));
+				FileSystemDock::get_singleton()->connect(SNAME("file_removed"), callable_mp(this, &FileDataTablesDock::file_removed));
+				FileSystemDock::get_singleton()->connect(SNAME("folder_removed"), callable_mp(this, &FileDataTablesDock::folder_removed));
+				FileSystemDock::get_singleton()->connect(SNAME("files_moved"), callable_mp(this, &FileDataTablesDock::file_moved));
 			}
 			if (EditorNode::get_singleton()) {
 				// The Script tab saves a data file through the editor, not through its document.

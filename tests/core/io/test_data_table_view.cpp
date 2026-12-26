@@ -575,6 +575,27 @@ TEST_CASE("[DataTableView] A shown Parquet file can be written again and deleted
 	FileAccess::set_backup_save(safe_save);
 }
 
+TEST_CASE("[DataTableView] The values of a row say when the file cannot be read (#3091)") {
+	const String path = TestUtils::get_temp_path("view_unread_row.parquet");
+	const Ref<DataTable> source = make_table(700);
+	Ref<ParquetOptions> options;
+	options.instantiate();
+	options->set_records_per_group(100);
+	REQUIRE(ParquetSerializer::serialize_to_file(path, source, options) == OK);
+	Ref<DataTableView> view = open_view(path);
+	Dictionary values;
+	CHECK(view->read_row_values(305, values) == OK);
+	CHECK(values == source->get_row(305));
+	CHECK(view->read_row_values(699, values) == OK); // The last one: the reader is at its end.
+	CHECK(values == source->get_row(699));
+
+	CHECK(DirAccess::remove_absolute(path) == OK);
+	ERR_PRINT_OFF;
+	CHECK(view->read_row_values(5, values) != OK);
+	ERR_PRINT_ON;
+	CHECK(values.is_empty());
+}
+
 TEST_CASE("[DataTableView] The changes of cells are read and put back, also to the value of the file (REQ-23, REQ-25)") {
 	const String path = TestUtils::get_temp_path("view_cell_changes.parquet");
 	const Ref<DataTable> source = make_table(300); // id, name, score, ratio.

@@ -1549,6 +1549,12 @@ Error FileDataTable::use_view(const Ref<DataTableView> &p_view) {
 #endif
 }
 
+void FileDataTable::move_view_file(const String &p_path) {
+	ERR_FAIL_COND(view.is_null());
+	cancel_job();
+	view->move_file(p_path, view_time, int64_t(view_size));
+}
+
 Array FileDataTable::get_column_state() const {
 	Array state;
 	if (view.is_valid()) {

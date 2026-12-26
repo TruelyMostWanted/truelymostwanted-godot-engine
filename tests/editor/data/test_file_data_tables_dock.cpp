@@ -2198,6 +2198,118 @@ TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] A cancelled or refus
 	CHECK(dock->get_page_text() == "Page 1 of 1 | 1 row");
 }
 
+TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] A file or folder deleted in the FileSystem dock leaves the list (#3091)") {
+	const ParquetDock parquet(3);
+	FileDataTablesDock *dock = parquet.dock;
+	const int listed = dock->get_open_file_count();
+	const String folder = TestUtils::get_temp_path("tables_dock_deleted");
+	REQUIRE(DirAccess::make_dir_recursive_absolute(folder) == OK);
+	const String path = folder.path_join("drops.parquet");
+	const String binary_path = folder.path_join("items.bin");
+	const Ref<BinaryLayout> layout = make_binary_layout();
+	REQUIRE(ResourceSaver::save(layout, BinaryRecordFile::get_default_layout_path(binary_path)) == OK);
+	for (const bool whole_folder : { false, true }) {
+		CAPTURE(whole_folder);
+		REQUIRE(DirAccess::copy_absolute(parquet.path, path) == OK);
+		const Ref<BinaryRecordWriter> writer = BinaryRecordWriter::open(binary_path, layout);
+		REQUIRE(writer->write_records(Array{ Dictionary{ { "name", "sword" }, { "hp", 5 } } }) == OK);
+		REQUIRE(writer->close() == OK);
+		const Ref<Resource> file = ResourceLoader::load(path);
+		const Ref<Resource> binary = ResourceLoader::load(binary_path);
+		dock->edit_paged(file);
+		dock->edit_binary(binary);
+		DockScope::flush();
+		REQUIRE(dock->get_open_file_count() == listed + 2);
+
+		// The order of the FileSystem dock: the path of the resource goes first.
+		file->set_path("");
+		binary->set_path("");
+		CHECK(DirAccess::remove_absolute(path) == OK);
+		CHECK(DirAccess::remove_absolute(binary_path) == OK);
+		if (whole_folder) {
+			dock->folder_removed(folder + "/");
+		} else {
+			dock->file_removed(path);
+			CHECK(dock->get_open_file_count() == listed + 1);
+			dock->file_removed(binary_path);
+		}
+		DockScope::flush();
+		CHECK(dock->get_open_file_count() == listed);
+	}
+	DirAccess::remove_absolute(BinaryRecordFile::get_default_layout_path(binary_path));
+	DirAccess::remove_absolute(folder);
+}
+
+TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] A renamed file keeps its edits and Save writes it (#3091)") {
+	const ParquetDock parquet(2500);
+	FileDataTablesDock *dock = parquet.dock;
+	const String old_path = TestUtils::get_temp_path("tables_dock_old_name.parquet");
+	const String new_path = TestUtils::get_temp_path("tables_dock_new_name.parquet");
+	REQUIRE(DirAccess::copy_absolute(parquet.path, old_path) == OK);
+	const Ref<Resource> file = ResourceLoader::load(old_path);
+	dock->edit_paged(file);
+	DockScope::flush();
+	parquet.press("Edit Mode");
+	dock->get_grid()->emit_signal(SNAME("cell_edited"), 1, 2, 20);
+	DockScope::flush();
+
+	// The order of the FileSystem dock: the resource gets its path last.
+	REQUIRE(DirAccess::rename_absolute(old_path, new_path) == OK);
+	dock->file_moved(old_path, new_path);
+	file->set_path(new_path);
+	DockScope::flush();
+	CHECK(dock->get_alert_text() == "");
+	CHECK(dock->get_unsaved_binary_paths().has(new_path));
+	parquet.press("Next page");
+	CHECK(dock->get_shown_table()->get_cell(0, 0) == Variant("Item 1000"));
+	parquet.step(false);
+	CHECK(dock->get_unsaved_binary_paths().is_empty());
+	parquet.step(true);
+	parquet.filter_rows("Item 2499");
+	CHECK(parquet.view()->get_row_count() == 1);
+
+	dock->save_binary_files();
+	dock->finish_saves();
+	parquet.finish();
+	CHECK(dock->get_alert_text() == "");
+	CHECK(dock->get_unsaved_binary_paths().is_empty());
+	CHECK_FALSE(FileAccess::exists(old_path));
+	const Array saved = ParquetDeserializer::deserialize_from_file(new_path);
+	REQUIRE(saved.size() == 2500);
+	CHECK(Dictionary(saved[1])["price"] == Variant(20));
+	DirAccess::remove_absolute(new_path);
+}
+
+TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] Duplicate Rows adds nothing when the file cannot be read (#3091)") {
+	const ParquetDock parquet(3);
+	FileDataTablesDock *dock = parquet.dock;
+	const String path = TestUtils::get_temp_path("tables_dock_unread.parquet");
+	Array records;
+	for (int i = 0; i < 700; i++) {
+		records.push_back(Dictionary({ { "item_name", vformat("Item %d", i) } }));
+	}
+	Ref<ParquetOptions> options;
+	options.instantiate();
+	options->set_records_per_group(100); // The first row is read from the file again.
+	REQUIRE(ParquetSerializer::serialize_to_file(path, records, options) == OK);
+	dock->edit_paged(ResourceLoader::load(path));
+	DockScope::flush();
+	parquet.press("Edit Mode");
+
+	records.resize(650);
+	REQUIRE(ParquetSerializer::serialize_to_file(path, records, options) == OK); // Another program.
+	dock->get_grid()->select_row(0);
+	ERR_PRINT_OFF;
+	dock->get_tool_button(FileDataTablesDock::TOOL_DUPLICATE_ROWS)->emit_signal(SceneStringName(pressed));
+	DockScope::flush();
+	ERR_PRINT_ON;
+	CHECK(dock->get_alert_text() == "The selected rows cannot be read from the file. No row was added.");
+	CHECK(dock->get_page_text() == "Page 1 of 1 | 650 rows");
+	CHECK(dock->get_unsaved_binary_paths().is_empty());
+	CHECK_FALSE(EditorDataDocument::test_undo_redo->has_undo());
+	DirAccess::remove_absolute(path);
+}
+
 #endif // MODULE_PARQUET_ENABLED
 
 TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A binary layout file opens as a table, edits through its layout and saves its records (#874 T7)") {

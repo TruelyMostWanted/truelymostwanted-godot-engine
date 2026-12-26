@@ -222,7 +222,7 @@ private:
 	String path;
 	Ref<DataLayout> layout;
 	Ref<DataTableReader> reader; // The page reader, main thread (the indexing scan uses it while the state is STATE_INDEXING).
-	uint64_t lost_time = 0; // The file when a read error closed it.
+	uint64_t lost_time = 0; // The file when a read error closed it, or when it got another name.
 	int64_t lost_size = -1;
 	Ref<DataTable> table;
 	Ref<DataTable> scratch; // The rows of a page in file order.
@@ -267,6 +267,10 @@ private:
 	void _set_frame_connected(bool p_connected);
 	void _frame();
 	Error _open_reader();
+	// Without a reader: opens the file again, if it is still the same one.
+	Error _open_lost_reader();
+	// After a read error, which closes the reader.
+	void _replace_failed_reader();
 	void _start_index();
 	void _start_view_scan();
 	void _scan_finished(const Ref<DataTableViewScan> &p_scan);
@@ -286,7 +290,6 @@ private:
 	void _compute_remap(const LocalVector<int32_t> &p_order, DataTableRowRemap &r_remap) const;
 	// The cells of a row of the file with the changes: other cells, other names and types of the columns.
 	Dictionary _apply_changes(int32_t p_id, const Dictionary &p_source) const;
-	Dictionary _row_values(int32_t p_id);
 	Error _reopen_saved(const LocalVector<int32_t> &p_order);
 
 protected:
@@ -355,6 +358,8 @@ public:
 	Error restore_rows(const PackedInt32Array &p_row_ids, const PackedInt32Array &p_view_rows);
 	// The cells of a row as a Dictionary (the edits applied); empty for an unknown row.
 	Dictionary get_row_values(int p_row_id);
+	// C++ only: the same with the error, when the file cannot be read.
+	Error read_row_values(int p_row_id, Dictionary &r_values);
 	// The view row of a row id, -1 if the row is not in the view.
 	int find_view_row(int p_row_id) const;
 	// The same for many ids in one pass over the view (C++: the undo history); -1 for a row that is not in the view.
@@ -392,6 +397,8 @@ public:
 	Error begin_save(LocalVector<int32_t> &r_order);
 	// Closes the file of the view: Windows does not replace an open file.
 	void release_file() { reader.unref(); }
+	// The file has another name or folder now; the changes and the row ids stay. It is read only while it still has this time and size.
+	void move_file(const String &p_path, uint64_t p_time, int64_t p_size);
 	// `p_saved`: the file holds the rows of `p_order` now, the changes are gone. Else they stay.
 	Error end_save(bool p_saved, const LocalVector<int32_t> &p_order);
 	bool is_saving() const { return saving; }

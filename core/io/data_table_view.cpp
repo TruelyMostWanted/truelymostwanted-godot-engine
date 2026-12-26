@@ -787,6 +787,38 @@ Error DataTableView::_open_reader() {
 	return err;
 }
 
+Error DataTableView::_open_lost_reader() {
+	if (reader.is_valid()) {
+		return OK;
+	}
+	const bool is_same = FileAccess::exists(path) && FileAccess::get_modified_time(path) == lost_time && FileAccess::get_size(path) == lost_size;
+	return is_same && _open_reader() == OK ? OK : ERR_FILE_CANT_OPEN;
+}
+
+void DataTableView::_replace_failed_reader() {
+	// A read error of the file closes the reader (seeking after the end leaves it open): open it again, without the
+	// sparse index, so the next page can be read (a file that changed on disk shows an empty page, not a dead view).
+	// A file that is closed between two reads (Parquet) and is another one now is not opened again: its rows would stand in the
+	// places of the old ones.
+	if (!reader->is_file_changed() && reader->is_eof() && FileAccess::exists(path)) {
+		lost_time = FileAccess::get_modified_time(path);
+		lost_size = FileAccess::get_size(path);
+		_open_reader();
+	}
+}
+
+void DataTableView::move_file(const String &p_path, uint64_t p_time, int64_t p_size) {
+	ERR_FAIL_COND(state != STATE_READY && state != STATE_SCANNING);
+	path = p_path;
+	reader.unref();
+	lost_time = p_time;
+	lost_size = p_size;
+	_open_lost_reader();
+	if (state == STATE_SCANNING) {
+		_start_view_scan(); // The running one reads the old path.
+	}
+}
+
 Error DataTableView::open(const String &p_path, const Ref<DataLayout> &p_layout) {
 	close();
 	if (!FileAccess::exists(p_path)) {
@@ -1101,12 +1133,9 @@ Error DataTableView::_fetch() {
 	ERR_FAIL_COND_V(table.is_null(), ERR_UNCONFIGURED);
 	table->clear_rows();
 	scratch->clear_rows();
-	if (reader.is_null()) {
-		// Another program had the file for a moment. It is opened again only if it is still the same one.
-		const bool is_same = FileAccess::exists(path) && FileAccess::get_modified_time(path) == lost_time && FileAccess::get_size(path) == lost_size;
-		if (!is_same || _open_reader() != OK) {
-			return ERR_FILE_CANT_OPEN;
-		}
+	const Error lost = _open_lost_reader(); // Another program had the file for a moment.
+	if (lost != OK) {
+		return lost;
 	}
 	const int rows = get_row_count();
 	const int first = page * page_size;
@@ -1149,15 +1178,7 @@ Error DataTableView::_fetch() {
 	reader->release_file();
 	if (result != OK) {
 		ERR_PRINT(vformat("Cannot read the page of \"%s\": %s.", path, error_names[result]));
-		// A read error of the file closes the reader (seeking after the end leaves it open): open it again, without the
-		// sparse index, so the next page can be read (a file that changed on disk shows an empty page, not a dead view).
-		// A file that is closed between two reads (Parquet) and is another one now is not opened again: its rows would stand in the
-		// places of the old ones.
-		if (!reader->is_file_changed() && reader->is_eof() && FileAccess::exists(path)) {
-			lost_time = FileAccess::get_modified_time(path);
-			lost_size = FileAccess::get_size(path);
-			_open_reader();
-		}
+		_replace_failed_reader();
 		return result;
 	}
 	if (changes.columns.is_empty()) {
@@ -1507,19 +1528,36 @@ Dictionary DataTableView::_apply_changes(int32_t p_id, const Dictionary &p_sourc
 	return values;
 }
 
-Dictionary DataTableView::_row_values(int32_t p_id) {
-	Dictionary values;
-	if (p_id < source_rows && reader.is_valid() && reader->seek_row(p_id) == OK) {
-		values = reader->read_row();
+Error DataTableView::read_row_values(int p_row_id, Dictionary &r_values) {
+	r_values = Dictionary();
+	ERR_FAIL_COND_V(state == STATE_INDEXING || state == STATE_CLOSED || state == STATE_ERROR, ERR_UNCONFIGURED);
+	ERR_FAIL_COND_V(p_row_id < 0 || p_row_id >= next_row_id, ERR_PARAMETER_RANGE_ERROR);
+	Dictionary source;
+	if (p_row_id < source_rows) {
+		Error err = _open_lost_reader();
+		if (err != OK) {
+			return err;
+		}
+		err = reader->seek_row(p_row_id);
+		if (err == OK) {
+			source = reader->read_row();
+			// A row without a cell is empty too: only a row that was read moves the reader on.
+			err = reader->get_row_index() == p_row_id + 1 ? OK : ERR_FILE_CANT_READ;
+		}
 		reader->release_file();
+		if (err != OK) {
+			_replace_failed_reader();
+			return err;
+		}
 	}
-	return _apply_changes(p_id, values);
+	r_values = _apply_changes(p_row_id, source);
+	return OK;
 }
 
 Dictionary DataTableView::get_row_values(int p_row_id) {
-	ERR_FAIL_COND_V(state == STATE_INDEXING || state == STATE_CLOSED || state == STATE_ERROR, Dictionary());
-	ERR_FAIL_COND_V(p_row_id < 0 || p_row_id >= next_row_id, Dictionary());
-	return _row_values(p_row_id);
+	Dictionary values;
+	read_row_values(p_row_id, values);
+	return values;
 }
 
 // The rows of a save are written in file order; the source is read forward once.

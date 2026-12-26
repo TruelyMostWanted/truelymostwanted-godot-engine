@@ -140,7 +140,7 @@
 			<return type="Dictionary" />
 			<param index="0" name="row_id" type="int" />
 			<description>
-				Returns the cells of a row with the edits applied, keyed by column name, for any row of the view (not only the page). Returns an empty dictionary for an unknown row.
+				Returns the cells of a row with the edits applied, keyed by column name, for any row of the view (not only the page). Returns an empty dictionary for an unknown row, or if the file cannot be read.
 			</description>
 		</method>
 		<method name="get_sort_column" qualifiers="const">
