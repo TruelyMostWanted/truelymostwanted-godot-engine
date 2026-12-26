@@ -73,6 +73,8 @@ static const WCHAR *ROApiInformationName = L"Windows.Foundation.Metadata.ApiInfo
 static const WCHAR *ROToastNotificationManagerName = L"Windows.UI.Notifications.ToastNotificationManager";
 static const WCHAR *ROToastNotificationName = L"Windows.UI.Notifications.ToastNotification";
 
+static const WCHAR *TOAST_GROUP = L"godot";
+
 class WinRTWindowData {
 	friend class WinRTUtils;
 
@@ -91,6 +93,8 @@ class WinRTNotificationData : public RefCounted {
 	ComPtr<ROToastNotification> nt;
 
 	String temp_file;
+	String tag; // Finds the message in the notification center. Empty: Windows did not take it.
+	bool in_notification_center = false; // The time on the screen is over.
 
 	DisplayServerEnums::NotificationID nid = DisplayServerEnums::INVALID_NOTIFICATION_ID;
 	Callable cb;
@@ -115,6 +119,7 @@ public:
 DisplayServerEnums::NotificationID notification_id = 0;
 HashMap<DisplayServerEnums::NotificationID, Ref<WinRTNotificationData>> notifications;
 ComPtr<ROToastNotifier> notifier;
+String notifier_app_id;
 Mutex noti_mutex;
 
 GODOT_GCC_WARNING_PUSH
@@ -184,16 +189,25 @@ private:
 	DisplayServerEnums::NotificationID nid = 0;
 
 public:
-	HRESULT STDMETHODCALLTYPE Invoke(ROToastNotification *, ROToastDismissedEventArgs *) {
+	HRESULT STDMETHODCALLTYPE Invoke(ROToastNotification *, ROToastDismissedEventArgs *p_args) {
+		int32_t reason = 0; // ToastDismissalReason.UserCanceled
+		if (p_args == nullptr || FAILED(p_args->get_Reason(&reason))) {
+			reason = 0;
+		}
+
 		MutexLock lock(noti_mutex);
 		if (!notifications.has(nid)) {
 			return S_OK;
 		}
 		Ref<WinRTNotificationData> cur_nd = notifications[nid];
-		if (cur_nd->cb.is_valid()) {
+		if (cur_nd->cb.is_valid() && !cur_nd->in_notification_center) { // Reported once, not again when it leaves the notification center.
 			cur_nd->cb.call_deferred(nid, DisplayServerEnums::NOTIFICATION_DISMISSED);
 		}
-		notifications.erase(nid);
+		if (reason == 2) { // ToastDismissalReason.TimedOut
+			cur_nd->in_notification_center = true; // It can still be tapped and hidden there.
+		} else {
+			notifications.erase(nid);
+		}
 		return S_OK;
 	}
 
@@ -334,6 +348,7 @@ bool WinRTUtils::create_queue(const String &p_appid) {
 	ComPtr<ROToastNotificationManagerStatics> toastman_fact;
 	if (SUCCEEDED(activation_factory(ROToastNotificationManagerName, IID_PPV_ARGS(&toastman_fact)))) {
 		res = toastman_fact->CreateToastNotifierWithId(appid->get_ptr(), (void **)notifier.GetAddressOf());
+		notifier_app_id = p_appid;
 		print_verbose(vformat("Windows.UI.Notifications.ToastNotificationManager initialized for AppID '%s'.", p_appid));
 	}
 
@@ -488,6 +503,19 @@ void WinRTUtils::destroy_wd(WinRTWindowData *p_data) {
 	}
 }
 
+bool WinRTUtils::is_toast_notification_supported() {
+	return notifier.Get() != nullptr;
+}
+
+bool WinRTUtils::is_toast_notification_enabled() {
+	if (!notifier) {
+		return false;
+	}
+	// The call fails until Windows knows the program, that is before the first message: nothing is switched off then.
+	int32_t setting = 0; // NotificationSetting.Enabled
+	return FAILED(notifier->get_Setting(&setting)) || setting == 0;
+}
+
 DisplayServerEnums::NotificationID WinRTUtils::send_toast_notification(const String &p_title, const String &p_text, const Ref<Texture2D> &p_image, const Callable &p_callback) {
 	if (!notifier) {
 		return DisplayServerEnums::INVALID_NOTIFICATION_ID;
@@ -587,6 +615,20 @@ DisplayServerEnums::NotificationID WinRTUtils::send_toast_notification(const Str
 	nd->nid = nid;
 	nd->cb = p_callback;
 
+	// The process ID keeps messages of an earlier run apart: Windows replaces a message with the same tag and group.
+	// At most 16 characters: the limit before Windows 10 build 15063, 64 since then.
+	const String tag = vformat("%x-%x", OS::get_singleton()->get_process_id(), nid).left(16);
+	Ref<HStringWrapper> htag;
+	htag.instantiate();
+	htag->set_string(tag);
+	Ref<HStringWrapper> hgroup;
+	hgroup.instantiate();
+	hgroup->set_string(TOAST_GROUP);
+	ComPtr<ROToastNotification2> toast2;
+	if (SUCCEEDED(nd->nt.As(&toast2)) && SUCCEEDED(toast2->put_Tag(htag->get_ptr())) && SUCCEEDED(toast2->put_Group(hgroup->get_ptr()))) {
+		nd->tag = tag;
+	}
+
 	ComPtr<ROTypedEventHandler_ToastNotification_IInspectable> handler_a;
 	GodotToastActivatedEventHandler *handler_act = new GodotToastActivatedEventHandler(nid);
 	ERR_FAIL_COND_V(FAILED(handler_act->QueryInterface(IID_PPV_ARGS(&handler_a))), DisplayServerEnums::INVALID_NOTIFICATION_ID);
@@ -611,6 +653,33 @@ DisplayServerEnums::NotificationID WinRTUtils::send_toast_notification(const Str
 	return nid;
 }
 
+// `Hide()` only reaches a message on the screen, the notification center has its own list.
+static void _remove_from_notification_center(const String &p_tag) {
+	if (p_tag.is_empty()) {
+		return;
+	}
+
+	ComPtr<ROToastNotificationManagerStatics2> toastman_fact;
+	if (FAILED(WinRTUtils::activation_factory(ROToastNotificationManagerName, IID_PPV_ARGS(&toastman_fact)))) {
+		return;
+	}
+	ComPtr<ROToastNotificationHistory> history;
+	if (FAILED(toastman_fact->get_History((void **)history.GetAddressOf()))) {
+		return;
+	}
+
+	Ref<HStringWrapper> tag;
+	tag.instantiate();
+	tag->set_string(p_tag);
+	Ref<HStringWrapper> group;
+	group.instantiate();
+	group->set_string(TOAST_GROUP);
+	Ref<HStringWrapper> app_id;
+	app_id.instantiate();
+	app_id->set_string(notifier_app_id);
+	history->RemoveGroupedTagWithId(tag->get_ptr(), group->get_ptr(), app_id->get_ptr()); // No error if the message is not there.
+}
+
 void WinRTUtils::hide_toast_notification(DisplayServerEnums::NotificationID p_id) {
 	if (!notifier) {
 		return;
@@ -623,5 +692,7 @@ void WinRTUtils::hide_toast_notification(DisplayServerEnums::NotificationID p_id
 	Ref<WinRTNotificationData> nd = notifications[p_id];
 	notifications.erase(p_id);
 
+	// Always both: it is not certain that Windows reports every message that is in the notification center.
 	notifier->Hide(nd->nt.Get());
+	_remove_from_notification_center(nd->tag);
 }

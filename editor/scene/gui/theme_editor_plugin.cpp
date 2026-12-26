@@ -61,6 +61,7 @@
 #include "scene/gui/tab_bar.h"
 #include "scene/gui/tab_container.h"
 #include "scene/gui/texture_rect.h"
+#include "scene/resources/color_token_theme.h"
 #include "scene/theme/theme_db.h"
 
 static void _rename_theme_type(EditorUndoRedoManager *p_ur, Theme *p_theme, const String &p_old_theme_type, const String &p_new_theme_type) {
@@ -4347,7 +4348,8 @@ void ThemeEditorPlugin::edit(Object *p_object) {
 }
 
 bool ThemeEditorPlugin::handles(Object *p_object) const {
-	return Object::cast_to<Theme>(p_object) != nullptr;
+	// Fork: the items of a ColorTokenTheme are built in memory. Its `source` is the theme to edit (#938).
+	return Object::cast_to<Theme>(p_object) != nullptr && Object::cast_to<ColorTokenTheme>(p_object) == nullptr;
 }
 
 void ThemeEditorPlugin::make_visible(bool p_visible) {

@@ -60,9 +60,10 @@ static const char *AUDIO_COMMAND_LABELS[] = {
 	"Stop All",
 	"Restart Track",
 	"Finish Track",
+	"Use Transition",
 };
 
-static_assert(int(std_size(AUDIO_COMMAND_LABELS)) == int(AudioCommand::COMMAND_FINISH_TRACK) + 1, "Every AudioCommand::Command needs a label.");
+static_assert(int(std_size(AUDIO_COMMAND_LABELS)) == int(AudioCommand::COMMAND_USE_TRANSITION) + 1, "Every AudioCommand::Command needs a label.");
 
 // The properties that only some commands read.
 enum AudioCommandField {
@@ -75,6 +76,7 @@ enum AudioCommandField {
 	FIELD_POSITION = 1 << 6,
 	FIELD_LOOP_MODE = 1 << 7,
 	FIELD_CLIP_NAME = 1 << 8,
+	FIELD_TRANSITION_PATH = 1 << 9,
 };
 
 struct AudioCommandUse {
@@ -108,12 +110,13 @@ static constexpr AudioCommandUse AUDIO_COMMAND_USES[] = {
 	{ AudioCommand::PLACE_CHANNEL | AudioCommand::PLACE_PLAYER_SERVER, FIELD_FADE_TIME }, // Stop All.
 	{ PLACES_PLAYBACK, FIELD_LOOP_MODE }, // Restart Track.
 	{ PLACES_PLAYBACK, FIELD_FADE_TIME | FIELD_LOOP_MODE }, // Finish Track.
+	{ AudioCommand::PLACE_PLAYER | AudioCommand::PLACE_PLAYER_SERVER, FIELD_STREAM_PATH | FIELD_TRANSITION_PATH }, // Use Transition.
 };
 
 static_assert(std_size(AUDIO_COMMAND_USES) == std_size(AUDIO_COMMAND_LABELS), "Every AudioCommand::Command needs its places and fields.");
 
 static uint32_t _get_command_field(const StringName &p_property) {
-	static const char *names[] = { "stream_path", "volume_db", "pitch_scale", "fade_time", "fade_curve", "queue_index", "position", "loop_mode", "clip_name" }; // In the order of AudioCommandField.
+	static const char *names[] = { "stream_path", "volume_db", "pitch_scale", "fade_time", "fade_curve", "queue_index", "position", "loop_mode", "clip_name", "transition_path" }; // In the order of AudioCommandField.
 	for (uint32_t i = 0; i < std_size(names); i++) {
 		if (p_property == names[i]) {
 			return 1u << i;
@@ -122,12 +125,26 @@ static uint32_t _get_command_field(const StringName &p_property) {
 	return 0;
 }
 
+// The endings of the files that can hold the type, as the hint of a file field.
+static String _get_file_filters(const String &p_type) {
+	List<String> extensions;
+	ResourceLoader::get_recognized_extensions_for_type(p_type, &extensions);
+	PackedStringArray filters;
+	for (const String &extension : extensions) {
+		const String filter = "*." + extension;
+		if (!filters.has(filter)) {
+			filters.push_back(filter);
+		}
+	}
+	return String(",").join(filters);
+}
+
 /////////////////////////////////////////////////////////////////////////////
 // AudioCommand.
 
 String AudioCommand::get_command_label(Command p_command) {
 	const int value = (int)p_command;
-	if (value < 0 || value > (int)COMMAND_FINISH_TRACK) {
+	if (value < 0 || value > (int)COMMAND_USE_TRANSITION) {
 		return itos(value);
 	}
 	return AUDIO_COMMAND_LABELS[value];
@@ -139,7 +156,15 @@ uint32_t AudioCommand::get_command_places(Command p_command) {
 }
 
 void AudioCommand::_validate_property(PropertyInfo &p_property) const {
-	if (!Engine::get_singleton()->is_editor_hint() || (int)command < 0 || (int)command > (int)COMMAND_FINISH_TRACK) {
+	if (!Engine::get_singleton()->is_editor_hint()) {
+		return;
+	}
+	if (p_property.name == "stream_path") {
+		p_property.hint_string = _get_file_filters("AudioStream");
+	} else if (p_property.name == "transition_path") {
+		p_property.hint_string = _get_file_filters("AudioStreamTransition");
+	}
+	if ((int)command < 0 || (int)command > (int)COMMAND_USE_TRANSITION) {
 		return;
 	}
 	// The Inspector shows only what the command reads somewhere; a hidden value is still saved.
@@ -196,6 +221,15 @@ void AudioCommand::set_stream_path(const String &p_path) {
 
 String AudioCommand::get_stream_path() const {
 	return stream_path;
+}
+
+void AudioCommand::set_transition_path(const String &p_path) {
+	transition_path = p_path;
+	emit_changed();
+}
+
+String AudioCommand::get_transition_path() const {
+	return transition_path;
 }
 
 void AudioCommand::set_volume_db(float p_volume_db) {
@@ -282,6 +316,8 @@ void AudioCommand::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_command"), &AudioCommand::get_command);
 	ClassDB::bind_method(D_METHOD("set_stream_path", "path"), &AudioCommand::set_stream_path);
 	ClassDB::bind_method(D_METHOD("get_stream_path"), &AudioCommand::get_stream_path);
+	ClassDB::bind_method(D_METHOD("set_transition_path", "path"), &AudioCommand::set_transition_path);
+	ClassDB::bind_method(D_METHOD("get_transition_path"), &AudioCommand::get_transition_path);
 	ClassDB::bind_method(D_METHOD("set_volume_db", "volume_db"), &AudioCommand::set_volume_db);
 	ClassDB::bind_method(D_METHOD("get_volume_db"), &AudioCommand::get_volume_db);
 	ClassDB::bind_method(D_METHOD("set_pitch_scale", "pitch_scale"), &AudioCommand::set_pitch_scale);
@@ -302,8 +338,9 @@ void AudioCommand::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "command_name"), "set_command_name", "get_command_name");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "group"), "set_group", "get_group");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "channel"), "set_channel", "get_channel");
-	ADD_PROPERTY(PropertyInfo(Variant::INT, "command", PROPERTY_HINT_ENUM, "Play,Stop,Pause,Resume,Toggle,Enqueue,Dequeue,Clear,Set Queue Index,Play Next,Play Previous,Fade In,Fade Out,Cross Fade,Set Volume,Set Pitch,Seek,Play One Shot,Switch To Clip,Stop All,Restart Track,Finish Track"), "set_command", "get_command");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "command", PROPERTY_HINT_ENUM, "Play,Stop,Pause,Resume,Toggle,Enqueue,Dequeue,Clear,Set Queue Index,Play Next,Play Previous,Fade In,Fade Out,Cross Fade,Set Volume,Set Pitch,Seek,Play One Shot,Switch To Clip,Stop All,Restart Track,Finish Track,Use Transition"), "set_command", "get_command");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "stream_path", PROPERTY_HINT_FILE), "set_stream_path", "get_stream_path");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "transition_path", PROPERTY_HINT_FILE), "set_transition_path", "get_transition_path");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "volume_db", PROPERTY_HINT_RANGE, "-80,24,0.01,suffix:dB"), "set_volume_db", "get_volume_db");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "pitch_scale", PROPERTY_HINT_RANGE, "0.01,4,0.01,or_greater"), "set_pitch_scale", "get_pitch_scale");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "fade_time", PROPERTY_HINT_RANGE, "-1,10,0.01,or_greater,suffix:s"), "set_fade_time", "get_fade_time");
@@ -335,6 +372,7 @@ void AudioCommand::_bind_methods() {
 	BIND_ENUM_CONSTANT(COMMAND_STOP_ALL);
 	BIND_ENUM_CONSTANT(COMMAND_RESTART_TRACK);
 	BIND_ENUM_CONSTANT(COMMAND_FINISH_TRACK);
+	BIND_ENUM_CONSTANT(COMMAND_USE_TRANSITION);
 
 	BIND_ENUM_CONSTANT(LOOP_MODE_CHANNEL);
 	BIND_ENUM_CONSTANT(LOOP_MODE_OFF);
@@ -440,6 +478,20 @@ Error AudioCommandRegistry::load_stream(const String &p_path, Ref<AudioStream> &
 	return OK;
 }
 
+Error AudioCommandRegistry::load_transition(const String &p_path, Ref<AudioStreamTransition> &r_transition, String &r_message) {
+	if (!ResourceLoader::exists(p_path)) {
+		r_message = vformat("the transition file \"%s\" does not exist.", p_path);
+		return ERR_FILE_NOT_FOUND;
+	}
+	const Ref<AudioStreamTransition> loaded = ResourceLoader::load(p_path);
+	if (loaded.is_null()) {
+		r_message = vformat("\"%s\" is not an AudioStreamTransition.", p_path);
+		return ERR_FILE_UNRECOGNIZED;
+	}
+	r_transition = loaded;
+	return OK;
+}
+
 void AudioCommandRegistry::_ensure_default_commands() {
 	if (default_commands_checked) {
 		return;
@@ -460,7 +512,7 @@ void AudioCommandRegistry::_ensure_default_commands() {
 
 Error AudioCommandRegistry::_dispatch(const AudioCommand &p_command, String &r_message) {
 	const AudioCommand::Command type = p_command.get_command();
-	if ((int)type < 0 || (int)type > (int)AudioCommand::COMMAND_FINISH_TRACK) {
+	if ((int)type < 0 || (int)type > (int)AudioCommand::COMMAND_USE_TRANSITION) {
 		r_message = vformat("%d is not a valid command.", (int)type);
 		return ERR_INVALID_PARAMETER;
 	}
@@ -635,6 +687,9 @@ Error AudioCommandRegistry::_dispatch(const AudioCommand &p_command, String &r_m
 			// Turning the loop on counts for the entry that comes, as with Play Next; turning it off counts at once.
 			server->finish_entry(channel_name, was_looping && config->is_loop_current_entry(), fade);
 		} break;
+		case AudioCommand::COMMAND_USE_TRANSITION: {
+			// Handled by execute(): a channel has no transition.
+		} break;
 	}
 	return OK;
 }
@@ -643,6 +698,7 @@ Error AudioCommandRegistry::execute(const Ref<AudioCommand> &p_command) {
 	ERR_FAIL_COND_V_MSG(p_command.is_null(), ERR_INVALID_PARAMETER, "The audio command is null.");
 	// Keep the command alive: a signal handler may unregister it while it runs.
 	const Ref<AudioCommand> held = p_command;
+	ERR_FAIL_COND_V_MSG(held->get_command() == AudioCommand::COMMAND_USE_TRANSITION, ERR_UNAVAILABLE, "'Use Transition' works on a player and on AudioStreamPlayerServer, not on a channel.");
 	String message;
 	const Error err = _dispatch(*held.ptr(), message);
 	if (err != OK) {

@@ -173,6 +173,13 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 
 	theme->set_constant("align_to_largest_stylebox", "Button", 0); // Disabled.
 
+	// Pad
+
+	// White, because each pad tints it with its own color.
+	Ref<StyleBoxFlat> pad_panel = make_flat_stylebox(Color(1, 1, 1), default_margin, default_margin, default_margin, default_margin, default_corner_radius, true, 2);
+	pad_panel->set_border_color(Color(1, 1, 1));
+	theme->set_stylebox(SceneStringName(panel), "Pad", pad_panel);
+
 	// MenuBar
 	theme->set_stylebox(CoreStringName(normal), "MenuBar", button_normal);
 	theme->set_stylebox(SceneStringName(hover), "MenuBar", button_hover);
@@ -1001,6 +1008,29 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_stylebox(SceneStringName(panel), "AchievementPopup", make_flat_stylebox(style_popup_color, 4, 4, 4, 4));
 	theme->set_constant("margin", "AchievementPopup", Math::round(16 * scale));
 
+	// ToastView (fork, #2570).
+	theme->set_color("info_color", "ToastView", Color(0.55, 0.75, 1));
+	theme->set_color("success_color", "ToastView", Color(0.45, 0.85, 0.5));
+	theme->set_color("warning_color", "ToastView", Color(1, 0.85, 0.35));
+	theme->set_color("error_color", "ToastView", Color(1, 0.45, 0.45));
+	theme->set_color("title_color", "ToastView", Color(1, 1, 1));
+	theme->set_color(SceneStringName(font_color), "ToastView", control_font_color);
+	theme->set_constant("max_width", "ToastView", Math::round(400 * scale));
+	theme->set_constant("max_text_lines", "ToastView", 3);
+	theme->set_constant("separation", "ToastView", Math::round(6 * scale));
+	theme->set_constant("margin", "ToastView", Math::round(16 * scale));
+	theme->set_constant("icon_size", "ToastView", Math::round(24 * scale));
+	theme->set_constant("stripe_width", "ToastView", Math::round(4 * scale));
+	theme->set_font("title_font", "ToastView", Ref<Font>());
+	theme->set_font(SceneStringName(font), "ToastView", Ref<Font>());
+	theme->set_font_size("title_font_size", "ToastView", -1);
+	theme->set_font_size(SceneStringName(font_size), "ToastView", -1);
+	theme->set_icon("info", "ToastView", icons["toast_info"]);
+	theme->set_icon("success", "ToastView", icons["toast_success"]);
+	theme->set_icon("warning", "ToastView", icons["toast_warning"]);
+	theme->set_icon("error", "ToastView", icons["toast_error"]);
+	theme->set_stylebox(SceneStringName(panel), "ToastView", make_flat_stylebox(Color(0.25, 0.25, 0.25), 10, 8, 12, 8));
+
 	// CommandConsole (fork, #650).
 	theme->set_stylebox(SceneStringName(panel), "CommandConsole", make_flat_stylebox(Color(0, 0, 0, 0.8), 8, 8, 8, 8, 0));
 	theme->set_font(SceneStringName(font), "CommandConsole", Ref<Font>());
@@ -1047,6 +1077,54 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_constant("h_separation", "DataTableGrid", Math::round(4 * scale));
 	theme->set_constant("v_separation", "DataTableGrid", Math::round(4 * scale));
 	theme->set_constant("row_header_max_width", "DataTableGrid", Math::round(200 * scale));
+
+	// Chart, ChartLegend (fork, #937). Series 1 to 4 are measured on the mockup.
+
+	const Color chart_series_colors[] = { Color::hex(0x4cc2ffff), Color::hex(0xffb545ff), Color::hex(0x5fd38dff), Color::hex(0xff8ab5ff), Color::hex(0xb39dffff), Color::hex(0xff7b6bff), Color::hex(0x4fd8c8ff), Color::hex(0xd8d86aff) };
+	for (int i = 0; i < 8; i++) {
+		theme->set_color(vformat("series_%d_color", i + 1), "Chart", chart_series_colors[i]);
+	}
+	theme->set_color(SceneStringName(font_color), "Chart", Color::hex(0xb4b4b4ff));
+	theme->set_stylebox(SceneStringName(panel), "Chart", make_flat_stylebox(style_normal_color, 10, 8, 10, 8));
+	theme->set_font(SceneStringName(font), "Chart", Ref<Font>());
+	theme->set_font_size(SceneStringName(font_size), "Chart", -1);
+	theme->set_constant("marker_size", "Chart", Math::round(8 * scale));
+
+	theme->set_color("grid_color", "AxisChart", Color::hex(0x3e3e3eff));
+	theme->set_color("axis_color", "AxisChart", Color::hex(0x959595ff));
+	theme->set_color("title_color", "AxisChart", Color(1, 1, 1));
+	theme->set_constant("grid_separation", "AxisChart", Math::round(44 * scale));
+
+	theme->set_constant("fill_opacity", "LineChart", 25);
+	theme->set_constant("line_width", "LineChart", Math::round(2 * scale));
+
+	theme->set_color("selected_color", "LineChartEdit", Color(1, 1, 1));
+	theme->set_stylebox("focus", "LineChartEdit", focus);
+	theme->set_constant("grab_size", "LineChartEdit", Math::round(32 * scale));
+
+	theme->set_color("marker_color", "BarChart", Color::hex(0x2b2b2bff));
+	theme->set_constant("bar_separation", "BarChart", Math::round(2 * scale));
+	theme->set_constant("group_separation", "BarChart", Math::round(12 * scale));
+	theme->set_constant("bar_max_width", "BarChart", Math::round(64 * scale));
+
+	theme->set_constant("marker_opacity", "ScatterChart", 70);
+
+	theme->set_color("marker_color", "PieChart", Color::hex(0x2b2b2bff));
+	theme->set_color("empty_color", "PieChart", Color::hex(0x3e3e3eff));
+	theme->set_constant("slice_separation", "PieChart", Math::round(2 * scale));
+
+	theme->set_color("grid_color", "RadarChart", Color::hex(0x3e3e3eff));
+	theme->set_color("axis_color", "RadarChart", Color::hex(0x959595ff));
+	theme->set_color("title_color", "RadarChart", Color(1, 1, 1));
+	theme->set_constant("grid_separation", "RadarChart", Math::round(16 * scale));
+	theme->set_constant("fill_opacity", "RadarChart", 25);
+	theme->set_constant("line_width", "RadarChart", Math::round(2 * scale));
+
+	theme->set_color(SceneStringName(font_color), "ChartLegend", Color(1, 1, 1));
+	theme->set_font(SceneStringName(font), "ChartLegend", Ref<Font>());
+	theme->set_font_size(SceneStringName(font_size), "ChartLegend", -1);
+	theme->set_constant("h_separation", "ChartLegend", Math::round(20 * scale));
+	theme->set_constant("v_separation", "ChartLegend", Math::round(4 * scale));
 
 	// LocalePicker (fork, #789).
 
@@ -1101,6 +1179,46 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_stylebox(SceneStringName(panel), "TimeSpanDialog", make_flat_stylebox(style_popup_color, Math::round(8 * scale), Math::round(10 * scale), Math::round(8 * scale), Math::round(8 * scale), 0));
 	theme->set_constant("buttons_min_width", "TimeSpanDialog", Math::round(72 * scale));
 
+	// PaintCanvas (fork, #2111). The margins of the panel keep a new picture away from the border.
+
+	theme->set_stylebox(SceneStringName(panel), "PaintCanvas", make_flat_stylebox(style_normal_color, 12, 12, 12, 12));
+	theme->set_stylebox("focus", "PaintCanvas", focus);
+	theme->set_color("checker_light_color", "PaintCanvas", Color(0.7, 0.7, 0.7));
+	theme->set_color("checker_dark_color", "PaintCanvas", Color(0.54, 0.54, 0.54));
+	theme->set_color("outline_color", "PaintCanvas", Color(1, 1, 1));
+	theme->set_color("outline_shadow_color", "PaintCanvas", Color(0, 0, 0));
+	theme->set_font(SceneStringName(font), "PaintCanvas", Ref<Font>());
+	theme->set_font_size(SceneStringName(font_size), "PaintCanvas", -1);
+
+	// PaintToolbar (fork, #2119).
+
+	theme->set_constant("button_size", "PaintToolbar", Math::round(34 * scale));
+	theme->set_icon("brush", "PaintToolbar", icons["paint_brush"]);
+	theme->set_icon("eraser", "PaintToolbar", icons["paint_eraser"]);
+	theme->set_icon("line", "PaintToolbar", icons["paint_line"]);
+	theme->set_icon("rectangle", "PaintToolbar", icons["paint_rectangle"]);
+	theme->set_icon("ellipse", "PaintToolbar", icons["paint_ellipse"]);
+	theme->set_icon("fill", "PaintToolbar", icons["paint_fill"]);
+	theme->set_icon("pick_color", "PaintToolbar", icons["color_picker_pipette"]);
+
+	// PaintLayerPanel (fork, #2121).
+
+	theme->set_constant("button_size", "PaintLayerPanel", Math::round(34 * scale));
+	theme->set_constant("row_height", "PaintLayerPanel", Math::round(40 * scale));
+	theme->set_icon("add", "PaintLayerPanel", icons["add"]);
+	theme->set_icon("duplicate", "PaintLayerPanel", icons["duplicate"]);
+	theme->set_icon("remove", "PaintLayerPanel", icons["remove"]);
+	theme->set_icon("move_up", "PaintLayerPanel", icons["move_up"]);
+	theme->set_icon("move_down", "PaintLayerPanel", icons["move_down"]);
+	theme->set_icon("visible", "PaintLayerPanel", icons["visibility_visible"]);
+	theme->set_icon("hidden", "PaintLayerPanel", icons["visibility_hidden"]);
+
+	// PaintEditor (fork, #2126).
+
+	theme->set_constant("separation", "PaintEditor", Math::round(8 * scale));
+	theme->set_icon("undo", "PaintEditor", icons["undo"]);
+	theme->set_icon("redo", "PaintEditor", icons["redo"]);
+
 	// DateTimeDialog (fork, #2432). Looks like TimeSpanDialog.
 
 	theme->set_stylebox("embedded_border", "DateTimeDialog", sb_expand(make_flat_stylebox(style_popup_color, 10, 28, 10, 8), 8, 36, 8, 6));
@@ -1109,6 +1227,40 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_constant("close_v_offset", "DateTimeDialog", Math::round(26 * scale));
 	theme->set_stylebox(SceneStringName(panel), "DateTimeDialog", make_flat_stylebox(style_popup_color, Math::round(8 * scale), Math::round(10 * scale), Math::round(8 * scale), Math::round(8 * scale), 0));
 	theme->set_constant("buttons_min_width", "DateTimeDialog", Math::round(72 * scale));
+
+	// BitmaskEdit (fork, #946).
+
+	Ref<StyleBoxFlat> bitmask_mixed = make_flat_stylebox(style_normal_color, default_margin, default_margin, default_margin, default_margin, default_corner_radius, true, 1);
+	// A border replaces the background, so its color contains the background.
+	bitmask_mixed->set_border_color(style_normal_color.blend(Color(1, 1, 1, 0.55)));
+
+	theme->set_stylebox("off", "BitmaskEdit", button_normal);
+	theme->set_stylebox(SceneStringName(hover), "BitmaskEdit", make_flat_stylebox(Color(style_hover_color, 0.9)));
+	theme->set_stylebox("on", "BitmaskEdit", make_flat_stylebox(Color(1, 1, 1, 0.72)));
+	theme->set_stylebox("mixed", "BitmaskEdit", bitmask_mixed);
+	theme->set_stylebox("disabled", "BitmaskEdit", button_disabled);
+	theme->set_stylebox("on_disabled", "BitmaskEdit", make_flat_stylebox(style_selected_color));
+	theme->set_stylebox("focus", "BitmaskEdit", focus);
+
+	theme->set_icon("checked", "BitmaskEdit", icons["checked"]);
+	theme->set_icon("checked_disabled", "BitmaskEdit", icons["checked_disabled"]);
+	theme->set_icon("unchecked", "BitmaskEdit", icons["unchecked"]);
+	theme->set_icon("unchecked_disabled", "BitmaskEdit", icons["unchecked_disabled"]);
+	theme->set_icon("indeterminate", "BitmaskEdit", icons["indeterminate"]);
+	theme->set_icon("indeterminate_disabled", "BitmaskEdit", icons["indeterminate_disabled"]);
+
+	theme->set_font(SceneStringName(font), "BitmaskEdit", Ref<Font>());
+	theme->set_font_size(SceneStringName(font_size), "BitmaskEdit", -1);
+
+	theme->set_color(SceneStringName(font_color), "BitmaskEdit", control_font_color);
+	theme->set_color("font_hover_color", "BitmaskEdit", Color(1, 1, 1));
+	theme->set_color("font_on_color", "BitmaskEdit", Color(0.1, 0.1, 0.1));
+	theme->set_color("font_disabled_color", "BitmaskEdit", control_font_disabled_color);
+
+	theme->set_constant("cell_height", "BitmaskEdit", Math::round(32 * scale));
+	theme->set_constant("h_separation", "BitmaskEdit", Math::round(4 * scale));
+	theme->set_constant("v_separation", "BitmaskEdit", Math::round(4 * scale));
+	theme->set_constant("name_max_width", "BitmaskEdit", Math::round(200 * scale));
 
 	// ItemList
 
@@ -1545,6 +1697,18 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	default_icon = icons["error_icon"];
 	// Same color as the error icon.
 	default_style = make_flat_stylebox(Color(1, 0.365, 0.365), 4, 4, 4, 4, 0, false, 2);
+}
+
+Ref<Font> make_built_in_font() {
+	Ref<FontFile> font;
+#ifdef BROTLI_ENABLED
+	font.instantiate();
+	font->set_data_ptr(_font_OpenSans_SemiBold, _font_OpenSans_SemiBold_size);
+	font->set_subpixel_positioning(TextServer::SUBPIXEL_POSITIONING_AUTO);
+	font->set_hinting(TextServer::HINTING_LIGHT);
+	font->set_antialiasing(TextServer::FONT_ANTIALIASING_GRAY);
+#endif
+	return font;
 }
 
 void make_default_theme(float p_scale, Ref<Font> p_font, TextServer::SubpixelPositioning p_font_subpixel, TextServer::Hinting p_font_hinting, TextServer::FontAntialiasing p_font_antialiasing, bool p_font_msdf, bool p_font_generate_mipmaps) {

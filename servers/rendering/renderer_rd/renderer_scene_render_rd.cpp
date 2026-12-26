@@ -75,6 +75,10 @@ void RendererSceneRenderRD::sky_set_material(RID p_sky, RID p_material) {
 	sky.sky_set_material(p_sky, p_material);
 }
 
+void RendererSceneRenderRD::sky_set_blend(RID p_sky, RID p_material, float p_weight) {
+	sky.sky_set_blend(p_sky, p_material, p_weight);
+}
+
 Ref<Image> RendererSceneRenderRD::sky_bake_panorama(RID p_sky, float p_energy, bool p_bake_irradiance, const Size2i &p_size) {
 	return sky.sky_bake_panorama(p_sky, p_energy, p_bake_irradiance, p_size);
 }

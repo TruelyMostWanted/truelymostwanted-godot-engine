@@ -3,7 +3,7 @@
 How a feature gets into this engine fork: from the approved plan through branch, build and test to the merge.
 Read it before you start any feature or task. Branches and remotes are described in [`README.md`](README.md).
 
-> The workflow is **Full Agentic**: the person approves the plan of a feature (`APPROVE FEATURE`), the AI does the rest and reports at the end.
+> The workflow is **Full Agentic**: the person approves the plan of a feature (its REQUIREMENTS, DOCS and, with a user interface, MOCKUP on `Done`), the AI does the rest and reports at the end.
 > Long form: wiki page [Full-Agentic-Development](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Full-Agentic-Development). There are no `APPROVE TASKS`, `REVIEW TASK`, `REVIEW FEATURE` or `PATHS` issues.
 
 ---
@@ -23,7 +23,7 @@ The rules for code and issues are in [`CONVENTIONS.md`](CONVENTIONS.md). In shor
 
 ```
 FEATURE with its plan (requirements, concept, mockup, docs)
-  └─► APPROVE FEATURE  (the person, the only approval)
+  └─► REQUIREMENTS, DOCS, MOCKUP on Done  (the person, the only approval)
         └─► Tasks (CODE, ART, UI/UX, FILES; a small feature has only one), listed in "## Tasks" of the FEATURE
               ├─► Feature branch from truely-godot-engine
               ├─► Per task: code + tests, trial compile, one commit on the feature branch
@@ -52,14 +52,14 @@ git pull
 git switch -c 03-feature-path-prefix-server
 ```
 
-- **One branch per feature,** branched off `truely-godot-engine`, never off another feature branch. **A task has no branch of its own:** it is one commit on the feature branch, and the feature has one pull request. Features begun with task branches keep them: one branch per task, `<task-number>-<kind>-<short-name>`, squashed into the feature branch and then deleted.
+- **One branch per feature,** branched off `truely-godot-engine`, never off another feature branch. **A task has no branch of its own:** it is one commit on the feature branch, and the feature has one pull request.
 - **Name:** `<issue-number>-feature-<short-name>`, the number at least two digits: issue #3 → `03-feature-path-prefix-server`, issue #1 → `01-feature-resource-paths-retrieval`, issue #123 → `123-feature-…`. For a bug that belongs to no feature use `…-bug-…`.
 - Contributions to Godot itself (upstream PRs) branch off `master` instead. See [`README.md`](README.md).
 
 ### 2.2 Committing
 
 - Commit **as often as you like** into the feature branch.
-- The pre-commit hook (clang-format, codespell, doc-status, `truely-pipeline-lint`, …) must pass. If it fixes files, add them again and commit once more.
+- The pre-commit hook (clang-format, codespell, doc-status, `truely-pipeline-lint`, …) must pass. It checks each commit, only the files it changes, never the whole repository. If it fixes files, add them again and commit once more.
 - Which CI rules you do not notice locally, and how to check them anyway: [`PIPELINE-CONVENTIONS.md`](PIPELINE-CONVENTIONS.md).
 
 ### 2.3 Check locally and push
@@ -68,7 +68,7 @@ git switch -c 03-feature-path-prefix-server
 - A task makes no engine build: trial compile, hooks and lint only.
 - **After its last task a feature is built once** and runs its own unit tests. Mistakes show up before the common build.
 - Before a feature is merged, the common build must be green: Windows/.NET build without errors and warnings, the unit tests of the features in the batch, their checks in GDScript and C# in the test project.
-- **Locally only the tests that belong to a feature of the batch run:** `<exe> --headless --test --test-case="*[EventServer]*"` and `run-checks.ps1 -Feature <folder>`. A filter that matches 0 test cases counts as red. The complete unit suite runs in the development pipeline (2.4).
+- **Locally only the tests that belong to a feature of the batch run,** those that name a requirement (`REQ-n`) of it: `<exe> --headless --test --test-case="*[EventServer]*"` and `run-checks.ps1 -Feature <folder>`. A filter that matches 0 test cases counts as red. The complete unit suite runs in the development pipeline (2.4).
 - Pushing to the feature branch is allowed at any time (backup). **A push to a feature branch does not start CI** (`.github/workflows/runner.yml`).
 
 ### 2.4 CI in batches

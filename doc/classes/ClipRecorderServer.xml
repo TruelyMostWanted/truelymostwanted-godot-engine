@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ClipRecorderServer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Records the running game as a WebM or GIF file while the player plays on.
+	</brief_description>
+	<description>
+		One call starts a clip, one call stops it. The file lands in the folder of the screenshots, [member ProjectSettings.display/screenshots/folder], with the name of [member ProjectSettings.display/clips/file_name]. Saving takes a moment: [signal recording_saved] says when the file is ready.
+		A WebM has the sound that the player hears, in two channels. If the player muted the game, the clip is silent.
+		[codeblocks]
+		[gdscript]
+		func _ready():
+		    ClipRecorderServer.recording_saved.connect(func(path): print("Saved ", path))
+
+		func _unhandled_input(event):
+		    if event.is_action_pressed("record_clip"):
+		        if ClipRecorderServer.is_recording():
+		            ClipRecorderServer.stop_recording()
+		        else:
+		            ClipRecorderServer.start_recording()
+		[/gdscript]
+		[csharp]
+		public override void _Ready()
+		{
+		    ClipRecorderServer.RecordingSaved += OnRecordingSaved;
+		}
+
+		public override void _ExitTree()
+		{
+		    ClipRecorderServer.RecordingSaved -= OnRecordingSaved;
+		}
+
+		public override void _UnhandledInput(InputEvent @event)
+		{
+		    if (!@event.IsActionPressed(action: "record_clip"))
+		    {
+		        return;
+		    }
+		    if (ClipRecorderServer.IsRecording())
+		    {
+		        ClipRecorderServer.StopRecording();
+		    }
+		    else
+		    {
+		        ClipRecorderServer.StartRecording();
+		    }
+		}
+
+		private void OnRecordingSaved(string path)
+		{
+		    GD.Print("Saved ", path);
+		}
+		[/csharp]
+		[/codeblocks]
+		There is one clip at a time. It has real time: a paused game and slow motion are recorded as the player sees them. On a slow device pictures are left out, but the game is not slowed down and the clip keeps its speed, see [method get_dropped_frame_count]. The clip keeps the size it had at the start. If the shape of the window changes, the picture is cut to fit.
+		Quitting the game or removing the recorded [SubViewport] saves the clip up to there. A closed browser tab, a crash, or a phone that ends the app does not. While it is written, the file is called [code]&lt;name&gt;.part[/code].
+		Call everything on the main thread. All signals come on the main thread.
+		[b]Note:[/b] On the web, a GIF is written between two game frames, so keep it small and short. A WebM is recorded by the browser: it always has the whole game in its own size, not a [SubViewport], and the file ends with [code].webm[/code] or [code].mp4[/code], as the browser decides. If the game quits while a WebM is recorded, up to 0.25 seconds at its end can be missing, because the browser hands over the video in parts. [method stop_recording] saves everything.
+		[b]Note:[/b] There is no picture to record with the headless display server, and no clip while Movie Maker writes a movie.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="cancel_recording">
+			<return type="void" />
+			<description>
+				Stops the clip and removes its file. It also works while the clip is being saved. The state is [constant STATE_IDLE] afterwards, and neither [signal recording_saved] nor [signal recording_failed] is emitted. Without a clip nothing happens.
+			</description>
+		</method>
+		<method name="get_dropped_frame_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns how many pictures of the running clip, or of the last one, were left out because writing was too slow or because they arrived after a newer one was written. A warning is printed after the clip if it is more than 0. On the web it is always 0 for a WebM.
+			</description>
+		</method>
+		<method name="get_recording_length" qualifiers="const">
+			<return type="float" />
+			<description>
+				Returns the length of the running clip in seconds, or of the last one. Before the first clip it is [code]0.0[/code].
+			</description>
+		</method>
+		<method name="get_state" qualifiers="const">
+			<return type="int" enum="ClipRecorderServer.State" />
+			<description>
+				Returns what the recorder does right now.
+			</description>
+		</method>
+		<method name="is_format_supported" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="format" type="int" enum="ClipRecordingOptions.Format" />
+			<description>
+				Returns [code]true[/code] if this build and this platform can record [param format]. WebM is missing in a build with [code]webm_encoder=no[/code], and in a browser without its own recorder. An unknown number gives [code]false[/code].
+			</description>
+		</method>
+		<method name="is_recording" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] while a clip is running. It is [code]false[/code] while a clip is being saved.
+			</description>
+		</method>
+		<method name="make_recording_path" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="format" type="int" enum="ClipRecordingOptions.Format" />
+			<description>
+				Returns the path the next clip would get: the folder of the screenshots, the file name with the current time and the ending of [param format], with [code] (2)[/code], [code] (3)[/code], … if the file exists. An unknown format gives an error and an empty string.
+			</description>
+		</method>
+		<method name="start_recording">
+			<return type="int" enum="Error" />
+			<param index="0" name="viewport" type="Viewport" default="null" />
+			<param index="1" name="options" type="ClipRecordingOptions" default="null" />
+			<param index="2" name="path" type="String" default="&quot;&quot;" />
+			<description>
+				Starts a clip of [param viewport], or of the main window if it is [code]null[/code], and returns [constant OK].
+				The values of [param options] are read once, at the start. [code]null[/code] takes the project settings [code]display/clips/*[/code]. A GIF gets at most 50 pictures per second, also if the options say more.
+				If [param path] is empty, the path comes from [method make_recording_path]. Otherwise its ending, [code].webm[/code] or [code].gif[/code], picks the format, and an existing file is replaced. Missing folders are created.
+				Returns, with an error message:
+				- [constant ERR_BUSY] if a clip is running or being saved. The running clip goes on.
+				- [constant ERR_FILE_UNRECOGNIZED] if [param path] has another ending.
+				- [constant ERR_UNAVAILABLE] if this build or platform cannot record the format (see [method is_format_supported]), if there is no picture, or if Movie Maker writes a movie. On the web also for a [SubViewport] as WebM.
+				- [constant ERR_FILE_CANT_WRITE] if the file cannot be created.
+			</description>
+		</method>
+		<method name="stop_recording">
+			<return type="void" />
+			<description>
+				Stops the clip and saves it. The state changes to [constant STATE_SAVING], then [signal recording_saved] or [signal recording_failed] follows. It happens by itself after [member ClipRecordingOptions.max_length]. Without a running clip nothing happens.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="recording_failed">
+			<param index="0" name="path" type="String" />
+			<param index="1" name="error" type="int" enum="Error" />
+			<description>
+				Emitted when the clip could not be written, for example because the disk is full. The file has been removed. [param path] is where it would have been.
+			</description>
+		</signal>
+		<signal name="recording_saved">
+			<param index="0" name="path" type="String" />
+			<description>
+				Emitted when the file at [param path] is ready. Take the path from here: on the web the ending can be another one than you asked for.
+			</description>
+		</signal>
+		<signal name="state_changed">
+			<param index="0" name="state" type="int" enum="ClipRecorderServer.State" />
+			<description>
+				Emitted when [param state] is another one now. It comes before [signal recording_saved] and [signal recording_failed], so a new clip can start in them.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="STATE_IDLE" value="0" enum="State">
+			Nothing is recorded. A clip can start.
+		</constant>
+		<constant name="STATE_RECORDING" value="1" enum="State">
+			A clip is running.
+		</constant>
+		<constant name="STATE_SAVING" value="2" enum="State">
+			The clip has stopped, its last pictures are being written.
+		</constant>
+		<constant name="STATE_MAX" value="3" enum="State">
+			Represents the size of the [enum State] enum.
+		</constant>
+	</constants>
+</class>

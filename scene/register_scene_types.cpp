@@ -61,11 +61,18 @@
 #include "scene/gui/audio_bus_mute_button.h"
 #include "scene/gui/audio_bus_slider.h"
 #include "scene/gui/audio_device_option_button.h"
+#include "scene/gui/audio_stream_pad.h"
 #include "scene/gui/audio_waveform.h"
+#include "scene/gui/axis_chart.h"
+#include "scene/gui/bar_chart.h"
+#include "scene/gui/bitmask_edit.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/callable_button.h"
+#include "scene/gui/callable_pad.h"
 #include "scene/gui/center_container.h"
+#include "scene/gui/chart.h"
+#include "scene/gui/chart_legend.h"
 #include "scene/gui/check_box.h"
 #include "scene/gui/check_button.h"
 #include "scene/gui/clock_label.h"
@@ -82,6 +89,7 @@
 #include "scene/gui/date_time_picker.h"
 #include "scene/gui/date_time_picker_button.h"
 #include "scene/gui/dialogs.h"
+#include "scene/gui/event_pad.h"
 #include "scene/gui/file_dialog.h"
 #include "scene/gui/flex_container.h"
 #include "scene/gui/flow_container.h"
@@ -96,6 +104,8 @@
 #include "scene/gui/interval.h"
 #include "scene/gui/item_list.h"
 #include "scene/gui/label.h"
+#include "scene/gui/line_chart.h"
+#include "scene/gui/line_chart_edit.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/link_button.h"
 #include "scene/gui/locale_dialog.h"
@@ -106,17 +116,28 @@
 #include "scene/gui/menu_button.h"
 #include "scene/gui/nine_patch_rect.h"
 #include "scene/gui/option_button.h"
+#include "scene/gui/pad.h"
+#include "scene/gui/paint_canvas.h"
+#include "scene/gui/paint_editor.h"
+#include "scene/gui/paint_layer_panel.h"
+#include "scene/gui/paint_toolbar.h"
 #include "scene/gui/panel.h"
 #include "scene/gui/panel_container.h"
 #include "scene/gui/picker_calendar.h"
 #include "scene/gui/picker_number_field.h"
+#include "scene/gui/pie_chart.h"
 #include "scene/gui/popup_menu.h"
 #include "scene/gui/progress_bar.h"
+#include "scene/gui/radar_chart.h"
 #include "scene/gui/range_slider.h"
+#include "scene/gui/ref_texture_rect.h"
 #include "scene/gui/reference_rect.h"
 #include "scene/gui/resolution_option_button.h"
+#include "scene/gui/responsive_container.h"
 #include "scene/gui/rich_text_effect.h"
 #include "scene/gui/rich_text_label.h"
+#include "scene/gui/safe_area_container.h"
+#include "scene/gui/scatter_chart.h"
 #include "scene/gui/screen_option_button.h"
 #include "scene/gui/scroll_bar.h"
 #include "scene/gui/scroll_container.h"
@@ -137,6 +158,7 @@
 #include "scene/gui/time_span_dialog.h"
 #include "scene/gui/time_span_picker.h"
 #include "scene/gui/timer_label.h"
+#include "scene/gui/toast_view.h"
 #include "scene/gui/tree.h"
 #include "scene/gui/tts_voice_option_button.h"
 #include "scene/gui/video_stream_player.h"
@@ -146,6 +168,7 @@
 #include "scene/main/application_server.h"
 #include "scene/main/canvas_item.h"
 #include "scene/main/canvas_layer.h"
+#include "scene/main/clip_recorder_server.h"
 #include "scene/main/clock_alarm.h"
 #include "scene/main/clock_cycle.h"
 #include "scene/main/clock_schedule.h"
@@ -163,6 +186,7 @@
 #include "scene/main/resource_preloader.h"
 #include "scene/main/scene_notification_server.h"
 #include "scene/main/scene_tree.h"
+#include "scene/main/screenshot_overlay_server.h"
 #include "scene/main/screenshot_server.h"
 #include "scene/main/shader_globals_override.h"
 #include "scene/main/statistics_server.h"
@@ -170,6 +194,7 @@
 #include "scene/main/subtitle_player.h"
 #include "scene/main/time_server.h"
 #include "scene/main/timer.h"
+#include "scene/main/toast_server.h"
 #include "scene/main/transition_screen.h"
 #include "scene/main/viewport.h"
 #include "scene/main/viewport_server.h"
@@ -182,6 +207,7 @@
 #include "scene/resources/atlas_texture.h"
 #include "scene/resources/audio/audio_mixer_channel.h"
 #include "scene/resources/audio/audio_mixer_layout.h"
+#include "scene/resources/audio/audio_spectrum_texture.h"
 #include "scene/resources/audio/audio_stream.h"
 #include "scene/resources/audio/audio_stream_microphone.h"
 #include "scene/resources/audio/audio_stream_polyphonic.h"
@@ -192,14 +218,19 @@
 #include "scene/resources/audio/audio_stream_wav.h"
 #include "scene/resources/audio/audio_stream_wav_resource_format.h"
 #include "scene/resources/audio/audio_waveform_texture.h"
+#include "scene/resources/audio/sound_bank.h"
 #include "scene/resources/bit_map.h"
 #include "scene/resources/blit_material.h"
 #include "scene/resources/bone_map.h"
 #include "scene/resources/camera_attributes.h"
 #include "scene/resources/camera_texture.h"
 #include "scene/resources/canvas_item_material.h"
+#include "scene/resources/chart_axis.h"
+#include "scene/resources/chart_series.h"
+#include "scene/resources/clip_recording_options.h"
 #include "scene/resources/clock_set.h"
 #include "scene/resources/color_palette.h"
+#include "scene/resources/color_token_theme.h"
 #include "scene/resources/compositor.h"
 #include "scene/resources/compressed_texture.h"
 #include "scene/resources/compressed_texture_resource_format.h"
@@ -207,6 +238,7 @@
 #include "scene/resources/data_syntax_highlighter.h"
 #include "scene/resources/drawable_texture_2d.h"
 #include "scene/resources/environment.h"
+#include "scene/resources/environment_transition.h"
 #include "scene/resources/external_texture.h"
 #include "scene/resources/font.h"
 #include "scene/resources/font_file_resource_format.h"
@@ -233,11 +265,17 @@
 #include "scene/resources/dpi_texture.h"
 #include "scene/resources/localized_text.h"
 #include "scene/resources/packed_scene.h"
+#include "scene/resources/pad_config.h"
+#include "scene/resources/paint_brush.h"
+#include "scene/resources/paint_layer.h"
+#include "scene/resources/paint_picture.h"
+#include "scene/resources/paint_step.h"
 #include "scene/resources/particle_process_material.h"
 #include "scene/resources/placeholder_textures.h"
 #include "scene/resources/portable_compressed_texture.h"
 #include "scene/resources/progress_bar_style.h"
 #include "scene/resources/resource_format_text.h"
+#include "scene/resources/responsive_rule.h"
 #include "scene/resources/shader_include.h"
 #include "scene/resources/shader_include_resource_format.h"
 #include "scene/resources/shader_resource_format.h"
@@ -256,6 +294,7 @@
 #include "scene/resources/texture.h"
 #include "scene/resources/texture_rd.h"
 #include "scene/resources/theme.h"
+#include "scene/resources/toast_message.h"
 #include "scene/resources/video_command.h"
 #include "scene/resources/video_stream.h"
 #include "scene/resources/video_stream_playlist.h"
@@ -292,12 +331,16 @@
 #include "scene/2d/multimesh_instance_2d.h"
 #include "scene/2d/parallax_2d.h"
 #include "scene/2d/path_2d.h"
+#include "scene/2d/path_graph_2d.h"
 #include "scene/2d/polygon_2d.h"
 #include "scene/2d/remote_transform_2d.h"
 #include "scene/2d/skeleton_2d.h"
 #include "scene/2d/sprite_2d.h"
+#include "scene/2d/sprite_layer.h"
+#include "scene/2d/texture_path_2d.h"
 #include "scene/2d/trail_2d.h"
 #include "scene/2d/visible_on_screen_notifier_2d.h"
+#include "scene/resources/2d/placed_sprites.h"
 #include "scene/resources/2d/polygon_path_finder.h"
 #include "scene/resources/2d/skeleton/skeleton_modification_2d.h"
 #include "scene/resources/2d/skeleton/skeleton_modification_2d_ccdik.h"
@@ -306,6 +349,9 @@
 #include "scene/resources/2d/skeleton/skeleton_modification_2d_stackholder.h"
 #include "scene/resources/2d/skeleton/skeleton_modification_2d_twoboneik.h"
 #include "scene/resources/2d/skeleton/skeleton_modification_stack_2d.h"
+#include "scene/resources/2d/sprite_set.h"
+#include "scene/resources/2d/sprite_set_entry.h"
+#include "scene/resources/2d/waypoint_graph_2d.h"
 #ifndef DISABLE_DEPRECATED
 #include "scene/2d/parallax_background.h"
 #include "scene/2d/parallax_layer.h"
@@ -337,6 +383,7 @@
 #include "scene/3d/copy_transform_modifier_3d.h"
 #include "scene/3d/cpu_particles_3d.h"
 #include "scene/3d/decal.h"
+#include "scene/3d/environment_blend.h"
 #include "scene/3d/fabr_ik_3d.h"
 #include "scene/3d/fog_volume.h"
 #include "scene/3d/gpu_particles_3d.h"
@@ -371,6 +418,7 @@
 #include "scene/3d/spring_bone_collision_sphere_3d.h"
 #include "scene/3d/spring_bone_simulator_3d.h"
 #include "scene/3d/sprite_3d.h"
+#include "scene/3d/texture_path_3d.h"
 #include "scene/3d/trail_3d.h"
 #include "scene/3d/two_bone_ik_3d.h"
 #include "scene/3d/visible_on_screen_notifier_3d.h"
@@ -412,8 +460,10 @@
 #include "scene/2d/physics/animatable_body_2d.h"
 #include "scene/2d/physics/area_2d.h"
 #include "scene/2d/physics/character_body_2d.h"
+#include "scene/2d/physics/collision_chunk_2d.h"
 #include "scene/2d/physics/collision_polygon_2d.h"
 #include "scene/2d/physics/collision_shape_2d.h"
+#include "scene/2d/physics/environment_transition_area_2d.h"
 #include "scene/2d/physics/joints/damped_spring_joint_2d.h"
 #include "scene/2d/physics/joints/groove_joint_2d.h"
 #include "scene/2d/physics/joints/joint_2d.h"
@@ -443,8 +493,10 @@
 #include "scene/3d/physics/animatable_body_3d.h"
 #include "scene/3d/physics/area_3d.h"
 #include "scene/3d/physics/character_body_3d.h"
+#include "scene/3d/physics/collision_chunk_3d.h"
 #include "scene/3d/physics/collision_polygon_3d.h"
 #include "scene/3d/physics/collision_shape_3d.h"
+#include "scene/3d/physics/environment_transition_area_3d.h"
 #include "scene/3d/physics/joints/cone_twist_joint_3d.h"
 #include "scene/3d/physics/joints/generic_6dof_joint_3d.h"
 #include "scene/3d/physics/joints/hinge_joint_3d.h"
@@ -479,6 +531,8 @@
 
 static AudioMixerServer *audio_mixer_server = nullptr;
 static ScreenshotServer *screenshot_server = nullptr;
+static ClipRecorderServer *clip_recorder_server = nullptr;
+static ScreenshotOverlayServer *screenshot_overlay_server = nullptr;
 static ViewportServer *viewport_server = nullptr;
 static InputIconServer *input_icon_server = nullptr;
 static ProgressBarServer *progress_bar_server = nullptr;
@@ -487,6 +541,7 @@ static SceneNotificationServer *scene_notification_server = nullptr;
 static StatisticsServer *statistics_server = nullptr;
 static AchievementsServer *achievements_server = nullptr;
 static AudioStreamPlayerServer *audio_stream_player_server = nullptr;
+static ToastServer *toast_server = nullptr;
 static ApplicationServer *application_server = nullptr;
 
 static Ref<ResourceFormatSaverAudioStreamWAV> resource_saver_audio_stream_wav;
@@ -657,6 +712,10 @@ void register_scene_types() {
 	GDREGISTER_VIRTUAL_CLASS(BaseButton);
 	GDREGISTER_CLASS(Button);
 	GDREGISTER_CLASS(CallableButton); // Fork: runs CallableServer names (#599).
+	GDREGISTER_CLASS(Pad); // Fork: colored button that reacts on press and MIDI (#929).
+	GDREGISTER_CLASS(EventPad); // Fork: pad that sends events of the EventServer (#1239).
+	GDREGISTER_CLASS(AudioStreamPad); // Fork: pad that plays the sounds of a SoundBank by name (#929).
+	GDREGISTER_CLASS(CallablePad); // Fork: pad that runs CallableServer names (#955).
 	GDREGISTER_CLASS(Label);
 	GDREGISTER_VIRTUAL_CLASS(Range);
 	GDREGISTER_ABSTRACT_CLASS(ScrollBar);
@@ -682,6 +741,7 @@ void register_scene_types() {
 
 	GDREGISTER_CLASS(Container);
 	GDREGISTER_CLASS(TextureRect);
+	GDREGISTER_CLASS(RefTextureRect);
 	GDREGISTER_CLASS(ColorRect);
 	GDREGISTER_CLASS(NinePatchRect);
 	GDREGISTER_CLASS(ReferenceRect);
@@ -700,6 +760,9 @@ void register_scene_types() {
 	GDREGISTER_CLASS(ScrollContainer);
 	GDREGISTER_CLASS(PanelContainer);
 	GDREGISTER_CLASS(FlexContainer);
+	GDREGISTER_CLASS(ResponsiveRule);
+	GDREGISTER_CLASS(ResponsiveContainer);
+	GDREGISTER_CLASS(SafeAreaContainer);
 	GDREGISTER_CLASS(FlowContainer);
 	GDREGISTER_CLASS(HFlowContainer);
 	GDREGISTER_CLASS(VFlowContainer);
@@ -713,6 +776,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(AudioBusVSlider);
 	GDREGISTER_CLASS(AudioBusMuteButton);
 	GDREGISTER_CLASS(ItemList);
+	GDREGISTER_CLASS(BitmaskEdit); // Fork: cells for bit flags (#946).
 
 	GDREGISTER_CLASS(LineEdit);
 	GDREGISTER_CLASS(VideoStreamPlayer);
@@ -767,6 +831,11 @@ void register_scene_types() {
 	GDREGISTER_CLASS(TimeSpanPicker); // Fork: a duration with one number field per unit (#2103).
 	GDREGISTER_CLASS(TimeSpanPickerButton); // Fork: a button that opens the TimeSpanPicker in a popup (#2109).
 	GDREGISTER_CLASS(TimeSpanDialog); // Fork: ConfirmationDialog around TimeSpanPicker (#2112).
+	GDREGISTER_CLASS(PaintCanvas); // Fork: shows a PaintPicture and lets the player paint on it (#940).
+	GDREGISTER_INTERNAL_CLASS(PaintSlider); // Fork: slider with name and value, a part of PaintToolbar (#940).
+	GDREGISTER_CLASS(PaintToolbar); // Fork: tools, color and brush of a PaintCanvas (#940).
+	GDREGISTER_CLASS(PaintLayerPanel); // Fork: the layers of the picture of a PaintCanvas (#940).
+	GDREGISTER_CLASS(PaintEditor); // Fork: toolbar, canvas, layers and undo in one control (#940).
 	GDREGISTER_INTERNAL_CLASS(PickerCalendar); // Fork: one month of days, a part of DateTimePicker (#2428).
 	GDREGISTER_CLASS(DateTimePicker); // Fork: a date and a time with a calendar and number fields (#2430).
 	GDREGISTER_CLASS(DateTimePickerButton); // Fork: a button that opens the DateTimePicker in a popup (#2431).
@@ -782,10 +851,21 @@ void register_scene_types() {
 	GDREGISTER_CLASS(StatisticLabel); // Fork: shows one statistic (#651).
 	GDREGISTER_CLASS(ClockLabel); // Fork: shows a clock of TimeServer (#790).
 	GDREGISTER_CLASS(TimerLabel); // Fork: shows a Timer (#790).
+	GDREGISTER_ABSTRACT_CLASS(Chart); // Fork: the base of all charts (#937).
+	GDREGISTER_ABSTRACT_CLASS(AxisChart); // Fork: the base of the charts with an x axis and a y axis (#937).
+	GDREGISTER_CLASS(LineChart); // Fork: lines and areas (#937).
+	GDREGISTER_CLASS(LineChartEdit); // Fork: lines whose points a player changes (#937).
+	GDREGISTER_CLASS(BarChart); // Fork: bars, side by side or stacked (#937).
+	GDREGISTER_CLASS(ScatterChart); // Fork: single points (#937).
+	GDREGISTER_CLASS(PieChart); // Fork: slices of a pie or a ring (#937).
+	GDREGISTER_CLASS(RadarChart); // Fork: shapes on axes around a center (#937).
+	GDREGISTER_CLASS(ChartLegend); // Fork: which series of a chart is which (#937).
 	GDREGISTER_CLASS(StatisticsView); // Fork: read-only table of all statistics (#651).
 	GDREGISTER_CLASS(AchievementItem); // Fork: shows one achievement (#652).
 	GDREGISTER_CLASS(AchievementView); // Fork: list of all achievements (#652).
 	GDREGISTER_CLASS(AchievementProgressBar); // Fork: progress of one achievement (#652).
+	GDREGISTER_CLASS(ToastView); // Fork: shows the toasts of ToastServer (#2570).
+	GDREGISTER_INTERNAL_CLASS(ToastViewItem);
 	GDREGISTER_CLASS(AchievementPopup); // Fork: shows unlocks one after another (#652).
 	GDREGISTER_CLASS(RichTextEffect);
 	GDREGISTER_CLASS(CharFXTransform);
@@ -908,6 +988,7 @@ void register_scene_types() {
 
 	GDREGISTER_ABSTRACT_CLASS(LineBase3D);
 	GDREGISTER_CLASS(Trail3D);
+	GDREGISTER_CLASS(TexturePath3D);
 
 	GDREGISTER_CLASS(GPUParticles3D);
 	GDREGISTER_ABSTRACT_CLASS(GPUParticlesCollision3D);
@@ -986,8 +1067,10 @@ void register_scene_types() {
 	GDREGISTER_CLASS(VehicleBody3D);
 	GDREGISTER_CLASS(VehicleWheel3D);
 	GDREGISTER_CLASS(Area3D);
+	GDREGISTER_CLASS(EnvironmentTransitionArea3D);
 	GDREGISTER_CLASS(CollisionShape3D);
 	GDREGISTER_CLASS(CollisionPolygon3D);
+	GDREGISTER_CLASS(CollisionChunk3D);
 	GDREGISTER_CLASS(RayCast3D);
 	GDREGISTER_CLASS(ShapeCast3D);
 #endif // PHYSICS_3D_DISABLED
@@ -1047,12 +1130,17 @@ void register_scene_types() {
 	GDREGISTER_CLASS(Node2D);
 	GDREGISTER_CLASS(CanvasGroup);
 	GDREGISTER_CLASS(Mask2D);
+	GDREGISTER_CLASS(SpriteSetEntry);
+	GDREGISTER_CLASS(SpriteSet);
+	GDREGISTER_CLASS(PlacedSprites);
 	GDREGISTER_CLASS(CPUParticles2D);
 	GDREGISTER_CLASS(GPUParticles2D);
 	GDREGISTER_CLASS(Sprite2D);
 	GDREGISTER_CLASS(AnimatedSprite2D);
+	GDREGISTER_CLASS(SpriteLayer);
 	GDREGISTER_CLASS(Marker2D);
 	GDREGISTER_CLASS(Line2D);
+	GDREGISTER_CLASS(TexturePath2D);
 	GDREGISTER_CLASS(Trail2D);
 	GDREGISTER_CLASS(MeshInstance2D);
 	GDREGISTER_CLASS(MultiMeshInstance2D);
@@ -1065,8 +1153,12 @@ void register_scene_types() {
 	GDREGISTER_CLASS(CharacterBody2D);
 	GDREGISTER_CLASS(KinematicCollision2D);
 	GDREGISTER_CLASS(Area2D);
+#ifndef _3D_DISABLED
+	GDREGISTER_CLASS(EnvironmentTransitionArea2D);
+#endif // _3D_DISABLED
 	GDREGISTER_CLASS(CollisionShape2D);
 	GDREGISTER_CLASS(CollisionPolygon2D);
+	GDREGISTER_CLASS(CollisionChunk2D);
 	GDREGISTER_CLASS(RayCast2D);
 	GDREGISTER_CLASS(ShapeCast2D);
 #endif // PHYSICS_2D_DISABLED
@@ -1096,6 +1188,7 @@ void register_scene_types() {
 #endif // PHYSICS_2D_DISABLED
 	GDREGISTER_CLASS(Parallax2D);
 	GDREGISTER_CLASS(RemoteTransform2D);
+	GDREGISTER_CLASS(WaypointGraph2D);
 
 #ifndef DISABLE_DEPRECATED
 	GDREGISTER_CLASS(ParallaxBackground);
@@ -1186,6 +1279,7 @@ void register_scene_types() {
 #endif // !defined(PHYSICS_2D_DISABLED) || !defined(PHYSICS_3D_DISABLED)
 	GDREGISTER_CLASS(Compositor);
 	GDREGISTER_CLASS(Environment);
+	GDREGISTER_CLASS(EnvironmentTransition);
 	GDREGISTER_VIRTUAL_CLASS(CameraAttributes);
 	GDREGISTER_CLASS(CameraAttributesPhysical);
 	GDREGISTER_CLASS(CameraAttributesPractical);
@@ -1207,6 +1301,10 @@ void register_scene_types() {
 	GDREGISTER_CLASS(CameraTexture);
 	GDREGISTER_CLASS(ExternalTexture);
 	GDREGISTER_CLASS(DrawableTexture2D);
+	GDREGISTER_CLASS(PaintBrush);
+	GDREGISTER_CLASS(PaintLayer);
+	GDREGISTER_CLASS(PaintPicture);
+	GDREGISTER_CLASS(PaintStep);
 	GDREGISTER_VIRTUAL_CLASS(TextureLayered);
 	GDREGISTER_ABSTRACT_CLASS(ImageTextureLayered);
 	GDREGISTER_VIRTUAL_CLASS(Texture3D);
@@ -1250,6 +1348,8 @@ void register_scene_types() {
 	GDREGISTER_CLASS(ColorPalette);
 
 	GDREGISTER_CLASS(Curve);
+	GDREGISTER_CLASS(ChartAxis);
+	GDREGISTER_CLASS(ChartSeries);
 
 	GDREGISTER_CLASS(LabelSettings);
 
@@ -1262,9 +1362,11 @@ void register_scene_types() {
 	GDREGISTER_CLASS(StyleBoxFlat);
 	GDREGISTER_CLASS(StyleBoxLine);
 	GDREGISTER_CLASS(Theme);
+	GDREGISTER_CLASS(ColorTokenTheme);
 	GDREGISTER_CLASS(InputIconTheme);
 	GDREGISTER_CLASS(ProgressBarStyle);
 	GDREGISTER_CLASS(LocalizedText);
+	GDREGISTER_CLASS(PadConfig); // Fork: settings of a pad in a file (#929).
 
 	GDREGISTER_CLASS(BitMap);
 	GDREGISTER_CLASS(Gradient);
@@ -1275,6 +1377,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(Statistics); // Fork: statistic definitions of a game or pack (#659).
 	GDREGISTER_CLASS(Achievements); // Fork: achievements of a game or pack (#659).
 	GDREGISTER_CLASS(AchievementState); // Fork: read-only copy of the state of one achievement (#652).
+	GDREGISTER_CLASS(ToastMessage); // Fork: one short message for the player (#2568).
 
 	GDREGISTER_CLASS(SkeletonProfile);
 	GDREGISTER_CLASS(SkeletonProfileHumanoid);
@@ -1304,6 +1407,9 @@ void register_scene_types() {
 	GDREGISTER_CLASS(AudioStreamTransitionRule);
 	GDREGISTER_CLASS(AudioStreamTransitions);
 	GLOBAL_DEF_BASIC(PropertyInfo(Variant::STRING, "audio/transitions/default_list", PROPERTY_HINT_FILE, "*.tres,*.res"), "");
+	GDREGISTER_CLASS(ClipRecordingOptions);
+	GDREGISTER_CLASS(AudioSpectrumTexture);
+	GDREGISTER_CLASS(SoundBank); // Fork: sounds of a soundboard by name (#929).
 #ifndef DISABLE_DEPRECATED
 	// Renamed in 0.2.2 (naming rule: no container type in a name); saved resources keep loading.
 	ClassDB::add_compatibility_class("AudioCommandList", "AudioCommands");
@@ -1326,6 +1432,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(AudioSpeaker2D);
 	GDREGISTER_CLASS(Path2D);
 	GDREGISTER_CLASS(PathFollow2D);
+	GDREGISTER_CLASS(PathGraph2D);
 
 #ifndef PHYSICS_2D_DISABLED
 	GDREGISTER_ABSTRACT_CLASS(Shape2D);
@@ -1617,6 +1724,7 @@ void register_scene_types() {
 		GraphEdit::init_shaders();
 #ifndef _3D_DISABLED
 		Trail3D::init_shaders();
+		TexturePath3D::init_shaders();
 #endif //_3D_DISABLED
 	}
 
@@ -1644,6 +1752,14 @@ void unregister_scene_types() {
 	SceneDebugger::deinitialize();
 	LoadRequest::finalize();
 
+	if (clip_recorder_server) {
+		memdelete(clip_recorder_server);
+		clip_recorder_server = nullptr;
+	}
+	if (screenshot_overlay_server) {
+		memdelete(screenshot_overlay_server);
+		screenshot_overlay_server = nullptr;
+	}
 	if (screenshot_server) {
 		memdelete(screenshot_server);
 		screenshot_server = nullptr;
@@ -1672,6 +1788,10 @@ void unregister_scene_types() {
 	if (scene_notification_server) {
 		memdelete(scene_notification_server);
 		scene_notification_server = nullptr;
+	}
+	if (toast_server) {
+		memdelete(toast_server);
+		toast_server = nullptr;
 	}
 	if (achievements_server) {
 		memdelete(achievements_server); // Before StatisticsServer: it disconnects from its signals.
@@ -1769,6 +1889,8 @@ void unregister_scene_types() {
 	ProceduralSkyMaterial::cleanup_shader();
 	FogMaterial::cleanup_shader();
 	Trail3D::finish_shaders();
+	EnvironmentBlend::clear_rules();
+	TexturePath3D::finish_shaders();
 #endif // _3D_DISABLED
 
 	ParticleProcessMaterial::finish_shaders();
@@ -1799,6 +1921,13 @@ void register_scene_singletons() {
 	GDREGISTER_ABSTRACT_CLASS(ScreenshotServer);
 	screenshot_server = memnew(ScreenshotServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("ScreenshotServer", ScreenshotServer::get_singleton()));
+
+	GDREGISTER_ABSTRACT_CLASS(ClipRecorderServer);
+	clip_recorder_server = memnew(ClipRecorderServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("ClipRecorderServer", ClipRecorderServer::get_singleton()));
+	GDREGISTER_ABSTRACT_CLASS(ScreenshotOverlayServer); // Fork: info lines in saved pictures (#959).
+	screenshot_overlay_server = memnew(ScreenshotOverlayServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("ScreenshotOverlayServer", ScreenshotOverlayServer::get_singleton()));
 
 	GDREGISTER_ABSTRACT_CLASS(ViewportServer);
 	viewport_server = memnew(ViewportServer);
@@ -1834,6 +1963,10 @@ void register_scene_singletons() {
 	GDREGISTER_ABSTRACT_CLASS(ApplicationServer); // Fork: focus and background of the whole game (#944).
 	application_server = memnew(ApplicationServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("ApplicationServer", ApplicationServer::get_singleton()));
+
+	GDREGISTER_ABSTRACT_CLASS(ToastServer); // Fork: queue of the short messages in the game (#2569).
+	toast_server = memnew(ToastServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("ToastServer", ToastServer::get_singleton()));
 
 	OS::get_singleton()->benchmark_end_measure("Scene", "Register Singletons");
 }

@@ -213,6 +213,6 @@ void AudioStreamTransitions::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("remove_rule", "index"), &AudioStreamTransitions::remove_rule);
 	ClassDB::bind_method(D_METHOD("find_rule", "from", "to"), &AudioStreamTransitions::find_rule);
 
-	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "rules", PROPERTY_HINT_ARRAY_TYPE, MAKE_RESOURCE_TYPE_HINT("AudioStreamTransitionRule")), "set_rules", "get_rules");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "default_transition", PROPERTY_HINT_RESOURCE_TYPE, AudioStreamTransition::get_class_static()), "set_default_transition", "get_default_transition");
+	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "rules", PROPERTY_HINT_ARRAY_TYPE, MAKE_RESOURCE_TYPE_HINT("AudioStreamTransitionRule")), "set_rules", "get_rules");
 }

@@ -30,6 +30,7 @@
 
 #include "audio_stream_transition_editor_plugin.h"
 
+#include "core/core_string_names.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_uid.h"
@@ -40,11 +41,10 @@
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/gui/editor_file_dialog.h"
-#include "editor/inspector/editor_resource_picker.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/audio/audio_fade.h"
-#include "scene/gui/button.h"
+#include "scene/gui/flow_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/panel_container.h"
 #include "scene/gui/popup_menu.h"
@@ -106,6 +106,10 @@ void AudioStreamTransitionPreview::_draw_volume(const PackedVector2Array &p_poin
 	draw_multiline(dashes, p_color, width, true);
 }
 
+String AudioStreamTransitionPreview::get_time_text(float p_seconds) {
+	return vformat(TTR("%s s", "Seconds"), String::num(p_seconds, 2).trim_suffix(".0"));
+}
+
 void AudioStreamTransitionPreview::_draw_picture() {
 	const Size2 size = get_size();
 	draw_rect(Rect2(Point2(), size), get_theme_color(SNAME("dark_color_2"), EditorStringName(Editor)));
@@ -153,7 +157,7 @@ void AudioStreamTransitionPreview::_draw_picture() {
 		}
 		const float x = start + marks[i] * second;
 		draw_line(Point2(x, top - gap), Point2(x, bottom), axis_color, line_width);
-		const String text = vformat(TTR("%s s", "Seconds"), String::num(marks[i], 2));
+		const String text = get_time_text(marks[i]);
 		const float text_width = font->get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x;
 		text_from[i] = x - text_width * 0.5f;
 		text_to[i] = x + text_width * 0.5f;
@@ -223,6 +227,12 @@ static String _get_shown_path(const String &p_rule_path) {
 	return path.is_empty() ? p_rule_path : path;
 }
 
+// The type of the file, for its icon. Empty as long as the editor does not know the file.
+static String _get_stream_type(const String &p_rule_path) {
+	const EditorFileSystem *file_system = EditorFileSystem::get_singleton(); // Unit tests have none.
+	return p_rule_path.is_empty() || !file_system ? String() : file_system->get_file_type(_get_shown_path(p_rule_path));
+}
+
 void StreamTransitionSide::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_THEME_CHANGED: {
@@ -238,12 +248,12 @@ void StreamTransitionSide::_notification(int p_what) {
 					file_button->add_theme_color_override(name, color);
 				}
 			} else {
-				const String type = EditorFileSystem::get_singleton()->get_file_type(_get_shown_path(path));
+				const String type = _get_stream_type(path);
 				file_button->set_button_icon(EditorNode::get_singleton()->get_class_icon(type.is_empty() ? stream_type : StringName(type), stream_type));
 			}
 		} break;
 		case NOTIFICATION_DRAW: {
-			draw_style_box(get_theme_stylebox(SceneStringName(panel), SNAME("Tree")), Rect2(Point2(), get_size()));
+			draw_style_box(get_theme_stylebox(SNAME("child_bg"), SNAME("EditorProperty")), Rect2(Point2(), get_size())); // As behind the value of every other row.
 		} break;
 	}
 }
@@ -262,6 +272,7 @@ StreamTransitionSide::StreamTransitionSide(const String &p_path, const StringNam
 	file_button->set_tooltip_text(path.is_empty() ? p_any_tooltip : _get_shown_path(path));
 	file_button->set_text_alignment(HORIZONTAL_ALIGNMENT_LEFT);
 	file_button->set_clip_text(true);
+	file_button->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS_FORCE);
 	file_button->set_h_size_flags(SIZE_EXPAND_FILL);
 	file_button->set_disabled(p_read_only);
 	file_button->set_drag_forwarding(Callable(), p_can_drop, p_drop);
@@ -275,6 +286,59 @@ StreamTransitionSide::StreamTransitionSide(const String &p_path, const StringNam
 	arrow_button->set_drag_forwarding(Callable(), p_can_drop, p_drop);
 	arrow_button->connect(SceneStringName(pressed), p_pressed.bind(this));
 	add_child(arrow_button);
+}
+
+void AudioStreamTransitionPicker::_notification(int p_what) {
+	if (p_what == NOTIFICATION_DRAW) {
+		draw_style_box(get_theme_stylebox(SNAME("child_bg"), SNAME("EditorProperty")), Rect2(Point2(), get_size()));
+	}
+}
+
+AudioStreamTransitionPicker::AudioStreamTransitionPicker() {
+	get_assign_button()->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS_FORCE);
+}
+
+void AudioStreamTransitionWarning::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_THEME_CHANGED: {
+			icon->set_texture(get_editor_theme_icon(SNAME("NodeWarning")));
+			text->add_theme_color_override(SceneStringName(font_color), get_theme_color(SNAME("warning_color"), EditorStringName(Editor)));
+		} break;
+		case NOTIFICATION_SORT_CHILDREN: {
+			// The container has placed both at the top. A line is higher than the sign, and the label has a margin above it.
+			const float middle = text->get_theme_stylebox(CoreStringName(normal))->get_offset().y + text->get_line_height(0) * 0.5f;
+			icon->set_position(Point2(icon->get_position().x, Math::round(text->get_position().y + middle - icon->get_size().y * 0.5f)));
+		} break;
+	}
+}
+
+AudioStreamTransitionWarning::AudioStreamTransitionWarning(const String &p_text) {
+	icon = memnew(TextureRect);
+	icon->set_stretch_mode(TextureRect::STRETCH_KEEP_CENTERED);
+	icon->set_v_size_flags(SIZE_SHRINK_BEGIN);
+	add_child(icon);
+
+	text = memnew(Label(p_text));
+	text->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
+	text->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	text->set_h_size_flags(SIZE_EXPAND_FILL);
+	add_child(text);
+}
+
+void AudioStreamTransitionAddButton::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_THEME_CHANGED:
+			set_button_icon(get_editor_theme_icon(SNAME("Add")));
+			[[fallthrough]];
+		case NOTIFICATION_TRANSLATION_CHANGED:
+		case NOTIFICATION_RESIZED: {
+			// The same space on both sides moves icon and text to the middle. The button adds the separation to it.
+			const float space = (get_size().x - get_minimum_size().x) * 0.5f - get_theme_constant(SNAME("h_separation"));
+			_set_internal_margin(SIDE_LEFT, MAX(0.0f, space));
+			_set_internal_margin(SIDE_RIGHT, MAX(0.0f, space));
+			queue_redraw();
+		} break;
+	}
 }
 
 Vector<String> EditorPropertyStreamTransitionRules::get_warnings(const Array &p_rules) {
@@ -306,6 +370,29 @@ Vector<String> EditorPropertyStreamTransitionRules::get_warnings(const Array &p_
 
 Ref<Resource> EditorPropertyStreamTransitionRules::_create_rule() const {
 	return Ref<Resource>(Object::cast_to<Resource>(ClassDB::instantiate(rule_type)));
+}
+
+Array EditorPropertyStreamTransitionRules::get_shown_state(const Array &p_rules, const Vector<String> &p_warnings, bool p_read_only) {
+	Array state;
+	state.push_back(p_read_only);
+	for (int i = 0; i < p_rules.size(); i++) {
+		const Ref<Resource> rule = p_rules[i];
+		Array row;
+		for (const bool is_to : { false, true }) {
+			const String path = rule.is_null() ? String() : String(rule->get(is_to ? SNAME("to_path") : SNAME("from_path")));
+			row.push_back(path);
+			row.push_back(_get_shown_path(path)); // A moved file keeps its uid.
+			row.push_back(_is_stream_missing(path));
+			row.push_back(_get_stream_type(path));
+		}
+		const Ref<Resource> transition = rule.is_valid() ? Ref<Resource>(rule->get(SNAME("transition"))) : Ref<Resource>();
+		row.push_back(transition.is_valid() ? (int64_t)transition->get_instance_id() : (int64_t)0);
+		row.push_back(transition.is_valid() ? transition->get_name() : String());
+		row.push_back(transition.is_valid() ? transition->get_path() : String());
+		row.push_back(p_warnings[i]);
+		state.push_back(row);
+	}
+	return state;
 }
 
 void EditorPropertyStreamTransitionRules::_set_rules(const String &p_action, const Array &p_rules) {
@@ -455,6 +542,23 @@ void EditorPropertyStreamTransitionRules::_add() {
 	_set_rules(TTR("Add Transition Rule"), rules);
 }
 
+HFlowContainer *EditorPropertyStreamTransitionRules::create_with_line(Control *p_label, Control *p_picker, Control *p_buttons) {
+	HFlowContainer *line = memnew(HFlowContainer);
+	line->set_alignment(FlowContainer::ALIGNMENT_END); // On a line of their own the buttons stay at the right.
+
+	HBoxContainer *transition = memnew(HBoxContainer); // The label never leaves its picker.
+	transition->set_h_size_flags(SIZE_EXPAND_FILL);
+	line->add_child(transition);
+	transition->add_child(p_label);
+	p_picker->set_h_size_flags(SIZE_EXPAND_FILL);
+	// A clipped name asks for no width of its own. This leaves room for one like "crossfade.tres".
+	p_picker->set_custom_minimum_size(Size2(190 * EDSCALE, 0));
+	transition->add_child(p_picker);
+
+	line->add_child(p_buttons);
+	return line;
+}
+
 void EditorPropertyStreamTransitionRules::_add_row(const Ref<Resource> &p_rule, int p_index, int p_count, const String &p_warning) {
 	const bool locked = is_read_only();
 	const Color faint_color = get_theme_color(SNAME("font_disabled_color"), EditorStringName(Editor));
@@ -480,20 +584,15 @@ void EditorPropertyStreamTransitionRules::_add_row(const Ref<Resource> &p_rule, 
 				callable_mp(this, &EditorPropertyStreamTransitionRules::_drop_stream).bind(p_index, is_to))));
 	}
 
-	HBoxContainer *with = memnew(HBoxContainer);
-	lines->add_child(with);
 	Label *with_label = memnew(Label(TTRC("with")));
 	with_label->add_theme_color_override(SceneStringName(font_color), faint_color);
-	with->add_child(with_label);
 
-	EditorResourcePicker *picker = memnew(EditorResourcePicker);
+	AudioStreamTransitionPicker *picker = memnew(AudioStreamTransitionPicker);
 	picker->set_base_type(transition_type);
 	picker->set_edited_resource(p_rule.is_valid() ? Ref<Resource>(p_rule->get(SNAME("transition"))) : Ref<Resource>());
 	picker->set_editable(!locked);
-	picker->set_h_size_flags(SIZE_EXPAND_FILL);
 	picker->connect(SNAME("resource_changed"), callable_mp(this, &EditorPropertyStreamTransitionRules::_transition_changed).bind(p_index));
 	picker->connect(SNAME("resource_selected"), callable_mp(this, &EditorPropertyStreamTransitionRules::_transition_selected));
-	with->add_child(picker);
 
 	struct RowButton {
 		const char *icon;
@@ -506,6 +605,7 @@ void EditorPropertyStreamTransitionRules::_add_row(const Ref<Resource> &p_rule, 
 		{ "MoveDown", TTR("Move down: the rules above that fit equally win."), callable_mp(this, &EditorPropertyStreamTransitionRules::_move).bind(p_index, 1), p_index == p_count - 1 },
 		{ "Remove", TTR("Remove."), callable_mp(this, &EditorPropertyStreamTransitionRules::_remove).bind(p_index), false },
 	};
+	HBoxContainer *actions = memnew(HBoxContainer);
 	for (const RowButton &info : buttons) {
 		Button *button = memnew(Button);
 		button->set_flat(true);
@@ -513,36 +613,29 @@ void EditorPropertyStreamTransitionRules::_add_row(const Ref<Resource> &p_rule, 
 		button->set_tooltip_text(info.tooltip);
 		button->set_disabled(locked || info.disabled);
 		button->connect(SceneStringName(pressed), info.callback);
-		with->add_child(button);
+		actions->add_child(button);
 	}
+	lines->add_child(create_with_line(with_label, picker, actions));
 
-	if (p_warning.is_empty()) {
-		return;
+	if (!p_warning.is_empty()) {
+		lines->add_child(memnew(AudioStreamTransitionWarning(p_warning)));
 	}
-	HBoxContainer *warning = memnew(HBoxContainer);
-	lines->add_child(warning);
-	TextureRect *icon = memnew(TextureRect);
-	icon->set_texture(get_editor_theme_icon(SNAME("NodeWarning")));
-	icon->set_stretch_mode(TextureRect::STRETCH_KEEP_CENTERED);
-	icon->set_v_size_flags(SIZE_SHRINK_BEGIN);
-	warning->add_child(icon);
-	Label *text = memnew(Label(p_warning));
-	text->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
-	text->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	text->set_h_size_flags(SIZE_EXPAND_FILL);
-	text->add_theme_color_override(SceneStringName(font_color), get_theme_color(SNAME("warning_color"), EditorStringName(Editor)));
-	warning->add_child(text);
 }
 
 void EditorPropertyStreamTransitionRules::update_property() {
+	const Array rules = get_edited_property_value();
+	const Vector<String> warnings = get_warnings(rules);
+	const Array state = get_shown_state(rules, warnings, is_read_only());
+	if (state == shown_state) {
+		return; // The inspector and each scan of the files call this too. New rows would swallow a click that is held right now.
+	}
+	shown_state = state;
+
 	for (int i = rows->get_child_count() - 1; i >= 0; i--) {
 		Node *row = rows->get_child(i);
 		rows->remove_child(row);
 		row->queue_free();
 	}
-
-	const Array rules = get_edited_property_value();
-	const Vector<String> warnings = get_warnings(rules);
 	for (int i = 0; i < rules.size(); i++) {
 		_add_row(rules[i], i, rules.size(), warnings[i]);
 	}
@@ -558,7 +651,7 @@ void EditorPropertyStreamTransitionRules::_notification(int p_what) {
 		row_style->set_bg_color(get_theme_color(SNAME("bg"), SNAME("EditorInspectorArray")).darkened(-0.1)); // As the boxes of other arrays.
 		row_style->set_corner_radius_all(EDITOR_GET("interface/theme/corner_radius").operator int() * EDSCALE);
 		row_style->set_content_margin_all(6 * EDSCALE);
-		add_button->set_button_icon(get_editor_theme_icon(SNAME("Add")));
+		shown_state.clear(); // The rows hold colors and icons of the old theme.
 		update_property();
 	}
 }
@@ -574,7 +667,7 @@ EditorPropertyStreamTransitionRules::EditorPropertyStreamTransitionRules(const S
 	rows = memnew(VBoxContainer);
 	box->add_child(rows);
 
-	add_button = memnew(Button);
+	add_button = memnew(AudioStreamTransitionAddButton);
 	add_button->set_text(TTRC("Add Rule"));
 	add_button->set_tooltip_text(TTRC("Add a rule for two streams at the end of the list."));
 	add_button->connect(SceneStringName(pressed), callable_mp(this, &EditorPropertyStreamTransitionRules::_add));

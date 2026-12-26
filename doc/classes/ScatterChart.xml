@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ScatterChart" inherits="AxisChart" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A chart that draws data as single points.
+	</brief_description>
+	<description>
+		Use [ScatterChart] to see how two numbers belong together, such as price and damage of each weapon. It has everything of [AxisChart], and takes the same [ChartSeries] as a [LineChart].
+		[b]Places:[/b] [member ChartSeries.x_values] and [member ChartSeries.values] say where each point is. Without [member ChartSeries.x_values], the points are at 0, 1, 2 and so on.
+		[b]Range:[/b] both automatic axes go on to the next round number, so no marker is cut off. 0 is in the range only if the data needs it.
+		[b]Markers:[/b] always there. A single series has circles, several series get their own sign each.
+		[b]Points on top of each other:[/b] markers let others shine through, so crowded places look denser.
+		[b]Tooltip:[/b] the nearest point. If two are at the same place, the upper one, which comes later.
+		[b]Very many points:[/b] points of one series in the same pixel are drawn once. [constant ChartSeries.MARKER_NONE] draws small dots.
+		[b]Fixed range:[/b] a point outside is not drawn.
+		[b]Not used:[/b] [member ChartSeries.line_shape] and [member ChartSeries.curve] of a series. If a series has a [Curve], its points are drawn, and the scene dock shows a warning.
+		Like every control in the scene tree, use it only on the main thread. From another thread, use [code]call_deferred()[/code]. It works the same on all platforms and on the web.
+		[codeblocks]
+		[gdscript]
+		@onready var chart: ScatterChart = $WeaponChart
+
+		func _ready() -&gt; void:
+			var swords := ChartSeries.new()
+			swords.title = "Swords"
+			swords.add_point(120, 14) # price 120, damage 14
+			swords.add_point(300, 22)
+			swords.add_point(310, 35)
+			chart.add_series(swords)
+		[/gdscript]
+		[csharp]
+		public override void _Ready()
+		{
+			var chart = GetNode&lt;ScatterChart&gt;(path: "WeaponChart");
+			var swords = new ChartSeries();
+			swords.Title = "Swords";
+			swords.AddPoint(x: 120, value: 14); // price 120, damage 14
+			swords.AddPoint(x: 300, value: 22);
+			swords.AddPoint(x: 310, value: 35);
+			chart.AddSeries(series: swords);
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+		<link title="Charts">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Charts</link>
+	</tutorials>
+	<theme_items>
+		<theme_item name="marker_opacity" data_type="constant" type="int" default="70">
+			How strongly a marker is drawn, in percent from 0 to 100. Outside counts as the nearest end.
+		</theme_item>
+	</theme_items>
+</class>

@@ -6,7 +6,7 @@
 	<description>
 		An [AudioCommand] describes one audio action, such as playing a stream, toggling a soundboard pad, fading in ambience or jumping to a queue entry, as a resource. Run it with [method AudioMixerServer.execute], or collect many in an [AudioCommands] and register them with [method AudioMixerServer.register_commands], so they run by name ([method AudioMixerServer.execute_named]) or by group ([method AudioMixerServer.execute_group]). A sound designer or modder can then change what plays when by editing data instead of scripts.
 		A command can also run on audio players of the scene tree, with [method AudioStreamPlayerServer.execute] or with [method AudioStreamPlayer.execute] of one player. The first method lists what each command does with a player. A speaker runs only [constant COMMAND_SET_VOLUME], see [method AudioSpeaker.execute].
-		All stored properties are flat values (the stream is a path in [member stream_path], not an [AudioStream]), so a set of commands saves as [code].tres[/code], JSON, INI or CSV with one row per command. In text formats, [member command], [member fade_curve] and [member loop_mode] are written as names (for example [code]Toggle[/code], [code]Fade In[/code]); numbers are accepted when loading.
+		All stored properties are flat values (the stream is a path in [member stream_path], not an [AudioStream], and so is the transition in [member transition_path]), so a set of commands saves as [code].tres[/code], JSON, INI or CSV with one row per command. In text formats, [member command], [member fade_curve] and [member loop_mode] are written as names (for example [code]toggle[/code], [code]fade_in[/code]); the names of the Inspector, such as [code]Fade In[/code], and numbers are accepted when loading.
 		Each command uses only the properties it needs; the others are ignored:
 		- [constant COMMAND_PLAY]: [member stream_path] (empty: the queue entry at the cursor), [member position], [member loop_mode].
 		- [constant COMMAND_STOP]: [member fade_time].
@@ -26,6 +26,7 @@
 		- [constant COMMAND_STOP_ALL]: [member fade_time]; needs no [member channel].
 		- [constant COMMAND_RESTART_TRACK]: [member loop_mode].
 		- [constant COMMAND_FINISH_TRACK]: [member fade_time], [member loop_mode].
+		- [constant COMMAND_USE_TRANSITION]: [member stream_path] (required), [member transition_path] (empty: the player finds the transition itself). Unlike with [constant COMMAND_CROSS_FADE], a stream that already plays goes on and does not start again. A channel and a speaker have no transition: there it is an error, and nothing changes.
 		The Inspector shows only the properties that the chosen [member command] uses. The values of the hidden ones are still saved.
 		[codeblocks]
 		[gdscript]
@@ -91,6 +92,12 @@
 		</member>
 		<member name="stream_path" type="String" setter="set_stream_path" getter="get_stream_path" default="&quot;&quot;">
 			The path of the [AudioStream] to play, cross-fade to or enqueue. The stream is loaded on the first [method AudioMixerServer.execute] (see [method AudioCommands.preload_streams] to load it earlier) and freed when nothing plays it any more.
+		</member>
+		<member name="transition_path" type="String" setter="set_transition_path" getter="get_transition_path" default="&quot;&quot;">
+			The path of an [AudioStreamTransition] file for [constant COMMAND_USE_TRANSITION], as a [code]res://[/code] or a [code]uid://[/code] path. No other command reads it. The file is loaded when the command runs.
+			If empty, the player finds the transition itself, as [method AudioStreamPlayer.transition_to] with [code]null[/code]: in its lists, else a crossfade of one second.
+			A file that is missing or is no [AudioStreamTransition] gives an error when the command runs. Nothing changes then, and the stream that plays goes on.
+			In the Inspector, a file that is picked or dropped is saved as its [code]uid://[/code] path, which still loads after the file moved in the editor. A [code]res://[/code] path that was typed by hand does not follow.
 		</member>
 		<member name="volume_db" type="float" setter="set_volume_db" getter="get_volume_db" default="0.0">
 			The channel volume in dB for [constant COMMAND_SET_VOLUME], or the extra volume of a [constant COMMAND_PLAY_ONE_SHOT].
@@ -162,6 +169,9 @@
 		</constant>
 		<constant name="COMMAND_FINISH_TRACK" value="21" enum="Command">
 			Ends the current track; what comes then is as at its end. On a channel: the next queue entry, as at its end.
+		</constant>
+		<constant name="COMMAND_USE_TRANSITION" value="22" enum="Command">
+			Changes a player to [member stream_path] with the [AudioStreamTransition] at [member transition_path]. See [method AudioStreamPlayer.transition_to].
 		</constant>
 		<constant name="LOOP_MODE_CHANNEL" value="-1" enum="LoopMode">
 			Keeps the [member AudioMixerChannel.loop_current_entry] setting of the channel.

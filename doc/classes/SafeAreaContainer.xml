@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SafeAreaContainer" inherits="Container" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A container that keeps its children away from the notch, round corners and system bars of a phone.
+	</brief_description>
+	<description>
+		Put everything the player has to read or tap into it, and leave the background outside. Each child gets the whole free part, like in a [MarginContainer].
+		A side moves only as far as the container reaches into the covered strip. A dialog in the middle of the screen does not move, and a second container inside the first adds nothing.
+		The distances are those of the notch, round corners and visible system bars on Android and iOS, and of the notch on macOS if the window covers it. On all other platforms, in a window inside the game and in a [SubViewport] they are [code]0[/code]. A taskbar does not count. They are read again when the window is resized or moved and when the device is turned.
+		To try it without a phone, set [member ProjectSettings.debug/safe_area/test_margins]. The 2D editor shows the strip while the container is selected.
+		[codeblocks]
+		[gdscript]
+		@onready var safe: SafeAreaContainer = $Safe
+
+		func _ready() -&gt; void:
+			# The list may go down to the edge of the screen.
+			safe.safe_sides = SafeAreaContainer.SAFE_SIDE_LEFT | SafeAreaContainer.SAFE_SIDE_TOP | SafeAreaContainer.SAFE_SIDE_RIGHT
+		[/gdscript]
+		[csharp]
+		public override void _Ready()
+		{
+			// The list may go down to the edge of the screen.
+			var safe = GetNode&lt;SafeAreaContainer&gt;(path: "Safe");
+			safe.SafeSides = SafeAreaContainer.SafeSide.Left | SafeAreaContainer.SafeSide.Top | SafeAreaContainer.SafeSide.Right;
+		}
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] Use it without rotation and not inside a [ScrollContainer], because the distance would change while scrolling.
+	</description>
+	<tutorials>
+		<link title="Responsive layouts">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Responsive-Layouts</link>
+	</tutorials>
+	<methods>
+		<method name="get_safe_margin" qualifiers="const">
+			<return type="float" />
+			<param index="0" name="side" type="int" enum="Side" />
+			<description>
+				Returns the distance this container keeps at one [param side] now, in the units of controls. Use it for something that is not a child, such as a drawn line. It is [code]0[/code] in [method Node._ready], because the container has no size yet. Connect [signal Container.sort_children] to hear a new value.
+				An unknown side gives an error and returns [code]0[/code].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="safe_sides" type="int" setter="set_safe_sides" getter="get_safe_sides" enum="SafeAreaContainer.SafeSide" is_bitfield="true" default="15">
+			The sides that keep clear. Left is always the left edge of the screen, also in a language that is read from right to left. Bits that are no side are ignored.
+		</member>
+	</members>
+	<constants>
+		<constant name="SAFE_SIDE_LEFT" value="1" enum="SafeSide" is_bitfield="true">
+			Keep clear of the left edge.
+		</constant>
+		<constant name="SAFE_SIDE_TOP" value="2" enum="SafeSide" is_bitfield="true">
+			Keep clear of the top edge.
+		</constant>
+		<constant name="SAFE_SIDE_RIGHT" value="4" enum="SafeSide" is_bitfield="true">
+			Keep clear of the right edge.
+		</constant>
+		<constant name="SAFE_SIDE_BOTTOM" value="8" enum="SafeSide" is_bitfield="true">
+			Keep clear of the bottom edge.
+		</constant>
+	</constants>
+</class>

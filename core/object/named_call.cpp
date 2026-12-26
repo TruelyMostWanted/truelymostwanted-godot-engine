@@ -149,7 +149,8 @@ TypedArray<NamedCall> NamedCalls::get_calls() const {
 
 Error NamedCalls::run(Object *p_source) const {
 	Error err = OK;
-	for (const Variant &item : calls) {
+	const Array running = calls.duplicate(); // A function may change the list, that counts from the next run on.
+	for (const Variant &item : running) {
 		const Ref<NamedCall> call = item;
 		if (call.is_null()) {
 			continue;

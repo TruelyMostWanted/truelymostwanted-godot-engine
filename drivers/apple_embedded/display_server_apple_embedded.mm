@@ -35,6 +35,7 @@
 #include "core/io/file_access_pack.h"
 #include "core/os/os.h"
 #import "drivers/apple_embedded/apple_embedded.h"
+#import "drivers/apple_embedded/device_notifications_apple_embedded.h"
 #import "drivers/apple_embedded/godot_app_delegate_service_apple_embedded.h"
 #import "drivers/apple_embedded/godot_keyboard_input_view.h"
 #import "drivers/apple_embedded/godot_view_apple_embedded.h"
@@ -63,6 +64,7 @@ DisplayServerAppleEmbedded::DisplayServerAppleEmbedded(const String &p_rendering
 	if (tts_enabled) {
 		initialize_tts();
 	}
+	[[GDTDeviceNotifications sharedInstance] reportEarlyTap];
 	native_menu = memnew(NativeMenu);
 
 	bool has_made_render_compositor_current = false;
@@ -482,6 +484,42 @@ void DisplayServerAppleEmbedded::tts_stop() {
 	}
 	ERR_FAIL_NULL(tts);
 	[tts stopSpeaking];
+}
+
+bool DisplayServerAppleEmbedded::device_notification_is_supported() const {
+	return true;
+}
+
+bool DisplayServerAppleEmbedded::device_notification_is_scheduling_supported() const {
+	return true;
+}
+
+Error DisplayServerAppleEmbedded::device_notification_show(const DeviceNotification &p_notification) {
+	return [[GDTDeviceNotifications sharedInstance] show:p_notification];
+}
+
+Error DisplayServerAppleEmbedded::device_notification_schedule(const DeviceNotification &p_notification) {
+	return [[GDTDeviceNotifications sharedInstance] schedule:p_notification];
+}
+
+bool DisplayServerAppleEmbedded::device_notification_cancel(const String &p_id) {
+	return [[GDTDeviceNotifications sharedInstance] cancel:p_id];
+}
+
+void DisplayServerAppleEmbedded::device_notification_cancel_all() {
+	[[GDTDeviceNotifications sharedInstance] cancelAll];
+}
+
+LocalVector<DeviceNotification> DisplayServerAppleEmbedded::device_notification_get_scheduled() const {
+	return [[GDTDeviceNotifications sharedInstance] getScheduled];
+}
+
+DeviceNotificationServer::PermissionState DisplayServerAppleEmbedded::device_notification_get_permission_state() const {
+	return [[GDTDeviceNotifications sharedInstance] getPermissionState];
+}
+
+void DisplayServerAppleEmbedded::device_notification_request_permission() {
+	[[GDTDeviceNotifications sharedInstance] requestPermission];
 }
 
 bool DisplayServerAppleEmbedded::is_dark_mode_supported() const {

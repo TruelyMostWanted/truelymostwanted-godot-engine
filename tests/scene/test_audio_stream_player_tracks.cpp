@@ -313,6 +313,29 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] REQ-16: in a pause the calls co
 	memdelete(player);
 }
 
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] REQ-16: a call right after the pause waits too") {
+	SpeakerMixer mixer;
+	AudioStreamPlayer *player = add_player<AudioStreamPlayer>(make_playlist(4));
+	player->play();
+	SUBCASE("The first track was heard") {
+		run(mixer);
+	}
+	SUBCASE("Nothing was heard yet") {
+	}
+	player->set_stream_paused(true); // One more block is mixed to fade out.
+	player->play_next_track();
+	const TrackRecorder recorder(player);
+	run(mixer);
+	CHECK(player->get_current_track_index() == 0);
+	CHECK_FALSE(recorder.indices.has(1));
+
+	player->set_stream_paused(false);
+	run(mixer);
+	CHECK(player->get_current_track_index() == 1);
+	CHECK(recorder.indices.has(1));
+	memdelete(player);
+}
+
 TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] REQ-17: wrong input gives one error and changes nothing") {
 	SpeakerMixer mixer;
 	const Ref<AudioStreamPlaylist> playlist = make_playlist(4);
@@ -455,7 +478,9 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] REQ-21: forward from the last t
 	run(mixer);
 	SIGNAL_CHECK_FALSE("finished"); // Still fades out.
 	run(mixer, 0.3);
-	SIGNAL_CHECK("finished", Array({ Array() }));
+	Array emissions;
+	emissions.push_back(Array()); // `Array({ Array() })` would be an empty array.
+	SIGNAL_CHECK("finished", emissions);
 	CHECK_FALSE(player->is_playing());
 	SIGNAL_UNWATCH(player, "finished");
 	memdelete(player);

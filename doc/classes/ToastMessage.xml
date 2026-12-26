@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ToastMessage" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		One short message for the player: text, look, time and priority.
+	</brief_description>
+	<description>
+		Use it if a toast needs more than one line of text. For a plain text, [method ToastServer.push_text] creates it for you.
+		[b]As a file:[/b] save it as [code].tres[/code] and send it from several scripts. All of them use the same object, so call [method Resource.duplicate] before you change one.
+		[b]While it shows:[/b] a change of text, title, icon, color or kind is visible at once. A new [member duration] or [member persistent] starts its time again. A new [member priority] changes its place in the queue.
+		[b]Translation:[/b] [member title] and [member text] go through the translations of the game when they are shown, like the text of a [Label]. For a text with numbers, use [method Object.tr] yourself.
+		[b]Plain text:[/b] markup is not read, so a player name with brackets does no harm.
+		Change a toast that shows on the main thread. From another thread, create a new one and send it.
+		[codeblocks]
+		[gdscript]
+		func warn_storage(places: int) -&gt; void:
+			var toast := ToastMessage.new()
+			toast.title = "Storage almost full"
+			toast.text = "Only %d of 100 places are free." % places
+			toast.kind = ToastMessage.KIND_WARNING
+			toast.duration = TimeSpan.from_seconds(6)
+			ToastServer.push_toast(toast)
+		[/gdscript]
+		[csharp]
+		public void WarnStorage(int places)
+		{
+			var toast = new ToastMessage
+			{
+				Title = "Storage almost full",
+				Text = $"Only {places} of 100 places are free.",
+				Kind = ToastMessage.KindEnum.Warning,
+				Duration = Godot.TimeSpan.FromSeconds(seconds: 6),
+			};
+			ToastServer.PushToast(toast: toast);
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="color" type="Color" setter="set_color" getter="get_color" default="Color(0, 0, 0, 0)">
+			Color of the stripe and of the icon of the kind. A transparent color means the color of the kind in the theme. High contrast colors of the player win over it.
+		</member>
+		<member name="duration" type="TimeSpan" setter="set_duration" getter="get_duration" default="TimeSpan(0, 0, 0, 0, 0)">
+			How long the toast is on the screen. 0 means [member ToastServer.default_duration]. A negative duration gives an error and changes nothing.
+		</member>
+		<member name="icon" type="Texture2D" setter="set_icon" getter="get_icon">
+			Picture in front of the text. It keeps its own colors. With [code]null[/code], the theme gives the icon of the kind.
+		</member>
+		<member name="kind" type="int" setter="set_kind" getter="get_kind" enum="ToastMessage.Kind" default="0">
+			Sets color and icon, and how a screen reader speaks. It does not change the [member priority]. An unknown number gives an error and changes nothing.
+		</member>
+		<member name="persistent" type="bool" setter="set_persistent" getter="is_persistent" default="false">
+			If [code]true[/code], the toast stays until a script or the player closes it. [member duration] does not count then. It takes a place all the time, so use it for one state such as "Connection lost".
+		</member>
+		<member name="priority" type="int" setter="set_priority" getter="get_priority" enum="ToastMessage.Priority" default="1">
+			Who comes first, see [ToastServer]. An unknown number gives an error and changes nothing.
+		</member>
+		<member name="text" type="String" setter="set_text" getter="get_text" default="&quot;&quot;">
+			The message. It wraps and ends with dots after [theme_item ToastView.max_text_lines] lines. It can be empty if there is a [member title]. Without both, [method ToastServer.push_toast] gives an error. If both become empty while it shows, the toast is closed.
+		</member>
+		<member name="title" type="String" setter="set_title" getter="get_title" default="&quot;&quot;">
+			A line above the text, or empty. It does not wrap and ends with dots if it is too long.
+		</member>
+	</members>
+	<constants>
+		<constant name="KIND_INFO" value="0" enum="Kind">
+			Something happened, such as "Rain tomorrow".
+		</constant>
+		<constant name="KIND_SUCCESS" value="1" enum="Kind">
+			Something worked, such as "Game saved".
+		</constant>
+		<constant name="KIND_WARNING" value="2" enum="Kind">
+			Something may go wrong soon.
+		</constant>
+		<constant name="KIND_ERROR" value="3" enum="Kind">
+			Something went wrong. A screen reader says it at once.
+		</constant>
+		<constant name="KIND_MAX" value="4" enum="Kind">
+			Represents the size of the [enum Kind] enum.
+		</constant>
+		<constant name="PRIORITY_LOW" value="0" enum="Priority">
+			Comes last and is dropped first.
+		</constant>
+		<constant name="PRIORITY_NORMAL" value="1" enum="Priority">
+			The usual case.
+		</constant>
+		<constant name="PRIORITY_HIGH" value="2" enum="Priority">
+			Comes first. If all places are taken, a less important toast makes room.
+		</constant>
+		<constant name="PRIORITY_MAX" value="3" enum="Priority">
+			Represents the size of the [enum Priority] enum.
+		</constant>
+	</constants>
+</class>

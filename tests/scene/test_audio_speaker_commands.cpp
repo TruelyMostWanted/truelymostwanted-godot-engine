@@ -176,7 +176,7 @@ void check_other_commands() {
 	SpeakerNode<T> scene;
 	T *speaker = scene.speaker;
 	speaker->set_volume_db(-5);
-	for (int i = 0; i <= int(AudioCommand::COMMAND_FINISH_TRACK); i++) {
+	for (int i = 0; i <= int(AudioCommand::COMMAND_USE_TRANSITION); i++) {
 		const AudioCommand::Command type = AudioCommand::Command(i);
 		if (type == AudioCommand::COMMAND_SET_VOLUME) {
 			continue;
@@ -190,7 +190,7 @@ void check_other_commands() {
 	}
 }
 
-TEST_CASE("[SceneTree][Audio][AudioSpeakerCommands] REQ-14: Every other command changes nothing and names the player of the bus") {
+TEST_CASE("[SceneTree][Audio][AudioSpeakerCommands] REQ-14, REQ-33: Every other command changes nothing and names the player of the bus") {
 	SUBCASE("AudioSpeaker") {
 		check_other_commands<AudioSpeaker>();
 	}

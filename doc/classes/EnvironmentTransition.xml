@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="EnvironmentTransition" inherits="Resource" api_type="core" keywords="fade, blend, fog, light, mood" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Says how long and with which curve one [Environment] changes into another.
+	</brief_description>
+	<description>
+		Give it to [method WorldEnvironment.transition_to] when the look of the world changes over time, for example 3 seconds into a city. It does not know the two looks or how far a change is, so many changes can use the same file. A change without one takes 1 second and is even.
+		The three values are read when a change starts. Later edits count from the next change on.
+		[codeblock]
+		var into_cave := EnvironmentTransition.new()
+		into_cave.duration = 2.0
+		into_cave.curve = Tween.TRANS_SINE
+		into_cave.ease = Tween.EASE_OUT
+		$WorldEnvironment.transition_to(preload("res://looks/cave.tres"), into_cave)
+		[/codeblock]
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="curve" type="int" setter="set_curve" getter="get_curve" enum="Tween.TransitionType" default="0">
+			How the weight of a change moves from 0 (the old look) to 1 (the new look). With [constant Tween.TRANS_QUAD] and [constant Tween.EASE_IN] it is 0.25 at half of the time.
+			[b]Note:[/b] [constant Tween.TRANS_ELASTIC], [constant Tween.TRANS_BACK] and [constant Tween.TRANS_SPRING] leave the range of 0 to 1. The weight is held at 0 and 1, so no value goes past one of the two looks.
+		</member>
+		<member name="duration" type="float" setter="set_duration" getter="get_duration" default="1.0">
+			Seconds from the old look to the new one. With [code]0.0[/code] the new look shows in the same frame. A negative time prints an error and changes nothing.
+		</member>
+		<member name="ease" type="int" setter="set_ease" getter="get_ease" enum="Tween.EaseType" default="2">
+			Where the [member curve] is slow: at the start, at the end, or both. With [constant Tween.TRANS_LINEAR] it changes nothing.
+		</member>
+	</members>
+</class>

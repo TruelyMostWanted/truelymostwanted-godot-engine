@@ -37,6 +37,7 @@ TEST_FORCE_LINK(test_audio_stream_player_transitions)
 #include "core/io/file_access.h"
 #include "core/io/resource_saver.h"
 #include "core/io/resource_uid.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/templates/safe_refcount.h"
 #include "scene/2d/audio_stream_player_2d.h"
@@ -739,6 +740,27 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] transition_to: the old stream e
 	memdelete(player);
 }
 
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] transition_to: an old stream that ends during a crossfade is let go at once (REQ-14, REQ-24)") {
+	SpeakerMixer mixer;
+	Ref<AudioStreamWAV> calm = make_wav(0.05);
+	Ref<AudioStreamWAV> fight = make_wav(10.0);
+	AudioStreamPlayer *player = make_player<AudioStreamPlayer>(calm);
+	player->play();
+	const Ref<AudioStreamPlayback> calm_playback = player->get_stream_playback();
+
+	player->transition_to(fight, make_transition(AudioStreamTransition::MODE_CROSSFADE, 100.0f, 0.5f));
+	frame(0.6);
+	CHECK(player->get_fade_gain() == doctest::Approx(1.0));
+	CHECK(player->is_fading()); // The old stream still plays.
+	REQUIRE(mix_to_end(mixer, calm_playback));
+	frame(0.1);
+	CHECK_FALSE(player->is_fading()); // Long before the end of its fade out.
+	CHECK(player->is_playing());
+	CHECK(player->get_stream() == fight);
+
+	memdelete(player);
+}
+
 TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] transition_to: a new stream shorter than its fade in ends as always, and the old one stops too (REQ-10, REQ-16)") {
 	SpeakerMixer mixer;
 	Ref<AudioStreamWAV> calm = make_wav(10.0);
@@ -1002,6 +1024,108 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayer3D] transition_to: the old stream
 		CHECK(expected[i] > 0.001f);
 		CHECK(peaks[i] == doctest::Approx(expected[i]).epsilon(0.02));
 	}
+}
+#endif // _3D_DISABLED
+
+// Keeps what plays when the signal comes, then starts the next change.
+template <typename T>
+static void change_in_handler(T *p_player, const Ref<AudioStream> &p_stream, const Ref<AudioStreamTransition> &p_transition, Array r_playbacks) {
+	r_playbacks.push_back(p_player->has_stream_playback() ? p_player->get_stream_playback() : Ref<AudioStreamPlayback>());
+	p_player->transition_to(p_stream, p_transition);
+}
+
+// `p_frame` is the frame in which the player works. 2D and 3D start a stream one frame after the call.
+template <typename T>
+static void check_change_in_handler(void (*p_frame)(double), bool p_starts_at_once) {
+	SpeakerMixer mixer;
+	Ref<AudioStreamWAV> fight = make_wav(60.0);
+	Ref<AudioStreamWAV> boss = make_wav(60.0);
+	const Ref<AudioStreamTransition> linear = make_transition(AudioStreamTransition::MODE_CROSSFADE);
+	const Ref<AudioStreamTransition> out_in = make_transition(AudioStreamTransition::MODE_FADE_OUT_IN);
+	Array playbacks;
+
+	SUBCASE("During a change") {
+		T *player = make_player<T>(make_wav(60.0));
+		player->play();
+		p_frame(0.1);
+		SIGNAL_WATCH(player, "finished");
+		const Callable handler = callable_mp_static(&change_in_handler<T>).bind(player, boss, linear, playbacks);
+		bool is_fight_active = true;
+
+		SUBCASE("fade_finished, after a crossfade") {
+			player->connect("fade_finished", handler, Object::CONNECT_ONE_SHOT);
+			player->transition_to(fight, linear);
+		}
+		SUBCASE("stream_changed, in a fade out and in") {
+			player->connect("stream_changed", handler.unbind(1), Object::CONNECT_ONE_SHOT);
+			player->transition_to(fight, out_in);
+			is_fight_active = p_starts_at_once; // In 2D and 3D the handler comes before its start, so it never starts.
+		}
+
+		p_frame(1.1);
+		REQUIRE(playbacks.size() == 1);
+		const Ref<AudioStreamPlayback> fight_playback = playbacks[0];
+		CHECK(player->is_playing());
+		CHECK(player->get_stream() == boss);
+		SIGNAL_CHECK_FALSE("finished");
+		REQUIRE(player->has_stream_playback());
+		const Ref<AudioStreamPlayback> boss_playback = player->get_stream_playback();
+		CHECK(boss_playback != fight_playback);
+
+		p_frame(0.5);
+		CHECK(is_active(boss_playback));
+		CHECK(is_active(fight_playback) == is_fight_active);
+		CHECK(player->get_fade_gain() == doctest::Approx(0.5));
+		p_frame(0.6);
+		CHECK(is_active(boss_playback));
+		CHECK_FALSE(is_active(fight_playback));
+		CHECK_FALSE(player->is_fading());
+		SIGNAL_CHECK_FALSE("finished");
+
+		SIGNAL_UNWATCH(player, "finished");
+		memdelete(player);
+	}
+
+	SUBCASE("finished, the new stream fades in without a wait") {
+		T *player = make_player<T>(make_wav(0.05));
+		player->play();
+		p_frame(0.01);
+		REQUIRE(mix_to_end(mixer, player->get_stream_playback()));
+		SIGNAL_WATCH(player, "finished");
+		player->connect("finished", callable_mp_static(&change_in_handler<T>).bind(player, boss, out_in, playbacks), Object::CONNECT_ONE_SHOT);
+
+		p_frame(0.1);
+		REQUIRE(playbacks.size() == 1);
+		CHECK(player->is_playing());
+		CHECK(player->get_stream() == boss);
+		CHECK(player->get_fade_gain() == doctest::Approx(0.0));
+		SIGNAL_CHECK("finished", one_emission()); // Only for the old stream.
+		REQUIRE(player->has_stream_playback());
+
+		p_frame(0.5);
+		CHECK(is_active(player->get_stream_playback()));
+		CHECK(player->get_fade_gain() == doctest::Approx(0.5));
+		p_frame(0.6);
+		CHECK(player->get_fade_gain() == doctest::Approx(1.0));
+		CHECK_FALSE(player->is_fading());
+		SIGNAL_CHECK_FALSE("finished");
+
+		SIGNAL_UNWATCH(player, "finished");
+		memdelete(player);
+	}
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] transition_to: a signal handler starts the next change (REQ-10, REQ-15, REQ-16)") {
+	check_change_in_handler<AudioStreamPlayer>(frame, true);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayer2D] transition_to: a signal handler starts the next change (REQ-10, REQ-15, REQ-16, REQ-17)") {
+	check_change_in_handler<AudioStreamPlayer2D>(physics_frame, false);
+}
+
+#ifndef _3D_DISABLED
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayer3D] transition_to: a signal handler starts the next change (REQ-10, REQ-15, REQ-16, REQ-17)") {
+	check_change_in_handler<AudioStreamPlayer3D>(physics_frame, false);
 }
 #endif // _3D_DISABLED
 

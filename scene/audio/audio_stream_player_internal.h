@@ -48,6 +48,8 @@ struct AudioFrame;
 class AudioStreamPlayerInternal : public Object {
 	GDCLASS(AudioStreamPlayerInternal, Object);
 
+	friend class AudioSpectrumTexture; // Reads the playbacks.
+
 private:
 	struct ParameterData {
 		StringName path;
@@ -203,8 +205,8 @@ public:
 	// What a player must be like for the command. Completes "a player that ...".
 	static String get_command_need(const AudioCommand &p_command);
 	bool takes_command_stream(const AudioCommand &p_command);
-	// `p_stream` is the loaded `stream_path` or null. Returns whether the player could do it.
-	bool run_command(const AudioCommand &p_command, const Ref<AudioStream> &p_stream);
+	// `p_stream` and `p_transition` are the loaded `stream_path` and `transition_path` or null. Returns whether the player could do it.
+	bool run_command(const AudioCommand &p_command, const Ref<AudioStream> &p_stream, const Ref<AudioStreamTransition> &p_transition);
 
 	AudioStreamPlayerInternal(Node *p_node, const Callable &p_play_callable, const Callable &p_stop_callable, bool p_physical);
 };

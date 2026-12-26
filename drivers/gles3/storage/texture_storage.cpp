@@ -1314,6 +1314,10 @@ void TextureStorage::texture_2d_update(RID p_texture, const Ref<Image> &p_image,
 #ifdef TOOLS_ENABLED
 	tex->image_cache_2d.unref();
 #endif
+
+	// Fork (#3083): 2D lights and decals show the new pixels, as after a blit.
+	texture_atlas_mark_draw_on_texture(p_texture);
+	decal_atlas_mark_draw_on_texture(p_texture);
 }
 
 void TextureStorage::texture_3d_update(RID p_texture, const Vector<Ref<Image>> &p_data) {
@@ -1527,6 +1531,7 @@ void TextureStorage::texture_drawable_blit_rect(const TypedArray<RID> &p_texture
 	i = 0;
 	while (i < p_textures.size()) {
 		texture_atlas_mark_draw_on_texture(p_textures[i]);
+		decal_atlas_mark_draw_on_texture(p_textures[i]); // Fork (#3083).
 		i += 1;
 	}
 	// Reset to system FBO
@@ -2712,6 +2717,7 @@ void TextureStorage::update_decal_atlas() {
 	}
 
 	decal_atlas.dirty = false;
+	decal_atlas.draw_dirty = false;
 
 	if (decal_atlas.texture != 0) {
 		GLES3::Utilities::get_singleton()->texture_free_data(decal_atlas.texture);
@@ -2870,6 +2876,7 @@ void TextureStorage::update_decal_atlas() {
 			glActiveTexture(GL_TEXTURE0);
 			glBindTexture(GL_TEXTURE_2D, src_tex->tex_id);
 			copy_effects->copy_to_rect(t->uv_rect);
+			t->drawn = false;
 		}
 	}
 	glBindFramebuffer(GL_FRAMEBUFFER, GLES3::TextureStorage::system_fbo);
@@ -2877,6 +2884,40 @@ void TextureStorage::update_decal_atlas() {
 	glBindTexture(GL_TEXTURE_2D, decal_atlas.texture);
 	glGenerateMipmap(GL_TEXTURE_2D);
 	decal_atlas_set_filter(decal_atlas.filter_state, true);
+	glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+// Fork (#3083): copies only the textures with new pixels, the atlas itself stays.
+void TextureStorage::decal_atlas_redraw_textures() {
+	if (decal_atlas.dirty || !decal_atlas.draw_dirty) {
+		return; // A dirty atlas is built again anyway.
+	}
+
+	decal_atlas.draw_dirty = false;
+
+	if (decal_atlas.texture == 0) {
+		return; // The atlas could not be created, which was already reported.
+	}
+
+	CopyEffects *copy_effects = CopyEffects::get_singleton();
+	ERR_FAIL_NULL(copy_effects);
+
+	glBindFramebuffer(GL_FRAMEBUFFER, decal_atlas.framebuffer);
+	glViewport(0, 0, decal_atlas.size.width, decal_atlas.size.height);
+	glDisable(GL_BLEND);
+	glActiveTexture(GL_TEXTURE0);
+
+	for (KeyValue<RID, DecalAtlas::Texture> &E : decal_atlas.textures) {
+		if (E.value.drawn) {
+			glBindTexture(GL_TEXTURE_2D, get_texture(E.key)->tex_id);
+			copy_effects->copy_to_rect(E.value.uv_rect);
+			E.value.drawn = false;
+		}
+	}
+	glBindFramebuffer(GL_FRAMEBUFFER, GLES3::TextureStorage::system_fbo);
+
+	glBindTexture(GL_TEXTURE_2D, decal_atlas.texture);
+	glGenerateMipmap(GL_TEXTURE_2D);
 	glBindTexture(GL_TEXTURE_2D, 0);
 }
 
@@ -2985,6 +3026,18 @@ void TextureStorage::texture_remove_from_decal_atlas(RID p_texture, bool p_panor
 void TextureStorage::decal_atlas_mark_dirty_on_texture(RID p_texture) {
 	if (decal_atlas.textures.has(p_texture)) {
 		decal_atlas.dirty = true; // Mark it dirty since it was most likely modified.
+	}
+}
+
+void TextureStorage::decal_atlas_mark_draw_on_texture(RID p_texture) {
+	if (decal_atlas.dirty) {
+		return; // Don't mess with it while it's dirty anyway.
+	}
+
+	DecalAtlas::Texture *t = decal_atlas.textures.getptr(p_texture);
+	if (t) {
+		t->drawn = true;
+		decal_atlas.draw_dirty = true;
 	}
 }
 

@@ -274,6 +274,7 @@ public:
 	virtual void update_layout(EditorDock::DockLayout p_layout, int p_slot) override;
 
 	virtual void edit(ObjectID p_tile_map_layer_id) override;
+	void select_cells(const TypedArray<Vector2i> &p_cells);
 
 	TileMapLayerEditorTilesPlugin();
 };
@@ -495,6 +496,7 @@ public:
 
 	void edit(Object *p_tile_map_layer);
 	void set_show_layer_selector(bool p_show_layer_selector);
+	void select_cells(const TypedArray<Vector2i> &p_cells); // truely-godot-engine: from the row of a tile in Cell Statistics (#2729).
 
 	TileMapLayerEditor();
 	~TileMapLayerEditor();

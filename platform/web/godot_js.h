@@ -96,6 +96,7 @@ extern double godot_js_display_pixel_ratio_get();
 extern void godot_js_display_alert(const char *p_text);
 extern int godot_js_display_touchscreen_is_available();
 extern int godot_js_display_is_swap_ok_cancel();
+extern int godot_js_display_is_dark_mode();
 extern void godot_js_display_setup_canvas(int p_width, int p_height, int p_fullscreen, int p_hidpi);
 
 // Display canvas
@@ -129,6 +130,7 @@ extern int godot_js_display_cursor_is_locked();
 extern void godot_js_display_fullscreen_cb(void (*p_callback)(int p_fullscreen));
 extern void godot_js_display_window_blur_cb(void (*p_callback)());
 extern void godot_js_display_visibility_cb(void (*p_callback)(int p_hidden));
+extern void godot_js_display_dark_mode_cb(void (*p_callback)());
 extern void godot_js_display_notification_cb(void (*p_callback)(int p_notification), int p_enter, int p_exit, int p_in, int p_out);
 
 // Display Virtual Keyboard

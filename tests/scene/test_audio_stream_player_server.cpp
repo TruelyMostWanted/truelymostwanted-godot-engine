@@ -65,6 +65,7 @@ TEST_FORCE_LINK(test_audio_stream_player_server)
 #include "scene/gui/line_edit.h"
 #include "scene/gui/texture_rect.h"
 #include "scene/gui/tree.h"
+#include "scene/main/timer.h"
 #include "scene/resources/image_texture.h"
 #include "scene/resources/theme.h"
 #endif // TOOLS_ENABLED
@@ -1718,8 +1719,12 @@ TEST_CASE("[SceneTree][AudioPlayersDebuggerPanel] REQ-20: An empty list says why
 	tab.panel->set_state(PlayersTab::make_rows(), 7);
 	tab.type("Musik");
 	CHECK(tab.empty->is_visible());
-	CHECK(tab.empty->get_text() == String(U"No player or stream contains \u201CMusik\u201D."));
+	CHECK(tab.empty->get_text() == String(U"No playing player or stream contains \u201CMusik\u201D."));
 	CHECK(tab.count->get_text() == "0 of 7 players");
+	tab.playing_only->set_pressed(false);
+	CHECK(tab.empty->get_text() == String(U"No player or stream contains \u201CMusik\u201D."));
+	tab.playing_only->set_pressed(true);
+	CHECK(tab.empty->get_text() == String(U"No playing player or stream contains \u201CMusik\u201D."));
 
 	tab.type("");
 	tab.panel->set_state(PlayersTab::make_rows().slice(5), 2);
@@ -1838,6 +1843,25 @@ TEST_CASE("[SceneTree][AudioPlayersDebuggerPanel] REQ-21: The tab waits for the 
 	CHECK_MESSAGE(tab.panel->begin_request(5500), "The next game does not wait for the answer of the last one.");
 }
 
+TEST_CASE("[SceneTree][AudioPlayersDebuggerPanel] REQ-21: A hidden tab asks nothing") {
+	PlayersTab tab;
+	const TypedArray<Node> timers = tab.panel->find_children("*", "Timer", false, false);
+	REQUIRE(timers.size() == 1);
+	Timer *timer = Object::cast_to<Timer>(timers[0]);
+	REQUIRE(tab.panel->is_visible_in_tree());
+
+	// Without a game the tab does not start its timer itself. Every request comes from a turn of this timer.
+	timer->start();
+	timer->emit_signal(SNAME("timeout"));
+	CHECK_FALSE(timer->is_stopped());
+	tab.panel->hide();
+	CHECK(timer->is_stopped());
+
+	timer->start();
+	timer->emit_signal(SNAME("timeout"));
+	CHECK_MESSAGE(timer->is_stopped(), "A turn of a hidden tab ends the timer before it asks.");
+}
+
 TEST_CASE("[SceneTree][AudioPlayersDebuggerPanel] REQ-20: The sizes of the mockup") {
 	PlayersTab tab;
 	tab.panel->set_size(Size2(1036, 300) * EDSCALE);
@@ -1847,6 +1871,19 @@ TEST_CASE("[SceneTree][AudioPlayersDebuggerPanel] REQ-20: The sizes of the mocku
 	for (int column = 1; column < 6; column++) {
 		CHECK(tab.tree->get_column_width(column) == int(widths[column] * EDSCALE));
 	}
+}
+
+TEST_CASE("[SceneTree][AudioPlayersDebuggerPanel] REQ-20: The path of a player fits into the smallest column") {
+	PlayersTab tab;
+	tab.panel->set_state(PlayersTab::make_rows(), 7);
+	TreeItem *fridge = tab.get_item(2);
+	REQUIRE(fridge->get_text(0) == "/root/Level/House/Fridge");
+
+	fridge->set_text_overrun_behavior(0, TextServer::OVERRUN_NO_TRIMMING); // The minimum size has the whole text only without trimming.
+	const int indent = tab.tree->get_theme_constant("item_margin") + tab.tree->get_theme_constant("h_separation");
+	const int needed = indent + int(Math::ceil(fridge->get_minimum_size(0).width));
+	CHECK(needed > indent + 100); // The text is measured, not only the icon.
+	CHECK(tab.tree->get_column_minimum_width(0) >= needed);
 }
 #endif // TOOLS_ENABLED
 #endif // DEBUG_ENABLED

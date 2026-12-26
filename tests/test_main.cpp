@@ -210,7 +210,9 @@ struct GodotTestCaseListener : public doctest::IReporter {
 			ThemeDB::get_singleton()->initialize_theme();
 
 #ifndef PHYSICS_3D_DISABLED
-			physics_server_3d = PhysicsServer3DManager::get_singleton()->new_default_server();
+			// The default is Godot Physics, a test for the other engine has the tag [Jolt].
+			PhysicsServer3DManager *physics_manager_3d = PhysicsServer3DManager::get_singleton();
+			physics_server_3d = name.contains("[Jolt]") ? physics_manager_3d->new_server(PhysicsServer3DManager::JOLT_PHYSICS_NAME) : physics_manager_3d->new_default_server();
 			if (!physics_server_3d) {
 				physics_server_3d = memnew(PhysicsServer3DDummy);
 			}

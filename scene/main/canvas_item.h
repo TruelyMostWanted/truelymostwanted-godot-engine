@@ -126,6 +126,7 @@ private:
 	bool notify_local_transform = false;
 	bool notify_transform = false;
 	bool hide_clip_children = false;
+	uint32_t open_draw_batches = 0; // Starts without an end in the current drawing.
 #ifdef TOOLS_ENABLED
 	mutable HashMap<StringName, StringName> instance_parameter_cache;
 #endif
@@ -363,6 +364,9 @@ public:
 	void draw_set_transform_matrix(const Transform2D &p_matrix);
 	void draw_animation_slice(double p_animation_length, double p_slice_begin, double p_slice_end, double p_offset = 0);
 	void draw_end_animation();
+
+	void draw_batch_start();
+	void draw_batch_end();
 
 	static CanvasItem *get_current_item_drawn();
 
