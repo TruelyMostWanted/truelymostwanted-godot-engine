@@ -34,6 +34,7 @@ import org.godotengine.godot.gl.GodotRenderer;
 import org.godotengine.godot.io.directory.DirectoryAccessHandler;
 import org.godotengine.godot.io.file.FileAccessHandler;
 import org.godotengine.godot.nativeapi.GodotNativeBridge;
+import org.godotengine.godot.notifications.GodotDeviceNotifications;
 import org.godotengine.godot.tts.GodotTTS;
 import org.godotengine.godot.utils.GodotNetUtils;
 import org.godotengine.godot.variant.Callable;
@@ -79,7 +80,7 @@ public class GodotLib {
 	 * Invoked on the GL thread to complete setup for the Godot native layer logic.
 	 * @param p_cmdline Command line arguments used to configure Godot native layer components.
 	 */
-	public static native boolean setup(String[] p_cmdline, GodotTTS tts);
+	public static native boolean setup(String[] p_cmdline, GodotTTS tts, GodotDeviceNotifications deviceNotifications);
 
 	/**
 	 * Invoked on the GL thread when the underlying Android surface has changed size.
@@ -111,6 +112,17 @@ public class GodotLib {
 	 * TTS callback.
 	 */
 	public static native void ttsCallback(int event, long id, int pos);
+
+	/**
+	 * Invoked on the render thread when the player tapped a message of `DeviceNotificationServer`.
+	 * @param id Name of the message
+	 */
+	public static native void deviceNotificationOpened(String id);
+
+	/**
+	 * Invoked on the render thread with the answer to a question of `DeviceNotificationServer`.
+	 */
+	public static native void deviceNotificationPermissionAnswered(boolean granted);
 
 	/**
 	 * Accesskit.

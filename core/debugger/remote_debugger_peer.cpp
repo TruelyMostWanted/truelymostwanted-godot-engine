@@ -38,11 +38,12 @@
 #include "core/os/os.h"
 
 bool RemoteDebuggerPeerTCP::is_peer_connected() {
-	return connected;
+	return connected.is_set();
 }
 
 bool RemoteDebuggerPeerTCP::has_message() {
-	return in_queue.size() > 0;
+	MutexLock lock(mutex); // Truely: the thread adds messages at the same time.
+	return !in_queue.is_empty();
 }
 
 Array RemoteDebuggerPeerTCP::get_message() {
@@ -53,6 +54,11 @@ Array RemoteDebuggerPeerTCP::get_message() {
 	Array out = E->get();
 	in_queue.pop_front();
 	return out;
+}
+
+bool RemoteDebuggerPeerTCP::can_put_message() {
+	MutexLock lock(mutex);
+	return out_queue.size() < max_queued_messages;
 }
 
 Error RemoteDebuggerPeerTCP::put_message(const Array &p_arr) {
@@ -70,9 +76,10 @@ int RemoteDebuggerPeerTCP::get_max_message_size() const {
 }
 
 void RemoteDebuggerPeerTCP::close() {
-	running = false;
+	running.clear();
 	if (thread.is_started()) {
 		thread.wait_to_finish();
+		_send_rest();
 	}
 	tcp_client->disconnect_from_host();
 	out_buf.clear();
@@ -89,8 +96,8 @@ RemoteDebuggerPeerTCP::RemoteDebuggerPeerTCP(Ref<StreamPeerSocket> p_stream) :
 		RemoteDebuggerPeerTCP() {
 	DEV_ASSERT(p_stream.is_valid());
 	tcp_client = p_stream;
-	connected = true;
-	running = true;
+	connected.set();
+	running.set();
 	thread.start(_thread_func, this);
 }
 
@@ -126,13 +133,33 @@ void RemoteDebuggerPeerTCP::_write_out() {
 	}
 }
 
+bool RemoteDebuggerPeerTCP::_has_rest() {
+	MutexLock lock(mutex);
+	return out_left > 0 || !out_queue.is_empty();
+}
+
+// The thread has ended, but messages of the last moment may still wait, for example the result of the last unit test.
+void RemoteDebuggerPeerTCP::_send_rest() {
+	const uint64_t max_wait_usec = 1000000; // The other side may have stopped reading.
+	const uint64_t begin_usec = OS::get_singleton()->get_ticks_usec();
+	while (connected.is_set() && _has_rest() && OS::get_singleton()->get_ticks_usec() - begin_usec < max_wait_usec) {
+		_poll();
+		if (_has_rest()) {
+			OS::get_singleton()->delay_usec(1000);
+		}
+	}
+}
+
 void RemoteDebuggerPeerTCP::_read_in() {
 	while (tcp_client->get_status() == StreamPeerTCP::STATUS_CONNECTED && tcp_client->wait(NetSocket::POLL_TYPE_IN) == OK) {
 		uint8_t *buf = in_buf.ptrw();
 		Error err = OK;
 		if (in_left <= 0) {
-			if (in_queue.size() > max_queued_messages) {
-				break; // Too many messages already in queue.
+			{
+				MutexLock lock(mutex); // Truely: the main thread takes messages at the same time.
+				if (in_queue.size() > max_queued_messages) {
+					break; // Too many messages already in queue.
+				}
 			}
 			if (tcp_client->get_available_bytes() < 4) {
 				break; // Need 4 more bytes.
@@ -197,7 +224,7 @@ void RemoteDebuggerPeerTCP::_thread_func(void *p_ud) {
 	// Update in time for 144hz monitors
 	const uint64_t min_tick = 6900;
 	RemoteDebuggerPeerTCP *peer = static_cast<RemoteDebuggerPeerTCP *>(p_ud);
-	while (peer->running && peer->is_peer_connected()) {
+	while (peer->running.is_set() && peer->is_peer_connected()) {
 		uint64_t ticks_usec = OS::get_singleton()->get_ticks_usec();
 		peer->_poll();
 		if (!peer->is_peer_connected()) {
@@ -216,10 +243,10 @@ void RemoteDebuggerPeerTCP::poll() {
 
 void RemoteDebuggerPeerTCP::_poll() {
 	tcp_client->poll();
-	if (connected) {
+	if (connected.is_set()) {
 		_write_out();
 		_read_in();
-		connected = tcp_client->get_status() == StreamPeerTCP::STATUS_CONNECTED;
+		connected.set_to(tcp_client->get_status() == StreamPeerTCP::STATUS_CONNECTED);
 	}
 }
 

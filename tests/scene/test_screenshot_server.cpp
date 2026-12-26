@@ -36,6 +36,8 @@ TEST_FORCE_LINK(test_screenshot_server)
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/object/callable_mp.h"
+#include "scene/main/screenshot_overlay_server.h"
 #include "scene/main/screenshot_server.h"
 #include "tests/test_utils.h"
 
@@ -109,6 +111,127 @@ TEST_CASE("[ScreenshotServer] Saving in every format, never overwriting") {
 	dir->remove(second);
 	ProjectSettings::get_singleton()->set_setting("display/screenshots/folder", old_folder);
 	ProjectSettings::get_singleton()->set_setting("display/screenshots/file_name", "Screenshot {year}-{month}-{day} {hour}-{minute}-{second}");
+}
+
+// Saves into a folder of its own, and sets the settings and the overlay back.
+class ScopedOverlay {
+	Variant old_folder = GLOBAL_GET("display/screenshots/folder");
+	Variant old_file_name = GLOBAL_GET("display/screenshots/file_name");
+	Variant old_format = GLOBAL_GET("display/screenshots/format");
+	String old_text = ScreenshotOverlayServer::get_singleton()->get_text();
+	Vector<String> paths;
+
+public:
+	ScopedOverlay(const String &p_text) {
+		ProjectSettings::get_singleton()->set_setting("display/screenshots/folder", TestUtils::get_temp_path("screenshots_overlay_test"));
+		ProjectSettings::get_singleton()->set_setting("display/screenshots/file_name", "{unix} {second} {millisecond}");
+		ScreenshotOverlayServer::get_singleton()->set_enabled(true);
+		ScreenshotOverlayServer::get_singleton()->set_text(p_text);
+	}
+	String save(const Ref<Image> &p_image, double p_unix_time) {
+		const String path = ScreenshotServer::get_singleton()->save_taken_image(p_image, p_unix_time);
+		if (!path.is_empty()) {
+			paths.push_back(path);
+		}
+		return path;
+	}
+	~ScopedOverlay() {
+		for (const String &path : paths) {
+			DirAccess::remove_absolute(path);
+		}
+		ProjectSettings::get_singleton()->set_setting("display/screenshots/folder", old_folder);
+		ProjectSettings::get_singleton()->set_setting("display/screenshots/file_name", old_file_name);
+		ProjectSettings::get_singleton()->set_setting("display/screenshots/format", old_format);
+		ScreenshotOverlayServer::get_singleton()->set_enabled(false);
+		ScreenshotOverlayServer::get_singleton()->set_text(old_text);
+	}
+};
+
+static Ref<Image> _make_picture(int p_width, int p_height) {
+	Ref<Image> image = Image::create_empty(p_width, p_height, false, Image::FORMAT_RGB8);
+	image->fill(Color(0.2, 0.6, 1.0));
+	return image;
+}
+
+static Ref<Image> saved_image;
+
+static void _keep_saved_image(const String &p_path, const Ref<Image> &p_image) {
+	saved_image = p_image;
+}
+
+TEST_CASE("[ScreenshotServer] REQ-1 and REQ-8: Only a picture that is taken gets the lines of the overlay") {
+	if (!Image::save_png_func) {
+		return;
+	}
+	const Ref<Image> clean = _make_picture(320, 180);
+	ScopedOverlay overlay("Farm");
+	ScreenshotServer *server = ScreenshotServer::get_singleton();
+
+	const Callable keep = callable_mp_static(&_keep_saved_image);
+	server->connect("screenshot_saved", keep);
+	const Ref<Image> image = clean->duplicate();
+	const String path = overlay.save(image, 1793862189.0425);
+	server->disconnect("screenshot_saved", keep);
+	REQUIRE(!path.is_empty());
+	const Ref<Image> loaded = Image::load_from_file(path);
+	REQUIRE(loaded.is_valid());
+	CHECK(loaded->get_data() != clean->get_data());
+	CHECK_MESSAGE(saved_image == image, "The signal has the picture with the lines.");
+	CHECK(saved_image->get_data() == loaded->get_data());
+	saved_image.unref();
+
+	// Capturing and saving in two calls stays clean.
+	const String clean_path = path.get_base_dir().path_join("clean.png");
+	const Ref<Image> by_hand = clean->duplicate();
+	CHECK(server->save_screenshot(by_hand, clean_path) == clean_path);
+	CHECK(Image::load_from_file(clean_path)->get_data() == clean->get_data());
+	DirAccess::remove_absolute(clean_path);
+
+	ScreenshotOverlayServer::get_singleton()->set_enabled(false);
+	const String off_path = overlay.save(clean->duplicate(), 1793862190.0);
+	CHECK_MESSAGE(Image::load_from_file(off_path)->get_data() == clean->get_data(), "Off: the file is as before.");
+}
+
+TEST_CASE("[ScreenshotServer] REQ-15: Picture and file name show the same time") {
+	if (!Image::save_png_func) {
+		return;
+	}
+	ScopedOverlay overlay("{unix} {second} {millisecond}");
+	const double unix_time = 1793862189.0425;
+	const String path = overlay.save(_make_picture(320, 180), unix_time);
+	CHECK(path.get_file() == "1793862189 09 042.png");
+	CHECK_MESSAGE(overlay.save(_make_picture(320, 180), unix_time).get_file() == "1793862189 09 042 (2).png", "Nothing is overwritten.");
+
+	const Ref<Image> expected = _make_picture(320, 180);
+	ScreenshotOverlayServer::get_singleton()->set_text("1793862189 09 042");
+	REQUIRE(ScreenshotOverlayServer::get_singleton()->draw_overlay(expected) == OK);
+	CHECK(Image::load_from_file(path)->get_data() == expected->get_data());
+}
+
+TEST_CASE("[ScreenshotServer] REQ-19 and REQ-20: Lines in every format, a picture without lines is saved, too") {
+	ScopedOverlay overlay("Farm");
+	for (const char *format : { "png", "jpg", "webp" }) {
+		const bool available = (String(format) == "png" && Image::save_png_func) ||
+				(String(format) == "jpg" && Image::save_jpg_func) ||
+				(String(format) == "webp" && Image::save_webp_func);
+		if (!available) {
+			continue;
+		}
+		ProjectSettings::get_singleton()->set_setting("display/screenshots/format", format);
+		const String path = overlay.save(_make_picture(320, 180), 1793862189.0);
+		REQUIRE_MESSAGE(!path.is_empty(), format);
+		CHECK(path.get_extension() == format);
+		const Ref<Image> loaded = Image::load_from_file(path);
+		REQUIRE(loaded.is_valid());
+		CHECK(loaded->get_size() == Size2i(320, 180));
+		CHECK_MESSAGE(loaded->get_pixel(6, 180 - 6).b < 0.5f, "The box is dark.");
+		CHECK(loaded->get_pixel(300, 10).b > 0.9f);
+
+		ERR_PRINT_OFF; // 64 x 64 is too small for text.
+		const String small_path = overlay.save(_make_picture(64, 64), 1793862190.0);
+		ERR_PRINT_ON;
+		CHECK_MESSAGE(!small_path.is_empty(), format);
+	}
 }
 
 } // namespace TestScreenshotServer

@@ -892,6 +892,8 @@ public:
 		MethodInfo info;
 		LambdaNode *source_lambda = nullptr;
 		LocalVector<Variant> default_arg_values;
+		AnnotationNode *test_annotation = nullptr; // Only set by a valid `@test`.
+		String test_name;
 
 		int header_end_line = 0;
 		int header_end_column = 0;
@@ -1627,6 +1629,7 @@ private:
 	bool warning_ignore_annotation(AnnotationNode *p_annotation, Node *p_target, ClassNode *p_class);
 	bool warning_ignore_region_annotations(AnnotationNode *p_annotation, Node *p_target, ClassNode *p_class);
 	bool rpc_annotation(AnnotationNode *p_annotation, Node *p_target, ClassNode *p_class);
+	bool test_annotation(AnnotationNode *p_annotation, Node *p_target, ClassNode *p_class);
 	// Statements.
 	Node *parse_statement();
 	VariableNode *parse_variable(bool p_is_static);

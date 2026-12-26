@@ -35,6 +35,7 @@
 #include "core/core_globals.h"
 #include "core/crypto/crypto.h"
 #include "core/debugger/engine_debugger.h"
+#include "core/debugger/script_debugger.h"
 #include "core/extension/extension_api_dump.h"
 #include "core/extension/gdextension_interface_dump.gen.h"
 #include "core/extension/gdextension_interface_header_generator.h"
@@ -76,20 +77,25 @@
 #include "main/performance.h"
 #include "main/performance_recorder.h"
 #include "main/splash.gen.h"
+#include "scene/debugger/test_runner.h"
 #include "scene/main/achievements_server.h"
 #include "scene/main/application_server.h"
 #include "scene/main/scene_tree.h"
+#include "scene/main/screenshot_overlay_server.h"
 #include "scene/main/statistics_server.h"
 #include "scene/main/time_server.h"
+#include "scene/main/toast_server.h"
 #include "scene/main/transition_screen.h"
 #include "scene/main/window.h"
 #include "scene/property_list_helper.h"
 #include "scene/register_scene_types.h"
+#include "scene/resources/color_token_theme.h"
 #include "scene/resources/packed_scene.h"
 #include "scene/theme/theme_db.h"
 #include "servers/audio/audio_driver_dummy.h"
 #include "servers/audio/audio_server.h"
 #include "servers/camera/camera_server.h"
+#include "servers/color_tokens/color_token_server.h"
 #include "servers/display/accessibility_server.h"
 #include "servers/display/display_server.h"
 #include "servers/movie_writer/movie_writer.h"
@@ -240,6 +246,7 @@ static String locale;
 static String log_file;
 static bool show_help = false;
 static uint64_t quit_after = 0;
+static bool run_tests = false; // `--run-tests`; always false in release exports.
 static String record_performance_path;
 static String record_performance_profile;
 static String record_performance_budget;
@@ -300,6 +307,8 @@ static bool debug_navigation = false;
 static bool debug_avoidance = false;
 static bool debug_canvas_item_redraw = false;
 static bool debug_mute_audio = false;
+static Vector<String> test_filters; // `--test-filter`
+static String test_list_path; // `--test-list`
 #endif
 static int max_fps = -1;
 static double cmdline_time_scale = 1.0; // `--time-scale`, for EngineSettingsServer.
@@ -657,6 +666,10 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("--debug-stringnames", "Print all StringName allocations to stdout when the engine quits.\n", CLI_OPTION_AVAILABILITY_TEMPLATE_DEBUG);
 	print_help_option("--debug-canvas-item-redraw", "Display a rectangle each time a canvas item requests a redraw (useful to troubleshoot low processor mode).\n", CLI_OPTION_AVAILABILITY_TEMPLATE_DEBUG);
 	print_help_option("--debug-mute-audio", "Mute all audio output when running the scene.\n", CLI_OPTION_AVAILABILITY_TEMPLATE_DEBUG);
+	print_help_option("--run-tests", "Run all tests of the project and quit. Autoloads are loaded, the main scene is not.\n", CLI_OPTION_AVAILABILITY_TEMPLATE_DEBUG);
+	print_help_option("", "The exit code is 0 if at least one test ran and all passed, else 1.\n");
+	print_help_option("--test-filter <text>", "Run only tests whose name or place (res://player.gd::_test_armor) contains the text (use with --run-tests).\n", CLI_OPTION_AVAILABILITY_TEMPLATE_DEBUG);
+	print_help_option("", "May be given several times: one match is enough.\n");
 #endif
 	print_help_option("--max-fps <fps>", "Set a maximum number of frames per second rendered (can be used to limit power usage). A value of 0 results in unlimited framerate.\n");
 	print_help_option("--frame-delay <ms>", "Simulate high CPU load (delay each frame by <ms> milliseconds). Do not use as a FPS limiter; use --max-fps instead.\n");
@@ -906,6 +919,9 @@ void Main::test_cleanup() {
 	}
 	if (EventServer::get_singleton()) {
 		EventServer::get_singleton()->finish(); // Truely (#921): listeners reference scripts.
+	}
+	if (ScreenshotOverlayServer::get_singleton()) {
+		ScreenshotOverlayServer::get_singleton()->finish(); // Truely (#959): methods of lines and the scene reference scripts.
 	}
 	if (CommandServer::get_singleton()) {
 		CommandServer::get_singleton()->finish(); // Truely (#646): registered commands may hold script resources.
@@ -1976,6 +1992,24 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 			StringName::set_debug_stringnames(true);
 		} else if (arg == "--debug-mute-audio") {
 			debug_mute_audio = true;
+		} else if (arg == "--run-tests") {
+			run_tests = true;
+		} else if (arg == "--test-filter") {
+			if (N && !N->get().is_empty() && !N->get().begins_with("--") && N->get() != "++") {
+				test_filters.push_back(N->get());
+				N = N->next();
+			} else {
+				OS::get_singleton()->print("Error: Missing text after --test-filter.\n");
+				goto error;
+			}
+		} else if (arg == "--test-list") { // not exposed to user
+			if (N) {
+				test_list_path = N->get();
+				N = N->next();
+			} else {
+				OS::get_singleton()->print("Error: Missing file after --test-list.\n");
+				goto error;
+			}
 #endif // defined(DEBUG_ENABLED)
 #if defined(TOOLS_ENABLED) && (defined(WINDOWS_ENABLED) || defined(LINUXBSD_ENABLED))
 		} else if (arg == "--test-rd-support") {
@@ -2166,6 +2200,14 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 #endif
 
 #ifdef DEBUG_ENABLED
+	if (!test_filters.is_empty() && !run_tests) {
+		OS::get_singleton()->print("Error: --test-filter needs --run-tests.\n");
+		goto error;
+	}
+	if (run_tests) {
+		ignore_error_breaks = true; // A failed test does not stop the run, a breakpoint does.
+	}
+
 	// Network file system needs to be configured before globals, since globals are based on the
 	// 'project.godot' file which will only be available through the network if this is enabled
 	if (!remotefs.is_empty()) {
@@ -2261,6 +2303,17 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 	if (!project_manager && !editor) {
 		// If we didn't find a project, we fall back to the project manager.
 		project_manager = !found_project && !cmdline_tool;
+	}
+
+	if (run_tests && (editor || cmdline_tool)) {
+		// These never start the game, so no test would run.
+		OS::get_singleton()->print("Error: --run-tests cannot be used together with the editor or a command line tool such as --import.\n");
+		goto error;
+	}
+	if (run_tests && project_manager) {
+		// The project list would stay open, and a build server would wait forever.
+		OS::get_singleton()->print("Error: --run-tests needs a project. Add --path <folder>.\n");
+		goto error;
 	}
 
 	{
@@ -2442,6 +2495,9 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 		}
 #endif
 	});
+	if (EngineDebugger::is_active()) {
+		EngineDebugger::get_script_debugger()->set_test_run(run_tests);
+	}
 #if MACOS_ENABLED
 	if (display_driver == EMBEDDED_DISPLAY_DRIVER && !EngineDebugger::get_singleton()) {
 		OS::get_singleton()->print("Error: Connection to debug server failed. Aborting.\n");
@@ -2486,7 +2542,7 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 		OS::get_singleton()->add_logger(memnew(RotatedFileLogger(base_path, max_files)));
 	}
 
-	if (main_args.is_empty() && String(GLOBAL_GET("application/run/main_scene")) == "") {
+	if (!run_tests && main_args.is_empty() && String(GLOBAL_GET("application/run/main_scene")) == "") {
 #ifdef TOOLS_ENABLED
 		if (!editor && !project_manager) {
 #endif
@@ -4114,6 +4170,12 @@ Error Main::setup2(bool p_show_boot_logo) {
 	theme_db->initialize_theme();
 	audio_server->load_default_bus_layout();
 
+	if (!project_manager) {
+		// Truely (#938): the colors of `gui/colors/tokens`, also in the editor. Before the settings of the player, which
+		// can choose another look.
+		ColorTokenServer::get_singleton()->start();
+	}
+
 	if (!editor && !project_manager) { // Player settings, phase 2: all servers and script languages exist.
 		SettingsServerManager::get_singleton()->startup(SettingsServer::APPLY_PHASE_SERVERS);
 	}
@@ -4141,6 +4203,13 @@ Error Main::setup2(bool p_show_boot_logo) {
 		// If running on editor, don't load the textures because the editor
 		// may want to import them first. Editor will reload those later.
 		rendering_server->global_shader_parameters_load_settings(!editor);
+		// Truely (#938): the player can have other colors than the project.
+		ColorTokenServer::get_singleton()->update_shader_parameters();
+		// Loaded before the default theme and the colors. Built now, it is right in the first _ready().
+		const Ref<ColorTokenTheme> project_theme = theme_db->get_project_theme();
+		if (project_theme.is_valid()) {
+			project_theme->update();
+		}
 	}
 
 	OS::get_singleton()->benchmark_end_measure("Startup", "Finalize Setup");
@@ -4609,6 +4678,10 @@ int Main::start() {
 
 #endif // TOOLS_ENABLED
 
+	if (run_tests && (!script.is_empty() || !main_loop_type.is_empty() || !game_path.is_empty())) {
+		ERR_FAIL_V_MSG(EXIT_FAILURE, "--run-tests cannot be used together with --script, --main-loop or a scene.");
+	}
+
 #if defined(OVERRIDE_PATH_ENABLED)
 #ifndef TOOLS_ENABLED
 	bool disable_override = GLOBAL_GET("application/config/disable_project_settings_override");
@@ -4624,7 +4697,7 @@ int Main::start() {
 	main_loop_type = String();
 #endif // defined(OVERRIDE_PATH_ENABLED)
 
-	if (script.is_empty() && game_path.is_empty()) {
+	if (!run_tests && script.is_empty() && game_path.is_empty()) {
 		const String main_scene = GLOBAL_GET("application/run/main_scene");
 		if (main_scene.begins_with("uid://")) {
 			ResourceUID::ID id = ResourceUID::get_singleton()->text_to_id(main_scene);
@@ -4649,7 +4722,7 @@ int Main::start() {
 	}
 
 #ifdef TOOLS_ENABLED
-	if (!editor && !project_manager && !cmdline_tool && script.is_empty() && game_path.is_empty()) {
+	if (!run_tests && !editor && !project_manager && !cmdline_tool && script.is_empty() && game_path.is_empty()) {
 		// If we end up here, it means we didn't manage to detect what we want to run.
 		// Let's throw an error gently. The code leading to this is pretty brittle so
 		// this might end up triggered by valid usage, in which case we'll have to
@@ -4695,7 +4768,9 @@ int Main::start() {
 			String script_path = ScriptServer::get_global_class_path(main_loop_type);
 			Ref<Script> script_res = ResourceLoader::load(script_path);
 			if (script_res.is_null()) {
-				OS::get_singleton()->alert("Error: Could not load MainLoop script type: " + main_loop_type);
+				if (!run_tests) { // The dialog would wait for a click.
+					OS::get_singleton()->alert("Error: Could not load MainLoop script type: " + main_loop_type);
+				}
 				ERR_FAIL_V_MSG(EXIT_FAILURE, vformat("Could not load global class %s.", main_loop_type));
 			}
 			StringName script_base = script_res->get_instance_base_type();
@@ -4703,7 +4778,9 @@ int Main::start() {
 			MainLoop *script_loop = Object::cast_to<MainLoop>(obj);
 			if (!script_loop) {
 				memdelete(obj);
-				OS::get_singleton()->alert("Error: Invalid MainLoop script base type: " + script_base);
+				if (!run_tests) { // The dialog would wait for a click.
+					OS::get_singleton()->alert("Error: Invalid MainLoop script base type: " + script_base);
+				}
 				ERR_FAIL_V_MSG(EXIT_FAILURE, vformat("The global class %s does not inherit from SceneTree or MainLoop.", main_loop_type));
 			}
 			script_loop->set_script(script_res);
@@ -4717,6 +4794,7 @@ int Main::start() {
 
 	if (!main_loop) {
 		if (!ClassDB::class_exists(main_loop_type)) {
+			ERR_FAIL_COND_V_MSG(run_tests, EXIT_FAILURE, "MainLoop type doesn't exist: " + main_loop_type); // The dialog would wait for a click.
 			OS::get_singleton()->alert("Error: MainLoop type doesn't exist: " + main_loop_type);
 			return EXIT_FAILURE;
 		} else {
@@ -4734,6 +4812,7 @@ int Main::start() {
 	OS::get_singleton()->set_main_loop(main_loop);
 
 	SceneTree *sml = Object::cast_to<SceneTree>(main_loop);
+	ERR_FAIL_COND_V_MSG(run_tests && sml == nullptr, EXIT_FAILURE, "--run-tests needs a SceneTree, but \"application/run/main_loop_type\" is another main loop.");
 	if (sml) {
 #ifdef DEBUG_ENABLED
 		if (debug_collisions) {
@@ -4810,7 +4889,7 @@ int Main::start() {
 			UserValuesServer::get_singleton()->start();
 			// Truely (#790): the clocks of `time/clocks`, before the autoloads.
 			TimeServer::get_singleton()->start();
-			if (!game_path.is_empty() || !script.is_empty()) {
+			if (run_tests || !game_path.is_empty() || !script.is_empty()) {
 				//autoload
 				OS::get_singleton()->benchmark_begin_measure("Startup", "Load Autoloads");
 				HashMap<StringName, ProjectSettings::AutoloadInfo> autoloads(ProjectSettings::get_singleton()->get_autoload_list());
@@ -5121,6 +5200,12 @@ int Main::start() {
 				}
 			}
 
+#ifdef DEBUG_ENABLED
+			if (run_tests) {
+				sml->get_root()->add_child(memnew(TestRunner(test_filters, "res://", test_list_path)));
+			}
+#endif
+
 			OS::get_singleton()->benchmark_end_measure("Startup", "Load Game");
 		}
 
@@ -5400,6 +5485,12 @@ bool Main::iteration() {
 	NavigationServer3D::get_singleton()->process(process_step * time_scale);
 #endif // NAVIGATION_3D_DISABLED
 
+	// Truely (#938): a change of the colors reaches the game before this frame is drawn, queue_redraw() included.
+	GodotProfileZoneGrouped(_profile_zone, "ColorTokenServer::flush");
+	if (ColorTokenServer::get_singleton()->flush()) {
+		message_queue->flush();
+	}
+
 	GodotProfileZoneGrouped(_profile_zone, "RenderingServer::sync");
 	RenderingServer::get_singleton()->sync(); //sync if still drawing from previous frames.
 
@@ -5452,6 +5543,10 @@ bool Main::iteration() {
 	}
 	if (AchievementsServer::get_singleton()) {
 		AchievementsServer::get_singleton()->process(); // Truely (#652, #659).
+	}
+	// Truely (#2569): places the toasts and emits their signals. Real time: a paused game and the time scale change nothing.
+	if (ToastServer::get_singleton()) {
+		ToastServer::get_singleton()->process(ticks_elapsed);
 	}
 	// Truely (#759): saves changed user values at the end of the frame.
 	if (UserValuesServer::get_singleton()) {
@@ -5596,6 +5691,9 @@ void Main::cleanup(bool p_force) {
 	if (SettingsServerManager::get_singleton()) {
 		SettingsServerManager::get_singleton()->finish();
 	}
+	if (ToastServer::get_singleton()) {
+		ToastServer::get_singleton()->finish(); // Truely (#2569): frees the toasts before the script languages go.
+	}
 	if (AchievementsServer::get_singleton()) {
 		AchievementsServer::get_singleton()->finish(); // Truely (#652, #659): saves the unlock state on quit, before the statistics.
 	}
@@ -5635,6 +5733,9 @@ void Main::cleanup(bool p_force) {
 	}
 	if (EventServer::get_singleton()) {
 		EventServer::get_singleton()->finish(); // Truely (#921): listeners reference scripts.
+	}
+	if (ScreenshotOverlayServer::get_singleton()) {
+		ScreenshotOverlayServer::get_singleton()->finish(); // Truely (#959): methods of lines and the scene reference scripts.
 	}
 	if (CommandServer::get_singleton()) {
 		CommandServer::get_singleton()->finish(); // Truely (#646): registered commands may hold script resources.
