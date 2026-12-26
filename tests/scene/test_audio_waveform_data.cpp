@@ -125,7 +125,138 @@ TEST_CASE("[Audio][AudioWaveformData] A listener sees is_ready() when the queue 
 	CHECK(emitted_while_ready == ROUNDS);
 }
 
+static Ref<AudioWaveformData> last_reference;
+static bool alive_after_last_reference = false;
+
+// The main thread frees the playback right before it emits `generated`: here, that also drops the last reference to the data.
+class LastReferencePlayback : public AudioStreamPlayback {
+	GDSOFTCLASS(LastReferencePlayback, AudioStreamPlayback);
+
+public:
+	virtual void start(double p_from_pos = 0.0) override {}
+	virtual void stop() override {}
+	virtual int mix(AudioFrame *p_buffer, float p_rate_scale, int p_frames) override { return 0; }
+
+	~LastReferencePlayback() {
+		const ObjectID data_id = last_reference->get_instance_id();
+		last_reference.unref();
+		alive_after_last_reference = ObjectDB::get_instance(data_id) != nullptr;
+	}
+};
+
+// Never done within the test: 10 minutes, and a millisecond for each block.
+class SlowPlayback : public AudioStreamPlayback {
+	GDSOFTCLASS(SlowPlayback, AudioStreamPlayback);
+
+public:
+	static inline SafeNumeric<int> mixed_blocks{ 0 };
+
+	virtual void start(double p_from_pos = 0.0) override {}
+	virtual void stop() override {}
+	virtual int mix(AudioFrame *p_buffer, float p_rate_scale, int p_frames) override {
+		mixed_blocks.increment();
+		OS::get_singleton()->delay_usec(1000);
+		return 0;
+	}
+};
+
+template <typename T>
+class PlaybackStream : public AudioStream {
+	GDSOFTCLASS(PlaybackStream, AudioStream);
+
+	double length = 0.0;
+
+public:
+	virtual Ref<AudioStreamPlayback> instantiate_playback() override { return memnew(T); }
+	virtual double get_length() const override { return length; }
+
+	PlaybackStream(double p_length) :
+			length(p_length) {}
+};
+
+TEST_CASE("[Audio][AudioWaveformData] The data lives until generated is emitted, also when its last reference goes meanwhile") {
+	const Ref<AudioStream> stream = memnew(PlaybackStream<LastReferencePlayback>(0.01));
+	emitted = 0;
+	emitted_while_ready = 0;
+	alive_after_last_reference = false;
+	last_reference = AudioWaveformData::create(stream);
+	REQUIRE(last_reference.is_valid());
+	const ObjectID data_id = last_reference->get_instance_id();
+	last_reference->connect("generated", callable_mp_static(&_on_generated).bind(data_id));
+	REQUIRE(_spin_until_ready(last_reference));
+
+	MessageQueue::get_singleton()->flush();
+	CHECK(last_reference.is_null());
+	CHECK(alive_after_last_reference);
+	CHECK(emitted == 1);
+	CHECK(emitted_while_ready == 1);
+	CHECK_MESSAGE(ObjectDB::get_instance(data_id) == nullptr, "The queue does not keep it any longer.");
+}
+
 #ifdef THREADS_ENABLED
+TEST_CASE("[Audio][AudioWaveformData] Dropping the last reference stops the generation") {
+	const Ref<AudioStream> stream = memnew(PlaybackStream<SlowPlayback>(600.0));
+	emitted = 0;
+	SlowPlayback::mixed_blocks.set(0);
+	Ref<AudioWaveformData> data = AudioWaveformData::create(stream);
+	REQUIRE(data.is_valid());
+	data->connect("generated", callable_mp_static(&_on_generated).bind(data->get_instance_id()));
+	const uint64_t until = OS::get_singleton()->get_ticks_msec() + 10000;
+	while (SlowPlayback::mixed_blocks.get() == 0 && OS::get_singleton()->get_ticks_msec() < until) {
+		MessageQueue::get_singleton()->flush();
+	}
+	REQUIRE(SlowPlayback::mixed_blocks.get() > 0);
+	REQUIRE_FALSE(data->is_ready());
+
+	const ObjectID data_id = data->get_instance_id();
+	data.unref();
+	CHECK(ObjectDB::get_instance(data_id) == nullptr);
+	const int mixed_blocks = SlowPlayback::mixed_blocks.get();
+	OS::get_singleton()->delay_usec(20000);
+	CHECK(SlowPlayback::mixed_blocks.get() == mixed_blocks);
+	MessageQueue::get_singleton()->flush();
+	CHECK(emitted == 0);
+}
+
+struct DropOnThread {
+	static constexpr int ROUNDS = 500;
+
+	Ref<AudioStreamWAV> stream;
+	SafeNumeric<int> ready_count;
+	SafeFlag done;
+
+	static void run(void *p_userdata) {
+		DropOnThread *self = static_cast<DropOnThread *>(p_userdata);
+		for (int i = 0; i < ROUNDS; i++) {
+			Ref<AudioWaveformData> data = AudioWaveformData::create(self->stream);
+			data->connect("generated", callable_mp_static(&_on_generated).bind(data->get_instance_id()));
+			if (_spin_until_ready(data)) {
+				self->ready_count.increment();
+			}
+			data.unref();
+		}
+		self->done.set();
+	}
+};
+
+// Without a sanitizer, a crash here is only likely when the data can be freed too early, not certain.
+TEST_CASE("[Audio][AudioWaveformData] The last reference goes on another thread while the main thread runs the queue") {
+	DropOnThread drops;
+	drops.stream = _make_short_stream();
+	emitted = 0;
+	emitted_while_ready = 0;
+	Thread thread;
+	thread.start(&DropOnThread::run, &drops);
+	while (!drops.done.is_set()) {
+		MessageQueue::get_singleton()->flush();
+	}
+	thread.wait_to_finish();
+	MessageQueue::get_singleton()->flush();
+	CHECK(drops.ready_count.get() == DropOnThread::ROUNDS);
+	CHECK(emitted <= DropOnThread::ROUNDS); // Not emitted for data that was gone before its turn.
+	CHECK_MESSAGE(emitted_while_ready == emitted, "Whoever hears the signal finds the data alive.");
+}
+
 struct CreateOnThread {
 	Ref<AudioStreamWAV> stream;
 	Ref<AudioWaveformData> data;

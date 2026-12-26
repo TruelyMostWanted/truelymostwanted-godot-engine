@@ -166,6 +166,7 @@ private:
 
 	void _create_view(Viewport *p_viewport);
 	void _free_view();
+	void _update_view_colors(const Viewport *p_viewport);
 	bool _update_view();
 	void _request_picture(uint64_t p_time_usec);
 	void _await_view(bool p_read);
@@ -218,6 +219,9 @@ public:
 
 	// For `ClipWriter::Settings`: 0 if the clip gets no sound.
 	static int get_sound_mix_rate(ClipRecordingOptions::Format p_format, bool p_record_audio);
+
+	// Asks the renderer: a window with HDR output is drawn with HDR 2D too, but its property `use_hdr_2d` stays off.
+	static bool is_drawn_with_hdr_2d(const Viewport *p_viewport);
 
 	// Even numbers, never larger than the view. Zero if the view has no size.
 	static Size2i get_clip_size(const Size2i &p_source, ClipRecordingOptions::Format p_format, int p_max_height);

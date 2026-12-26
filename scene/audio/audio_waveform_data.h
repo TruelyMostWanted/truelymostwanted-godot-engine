@@ -42,9 +42,23 @@
 class AudioWaveformData : public RefCounted {
 	GDCLASS(AudioWaveformData, RefCounted);
 
+	// What the message queue holds instead of the data. It does not keep the data alive, but knows safely whether it still is.
+	// `ObjectDB::get_ref()` is not enough: another thread can free the data between its lookup and its reference.
+	class Link : public RefCounted {
+		GDSOFTCLASS(Link, RefCounted);
+
+		Mutex mutex;
+		AudioWaveformData *data = nullptr;
+
+	public:
+		void set_data(AudioWaveformData *p_data);
+		Ref<AudioWaveformData> get_data(); // Null if the last reference is gone.
+	};
+
 	static constexpr int CHUNK_FRAMES = 4096;
 	static constexpr uint64_t SLICE_USEC = 4000;
 
+	Ref<Link> link;
 	Ref<AudioStream> stream;
 	Ref<AudioStreamPlayback> playback;
 	// Per peak: left min, left max, right min, right max; signed, -127..127 maps to -1..1.
@@ -68,6 +82,7 @@ class AudioWaveformData : public RefCounted {
 	static void _generate_task(void *p_userdata);
 	bool _generate_chunk();
 	void _finish();
+	static void _emit_generated_if_alive(const Ref<RefCounted> &p_link);
 	void _emit_generated();
 	void _process_slice();
 	void _start();
@@ -92,5 +107,6 @@ public:
 	float get_channel_max(int p_channel, float p_from, float p_to) const;
 	float get_rms(int p_channel, float p_from, float p_to) const;
 
+	AudioWaveformData();
 	~AudioWaveformData();
 };

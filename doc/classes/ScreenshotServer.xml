@@ -41,6 +41,7 @@
 			<param index="0" name="viewport" type="Viewport" default="null" />
 			<description>
 				Returns the last rendered frame of [param viewport] as an [Image], or of the main window if [param viewport] is [code]null[/code]. Works for [Window] and [SubViewport] (a [SubViewport] is only rendered while its [member SubViewport.render_target_update_mode] allows it). Returns [code]null[/code] with an error if there is no image.
+				With [member Viewport.use_hdr_2d] the image already has the sRGB colors of the screen, so do not call [method Image.linear_to_srgb] on it.
 			</description>
 		</method>
 		<method name="make_screenshot_path" qualifiers="const">
