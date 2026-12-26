@@ -96,8 +96,8 @@ static Color _get_shown_color(const EnvironmentBlend &p_blend) {
 TEST_CASE("[SceneTree][EnvironmentTransition] user_files_unchanged_check") {
 	const Ref<Environment> gray = _make_sky_look();
 	const Ref<Environment> blue = _make_sky_look();
-	const Ref<Sky> grey_sky = grey->get_sky();
-	const Ref<Material> grey_material = grey_sky->get_material();
+	const Ref<Sky> gray_sky = gray->get_sky();
+	const Ref<Material> gray_material = gray_sky->get_material();
 	const Ref<Material> blue_material = blue->get_sky()->get_material();
 
 	Window *root = SceneTree::get_singleton()->get_root();
@@ -115,7 +115,7 @@ TEST_CASE("[SceneTree][EnvironmentTransition] user_files_unchanged_check") {
 		world->transition_to(look);
 		for (int i = 0; i < 11; i++) {
 			CHECK_MESSAGE(second->find_world_3d()->get_environment() == gray, "The second world shows the gray look.");
-			CHECK_MESSAGE((gray->get_sky() == grey_sky && grey_sky->get_material() == grey_material), "The gray sky is untouched.");
+			CHECK_MESSAGE((gray->get_sky() == gray_sky && gray_sky->get_material() == gray_material), "The gray sky is untouched.");
 			SceneTree::get_singleton()->process(0.1);
 		}
 		CHECK_MESSAGE(root->get_world_3d()->get_environment() == look, "The look itself shows at the end.");
@@ -183,7 +183,7 @@ TEST_CASE("[SceneTree][EnvironmentTransition] color_to_sky_check") {
 	const Ref<Environment> blue = _make_sky_look();
 	EnvironmentBlend blend;
 
-	grey->set_ambient_light_sky_contribution(0.2);
+	gray->set_ambient_light_sky_contribution(0.2);
 	blend.start(gray, blue, _seconds(3.0));
 	_check_mix(blend, "Color to sky", gray, blue, 0.0);
 	CHECK_MESSAGE(blend.get_displayed_environment()->get_background() == Environment::BG_SKY, "The color shows as a sky.");
@@ -214,11 +214,11 @@ TEST_CASE("[SceneTree][EnvironmentTransition] color_to_sky_check") {
 TEST_CASE("[SceneTree][EnvironmentTransition] change_frame_cost_check") {
 	const Ref<Environment> gray = _make_sky_look();
 	const Ref<Environment> foggy = _make_sky_look();
-	foggy->set_sky(grey->get_sky());
+	foggy->set_sky(gray->get_sky());
 	EnvironmentBlend blend;
 	blend.start(gray, foggy, _seconds(3.0));
 	blend.advance(1.0, foggy);
-	CHECK_MESSAGE(blend.get_displayed_environment()->get_sky() == grey->get_sky(), "One sky in both looks is shown as it is.");
+	CHECK_MESSAGE(blend.get_displayed_environment()->get_sky() == gray->get_sky(), "One sky in both looks is shown as it is.");
 	CHECK_FALSE_MESSAGE(blend.get_sky_mix().is_shown, "Nothing is mixed.");
 }
 
