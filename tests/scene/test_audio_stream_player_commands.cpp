@@ -33,12 +33,17 @@
 TEST_FORCE_LINK(test_audio_stream_player_commands)
 
 #include "core/io/dir_access.h"
+#include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "scene/audio/audio_command.h"
+#include "scene/audio/audio_mixer_server.h"
 #include "scene/audio/audio_stream_player.h"
 #include "scene/audio/audio_stream_player_server.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "scene/resources/audio/audio_mixer_channel.h"
+#include "scene/resources/audio/audio_stream_transition.h"
+#include "scene/resources/audio/audio_stream_transitions.h"
 #include "scene/resources/audio/audio_stream_wav.h"
 #include "tests/audio_speaker_mixer.h"
 #include "tests/test_utils.h"
@@ -270,8 +275,8 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] REQ-11: A command that 
 	// Wrong values.
 	CHECK(player->execute(Ref<AudioCommand>()) == ERR_INVALID_PARAMETER);
 	CHECK(errors.take("The audio command is null."));
-	CHECK(player->execute(make_command(AudioCommand::Command(22))) == ERR_INVALID_PARAMETER);
-	CHECK(errors.take("'22' failed on the player 'Jukebox': 22 is not a valid command."));
+	CHECK(player->execute(make_command(AudioCommand::Command(23))) == ERR_INVALID_PARAMETER);
+	CHECK(errors.take("'23' failed on the player 'Jukebox': 23 is not a valid command."));
 	CHECK(player->execute(make_command(AudioCommand::COMMAND_CROSS_FADE)) == ERR_INVALID_PARAMETER);
 	CHECK(errors.take("'Cross Fade' failed on the player 'Jukebox': the command needs a stream_path."));
 	CHECK(player->execute(make_command(AudioCommand::COMMAND_SWITCH_TO_CLIP)) == ERR_INVALID_PARAMETER);
@@ -365,6 +370,260 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] REQ-19: Outside the tre
 	root->add_child(player);
 	CHECK_FALSE(player->has_stream_playback());
 	memdelete(player);
+}
+
+// Two songs and a transition as files, as "Use Transition" needs them.
+struct StationFiles {
+	const String calm = TestUtils::get_temp_path("player_commands_calm.wav");
+	const String rock = TestUtils::get_temp_path("player_commands_rock.wav");
+	const String change = TestUtils::get_temp_path("player_commands_change.tres"); // Fade out in, 1 s and 1 s.
+	const String missing = TestUtils::get_temp_path("player_commands_missing.tres");
+	Ref<AudioStream> calm_song;
+
+	StationFiles() {
+		CHECK(ResourceSaver::save(make_song(), calm) == OK);
+		CHECK(ResourceSaver::save(make_song(), rock) == OK);
+		Ref<AudioStreamTransition> transition;
+		transition.instantiate();
+		transition->set_mode(AudioStreamTransition::MODE_FADE_OUT_IN);
+		transition->set_fade_out_duration(1.0f);
+		transition->set_fade_in_duration(1.0f);
+		transition->set_curve(AudioMixerServer::FADE_CURVE_LINEAR);
+		CHECK(ResourceSaver::save(transition, change) == OK);
+		calm_song = ResourceLoader::load(calm);
+		CHECK(calm_song.is_valid());
+	}
+	~StationFiles() {
+		for (const String &path : { calm, rock, change }) {
+			DirAccess::remove_absolute(path);
+		}
+	}
+};
+
+static Ref<AudioCommand> make_use(const String &p_stream_path, const String &p_transition_path = String()) {
+	const Ref<AudioCommand> command = make_command(AudioCommand::COMMAND_USE_TRANSITION);
+	command->set_stream_path(p_stream_path);
+	command->set_transition_path(p_transition_path);
+	return command;
+}
+
+// Once on the player itself and once through the server, on every player that fits.
+template <typename T>
+static void check_use_transition() {
+	SpeakerMixer mixer;
+	const StationFiles files;
+	T *own = add_player<T>(files.calm_song, "Own");
+	T *kitchen = add_player<T>(files.calm_song, "RadioKitchen");
+	T *garden = add_player<T>(files.calm_song, "RadioGarden");
+	for (T *player : { own, kitchen, garden }) {
+		player->play();
+	}
+	run(mixer);
+
+	ErrorRecorder errors;
+	const Ref<AudioCommand> use = make_use(files.rock, files.change);
+	use->set_channel("Radio*");
+	CHECK(own->execute(use) == OK);
+	CHECK(AudioStreamPlayerServer::get_singleton()->execute(use) == OK);
+	run(mixer, 0.5);
+	for (T *player : { own, kitchen, garden }) {
+		CHECK(player->get_stream() == files.calm_song); // It still fades out.
+		CHECK(player->is_fading());
+		CHECK(player->get_fade_gain() < 0.6f);
+	}
+	run(mixer, 1.6);
+	for (T *player : { own, kitchen, garden }) {
+		CHECK(player->get_stream()->get_path() == files.rock);
+		CHECK(player->has_stream_playback());
+		CHECK(player->get_fade_gain() == doctest::Approx(1.0));
+	}
+	CHECK(errors.texts.is_empty());
+	for (T *player : { own, kitchen, garden }) {
+		memdelete(player);
+	}
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] REQ-24, REQ-32: Use Transition changes the stream of a player, also through the server") {
+	check_use_transition<AudioStreamPlayer>();
+}
+
+#ifndef _2D_DISABLED
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] REQ-24, REQ-32: Use Transition changes the stream of a 2D player, also through the server") {
+	check_use_transition<AudioStreamPlayer2D>();
+}
+#endif // _2D_DISABLED
+
+#ifndef _3D_DISABLED
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] REQ-24, REQ-32: Use Transition changes the stream of a 3D player, also through the server") {
+	check_use_transition<AudioStreamPlayer3D>();
+}
+#endif // _3D_DISABLED
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] REQ-25: Fade Out In with 1 s and 1 s: old song silent after 1 s, new one full after 2 s") {
+	SpeakerMixer mixer;
+	const StationFiles files;
+	SceneTree *tree = SceneTree::get_singleton();
+	AudioStreamPlayer *player = add_player<AudioStreamPlayer>(files.calm_song);
+	player->play();
+	run(mixer);
+	CHECK(player->execute(make_use(files.rock, files.change)) == OK);
+	tree->process(0.5);
+	CHECK(player->get_stream() == files.calm_song);
+	CHECK(player->get_fade_gain() == doctest::Approx(0.5));
+	tree->process(0.5);
+	CHECK(player->get_stream()->get_path() == files.rock);
+	CHECK(player->get_fade_gain() == doctest::Approx(0.0));
+	tree->process(0.5);
+	CHECK(player->get_fade_gain() == doctest::Approx(0.5));
+	tree->process(0.5);
+	CHECK(player->get_fade_gain() == doctest::Approx(1.0));
+	CHECK_FALSE(player->is_fading());
+	memdelete(player);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] REQ-26: Use Transition to the song that plays lets it go on") {
+	SpeakerMixer mixer;
+	const StationFiles files;
+	AudioStreamPlayer *player = add_player<AudioStreamPlayer>(files.calm_song);
+	player->play();
+	run(mixer, 0.5);
+	const Ref<AudioStreamPlayback> playback = player->get_stream_playback();
+	const float position = player->get_playback_position();
+	CHECK(position > 0.4f);
+
+	ErrorRecorder errors;
+	const Ref<AudioCommand> use = make_use(files.calm, files.change);
+	use->set_channel("Jukebox");
+	CHECK(player->execute(use) == OK);
+	CHECK(AudioStreamPlayerServer::get_singleton()->execute(use) == OK);
+	CHECK(errors.texts.is_empty());
+	CHECK_FALSE(player->is_fading());
+	run(mixer);
+	CHECK(player->get_stream_playback() == playback);
+	CHECK(player->get_playback_position() > position);
+	memdelete(player);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] REQ-27: Use Transition back to a song that fades out makes it loud again from where it is") {
+	SpeakerMixer mixer;
+	const StationFiles files;
+	AudioStreamPlayer *player = add_player<AudioStreamPlayer>(files.calm_song);
+	player->play();
+	run(mixer, 0.2);
+	const Ref<AudioStreamPlayback> playback = player->get_stream_playback();
+	// With a crossfade both songs play, with Fade Out In the new one still waits.
+	for (const String &change : { String(), files.change }) {
+		CHECK(player->execute(make_use(files.rock, change)) == OK);
+		SceneTree::get_singleton()->process(0.5);
+		CHECK((player->get_stream_playback() == playback) == !change.is_empty());
+		CHECK(player->execute(make_use(files.calm, change)) == OK);
+		CHECK(player->get_stream_playback() == playback);
+		CHECK(player->get_stream() == files.calm_song);
+		CHECK(player->get_fade_gain() > 0.1f); // Not from silence.
+		SceneTree::get_singleton()->process(1.1);
+		CHECK(player->get_stream_playback() == playback);
+		CHECK(player->get_fade_gain() == doctest::Approx(1.0));
+	}
+	memdelete(player);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] REQ-28: Use Transition on a silent player starts at once, with the fade in") {
+	SpeakerMixer mixer;
+	const StationFiles files;
+	AudioStreamPlayer *player = add_player<AudioStreamPlayer>(files.calm_song);
+	CHECK(player->execute(make_use(files.rock, files.change)) == OK);
+	CHECK(player->has_stream_playback());
+	CHECK(player->get_stream()->get_path() == files.rock);
+	CHECK(player->get_fade_gain() == doctest::Approx(0.0));
+	SceneTree::get_singleton()->process(0.5);
+	CHECK(player->get_fade_gain() == doctest::Approx(0.5));
+	memdelete(player);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] REQ-29: Without a transition file the player chooses") {
+	SpeakerMixer mixer;
+	const StationFiles files;
+	AudioStreamPlayer *player = add_player<AudioStreamPlayer>(files.calm_song);
+	player->play();
+	run(mixer);
+	// No list: a crossfade of one second.
+	CHECK(player->execute(make_use(files.rock)) == OK);
+	CHECK(player->get_stream()->get_path() == files.rock);
+	SceneTree::get_singleton()->process(0.9);
+	CHECK(player->is_fading());
+	SceneTree::get_singleton()->process(0.2);
+	CHECK_FALSE(player->is_fading());
+
+	// Its list says that this change is a cut.
+	Ref<AudioStreamTransition> cut;
+	cut.instantiate();
+	cut->set_mode(AudioStreamTransition::MODE_CUT);
+	Ref<AudioStreamTransitions> list;
+	list.instantiate();
+	list->set_default_transition(cut);
+	player->set_transitions(list);
+	CHECK(player->execute(make_use(files.calm)) == OK);
+	CHECK(player->get_stream() == files.calm_song);
+	CHECK(player->get_fade_gain() == doctest::Approx(1.0));
+	memdelete(player);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] REQ-30, REQ-31: Use Transition with a bad file names it and changes nothing") {
+	SpeakerMixer mixer;
+	const StationFiles files;
+	AudioStreamPlayer *player = add_player<AudioStreamPlayer>(files.calm_song);
+	player->play();
+	run(mixer);
+	const Ref<AudioStreamPlayback> playback = player->get_stream_playback();
+
+	struct BadUse {
+		Ref<AudioCommand> command;
+		Error result;
+		String reason;
+	};
+	const BadUse uses[] = {
+		{ make_use(String(), files.change), ERR_INVALID_PARAMETER, "the command needs a stream_path." },
+		{ make_use(files.missing, files.change), ERR_FILE_NOT_FOUND, vformat("the stream file \"%s\" does not exist.", files.missing) },
+		{ make_use(files.change, files.change), ERR_FILE_UNRECOGNIZED, vformat("\"%s\" is not an AudioStream.", files.change) },
+		{ make_use(files.rock, files.missing), ERR_FILE_NOT_FOUND, vformat("the transition file \"%s\" does not exist.", files.missing) },
+		{ make_use(files.rock, files.rock), ERR_FILE_UNRECOGNIZED, vformat("\"%s\" is not an AudioStreamTransition.", files.rock) },
+	};
+	ErrorRecorder errors;
+	for (const BadUse &use : uses) {
+		CHECK(player->execute(use.command) == use.result);
+		CHECK(errors.take(vformat("'Use Transition' failed on the player 'Jukebox': %s", use.reason)));
+		use.command->set_channel("Jukebox");
+		CHECK(AudioStreamPlayerServer::get_singleton()->execute(use.command) == use.result);
+		CHECK(errors.take(vformat("Audio command Use Transition failed: %s", use.reason)));
+	}
+	CHECK(player->get_stream_playback() == playback);
+	CHECK(player->get_stream() == files.calm_song);
+	CHECK_FALSE(player->is_fading());
+	memdelete(player);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] REQ-33: Use Transition on a mixer channel names the right place and changes nothing") {
+	SpeakerMixer mixer;
+	const StationFiles files;
+	AudioMixerServer *channels = AudioMixerServer::get_singleton();
+	REQUIRE(channels != nullptr);
+	Ref<AudioMixerChannel> music;
+	music.instantiate();
+	music->set_channel_name("music");
+	channels->add_channel(music);
+	channels->play("music", files.calm_song);
+	const Ref<AudioStreamPlayback> playback = channels->get_channel_playback("music");
+	{
+		ErrorRecorder errors;
+		const Ref<AudioCommand> use = make_use(files.rock, files.change);
+		use->set_channel("music");
+		CHECK(channels->execute(use) == ERR_UNAVAILABLE);
+		CHECK(errors.take("'Use Transition' works on a player and on AudioStreamPlayerServer, not on a channel."));
+	}
+	CHECK(channels->get_channel_playback("music") == playback);
+	CHECK_FALSE(channels->is_fading("music"));
+	channels->reset();
+	mixer.mix_block();
 }
 
 #ifdef MODULE_INTERACTIVE_MUSIC_ENABLED

@@ -39,7 +39,7 @@ TEST_FORCE_LINK(test_audio_command_editor_plugin)
 namespace TestAudioCommandEditorPlugin {
 
 TEST_CASE("[Editor][AudioCommand] REQ-21: The tooltip of a command says where it works") {
-	for (int i = 0; i <= (int)AudioCommand::COMMAND_FINISH_TRACK; i++) {
+	for (int i = 0; i <= (int)AudioCommand::COMMAND_USE_TRANSITION; i++) {
 		const AudioCommand::Command command = AudioCommand::Command(i);
 		String expected = "Works on: channel, player, player server.";
 		switch (command) {
@@ -54,6 +54,9 @@ TEST_CASE("[Editor][AudioCommand] REQ-21: The tooltip of a command says where it
 			} break;
 			case AudioCommand::COMMAND_STOP_ALL: {
 				expected = "Works on: channel, player server.";
+			} break;
+			case AudioCommand::COMMAND_USE_TRANSITION: {
+				expected = "Works on: player, player server.";
 			} break;
 			default: {
 			} break;

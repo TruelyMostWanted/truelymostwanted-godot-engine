@@ -364,7 +364,14 @@ Error AudioStreamPlayerServer::_run_command(const AudioCommand &p_command, Strin
 			return err;
 		}
 	}
-	if (_change_players(found, [&](AudioStreamPlayerInternal *p_internal) { return p_internal->run_command(p_command, stream); }) == 0) {
+	Ref<AudioStreamTransition> transition;
+	if (type == AudioCommand::COMMAND_USE_TRANSITION && !p_command.get_transition_path().is_empty()) {
+		const Error err = AudioCommandRegistry::load_transition(p_command.get_transition_path(), transition, r_message);
+		if (err != OK) {
+			return err;
+		}
+	}
+	if (_change_players(found, [&](AudioStreamPlayerInternal *p_internal) { return p_internal->run_command(p_command, stream, transition); }) == 0) {
 		r_message = vformat("no player that fits \"%s\" %s.", pattern, AudioStreamPlayerInternal::get_command_need(p_command));
 		return ERR_UNAVAILABLE;
 	}

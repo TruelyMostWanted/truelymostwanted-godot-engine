@@ -961,9 +961,9 @@ bool AudioStreamPlayerInternal::try_resume() {
 
 Error AudioStreamPlayerInternal::check_command(const AudioCommand &p_command, String &r_message) {
 	const AudioCommand::Command type = p_command.get_command();
-	if ((int)type < 0 || (int)type > (int)AudioCommand::COMMAND_FINISH_TRACK) {
+	if ((int)type < 0 || (int)type > (int)AudioCommand::COMMAND_USE_TRANSITION) {
 		r_message = vformat("%d is not a valid command.", (int)type);
-	} else if (type == AudioCommand::COMMAND_CROSS_FADE && p_command.get_stream_path().is_empty()) {
+	} else if ((type == AudioCommand::COMMAND_CROSS_FADE || type == AudioCommand::COMMAND_USE_TRANSITION) && p_command.get_stream_path().is_empty()) {
 		r_message = "the command needs a stream_path.";
 	} else if (type == AudioCommand::COMMAND_SET_PITCH && p_command.get_pitch_scale() <= 0.0f) {
 		r_message = "pitch_scale must be greater than 0.";
@@ -997,6 +997,7 @@ String AudioStreamPlayerInternal::get_command_need(const AudioCommand &p_command
 		case AudioCommand::COMMAND_TOGGLE:
 		case AudioCommand::COMMAND_FADE_IN:
 		case AudioCommand::COMMAND_CROSS_FADE:
+		case AudioCommand::COMMAND_USE_TRANSITION:
 			return "has a stream";
 		case AudioCommand::COMMAND_RESUME:
 			return "is paused";
@@ -1012,6 +1013,7 @@ bool AudioStreamPlayerInternal::takes_command_stream(const AudioCommand &p_comma
 		case AudioCommand::COMMAND_PLAY:
 		case AudioCommand::COMMAND_FADE_IN:
 		case AudioCommand::COMMAND_CROSS_FADE:
+		case AudioCommand::COMMAND_USE_TRANSITION:
 			return true;
 		case AudioCommand::COMMAND_TOGGLE:
 			return !has_sound(); // Else it stops.
@@ -1020,7 +1022,7 @@ bool AudioStreamPlayerInternal::takes_command_stream(const AudioCommand &p_comma
 	}
 }
 
-bool AudioStreamPlayerInternal::run_command(const AudioCommand &p_command, const Ref<AudioStream> &p_stream) {
+bool AudioStreamPlayerInternal::run_command(const AudioCommand &p_command, const Ref<AudioStream> &p_stream, const Ref<AudioStreamTransition> &p_transition) {
 	const AudioCommand::Command type = p_command.get_command();
 	const float fade_time = MAX(0.0f, p_command.get_fade_time());
 	const AudioMixerServer::FadeCurve curve = p_command.get_fade_curve();
@@ -1100,6 +1102,10 @@ bool AudioStreamPlayerInternal::run_command(const AudioCommand &p_command, const
 			return move_track(AudioStreamPlayback::TRACK_MOVE_RESTART);
 		case AudioCommand::COMMAND_FINISH_TRACK:
 			return move_track(AudioStreamPlayback::TRACK_MOVE_FINISH);
+		case AudioCommand::COMMAND_USE_TRANSITION: {
+			transition_to(p_stream, p_transition); // The stream that plays already goes on.
+			return has_sound();
+		}
 		default:
 			return false; // Works at other places only.
 	}
@@ -1125,7 +1131,12 @@ Error AudioStreamPlayerInternal::execute(const Ref<AudioCommand> &p_command) {
 		err = AudioCommandRegistry::load_stream(held->get_stream_path(), command_stream, message);
 		ERR_FAIL_COND_V_MSG(err != OK, err, vformat("'%s' failed on the player '%s': %s", label, player_name, message));
 	}
-	ERR_FAIL_COND_V_MSG(!run_command(**held, command_stream), ERR_UNAVAILABLE, vformat("'%s' needs a player that %s. Nothing was changed on '%s'.", label, get_command_need(**held), player_name));
+	Ref<AudioStreamTransition> transition;
+	if (type == AudioCommand::COMMAND_USE_TRANSITION && !held->get_transition_path().is_empty()) {
+		err = AudioCommandRegistry::load_transition(held->get_transition_path(), transition, message);
+		ERR_FAIL_COND_V_MSG(err != OK, err, vformat("'%s' failed on the player '%s': %s", label, player_name, message));
+	}
+	ERR_FAIL_COND_V_MSG(!run_command(**held, command_stream, transition), ERR_UNAVAILABLE, vformat("'%s' needs a player that %s. Nothing was changed on '%s'.", label, get_command_need(**held), player_name));
 	if (held->get_loop_mode() != AudioCommand::LOOP_MODE_CHANNEL) {
 		WARN_PRINT(vformat("'%s' on the player '%s': loop_mode is not used, the stream of the player decides.", label, player_name));
 	}

@@ -143,6 +143,7 @@ TEST_CASE("[AudioCommand] Defaults and labels") {
 	CHECK(command->get_channel() == StringName());
 	CHECK(command->get_command() == AudioCommand::COMMAND_PLAY);
 	CHECK(command->get_stream_path().is_empty());
+	CHECK(command->get_transition_path().is_empty());
 	CHECK(command->get_volume_db() == doctest::Approx(0.0));
 	CHECK(command->get_pitch_scale() == doctest::Approx(1.0));
 	CHECK(command->get_fade_time() == doctest::Approx(-1.0));
@@ -167,7 +168,9 @@ TEST_CASE("[AudioCommand] Defaults and labels") {
 	CHECK(int(AudioCommand::COMMAND_FINISH_TRACK) == 21);
 	CHECK(AudioCommand::get_command_label(AudioCommand::COMMAND_RESTART_TRACK) == "Restart Track");
 	CHECK(AudioCommand::get_command_label(AudioCommand::COMMAND_FINISH_TRACK) == "Finish Track");
-	CHECK(AudioCommand::get_command_label(AudioCommand::Command(22)) == "22");
+	CHECK(int(AudioCommand::COMMAND_USE_TRANSITION) == 22);
+	CHECK(AudioCommand::get_command_label(AudioCommand::COMMAND_USE_TRANSITION) == "Use Transition");
+	CHECK(AudioCommand::get_command_label(AudioCommand::Command(23)) == "23");
 
 	Ref<AudioCommands> list = make_mixed_list();
 	CHECK(list->get_commands().size() == 6);
@@ -186,7 +189,7 @@ public:
 
 // The optional fields that the Inspector shows, in the order of the properties.
 static String get_shown_fields(const Ref<AudioCommand> &p_command) {
-	static const char *fields[] = { "stream_path", "volume_db", "pitch_scale", "fade_time", "fade_curve", "queue_index", "position", "loop_mode", "clip_name" };
+	static const char *fields[] = { "stream_path", "transition_path", "volume_db", "pitch_scale", "fade_time", "fade_curve", "queue_index", "position", "loop_mode", "clip_name" };
 	List<PropertyInfo> properties;
 	p_command->get_property_list(&properties);
 	PackedStringArray shown;
@@ -206,11 +209,11 @@ static String get_shown_fields(const Ref<AudioCommand> &p_command) {
 		}
 	}
 	CHECK(always_shown == 4);
-	CHECK(stored == 9);
+	CHECK(stored == 10);
 	return String(" ").join(shown);
 }
 
-TEST_CASE("[AudioCommand] REQ-20: The Inspector shows only the fields that the command uses") {
+TEST_CASE("[AudioCommand] REQ-20, REQ-37: The Inspector shows only the fields that the command uses") {
 	// The table "Properties per command" of the class reference.
 	static const char *expected[] = {
 		"stream_path position loop_mode", // Play.
@@ -235,6 +238,7 @@ TEST_CASE("[AudioCommand] REQ-20: The Inspector shows only the fields that the c
 		"fade_time", // Stop All.
 		"loop_mode", // Restart Track.
 		"fade_time loop_mode", // Finish Track.
+		"stream_path transition_path", // Use Transition.
 	};
 	const EditorHint hint;
 	Ref<AudioCommand> command;
@@ -245,7 +249,7 @@ TEST_CASE("[AudioCommand] REQ-20: The Inspector shows only the fields that the c
 	}
 	// A command of a newer engine hides nothing.
 	command->set_command(AudioCommand::Command(99));
-	CHECK(get_shown_fields(command) == "stream_path volume_db pitch_scale fade_time fade_curve queue_index position loop_mode clip_name");
+	CHECK(get_shown_fields(command) == "stream_path transition_path volume_db pitch_scale fade_time fade_curve queue_index position loop_mode clip_name");
 }
 
 TEST_CASE("[AudioCommand] REQ-20: The Inspector updates only for another command, and hidden values stay saved") {
@@ -270,6 +274,48 @@ TEST_CASE("[AudioCommand] REQ-20: The Inspector updates only for another command
 	CHECK(loaded->get_command() == AudioCommand::COMMAND_PAUSE);
 	CHECK(loaded->get_volume_db() == doctest::Approx(-12.5));
 	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[AudioCommand] REQ-37: A hidden transition path stays saved") {
+	const EditorHint hint;
+	const Ref<AudioCommand> command = make_command("rock", AudioCommand::COMMAND_USE_TRANSITION, "Radio", "res://rock.ogg");
+	command->set_transition_path("res://change.tres");
+	command->set_command(AudioCommand::COMMAND_PAUSE);
+	CHECK(get_shown_fields(command).is_empty());
+	const String path = TestUtils::get_temp_path("audio_command_hidden_transition.tres");
+	REQUIRE(ResourceSaver::save(command, path) == OK);
+	const Ref<AudioCommand> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	DirAccess::remove_absolute(path);
+	REQUIRE(loaded.is_valid());
+	CHECK(loaded->get_transition_path() == "res://change.tres");
+}
+
+TEST_CASE("[AudioCommand] REQ-37: Each file dialog offers only the endings of its type") {
+	const EditorHint hint;
+	Ref<AudioCommand> command;
+	command.instantiate();
+	List<PropertyInfo> properties;
+	command->get_property_list(&properties);
+	PackedStringArray stream_filters;
+	PackedStringArray transition_filters;
+	for (const PropertyInfo &property : properties) {
+		if (property.name == "stream_path") {
+			CHECK(property.hint == PROPERTY_HINT_FILE);
+			stream_filters = property.hint_string.split(",");
+		} else if (property.name == "transition_path") {
+			CHECK(property.hint == PROPERTY_HINT_FILE);
+			transition_filters = property.hint_string.split(",");
+		}
+	}
+	// The endings of ogg, wav and mp3 come from the importers of the editor, which a unit test does not start.
+	for (const char *ending : { "*.tres", "*.res", "*.sample" }) {
+		CHECK_MESSAGE(stream_filters.has(ending), ending);
+	}
+	CHECK_FALSE(stream_filters.has("*.tscn"));
+	CHECK_FALSE(stream_filters.has("*.png"));
+	CHECK(transition_filters.size() == 2);
+	CHECK(transition_filters.has("*.tres"));
+	CHECK(transition_filters.has("*.res"));
 }
 #endif // TOOLS_ENABLED
 
@@ -538,6 +584,123 @@ TEST_CASE("[AudioCommand] REQ-10: Text files write the track commands by their n
 	DirAccess::remove_absolute(path);
 }
 #endif // MODULE_CSV_ENABLED
+
+static Ref<AudioCommands> make_use_list() {
+	Ref<AudioCommands> list;
+	list.instantiate();
+	const Ref<AudioCommand> use = make_command("rock", AudioCommand::COMMAND_USE_TRANSITION, "Radio", "res://rock.tres");
+	use->set_transition_path("res://change.tres");
+	list->add_command(use);
+	return list;
+}
+
+static void check_use_list(const TypedArray<AudioCommand> &p_loaded, const String &p_text) {
+	REQUIRE_MESSAGE(p_loaded.size() == 1, p_text);
+	const Ref<AudioCommand> use = p_loaded[0];
+	REQUIRE_MESSAGE(use.is_valid(), p_text);
+	CHECK_MESSAGE(use->get_command() == AudioCommand::COMMAND_USE_TRANSITION, p_text);
+	CHECK_MESSAGE(use->get_command_name() == StringName("rock"), p_text);
+	CHECK_MESSAGE(use->get_stream_path() == "res://rock.tres", p_text);
+	CHECK_MESSAGE(use->get_transition_path() == "res://change.tres", p_text);
+}
+
+TEST_CASE("[AudioCommand] REQ-34, REQ-35: Every format saves Use Transition with its file, and reads names and the number") {
+	const Ref<AudioCommands> list = make_use_list();
+	{
+		const String path = TestUtils::get_temp_path("audio_command_use.tres");
+		REQUIRE(ResourceSaver::save(list, path) == OK);
+		const Ref<AudioCommands> loaded = ResourceLoader::load(path, "AudioCommands", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		DirAccess::remove_absolute(path);
+		REQUIRE(loaded.is_valid());
+		check_use_list(loaded->get_commands(), "tres");
+	}
+#ifdef MODULE_JSON_ENABLED
+	{
+		const String text = JSONSerializer::serialize(list);
+		REQUIRE(text.contains("\"use_transition\""));
+		CHECK(text.contains("\"transition_path\""));
+		for (const String &saved : { text, text.replace("\"use_transition\"", "\"Use Transition\""), text.replace("\"use_transition\"", "22") }) {
+			const Ref<AudioCommands> loaded = JSONDeserializer::deserialize(saved, "AudioCommands");
+			REQUIRE_MESSAGE(loaded.is_valid(), saved);
+			check_use_list(loaded->get_commands(), saved);
+		}
+	}
+#endif // MODULE_JSON_ENABLED
+#ifdef MODULE_INI_ENABLED
+	{
+		const String text = INISerializer::serialize(list);
+		REQUIRE(text.contains("command=use_transition\n"));
+		CHECK(text.contains("transition_path="));
+		for (const String &saved : { text, text.replace("use_transition", "Use Transition"), text.replace("use_transition", "22") }) {
+			const Ref<AudioCommands> loaded = INIDeserializer::deserialize(saved, "AudioCommands");
+			REQUIRE_MESSAGE(loaded.is_valid(), saved);
+			check_use_list(loaded->get_commands(), saved);
+		}
+	}
+#endif // MODULE_INI_ENABLED
+#ifdef MODULE_CSV_ENABLED
+	{
+		const String path = TestUtils::get_temp_path("audio_command_use.csv");
+		REQUIRE(CSVSerializer::serialize_to_file(path, list->get_commands()) == OK);
+		const String text = FileAccess::get_file_as_string(path);
+		DirAccess::remove_absolute(path);
+		REQUIRE(text.contains("use_transition"));
+		CHECK(text.contains("transition_path"));
+		for (const String &saved : { text, text.replace("use_transition", "Use Transition"), text.replace("use_transition", "22") }) {
+			TypedArray<AudioCommand> loaded;
+			REQUIRE(CSVDeserializer::deserialize_into(saved, loaded) == OK);
+			check_use_list(loaded, saved);
+		}
+	}
+#endif // MODULE_CSV_ENABLED
+}
+
+#if defined(MODULE_CSV_ENABLED) || defined(MODULE_INI_ENABLED) || defined(MODULE_JSON_ENABLED)
+// The names of the commands 0 to 21, as files from before "Use Transition" know them.
+static void check_old_numbers(const TypedArray<AudioCommand> &p_loaded, const String &p_format) {
+	static const char *names[] = { "Play", "Stop", "Pause", "Resume", "Toggle", "Enqueue", "Dequeue", "Clear", "Set Queue Index", "Play Next", "Play Previous", "Fade In", "Fade Out", "Cross Fade", "Set Volume", "Set Pitch", "Seek", "Play One Shot", "Switch To Clip", "Stop All", "Restart Track", "Finish Track" };
+	REQUIRE_MESSAGE(p_loaded.size() == (int)std_size(names), p_format);
+	for (int i = 0; i < p_loaded.size(); i++) {
+		const Ref<AudioCommand> command = p_loaded[i];
+		REQUIRE_MESSAGE(command.is_valid(), p_format);
+		CHECK_MESSAGE(AudioCommand::get_command_label(command->get_command()) == names[i], p_format);
+		CHECK_MESSAGE(command->get_channel() == StringName("music"), p_format);
+		CHECK_MESSAGE(command->get_transition_path().is_empty(), p_format);
+	}
+}
+
+TEST_CASE("[AudioCommand] REQ-36: Lists without transition_path load, and the numbers 0 to 21 keep their commands") {
+	PackedStringArray json;
+	String ini;
+	String csv = "channel,command\n";
+	for (int i = 0; i < 22; i++) {
+		json.push_back(vformat("{\"channel\": \"music\", \"command\": %d}", i));
+		ini += vformat("[%d]\nchannel=music\ncommand=%d\n\n", i, i);
+		csv += vformat("music,%d\n", i);
+	}
+#ifdef MODULE_JSON_ENABLED
+	{
+		const Ref<AudioCommands> loaded = JSONDeserializer::deserialize("{\"commands\": [" + String(", ").join(json) + "]}", "AudioCommands");
+		REQUIRE(loaded.is_valid());
+		check_old_numbers(loaded->get_commands(), "json");
+	}
+#endif // MODULE_JSON_ENABLED
+#ifdef MODULE_INI_ENABLED
+	{
+		TypedArray<AudioCommand> loaded;
+		REQUIRE(INIDeserializer::deserialize_into(ini, loaded) == OK);
+		check_old_numbers(loaded, "ini");
+	}
+#endif // MODULE_INI_ENABLED
+#ifdef MODULE_CSV_ENABLED
+	{
+		TypedArray<AudioCommand> loaded;
+		REQUIRE(CSVDeserializer::deserialize_into(csv, loaded) == OK);
+		check_old_numbers(loaded, "csv");
+	}
+#endif // MODULE_CSV_ENABLED
+}
+#endif // defined(MODULE_CSV_ENABLED) || defined(MODULE_INI_ENABLED) || defined(MODULE_JSON_ENABLED)
 
 TEST_CASE("[Audio][AudioCommand] A soundboard of five toggles") {
 	MixerReset reset;

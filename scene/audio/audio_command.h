@@ -36,6 +36,7 @@
 #include "core/variant/typed_array.h"
 #include "scene/audio/audio_mixer_server.h"
 #include "scene/resources/audio/audio_stream.h"
+#include "scene/resources/audio/audio_stream_transition.h"
 
 // One action on an AudioMixerServer channel, a player or a speaker. All stored properties are flat values,
 // so a set of commands saves as .tres, JSON, INI or CSV (one row per command).
@@ -66,6 +67,7 @@ public:
 		COMMAND_STOP_ALL,
 		COMMAND_RESTART_TRACK,
 		COMMAND_FINISH_TRACK,
+		COMMAND_USE_TRANSITION,
 	};
 
 	// C++ only: where a command works, as flags.
@@ -88,6 +90,7 @@ private:
 	StringName channel;
 	Command command = COMMAND_PLAY;
 	String stream_path;
+	String transition_path;
 	float volume_db = 0.0f;
 	float pitch_scale = 1.0f;
 	float fade_time = -1.0f;
@@ -121,6 +124,9 @@ public:
 
 	void set_stream_path(const String &p_path);
 	String get_stream_path() const;
+
+	void set_transition_path(const String &p_path);
+	String get_transition_path() const;
 
 	void set_volume_db(float p_volume_db);
 	float get_volume_db() const;
@@ -183,6 +189,8 @@ class AudioCommandRegistry {
 public:
 	// Loads an AudioStream from a path through the resource cache; r_message explains a failure.
 	static Error load_stream(const String &p_path, Ref<AudioStream> &r_stream, String &r_message);
+	// The same for the transition of "Use Transition".
+	static Error load_transition(const String &p_path, Ref<AudioStreamTransition> &r_transition, String &r_message);
 
 	Error execute(const Ref<AudioCommand> &p_command);
 	Error execute_commands(const Ref<AudioCommands> &p_commands);
