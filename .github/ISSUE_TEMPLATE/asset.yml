@@ -1,6 +1,6 @@
 name: "Task: ART"
 description: "One kind of asset: 2D or 3D. One commit."
-title: "ART 🎨 Add "
+title: "🎨 Add "
 labels: ["task: art"]
 body:
   - type: markdown

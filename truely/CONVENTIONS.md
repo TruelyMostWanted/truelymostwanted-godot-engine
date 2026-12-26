@@ -151,18 +151,18 @@ Every piece of work has an issue. The plan of a feature stands in its FEATURE is
 | REFACTOR | `♻️` | `refactor.yml` | `type: refactor` | tracker |
 | PERFORMANCE | `⚡` | `optimize.yml`, `performance.yml` | `type: performance` | feature |
 | PROOF | `✏️` | `proof.yml` | `type: proof` | tracker |
-| MOCKUP | `MOCKUP 🖼️` | `mockup.yml` | `plan: mockup` | feature |
-| DOCS | `DOCS 📄` | `docs.yml` | `plan: docs` | feature |
-| REQUIREMENTS | `REQUIREMENTS ✅` | `requirements.yml` | `plan: requirements` | feature |
-| CODE | `CODE 💻` | `code.yml` | `task: code` | feature |
-| UI/UX | `UI/UX 🧱` | `ui.yml` | `task: ui` | feature |
-| ART | `ART 🎨` | `asset.yml` | `task: art` | feature |
-| AUDIO | `AUDIO 🔊` | `audio.yml` | `task: audio` | feature |
-| FILES | `FILES 📦` | `files.yml` | `task: files` | feature |
-| UNIT-TESTS | `UNIT-TESTS ☑️` | `unit-tests.yml` | `task: unit-tests` | feature |
-| REVIEW CODE | `REVIEW CODE 🔍` | `review-code.yml` | `task: review` | feature |
-| PLAYTEST | `PLAYTEST 🎮` | `playtest.yml` | `task: playtest` | feature |
-| FINALIZE | `FINALIZE 🎯` | `finalize.yml` | `task: finalize` | feature |
+| MOCKUP | `🖼️` | `mockup.yml` | `plan: mockup` | feature |
+| DOCS | `📄` | `docs.yml` | `plan: docs` | feature |
+| REQUIREMENTS | `✅` | `requirements.yml` | `plan: requirements` | feature |
+| CODE | `💻` | `code.yml` | `task: code` | feature |
+| UI/UX | `🧱` | `ui.yml` | `task: ui` | feature |
+| ART | `🎨` | `asset.yml` | `task: art` | feature |
+| AUDIO | `🔊` | `audio.yml` | `task: audio` | feature |
+| FILES | `📦` | `files.yml` | `task: files` | feature |
+| UNIT-TESTS | `☑️` | `unit-tests.yml` | `task: unit-tests` | feature |
+| REVIEW CODE | `🔍` | `review-code.yml` | `task: review` | feature |
+| PLAYTEST | `🎮` | `playtest.yml` | `task: playtest` | feature |
+| FINALIZE | `🎯` | `finalize.yml` | `task: finalize` | feature |
 
 - **BRAINSTORM, RESEARCH and CONCEPT** are comments of the FEATURE, not issues. They are edited in place. **REQUIREMENTS** is an issue of its own.
 - **The data** stands in the CONCEPT, **the names** on the class pages of the wiki, **the files** in a task once it is done (3.5). There are no issues for them.
@@ -172,8 +172,8 @@ Every piece of work has an issue. The plan of a feature stands in its FEATURE is
 ### 3.0 Issue titles
 
 - **Title:** the start from the table above, an imperative verb, the user-visible thing, no period.
-  - **Above the tasks** (TRACKER to PROOF, every BUGFIX too): the symbol alone, without the word: `✨ Support large data tables in the editor`, `❌ Fix duplicate keys not shown in the row header`.
-  - **Planning issues and tasks:** word and symbol: `DOCS 📄 Document data tables in the wiki`, `CODE 💻 Load tables in the background in the Data Table dock`.
+  - **The symbol alone**, for every type, never the word: `✨ Support large data tables in the editor`, `❌ Fix duplicate keys not shown in the row header`, `📄 Document data tables in the wiki`, `💻 Load tables in the background in the Data Table dock`.
+  - The word stands in the tag line, the only place in the issue that writes the type out.
 - **Children are real sub-issues** of their parent, in working order.
 - **Tag line:** the first line of the body names the type, word and symbol, and links the parent and the legend: `> DOCS 📄 · child of #551 · [what the symbols mean](…/wiki/Issue-Symbols)`.
 - **Tag line of a task:** the parent and the neighbors in the task list: `> CODE 💻 · Child of #40 - Before #43 - After #41`. The first task has no After, the last no Before. Scripts write it from `## Tasks` of the FEATURE.
