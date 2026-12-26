@@ -30,6 +30,8 @@
 
 #pragma once
 
+#include "core/object/object_id.h"
+#include "core/templates/local_vector.h"
 #include "core/templates/safe_list.h"
 #include "core/variant/variant.h"
 #include "servers/audio/audio_bus_layout.h"
@@ -45,6 +47,7 @@ class AudioStream;
 class AudioStreamPlayback;
 class AudioSamplePlayback;
 class AudioBusLayout;
+struct AudioTap;
 
 class AudioServer : public Object {
 	GDCLASS(AudioServer, Object);
@@ -94,8 +97,9 @@ private:
 	int mix_size = 0;
 
 	uint32_t buffer_size = 0;
-	uint64_t mix_count = 0;
-	uint64_t mix_frames = 0;
+	// Written by the audio thread, read by the main thread.
+	std::atomic<uint64_t> mix_count = 0;
+	std::atomic<uint64_t> mix_frames = 0;
 #ifdef DEBUG_ENABLED
 	SafeNumeric<uint64_t> prof_time;
 #endif
@@ -119,9 +123,10 @@ private:
 
 	struct Bus {
 		StringName name;
-		bool solo = false;
-		bool mute = false;
-		bool bypass = false;
+		// Atomic, so that the main thread can set them at any time without `lock()`.
+		std::atomic<bool> solo = false;
+		std::atomic<bool> mute = false;
+		std::atomic<bool> bypass = false;
 
 		bool soloed = false;
 
@@ -147,12 +152,12 @@ private:
 		};
 
 		Vector<Effect> effects;
-		float volume_db = 0.0f;
+		std::atomic<float> volume_db = 0.0f; // Atomic for the same reason as `mute`.
 		StringName send;
 		int index_cache = 0;
 
 		struct BusOutput {
-			AuSE::BusOutputMode output_mode = AuSE::BUS_OUTPUT_MODE_AUTO;
+			std::atomic<AuSE::BusOutputMode> output_mode = AuSE::BUS_OUTPUT_MODE_AUTO; // Atomic for the same reason as `mute`.
 			// 1 if the bus is heard directly, else 0. A change is spread over one mix step.
 			float direct_gain = 1.0f;
 		};
@@ -259,15 +264,33 @@ private:
 	friend class AudioDriver;
 	void _driver_process(int p_frames, int32_t *p_buffer);
 
+	// Polyphonic streams remove their samples on the audio thread, so every access to the list holds the lock.
 	LocalVector<Ref<AudioSamplePlayback>> sample_playback_list;
+	SafeNumeric<uint32_t> sample_playback_count; // The size of the list, to be read without the lock.
+	bool _has_sample_playback(const Ref<AudioSamplePlayback> &p_playback);
+	bool _erase_sample_playback(const Ref<AudioSamplePlayback> &p_playback);
 	// Samples of the type "Default". They go on as streams when a speaker or an output mode arrives on their way.
 	struct DefaultSample {
 		Ref<AudioSamplePlayback> sample;
 		ObjectID polyphonic_playback; // What plays the sample, if that is a polyphonic stream.
 	};
-	LocalVector<DefaultSample> default_sample_list;
+	LocalVector<DefaultSample> default_sample_list; // Only under the lock, as above.
+	SafeNumeric<uint32_t> default_sample_count;
 	bool _is_sample_streamed(const DefaultSample &p_sample);
 	void _continue_samples_as_streams();
+
+	// A buffer for live samples and what is copied into it: one bus or some playbacks.
+	struct TapSource {
+		AudioTap *tap = nullptr;
+		bool from_bus = false;
+		StringName bus;
+		LocalVector<ObjectID> playbacks;
+	};
+
+	// Used under `lock()`, which the audio thread holds while it mixes.
+	LocalVector<TapSource> tap_sources;
+
+	TapSource *_find_tap_source(const AudioTap *p_tap);
 
 protected:
 	static void _bind_methods();
@@ -421,6 +444,19 @@ public:
 	void add_mix_callback(AudioCallback p_callback, void *p_userdata);
 	void remove_mix_callback(AudioCallback p_callback, void *p_userdata);
 	void set_mix_callback_state(AudioCallback p_callback, void *p_userdata, bool p_is_playing);
+
+	// Buffers for live samples, C++ only. The caller owns the buffer.
+	void add_tap(AudioTap *p_tap);
+	// After this call the buffer is never written again.
+	void remove_tap(AudioTap *p_tap);
+	// Copies the bus after its effects and before its volume, mute and solo.
+	void set_tap_bus(AudioTap *p_tap, const StringName &p_bus);
+	// Copies the sum of the playbacks before their volume.
+	void set_tap_playbacks(AudioTap *p_tap, const Vector<Ref<AudioStreamPlayback>> &p_playbacks);
+	// True while a sound of this bus, or one of these playbacks, is played as a sample, by the driver itself: it never reaches a buffer.
+	// Main thread only.
+	bool is_source_sampled(const StringName &p_bus);
+	bool is_source_sampled(const LocalVector<ObjectID> &p_playbacks);
 
 	void set_bus_layout(const Ref<AudioBusLayout> &p_bus_layout);
 	Ref<AudioBusLayout> generate_bus_layout() const;

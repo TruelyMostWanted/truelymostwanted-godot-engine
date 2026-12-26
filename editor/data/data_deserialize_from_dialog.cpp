@@ -163,6 +163,101 @@ Variant DataDeserializeFromDialog::apply_mode(const Variant &p_current, const Va
 	return merged;
 }
 
+String DataDeserializeFromDialog::find_variable(const Variant &p_record, const String &p_column) {
+	const Object *object = p_record.get_validated_object();
+	if (!object) {
+		return p_column;
+	}
+	String path;
+	for (const String &part : DataMapper::split_column(p_column)) {
+		LocalVector<PropertyInfo> properties;
+		DataMapper::get_mapped_properties(object, properties);
+		const String snake = part.to_snake_case();
+		StringName found;
+		for (const PropertyInfo &info : properties) {
+			if (String(info.name).to_snake_case() == snake) {
+				found = info.name;
+				break;
+			}
+		}
+		if (found == StringName()) {
+			return String();
+		}
+		path += (path.is_empty() ? String() : String(".")) + found;
+		object = object->get(found).get_validated_object();
+		if (!object) {
+			break; // A simple value, a part of one (`position.x`), or an object that is null here.
+		}
+	}
+	return path;
+}
+
+String DataDeserializeFromDialog::get_column_note(const DataSerializeBackend::FileColumn &p_column, const String &p_variable, bool p_has_defaults) {
+	if (p_variable.is_empty()) {
+		return TTR("skipped, no such variable");
+	}
+	if (p_column.missing == 0) {
+		return String();
+	}
+	return vformat(p_has_defaults ? TTR("%d missing, keeps the default") : TTR("%d missing"), p_column.missing);
+}
+
+const Vector<DataSerializeBackend::FileColumn> &DataDeserializeFromDialog::_get_file_columns() {
+	if (!has_file_columns) {
+		file_columns = DataSerializeBackend::get_file_columns(format, file_edit->get_text().strip_edges());
+		has_file_columns = true;
+	}
+	return file_columns;
+}
+
+// Parquet names its columns: which column fits which variable, in place of the first records (`serialize-as-parquet.png`).
+void DataDeserializeFromDialog::_show_columns(const Variant &p_record, const String &p_key_column) {
+	preview_tree->clear();
+	preview_tree->set_columns(3);
+	preview_tree->set_column_title(0, TTR("Column"));
+	preview_tree->set_column_title(1, TTR("Variable"));
+	preview_tree->set_column_title(2, String());
+	for (int i = 0; i < 3; i++) {
+		preview_tree->set_column_custom_minimum_width(i, 0);
+		preview_tree->set_column_expand(i, true);
+	}
+	const Color dim = DataTransferStyle::color(preview_tree, SNAME("text_dim"));
+	TreeItem *root = preview_tree->create_item();
+	for (const DataSerializeBackend::FileColumn &column : _get_file_columns()) {
+		const String variable = find_variable(p_record, column.name);
+		const bool is_key = variable.is_empty() && column.name == p_key_column;
+		const String note = is_key ? TTR("the key of the entry") : get_column_note(column, variable, p_record.get_type() == Variant::OBJECT);
+		TreeItem *item = preview_tree->create_item(root);
+		item->set_text(0, column.name);
+		item->set_text(1, variable.is_empty() ? note : variable);
+		if (variable.is_empty()) {
+			item->set_custom_color(0, dim);
+			item->set_custom_color(1, dim);
+		} else {
+			item->set_text(2, note);
+			item->set_custom_color(2, dim);
+		}
+	}
+}
+
+// The warnings of a read that the columns do not show already: a variable without a column, a value that lost something.
+void DataDeserializeFromDialog::_add_warnings(const PackedStringArray &p_warnings) {
+	HashSet<String> shown;
+	if (format.typed_bytes) {
+		for (const DataSerializeBackend::FileColumn &column : _get_file_columns()) {
+			for (const String &part : DataMapper::split_column(column.name)) {
+				shown.insert(part.to_snake_case());
+			}
+		}
+	}
+	for (const String &warning : p_warnings) {
+		const bool is_column = warning.contains("\" unknown in ") || warning.contains("\" missing in ");
+		if (!is_column || !shown.has(warning.get_slicec('"', 1))) {
+			_add_note(0, String(), warning, false);
+		}
+	}
+}
+
 PackedStringArray DataDeserializeFromDialog::get_list_names(const Variant &p_plain) {
 	PackedStringArray names;
 	if (p_plain.get_type() != Variant::DICTIONARY) {
@@ -475,14 +570,19 @@ void DataDeserializeFromDialog::_load_collection(const Ref<Resource> &p_options)
 			bad_cells.insert(itos(bad[i].record) + "\n" + bad[i].variable);
 		}
 	} else {
+		PackedStringArray others;
 		for (const String &warning : result->get_warnings()) {
 			const String name = _unknown_name(warning);
 			if (name.is_empty()) {
-				_add_note(0, String(), warning, false);
+				others.push_back(warning);
 			} else {
 				unknown.insert(name);
 			}
 		}
+		_add_warnings(others);
+	}
+	if (format.typed_bytes) {
+		unknown.clear(); // The table of the columns says it.
 	}
 	for (const String &name : unknown) {
 		_add_note(format.flat ? 1 : 0, name, record_class.is_empty() ? TTR("Not a variable. Ignored.") : vformat(TTR("Not a variable of %s. Ignored."), record_class), false);
@@ -505,12 +605,38 @@ void DataDeserializeFromDialog::_load_collection(const Ref<Resource> &p_options)
 	}
 	replace_radio->set_text(vformat(TTR("Replace the %d entries"), count_now));
 
+	if (format.typed_bytes) {
+		const Array values = loaded.get_type() == Variant::DICTIONARY ? Dictionary(loaded).values() : (loaded.get_type() == Variant::ARRAY ? Array(loaded) : Array());
+		String key_column;
+		if (current.get_type() == Variant::DICTIONARY) {
+			key_column = p_options.is_valid() ? String(p_options->get("key")) : String();
+			key_column = key_column.is_empty() ? String("key") : key_column; // ParquetSerializer::KEY_COLUMN.
+		}
+		_show_columns(values.is_empty() ? Variant() : values[0], key_column);
+	} else {
+		_show_records(records, count_file, unknown, bad_cells);
+	}
+	if (!result->is_ok()) {
+		_set_blocked(vformat(TTRN("%d value does not fit. Fix the file first.", "%d values do not fit. Fix the file first.", bad.size()), bad.size()));
+		return;
+	}
+	if (!record_class.is_empty() && plain_result.is_valid() && has_no_known_variable(plain_result->get_value(), result->get_warnings())) {
+		_set_blocked(vformat(TTR("The file has no variable of %s."), record_class));
+		return;
+	}
+	pending.valid = true;
+	footer_label->set_theme_type_variation(DataTransferStyle::label_dim());
+	footer_label->set_text(append ? vformat(TTR("Appends %d records to the %d entries of %s."), count_file, count_now, _get_member()) : vformat(TTR("Replaces the %d entries of %s with %d records of the file."), count_now, _get_member(), count_file));
+	get_ok_button()->set_disabled(false);
+}
+
+void DataDeserializeFromDialog::_show_records(const Array &p_records, int p_count, const HashSet<String> &p_unknown, const HashSet<String> &p_bad_cells) {
 	// The preview: the first records as the class will get them.
 	PackedStringArray columns;
-	const int shown = MIN(records.size(), 4);
+	const int shown = MIN(p_records.size(), 4);
 	for (int i = 0; i < shown; i++) {
-		if (records[i].get_type() == Variant::DICTIONARY) {
-			for (const Variant &key : Dictionary(records[i]).get_key_list()) {
+		if (p_records[i].get_type() == Variant::DICTIONARY) {
+			for (const Variant &key : Dictionary(p_records[i]).get_key_list()) {
 				if (!columns.has(String(key)) && columns.size() < 8) {
 					columns.push_back(key);
 				}
@@ -534,17 +660,17 @@ void DataDeserializeFromDialog::_load_collection(const Ref<Resource> &p_options)
 		item->set_custom_color(0, DataTransferStyle::color(item->get_tree(), SNAME("text_dim")));
 		for (int c = 0; c < columns.size(); c++) {
 			Variant cell;
-			if (records[i].get_type() == Variant::DICTIONARY) {
-				cell = Dictionary(records[i]).get(columns[c], Variant());
+			if (p_records[i].get_type() == Variant::DICTIONARY) {
+				cell = Dictionary(p_records[i]).get(columns[c], Variant());
 			} else {
-				cell = records[i];
+				cell = p_records[i];
 			}
 			const String cell_string = cell.get_type() == Variant::STRING ? String(cell) : String();
 			item->set_text(c + 1, _cell_text(cell));
-			if (bad_cells.has(itos(i) + "\n" + columns[c])) {
+			if (p_bad_cells.has(itos(i) + "\n" + columns[c])) {
 				item->set_custom_color(c + 1, DataTransferStyle::color(item->get_tree(), SNAME("bad_text")));
 				item->set_custom_bg_color(c + 1, DataTransferStyle::color(item->get_tree(), SNAME("bad_background")));
-			} else if (unknown.has(columns[c]) || cell.get_type() == Variant::NIL) {
+			} else if (p_unknown.has(columns[c]) || cell.get_type() == Variant::NIL) {
 				item->set_custom_color(c + 1, DataTransferStyle::color(item->get_tree(), SNAME("text_dim")));
 			} else if (cell.get_type() == Variant::INT || cell.get_type() == Variant::FLOAT || (!cell_string.is_empty() && cell_string.is_valid_float())) {
 				item->set_custom_color(c + 1, DataTransferStyle::color(item->get_tree(), SNAME("number")));
@@ -552,19 +678,7 @@ void DataDeserializeFromDialog::_load_collection(const Ref<Resource> &p_options)
 			}
 		}
 	}
-	preview_label->set_text(vformat(TTR("Preview: the first %d of %d records"), shown, count_file));
-	if (!result->is_ok()) {
-		_set_blocked(vformat(TTRN("%d value does not fit. Fix the file first.", "%d values do not fit. Fix the file first.", bad.size()), bad.size()));
-		return;
-	}
-	if (!record_class.is_empty() && plain_result.is_valid() && has_no_known_variable(plain_result->get_value(), result->get_warnings())) {
-		_set_blocked(vformat(TTR("The file has no variable of %s."), record_class));
-		return;
-	}
-	pending.valid = true;
-	footer_label->set_theme_type_variation(DataTransferStyle::label_dim());
-	footer_label->set_text(append ? vformat(TTR("Appends %d records to the %d entries of %s."), count_file, count_now, _get_member()) : vformat(TTR("Replaces the %d entries of %s with %d records of the file."), count_now, _get_member(), count_file));
-	get_ok_button()->set_disabled(false);
+	preview_label->set_text(vformat(TTR("Preview: the first %d of %d records"), shown, p_count));
 }
 
 void DataDeserializeFromDialog::_load_resource(const Ref<Resource> &p_options) {
@@ -589,31 +703,16 @@ void DataDeserializeFromDialog::_load_resource(const Ref<Resource> &p_options) {
 		_show_failure(result->get_error_message(), result->get_error_line(), result->get_error_variable());
 		return;
 	}
-	for (const String &warning : result->get_warnings()) {
-		_add_note(0, String(), warning, false);
-	}
+	_add_warnings(result->get_warnings());
 	Object *loaded = result->get_value();
 	LocalVector<PropertyInfo> properties;
 	DataMapper::get_mapped_properties(holder, properties);
 	pending.changes = get_resource_changes(holder, loaded);
-	preview_tree->clear();
-	preview_tree->set_columns(3);
-	preview_tree->set_column_title(0, TTR("Variable"));
-	preview_tree->set_column_title(1, TTR("Now"));
-	preview_tree->set_column_title(2, TTR("In the file"));
-	TreeItem *root = preview_tree->create_item();
-	for (const PropertyInfo &info : properties) {
-		const Variant now = holder->get(info.name);
-		const Variant in_file = loaded ? loaded->get(info.name) : Variant();
-		TreeItem *item = preview_tree->create_item(root);
-		item->set_text(0, info.name);
-		item->set_text(1, created.is_valid() ? String() : _cell_text(now)); // There is no value yet.
-		item->set_text(2, _cell_text(in_file));
-		if (now != in_file) {
-			item->set_custom_color(2, DataTransferStyle::color(item->get_tree(), SNAME("number")));
-		}
+	if (format.typed_bytes) {
+		_show_columns(loaded);
+	} else {
+		_show_changes(holder, loaded, properties);
 	}
-	preview_label->set_text(vformat(TTR("Preview: %d variables change"), pending.changes.size()));
 	const Ref<DataResult> plain = DataSerializeBackend::read_plain(format, path, p_options);
 	if (plain.is_valid() && has_no_known_variable(plain->get_value(), result->get_warnings())) {
 		_set_blocked(vformat(TTR("The file has no variable of %s."), DataSerializeBackend::get_record_class(holder)));
@@ -626,6 +725,27 @@ void DataDeserializeFromDialog::_load_resource(const Ref<Resource> &p_options) {
 		footer_label->set_text(vformat(TTR("Creates a new %s in %s with the values of the file."), DataSerializeBackend::get_record_class(created), _get_member()));
 	}
 	get_ok_button()->set_disabled(created.is_null() && pending.changes.is_empty());
+}
+
+void DataDeserializeFromDialog::_show_changes(const Object *p_holder, const Object *p_loaded, const LocalVector<PropertyInfo> &p_properties) {
+	preview_tree->clear();
+	preview_tree->set_columns(3);
+	preview_tree->set_column_title(0, TTR("Variable"));
+	preview_tree->set_column_title(1, TTR("Now"));
+	preview_tree->set_column_title(2, TTR("In the file"));
+	TreeItem *root = preview_tree->create_item();
+	for (const PropertyInfo &info : p_properties) {
+		const Variant now = p_holder->get(info.name);
+		const Variant in_file = p_loaded ? p_loaded->get(info.name) : Variant();
+		TreeItem *item = preview_tree->create_item(root);
+		item->set_text(0, info.name);
+		item->set_text(1, created.is_valid() ? String() : _cell_text(now)); // There is no value yet.
+		item->set_text(2, _cell_text(in_file));
+		if (now != in_file) {
+			item->set_custom_color(2, DataTransferStyle::color(item->get_tree(), SNAME("number")));
+		}
+	}
+	preview_label->set_text(vformat(TTR("Preview: %d variables change"), pending.changes.size()));
 }
 
 void DataDeserializeFromDialog::_load_nodes(const Ref<Resource> &p_options) {
@@ -724,6 +844,8 @@ void DataDeserializeFromDialog::_load_nodes(const Ref<Resource> &p_options) {
 
 void DataDeserializeFromDialog::_load() {
 	pending = Pending();
+	file_columns.clear();
+	has_file_columns = false;
 	notes_tree->clear();
 	notes_tree->set_columns(3);
 	notes_tree->create_item();
@@ -743,15 +865,23 @@ void DataDeserializeFromDialog::_load() {
 	mode_label->set_visible(collection);
 	replace_radio->set_visible(collection);
 	append_radio->set_visible(collection);
+	const bool typed_bytes = has_format && format.typed_bytes;
+	into_edit->get_parent_control()->set_visible(typed_bytes);
+	preview_label->set_visible(!typed_bytes || node);
+	set_ok_button_text(typed_bytes ? TTR("Load") : TTR("Deserialize"));
 	if (!has_format || !FileAccess::exists(path)) {
 		preview_label->set_text(String());
 		_set_blocked(path.is_empty() ? TTR("Pick a file.") : (has_format ? vformat(TTR("\"%s\" does not exist."), path) : vformat(TTR("No format reads \".%s\"."), path.get_extension())));
 		return;
 	}
 	set_title(vformat(TTR(U"Deserialize From · %s → %s"), path.get_file(), _get_member().is_empty() ? request.get_origin() : _get_member()));
+	if (format.typed_bytes) {
+		set_title(vformat(TTR(U"Deserialize From · %s"), format.name));
+		into_edit->set_text(collection ? DataSerializeBackend::describe_source(request.get_origin(), _get_member(), request.get_value(), false) : (node ? vformat(U"%s · %s", request.get_origin(), _get_member()) : DataSerializeBackend::describe_source(request.get_origin(), _get_member(), _get_holder(), false)));
+	}
 
 	// Read as text, such bytes would become replacement characters and end up in the values.
-	if (!format.binary && EditorDataDocument::is_not_utf8(path)) {
+	if (format.has_text() && EditorDataDocument::is_not_utf8(path)) {
 		preview_label->set_text(String());
 		_set_blocked(vformat(TTR("\"%s\" is not valid UTF-8."), path) + " " + TTR("Convert the file to UTF-8 first."));
 		notes_tree->set_visible(false);
@@ -878,6 +1008,16 @@ DataDeserializeFromDialog::DataDeserializeFromDialog() {
 	file_button->connect(SceneStringName(pressed), callable_mp(this, &DataDeserializeFromDialog::_browse));
 	file_row->add_child(file_button);
 	root->add_child(file_row);
+
+	HBoxContainer *into_row = memnew(HBoxContainer);
+	into_row->add_child(DataTransferStyle::make_label(TTR("Into"), DataTransferStyle::label_head(), 110));
+	into_edit = memnew(LineEdit);
+	into_edit->set_editable(false);
+	into_edit->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	DataTransferStyle::apply_input(into_edit);
+	into_row->add_child(into_edit);
+	into_row->hide();
+	root->add_child(into_row);
 
 	HBoxContainer *mode_row = memnew(HBoxContainer);
 	mode_label = DataTransferStyle::make_label(TTR("Mode"), DataTransferStyle::label_head(), 110);

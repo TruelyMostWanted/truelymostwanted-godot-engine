@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  tile_map_path_graph_style.h                                           */
+/*  path_graph_style.h                                                    */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -37,12 +37,18 @@
 #include "core/math/vector2i.h"
 #include "scene/main/canvas_item.h"
 
-// truely-godot-engine: one look for the path graph in the TileMap editor overlay and the TileSet paint view (#785).
+// truely-godot-engine: one look for the path graph in the TileMap editor overlay and the TileSet paint view (#785),
+// and for PathGraph2D (#933).
 // Green is walkable, red is blocked: for cells, exits and corners. Every shape has a 1 px black outline.
 namespace TileMapPathGraphStyle {
 
 inline Color get_walkable_color() {
 	return Color(0.1, 0.85, 0.2);
+}
+
+// Walkable, but it costs more: a point of PathGraph2D with a weight above 1.
+inline Color get_slow_color() {
+	return Color(0.04, 0.49, 0.11);
 }
 
 inline Color get_blocked_color() {

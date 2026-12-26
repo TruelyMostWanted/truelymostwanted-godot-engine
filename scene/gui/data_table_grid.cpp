@@ -1183,6 +1183,10 @@ void DataTableGrid::_notification(int p_what) {
 				for (int view_row = first_row; view_row < last_row; view_row++) {
 					const float y = content.position.y + title_height + (view_row - page_first) * row_height - scroll_y;
 					if (header_column == -1) {
+						const Color number_background = _get_row_number_background_color(get_table_row(view_row));
+						if (number_background.a > 0) {
+							draw_rect(Rect2(gutter.position.x, y, gutter.size.x, row_height), number_background);
+						}
 						const float baseline = y + (row_height - theme_cache.font->get_height(theme_cache.font_size)) / 2 + theme_cache.font->get_ascent(theme_cache.font_size);
 						draw_string(theme_cache.font, Point2(gutter.position.x, baseline), itos(get_table_row(view_row) + 1 + row_number_offset), HORIZONTAL_ALIGNMENT_RIGHT, number_width - theme_cache.h_separation, theme_cache.font_size, theme_cache.font_disabled_color);
 						continue;
@@ -1205,6 +1209,10 @@ void DataTableGrid::_notification(int p_what) {
 					const TitleLayout layout = _get_title_layout(column);
 					if (theme_cache.title_button_style.is_valid()) {
 						draw_style_box(theme_cache.title_button_style, layout.title);
+					}
+					const Color title_background = _get_title_background_color(column);
+					if (title_background.a > 0) {
+						draw_rect(layout.title, title_background);
 					}
 					if (layout.arrow.has_area()) {
 						draw_texture((sort_order == DataTable::SORT_ORDER_ASCENDING ? theme_cache.sort_ascending : theme_cache.sort_descending), layout.arrow.position, theme_cache.title_button_color);
@@ -2274,7 +2282,7 @@ void DataTableGrid::_request_retype(int p_column, Variant::Type p_type) {
 		return;
 	}
 	int lost = 0;
-	for (int row = 0; row < table->get_row_count(); row++) {
+	for (int row = 0; row < table->get_row_count() && !_is_retype_checked_by_owner(); row++) {
 		Variant converted;
 		if (table->has_cell(row, p_column) && !DataTable::coerce(p_type, table->get_cell(row, p_column), converted)) {
 			lost++;

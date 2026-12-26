@@ -1008,6 +1008,29 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_stylebox(SceneStringName(panel), "AchievementPopup", make_flat_stylebox(style_popup_color, 4, 4, 4, 4));
 	theme->set_constant("margin", "AchievementPopup", Math::round(16 * scale));
 
+	// ToastView (fork, #2570).
+	theme->set_color("info_color", "ToastView", Color(0.55, 0.75, 1));
+	theme->set_color("success_color", "ToastView", Color(0.45, 0.85, 0.5));
+	theme->set_color("warning_color", "ToastView", Color(1, 0.85, 0.35));
+	theme->set_color("error_color", "ToastView", Color(1, 0.45, 0.45));
+	theme->set_color("title_color", "ToastView", Color(1, 1, 1));
+	theme->set_color(SceneStringName(font_color), "ToastView", control_font_color);
+	theme->set_constant("max_width", "ToastView", Math::round(400 * scale));
+	theme->set_constant("max_text_lines", "ToastView", 3);
+	theme->set_constant("separation", "ToastView", Math::round(6 * scale));
+	theme->set_constant("margin", "ToastView", Math::round(16 * scale));
+	theme->set_constant("icon_size", "ToastView", Math::round(24 * scale));
+	theme->set_constant("stripe_width", "ToastView", Math::round(4 * scale));
+	theme->set_font("title_font", "ToastView", Ref<Font>());
+	theme->set_font(SceneStringName(font), "ToastView", Ref<Font>());
+	theme->set_font_size("title_font_size", "ToastView", -1);
+	theme->set_font_size(SceneStringName(font_size), "ToastView", -1);
+	theme->set_icon("info", "ToastView", icons["toast_info"]);
+	theme->set_icon("success", "ToastView", icons["toast_success"]);
+	theme->set_icon("warning", "ToastView", icons["toast_warning"]);
+	theme->set_icon("error", "ToastView", icons["toast_error"]);
+	theme->set_stylebox(SceneStringName(panel), "ToastView", make_flat_stylebox(Color(0.25, 0.25, 0.25), 10, 8, 12, 8));
+
 	// CommandConsole (fork, #650).
 	theme->set_stylebox(SceneStringName(panel), "CommandConsole", make_flat_stylebox(Color(0, 0, 0, 0.8), 8, 8, 8, 8, 0));
 	theme->set_font(SceneStringName(font), "CommandConsole", Ref<Font>());
@@ -1116,6 +1139,40 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_constant("close_v_offset", "DateTimeDialog", Math::round(26 * scale));
 	theme->set_stylebox(SceneStringName(panel), "DateTimeDialog", make_flat_stylebox(style_popup_color, Math::round(8 * scale), Math::round(10 * scale), Math::round(8 * scale), Math::round(8 * scale), 0));
 	theme->set_constant("buttons_min_width", "DateTimeDialog", Math::round(72 * scale));
+
+	// BitmaskEdit (fork, #946).
+
+	Ref<StyleBoxFlat> bitmask_mixed = make_flat_stylebox(style_normal_color, default_margin, default_margin, default_margin, default_margin, default_corner_radius, true, 1);
+	// A border replaces the background, so its color contains the background.
+	bitmask_mixed->set_border_color(style_normal_color.blend(Color(1, 1, 1, 0.55)));
+
+	theme->set_stylebox("off", "BitmaskEdit", button_normal);
+	theme->set_stylebox(SceneStringName(hover), "BitmaskEdit", make_flat_stylebox(Color(style_hover_color, 0.9)));
+	theme->set_stylebox("on", "BitmaskEdit", make_flat_stylebox(Color(1, 1, 1, 0.72)));
+	theme->set_stylebox("mixed", "BitmaskEdit", bitmask_mixed);
+	theme->set_stylebox("disabled", "BitmaskEdit", button_disabled);
+	theme->set_stylebox("on_disabled", "BitmaskEdit", make_flat_stylebox(style_selected_color));
+	theme->set_stylebox("focus", "BitmaskEdit", focus);
+
+	theme->set_icon("checked", "BitmaskEdit", icons["checked"]);
+	theme->set_icon("checked_disabled", "BitmaskEdit", icons["checked_disabled"]);
+	theme->set_icon("unchecked", "BitmaskEdit", icons["unchecked"]);
+	theme->set_icon("unchecked_disabled", "BitmaskEdit", icons["unchecked_disabled"]);
+	theme->set_icon("indeterminate", "BitmaskEdit", icons["indeterminate"]);
+	theme->set_icon("indeterminate_disabled", "BitmaskEdit", icons["indeterminate_disabled"]);
+
+	theme->set_font(SceneStringName(font), "BitmaskEdit", Ref<Font>());
+	theme->set_font_size(SceneStringName(font_size), "BitmaskEdit", -1);
+
+	theme->set_color(SceneStringName(font_color), "BitmaskEdit", control_font_color);
+	theme->set_color("font_hover_color", "BitmaskEdit", Color(1, 1, 1));
+	theme->set_color("font_on_color", "BitmaskEdit", Color(0.1, 0.1, 0.1));
+	theme->set_color("font_disabled_color", "BitmaskEdit", control_font_disabled_color);
+
+	theme->set_constant("cell_height", "BitmaskEdit", Math::round(32 * scale));
+	theme->set_constant("h_separation", "BitmaskEdit", Math::round(4 * scale));
+	theme->set_constant("v_separation", "BitmaskEdit", Math::round(4 * scale));
+	theme->set_constant("name_max_width", "BitmaskEdit", Math::round(200 * scale));
 
 	// ItemList
 
@@ -1552,6 +1609,18 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	default_icon = icons["error_icon"];
 	// Same color as the error icon.
 	default_style = make_flat_stylebox(Color(1, 0.365, 0.365), 4, 4, 4, 4, 0, false, 2);
+}
+
+Ref<Font> make_built_in_font() {
+	Ref<FontFile> font;
+#ifdef BROTLI_ENABLED
+	font.instantiate();
+	font->set_data_ptr(_font_OpenSans_SemiBold, _font_OpenSans_SemiBold_size);
+	font->set_subpixel_positioning(TextServer::SUBPIXEL_POSITIONING_AUTO);
+	font->set_hinting(TextServer::HINTING_LIGHT);
+	font->set_antialiasing(TextServer::FONT_ANTIALIASING_GRAY);
+#endif
+	return font;
 }
 
 void make_default_theme(float p_scale, Ref<Font> p_font, TextServer::SubpixelPositioning p_font_subpixel, TextServer::Hinting p_font_hinting, TextServer::FontAntialiasing p_font_antialiasing, bool p_font_msdf, bool p_font_generate_mipmaps) {

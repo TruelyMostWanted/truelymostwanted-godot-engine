@@ -36,12 +36,14 @@ class AchievementItem;
 
 // Shows every unlock of AchievementsServer (#652) as an AchievementItem in a `corner` of the parent area for `duration`
 // seconds, one after another. Unlocks from a store sync are shown only with `show_synced`. Hidden while idle in a game.
+// With `show_as_toast` it stays hidden and sends them to ToastServer (#2571).
 class AchievementPopup : public PanelContainer {
 	GDCLASS(AchievementPopup, PanelContainer);
 
 	Corner corner = CORNER_BOTTOM_RIGHT;
 	double duration = 4.0;
 	bool show_synced = false;
+	bool show_as_toast = false;
 
 	AchievementItem *item = nullptr;
 	LocalVector<StringName> queue;
@@ -53,6 +55,7 @@ class AchievementPopup : public PanelContainer {
 
 	void _place();
 	void _show_next();
+	void _send_toast(const StringName &p_id) const;
 	void _fit();
 	void _minimum_size_changed();
 	bool refit_pending = false;
@@ -69,6 +72,8 @@ public:
 	double get_duration() const { return duration; }
 	void set_show_synced(bool p_show_synced);
 	bool is_showing_synced() const { return show_synced; }
+	void set_show_as_toast(bool p_show_as_toast);
+	bool is_showing_as_toast() const { return show_as_toast; }
 
 	// Queues an achievement; it shows when the ones before it are done.
 	void show_achievement(const StringName &p_id);

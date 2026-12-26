@@ -1992,6 +1992,16 @@ void GDScriptAnalyzer::resolve_function_signature(GDScriptParser::FunctionNode *
 #endif // TOOLS_ENABLED
 	}
 
+	if (p_function->test_annotation != nullptr) {
+		// The type must be written, one that is inherited from the parent function does not count.
+		const GDScriptParser::DataType &return_type = p_function->return_type_constraint;
+		const bool is_bool = return_type.kind == GDScriptParser::DataType::BUILTIN && return_type.builtin_type == Variant::BOOL;
+		const bool is_error = return_type.kind == GDScriptParser::DataType::ENUM && return_type.native_type == SNAME("Error");
+		if (p_function->return_type == nullptr || !(is_bool || is_error)) {
+			push_error(R"(A function with "@test" must return "bool" or "Error".)", p_function->test_annotation);
+		}
+	}
+
 #ifdef DEBUG_ENABLED
 	String function_visible_name = function_name;
 	if (function_name == StringName()) {

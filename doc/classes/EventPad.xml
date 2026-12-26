@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="EventPad" inherits="Pad" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A pad that sends events.
+	</brief_description>
+	<description>
+		Use an [EventPad] if several objects should react to one press and the pad should know none of them. The pad "Dragon" sends [code]dragon/appears[/code]. The roar and the spawner listen with [method EventServer.add_listener]. If exactly one function should run, use a [CallablePad]. Text, color, key and MIDI note are set on the pad, or in a [PadConfig].
+		- One press, with [member BaseButton.toggle_mode] off: every press sends [member events].
+		- On and off, with [member BaseButton.toggle_mode] on: [member events] go out when the pad goes on, [member events_when_off] when it goes off. The pad stays lit while it is on.
+		- Only one, with a [member BaseButton.button_group]: the old pad goes off first and sends its [member events_when_off]. Then the new one sends its [member events]. A lit pad that stays lit sends nothing, also when it is pressed again.
+		- The sender is the pad. A listener can call its [method Pad.get_press_velocity], or listen only to this pad.
+		- With [member BaseButton.toggle_mode] off, the events go out after [method BaseButton._pressed] and before [signal BaseButton.pressed]. With [member BaseButton.toggle_mode] on, they go out after [method BaseButton._toggled] and before [signal BaseButton.toggled].
+		- Several events go out from top to bottom, each one to all its listeners before the next.
+		If nobody listens, nothing happens and there is no error. The tab "Events" of the debugger shows how many listeners heard an event. An event without a name gives an error on each press, and so does a listener that wants another type of value. The other events still go out.
+		Nothing is sent in the editor, and nothing while the pad is outside of the scene tree. So a pad that is lit when the scene starts sends nothing, and neither does one that leaves the scene. A listener may give the pad other events or remove it with [method Node.queue_free]: the events of this press still go out. To press a pad from a script, call [method BaseButton.press]. [method BaseButton.set_pressed_no_signal] switches it without its events.
+		[codeblocks]
+		[gdscript]
+		func _ready():
+			EventServer.add_listener(&amp;"dragon/appears", _on_dragon_appears)
+
+			var dragon = NamedEvent.new()
+			dragon.event_name = &amp;"dragon/appears"
+			dragon.payload = 2
+
+			var pad = EventPad.new()
+			pad.text = "Dragon"
+			pad.color = Color.TOMATO
+			pad.events = NamedEvents.new()
+			pad.events.events = [dragon]
+			add_child(pad)
+
+		func _on_dragon_appears(sender, event, payload):
+			print(payload, " dragons")
+		[/gdscript]
+		[csharp]
+		public override void _Ready()
+		{
+			var listener = Callable.From&lt;GodotObject, StringName, int&gt;(action: OnDragonAppears);
+			EventServer.AddListener(@event: "dragon/appears", listener: listener);
+
+			var dragon = new NamedEvent { EventName = "dragon/appears", Payload = 2 };
+
+			AddChild(node: new EventPad
+			{
+				Text = "Dragon",
+				Color = Colors.Tomato,
+				Events = new NamedEvents { Events = [dragon] },
+			});
+		}
+
+		private void OnDragonAppears(GodotObject sender, StringName eventName, int payload)
+		{
+			GD.Print($"{payload} dragons");
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="events" type="NamedEvents" setter="set_events" getter="get_events">
+			What the pad sends when it is pressed, or when it goes on with [member BaseButton.toggle_mode]. Several pads can share the file. A change counts from the next press on. Without events nothing is sent, and there is no error.
+		</member>
+		<member name="events_when_off" type="NamedEvents" setter="set_events_when_off" getter="get_events_when_off">
+			What the pad sends when it goes off: by a second press, by another pad of its [member BaseButton.button_group], or by a script. Only with [member BaseButton.toggle_mode]. If it is [code]null[/code], the pad goes off and sends nothing.
+		</member>
+	</members>
+</class>

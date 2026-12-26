@@ -33,6 +33,7 @@
 #include "core/object/script_language.h"
 #include "core/string/string_name.h"
 #include "core/templates/hash_set.h"
+#include "core/templates/safe_refcount.h"
 #include "core/templates/vector.h"
 
 class ScriptDebugger {
@@ -40,6 +41,8 @@ class ScriptDebugger {
 
 	bool skip_breakpoints = false;
 	bool ignore_error_breaks = false;
+	bool test_run = false;
+	SafeNumeric<uint64_t> break_usec;
 
 	HashMap<int, HashSet<StringName>> breakpoints;
 
@@ -66,6 +69,9 @@ public:
 	bool is_skipping_breakpoints();
 	void set_ignore_error_breaks(bool p_ignore);
 	bool is_ignoring_error_breaks();
+	// In a run of the project's unit tests, the `breakpoint` keyword stops although error breaks are ignored.
+	void set_test_run(bool p_test_run) { test_run = p_test_run; }
+	bool is_test_run() const { return test_run; }
 	void insert_breakpoint(int p_line, const StringName &p_source);
 	void remove_breakpoint(int p_line, const StringName &p_source);
 	_ALWAYS_INLINE_ bool is_breakpoint(int p_line, const StringName &p_source) const {
@@ -77,6 +83,8 @@ public:
 	void clear_breakpoints();
 	const HashMap<int, HashSet<StringName>> &get_breakpoints() const { return breakpoints; }
 
+	// Time that all breaks took so far. A break counts when it ends.
+	uint64_t get_break_usec() const { return break_usec.get(); }
 	void debug(ScriptLanguage *p_lang, bool p_can_continue = true, bool p_is_error_breakpoint = false);
 
 	void send_error(const String &p_func, const String &p_file, int p_line, const String &p_err, const String &p_descr, bool p_editor_notify, ErrorHandlerType p_type, const Vector<StackInfo> &p_stack_info);

@@ -256,5 +256,38 @@ namespace Godot.SourceGenerators
                 isEnabledByDefault: true,
                 "Column names are compared ignoring case. Rename one member with [DataTableRowColumn] or mark it with [IgnoreMember].",
                 helpLinkUri: string.Format(_helpLinkFormat, "GD0503"));
+
+        // The three messages end with a period, like the ones of '@test' in GDScript.
+#pragma warning disable RS1032 // Define diagnostic message correctly
+        public static readonly DiagnosticDescriptor TestMethodReturnTypeRule =
+            new DiagnosticDescriptor(id: "GD0601",
+                title: "The method with the '[Test]' attribute has a wrong return type",
+                messageFormat: "A method with [Test] must return bool, Error, Task<bool> or Task<Error>.",
+                category: "Usage",
+                DiagnosticSeverity.Error,
+                isEnabledByDefault: true,
+                "The return value decides if the test passed. Return bool, Error, Task<bool> or Task<Error>, also from an async method, or remove the '[Test]' attribute.",
+                helpLinkUri: string.Format(_helpLinkFormat, "GD0601"));
+
+        public static readonly DiagnosticDescriptor TestMethodMustNotHaveParametersRule =
+            new DiagnosticDescriptor(id: "GD0602",
+                title: "The method with the '[Test]' attribute has parameters",
+                messageFormat: "A method with [Test] cannot have parameters.",
+                category: "Usage",
+                DiagnosticSeverity.Error,
+                isEnabledByDefault: true,
+                "Nothing can give values to the parameters or the generic type parameters of a test. Remove them, or remove the '[Test]' attribute.",
+                helpLinkUri: string.Format(_helpLinkFormat, "GD0602"));
+
+        public static readonly DiagnosticDescriptor TestMethodMustBeInGodotScriptRule =
+            new DiagnosticDescriptor(id: "GD0603",
+                title: "The method with the '[Test]' attribute is not in a Godot script class",
+                messageFormat: "[Test] works only in a Godot script class.",
+                category: "Usage",
+                DiagnosticSeverity.Error,
+                isEnabledByDefault: true,
+                "A Godot script is a partial class that derives from Godot.GodotObject, has the name of its file and is not nested. Move the method to such a class, or remove the '[Test]' attribute.",
+                helpLinkUri: string.Format(_helpLinkFormat, "GD0603"));
+#pragma warning restore RS1032
     }
 }

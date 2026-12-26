@@ -34,6 +34,7 @@
 #include "core/math/geometry_2d.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "scene/2d/texture_path_2d.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/timer.h"
 #include "scene/resources/mesh.h"
@@ -261,6 +262,11 @@ void Path2D::_curve_changed() {
 		PathFollow2D *follow = Object::cast_to<PathFollow2D>(get_child(i));
 		if (follow) {
 			follow->path_changed();
+			continue;
+		}
+		TexturePath2D *band = Object::cast_to<TexturePath2D>(get_child(i));
+		if (band) {
+			band->path_changed();
 		}
 	}
 

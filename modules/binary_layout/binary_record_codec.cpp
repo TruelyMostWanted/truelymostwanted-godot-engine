@@ -42,7 +42,15 @@ Error BinaryRecordPlan::make(const Ref<BinaryLayout> &p_layout, String &r_messag
 		r_message = vformat("A record of %d bytes is larger than 16 MiB.", p_layout->get_record_size());
 		return ERR_OUT_OF_MEMORY;
 	}
+	const bool by_fields = p_layout->get_order() == BinaryLayout::ORDER_FIELDS;
+	const int64_t block_size = p_layout->get_records_per_block() * p_layout->get_record_size();
+	if (by_fields && block_size > BinaryLayout::MAX_BLOCK_SIZE) {
+		const int64_t mib = 1024 * 1024;
+		r_message = vformat("a block of %d records takes %d MiB, at most %d MiB are allowed. Lower records_per_block of the BinaryLayout.", p_layout->get_records_per_block(), (block_size + mib - 1) / mib, BinaryLayout::MAX_BLOCK_SIZE / mib);
+		return ERR_OUT_OF_MEMORY;
+	}
 	fields = p_layout->get_fields();
+	block_records = by_fields ? p_layout->get_records_per_block() : 1;
 	record_size = uint64_t(p_layout->get_record_size());
 	truncate = p_layout->is_truncate();
 	exact.clear();
@@ -76,6 +84,17 @@ int BinaryRecordPlan::find(const String &p_key) const {
 	}
 	const HashMap<String, int>::ConstIterator other = normal.find(BinaryLayout::normalize_name(p_key));
 	return other == normal.end() ? -1 : other->value;
+}
+
+BinaryRecordPlan::Block BinaryRecordPlan::get_block(int64_t p_record, int64_t p_total) const {
+	Block block;
+	block.first = p_record / block_records * block_records;
+	block.count = MIN(block_records, p_total - block.first);
+	return block;
+}
+
+uint64_t BinaryRecordPlan::get_place(const BinaryLayout::Field &p_field, int64_t p_record, const Block &p_block) const {
+	return uint64_t(p_block.first) * record_size + uint64_t(p_field.offset) * uint64_t(p_block.count) + uint64_t(p_record - p_block.first) * p_field.size;
 }
 
 // A value as a whole number: an int, or a float that is one.

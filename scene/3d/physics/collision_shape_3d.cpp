@@ -197,10 +197,7 @@ void CollisionShape3D::set_shape(const Ref<Shape3D> &p_shape) {
 		return;
 	}
 	if (shape.is_valid()) {
-#ifdef DEBUG_ENABLED
 		shape->disconnect_changed(callable_mp(this, &CollisionShape3D::_shape_changed));
-#endif // DEBUG_ENABLED
-		shape->disconnect_changed(callable_mp((Node3D *)this, &Node3D::update_gizmos));
 	}
 	shape = p_shape;
 	if (shape.is_valid()) {
@@ -214,10 +211,7 @@ void CollisionShape3D::set_shape(const Ref<Shape3D> &p_shape) {
 		}
 #endif // DEBUG_ENABLED
 
-		shape->connect_changed(callable_mp((Node3D *)this, &Node3D::update_gizmos));
-#ifdef DEBUG_ENABLED
 		shape->connect_changed(callable_mp(this, &CollisionShape3D::_shape_changed));
-#endif // DEBUG_ENABLED
 	}
 	update_gizmos();
 	if (collision_object) {
@@ -314,16 +308,22 @@ void CollisionShape3D::_validate_property(PropertyInfo &p_property) const {
 	}
 }
 
+#endif // DEBUG_ENABLED
+
 void CollisionShape3D::_shape_changed() {
+	update_gizmos();
+#ifdef DEBUG_ENABLED
 	if (shape->get_debug_color() != debug_color) {
 		set_debug_color(shape->get_debug_color());
 	}
 	if (shape->get_debug_fill() != debug_fill) {
 		set_debug_fill_enabled(shape->get_debug_fill());
 	}
-}
-
 #endif // DEBUG_ENABLED
+	if (collision_object) {
+		collision_object->notify_chunk(CollisionObject3D::CHUNK_CHANGE_SHAPE);
+	}
+}
 
 CollisionShape3D::CollisionShape3D() {
 	set_notify_local_transform(true);
