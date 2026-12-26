@@ -111,6 +111,10 @@
 #include "scene/gui/nine_patch_rect.h"
 #include "scene/gui/option_button.h"
 #include "scene/gui/pad.h"
+#include "scene/gui/paint_canvas.h"
+#include "scene/gui/paint_editor.h"
+#include "scene/gui/paint_layer_panel.h"
+#include "scene/gui/paint_toolbar.h"
 #include "scene/gui/panel.h"
 #include "scene/gui/panel_container.h"
 #include "scene/gui/picker_calendar.h"
@@ -246,6 +250,10 @@
 #include "scene/resources/localized_text.h"
 #include "scene/resources/packed_scene.h"
 #include "scene/resources/pad_config.h"
+#include "scene/resources/paint_brush.h"
+#include "scene/resources/paint_layer.h"
+#include "scene/resources/paint_picture.h"
+#include "scene/resources/paint_step.h"
 #include "scene/resources/particle_process_material.h"
 #include "scene/resources/placeholder_textures.h"
 #include "scene/resources/portable_compressed_texture.h"
@@ -787,6 +795,11 @@ void register_scene_types() {
 	GDREGISTER_CLASS(TimeSpanPicker); // Fork: a duration with one number field per unit (#2103).
 	GDREGISTER_CLASS(TimeSpanPickerButton); // Fork: a button that opens the TimeSpanPicker in a popup (#2109).
 	GDREGISTER_CLASS(TimeSpanDialog); // Fork: ConfirmationDialog around TimeSpanPicker (#2112).
+	GDREGISTER_CLASS(PaintCanvas); // Fork: shows a PaintPicture and lets the player paint on it (#940).
+	GDREGISTER_INTERNAL_CLASS(PaintSlider); // Fork: slider with name and value, a part of PaintToolbar (#940).
+	GDREGISTER_CLASS(PaintToolbar); // Fork: tools, color and brush of a PaintCanvas (#940).
+	GDREGISTER_CLASS(PaintLayerPanel); // Fork: the layers of the picture of a PaintCanvas (#940).
+	GDREGISTER_CLASS(PaintEditor); // Fork: toolbar, canvas, layers and undo in one control (#940).
 	GDREGISTER_INTERNAL_CLASS(PickerCalendar); // Fork: one month of days, a part of DateTimePicker (#2428).
 	GDREGISTER_CLASS(DateTimePicker); // Fork: a date and a time with a calendar and number fields (#2430).
 	GDREGISTER_CLASS(DateTimePickerButton); // Fork: a button that opens the DateTimePicker in a popup (#2431).
@@ -1238,6 +1251,10 @@ void register_scene_types() {
 	GDREGISTER_CLASS(CameraTexture);
 	GDREGISTER_CLASS(ExternalTexture);
 	GDREGISTER_CLASS(DrawableTexture2D);
+	GDREGISTER_CLASS(PaintBrush);
+	GDREGISTER_CLASS(PaintLayer);
+	GDREGISTER_CLASS(PaintPicture);
+	GDREGISTER_CLASS(PaintStep);
 	GDREGISTER_VIRTUAL_CLASS(TextureLayered);
 	GDREGISTER_ABSTRACT_CLASS(ImageTextureLayered);
 	GDREGISTER_VIRTUAL_CLASS(Texture3D);

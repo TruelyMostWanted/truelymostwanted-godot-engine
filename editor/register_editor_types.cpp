@@ -163,6 +163,7 @@
 #include "editor/scene/sprite_frames_editor_plugin.h"
 #include "editor/scene/texture/audio_spectrum_texture_editor_plugin.h"
 #include "editor/scene/texture/bit_map_editor_plugin.h"
+#include "editor/scene/texture/drawable_texture_2d_editor_plugin.h"
 #include "editor/scene/texture/gradient_texture_2d_editor_plugin.h"
 #include "editor/scene/texture/sprite_sheet_editor_plugin.h"
 #include "editor/scene/texture/texture_3d_editor_plugin.h"
@@ -250,6 +251,7 @@ void register_editor_types() {
 	GDREGISTER_INTERNAL_CLASS(PCKPackageBuildDialog);
 	// Fork: the tables of the data files (#480).
 	GDREGISTER_INTERNAL_CLASS(FileDataTable);
+	GDREGISTER_INTERNAL_CLASS(FirstPaintStep); // Fork: undo of the first step of a painted texture (#940).
 	GDREGISTER_INTERNAL_CLASS(ClockDateEditor); // Fork: date fields of the Clock editors (#790).
 	GDREGISTER_INTERNAL_CLASS(EditorInspectorPluginAudioStreamInfo); // Fork: track information of imported audio files (#505).
 	GDREGISTER_INTERNAL_CLASS(DataSerializeMenuPlugin); // #868
@@ -346,6 +348,7 @@ void register_editor_types() {
 	EditorPlugins::add_by_type<TextureEditorPlugin>();
 	EditorPlugins::add_by_type<TextureLayeredEditorPlugin>();
 	EditorPlugins::add_by_type<TextureRegionEditorPlugin>();
+	EditorPlugins::add_by_type<DrawableTexture2DEditorPlugin>(); // Fork: paint window (#940).
 	EditorPlugins::add_by_type<SpriteSheetEditorPlugin>();
 	EditorPlugins::add_by_type<ThemeEditorPlugin>();
 	EditorPlugins::add_by_type<ToolButtonEditorPlugin>();

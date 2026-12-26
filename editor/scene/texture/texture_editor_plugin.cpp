@@ -45,6 +45,7 @@
 #include "scene/resources/audio/audio_spectrum_texture.h"
 #include "scene/resources/compressed_texture.h"
 #include "scene/resources/dpi_texture.h"
+#include "scene/resources/drawable_texture_2d.h"
 #include "scene/resources/gradient_texture.h"
 #include "scene/resources/image_texture.h"
 #include "scene/resources/material.h"
@@ -398,6 +399,11 @@ bool EditorInspectorPluginTexture::can_handle(Object *p_object) {
 	}
 #endif
 
+	const DrawableTexture2D *drawable_texture = Object::cast_to<DrawableTexture2D>(p_object);
+	if (drawable_texture && !drawable_texture->is_drawn_on()) {
+		return true; // It has no pixels yet, parse_begin() shows empty ones.
+	}
+
 	Ref<Texture2D> texture_2d(Object::cast_to<Texture2D>(p_object));
 	if (texture_2d.is_valid()) {
 		this_image = texture_2d->get_image();
@@ -416,6 +422,12 @@ void EditorInspectorPluginTexture::parse_begin(Object *p_object) {
 			if (image.is_valid()) {
 				texture = ImageTexture::create_from_image(image);
 			}
+		}
+
+		// Nothing is drawn on it yet: only the checks behind transparent pixels.
+		const Ref<DrawableTexture2D> drawable_texture(texture);
+		if (drawable_texture.is_valid() && !drawable_texture->is_drawn_on()) {
+			texture = ImageTexture::create_from_image(Image::create_empty(drawable_texture->get_width(), drawable_texture->get_height(), false, drawable_texture->get_format()));
 		}
 	} else {
 		// Not a texture, try to load as an image.
