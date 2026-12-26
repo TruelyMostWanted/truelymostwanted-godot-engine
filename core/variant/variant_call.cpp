@@ -2688,6 +2688,23 @@ static void _register_variant_builtin_methods_array() {
 	bind_method(Array, pop_back, sarray(), varray());
 	bind_method(Array, pop_front, sarray(), varray());
 	bind_method(Array, pop_at, sarray("position"), varray());
+	bind_method(Array, add_back, sarray("value"), varray());
+	bind_method(Array, add_front, sarray("value"), varray());
+	bind_method(Array, enqueue, sarray("value"), varray());
+	bind_method(Array, push, sarray("value"), varray());
+	bind_method(Array, dequeue, sarray(), varray());
+	bind_method(Array, pop, sarray(), varray());
+	bind_method(Array, remove_back, sarray(), varray());
+	bind_method(Array, remove_front, sarray(), varray());
+	bind_method(Array, peek_back, sarray(), varray());
+	bind_method(Array, peek_front, sarray(), varray());
+	bind_method(Array, enqueue_by_priority, sarray("value"), varray());
+	bind_method(Array, enqueue_by_priority_custom, sarray("value", "func"), varray());
+	bind_method(Array, dequeue_by_priority, sarray(), varray());
+	bind_method(Array, dequeue_by_priority_custom, sarray("func"), varray());
+	bind_method(Array, peek_by_priority, sarray(), varray());
+	bind_method(Array, insert_sorted, sarray("value"), varray());
+	bind_method(Array, insert_sorted_custom, sarray("value", "func"), varray());
 	bind_method(Array, sort, sarray(), varray());
 	bind_method(Array, sort_custom, sarray("func"), varray());
 	bind_method(Array, shuffle, sarray(), varray());
@@ -3098,12 +3115,46 @@ static void _register_variant_builtin_methods_array() {
 	bind_method(TimeSpan, subtract_microseconds, sarray("microseconds"), varray());
 	bind_method(TimeSpan, to_text, sarray(), varray());
 	bind_method(TimeSpan, format, sarray("format"), varray());
+
+	/* DateTime */
+
+	bind_static_method(DateTime, now, sarray(), varray());
+	bind_static_method(DateTime, from_parts, sarray("year", "month", "day", "hour", "minute", "second", "offset_minutes"), varray(0, 0, 0, DateTime::LOCAL_TIME));
+	bind_static_method(DateTime, from_text, sarray("text", "offset_minutes"), varray(DateTime::LOCAL_TIME));
+	bind_static_method(DateTime, from_unix_time, sarray("unix_time"), varray());
+	bind_static_method(DateTime, from_unix_microseconds, sarray("unix_microseconds"), varray());
+	bind_static_method(DateTime, days_in_month, sarray("year", "month"), varray());
+	bind_method(DateTime, is_empty, sarray(), varray());
+	bind_method(DateTime, change_date, sarray("year", "month", "day", "offset_minutes"), varray(DateTime::LOCAL_TIME));
+	bind_method(DateTime, add_years, sarray("years", "offset_minutes"), varray(DateTime::LOCAL_TIME));
+	bind_method(DateTime, add_months, sarray("months", "offset_minutes"), varray(DateTime::LOCAL_TIME));
+	bind_method(DateTime, add_days, sarray("days", "offset_minutes"), varray(DateTime::LOCAL_TIME));
+	bind_method(DateTime, add_hours, sarray("hours"), varray());
+	bind_method(DateTime, add_minutes, sarray("minutes"), varray());
+	bind_method(DateTime, add_seconds, sarray("seconds"), varray());
+	bind_method(DateTime, add_milliseconds, sarray("milliseconds"), varray());
+	bind_method(DateTime, add_microseconds, sarray("microseconds"), varray());
+	bind_method(DateTime, subtract_years, sarray("years", "offset_minutes"), varray(DateTime::LOCAL_TIME));
+	bind_method(DateTime, subtract_months, sarray("months", "offset_minutes"), varray(DateTime::LOCAL_TIME));
+	bind_method(DateTime, subtract_days, sarray("days", "offset_minutes"), varray(DateTime::LOCAL_TIME));
+	bind_method(DateTime, subtract_hours, sarray("hours"), varray());
+	bind_method(DateTime, subtract_minutes, sarray("minutes"), varray());
+	bind_method(DateTime, subtract_seconds, sarray("seconds"), varray());
+	bind_method(DateTime, subtract_milliseconds, sarray("milliseconds"), varray());
+	bind_method(DateTime, subtract_microseconds, sarray("microseconds"), varray());
+	bind_method(DateTime, start_of_day, sarray("offset_minutes"), varray(DateTime::LOCAL_TIME));
+	bind_method(DateTime, to_dictionary, sarray("offset_minutes"), varray(DateTime::LOCAL_TIME));
+	bind_method(DateTime, to_text, sarray("offset_minutes"), varray(DateTime::LOCAL_TIME));
+	bind_method(DateTime, format, sarray("format", "offset_minutes"), varray(DateTime::LOCAL_TIME));
 }
 
 #undef BIND_PACKED_CAPACITY
 
 static void _register_variant_builtin_constants() {
 	/* Register constants */
+
+	_VariantCall::add_constant(Variant::DATE_TIME, "LOCAL_TIME", DateTime::LOCAL_TIME);
+	_VariantCall::add_constant(Variant::DATE_TIME, "UTC", DateTime::UTC);
 
 	int ncc = Color::get_named_color_count();
 	for (int i = 0; i < ncc; i++) {

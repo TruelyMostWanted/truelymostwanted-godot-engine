@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="HRangeSlider" inherits="RangeSlider" api_type="core" keywords="range, span, two handles, filter" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A horizontal slider with two handles that goes from left to right.
+	</brief_description>
+	<description>
+		[member Interval.lower_value] is on the left. In languages written from right to left, the slider is mirrored and [member Interval.lower_value] is on the right. The left and right arrow keys move a handle, up and down leave the slider. Its height stays as small as the handles need it, its width comes from your layout. For that, [member Control.size_flags_vertical] is [constant Control.SIZE_SHRINK_BEGIN] from the start, as in [HSlider].
+		Properties, methods, signals and invalid input are on the pages of [RangeSlider] (input, look, ticks) and [Interval] (range and values). Use it only on the main thread. It works the same on all platforms and on the web.
+		[codeblocks]
+		[gdscript]
+		@onready var price: HRangeSlider = %PriceSlider
+
+		func _ready():
+			price.max_value = 100000
+			price.set_values(1000, 25000)
+		[/gdscript]
+		[csharp]
+		public override void _Ready()
+		{
+		    var price = GetNode&lt;HRangeSlider&gt;(path: "%PriceSlider");
+		    price.MaxValue = 100000;
+		    price.SetValues(lower: 1000, upper: 25000);
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+</class>

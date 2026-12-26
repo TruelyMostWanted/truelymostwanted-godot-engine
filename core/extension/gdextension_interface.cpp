@@ -641,6 +641,8 @@ static GDExtensionVariantFromTypeConstructorFunc gdextension_get_variant_from_ty
 			return VariantTypeConstructor<PackedColorArray>::variant_from_type;
 		case GDEXTENSION_VARIANT_TYPE_TIME_SPAN:
 			return VariantTypeConstructor<TimeSpan>::variant_from_type;
+		case GDEXTENSION_VARIANT_TYPE_DATE_TIME:
+			return VariantTypeConstructor<DateTime>::variant_from_type;
 		case GDEXTENSION_VARIANT_TYPE_NIL:
 		case GDEXTENSION_VARIANT_TYPE_VARIANT_MAX:
 			ERR_FAIL_V_MSG(nullptr, "Getting Variant conversion function with invalid type");
@@ -728,6 +730,8 @@ static GDExtensionTypeFromVariantConstructorFunc gdextension_get_variant_to_type
 			return VariantTypeConstructor<PackedColorArray>::type_from_variant;
 		case GDEXTENSION_VARIANT_TYPE_TIME_SPAN:
 			return VariantTypeConstructor<TimeSpan>::type_from_variant;
+		case GDEXTENSION_VARIANT_TYPE_DATE_TIME:
+			return VariantTypeConstructor<DateTime>::type_from_variant;
 		case GDEXTENSION_VARIANT_TYPE_NIL:
 		case GDEXTENSION_VARIANT_TYPE_VARIANT_MAX:
 			ERR_FAIL_V_MSG(nullptr, "Getting Variant conversion function with invalid type");
@@ -815,6 +819,8 @@ static GDExtensionVariantGetInternalPtrFunc gdextension_variant_get_ptr_internal
 			return reinterpret_cast<GDExtensionVariantGetInternalPtrFunc>(static_cast<PackedVector4Array *(*)(Variant *)>(VariantInternal::get_vector4_array));
 		case GDEXTENSION_VARIANT_TYPE_TIME_SPAN:
 			return reinterpret_cast<GDExtensionVariantGetInternalPtrFunc>(static_cast<TimeSpan *(*)(Variant *)>(VariantInternal::get_time_span));
+		case GDEXTENSION_VARIANT_TYPE_DATE_TIME:
+			return reinterpret_cast<GDExtensionVariantGetInternalPtrFunc>(static_cast<DateTime *(*)(Variant *)>(VariantInternal::get_date_time));
 		case GDEXTENSION_VARIANT_TYPE_NIL:
 		case GDEXTENSION_VARIANT_TYPE_VARIANT_MAX:
 			ERR_FAIL_V_MSG(nullptr, "Getting Variant get internal pointer function with invalid type.");

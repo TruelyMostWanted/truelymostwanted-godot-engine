@@ -422,11 +422,28 @@ void EditorData::apply_changes_in_editors() {
 
 void EditorData::paste_object_params(Object *p_object) {
 	ERR_FAIL_NULL(p_object);
+
+	// truely-godot-engine (#786): several nodes. MultiNodeEdit makes an action for each property. They are nested in one
+	// action, so that one undo takes back the whole paste.
+	if (Object::cast_to<MultiNodeEdit>(p_object)) {
+		Node *scene = get_edited_scene_root();
+		if (!scene || clipboard.is_empty()) {
+			return;
+		}
+		undo_redo_manager->create_action(TTR("Paste Params"), UndoRedo::MERGE_DISABLE, scene);
+		for (const PropertyData &E : clipboard) {
+			p_object->set(E.name, E.value);
+		}
+		undo_redo_manager->commit_action();
+		return;
+	}
+
 	undo_redo_manager->create_action(TTR("Paste Params"));
 	for (const PropertyData &E : clipboard) {
 		String name = E.name;
 		undo_redo_manager->add_do_property(p_object, name, E.value);
 		undo_redo_manager->add_undo_property(p_object, name, p_object->get(name));
+		call_property_undo_callbacks(p_object, name, E.value);
 	}
 	undo_redo_manager->commit_action();
 }
@@ -492,6 +509,16 @@ void EditorData::remove_undo_redo_inspector_hook_callback(Callable p_callable) {
 
 const Vector<Callable> EditorData::get_undo_redo_inspector_hook_callback() {
 	return undo_redo_callbacks;
+}
+
+void EditorData::add_property_undo_callback(const Callable &p_callable) {
+	property_undo_callbacks.push_back(p_callable);
+}
+
+void EditorData::call_property_undo_callbacks(Object *p_object, const String &p_property, const Variant &p_new_value) {
+	for (const Callable &callback : property_undo_callbacks) {
+		callback.call(undo_redo_manager, p_object, p_property, p_new_value);
+	}
 }
 
 void EditorData::add_move_array_element_function(const StringName &p_class, Callable p_callable) {

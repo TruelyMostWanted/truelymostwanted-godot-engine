@@ -822,6 +822,13 @@ godot_time_span godotsharp_variant_as_time_span(const Variant *p_self) {
 	return raw_dest;
 }
 
+godot_date_time godotsharp_variant_as_date_time(const Variant *p_self) {
+	godot_date_time raw_dest;
+	DateTime *dest = (DateTime *)&raw_dest;
+	memnew_placement(dest, DateTime(p_self->operator DateTime()));
+	return raw_dest;
+}
+
 godot_string_name godotsharp_variant_as_string_name(const Variant *p_self) {
 	godot_string_name raw_dest;
 	StringName *dest = (StringName *)&raw_dest;
@@ -1195,6 +1202,46 @@ void godotsharp_array_sort(Array *p_self) {
 
 void godotsharp_array_to_string(const Array *p_self, String *r_str) {
 	*r_str = Variant(*p_self).operator String();
+}
+
+void godotsharp_array_enqueue(Array *p_self, const Variant *p_value) {
+	p_self->enqueue(*p_value);
+}
+
+void godotsharp_array_dequeue(Array *p_self, Variant *r_value) {
+	memnew_placement(r_value, Variant(p_self->dequeue()));
+}
+
+void godotsharp_array_pop_back(Array *p_self, Variant *r_value) {
+	memnew_placement(r_value, Variant(p_self->pop_back()));
+}
+
+void godotsharp_array_enqueue_by_priority(Array *p_self, const Variant *p_value) {
+	p_self->enqueue_by_priority(*p_value);
+}
+
+void godotsharp_array_enqueue_by_priority_custom(Array *p_self, const Variant *p_value, const Callable *p_func) {
+	p_self->enqueue_by_priority_custom(*p_value, *p_func);
+}
+
+void godotsharp_array_dequeue_by_priority(Array *p_self, Variant *r_value) {
+	memnew_placement(r_value, Variant(p_self->dequeue_by_priority()));
+}
+
+void godotsharp_array_dequeue_by_priority_custom(Array *p_self, const Callable *p_func, Variant *r_value) {
+	memnew_placement(r_value, Variant(p_self->dequeue_by_priority_custom(*p_func)));
+}
+
+void godotsharp_array_peek_by_priority(const Array *p_self, Variant *r_value) {
+	memnew_placement(r_value, Variant(p_self->peek_by_priority()));
+}
+
+int32_t godotsharp_array_insert_sorted(Array *p_self, const Variant *p_value) {
+	return p_self->insert_sorted(*p_value);
+}
+
+int32_t godotsharp_array_insert_sorted_custom(Array *p_self, const Variant *p_value, const Callable *p_func) {
+	return p_self->insert_sorted_custom(*p_value, *p_func);
 }
 
 void godotsharp_packed_byte_array_compress(const PackedByteArray *p_src, int p_mode, PackedByteArray *r_dst) {
@@ -1701,6 +1748,7 @@ static const void *unmanaged_callbacks[]{
 	(void *)godotsharp_variant_as_projection,
 	(void *)godotsharp_variant_as_color,
 	(void *)godotsharp_variant_as_time_span,
+	(void *)godotsharp_variant_as_date_time,
 	(void *)godotsharp_variant_as_string_name,
 	(void *)godotsharp_variant_as_node_path,
 	(void *)godotsharp_variant_as_rid,
@@ -1771,6 +1819,16 @@ static const void *unmanaged_callbacks[]{
 	(void *)godotsharp_array_slice,
 	(void *)godotsharp_array_sort,
 	(void *)godotsharp_array_to_string,
+	(void *)godotsharp_array_enqueue,
+	(void *)godotsharp_array_dequeue,
+	(void *)godotsharp_array_pop_back,
+	(void *)godotsharp_array_enqueue_by_priority,
+	(void *)godotsharp_array_enqueue_by_priority_custom,
+	(void *)godotsharp_array_dequeue_by_priority,
+	(void *)godotsharp_array_dequeue_by_priority_custom,
+	(void *)godotsharp_array_peek_by_priority,
+	(void *)godotsharp_array_insert_sorted,
+	(void *)godotsharp_array_insert_sorted_custom,
 	(void *)godotsharp_packed_byte_array_compress,
 	(void *)godotsharp_packed_byte_array_decompress,
 	(void *)godotsharp_packed_byte_array_decompress_dynamic,

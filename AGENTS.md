@@ -23,10 +23,10 @@
 ## Repository
 
 - `master`: pure copy of `upstream/master`, **no own commits**.
-- `truely-godot-engine`: default branch, our engine. Feature branches start here, never from another feature branch, named `<issue number, two digits or more>-<type>-<name>`. A task (`CODE`, `ART`, `UI/UX`, `FILES`) has its own branch from the feature branch.
+- `truely-godot-engine`: default branch, our engine. Feature branches start here, never from another feature branch, named `<issue number, two digits or more>-<type>-<name>`. A task (`CODE`, `ART`, `UI/UX`, `FILES`) is one commit on the feature branch.
 - Remotes: `origin` = this fork (push), `upstream` = godotengine/godot (fetch only).
 - Godot 4.8 stable, C++17, no exceptions. C#: .NET 11, `Godot.NET.Sdk/4.8.0` from the local NuGet folder.
-- Build: `./truely/build.ps1 module_mono_enabled=yes`, then glue and C# packages (`FEATURE-WORKFLOW.md`, section 3).
+- Build: `./truely/build.ps1 module_mono_enabled=yes`, then glue and C# packages (`FEATURE-WORKFLOW.md`, section 3). Windows with .NET is the only local build, everything else is built and tested on GitHub Actions.
 
 ## Rules for agents
 
@@ -35,7 +35,12 @@
 - **Language:** German in the chat. English in the repository, issues, commits, code comments and the wiki.
 - **Check first, then build:** feasibility stands in the CONCEPT (comment 4 of the FEATURE) before the plan is approved.
 - **Cross-platform and web:** design for Windows, Linux, macOS, Android, iOS and the web export (single-threaded, files only in `user://` and the PCK, little memory). What cannot work stands in the CONCEPT under "Platforms".
-- **Never:** commit on `master`, change `version.py`, push to `upstream`, delete a feature branch (task branches are deleted after their merge). PRs to Godot only on explicit request.
-- **CI:** the full CI runs only on pushes to `truely-godot-engine-releases`. Tasks: no engine build, squash into the feature branch. About five features share one local build (Windows, Mono) with all tests in GDScript and C#; green, then the feature branch goes into `truely-godot-engine` with a merge commit.
-- **Commits** by an agent end with its `Co-Authored-By:` line. The pre-commit hook (with `truely-pipeline-lint`) must pass.
+- **Never:** commit on `master`, change `version.py`, push to `upstream`, delete a feature branch. PRs to Godot only on explicit request.
+- **Tasks:** the size of the feature decides their number. Up to 250 lines of code, one task does everything (`CONVENTIONS.md` 3.5).
+- **Task:** no engine build. The commit on the feature branch needs the pre-commit hook and the trial compile only.
+- **Feature:** after its last task it is built once and runs its own unit tests.
+- **Batch:** eight features (`FEATURE_BATCH_SIZE`) share one local build (Windows, .NET). It runs **only the unit tests and checks of these features**, in C++, GDScript and C#: the tests that name a requirement (`REQ-n`) of the feature. Green: each feature branch goes into `truely-godot-engine` with a merge commit.
+- **Development pipeline:** after every batch `python truely/dev-pipeline.py --out <folder>` builds and tests all platforms on GitHub Actions and downloads the builds. Only there runs the complete unit suite, always the whole one. Meanwhile the next features go on. A red job is a BUGFIX task that goes in before the next batch.
+- **Release:** the full CI runs on pushes to `truely-godot-engine-releases`.
+- **Commits** by an agent end with its `Co-Authored-By:` line. The pre-commit hook (with `truely-pipeline-lint`) must pass. clang-format and lint check each commit, only what it changes, never the whole repository.
 - **Comments** in issues and PRs: first person, no prefixes like "(Owner, date)".

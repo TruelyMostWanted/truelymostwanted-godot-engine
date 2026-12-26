@@ -689,11 +689,12 @@ TEST_CASE("[TimeSpan] REQ-9: var_to_bytes() stores the number 128 and 8 bytes") 
 	check_typed(VariantUtilityFunctions::bytes_to_var(array_bytes), VariantUtilityFunctions::bytes_to_var(dictionary_bytes));
 
 	// The number inside the engine can change, so it is refused in saved data, as every unknown number.
+	// The next number after 128 is the one of `DateTime`.
 	PackedByteArray bytes = VariantUtilityFunctions::var_to_bytes(span_of(4 * HOUR));
 	Variant result;
 	ERR_PRINT_OFF;
 	CHECK(decode_variant(result, bytes.ptr(), bytes.size() - 1) == ERR_INVALID_DATA);
-	for (int number : { int(Variant::TIME_SPAN), int(Variant::VARIANT_MAX), STORED_TYPE - 1, STORED_TYPE + 1 }) {
+	for (int number : { int(Variant::TIME_SPAN), int(Variant::VARIANT_MAX), STORED_TYPE - 1, STORED_TYPE + 2 }) {
 		INFO(number);
 		encode_uint32(number, bytes.ptrw());
 		CHECK(decode_variant(result, bytes.ptr(), bytes.size()) == ERR_INVALID_DATA);

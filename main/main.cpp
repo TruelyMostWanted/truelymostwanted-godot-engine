@@ -57,6 +57,7 @@
 #include "core/object/event_server.h"
 #include "core/object/message_queue.h"
 #include "core/object/script_language.h"
+#include "core/os/application_parameter_server.h"
 #include "core/os/os.h"
 #include "core/os/process_id.h"
 #include "core/os/time.h"
@@ -147,6 +148,7 @@
 #include "editor/export/pck_package_exporter.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/file_system/editor_paths.h"
+#include "editor/file_system/global_class_scanner.h"
 #include "editor/gui/progress_dialog.h"
 #include "editor/project_manager/project_manager.h"
 #include "editor/register_editor_types.h"
@@ -170,6 +172,7 @@
 
 #if defined(MODULE_MONO_ENABLED) && defined(TOOLS_ENABLED)
 #include "modules/mono/editor/bindings_generator.h"
+#include "modules/mono/mono_gd/gd_mono.h"
 #endif
 
 #ifdef MODULE_GDSCRIPT_ENABLED
@@ -411,11 +414,8 @@ void finalize_theme_db() {
 #endif
 
 void Main::print_header(bool p_rich) {
-	// Truely: the version label first, e.g. "Truely 0.3.3 (Godot 4.8.0-stable-dotnet) [61d68d72e]".
+	// Truely: the version label first, e.g. "Truely0.4.0-Dev4 (Godot 4.8.0-stable-dotnet) [61d68d72e]".
 	String header = truely_version_label();
-	if (!String(GODOT_VERSION_HASH).is_empty()) {
-		header += " [" + String(GODOT_VERSION_HASH).left(9) + "]";
-	}
 	if (GODOT_VERSION_TIMESTAMP > 0) {
 		// Version timestamp available.
 		header += " (" + Time::get_singleton()->get_datetime_string_from_unix_time(GODOT_VERSION_TIMESTAMP, true) + " UTC)";
@@ -1117,6 +1117,9 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 	for (const String &arg : platform_args) {
 		args.push_back(arg);
 	}
+
+	// Truely (#1551): keeps every parameter, also those that are used up below.
+	ApplicationParameterServer::get_singleton()->set_start(args, OS::get_singleton()->get_cwd());
 
 	List<String>::Element *I = args.front();
 
@@ -4093,6 +4096,16 @@ Error Main::setup2(bool p_show_boot_logo) {
 	// when opening a project without a UID cache file or with an invalid cache.
 	if (editor) {
 		ResourceUID::scan_for_uid_on_startup = EditorFileSystem::scan_for_uid;
+	}
+
+	// Truely (#950): only the editor keeps the cache file of the global classes fresh. A project folder started without it
+	// reads the names itself, before the first script is loaded. Games started by the editor and packs have a complete list.
+	if (!editor && !project_manager && !cmdline_tool && editor_pid == 0 && !ProjectSettings::get_singleton()->is_using_datapack() && FileAccess::exists("res://project.godot")) {
+		bool is_csharp_built = false;
+#ifdef MODULE_MONO_ENABLED
+		is_csharp_built = GDMono::get_singleton() && !GDMono::get_singleton()->get_project_assembly_path().is_empty();
+#endif
+		GlobalClassScanner::update_classes_for_run(!is_csharp_built);
 	}
 
 #endif

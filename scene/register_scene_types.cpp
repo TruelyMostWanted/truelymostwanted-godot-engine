@@ -48,6 +48,7 @@
 #include "scene/animation/tween.h"
 #include "scene/audio/audio_command.h"
 #include "scene/audio/audio_mixer_server.h"
+#include "scene/audio/audio_speaker.h"
 #include "scene/audio/audio_stream_player.h"
 #include "scene/audio/audio_waveform_data.h"
 #include "scene/debugger/scene_debugger.h"
@@ -59,10 +60,12 @@
 #include "scene/gui/audio_bus_mute_button.h"
 #include "scene/gui/audio_bus_slider.h"
 #include "scene/gui/audio_device_option_button.h"
+#include "scene/gui/audio_stream_pad.h"
 #include "scene/gui/audio_waveform.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/callable_button.h"
+#include "scene/gui/callable_pad.h"
 #include "scene/gui/center_container.h"
 #include "scene/gui/check_box.h"
 #include "scene/gui/check_button.h"
@@ -76,6 +79,9 @@
 #include "scene/gui/control.h"
 #include "scene/gui/data_table_container.h"
 #include "scene/gui/data_table_grid.h"
+#include "scene/gui/date_time_dialog.h"
+#include "scene/gui/date_time_picker.h"
+#include "scene/gui/date_time_picker_button.h"
 #include "scene/gui/dialogs.h"
 #include "scene/gui/file_dialog.h"
 #include "scene/gui/flex_container.h"
@@ -88,6 +94,7 @@
 #include "scene/gui/grid_container.h"
 #include "scene/gui/input_action_option_button.h"
 #include "scene/gui/input_device_option_button.h"
+#include "scene/gui/interval.h"
 #include "scene/gui/item_list.h"
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
@@ -100,11 +107,14 @@
 #include "scene/gui/menu_button.h"
 #include "scene/gui/nine_patch_rect.h"
 #include "scene/gui/option_button.h"
+#include "scene/gui/pad.h"
 #include "scene/gui/panel.h"
 #include "scene/gui/panel_container.h"
+#include "scene/gui/picker_calendar.h"
 #include "scene/gui/picker_number_field.h"
 #include "scene/gui/popup_menu.h"
 #include "scene/gui/progress_bar.h"
+#include "scene/gui/range_slider.h"
 #include "scene/gui/reference_rect.h"
 #include "scene/gui/resolution_option_button.h"
 #include "scene/gui/rich_text_effect.h"
@@ -181,6 +191,7 @@
 #include "scene/resources/audio/audio_stream_wav.h"
 #include "scene/resources/audio/audio_stream_wav_resource_format.h"
 #include "scene/resources/audio/audio_waveform_texture.h"
+#include "scene/resources/audio/sound_bank.h"
 #include "scene/resources/bit_map.h"
 #include "scene/resources/blit_material.h"
 #include "scene/resources/bone_map.h"
@@ -222,6 +233,7 @@
 #include "scene/resources/dpi_texture.h"
 #include "scene/resources/localized_text.h"
 #include "scene/resources/packed_scene.h"
+#include "scene/resources/pad_config.h"
 #include "scene/resources/particle_process_material.h"
 #include "scene/resources/placeholder_textures.h"
 #include "scene/resources/portable_compressed_texture.h"
@@ -258,6 +270,7 @@
 #ifndef _2D_DISABLED
 #include "scene/2d/animated_sprite_2d.h"
 #include "scene/2d/audio_listener_2d.h"
+#include "scene/2d/audio_speaker_2d.h"
 #include "scene/2d/audio_stream_player_2d.h"
 #include "scene/2d/back_buffer_copy.h"
 #include "scene/2d/camera_2d.h"
@@ -306,6 +319,7 @@
 #ifndef _3D_DISABLED
 #include "scene/3d/aim_modifier_3d.h"
 #include "scene/3d/audio_listener_3d.h"
+#include "scene/3d/audio_speaker_3d.h"
 #include "scene/3d/audio_stream_player_3d.h"
 #include "scene/3d/bone_attachment_3d.h"
 #include "scene/3d/bone_constraint_3d.h"
@@ -637,6 +651,9 @@ void register_scene_types() {
 	GDREGISTER_VIRTUAL_CLASS(BaseButton);
 	GDREGISTER_CLASS(Button);
 	GDREGISTER_CLASS(CallableButton); // Fork: runs CallableServer names (#599).
+	GDREGISTER_CLASS(Pad); // Fork: colored button that reacts on press and MIDI (#929).
+	GDREGISTER_CLASS(AudioStreamPad); // Fork: pad that plays the sounds of a SoundBank by name (#929).
+	GDREGISTER_CLASS(CallablePad); // Fork: pad that runs CallableServer names (#955).
 	GDREGISTER_CLASS(Label);
 	GDREGISTER_VIRTUAL_CLASS(Range);
 	GDREGISTER_ABSTRACT_CLASS(ScrollBar);
@@ -646,6 +663,10 @@ void register_scene_types() {
 	GDREGISTER_ABSTRACT_CLASS(Slider);
 	GDREGISTER_CLASS(HSlider);
 	GDREGISTER_CLASS(VSlider);
+	GDREGISTER_VIRTUAL_CLASS(Interval); // Fork: two values in one range, the base of the range sliders (#1316).
+	GDREGISTER_ABSTRACT_CLASS(RangeSlider);
+	GDREGISTER_CLASS(HRangeSlider);
+	GDREGISTER_CLASS(VRangeSlider);
 	GDREGISTER_CLASS(Popup);
 	GDREGISTER_CLASS(PopupPanel);
 	GDREGISTER_CLASS(CheckBox);
@@ -737,6 +758,10 @@ void register_scene_types() {
 	GDREGISTER_CLASS(TimeSpanPicker); // Fork: a duration with one number field per unit (#2103).
 	GDREGISTER_CLASS(TimeSpanPickerButton); // Fork: a button that opens the TimeSpanPicker in a popup (#2109).
 	GDREGISTER_CLASS(TimeSpanDialog); // Fork: ConfirmationDialog around TimeSpanPicker (#2112).
+	GDREGISTER_INTERNAL_CLASS(PickerCalendar); // Fork: one month of days, a part of DateTimePicker (#2428).
+	GDREGISTER_CLASS(DateTimePicker); // Fork: a date and a time with a calendar and number fields (#2430).
+	GDREGISTER_CLASS(DateTimePickerButton); // Fork: a button that opens the DateTimePicker in a popup (#2431).
+	GDREGISTER_CLASS(DateTimeDialog); // Fork: ConfirmationDialog around DateTimePicker (#2432).
 	GDREGISTER_CLASS(ColorPicker);
 	GDREGISTER_CLASS(ColorPickerButton);
 	GDREGISTER_CLASS(RichTextLabel);
@@ -793,6 +818,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(MethodTweener);
 	GDREGISTER_CLASS(SubtweenTweener);
 	GDREGISTER_CLASS(AwaitTweener);
+	GDREGISTER_CLASS(TransitionScreenTweener);
 
 	GDREGISTER_ABSTRACT_CLASS(AnimationMixer);
 	GDREGISTER_CLASS(AnimationPlayer);
@@ -1102,6 +1128,7 @@ void register_scene_types() {
 
 #ifndef _3D_DISABLED
 	GDREGISTER_CLASS(AudioStreamPlayer3D);
+	GDREGISTER_CLASS(AudioSpeaker3D);
 	GDREGISTER_VIRTUAL_CLASS(PrimitiveMesh);
 	GDREGISTER_CLASS(BoxMesh);
 	GDREGISTER_CLASS(CapsuleMesh);
@@ -1229,6 +1256,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(InputIconTheme);
 	GDREGISTER_CLASS(ProgressBarStyle);
 	GDREGISTER_CLASS(LocalizedText);
+	GDREGISTER_CLASS(PadConfig); // Fork: settings of a pad in a file (#929).
 
 	GDREGISTER_CLASS(BitMap);
 	GDREGISTER_CLASS(Gradient);
@@ -1250,6 +1278,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(AudioStreamPlayback);
 	GDREGISTER_VIRTUAL_CLASS(AudioStreamPlaybackResampled);
 	GDREGISTER_CLASS(AudioStreamPlayer);
+	GDREGISTER_CLASS(AudioSpeaker);
 	GDREGISTER_CLASS(AudioStreamWAV);
 	GDREGISTER_CLASS(AudioStreamMicrophone);
 	GDREGISTER_CLASS(AudioStreamPolyphonic);
@@ -1263,6 +1292,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(AudioCommands);
 	GDREGISTER_CLASS(AudioWaveformData);
 	GDREGISTER_CLASS(AudioWaveformTexture);
+	GDREGISTER_CLASS(SoundBank); // Fork: sounds of a soundboard by name (#929).
 #ifndef DISABLE_DEPRECATED
 	// Renamed in 0.2.2 (naming rule: no container type in a name); saved resources keep loading.
 	ClassDB::add_compatibility_class("AudioCommandList", "AudioCommands");
@@ -1282,6 +1312,7 @@ void register_scene_types() {
 
 #ifndef _2D_DISABLED
 	GDREGISTER_CLASS(AudioStreamPlayer2D);
+	GDREGISTER_CLASS(AudioSpeaker2D);
 	GDREGISTER_CLASS(Path2D);
 	GDREGISTER_CLASS(PathFollow2D);
 

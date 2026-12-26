@@ -2,6 +2,13 @@ name: 🌐 Web Builds
 on:
   workflow_call:
   workflow_dispatch:
+    inputs:
+      name:
+        description: Truely (#895) - what this run tests, for example "#944". Empty is the branch
+        type: string
+        default: ""
+
+run-name: "Truely0.4.0-Web (${{ inputs.name || github.ref_name }})" # truely/PIPELINE-CONVENTIONS.md, section 6
 
 # Global Settings
 env:

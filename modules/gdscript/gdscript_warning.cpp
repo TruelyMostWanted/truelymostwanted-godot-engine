@@ -161,8 +161,8 @@ String GDScriptWarning::get_message() const {
 			}
 			return vformat(R"(The built-in property "%s" will not be modified in the assignment chain. Consider using a temporary variable and assigning it back instead, or check the "%s" class for a specialized API.)", symbols[1], symbols[0]);
 		case CHANGED_VALUE_COPY:
-			CHECK_SYMBOLS(2);
-			return vformat(R"*("%s()" changes only a copy of "%s". Use "+=" or "-=" instead.)*", symbols[0], symbols[1]);
+			CHECK_SYMBOLS(3);
+			return vformat(R"*("%s()" changes only a copy of "%s". %s instead.)*", symbols[0], symbols[1], symbols[2]);
 		case INFERENCE_ON_VARIANT:
 			CHECK_SYMBOLS(1);
 			return vformat("The %s type is being inferred from a Variant value, so it will be typed as Variant.", symbols[0]);

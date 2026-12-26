@@ -1,0 +1,54 @@
+name: Code review
+description: "Review in the testing phase: the UI against the mockup, the code against the documentation."
+title: "REVIEW CODE 🔍 Review "
+labels: ["task: review"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write short, simple and direct: bullet points, no filler, one thread from top to bottom.
+        Link files and lines (`<link of the repository>/blob/<commit>/path#L10-L20`).
+        A reader who knows Godot should understand the issue without reading the code.
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: "Goal"
+      description: "Which tasks or PRs are reviewed."
+      value: |
+        - The finished feature #<feature>: one review, after its playtesting.
+    validations:
+      required: true
+
+  - type: textarea
+    id: built-on
+    attributes:
+      label: "Built on"
+      description: "Links to the frozen phase 1 issues this task follows (requirements with their names, concept, mockup, data model, contract). No decisions restated here."
+      value: |
+        - #<feature>
+    validations:
+      required: true
+
+  - type: textarea
+    id: checklist
+    attributes:
+      label: "Checklist"
+      description: "The steps, each checkable, in order."
+      value: |
+        - [ ] UI/UX as in the MOCKUP, from the pictures of the playtest (delete the line without a user interface)
+        - [ ] Code as in the documentation: every public name, signature, default and behavior of the class pages
+        - [ ] A difference: the code follows, or the plan changes on the word of whoever approved it, never silently
+        - [ ] Every requirement proven as its part says
+        - [ ] No mistake and no slow place left, findings fixed in one pass
+        - [ ] Seen by me
+    validations:
+      required: true
+
+  - type: textarea
+    id: findings
+    attributes:
+      label: "Findings"
+      description: "One line per finding: file:line, what differs from phase 1, fix."
+      value: |
+        -

@@ -24,11 +24,13 @@ The rules for code and issues are in [`CONVENTIONS.md`](CONVENTIONS.md). In shor
 ```
 FEATURE with its plan (requirements, concept, mockup, docs)
   └─► APPROVE FEATURE  (the person, the only approval)
-        └─► Tasks (CODE, ART, UI/UX, FILES), listed in "## Tasks" of the FEATURE
+        └─► Tasks (CODE, ART, UI/UX, FILES; a small feature has only one), listed in "## Tasks" of the FEATURE
               ├─► Feature branch from truely-godot-engine
-              ├─► Per task: branch from the feature branch, code + tests, trial compile, PR, squash into the feature branch
-              ├─► Common build of about five features: Mono, glue, all tests, playtest
-              └─► green? ──► merge commit into truely-godot-engine, report  (the feature branch stays!)
+              ├─► Per task: code + tests, trial compile, one commit on the feature branch
+              ├─► After the last task: build of the feature, its own unit tests
+              ├─► Common build of eight features (Windows, .NET): glue, only the tests of these features, playtest
+              ├─► green? ──► merge commit into truely-godot-engine, report  (the feature branch stays!)
+              └─► Development pipeline on GitHub Actions: all platforms, the complete unit suite  (the next features go on)
 ```
 
 The branches of a feature:
@@ -36,8 +38,8 @@ The branches of a feature:
 ```
 truely-godot-engine
   └─► 1616-feature-create-table-window          merge commit into truely-godot-engine, after the green common build
-        ├─► 1627-code-table-spec                squash into the feature branch = 1 commit, branch deleted
-        └─► 1630-ui-table-editor                squash into the feature branch = 1 commit, branch deleted
+        ├─► CODE #1627                          one commit on the feature branch
+        └─► UI/UX #1630                         one commit on the feature branch
 ```
 
 Graph and reasons: [GitHub Rules](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Workflow-GitHub-Rules).
@@ -50,40 +52,61 @@ git pull
 git switch -c 03-feature-path-prefix-server
 ```
 
-- **One branch per feature,** branched off `truely-godot-engine`, never off another feature branch. **One branch per task,** `<task-number>-<kind>-<short-name>`, branched off the feature branch and deleted after its merge.
+- **One branch per feature,** branched off `truely-godot-engine`, never off another feature branch. **A task has no branch of its own:** it is one commit on the feature branch, and the feature has one pull request.
 - **Name:** `<issue-number>-feature-<short-name>`, the number at least two digits: issue #3 → `03-feature-path-prefix-server`, issue #1 → `01-feature-resource-paths-retrieval`, issue #123 → `123-feature-…`. For a bug that belongs to no feature use `…-bug-…`.
 - Contributions to Godot itself (upstream PRs) branch off `master` instead. See [`README.md`](README.md).
 
 ### 2.2 Committing
 
 - Commit **as often as you like** into the feature branch.
-- The pre-commit hook (clang-format, codespell, doc-status, `truely-pipeline-lint`, …) must pass. If it fixes files, add them again and commit once more.
+- The pre-commit hook (clang-format, codespell, doc-status, `truely-pipeline-lint`, …) must pass. It checks each commit, only the files it changes, never the whole repository. If it fixes files, add them again and commit once more.
 - Which CI rules you do not notice locally, and how to check them anyway: [`PIPELINE-CONVENTIONS.md`](PIPELINE-CONVENTIONS.md).
 
 ### 2.3 Check locally and push
 
-- A task makes no engine build: trial compile, hooks and lint only. Before the feature is merged everything must be green in the common build: Windows/Mono build without errors and warnings, unit tests, checks in GDScript and C# in the test project.
+- **Windows with .NET is the only local build.** Linux, macOS, Web, Android, iOS, MinGW, the sanitizers and the minimal template are built on GitHub Actions only.
+- A task makes no engine build: trial compile, hooks and lint only.
+- **After its last task a feature is built once** and runs its own unit tests. Mistakes show up before the common build.
+- Before a feature is merged, the common build must be green: Windows/.NET build without errors and warnings, the unit tests of the features in the batch, their checks in GDScript and C# in the test project.
+- **Locally only the tests that belong to a feature of the batch run,** those that name a requirement (`REQ-n`) of it: `<exe> --headless --test --test-case="*[EventServer]*"` and `run-checks.ps1 -Feature <folder>`. A filter that matches 0 test cases counts as red. The complete unit suite runs in the development pipeline (2.4).
 - Pushing to the feature branch is allowed at any time (backup). **A push to a feature branch does not start CI** (`.github/workflows/runner.yml`).
 
 ### 2.4 CI in batches
 
-- **When CI runs:** the full CI runs only **on `truely-godot-engine-releases`**, when `truely-godot-engine` gets there by `release.ps1` (fast-forward). Merges into `truely-godot-engine` and feature branches start no CI. There, the local Windows build with Mono and the checks in GDScript and C# count.
+| Run | When | What | Start |
+|---|---|---|---|
+| **Development pipeline** (#895) | after every batch, on `truely-godot-engine` | all compilers and platforms, the complete unit suite, the released godot-cpp, builds to download | `python truely/dev-pipeline.py --out <folder>` |
+| **Full CI** | release, on `truely-godot-engine-releases` | all jobs, a green run starts the release | `release.ps1` |
+| **Feature tests** (#895) | a platform is in doubt before the merge | Linux editor with .NET, minimal template, MinGW template, only the unit tests of the filter | `python truely/dev-pipeline.py --ref <branch> --features <N> --feature-tests "*[Tag]*"` |
+| **Pre-release subset** (#805) | by hand | the five builds that failed the release CI most often | `gh workflow run runner.yml --ref <branch> -f pre-release=true` |
+
+Pushes and merges into other branches start nothing.
+
+**The loop of a batch**
+
+1. `FEATURE_BATCH_SIZE` features are merged into `truely-godot-engine` (8 in this repository).
+2. The development pipeline starts at once. `dev-pipeline.py` waits, prints one line per red job and downloads the builds.
+3. Meanwhile the next features are built locally. Nobody waits for the pipeline.
+4. **A red job is a BUGFIX task** of the feature that caused it. A macOS or iOS job without a runner is `NOT TESTED`, not red. It is merged before the next batch, and the next run gets a new Dev number.
+
+- **Why eight:** a run without a cache takes about as long as the slowest job (99 min on 2026-12-18) plus the wait for macOS runners. Eight features take longer to build than that, so runs do not pile up, and a red job has at most eight suspects. More than 10 make the search long, fewer than 3 let the runs wait for each other.
+- **One run shows all errors:** a red job or check stops no other. Fix all of them together.
+- **Second run while one is active:** it waits. A third one replaces the waiting one.
+- **Names:** every run is named `Truely<version>-<kind> (<what>)`, for example `Truely0.4.0-Dev1 (#123 #193)`. See [`PIPELINE-CONVENTIONS.md`](PIPELINE-CONVENTIONS.md), section 6. The version comes from `truely/version.txt`, so raise it after a release before the first development run (2.5).
+- **Stages of a run:** static checks (hooks, `actionlint` for the workflows, `gitleaks`) -> syntax check (`truely/ci_syntax_check.py`: `-fsyntax-only` on the changed C++ files, GCC and Clang, editor and minimal template, 1-3 min, about 5 for all changes since a release) -> the builds. In the development pipeline the builds start even if the first two are red.
 - **Red on `truely-godot-engine-releases`:** fix it on the feature branch (or a bug branch), merge into `truely-godot-engine`, release again.
-- **By hand:** `gh workflow run runner.yml --ref <branch>` (also on a feature branch, when a platform is in doubt).
-- **Pre-release run:** `gh workflow run runner.yml --ref <branch> -f pre-release=true` runs the static checks, the syntax check and only the five builds that failed the release CI most often (Linux minimal template, ThreadSanitizer, clang ASAN+UBSAN, GCC doubles with sanitizers, Windows Template w/ GCC). Use it on a batch branch before `release.ps1`. It never starts a release.
-- **Stages of a run:** static checks (hooks, `actionlint` for the workflows, `gitleaks`) -> syntax check (`truely/ci_syntax_check.py`: `-fsyntax-only` on the changed C++ files, GCC and Clang, editor and minimal template, 1-3 min) -> the builds. Run the same check by hand on Linux: `python truely/ci_syntax_check.py --config minimal --compiler gcc --base truely-godot-engine`.
-- **Before pushing `truely-godot-engine-releases`,** run `python truely/ci_local.py --full` on `truely-godot-engine` (MinGW GCC/Clang builds, minimal template, `precision=double`, each with its unit tests, and the C# assemblies with `--werror`; see [`PIPELINE-CONVENTIONS.md`](PIPELINE-CONVENTIONS.md), section 1). All builds and tests must be PASS. The quick variant runs as the pre-commit hook `truely-ci-local` on every commit.
-- **Before a batch,** run `--doctool --headless` locally on `truely-godot-engine`. There must be no diff, otherwise "Check for class reference updates" fails (for example because of a `>` in code examples, which must be written as `&gt;`).
+- **Pull requests start no CI.** The run "Feature tests" can be switched on for pull requests into `truely-godot-engine` (`pull_request` in `runner.yml`, commented out). It costs about 75 job minutes and 35 minutes of waiting per run without a cache.
+- **Before a batch is merged,** run `--doctool --headless`. There must be no diff, otherwise "Check for class reference updates" fails (for example because of a `>` in code examples, which must be written as `&gt;`).
 - **Bugs of a feature are fixed on its feature branch,** not in a separate bug branch:
-  - a BUGFIX task at the end of its task list describes it, its branch is squashed into `<nn>-feature-…`,
+  - a BUGFIX task at the end of its task list describes it, its fix is one commit on `<nn>-feature-…`,
   - prove it in the common build,
   - merge the same branch into `truely-godot-engine` again.
-- **Fewer fixes:** to make this rare, the common build also checks **before** the merge of a feature what the CI checks and what works locally: `--doctool --headless` without diff, pre-commit hooks, unit tests.
+- **Fewer fixes:** to make this rare, the common build also checks **before** the merge of a feature what the CI checks and what works locally: `--doctool --headless` without diff, pre-commit hooks, the unit tests of the features.
 - **Own bug issue with own branch** only for bugs that belong to no feature (e.g. CI, tools). `truely-godot-engine` is never reset.
 
 ### 2.5 Merging
 
-A task is **squashed** into its feature branch, one commit per task. When the common build is green, the feature branch goes into `truely-godot-engine` with a **merge commit**, so the task commits stay. The CI runs only at release on `truely-godot-engine-releases` (2.4).
+A task is **one commit** on its feature branch. When the common build is green, the feature branch goes into `truely-godot-engine` with a **merge commit**, so the task commits stay. The development pipeline runs after the batch (2.4).
 
 - **An issue without tasks,** for example a bug that belongs to no feature, is squashed directly into `truely-godot-engine`.
 - **`Closes #N`** works only for merges into `truely-godot-engine`: task issues are closed by hand or by script.
@@ -105,7 +128,7 @@ The description follows the template [`.github/PULL_REQUEST_TEMPLATE.md`](../.gi
 
 - It is raised **once per release,** not in every feature branch (that would cause conflicts between parallel branches).
 - Whoever merges into `truely-godot-engine` compares `truely/version.txt` with the last release tag (`git describe --tags --match 'truely-[0-9]*' --match 'truely-v*' --abbrev=0`).
-- If the version is still the same as in the tag, raise it right after the merge in a separate commit (`Raise the Truely version to 0.2.0 (#N)`).
+- If the version is still the same as in the tag, raise it right after the merge in a separate commit (`Raise the Truely version to 0.2.0 (#N)`): `python truely/pipeline_lint.py --set-version 0.2.0`. The names of the CI runs hold it too.
 - **MINOR** for a feature, **PATCH** only for bug fixes. MINOR includes PATCH: if MINOR is already raised, do nothing. If only PATCH was raised and a feature arrives, change it to MINOR.
 - **MAJOR** for a new Godot major/minor (4.8 → 4.9) or incompatible API changes.
 - `release.ps1` and the release workflow stop if the tag of the version already exists.
@@ -116,7 +139,7 @@ The description follows the template [`.github/PULL_REQUEST_TEMPLATE.md`](../.gi
 
 ## 3. Mono build
 
-Always build a feature **with Mono (C#)**, so the C# bindings are created and can be tested.
+This is the only local build. Always build **with Mono (C#)**, so the C# bindings are created and can be tested.
 
 ```powershell
 # 1. Build the editor with Mono
@@ -264,4 +287,4 @@ Every feature ends with these five checks:
 - [ ] Test build on the current platform done (no errors or warnings)
 - [ ] Tested in the test project (`res://<guide>/`: Example and Test) with a Mono build, in GDScript and in C#
 
-After that: green common build → merge commit → report → feature branch stays. CI runs at the release (2.4).
+After that: green common build → merge commit → report → feature branch stays. The development pipeline follows after the batch (2.4).

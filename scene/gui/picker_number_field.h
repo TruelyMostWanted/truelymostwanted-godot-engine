@@ -38,7 +38,7 @@ class LineEdit;
 class SpinBox;
 class Timer;
 
-// Internal: one number with an arrow above and below and its unit, a part of TimeSpanPicker (#2100).
+// Internal: one number with an arrow above and below and its unit, a part of TimeSpanPicker (#2100) and DateTimePicker.
 // The field never changes its number by itself. It reports what the player wants with `number_submitted` (typed),
 // `stepped` (1 or -1) and `accepted` (Enter, `ui_accept` of a gamepad); the picker answers with `set_number()`, also in
 // the middle of a signal. No setter emits a signal.
@@ -59,10 +59,13 @@ class PickerNumberField : public VBoxContainer {
 	String unit_full_name;
 	int64_t number = 0;
 	int64_t max_number = 0;
+	bool empty = false; // Shows `--`, `number` is 0.
+	bool two_digits = false;
 	bool can_step_up = true;
 	bool can_step_down = true;
 	bool editable = true;
 	bool instant_keys = false;
+	bool name_visible = true;
 
 	bool changing = false; // Started with `ui_accept` of a gamepad: up and down change the number.
 	bool up_held = false; // The arrow sent `button_down`, so its `pressed` is no click of a screen reader.
@@ -73,7 +76,9 @@ class PickerNumberField : public VBoxContainer {
 
 	static String _number_to_text(int64_t p_number);
 	bool _text_to_number(const String &p_text, int64_t &r_number) const;
+	String _get_shown_text() const;
 	void _write_number();
+	void _restore_shown_text();
 	bool _take_typed_number(int64_t &r_number);
 	void _submit_typed_number();
 	void _accept();
@@ -105,22 +110,37 @@ protected:
 	static void _bind_methods();
 
 public:
+	// The styles of a Button. The editor themes have all of them and give each button the margins of the largest one.
+	static constexpr const char *BUTTON_STATES[10] = { "normal", "hover", "pressed", "hover_pressed", "disabled", "normal_mirrored", "hover_mirrored", "pressed_mirrored", "hover_pressed_mirrored", "disabled_mirrored" };
+
 	// All four are translation keys. The full name is the tooltip of a shortened unit and read by screen readers, the
 	// other two are the tooltips of the arrows.
 	void set_unit(const String &p_name, const String &p_full_name, const String &p_more_text, const String &p_less_text);
 	void set_number(int64_t p_number);
 	int64_t get_number() const;
+	// Shows `--` until the next set_number(). Every typed number counts then, also 0.
+	void clear_number();
+	// 5 is shown as `05`.
+	void set_two_digits(bool p_enabled);
 	// Makes the field wide enough for this number. A larger one can still be typed, the picker carries it over.
 	void set_max_number(int64_t p_max_number);
 	void set_can_step(bool p_up, bool p_down);
 	void set_editable(bool p_editable);
 	// Below 0 counts as 0: the arrows are as high as their icon needs.
 	void set_buttons_height(int p_height);
+	void set_unit_font_size(int p_font_size);
+	// Hidden, the full name is the tooltip of the number.
+	void set_name_visible(bool p_visible);
 	// The height they really have.
 	float get_buttons_height() const;
+	float get_number_height() const;
 	// For a popup: up and down of a gamepad work without `ui_accept`, and Enter does not end the typing.
 	void set_instant_keys(bool p_enabled);
 	void focus_number();
+
+	// Also for PickerCalendar: the button has a box only under the mouse, and gets as low as its text or icon. The styles are
+	// the ones of Button in the theme of `p_theme_owner`.
+	static void add_flat_styles(Button *p_button, const Control *p_theme_owner);
 
 	PickerNumberField();
 };

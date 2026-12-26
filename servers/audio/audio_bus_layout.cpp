@@ -57,6 +57,10 @@ bool AudioBusLayout::_set(const StringName &p_name, const Variant &p_value) {
 			bus.volume_db = p_value;
 		} else if (what == "send") {
 			bus.send = p_value;
+		} else if (what == "output_mode") {
+			const int mode = p_value;
+			ERR_FAIL_INDEX_V(mode, AuSE::BUS_OUTPUT_MODE_SPEAKERS_ONLY + 1, false);
+			bus.output_mode = AuSE::BusOutputMode(mode);
 		} else if (what == "effect") {
 			int which = s.get_slicec('/', 3).to_int();
 			if (bus.effects.size() <= which) {
@@ -109,6 +113,8 @@ bool AudioBusLayout::_get(const StringName &p_name, Variant &r_ret) const {
 			r_ret = bus.volume_db;
 		} else if (what == "send") {
 			r_ret = bus.send;
+		} else if (what == "output_mode") {
+			r_ret = bus.output_mode;
 		} else if (what == "effect") {
 			int which = s.get_slicec('/', 3).to_int();
 			if (which < 0 || which >= bus.effects.size()) {
@@ -145,6 +151,10 @@ void AudioBusLayout::_get_property_list(List<PropertyInfo> *p_list) const {
 		p_list->push_back(PropertyInfo(Variant::BOOL, "bus/" + itos(i) + "/bypass_fx", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR | PROPERTY_USAGE_INTERNAL));
 		p_list->push_back(PropertyInfo(Variant::FLOAT, "bus/" + itos(i) + "/volume_db", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR | PROPERTY_USAGE_INTERNAL));
 		p_list->push_back(PropertyInfo(Variant::FLOAT, "bus/" + itos(i) + "/send", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR | PROPERTY_USAGE_INTERNAL));
+		if (buses[i].output_mode != AuSE::BUS_OUTPUT_MODE_AUTO) {
+			// Only listed when set, so a layout without output modes is saved as before.
+			p_list->push_back(PropertyInfo(Variant::INT, "bus/" + itos(i) + "/output_mode", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR | PROPERTY_USAGE_INTERNAL));
+		}
 
 		for (int j = 0; j < buses[i].effects.size(); j++) {
 			p_list->push_back(PropertyInfo(Variant::OBJECT, "bus/" + itos(i) + "/effect/" + itos(j) + "/effect", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR | PROPERTY_USAGE_INTERNAL));

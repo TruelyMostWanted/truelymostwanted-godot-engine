@@ -51,6 +51,7 @@
 #include "editor/sqlite_database_dock_rows.h"
 #include "editor/sqlite_editor_plugin.h"
 #include "editor/sqlite_new_table_dialog.h"
+#include "editor/sqlite_table_editor.h"
 #endif
 
 static Ref<ResourceFormatLoaderSQLite> resource_loader_sqlite;
@@ -64,6 +65,7 @@ void initialize_sqlite_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_INTERNAL_CLASS(SQLiteDatabaseDock);
 		GDREGISTER_INTERNAL_CLASS(SQLiteDatabaseDockRows);
 		GDREGISTER_INTERNAL_CLASS(SQLiteNewTableDialog);
+		GDREGISTER_INTERNAL_CLASS(SQLiteTableEditor);
 		GDREGISTER_INTERNAL_CLASS(SQLiteDatabaseDockChangeTypeDialog);
 		GDREGISTER_INTERNAL_CLASS(SQLiteDatabaseDockUnsavedDialog);
 		GDREGISTER_INTERNAL_CLASS(DataSaveInSQLiteDatabaseDialog); // #868
