@@ -1,3 +1,5 @@
 path	kind	made by	source	license
+editor/icons/ColorTokenTheme.svg	picture	ui-ux-designer	made here, after MOCKUP #1268	own (MIT, as the engine)
+editor/icons/ColorTokens.svg	picture	ui-ux-designer	made here, after MOCKUP #1268	own (MIT, as the engine)
 modules/open_street_map/icons/OpenStreetMap.svg	picture	2d-artist	made here	own work, MIT as the engine
 modules/open_street_map/icons/OpenStreetMap2D.svg	picture	2d-artist	made here	own work, MIT as the engine

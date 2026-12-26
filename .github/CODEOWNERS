@@ -606,6 +606,8 @@
 /modules/mono/tests/                          @TruelyMostWanted @godotengine/dotnet @godotengine/tests
 /servers/user_values/                         @TruelyMostWanted
 /servers/user_values/**/SCsub                 @TruelyMostWanted @godotengine/buildsystem
+/servers/color_tokens/                        @TruelyMostWanted
+/servers/color_tokens/**/SCsub                @TruelyMostWanted @godotengine/buildsystem
 /modules/xml/                                @TruelyMostWanted
 /modules/xml/**/*.py                         @TruelyMostWanted @godotengine/buildsystem
 /modules/xml/**/SCsub                        @TruelyMostWanted @godotengine/buildsystem

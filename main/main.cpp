@@ -87,11 +87,13 @@
 #include "scene/main/window.h"
 #include "scene/property_list_helper.h"
 #include "scene/register_scene_types.h"
+#include "scene/resources/color_token_theme.h"
 #include "scene/resources/packed_scene.h"
 #include "scene/theme/theme_db.h"
 #include "servers/audio/audio_driver_dummy.h"
 #include "servers/audio/audio_server.h"
 #include "servers/camera/camera_server.h"
+#include "servers/color_tokens/color_token_server.h"
 #include "servers/display/accessibility_server.h"
 #include "servers/display/display_server.h"
 #include "servers/movie_writer/movie_writer.h"
@@ -4162,6 +4164,12 @@ Error Main::setup2(bool p_show_boot_logo) {
 	theme_db->initialize_theme();
 	audio_server->load_default_bus_layout();
 
+	if (!project_manager) {
+		// Truely (#938): the colors of `gui/colors/tokens`, also in the editor. Before the settings of the player, which
+		// can choose another look.
+		ColorTokenServer::get_singleton()->start();
+	}
+
 	if (!editor && !project_manager) { // Player settings, phase 2: all servers and script languages exist.
 		SettingsServerManager::get_singleton()->startup(SettingsServer::APPLY_PHASE_SERVERS);
 	}
@@ -4189,6 +4197,13 @@ Error Main::setup2(bool p_show_boot_logo) {
 		// If running on editor, don't load the textures because the editor
 		// may want to import them first. Editor will reload those later.
 		rendering_server->global_shader_parameters_load_settings(!editor);
+		// Truely (#938): the player can have other colors than the project.
+		ColorTokenServer::get_singleton()->update_shader_parameters();
+		// Loaded before the default theme and the colors. Built now, it is right in the first _ready().
+		const Ref<ColorTokenTheme> project_theme = theme_db->get_project_theme();
+		if (project_theme.is_valid()) {
+			project_theme->update();
+		}
 	}
 
 	OS::get_singleton()->benchmark_end_measure("Startup", "Finalize Setup");
@@ -5463,6 +5478,12 @@ bool Main::iteration() {
 	GodotProfileZoneGrouped(_profile_zone, "process 3D navigation");
 	NavigationServer3D::get_singleton()->process(process_step * time_scale);
 #endif // NAVIGATION_3D_DISABLED
+
+	// Truely (#938): a change of the colors reaches the game before this frame is drawn, queue_redraw() included.
+	GodotProfileZoneGrouped(_profile_zone, "ColorTokenServer::flush");
+	if (ColorTokenServer::get_singleton()->flush()) {
+		message_queue->flush();
+	}
 
 	GodotProfileZoneGrouped(_profile_zone, "RenderingServer::sync");
 	RenderingServer::get_singleton()->sync(); //sync if still drawing from previous frames.
