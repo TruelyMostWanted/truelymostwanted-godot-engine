@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="ResourceImporterOSM" inherits="ResourceImporter" api_type="editor" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
 	<brief_description>
-		Imports an OpenStreetMap file as an [OpenStreetMap].
+		Imports an OpenStreetMap file of the project as an [OpenStreetMap].
 	</brief_description>
 	<description>
 		Turns the [code].osm[/code] and [code].osm.pbf[/code] files of the project into a ready map. Put the file into the project and use it like a picture. After a change in the import dock, click [b]Reimport[/b].
