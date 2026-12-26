@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ChartLegend" inherits="Control" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A control that shows which series of a chart is which.
+	</brief_description>
+	<description>
+		Put a [ChartLegend] anywhere in the same menu and set its [member chart]. It works with every kind of chart and follows every change: a new series, another title, another color.
+		[b]Entries:[/b] one per series with a title, in the order of [code]series[/code].
+		[b]Sign:[/b] as in the chart: a line with a marker for a [LineChart] and a [RadarChart], only a marker for a [ScatterChart], a filled square with a marker for a [BarChart] and a [PieChart].
+		[b]Corner:[/b] where the axes of the chart start changes nothing here.
+		[b]Size:[/b] the control is at least as large as its entries. It takes no focus and no clicks.
+		[b]Screen reader:[/b] skips it, because the chart already reads the titles.
+		[b]Languages:[/b] titles go through the translations of the game. In languages written from right to left, the entries run that way too.
+		Like every control in the scene tree, use it only on the main thread. From another thread, use [code]call_deferred()[/code]. It works the same on all platforms and on the web.
+		[codeblocks]
+		[gdscript]
+		@onready var chart: Chart = $MoneyChart
+		@onready var legend: ChartLegend = $Legend
+
+		func _ready() -&gt; void:
+			legend.chart = chart
+			legend.vertical = true
+		[/gdscript]
+		[csharp]
+		public override void _Ready()
+		{
+			var legend = GetNode&lt;ChartLegend&gt;(path: "Legend");
+			legend.Chart = GetNode&lt;Chart&gt;(path: "MoneyChart");
+			legend.Vertical = true;
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+		<link title="Charts">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Charts</link>
+	</tutorials>
+	<members>
+		<member name="chart" type="Chart" setter="set_chart" getter="get_chart">
+			The chart to explain, of any kind. On invalid input: with [code]null[/code], or after the chart has been deleted, the legend is empty, and the scene dock shows a warning.
+		</member>
+		<member name="mouse_filter" type="int" setter="set_mouse_filter" getter="get_mouse_filter" overrides="Control" enum="Control.MouseFilter" default="2" />
+		<member name="vertical" type="bool" setter="set_vertical" getter="is_vertical" default="false">
+			If [code]true[/code], the entries stand below each other, otherwise next to each other. Entries do not wrap. No input is invalid.
+		</member>
+	</members>
+	<theme_items>
+		<theme_item name="font_color" data_type="color" type="Color" default="Color(1, 1, 1, 1)">
+			The titles.
+		</theme_item>
+		<theme_item name="h_separation" data_type="constant" type="int" default="20">
+			Space between two entries next to each other. A negative number counts as 0.
+		</theme_item>
+		<theme_item name="v_separation" data_type="constant" type="int" default="4">
+			Space between two entries below each other. A negative number counts as 0.
+		</theme_item>
+		<theme_item name="font" data_type="font" type="Font">
+			Font of the titles.
+		</theme_item>
+		<theme_item name="font_size" data_type="font_size" type="int">
+			Size of the titles.
+		</theme_item>
+	</theme_items>
+</class>

@@ -254,7 +254,8 @@ void AudioPlayersDebuggerPanel::_update_list() {
 	if (!has_answer) {
 		empty_label->set_text(TTR("Run the game to see its audio players."));
 	} else if (!filter.is_empty()) {
-		empty_label->set_text(vformat(TTR("No player or stream contains %s."), String(U"\u201C") + filter + String(U"\u201D")));
+		const String text = playing_only->is_pressed() ? TTR("No playing player or stream contains %s.") : TTR("No player or stream contains %s.");
+		empty_label->set_text(vformat(text, String(U"\u201C") + filter + String(U"\u201D")));
 	} else {
 		empty_label->set_text(TTR("No player is playing. Sounds of AudioMixerServer are not listed here."));
 	}
@@ -335,7 +336,8 @@ AudioPlayersDebuggerPanel::AudioPlayersDebuggerPanel(const Ref<EditorDebuggerSes
 	tree->set_column_title(COLUMN_BUS, TTRC("Bus"));
 	tree->set_column_title(COLUMN_POSITION, TTRC("Position"));
 	tree->set_column_title(COLUMN_VOLUME, TTRC("Volume"));
-	const int widths[COLUMN_MAX] = { 100, 96, 210, 80, 130, 90 };
+	// Wide enough for a path such as `/root/Level/House/Fridge`. A tab that is too narrow for all columns scrolls sideways.
+	const int widths[COLUMN_MAX] = { 250, 96, 210, 80, 130, 90 };
 	for (int column = 0; column < COLUMN_MAX; column++) {
 		tree->set_column_title_alignment(column, HORIZONTAL_ALIGNMENT_LEFT);
 		tree->set_column_custom_minimum_width(column, widths[column] * EDSCALE);

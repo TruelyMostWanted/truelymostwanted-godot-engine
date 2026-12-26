@@ -41,6 +41,7 @@
 #include "servers/audio/audio_bus_layout.h"
 #include "servers/audio/audio_driver.h"
 #include "servers/audio/audio_frame.h"
+#include "servers/audio/audio_tap.h"
 #include "servers/audio/effects/audio_effect_compressor.h"
 
 #ifdef TOOLS_ENABLED
@@ -173,6 +174,12 @@ void AudioServer::_mix_step() {
 			bus->soloed = false;
 		}
 	}
+
+	// Silence, unless the source of the buffer adds something in this step.
+	for (TapSource &source : tap_sources) {
+		source.tap->clear_next(buffer_size);
+	}
+
 	// This is legacy code from 3.x that allows video players and other audio sources that do not implement AudioStreamPlayback to output audio.
 	for (CallbackItem *ci : mix_callback_list) {
 		ci->callback(ci->userdata);
@@ -229,6 +236,13 @@ void AudioServer::_mix_step() {
 			// Move the last little bit of what we just mixed into our lookahead buffer for the next call to _mix_step.
 			for (int i = 0; i < AuSC::LOOKAHEAD_BUFFER_SIZE; i++) {
 				playback->lookahead[i] = buf[buffer_size + i];
+			}
+		}
+
+		// Copy the playback into the buffers for live samples, before any volume.
+		for (TapSource &source : tap_sources) {
+			if (source.playbacks.has(playback->stream_playback->get_instance_id())) {
+				source.tap->add_next(buf, buffer_size);
 			}
 		}
 
@@ -382,6 +396,15 @@ void AudioServer::_mix_step() {
 			}
 		}
 
+		// Copy the front channel into the buffers for live samples, after the effects and before volume, mute and solo.
+		if (bus->channels[0].active) {
+			for (TapSource &source : tap_sources) {
+				if (source.from_bus && source.bus == bus->name) {
+					source.tap->add_next(bus->channels[0].buffer.ptr(), buffer_size);
+				}
+			}
+		}
+
 		// Process send.
 
 		Bus *send = nullptr;
@@ -494,9 +517,44 @@ void AudioServer::_mix_step() {
 	}
 
 	_silence_speakers_without_bus();
+	for (TapSource &source : tap_sources) {
+		source.tap->written.add(buffer_size);
+	}
 
 	mix_frames += buffer_size;
 	to_mix = buffer_size;
+
+	if (mixed_callback) {
+		_call_mixed_callback();
+	}
+}
+
+void AudioServer::_call_mixed_callback() {
+	for (AudioFrame &frame : mixed_buffer) {
+		frame = AudioFrame(0, 0);
+	}
+	const Bus *master = buses[0];
+	for (int i = 0; i < master->channels.size(); i++) {
+#ifdef DEBUG_ENABLED
+		if (debug_mute) {
+			break;
+		}
+#endif // DEBUG_ENABLED
+		if (!master->channels[i].active) {
+			continue;
+		}
+		// The front speakers stay as they are, all others join them 3 dB quieter. The second pair is center and LFE, and
+		// the LFE is left out, as usual for two channels.
+		const AudioFrame *buf = master->channels[i].buffer.ptr();
+		for (uint32_t j = 0; j < buffer_size; j++) {
+			if (i == 0) {
+				mixed_buffer[j] = buf[j];
+			} else {
+				mixed_buffer[j] += (i == 1 ? AudioFrame(buf[j].left, buf[j].left) : buf[j]) * float(Math::SQRT12);
+			}
+		}
+	}
+	mixed_callback(mixed_userdata, mixed_buffer.ptr(), buffer_size);
 }
 
 void AudioServer::_mix_step_for_channel(AudioFrame *p_out_buf, AudioFrame *p_source_buf, AudioFrame p_vol_start, AudioFrame p_vol_final, float p_attenuation_filter_cutoff_hz, float p_highshelf_gain, AudioFilterSW::Processor *p_processor_l, AudioFilterSW::Processor *p_processor_r) {
@@ -893,6 +951,7 @@ void AudioServer::add_bus(int p_at_pos) {
 		}
 	}
 
+	lock(); // Also for `channel_count`, which the audio thread changes with the output device.
 	Bus *bus = memnew(Bus);
 	bus->channels.resize(channel_count);
 	for (int j = 0; j < channel_count; j++) {
@@ -912,6 +971,7 @@ void AudioServer::add_bus(int p_at_pos) {
 	} else {
 		buses.insert(p_at_pos, bus);
 	}
+	unlock();
 
 	AudioDriver::get_singleton()->add_sample_bus(p_at_pos);
 
@@ -928,6 +988,7 @@ void AudioServer::move_bus(int p_bus, int p_to_pos) {
 		return;
 	}
 
+	lock();
 	Bus *bus = buses[p_bus];
 	buses.remove_at(p_bus);
 
@@ -938,6 +999,7 @@ void AudioServer::move_bus(int p_bus, int p_to_pos) {
 	} else {
 		buses.insert(p_to_pos - 1, bus);
 	}
+	unlock();
 
 	AudioDriver::get_singleton()->move_sample_bus(p_bus, p_to_pos);
 
@@ -1039,7 +1101,9 @@ void AudioServer::set_bus_send(int p_bus, const StringName &p_send) {
 
 	MARK_EDITED
 
+	lock();
 	buses[p_bus]->send = p_send;
+	unlock();
 
 	AudioDriver::get_singleton()->set_sample_bus_send(p_bus, p_send);
 }
@@ -1120,7 +1184,7 @@ float AudioServer::_get_target_direct_gain(const Bus *p_bus) {
 	if (Engine::get_singleton()->is_editor_hint()) {
 		return 1.0f;
 	}
-	switch (p_bus->output.output_mode) {
+	switch (p_bus->output.output_mode.load()) {
 		case AuSE::BUS_OUTPUT_MODE_AUTO:
 			// Volume and distance do not count: out of range of all speakers it is silent.
 			return _is_mixing_bus_speaker(p_bus->name, false) ? 0.0f : 1.0f;
@@ -1135,9 +1199,11 @@ float AudioServer::_get_target_direct_gain(const Bus *p_bus) {
 AudioServer::BusSpeaker *AudioServer::add_bus_speaker(const StringName &p_bus, bool p_positioned, const SpeakerVolumes &p_volumes, AuSE::StereoSide p_stereo_side) {
 	ERR_FAIL_INDEX_V(int(p_stereo_side), AuSE::STEREO_SIDE_RIGHT + 1, nullptr);
 
-	if (p_bus == SceneStringName(Master) && master_output.is_empty()) {
-		lock();
-		_resize_master_output();
+	if (p_bus == SceneStringName(Master)) {
+		lock(); // Also for the question: the audio thread resizes it with the output device.
+		if (master_output.is_empty()) {
+			_resize_master_output();
+		}
 		unlock();
 	}
 
@@ -1313,7 +1379,9 @@ void AudioServer::set_bus_effect_enabled(int p_bus, int p_effect, bool p_enabled
 
 	MARK_EDITED
 
+	lock();
 	buses.write[p_bus]->effects.write[p_effect].enabled = p_enabled;
+	unlock();
 }
 
 bool AudioServer::is_bus_effect_enabled(int p_bus, int p_effect) const {
@@ -1571,7 +1639,7 @@ bool AudioServer::is_playback_active(Ref<AudioStreamPlayback> p_playback) {
 
 	if (p_playback->get_is_sample()) {
 		if (p_playback->get_sample_playback().is_valid()) {
-			return sample_playback_list.has(p_playback->get_sample_playback());
+			return _has_sample_playback(p_playback->get_sample_playback());
 		} else {
 			return false;
 		}
@@ -1635,6 +1703,7 @@ void AudioServer::init_channels_and_buffers() {
 	channel_count = get_channel_count();
 	temp_buffer.resize(channel_count);
 	mix_buffer.resize(buffer_size + AuSC::LOOKAHEAD_BUFFER_SIZE);
+	mixed_buffer.resize(buffer_size);
 
 	for (int i = 0; i < temp_buffer.size(); i++) {
 		temp_buffer.write[i].resize(buffer_size);
@@ -1918,6 +1987,13 @@ void AudioServer::set_mix_callback_state(AudioCallback p_callback, void *p_userd
 	}
 }
 
+void AudioServer::set_mixed_callback(MixedCallback p_callback, void *p_userdata) {
+	lock();
+	mixed_callback = p_callback;
+	mixed_userdata = p_userdata;
+	unlock();
+}
+
 void AudioServer::remove_mix_callback(AudioCallback p_callback, void *p_userdata) {
 	for (CallbackItem *ci : mix_callback_list) {
 		if (ci->callback == p_callback && ci->userdata == p_userdata) {
@@ -1939,6 +2015,109 @@ void AudioServer::remove_listener_changed_callback(AudioCallback p_callback, voi
 			listener_changed_callback_list.erase(ci, [](CallbackItem *c) { delete c; });
 		}
 	}
+}
+
+AudioServer::TapSource *AudioServer::_find_tap_source(const AudioTap *p_tap) {
+	for (TapSource &source : tap_sources) {
+		if (source.tap == p_tap) {
+			return &source;
+		}
+	}
+	return nullptr;
+}
+
+void AudioServer::add_tap(AudioTap *p_tap) {
+	ERR_FAIL_NULL(p_tap);
+	ERR_FAIL_COND_MSG(!Math::is_power_of_2(p_tap->samples.size()) || p_tap->samples.size() < buffer_size, vformat("The size of a buffer for live samples must be a power of two and at least %d.", buffer_size));
+
+	TapSource source;
+	source.tap = p_tap;
+
+	lock();
+	const bool added = _find_tap_source(p_tap) != nullptr;
+	if (!added) {
+		tap_sources.push_back(std::move(source));
+	}
+	unlock();
+	ERR_FAIL_COND_MSG(added, "The buffer for live samples is already added.");
+}
+
+void AudioServer::remove_tap(AudioTap *p_tap) {
+	lock();
+	TapSource *source = _find_tap_source(p_tap);
+	if (source) {
+		tap_sources.remove_at_unordered(source - tap_sources.ptr());
+	}
+	unlock();
+	ERR_FAIL_COND_MSG(!source, "The buffer for live samples was never added.");
+}
+
+void AudioServer::set_tap_bus(AudioTap *p_tap, const StringName &p_bus) {
+	lock();
+	TapSource *source = _find_tap_source(p_tap);
+	if (source) {
+		source->from_bus = true;
+		source->bus = p_bus;
+		source->playbacks.clear();
+	}
+	unlock();
+	ERR_FAIL_COND_MSG(!source, "The buffer for live samples was never added.");
+}
+
+void AudioServer::set_tap_playbacks(AudioTap *p_tap, const Vector<Ref<AudioStreamPlayback>> &p_playbacks) {
+	LocalVector<ObjectID> playbacks;
+	for (const Ref<AudioStreamPlayback> &playback : p_playbacks) {
+		if (playback.is_valid()) {
+			playbacks.push_back(playback->get_instance_id());
+		}
+	}
+
+	lock();
+	TapSource *source = _find_tap_source(p_tap);
+	if (source) {
+		source->from_bus = false;
+		source->playbacks = std::move(playbacks);
+	}
+	unlock();
+	ERR_FAIL_COND_MSG(!source, "The buffer for live samples was never added.");
+}
+
+bool AudioServer::is_source_sampled(const StringName &p_bus) {
+	if (sample_playback_count.get() == 0) {
+		return false; // Asked in every frame: some drivers skip a buffer when they meet the lock.
+	}
+	bool sampled = false;
+	lock();
+	for (const Ref<AudioSamplePlayback> &sample_playback : sample_playback_list) {
+		// From bus to bus as in `_mix_step()`: an unknown bus is Master, a wrong send goes to Master.
+		int bus = MAX(0, get_bus_index(sample_playback->bus));
+		while (bus > 0 && buses[bus]->name != p_bus) {
+			const int send = get_bus_index(buses[bus]->send);
+			bus = send < bus ? MAX(0, send) : 0;
+		}
+		if (buses[bus]->name == p_bus) {
+			sampled = true;
+			break;
+		}
+	}
+	unlock();
+	return sampled;
+}
+
+bool AudioServer::is_source_sampled(const LocalVector<ObjectID> &p_playbacks) {
+	if (sample_playback_count.get() == 0) {
+		return false; // As above.
+	}
+	bool sampled = false;
+	lock();
+	for (const Ref<AudioSamplePlayback> &sample_playback : sample_playback_list) {
+		if (sample_playback->stream_playback.is_valid() && p_playbacks.has(sample_playback->stream_playback->get_instance_id())) {
+			sampled = true;
+			break;
+		}
+	}
+	unlock();
+	return sampled;
 }
 
 void AudioServer::set_bus_layout(const Ref<AudioBusLayout> &p_bus_layout) {
@@ -2190,18 +2369,38 @@ void AudioServer::unregister_sample(const Ref<AudioSample> &p_sample) {
 	AudioDriver::get_singleton()->unregister_sample(p_sample);
 }
 
+bool AudioServer::_has_sample_playback(const Ref<AudioSamplePlayback> &p_playback) {
+	if (sample_playback_count.get() == 0) {
+		return false;
+	}
+	lock();
+	const bool found = sample_playback_list.has(p_playback);
+	unlock();
+	return found;
+}
+
+bool AudioServer::_erase_sample_playback(const Ref<AudioSamplePlayback> &p_playback) {
+	lock();
+	const bool erased = sample_playback_list.erase(p_playback);
+	sample_playback_count.set(sample_playback_list.size());
+	unlock();
+	return erased;
+}
+
 void AudioServer::start_sample_playback(const Ref<AudioSamplePlayback> &p_playback, bool p_paused) {
 	ERR_FAIL_COND_MSG(p_playback.is_null(), "Parameter p_playback is null.");
 	AudioDriver::get_singleton()->start_sample_playback(p_playback, p_paused);
+	lock();
 	sample_playback_list.ordered_insert(p_playback);
+	sample_playback_count.set(sample_playback_list.size());
+	unlock();
 }
 
 void AudioServer::stop_sample_playback(const Ref<AudioSamplePlayback> &p_playback) {
 	ERR_FAIL_COND_MSG(p_playback.is_null(), "Parameter p_playback is null.");
-	if (!sample_playback_list.has(p_playback)) {
+	if (!_erase_sample_playback(p_playback)) {
 		return;
 	}
-	sample_playback_list.erase(p_playback);
 	lock(); // Called on the main thread, and by polyphonic streams on the audio thread, which already holds the lock.
 	for (uint32_t i = 0; i < default_sample_list.size(); i++) {
 		if (default_sample_list[i].sample == p_playback) {
@@ -2209,6 +2408,7 @@ void AudioServer::stop_sample_playback(const Ref<AudioSamplePlayback> &p_playbac
 			break;
 		}
 	}
+	default_sample_count.set(default_sample_list.size());
 	unlock();
 	AudioDriver::get_singleton()->stop_sample_playback(p_playback);
 	p_playback->stream_playback->set_sample_playback(nullptr);
@@ -2219,6 +2419,7 @@ void AudioServer::set_sample_playback_default(const Ref<AudioSamplePlayback> &p_
 	ERR_FAIL_COND_MSG(p_playback.is_null(), "Parameter p_playback is null.");
 	lock(); // Polyphonic streams stop their samples on the audio thread.
 	default_sample_list.push_back({ p_playback, p_polyphonic_playback });
+	default_sample_count.set(default_sample_list.size());
 	unlock();
 }
 
@@ -2232,7 +2433,7 @@ bool AudioServer::_is_sample_streamed(const DefaultSample &p_sample) {
 }
 
 void AudioServer::_continue_samples_as_streams() {
-	if (default_sample_list.is_empty()) {
+	if (default_sample_count.get() == 0) {
 		return;
 	}
 	bool any_bus_streamed = false;
@@ -2253,15 +2454,15 @@ void AudioServer::_continue_samples_as_streams() {
 			i++;
 		}
 	}
+	default_sample_count.set(default_sample_list.size());
 	unlock();
 
 	for (const Ref<AudioSamplePlayback> &sample : samples) {
-		if (!sample_playback_list.has(sample)) {
+		if (!_erase_sample_playback(sample)) {
 			continue; // Already stopped.
 		}
 		Ref<AudioStreamPlayback> playback = sample->stream_playback;
 		const double position = get_sample_playback_position(sample); // The driver forgets it with the stop.
-		sample_playback_list.erase(sample);
 		AudioDriver::get_singleton()->stop_sample_playback(sample);
 
 		// Not mixed yet, because it is still marked as a sample.
@@ -2295,7 +2496,7 @@ void AudioServer::set_sample_playback_pause(const Ref<AudioSamplePlayback> &p_pl
 
 bool AudioServer::is_sample_playback_active(const Ref<AudioSamplePlayback> &p_playback) {
 	ERR_FAIL_COND_V_MSG(p_playback.is_null(), false, "Parameter p_playback is null.");
-	return sample_playback_list.has(p_playback);
+	return _has_sample_playback(p_playback);
 }
 
 double AudioServer::get_sample_playback_position(const Ref<AudioSamplePlayback> &p_playback) {

@@ -109,6 +109,7 @@ private:
 
 	bool swap_cancel_ok = false;
 	NativeMenu *native_menu = nullptr;
+	Callable system_theme_changed;
 
 	int gamepad_count = 0;
 
@@ -148,6 +149,8 @@ private:
 	static void _window_blur_callback();
 	WASM_EXPORT static void visibility_change_callback(int p_hidden);
 	static void _visibility_change_callback(int p_hidden);
+	WASM_EXPORT static void dark_mode_change_callback();
+	static void _dark_mode_change_callback();
 	WASM_EXPORT static void update_voices_callback(int p_size, const char **p_voice);
 	static void _update_voices_callback(const Vector<String> &p_voices);
 	WASM_EXPORT static void update_clipboard_callback(const char *p_text);
@@ -213,6 +216,11 @@ public:
 
 	// touch
 	virtual bool is_touchscreen_available() const override;
+
+	// dark mode
+	virtual bool is_dark_mode_supported() const override;
+	virtual bool is_dark_mode() const override;
+	virtual void set_system_theme_change_callback(const Callable &p_callable) override;
 
 	// clipboard
 	virtual void clipboard_set(const String &p_text) override;

@@ -99,7 +99,9 @@
 #include "editor/inspector/audio_device_property.h"
 #include "editor/inspector/audio_stream_info_editor_plugin.h"
 #include "editor/inspector/audio_stream_transition_editor_plugin.h"
+#include "editor/inspector/bitmask_edit_editor_plugin.h"
 #include "editor/inspector/clock_inspector_plugin.h"
+#include "editor/inspector/color_token_theme_editor_plugin.h"
 #include "editor/inspector/data_file_inspector_plugin.h"
 #include "editor/inspector/editor_context_menu_plugin.h"
 #include "editor/inspector/editor_resource_picker.h"
@@ -120,13 +122,17 @@
 #include "editor/scene/2d/line_2d_editor_plugin.h"
 #include "editor/scene/2d/particles_2d_editor_plugin.h"
 #include "editor/scene/2d/path_2d_editor_plugin.h"
+#include "editor/scene/2d/path_graph_2d_editor_plugin.h"
 #include "editor/scene/2d/physics/cast_2d_editor_plugin.h"
+#include "editor/scene/2d/physics/collision_chunk_2d_editor_plugin.h"
 #include "editor/scene/2d/physics/collision_polygon_2d_editor_plugin.h"
 #include "editor/scene/2d/physics/collision_shape_2d_editor_plugin.h"
 #include "editor/scene/2d/polygon_2d_editor_plugin.h"
 #include "editor/scene/2d/scene_paint_2d_editor_plugin.h"
 #include "editor/scene/2d/skeleton_2d_editor_plugin.h"
 #include "editor/scene/2d/sprite_2d_editor_plugin.h"
+#include "editor/scene/2d/sprite_layer_editor_plugin.h"
+#include "editor/scene/2d/sprite_set_entry_editor_plugin.h"
 #include "editor/scene/3d/bone_map_editor_plugin.h"
 #include "editor/scene/3d/camera_3d_editor_plugin.h"
 #include "editor/scene/3d/gpu_particles_collision_sdf_editor_plugin.h"
@@ -139,6 +145,7 @@
 #include "editor/scene/3d/occluder_instance_3d_editor_plugin.h"
 #include "editor/scene/3d/particles_3d_editor_plugin.h"
 #include "editor/scene/3d/path_3d_editor_plugin.h"
+#include "editor/scene/3d/physics/collision_chunk_3d_editor_plugin.h"
 #include "editor/scene/3d/physics/physical_bone_3d_editor_plugin.h"
 #include "editor/scene/3d/polygon_3d_editor_plugin.h"
 #include "editor/scene/3d/skeleton_3d_editor_plugin.h"
@@ -148,6 +155,7 @@
 #include "editor/scene/gui/control_editor_plugin.h"
 #include "editor/scene/gui/font_config_plugin.h"
 #include "editor/scene/gui/margin_container_editor_plugin.h"
+#include "editor/scene/gui/responsive_container_editor_plugin.h"
 #include "editor/scene/gui/style_box_editor_plugin.h"
 #include "editor/scene/gui/theme_editor_plugin.h"
 #include "editor/scene/gui/virtual_joystick_editor_plugin.h"
@@ -155,7 +163,9 @@
 #include "editor/scene/packed_scene_editor_plugin.h"
 #include "editor/scene/resource_preloader_editor_plugin.h"
 #include "editor/scene/sprite_frames_editor_plugin.h"
+#include "editor/scene/texture/audio_spectrum_texture_editor_plugin.h"
 #include "editor/scene/texture/bit_map_editor_plugin.h"
+#include "editor/scene/texture/drawable_texture_2d_editor_plugin.h"
 #include "editor/scene/texture/gradient_texture_2d_editor_plugin.h"
 #include "editor/scene/texture/sprite_sheet_editor_plugin.h"
 #include "editor/scene/texture/texture_3d_editor_plugin.h"
@@ -167,6 +177,7 @@
 #include "editor/script/script_editor_plugin.h"
 #include "editor/script/syntax_highlighters.h"
 #include "editor/settings/cheat_codes_settings_editor.h"
+#include "editor/settings/color_tokens_editor.h"
 #include "editor/settings/editor_command_palette.h"
 #include "editor/settings/editor_feature_profile.h"
 #include "editor/settings/editor_settings.h"
@@ -242,6 +253,7 @@ void register_editor_types() {
 	GDREGISTER_INTERNAL_CLASS(PCKPackageBuildDialog);
 	// Fork: the tables of the data files (#480).
 	GDREGISTER_INTERNAL_CLASS(FileDataTable);
+	GDREGISTER_INTERNAL_CLASS(FirstPaintStep); // Fork: undo of the first step of a painted texture (#940).
 	GDREGISTER_INTERNAL_CLASS(ClockDateEditor); // Fork: date fields of the Clock editors (#790).
 	GDREGISTER_INTERNAL_CLASS(EditorInspectorPluginAudioStreamInfo); // Fork: track information of imported audio files (#505).
 	GDREGISTER_INTERNAL_CLASS(DataSerializeMenuPlugin); // #868
@@ -251,6 +263,7 @@ void register_editor_types() {
 	GDREGISTER_INTERNAL_CLASS(DataDeserializeFromDialog);
 	GDREGISTER_INTERNAL_CLASS(CheatCodesSettingsEditor); // Fork: the Project Settings tab "Cheat Codes" (#647).
 	GDREGISTER_INTERNAL_CLASS(LocalizationSettingsEditor); // Fork: the Project Settings tab "Localization" (#756).
+	GDREGISTER_INTERNAL_CLASS(ColorTokensEditor); // Fork: the Project Settings tab "Colors" (#938).
 	GDREGISTER_INTERNAL_CLASS(PreloadsSettingsEditor); // Fork: the Project Settings tab "Preloads" (#757).
 	GDREGISTER_INTERNAL_CLASS(EditorDataDocument); // Fork: one data file with View Mode and Edit Mode (#871).
 	GDREGISTER_INTERNAL_CLASS(FileDataTablesDock); // Fork: the Tables dock of data files (#873).
@@ -300,11 +313,14 @@ void register_editor_types() {
 	EditorPlugins::add_by_type<AudioCommandEditorPlugin>();
 	EditorPlugins::add_by_type<AudioDeviceEditorPlugin>();
 	EditorPlugins::add_by_type<ClockEditorPlugin>();
+	EditorPlugins::add_by_type<ColorTokenThemeEditorPlugin>();
 	EditorPlugins::add_by_type<InputActionEditorPlugin>();
+	EditorPlugins::add_by_type<AudioSpectrumTextureEditorPlugin>();
 	EditorPlugins::add_by_type<AudioStreamRandomizerEditorPlugin>();
 	EditorPlugins::add_by_type<AudioStreamInfoEditorPlugin>();
 	EditorPlugins::add_by_type<AudioStreamTransitionEditorPlugin>();
 	EditorPlugins::add_by_type<BitMapEditorPlugin>();
+	EditorPlugins::add_by_type<BitmaskEditEditorPlugin>();
 	EditorPlugins::add_by_type<ControlEditorPlugin>();
 	EditorPlugins::add_by_type<CurveEditorPlugin>();
 	EditorPlugins::add_by_type<DataFileInspectorEditorPlugin>();
@@ -326,6 +342,7 @@ void register_editor_types() {
 	EditorPlugins::add_by_type<SubtitleEditorPlugin>();
 	EditorPlugins::add_by_type<PCKPackageExporterEditorPlugin>();
 	EditorPlugins::add_by_type<ResourcePreloaderEditorPlugin>();
+	EditorPlugins::add_by_type<ResponsiveContainerEditorPlugin>();
 	EditorPlugins::add_by_type<ShaderEditorPlugin>();
 	EditorPlugins::add_by_type<ShaderFileEditorPlugin>();
 	EditorPlugins::add_by_type<SpriteFramesEditorPlugin>();
@@ -335,6 +352,7 @@ void register_editor_types() {
 	EditorPlugins::add_by_type<TextureEditorPlugin>();
 	EditorPlugins::add_by_type<TextureLayeredEditorPlugin>();
 	EditorPlugins::add_by_type<TextureRegionEditorPlugin>();
+	EditorPlugins::add_by_type<DrawableTexture2DEditorPlugin>(); // Fork: paint window (#940).
 	EditorPlugins::add_by_type<SpriteSheetEditorPlugin>();
 	EditorPlugins::add_by_type<ThemeEditorPlugin>();
 	EditorPlugins::add_by_type<ToolButtonEditorPlugin>();
@@ -348,12 +366,16 @@ void register_editor_types() {
 	EditorPlugins::add_by_type<LightOccluder2DEditorPlugin>();
 	EditorPlugins::add_by_type<Line2DEditorPlugin>();
 	EditorPlugins::add_by_type<Path2DEditorPlugin>();
+	EditorPlugins::add_by_type<PathGraph2DEditorPlugin>();
 	EditorPlugins::add_by_type<Polygon2DEditorPlugin>();
 	EditorPlugins::add_by_type<Skeleton2DEditorPlugin>();
 	EditorPlugins::add_by_type<Sprite2DEditorPlugin>();
+	EditorPlugins::add_by_type<SpriteLayerEditorPlugin>();
+	EditorPlugins::add_by_type<SpriteSetEntryEditorPlugin>();
 	EditorPlugins::add_by_type<ScenePaint2DEditorPlugin>();
 	// 2D physics editor plugins.
 	EditorPlugins::add_by_type<Cast2DEditorPlugin>();
+	EditorPlugins::add_by_type<CollisionChunk2DEditorPlugin>();
 	EditorPlugins::add_by_type<CollisionPolygon2DEditorPlugin>();
 	EditorPlugins::add_by_type<CollisionShape2DEditorPlugin>();
 #ifndef DISABLE_DEPRECATED
@@ -377,6 +399,7 @@ void register_editor_types() {
 	EditorPlugins::add_by_type<Skeleton3DEditorPlugin>();
 	EditorPlugins::add_by_type<VoxelGIEditorPlugin>();
 	// 3D physics editor plugins.
+	EditorPlugins::add_by_type<CollisionChunk3DEditorPlugin>();
 	EditorPlugins::add_by_type<PhysicalBone3DEditorPlugin>();
 #ifndef DISABLE_DEPRECATED
 	EditorPlugins::add_by_type<SkeletonIK3DEditorPlugin>();

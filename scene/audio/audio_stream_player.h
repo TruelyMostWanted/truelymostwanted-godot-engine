@@ -46,6 +46,8 @@ class AudioStreamPlayerInternal;
 class AudioStreamPlayer : public Node {
 	GDCLASS(AudioStreamPlayer, Node);
 
+	friend class AudioSpectrumTexture; // Reads the playbacks.
+
 public:
 	enum MixTarget {
 		MIX_TARGET_STEREO,

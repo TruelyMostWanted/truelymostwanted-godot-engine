@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="RadarChart" inherits="Chart" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A chart that compares series on several axes around a center.
+	</brief_description>
+	<description>
+		Use [RadarChart] to compare a few things in several abilities, such as two heroes. It works best with two or three series and five to eight axes.
+		[b]Axes:[/b] the first one points up, the others follow clockwise. There are as many as [member axis_titles], or as the longest series has values, whichever is more.
+		[b]Values:[/b] the first value of a [ChartSeries] is on the first axis, the second one on the second.
+		[b]Range:[/b] one for all axes, set in [member value_axis]. An automatic one always has 0 in it, so for positive values the center is 0.
+		[b]Outside a fixed range:[/b] a smaller value is drawn in the center, a larger one at the edge. The tooltip shows the real one.
+		[b]Grid:[/b] rings with straight sides, at round numbers. The numbers stand at the first axis, at 80% of [theme_item Chart.font_size].
+		[b]Several series:[/b] all lines are drawn over all areas. Areas let each other shine through.
+		[b]Missing value or gap:[/b] the line ends before it and goes on after it. The area beside it stays empty.
+		[b]Fewer than three axes:[/b] points and a line, but no area. The scene dock shows a warning.
+		[b]No data:[/b] the grid without numbers. If there are no [member axis_titles] either, only the background.
+		[b]Tooltip:[/b] the nearest point, such as [code]Mage: 80 (Magic)[/code].
+		[b]Screen reader:[/b] also reads the name of each axis with its values.
+		[b]Not used:[/b] [member ChartSeries.x_values], [member ChartSeries.line_shape] and [member ChartSeries.curve] of a series. If a series has a [Curve], its points are drawn, and the scene dock shows a warning.
+		Like every control in the scene tree, use it only on the main thread. From another thread, use [code]call_deferred()[/code]. It works the same on all platforms and on the web.
+		[codeblocks]
+		[gdscript]
+		@onready var chart: RadarChart = $HeroChart
+
+		func _ready() -&gt; void:
+			chart.axis_titles = ["Strength", "Speed", "Armor", "Magic", "Luck"]
+			chart.value_axis.auto_max = false
+			chart.value_axis.max_value = 100
+
+			var mage := ChartSeries.new()
+			mage.title = "Mage"
+			mage.values = [20, 55, 30, 95, 60]
+			chart.add_series(mage)
+		[/gdscript]
+		[csharp]
+		public override void _Ready()
+		{
+			var chart = GetNode&lt;RadarChart&gt;(path: "HeroChart");
+			chart.AxisTitles = new[] { "Strength", "Speed", "Armor", "Magic", "Luck" };
+			chart.ValueAxis.AutoMax = false;
+			chart.ValueAxis.MaxValue = 100;
+
+			var mage = new ChartSeries();
+			mage.Title = "Mage";
+			mage.Values = new double[] { 20, 55, 30, 95, 60 };
+			chart.AddSeries(series: mage);
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+		<link title="Charts">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Charts</link>
+	</tutorials>
+	<methods>
+		<method name="chart_to_local" qualifiers="const">
+			<return type="Vector2" />
+			<param index="0" name="axis" type="int" />
+			<param index="1" name="value" type="float" />
+			<description>
+				Returns the place of a value on an axis in the control, in pixels. The first axis is 0. Use it to draw something there, such as the value a hero needs. A value outside the range gives a place beyond the grid. On invalid input: an axis that does not exist, [constant @GDScript.NAN] or [constant @GDScript.INF] gives an error in the console and [code]Vector2(0, 0)[/code].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="axis_titles" type="PackedStringArray" setter="set_axis_titles" getter="get_axis_titles" default="PackedStringArray()">
+			The name of each axis, such as [code]Strength[/code]. Set the whole list: [code]chart.axis_titles.append(...)[/code] changes only a copy. No input is invalid: an axis without a name has no text, and the tooltip shows its number, starting at 0.
+		</member>
+		<member name="filled" type="bool" setter="set_filled" getter="is_filled" default="true">
+			If [code]true[/code], the area of each shape is filled. If [code]false[/code], only its line is drawn, which is easier to read with many series. No input is invalid.
+		</member>
+		<member name="value_axis" type="ChartAxis" setter="set_value_axis" getter="get_value_axis">
+			Range, rings and unit of all axes together. The chart makes one itself, so it is never [code]null[/code]. Its [code]title[/code] is not shown. A wrong range counts as automatic, and the scene dock shows a warning. On invalid input: [code]null[/code] gives a new axis with the default settings.
+		</member>
+	</members>
+	<theme_items>
+		<theme_item name="axis_color" data_type="color" type="Color" default="Color(0.58431375, 0.58431375, 0.58431375, 1)">
+			The axes.
+		</theme_item>
+		<theme_item name="grid_color" data_type="color" type="Color" default="Color(0.24313726, 0.24313726, 0.24313726, 1)">
+			The rings.
+		</theme_item>
+		<theme_item name="title_color" data_type="color" type="Color" default="Color(1, 1, 1, 1)">
+			Names of the axes.
+		</theme_item>
+		<theme_item name="fill_opacity" data_type="constant" type="int" default="25">
+			How strongly an area is filled, in percent from 0 to 100. Outside counts as the nearest end.
+		</theme_item>
+		<theme_item name="grid_separation" data_type="constant" type="int" default="16">
+			Smallest space between two rings in pixels. Below 8 counts as 8.
+		</theme_item>
+		<theme_item name="line_width" data_type="constant" type="int" default="2">
+			Width of the lines in pixels. Below 1 counts as 1.
+		</theme_item>
+	</theme_items>
+</class>

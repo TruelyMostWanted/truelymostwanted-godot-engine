@@ -50,6 +50,7 @@ class MultiplayerAPI;
 class Node;
 class PackedScene;
 class Tween;
+class SubViewport;
 class Viewport;
 class Window;
 
@@ -285,8 +286,6 @@ private:
 	void _main_window_close();
 	void _main_window_go_back();
 	// Web only: there the focus of the canvas is the focus of the game (#944).
-	void _canvas_focus_in();
-	void _canvas_focus_out();
 	void _report_canvas_focus();
 
 	void _report_to_application_server(int p_notification);
@@ -354,6 +353,9 @@ public:
 	}
 
 	void flush_transform_notifications();
+	// Fork (#959): a viewport without a parent, so it is not below the root window and is drawn while that one rests.
+	// `node_added` and `node_removed` still tell of its nodes, because `LocalizedText` needs them.
+	void set_hidden_viewport_inside_tree(SubViewport *p_viewport, bool p_inside);
 
 	bool is_accessibility_enabled() const;
 	bool is_accessibility_supported() const;

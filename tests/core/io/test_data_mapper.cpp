@@ -37,6 +37,8 @@ TEST_FORCE_LINK(test_data_mapper)
 #include "core/io/resource.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "tests/core/io/test_data_time_item.h"
+#include "tests/test_tools.h"
 
 namespace TestDataMapper {
 
@@ -506,6 +508,12 @@ TEST_CASE("[DataMapper] PackedByteArray is Base64 text and reads back") {
 	CHECK(PackedByteArray(mapper->from_values(Array({ 1, 2, 255 }), int(Variant::PACKED_BYTE_ARRAY))) == bytes);
 }
 
+TEST_CASE("[DataMapper] Bytes are no list: a PackedByteArray for an Array is an error (#3071)") {
+	const Ref<DataResult> bytes = DataMapper::get_singleton()->try_from_values(PackedByteArray({ 1, 2 }), Variant::ARRAY);
+	CHECK(bytes->get_error() == ERR_INVALID_DATA);
+	CHECK(bytes->get_value().get_type() == Variant::NIL);
+}
+
 TEST_CASE("[DataResult] An error result never carries a value") {
 	const Ref<DataResult> bad = DataResult::create(5, ERR_INVALID_DATA, "bad", 3, 4, "id");
 	CHECK_FALSE(bad->is_ok());
@@ -595,6 +603,35 @@ TEST_CASE("[DataMapper] A resource with a file inside an object is its path") {
 	CHECK(empty->get_child().is_null());
 }
 
+TEST_CASE("[DataMapper] A table that knows its types: one text per value with parts, bytes stay bytes") {
+	register_test_classes();
+	const DataMapper *mapper = DataMapper::get_singleton();
+	DataMapper::Settings settings;
+	settings.text = true;
+	settings.table = true;
+	const Dictionary shape = mapper->get_shape("DmItem", settings);
+	CHECK(shape["item_name"] == Variant(int(Variant::STRING)));
+	CHECK(shape["price"] == Variant(int(Variant::INT)));
+	CHECK(shape["unit_price"] == Variant(int(Variant::FLOAT)));
+	CHECK(shape["rarity"] == Variant(int(Variant::STRING)));
+	CHECK(shape["tint"] == Variant(int(Variant::STRING)));
+	Ref<DmItem> item;
+	item.instantiate();
+	CHECK(mapper->get_object_shape(item.ptr(), settings) == Variant(shape));
+	settings.enum_form = DataMapperOptions::ENUM_FORM_NUMBER;
+	CHECK(Dictionary(mapper->get_shape("DmItem", settings))["rarity"] == Variant(int(Variant::INT)));
+
+	const PackedByteArray bytes = { 1, 2 };
+	CHECK(mapper->value_to_plain(bytes, PropertyInfo(), settings, "", nullptr) == Variant(bytes));
+	const Rect2i rect(1, 2, 3, 4);
+	CHECK(mapper->value_to_plain(rect, PropertyInfo(), settings, "", nullptr) == Variant("1 2 3 4"));
+	CHECK(mapper->from_values("1 2 3 4", Variant::RECT2I) == Variant(rect));
+	const Color bright(2, 0, 0.3, 1);
+	const Variant text = mapper->value_to_plain(bright, PropertyInfo(), settings, "", nullptr);
+	CHECK(text == Variant("2.0 0.0 0.3 1.0"));
+	CHECK(mapper->from_values(text, Variant::COLOR) == Variant(bright));
+}
+
 TEST_CASE("[DataMapper] Flat tables take their shape from the declared type") {
 	register_test_classes();
 	DataMapper *mapper = DataMapper::get_singleton();
@@ -678,6 +715,72 @@ TEST_CASE("[DataMapper] unwrap_value_records gives the values of a typed Array o
 	Array vectors;
 	vectors.set_typed(Variant::VECTOR2, StringName(), Variant());
 	CHECK(DataMapper::unwrap_value_records(records, vectors) == Variant(records));
+}
+
+TEST_CASE("[DataMapper] A TimeSpan and a DateTime are their fixed text and read back") {
+	DataMapper *mapper = DataMapper::get_singleton();
+	const DateTime event = DateTime::from_unix_microseconds(DataTimeItem::EVENT);
+	const struct {
+		Variant value;
+		Variant::Type type;
+		String text;
+	} cases[] = {
+		{ TimeSpan::from_hours(4), Variant::TIME_SPAN, "04:00:00" },
+		{ TimeSpan::from_hours(-2), Variant::TIME_SPAN, "-02:00:00" },
+		{ TimeSpan::from_microseconds(INT64_MAX), Variant::TIME_SPAN, "106751991.04:00:54.775807" },
+		{ TimeSpan::from_microseconds(INT64_MIN), Variant::TIME_SPAN, "-106751991.04:00:54.775808" },
+		{ event, Variant::DATE_TIME, "2026-12-24T17:30:00Z" },
+		{ DateTime(), Variant::DATE_TIME, "" },
+	};
+	for (const auto &entry : cases) {
+		INFO(entry.text);
+		const Ref<DataResult> written = mapper->try_to_values(entry.value);
+		CHECK(written->is_ok());
+		CHECK(written->get_value() == Variant(entry.text));
+		const Ref<DataResult> read = mapper->try_from_values(entry.text, entry.type);
+		CHECK(read->is_ok());
+		CHECK(read->get_value().get_type() == entry.type);
+		CHECK(read->get_value() == entry.value);
+	}
+	// The same moment, written with another offset.
+	CHECK(mapper->try_from_values("2026-12-24T18:30:00+01:00", Variant::DATE_TIME)->get_value() == Variant(event));
+
+	const TypedArray<DataTimeItem> items = DataTimeItem::create_records();
+	const Ref<DataResult> values = mapper->try_to_values(items);
+	REQUIRE(values->is_ok());
+	const Dictionary first = Array(values->get_value())[0];
+	CHECK(first["wait"] == Variant("04:00:00"));
+	CHECK(first["at"] == Variant("2026-12-24T17:30:00Z"));
+	TypedArray<DataTimeItem> back;
+	CHECK(mapper->from_values_into(values->get_value(), back) == OK);
+	CHECK(DataTimeItem::are_records(back));
+}
+
+TEST_CASE("[DataMapper] A wrong text of a TimeSpan or DateTime is an error in the DataResult, not in the console") {
+	DataTimeItem::create_records(); // Registers the class.
+	ErrorDetector errors;
+	const struct {
+		String variable;
+		Variant value;
+	} cases[] = {
+		{ "wait", "4 hours" },
+		{ "wait", "" },
+		{ "wait", 4 },
+		{ "wait", "106751991.04:00:54.775808" }, // One microsecond too much.
+		{ "wait", "999999999.00:00:00" },
+		{ "at", "24.12.2026" },
+		{ "at", "2026-02-30" },
+		{ "at", "0001-01-01T00:00:00+01:00" }, // Before the earliest date.
+	};
+	for (const auto &entry : cases) {
+		INFO(String(entry.value));
+		Dictionary values;
+		values[entry.variable] = entry.value;
+		const Ref<DataResult> result = DataMapper::get_singleton()->try_from_values(values, "DataTimeItem");
+		CHECK(result->get_error() == ERR_INVALID_DATA);
+		CHECK(result->get_error_variable() == entry.variable);
+	}
+	CHECK_FALSE(errors.has_error);
 }
 
 } // namespace TestDataMapper

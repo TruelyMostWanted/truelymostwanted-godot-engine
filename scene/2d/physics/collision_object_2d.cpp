@@ -38,6 +38,7 @@ void CollisionObject2D::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
 			Transform2D gl_transform = get_global_transform();
+			chunk_transform = gl_transform;
 
 			if (area) {
 				PhysicsServer2D::get_singleton()->area_set_transform(rid, gl_transform);
@@ -90,6 +91,11 @@ void CollisionObject2D::_notification(int p_what) {
 			} else {
 				PhysicsServer2D::get_singleton()->body_set_state(rid, PS2DE::BODY_STATE_TRANSFORM, gl_transform);
 			}
+
+			if (is_chunk_resting() && chunk_transform != gl_transform) {
+				chunk_transform = gl_transform;
+				notify_chunk(CHUNK_CHANGE_TRANSFORM);
+			}
 		} break;
 
 		case NOTIFICATION_EXIT_TREE: {
@@ -111,6 +117,8 @@ void CollisionObject2D::_notification(int p_what) {
 			if (disabled && (disable_mode != DISABLE_MODE_REMOVE)) {
 				_apply_enabled();
 			}
+
+			notify_chunk();
 		} break;
 
 		case NOTIFICATION_EXIT_CANVAS: {
@@ -142,11 +150,16 @@ void CollisionObject2D::_notification(int p_what) {
 }
 
 void CollisionObject2D::set_collision_layer(uint32_t p_layer) {
+	const bool changed = collision_layer != p_layer;
 	collision_layer = p_layer;
 	if (area) {
 		PhysicsServer2D::get_singleton()->area_set_collision_layer(get_rid(), p_layer);
 	} else {
 		PhysicsServer2D::get_singleton()->body_set_collision_layer(get_rid(), p_layer);
+	}
+
+	if (changed) {
+		notify_chunk();
 	}
 }
 
@@ -155,11 +168,16 @@ uint32_t CollisionObject2D::get_collision_layer() const {
 }
 
 void CollisionObject2D::set_collision_mask(uint32_t p_mask) {
+	const bool changed = collision_mask != p_mask;
 	collision_mask = p_mask;
 	if (area) {
 		PhysicsServer2D::get_singleton()->area_set_collision_mask(get_rid(), p_mask);
 	} else {
 		PhysicsServer2D::get_singleton()->body_set_collision_mask(get_rid(), p_mask);
+	}
+
+	if (changed) {
+		notify_chunk();
 	}
 }
 
@@ -204,9 +222,14 @@ bool CollisionObject2D::get_collision_mask_value(int p_layer_number) const {
 }
 
 void CollisionObject2D::set_collision_priority(real_t p_priority) {
+	const bool changed = collision_priority != p_priority;
 	collision_priority = p_priority;
 	if (!area) {
 		PhysicsServer2D::get_singleton()->body_set_collision_priority(get_rid(), p_priority);
+	}
+
+	if (changed) {
+		notify_chunk();
 	}
 }
 
@@ -251,6 +274,7 @@ void CollisionObject2D::_apply_disabled() {
 						PhysicsServer2D::get_singleton()->body_set_space(rid, RID());
 					}
 					_space_changed(RID());
+					notify_chunk();
 				}
 			}
 		} break;
@@ -316,19 +340,28 @@ void CollisionObject2D::remove_shape_owner(uint32_t owner) {
 	shape_owner_clear_shapes(owner);
 
 	shapes.erase(owner);
+	if (owner == chunk_shape_owner) {
+		chunk_shape_owner = UINT32_MAX;
+	}
 }
 
 void CollisionObject2D::shape_owner_set_disabled(uint32_t p_owner, bool p_disabled) {
 	ERR_FAIL_COND(!shapes.has(p_owner));
 
 	ShapeData &sd = shapes[p_owner];
+	const bool changed = sd.disabled != p_disabled;
 	sd.disabled = p_disabled;
+	const bool server_disabled = p_disabled || is_chunk_resting();
 	for (int i = 0; i < sd.shapes.size(); i++) {
 		if (area) {
-			PhysicsServer2D::get_singleton()->area_set_shape_disabled(rid, sd.shapes[i].index, p_disabled);
+			PhysicsServer2D::get_singleton()->area_set_shape_disabled(rid, sd.shapes[i].index, server_disabled);
 		} else {
-			PhysicsServer2D::get_singleton()->body_set_shape_disabled(rid, sd.shapes[i].index, p_disabled);
+			PhysicsServer2D::get_singleton()->body_set_shape_disabled(rid, sd.shapes[i].index, server_disabled);
 		}
+	}
+
+	if (changed) {
+		notify_chunk();
 	}
 }
 
@@ -346,9 +379,14 @@ void CollisionObject2D::shape_owner_set_one_way_collision(uint32_t p_owner, bool
 	ERR_FAIL_COND(!shapes.has(p_owner));
 
 	ShapeData &sd = shapes[p_owner];
+	const bool changed = sd.one_way_collision != p_enable;
 	sd.one_way_collision = p_enable;
 	for (int i = 0; i < sd.shapes.size(); i++) {
 		PhysicsServer2D::get_singleton()->body_set_shape_as_one_way_collision(rid, sd.shapes[i].index, sd.one_way_collision, sd.one_way_collision_margin, sd.one_way_collision_direction);
+	}
+
+	if (changed) {
+		notify_chunk();
 	}
 }
 
@@ -366,9 +404,14 @@ void CollisionObject2D::shape_owner_set_one_way_collision_margin(uint32_t p_owne
 	ERR_FAIL_COND(!shapes.has(p_owner));
 
 	ShapeData &sd = shapes[p_owner];
+	const bool changed = sd.one_way_collision_margin != p_margin;
 	sd.one_way_collision_margin = p_margin;
 	for (int i = 0; i < sd.shapes.size(); i++) {
 		PhysicsServer2D::get_singleton()->body_set_shape_as_one_way_collision(rid, sd.shapes[i].index, sd.one_way_collision, sd.one_way_collision_margin, sd.one_way_collision_direction);
+	}
+
+	if (changed) {
+		notify_chunk();
 	}
 }
 
@@ -380,9 +423,15 @@ void CollisionObject2D::shape_owner_set_one_way_collision_direction(uint32_t p_o
 	ERR_FAIL_COND(!shapes.has(p_owner));
 
 	ShapeData &sd = shapes[p_owner];
-	sd.one_way_collision_direction = p_direction.normalized();
+	const Vector2 direction = p_direction.normalized();
+	const bool changed = sd.one_way_collision_direction != direction;
+	sd.one_way_collision_direction = direction;
 	for (int i = 0; i < sd.shapes.size(); i++) {
 		PhysicsServer2D::get_singleton()->body_set_shape_as_one_way_collision(rid, sd.shapes[i].index, sd.one_way_collision, sd.one_way_collision_margin, sd.one_way_collision_direction);
+	}
+
+	if (changed) {
+		notify_chunk();
 	}
 }
 
@@ -400,14 +449,18 @@ Vector2 CollisionObject2D::get_shape_owner_one_way_collision_direction(uint32_t 
 
 void CollisionObject2D::get_shape_owners(List<uint32_t> *r_owners) {
 	for (const KeyValue<uint32_t, ShapeData> &E : shapes) {
-		r_owners->push_back(E.key);
+		if (E.key != chunk_shape_owner) {
+			r_owners->push_back(E.key);
+		}
 	}
 }
 
 PackedInt32Array CollisionObject2D::_get_shape_owners() {
 	PackedInt32Array ret;
 	for (const KeyValue<uint32_t, ShapeData> &E : shapes) {
-		ret.push_back(E.key);
+		if (E.key != chunk_shape_owner) {
+			ret.push_back(E.key);
+		}
 	}
 
 	return ret;
@@ -418,6 +471,7 @@ void CollisionObject2D::shape_owner_set_transform(uint32_t p_owner, const Transf
 
 	ShapeData &sd = shapes[p_owner];
 
+	const bool changed = sd.xform != p_transform;
 	sd.xform = p_transform;
 	for (int i = 0; i < sd.shapes.size(); i++) {
 		if (area) {
@@ -425,6 +479,10 @@ void CollisionObject2D::shape_owner_set_transform(uint32_t p_owner, const Transf
 		} else {
 			PhysicsServer2D::get_singleton()->body_set_shape_transform(rid, sd.shapes[i].index, sd.xform);
 		}
+	}
+
+	if (changed) {
+		notify_chunk();
 	}
 }
 
@@ -448,14 +506,17 @@ void CollisionObject2D::shape_owner_add_shape(uint32_t p_owner, RequiredParam<Sh
 	ShapeData::Shape s;
 	s.index = total_subshapes;
 	s.shape = shape;
+	const bool server_disabled = sd.disabled || is_chunk_resting();
 	if (area) {
-		PhysicsServer2D::get_singleton()->area_add_shape(rid, shape->get_rid(), sd.xform, sd.disabled);
+		PhysicsServer2D::get_singleton()->area_add_shape(rid, shape->get_rid(), sd.xform, server_disabled);
 	} else {
-		PhysicsServer2D::get_singleton()->body_add_shape(rid, shape->get_rid(), sd.xform, sd.disabled);
+		PhysicsServer2D::get_singleton()->body_add_shape(rid, shape->get_rid(), sd.xform, server_disabled);
 	}
 	sd.shapes.push_back(s);
 
 	total_subshapes++;
+
+	notify_chunk();
 }
 
 int CollisionObject2D::shape_owner_get_shape_count(uint32_t p_owner) const {
@@ -500,6 +561,8 @@ void CollisionObject2D::shape_owner_remove_shape(uint32_t p_owner, int p_shape) 
 	}
 
 	total_subshapes--;
+
+	notify_chunk();
 }
 
 void CollisionObject2D::shape_owner_clear_shapes(uint32_t p_owner) {
@@ -525,6 +588,71 @@ uint32_t CollisionObject2D::shape_find_owner(int p_shape_index) const {
 	ERR_FAIL_V_MSG(UINT32_MAX, "Can't find owner for shape index " + itos(p_shape_index) + ".");
 }
 
+void CollisionObject2D::set_chunk_hook(const Callable &p_on_changed, bool p_rests) {
+	const bool was_resting = is_chunk_resting();
+	chunk_rests = p_rests;
+	chunk_hook = p_on_changed.is_valid() ? p_on_changed : Callable();
+	if (is_inside_tree()) {
+		chunk_transform = get_global_transform();
+	}
+
+	const bool resting = is_chunk_resting();
+	if (was_resting == resting) {
+		return;
+	}
+
+	for (const KeyValue<uint32_t, ShapeData> &E : shapes) {
+		CanvasItem *shape_node = ObjectDB::get_instance<CanvasItem>(E.value.owner_id);
+		if (shape_node) {
+			shape_node->queue_redraw(); // While they rest, the chunk draws them.
+		}
+
+		const bool server_disabled = E.value.disabled || resting;
+		for (int i = 0; i < E.value.shapes.size(); i++) {
+			if (area) {
+				PhysicsServer2D::get_singleton()->area_set_shape_disabled(rid, E.value.shapes[i].index, server_disabled);
+			} else {
+				PhysicsServer2D::get_singleton()->body_set_shape_disabled(rid, E.value.shapes[i].index, server_disabled);
+			}
+		}
+	}
+}
+
+bool CollisionObject2D::is_chunk_resting() const {
+	// Not `is_valid()`: the shapes also rest when the chunk was freed without giving them back.
+	return chunk_rests && !chunk_hook.is_null();
+}
+
+void CollisionObject2D::set_chunk_shapes(const Vector<Ref<Shape2D>> &p_shapes) {
+	if (p_shapes.is_empty() && chunk_shape_owner == UINT32_MAX) {
+		return;
+	}
+
+	// The chunk knows about this change.
+	const Callable hook = chunk_hook;
+	chunk_hook = Callable();
+	if (chunk_shape_owner != UINT32_MAX) {
+		remove_shape_owner(chunk_shape_owner);
+	}
+	if (!p_shapes.is_empty()) {
+		chunk_shape_owner = create_shape_owner(this);
+		for (const Ref<Shape2D> &shape : p_shapes) {
+			shape_owner_add_shape(chunk_shape_owner, shape);
+		}
+	}
+	chunk_hook = hook;
+}
+
+void CollisionObject2D::notify_chunk(ChunkChange p_change) {
+	if (!chunk_hook.is_valid()) {
+		return;
+	}
+
+	// The called function may replace the hook.
+	const Callable hook = chunk_hook;
+	hook.call(this, int(p_change));
+}
+
 void CollisionObject2D::set_pickable(bool p_enabled) {
 	if (pickable == p_enabled) {
 		return;
@@ -532,6 +660,7 @@ void CollisionObject2D::set_pickable(bool p_enabled) {
 
 	pickable = p_enabled;
 	_update_pickable();
+	notify_chunk();
 }
 
 bool CollisionObject2D::is_pickable() const {

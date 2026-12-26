@@ -115,7 +115,7 @@ DataTableRowCursor *DataTableReader::_open_cursor() {
 	context.error = String();
 	const DataTableRowCursorOpen opener = DataTable::get_row_cursor_opener(path);
 	if (opener == nullptr) {
-		context.error = "A DataTableReader reads .gdtable, SQLite, CSV and JSON files. Read an INI, XML, YAML or TOML file with the reader of its module (INIReader, XMLReader, YAMLReader, TOMLReader).";
+		context.error = "A DataTableReader reads .gdtable, SQLite, CSV, JSON and Parquet files. Read an INI, XML, YAML or TOML file with the reader of its module (INIReader, XMLReader, YAMLReader, TOMLReader).";
 		return nullptr;
 	}
 	DataTableRowCursor *opened = opener(path, context);
@@ -142,6 +142,9 @@ Error DataTableReader::open(const String &p_path, const Ref<DataLayout> &p_layou
 	cursor = _open_cursor();
 	ERR_FAIL_NULL_V_MSG(cursor, ERR_CANT_OPEN, vformat("Cannot open \"%s\" as a table: %s", p_path, context.error));
 	_sync_columns();
+	if (warnings_enabled && !context.warning.is_empty()) {
+		WARN_PRINT(context.warning);
+	}
 	return OK;
 }
 
@@ -158,6 +161,13 @@ void DataTableReader::close() {
 	capture.values.clear();
 	capture.present.clear();
 	row_index = 0;
+	file_changed = false;
+}
+
+void DataTableReader::release_file() {
+	if (cursor) {
+		cursor->release_file();
+	}
 }
 
 bool DataTableReader::is_eof() const {
@@ -195,6 +205,7 @@ Error DataTableReader::_read_cursor_row(DataTableRowSink &r_sink) {
 		const String message = vformat("Cannot read row %d of \"%s\": %s", row_index, path, context.error);
 		// Only the cursor closes: the columns stay until the next open(), so the rows read before can still be
 		// appended (read_rows(), the load task's last chunk).
+		file_changed = cursor->is_file_changed();
 		memdelete(cursor);
 		cursor = nullptr;
 		ERR_FAIL_V_MSG(err, message);

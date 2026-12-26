@@ -4,7 +4,9 @@
 		Describes the bytes of one record of a binary file.
 	</brief_description>
 	<description>
-		A binary layout file holds only the records: no header, no names, no types. [BinaryLayout] is the second part, the description of one record: an ordered list of fields with a name, a [enum FieldKind] and, for a text, a size in bytes. The order of the fields is the order of the bytes. Every record has the same size, so the record count is the file size divided by [method get_record_size] and record N starts at [code]N * record size[/code].
+		A binary layout file holds only the records: no header, no names, no types. [BinaryLayout] is the second part, the description of one record: an ordered list of fields with a name, a [enum FieldKind] and, for a text, a size in bytes. The order of the fields is the order of the bytes. Every record has the same size, so the record count is the file size divided by [method get_record_size] and in [constant ORDER_RECORDS] record N starts at [code]N * record size[/code].
+		[member order] says in which order the file holds the values. Take [constant ORDER_FIELDS] when you often need one field alone, and [constant ORDER_RECORDS] when you mostly read whole records or single ones. Every call that takes a layout follows it, and both orders give the same records back in a file of the same size. In [constant ORDER_FIELDS] the file holds the records in blocks of [member records_per_block], the last block is shorter: a field starts at [code]block start + field offset * records in this block[/code]. So a large file never has to be in memory as a whole; a larger block reads one field a little faster and takes more memory. A reader and a writer refuse a full block of more than 64 MiB ([code]records_per_block * record size[/code], also for a file with fewer records) with [constant @GlobalScope.ERR_OUT_OF_MEMORY]: with the default of 4096 a record can have up to 16 KiB, so lower [member records_per_block] for large texts. A number that is no order, or a block below 1 or above 1048576 records, prints an error and changes nothing. Each entry of [member inner_layouts] has its own order.
+		[b]Note:[/b] The layout and the file belong together. The file has no header, so it cannot say in which order it was written: with the wrong [member order] or [member records_per_block] you get wrong values, often without an error. To change the order of a file, read it with the old layout and write it with the new one. A game built with version 0.3.x does not know [member order] and reads a file in [constant ORDER_FIELDS] wrongly.
 		The bytes are little-endian on every platform. A text is UTF-8 and is filled with zero bytes; a text that is longer than its field stops the call with [constant @GlobalScope.ERR_INVALID_DATA], or is cut at the border of a character if [member truncate] is [code]true[/code]. A value that does not fit its field (an [code skip-lint]int[/code] in an [constant FIELD_INT8], for example) also stops the call; nothing is clamped. [constant FIELD_VECTOR2], [constant FIELD_VECTOR3] and [constant FIELD_COLOR] hold their parts as 32-bit floats, also in builds with double precision.
 		One object inside a record is a [constant FIELD_OBJECT] field (one presence byte) followed by its fields with dotted names, such as [code]reward[/code] and [code]reward.gold[/code]; the fields of an object that is not there are zero bytes. A list of objects is its own file with its own layout in [member inner_layouts], linked to the records of the outer file by the fields [code]index[/code] and [code]parent[/code]. A list of simple values is one text field.
 		Field names are written in [code]snake_case[/code]; [code]MaxHp[/code], [code]maxHp[/code] and [code]max_hp[/code] name the same field, and a second field of the same name fails with [constant @GlobalScope.ERR_DUPLICATE_SYMBOL]. The layout is saved as one [code].tres[/code] file next to the data, with the inner layouts as sub-resources. The numbers of [enum FieldKind] are fixed and only new ones are added, so a saved layout keeps its meaning.
@@ -48,7 +50,7 @@
 			<param index="0" name="type" type="Variant" />
 			<param index="1" name="options" type="DataMapperOptions" default="null" />
 			<description>
-				Returns a layout for [param type]: a script class, the name of a class, or a typed [Array] or [Dictionary] of objects. [member DataMapperOptions.selection] of [param options] picks the variables. An [code skip-lint]int[/code], an enum or flags is a [constant FIELD_INT64] (the number), a [code skip-lint]float[/code] is a [constant FIELD_FLOAT64], a text, a path and a list of simple values are a [constant FIELD_TEXT] of [constant DEFAULT_TEXT_SIZE] bytes. One object inside is a [constant FIELD_OBJECT] with its fields; a list of objects is an entry of [member inner_layouts] named like the variable, with the generated fields [code]parent[/code] and, for a layout that owns lists, [code]index[/code] (both [constant FIELD_INT64]; change their kind if you set [member BinaryRecordOptions.key]).
+				Returns a layout for [param type]: a script class, the name of a class, or a typed [Array] or [Dictionary] of objects. [member DataMapperOptions.selection] of [param options] picks the variables. An [code skip-lint]int[/code], an enum or flags is a [constant FIELD_INT64] (the number), a [code skip-lint]float[/code] is a [constant FIELD_FLOAT64], a text, a path, a [TimeSpan], a [DateTime] and a list of simple values are a [constant FIELD_TEXT] of [constant DEFAULT_TEXT_SIZE] bytes. One object inside is a [constant FIELD_OBJECT] with its fields; a list of objects is an entry of [member inner_layouts] named like the variable, with the generated fields [code]parent[/code] and, for a layout that owns lists, [code]index[/code] (both [constant FIELD_INT64]; change their kind if you set [member BinaryRecordOptions.key]).
 				Returns [code]null[/code] and prints an error that names the variable for a type that has no field kind (for example [Vector2i] or [Rect2]); use [member DataMapperOptions.selection] or a converter of [DataMapper] to leave it out or to map it. A class that holds itself through its objects fails with the same result.
 			</description>
 		</method>
@@ -97,7 +99,7 @@
 		<method name="get_record_size" qualifiers="const">
 			<return type="int" />
 			<description>
-				Returns the size of one record in bytes. A reader and a writer refuse a record of more than 16 MiB with [constant @GlobalScope.ERR_OUT_OF_MEMORY].
+				Returns the size of one record in bytes. A reader and a writer refuse a record of more than 16 MiB, and in [constant ORDER_FIELDS] a block of more than 64 MiB, with [constant @GlobalScope.ERR_OUT_OF_MEMORY].
 			</description>
 		</method>
 		<method name="remove_field">
@@ -138,6 +140,14 @@
 		</member>
 		<member name="inner_layouts" type="Dictionary[StringName, BinaryLayout]" setter="set_inner_layouts" getter="get_inner_layouts" default="{}">
 			The layouts of the lists of objects, by variable name. A list is its own file, [code]items.effects.bin[/code] next to [code]items.bin[/code]; a list inside it is an entry of the inner layout. A layout that holds itself is refused with [constant @GlobalScope.ERR_CYCLIC_LINK].
+		</member>
+		<member name="order" type="int" setter="set_order" getter="get_order" enum="BinaryLayout.StorageOrder" default="0">
+			Fields: one field loads alone and fast. The file does not get smaller.
+			Change it only together with the file: the file does not know its order.
+		</member>
+		<member name="records_per_block" type="int" setter="set_records_per_block" getter="get_records_per_block" default="4096">
+			Only for the order Fields. 1 to 1048576.
+			A larger block needs more memory while writing.
 		</member>
 		<member name="truncate" type="bool" setter="set_truncate" getter="is_truncate" default="false">
 			If [code]false[/code], a text that is longer than its field stops the call with [constant @GlobalScope.ERR_INVALID_DATA]. If [code]true[/code], it is cut at the last full UTF-8 character that fits.
@@ -191,6 +201,12 @@
 		</constant>
 		<constant name="FIELD_OBJECT" value="15" enum="FieldKind">
 			The presence byte of one object inside the record (1 byte): [code]0[/code] for no object, [code]1[/code] for an object. The fields of the object follow with names such as [code]reward.gold[/code].
+		</constant>
+		<constant name="ORDER_RECORDS" value="0" enum="StorageOrder">
+			One record after the other: [code]1 Sword 10[/code], [code]2 Bow 15[/code], [code]3 Axe 12[/code]. The order of every file and layout from version 0.3.3.
+		</constant>
+		<constant name="ORDER_FIELDS" value="1" enum="StorageOrder">
+			One field after the other, block by block: [code]1 2 3[/code], [code]Sword Bow Axe[/code], [code]10 15 12[/code].
 		</constant>
 		<constant name="DEFAULT_TEXT_SIZE" value="32">
 			The size in bytes of a text that a constructor or [method add_field] creates without a size.

@@ -855,6 +855,19 @@ static Variant _dm_color_to_plain(const Color &p_color, DataMapperOptions::Color
 	return parts;
 }
 
+// A color as one text: the hex code, or the parts joined by a space for a color outside 0 to 1.
+static String _dm_color_to_text(const Color &p_color) {
+	const Variant plain = _dm_color_to_plain(p_color, DataMapperOptions::COLOR_FORM_HEX);
+	if (plain.get_type() == Variant::STRING) {
+		return plain;
+	}
+	PackedStringArray parts;
+	for (int i = 0; i < 4; i++) {
+		parts.push_back(DataMapper::number_to_text(p_color[i], true));
+	}
+	return String(" ").join(parts);
+}
+
 static bool _plain_to_color(const Variant &p_values, Color &r_color) {
 	if (p_values.get_type() == Variant::STRING || p_values.get_type() == Variant::STRING_NAME) {
 		const String text = String(p_values).strip_edges();
@@ -868,7 +881,18 @@ static bool _plain_to_color(const Variant &p_values, Color &r_color) {
 			r_color = named;
 			return true;
 		}
-		return false;
+		// The parts in one text, as _dm_color_to_text() writes a color outside 0 to 1.
+		const Vector<String> parts = text.split(" ", false);
+		if (parts.size() != 4) {
+			return false;
+		}
+		for (int i = 0; i < 4; i++) {
+			if (!parts[i].is_valid_float()) {
+				return false;
+			}
+			r_color[i] = float(parts[i].to_float());
+		}
+		return true;
 	}
 	if (p_values.get_type() == Variant::ARRAY) {
 		const Array a = p_values;
@@ -1189,6 +1213,17 @@ Variant DataMapper::_object_to_plain(Object *p_object, Context &p_context, const
 	return out;
 }
 
+// A value with parts in one text: the parts joined by a space (`16 0`).
+static String _dm_parts_text(const Variant &p_value) {
+	const Array components = _math_to_array(p_value);
+	const bool integer = DataMapper::has_integer_parts(p_value.get_type());
+	PackedStringArray parts;
+	for (int i = 0; i < components.size(); i++) {
+		parts.push_back(integer ? String::num_int64(components[i]) : DataMapper::number_to_text(components[i], sizeof(real_t) == sizeof(float)));
+	}
+	return String(" ").join(parts);
+}
+
 // A list of values with parts in one text: the parts joined by a space, the values by `,` (`0 0,16 0`, #836).
 static bool _dm_parts_list_text(const Array &p_source, String &r_text) {
 	if (p_source.is_empty()) {
@@ -1200,13 +1235,7 @@ static bool _dm_parts_list_text(const Array &p_source, String &r_text) {
 		if (_math_count(value.get_type()) == 0) {
 			return false;
 		}
-		const Array components = _math_to_array(value);
-		const bool integer = DataMapper::has_integer_parts(value.get_type());
-		PackedStringArray parts;
-		for (int j = 0; j < components.size(); j++) {
-			parts.push_back(integer ? String::num_int64(components[j]) : DataMapper::number_to_text(components[j], sizeof(real_t) == sizeof(float)));
-		}
-		elements.push_back(String(" ").join(parts));
+		elements.push_back(_dm_parts_text(value));
 	}
 	r_text = DataMapper::list_to_text(elements);
 	return true;
@@ -1273,11 +1302,20 @@ Variant DataMapper::_to_plain(const Variant &p_value, const PropertyInfo *p_info
 		case Variant::NODE_PATH:
 			return String(p_value);
 		case Variant::COLOR:
-			return _dm_color_to_plain(p_value, p_context.settings.color_form);
+			return p_context.settings.table ? Variant(_dm_color_to_text(p_value)) : _dm_color_to_plain(p_value, p_context.settings.color_form);
+		case Variant::TIME_SPAN:
+			return TimeSpan(p_value).to_text();
+		case Variant::DATE_TIME:
+			return DateTime(p_value).to_text(DateTime::UTC); // The same text on every device.
 		case Variant::ARRAY: {
 			const Array source = p_value;
 			Array out;
 			for (int i = 0; i < source.size(); i++) {
+				if (p_context.settings.table && source[i].get_type() == Variant::PACKED_BYTE_ARRAY) {
+					const PackedByteArray bytes = source[i];
+					out.push_back(CryptoCore::b64_encode_str(bytes.ptr(), bytes.size())); // The list is one text.
+					continue;
+				}
 				out.push_back(_to_plain(source[i], nullptr, p_context, _index_path(p_path, i), p_selection));
 				if (p_context.failed()) {
 					return Variant();
@@ -1322,9 +1360,12 @@ Variant DataMapper::_to_plain(const Variant &p_value, const PropertyInfo *p_info
 			break;
 	}
 	if (_math_count(type) > 0) {
-		return _math_to_plain(p_value);
+		return p_context.settings.table ? Variant(_dm_parts_text(p_value)) : _math_to_plain(p_value);
 	}
 	if (type == Variant::PACKED_BYTE_ARRAY) {
+		if (p_context.settings.table) {
+			return p_value;
+		}
 		const PackedByteArray bytes = p_value;
 		return CryptoCore::b64_encode_str(bytes.ptr(), bytes.size());
 	}
@@ -1724,9 +1765,33 @@ Variant DataMapper::_from_plain(const Variant &p_values, const TypeSpec &p_spec,
 			}
 			break;
 		}
+		case Variant::TIME_SPAN: {
+			if (value_type != Variant::STRING && value_type != Variant::STRING_NAME) {
+				break;
+			}
+			TimeSpan span;
+			if (!TimeSpan::try_from_text(p_values, span)) {
+				p_context.fail(ERR_INVALID_DATA, vformat("\"%s\" is not a TimeSpan. The form is [-][days.]hours:minutes:seconds[.fraction].", String(p_values)), p_path);
+				return Variant();
+			}
+			return span;
+		}
+		case Variant::DATE_TIME: {
+			if (value_type != Variant::STRING && value_type != Variant::STRING_NAME) {
+				break;
+			}
+			DateTime date;
+			if (!DateTime::try_from_text(p_values, date)) {
+				p_context.fail(ERR_INVALID_DATA, vformat("\"%s\" is not a DateTime. The form is 2026-12-24T17:30:00Z.", String(p_values)), p_path);
+				return Variant();
+			}
+			return date;
+		}
 		case Variant::ARRAY: {
-			// A list of simple values may come as one text; the variable being a list is the only reason to split.
-			if (value_type != Variant::ARRAY && value_type != Variant::STRING) {
+			// A list of simple values may come as one text; the variable being a list is the only reason to split. A packed
+			// array is the typed cell of a list: a DataLayout stores an `Array[String]` as PackedStringArray. Bytes are no list.
+			const bool is_packed_list = _dm_is_packed_type(value_type) && value_type != Variant::PACKED_BYTE_ARRAY;
+			if (value_type != Variant::ARRAY && value_type != Variant::STRING && !is_packed_list) {
 				break;
 			}
 			const Array source = value_type == Variant::STRING ? text_to_list(p_values) : Array(p_values);
@@ -1841,6 +1906,49 @@ static Dictionary _dm_parts_shape(Variant::Type p_type) {
 	return shape;
 }
 
+Variant::Type DataMapper::get_table_type(Variant::Type p_type) {
+	switch (p_type) {
+		case Variant::BOOL:
+		case Variant::INT:
+		case Variant::FLOAT:
+		case Variant::PACKED_BYTE_ARRAY:
+			return p_type;
+		case Variant::STRING:
+		case Variant::STRING_NAME:
+		case Variant::NODE_PATH:
+		case Variant::COLOR:
+		case Variant::TIME_SPAN:
+		case Variant::DATE_TIME:
+		case Variant::ARRAY:
+			return Variant::STRING;
+		default:
+			return _math_count(p_type) > 0 || _dm_is_packed_type(p_type) ? Variant::STRING : Variant::NIL;
+	}
+}
+
+// One column of a shape: null, or its type with `Settings::table`.
+static Variant _dm_column_shape(const DataMapper::Settings &p_settings, Variant::Type p_type) {
+	return p_settings.table && p_type != Variant::NIL ? Variant(int(p_type)) : Variant();
+}
+
+// The variables of an object, in its order. The class of `p_object` is in `r_open`.
+Dictionary DataMapper::_object_shape(const Object *p_object, Context &p_context, HashSet<String> &r_open, const Vector<String> &p_selection) const {
+	Dictionary shape;
+	LocalVector<PropertyInfo> properties;
+	_get_properties(p_object, properties);
+	for (PropertyInfo info : properties) {
+		_resolve_enum_info(p_object, info, p_context.enum_class_cache);
+		Vector<String> child;
+		if (!_select(p_selection, String(info.name).to_snake_case(), child)) {
+			continue;
+		}
+		TypeSpec variable;
+		_make_spec(info, p_object->get(info.name), variable.type, variable.class_name, variable.script, variable.enum_values, variable.flag_values, variable.element_type, variable.element_class, variable.element_script, variable.key_type, variable.key_class, variable.key_script);
+		shape[convert_name(info.name, p_context.settings.name_case)] = _shape(variable, p_context, r_open, child, false);
+	}
+	return shape;
+}
+
 Variant DataMapper::_shape(const TypeSpec &p_spec, Context &p_context, HashSet<String> &r_open, const Vector<String> &p_selection, bool p_top) const {
 	switch (p_spec.type) {
 		case Variant::OBJECT:
@@ -1849,7 +1957,7 @@ Variant DataMapper::_shape(const TypeSpec &p_spec, Context &p_context, HashSet<S
 			return Dictionary(); // A record whose parts are its keys.
 		case Variant::ARRAY: {
 			if (p_spec.element_type != Variant::OBJECT) {
-				return Variant(); // A list of simple values is one text.
+				return _dm_column_shape(p_context.settings, Variant::STRING); // A list of simple values is one text.
 			}
 			TypeSpec element;
 			element.type = Variant::OBJECT;
@@ -1857,25 +1965,33 @@ Variant DataMapper::_shape(const TypeSpec &p_spec, Context &p_context, HashSet<S
 			element.script = p_spec.element_script;
 			const Variant inner = _shape(element, p_context, r_open, p_selection, false);
 			if (inner.get_type() != Variant::DICTIONARY) {
-				return Variant();
+				return _dm_column_shape(p_context.settings, Variant::STRING);
 			}
 			Array list;
 			list.push_back(inner);
 			return list;
 		}
-		default:
-			return _math_count(p_spec.type) > 0 ? Variant(_dm_parts_shape(p_spec.type)) : Variant();
+		default: {
+			if (!p_context.settings.table) {
+				return _math_count(p_spec.type) > 0 ? Variant(_dm_parts_shape(p_spec.type)) : Variant();
+			}
+			const bool names = p_context.settings.enum_form == DataMapperOptions::ENUM_FORM_NAME && (!p_spec.enum_values.is_empty() || !p_spec.flag_values.is_empty());
+			return _dm_column_shape(p_context.settings, names ? Variant::STRING : get_table_type(p_spec.type));
+		}
 	}
 	Converter converter;
-	if (_find_spec_converter(p_spec, converter) || _is_node_class(p_spec.class_name)) {
-		return Variant(); // A converter decides its plain values; a node is its path.
+	if (_find_spec_converter(p_spec, converter)) {
+		return Variant(); // A converter decides its plain values.
+	}
+	if (_is_node_class(p_spec.class_name)) {
+		return _dm_column_shape(p_context.settings, Variant::STRING); // A node is its path.
 	}
 	TypeSpec spec;
 	spec.type = Variant::OBJECT;
 	spec.class_name = p_spec.class_name;
 	spec.script = p_spec.script.is_valid() ? p_spec.script : _load_global_script(p_spec.class_name);
 	if (spec.script.is_null() && (!p_top || spec.class_name == StringName())) {
-		return Variant(); // An engine resource below the top is written as its path.
+		return Variant(); // An engine resource below the top is written as its path, one without a file as a record.
 	}
 	const String key = spec.script.is_valid() ? itos(spec.script->get_instance_id()) : String(spec.class_name);
 	if (r_open.has(key)) {
@@ -1888,24 +2004,34 @@ Variant DataMapper::_shape(const TypeSpec &p_spec, Context &p_context, HashSet<S
 	Object *object = made.get_validated_object();
 	Dictionary shape;
 	if (object != nullptr) {
-		LocalVector<PropertyInfo> properties;
-		_get_properties(object, properties);
-		for (PropertyInfo info : properties) {
-			_resolve_enum_info(object, info, p_context.enum_class_cache);
-			Vector<String> child;
-			if (!_select(p_selection, String(info.name).to_snake_case(), child)) {
-				continue;
-			}
-			TypeSpec variable;
-			_make_spec(info, object->get(info.name), variable.type, variable.class_name, variable.script, variable.enum_values, variable.flag_values, variable.element_type, variable.element_class, variable.element_script, variable.key_type, variable.key_class, variable.key_script);
-			shape[convert_name(info.name, p_context.settings.name_case)] = _shape(variable, p_context, r_open, child, false);
-		}
+		shape = _object_shape(object, p_context, r_open, p_selection);
 		if (Object::cast_to<RefCounted>(object) == nullptr) {
 			memdelete(object);
 		}
 	}
 	r_open.erase(key);
 	return shape;
+}
+
+Variant DataMapper::get_object_shape(const Object *p_object, const Settings &p_settings) const {
+	ERR_FAIL_NULL_V(p_object, Variant());
+	Converter converter;
+	if (_find_object_converter(p_object, converter)) {
+		return Variant();
+	}
+	Context context;
+	context.settings = p_settings;
+	if (p_settings.selection != nullptr) {
+		for (const String &entry : p_settings.selection->get_properties()) {
+			if (!entry.strip_edges().is_empty()) {
+				context.root_selection.push_back(_normalize_entry(entry));
+			}
+		}
+	}
+	const Ref<Script> script = p_object->get_script();
+	HashSet<String> open;
+	open.insert(script.is_valid() ? itos(script->get_instance_id()) : String(p_object->get_class_name()));
+	return _object_shape(p_object, context, open, context.root_selection);
 }
 
 Variant DataMapper::get_shape(const Variant &p_type, const Settings &p_settings) const {

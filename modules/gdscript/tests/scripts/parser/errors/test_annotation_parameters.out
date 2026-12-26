@@ -1,0 +1,12 @@
+GDTEST_ANALYZER_ERROR
+>> ERROR at line 5: "@test" works only in the main class of a script.
+>> ERROR at line 9: "@test" cannot be used on this function.
+>> ERROR at line 13: "@test" cannot be used on this function.
+>> ERROR at line 17: A function with "@test" cannot have parameters.
+>> ERROR at line 21: A function with "@test" cannot have parameters.
+>> ERROR at line 25: A function with "@test" cannot have parameters.
+>> ERROR at line 30: "@test" cannot be used on this function.
+>> ERROR at line 33: "@test" cannot be used on this function.
+>> ERROR at line 38: "@test" can be used only once per function.
+>> ERROR at line 42: A function with "@test" cannot have parameters.
+>> ERROR at line 43: "@test" can be used only once per function.

@@ -34,8 +34,10 @@
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
+#include "core/os/os.h"
 #include "core/os/time.h"
 #include "scene/main/scene_tree.h"
+#include "scene/main/screenshot_overlay_server.h"
 #include "scene/main/viewport.h"
 #include "scene/main/window.h"
 #include "servers/display/display_server.h"
@@ -74,17 +76,34 @@ Ref<Image> ScreenshotServer::capture_screen(int p_screen) const {
 	return image;
 }
 
+HashMap<String, String> ScreenshotServer::make_file_name_values(const Dictionary &p_datetime, int p_millisecond, int64_t p_unix_time, const String &p_project) {
+	HashMap<String, String> values;
+	values["year"] = String::num_int64(int64_t(p_datetime.get("year", 0))).pad_zeros(4);
+	for (const char *key : { "month", "day", "hour", "minute", "second" }) {
+		values[key] = String::num_int64(int64_t(p_datetime.get(key, 0))).pad_zeros(2);
+	}
+	values["millisecond"] = String::num_int64(p_millisecond).pad_zeros(3);
+	values["unix"] = String::num_int64(p_unix_time);
+	values["project"] = p_project; // The last one, so that braces in the name of the project stay.
+	return values;
+}
+
+HashMap<String, String> ScreenshotServer::make_file_name_values(double p_unix_time) {
+	const int64_t unix_time = int64_t(p_unix_time);
+	const int millisecond = int(Math::fmod(p_unix_time, 1.0) * 1000.0);
+	const int64_t local_time = unix_time + int64_t(OS::get_singleton()->get_utc_offset_minutes(unix_time, false)) * 60;
+	return make_file_name_values(Time::get_singleton()->get_datetime_dict_from_unix_time(local_time), millisecond, unix_time, GLOBAL_GET("application/config/name"));
+}
+
 String ScreenshotServer::format_file_name(const String &p_pattern, const Dictionary &p_datetime, int p_millisecond, int64_t p_unix_time, const String &p_project) {
+	return _fill_file_name(p_pattern, make_file_name_values(p_datetime, p_millisecond, p_unix_time, p_project));
+}
+
+String ScreenshotServer::_fill_file_name(const String &p_pattern, const HashMap<String, String> &p_values) {
 	String name = p_pattern;
-	name = name.replace("{year}", String::num_int64(int64_t(p_datetime.get("year", 0))).pad_zeros(4));
-	name = name.replace("{month}", String::num_int64(int64_t(p_datetime.get("month", 0))).pad_zeros(2));
-	name = name.replace("{day}", String::num_int64(int64_t(p_datetime.get("day", 0))).pad_zeros(2));
-	name = name.replace("{hour}", String::num_int64(int64_t(p_datetime.get("hour", 0))).pad_zeros(2));
-	name = name.replace("{minute}", String::num_int64(int64_t(p_datetime.get("minute", 0))).pad_zeros(2));
-	name = name.replace("{second}", String::num_int64(int64_t(p_datetime.get("second", 0))).pad_zeros(2));
-	name = name.replace("{millisecond}", String::num_int64(p_millisecond).pad_zeros(3));
-	name = name.replace("{unix}", String::num_int64(p_unix_time));
-	name = name.replace("{project}", p_project);
+	for (const KeyValue<String, String> &E : p_values) {
+		name = name.replace("{" + E.key + "}", E.value);
+	}
 	// Characters that are not allowed in file names on some platforms.
 	const char32_t invalid[] = { ':', '/', '\\', '?', '*', '"', '<', '>', '|' };
 	for (const char32_t c : invalid) {
@@ -110,15 +129,21 @@ String ScreenshotServer::make_unique_path(const String &p_path) {
 }
 
 String ScreenshotServer::make_screenshot_path() const {
+	return _make_screenshot_path(OS::get_singleton()->get_unix_time());
+}
+
+String ScreenshotServer::_make_screenshot_path(double p_unix_time) {
 	const String folder = String(GLOBAL_GET(SETTING_FOLDER)).strip_edges();
 	const String pattern = GLOBAL_GET(SETTING_FILE_NAME);
 	const String format = String(GLOBAL_GET(SETTING_FORMAT)).to_lower();
-	Time *time = Time::get_singleton();
-	const double unix_time = time->get_unix_time_from_system();
-	const int millisecond = int(Math::fmod(unix_time, 1.0) * 1000.0);
-	const String project = GLOBAL_GET("application/config/name");
-	const String name = format_file_name(pattern, time->get_datetime_dict_from_system(), millisecond, int64_t(unix_time), project);
+	const String name = _fill_file_name(pattern, make_file_name_values(p_unix_time));
 	return make_unique_path(folder.path_join(name + "." + format));
+}
+
+String ScreenshotServer::make_file_path(const String &p_pattern, const String &p_extension) {
+	const String folder = String(GLOBAL_GET(SETTING_FOLDER)).strip_edges();
+	const String name = _fill_file_name(p_pattern, make_file_name_values(OS::get_singleton()->get_unix_time()));
+	return make_unique_path(folder.path_join(name + "." + p_extension));
 }
 
 String ScreenshotServer::save_screenshot(const Ref<Image> &p_image, const String &p_path) {
@@ -145,14 +170,23 @@ String ScreenshotServer::save_screenshot(const Ref<Image> &p_image, const String
 	return path;
 }
 
+String ScreenshotServer::save_taken_image(const Ref<Image> &p_image, double p_unix_time) {
+	ScreenshotOverlayServer *overlay = ScreenshotOverlayServer::get_singleton();
+	if (overlay && overlay->is_enabled()) {
+		overlay->draw_overlay(p_image, p_unix_time); // If this fails, there is a message, and the picture is saved without lines.
+	}
+	// The path comes last, because a line can call a method of the game that saves a picture, too.
+	return save_screenshot(p_image, _make_screenshot_path(p_unix_time));
+}
+
 String ScreenshotServer::take_screenshot(Viewport *p_viewport) {
 	const Ref<Image> image = capture_viewport(p_viewport);
-	return image.is_valid() ? save_screenshot(image) : String();
+	return image.is_valid() ? save_taken_image(image, OS::get_singleton()->get_unix_time()) : String();
 }
 
 String ScreenshotServer::take_screen_screenshot(int p_screen) {
 	const Ref<Image> image = capture_screen(p_screen);
-	return image.is_valid() ? save_screenshot(image) : String();
+	return image.is_valid() ? save_taken_image(image, OS::get_singleton()->get_unix_time()) : String();
 }
 
 void ScreenshotServer::_bind_methods() {

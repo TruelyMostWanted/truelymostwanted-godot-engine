@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="EnvironmentTransitionArea3D" inherits="Area3D" api_type="core" keywords="trigger, fade, fog, light, mood" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		An area that changes the look of the world softly when bodies walk in or out.
+	</brief_description>
+	<description>
+		Lay one area with a collision shape over a place, such as a city. Fog, light and sky change softly when bodies walk in or out, with no script. The area calls [method WorldEnvironment.transition_to] of its world. If the world has no [WorldEnvironment] with an [Environment], the area adds one to the current scene.
+		[codeblock]
+		var area := EnvironmentTransitionArea3D.new()
+		var shape := CollisionShape3D.new()
+		shape.shape = BoxShape3D.new()
+		area.add_child(shape)
+		area.enter_environment = preload("res://looks/city.tres")
+		area.exit_environment = preload("res://looks/field.tres")
+		add_child(area)
+		[/codeblock]
+		The event that came last decides the look, there is no priority. Events of the same frame run in one order: every exit from the bottom of the scene tree to the top, then every enter from the top to the bottom. So an area for a place inside another place stands below it in the scene tree, and its [member exit_environment] names the look of the outer place.
+		A body that is inside at the start, or that is teleported in, counts as walking in. A body that is freed counts as walking out. When the area leaves the scene tree, nothing starts. While the area cannot process, nothing starts either; two physics frames after it can process again, it compares the count once.
+		[b]Note:[/b] A [ConcavePolygonShape3D] is hollow and does not find a body in its middle. Use a [CollisionPolygon3D] or a solid shape.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="enter_environment" type="Environment" setter="set_enter_environment" getter="get_enter_environment">
+			The look that comes when enough bodies walk in. It is read when the event starts, so a value set while bodies are inside counts from the next event on. If [code]null[/code], walking in changes nothing. An [Environment] that is shown or coming already is not started again.
+		</member>
+		<member name="enter_transition" type="EnvironmentTransition" setter="set_enter_transition" getter="get_enter_transition">
+			How long the way in takes, and with which curve. If [code]null[/code], the look changes evenly within 1 second. Not used without [member enter_environment].
+		</member>
+		<member name="exit_environment" type="Environment" setter="set_exit_environment" getter="get_exit_environment">
+			The look that comes when bodies walk out. It is read when the event starts. If [code]null[/code], walking out changes nothing and the look stays.
+		</member>
+		<member name="exit_transition" type="EnvironmentTransition" setter="set_exit_transition" getter="get_exit_transition">
+			How long the way out takes, and with which curve. If [code]null[/code], the look changes evenly within 1 second. Not used without [member exit_environment].
+		</member>
+		<member name="required_bodies" type="int" setter="set_required_bodies" getter="get_required_bodies" default="1">
+			How many bodies must be inside. [member enter_environment] comes when the count reaches this number, [member exit_environment] when it falls below it again. A value below 1 is stored as 1. Set by a script, it is compared at once.
+			Only a [CharacterBody3D], a [RigidBody3D] and classes built on them, such as [VehicleBody3D], count. Static and animatable bodies, a [GridMap], CSG shapes, a [PhysicalBone3D], a [SoftBody3D] and other areas never do. The collision mask chooses among the bodies that count.
+		</member>
+	</members>
+</class>
