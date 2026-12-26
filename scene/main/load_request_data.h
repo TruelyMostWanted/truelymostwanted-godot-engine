@@ -70,6 +70,10 @@ struct DataJob {
 // `build_record()` runs on the main thread while `read_block()` reads the next block on the worker.
 // The destructor (main thread) closes every open file: it also runs after a cancel or an error.
 class DataFormat {
+protected:
+	// For `copy_values()`: a full copy at every depth, or an error. `Variant::duplicate()` would cut deep values off.
+	static Ref<DataResult> copy_deep(const Variant &p_value, Variant &r_copy);
+
 public:
 	// Save, inside the call: copies the value to `r_job.values`. May fill `files` and `records_total`.
 	virtual Ref<DataResult> copy_values(DataJob &r_job, const Variant &p_value);

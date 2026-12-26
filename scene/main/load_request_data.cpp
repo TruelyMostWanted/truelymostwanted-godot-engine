@@ -47,9 +47,55 @@ static Ref<DataResult> _error(Error p_error, const String &p_message) {
 
 // The formats.
 
+// Like `duplicate(true)`, which cuts everything below 100 levels off. False: too deep, or a list that holds itself.
+static bool _copy_deep(const Variant &p_value, int p_depth, Variant &r_copy) {
+	if (p_value.get_type() != Variant::ARRAY && p_value.get_type() != Variant::DICTIONARY) {
+		r_copy = p_value.get_type() == Variant::OBJECT ? p_value : p_value.duplicate(); // An object stays shared.
+		return true;
+	}
+	if (p_depth > Variant::MAX_RECURSION_DEPTH) {
+		return false;
+	}
+	if (p_value.get_type() == Variant::ARRAY) {
+		const Array source = p_value;
+		Array copy;
+		copy.set_typed(source.get_element_type());
+		copy.resize(source.size());
+		for (int idx = 0; idx < source.size(); idx++) {
+			Variant element;
+			if (!_copy_deep(source[idx], p_depth + 1, element)) {
+				return false;
+			}
+			copy[idx] = element;
+		}
+		r_copy = copy;
+		return true;
+	}
+	const Dictionary source = p_value;
+	Dictionary copy;
+	copy.set_typed(source.get_key_type(), source.get_value_type());
+	copy.reserve(source.size());
+	for (const KeyValue<Variant, Variant> &kv : source) {
+		Variant key;
+		Variant value;
+		if (!_copy_deep(kv.key, p_depth + 1, key) || !_copy_deep(kv.value, p_depth + 1, value)) {
+			return false;
+		}
+		copy[key] = value;
+	}
+	r_copy = copy;
+	return true;
+}
+
+Ref<DataResult> DataFormat::copy_deep(const Variant &p_value, Variant &r_copy) {
+	if (_copy_deep(p_value, 1, r_copy)) {
+		return Ref<DataResult>();
+	}
+	return _error(ERR_INVALID_DATA, vformat("The value is nested deeper than %d levels.", int(Variant::MAX_RECURSION_DEPTH)));
+}
+
 Ref<DataResult> DataFormat::copy_values(DataJob &r_job, const Variant &p_value) {
-	r_job.values = p_value.duplicate(true);
-	return Ref<DataResult>();
+	return copy_deep(p_value, r_job.values);
 }
 
 Ref<DataResult> DataFormat::read_block(const DataJob &p_job, uint64_t p_max_bytes, DataBlock &r_block, bool &r_last) {

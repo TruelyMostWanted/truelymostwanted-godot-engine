@@ -45,8 +45,8 @@ class JSONWriteFormat : public DataFormat {
 public:
 	virtual Ref<DataResult> copy_values(DataJob &r_job, const Variant &p_value) override {
 		const Ref<DataResult> mapped = DataMapper::get_singleton()->try_to_values(p_value, options->get_mapping());
-		r_job.values = mapped->get_value().duplicate(true); // A converter may return a dictionary the game still uses.
-		return mapped;
+		const Ref<DataResult> copied = copy_deep(mapped->get_value(), r_job.values); // A converter may return a dictionary the game still uses.
+		return copied.is_valid() ? copied : mapped;
 	}
 
 	virtual Ref<DataResult> write_step(const DataJob &p_job, int64_t &r_records_done, bool &r_last) override {

@@ -362,7 +362,12 @@ public:
 		const Dictionary rows = made->get_value();
 		r_job.files.clear();
 		for (const Variant &name : rows.get_key_list()) {
-			tables.push_back(Array(rows[name]).duplicate(true)); // A converter may return a list the game still uses.
+			Variant table_rows;
+			const Ref<DataResult> copied = copy_deep(rows[name], table_rows); // A converter may return a list the game still uses.
+			if (copied.is_valid()) {
+				return copied;
+			}
+			tables.push_back(table_rows);
 			names.push_back(String(name));
 			r_job.files.push_back({ _get_table_path(path, String(name)), String() });
 			r_job.records_total += tables[tables.size() - 1].size();

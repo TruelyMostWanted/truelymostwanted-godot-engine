@@ -894,6 +894,20 @@ TEST_CASE("[SceneTree][JSON] Request: a save that fails halfway leaves the old f
 	DirAccess::remove_file_or_error(path);
 }
 
+TEST_CASE("[SceneTree][JSON] Request: a save keeps values nested deeper than 100 levels (REQ-23)") {
+	const String path = TestUtils::get_temp_path("json_request_deep.json");
+	Variant deep = "end";
+	for (int i = 0; i < 300; i++) {
+		deep = i % 2 == 0 ? Variant(Array{ deep }) : Variant(Dictionary{ { "a", deep } });
+	}
+	const Array records = { deep };
+	const Ref<LoadRequest> save = JSONSerializer::request_serialize_to_file(path, records);
+	wait_for_request(save);
+	CHECK(save->is_finished());
+	CHECK(read_file(path).strip_edges() == JSONSerializer::serialize(records).strip_edges());
+	DirAccess::remove_file_or_error(path);
+}
+
 TEST_CASE("[SceneTree][JSON] Request: a direct save of the same file is busy (REQ-48)") {
 	const String path = TestUtils::get_temp_path("json_request_busy.json");
 	const Ref<LoadRequest> save = JSONSerializer::request_serialize_to_file(path, Array{ 1, 2 });
