@@ -640,6 +640,20 @@ TEST_CASE("[SceneTree][ToastView] REQ-17: an own look is made once, when its toa
 	}
 }
 
+TEST_CASE("[SceneTree][ToastView] REQ-16: a low own look shows beside a high one") {
+	Stage stage;
+	ToastView *view = stage.add_view(Size2(600, 180)); // Looks of 90 and 50 pixels, but not two of 90.
+	LookScriptInstance *script = memnew(LookScriptInstance);
+	view->set_script_instance(script);
+
+	stage.push("Tall");
+	stage.push("A");
+	stage.settle();
+	CHECK(toasts_of(view).size() == 2);
+	CHECK(stage.server->get_waiting_toasts().is_empty());
+	CHECK(script->made == PackedStringArray({ "Tall", "A" }));
+}
+
 TEST_CASE("[SceneTree][ToastView] REQ-17: an own look that already has a parent gives an error and the usual look") {
 	Stage stage;
 	ToastView *view = stage.add_view();

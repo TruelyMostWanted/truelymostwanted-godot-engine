@@ -411,8 +411,9 @@ bool ToastView::_do_toasts_fit(const LocalVector<Ref<ToastMessage>> &p_toasts) {
 	real_t lowest = 0;
 	for (const Ref<ToastMessage> &toast : p_toasts) {
 		// An own look is made for a toast that appears, and only a made one can be measured. So it counts as high as the
-		// lowest toast here, and is not made while that does not fit.
-		if (lowest > 0 && _has_own_looks() && !_find_item(toast) && height + lowest + separation > room.size.y) {
+		// lowest toast there can be, and is not made while not even that fits.
+		const real_t least = MIN(lowest, _get_min_toast_size().y);
+		if (lowest > 0 && _has_own_looks() && !_find_item(toast) && height + least + separation > room.size.y) {
 			return false;
 		}
 		ToastViewItem *item = _get_or_create_item(toast);
