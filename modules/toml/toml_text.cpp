@@ -65,6 +65,9 @@ struct TOMLTextParser {
 	// Arrays created by [[header]].
 	HashSet<const void *> table_arrays;
 	KeyCache key_cache; // The bare keys.
+	TOMLText::RecordLines lines;
+	PackedInt32Array array_lines; // Of the elements of the array in the statement.
+	bool in_top_or_value = true; // A `key = value` here adds to the top or to the value that holds the records.
 
 	char32_t peek(int p_offset = 0) const {
 		const int at = pos + p_offset;
@@ -164,6 +167,7 @@ struct TOMLTextParser {
 	}
 
 	bool parse(const String &p_text);
+	void note_lines(int p_line);
 	bool parse_header();
 	bool parse_key(LocalVector<String> &r_parts);
 	bool parse_key_value(Dictionary &p_table);
@@ -205,18 +209,56 @@ bool TOMLTextParser::parse(const String &p_text) {
 		if (at_end()) {
 			break;
 		}
-		if (peek() == '[') {
+		const int statement_line = line;
+		const bool is_header = peek() == '[';
+		array_lines.clear();
+		if (is_header) {
 			if (!parse_header()) {
 				return false;
 			}
 		} else if (!parse_key_value(current)) {
 			return false;
 		}
+		if (is_header || in_top_or_value) {
+			note_lines(statement_line);
+		}
 		if (!expect_line_end()) {
 			return false;
 		}
 	}
 	return true;
+}
+
+// After a statement: what it added to the top and to the value that holds the records starts on its line.
+void TOMLTextParser::note_lines(int p_line) {
+	if (root.size() > lines.top.size()) {
+		lines.top.push_back(p_line);
+	}
+	Variant value;
+	if (!lines.name.is_empty()) {
+		const Variant *found = root.getptr(lines.name);
+		if (found == nullptr) {
+			return;
+		}
+		value = *found;
+	} else if (root.size() == 1) {
+		value = root.get_value_at_index(0);
+	}
+	if (lines.value_line == 0) {
+		lines.value_line = p_line;
+	}
+	int count = 0;
+	if (value.get_type() == Variant::ARRAY) {
+		count = Array(value).size();
+		if (lines.records.is_empty() && array_lines.size() == count) {
+			lines.records = array_lines;
+		}
+	} else if (value.get_type() == Variant::DICTIONARY && !lines.name.is_empty()) {
+		count = Dictionary(value).size();
+	}
+	while (lines.records.size() < count) {
+		lines.records.push_back(p_line);
+	}
 }
 
 static String _join_key(const LocalVector<String> &p_parts, uint32_t p_count) {
@@ -252,6 +294,7 @@ bool TOMLTextParser::parse_header() {
 		}
 		advance();
 	}
+	in_top_or_value = !array && parts.size() == 1 && parts[0] == lines.name;
 
 	Dictionary table = root;
 	for (uint32_t i = 0; i + 1 < parts.size(); i++) {
@@ -696,6 +739,9 @@ bool TOMLTextParser::parse_array(Variant &r_value, int p_depth) {
 			advance();
 			break;
 		}
+		if (p_depth == 0 && in_top_or_value) {
+			array_lines.push_back(line);
+		}
 		Variant element;
 		if (!parse_value(element, p_depth + 1)) {
 			return false;
@@ -1079,8 +1125,11 @@ bool TOMLText::is_bare_key_char(char32_t p_c) {
 	return TOMLTextParser::is_bare_key_char(p_c);
 }
 
-Error TOMLText::parse(const String &p_text, Dictionary &r_data, String &r_error, int &r_line, int &r_column, int *r_line_count) {
+Error TOMLText::parse(const String &p_text, Dictionary &r_data, String &r_error, int &r_line, int &r_column, int *r_line_count, RecordLines *r_lines) {
 	TOMLTextParser reader;
+	if (r_lines) {
+		reader.lines.name = r_lines->name;
+	}
 	if (!reader.parse(p_text)) {
 		r_data = Dictionary();
 		r_error = reader.error;
@@ -1094,6 +1143,9 @@ Error TOMLText::parse(const String &p_text, Dictionary &r_data, String &r_error,
 	r_column = 0;
 	if (r_line_count) {
 		*r_line_count = reader.line; // The parser passed every line break.
+	}
+	if (r_lines) {
+		*r_lines = reader.lines;
 	}
 	return OK;
 }

@@ -301,7 +301,7 @@ void DataTableContainer::reset_page_size() {
 void DataTableContainer::set_page(int p_page) {
 	ERR_FAIL_COND(p_page < 0);
 	if (view.is_valid()) {
-		view->set_page(p_page);
+		view->set_page(MIN(p_page, view->get_page_count() - 1)); // The view takes no page after the last one.
 		_update_paging();
 		_update_status();
 		return;

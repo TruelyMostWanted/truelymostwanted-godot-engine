@@ -30,12 +30,13 @@
 
 #include "csv_serializer.h"
 
-#include "csv_request.h"
 #include "csv_writer.h"
 
 #include "core/io/data_mapper.h"
 #include "core/io/dir_access.h"
 #include "core/object/class_db.h"
+#include "core/templates/local_vector.h"
+#include "scene/main/load_request_data.h"
 
 static String _serializer_message(const char *p_call, const Ref<DataResult> &p_result) {
 	return vformat("CSVSerializer.%s(): %s", p_call, p_result->get_error_message());
@@ -81,11 +82,11 @@ static void _rename_column(Variant &r_rows, const String &p_from, const String &
 	}
 }
 
-Ref<DataResult> CSVSerializer::make_tables(const Variant &p_value, const Ref<CSVOptions> &p_options, const String &p_main) {
-	const Ref<CSVOptions> options = p_options.is_valid() ? p_options : CSVOptions::get_default();
+// The result holds a Dictionary table name -> list of flat records.
+static Ref<DataResult> _make_rows(const Variant &p_value, const Ref<CSVOptions> &p_options, const String &p_main) {
 	DataMapper *mapper = DataMapper::get_singleton();
 	DataMapper::Settings settings;
-	const Ref<DataMapperOptions> mapping = options->get_mapping();
+	const Ref<DataMapperOptions> mapping = p_options->get_mapping();
 	settings.enum_form = mapping->get_enum_form();
 	settings.color_form = mapping->get_color_form();
 	settings.name_case = mapping->get_name_case();
@@ -134,12 +135,12 @@ Ref<DataResult> CSVSerializer::make_tables(const Variant &p_value, const Ref<CSV
 		rows.push_back(plain);
 	}
 
-	String key = options->get_key();
+	String key = p_options->get_key();
 	String generated_key;
 	if (keyed) {
 		if (key.is_empty()) {
-			generated_key = GENERATED_KEY;
-			key = GENERATED_KEY;
+			generated_key = CSVSerializer::GENERATED_KEY;
+			key = CSVSerializer::GENERATED_KEY;
 		}
 		for (int i = 0; i < rows.size(); i++) {
 			Dictionary record;
@@ -181,9 +182,24 @@ Ref<DataResult> CSVSerializer::make_tables(const Variant &p_value, const Ref<CSV
 		_rename_column(main_rows, generated_key, "key");
 	}
 
-	// The text of every table; the layout of the options types the cells on reading, not the columns on writing.
-	Ref<CSVOptions> writer_options = options->duplicate();
-	writer_options->set_layout(Ref<DataLayout>());
+	return DataResult::create(tables, OK, String(), 0, 0, String(), warnings);
+}
+
+// The layout of the options types the cells on reading, not the columns on writing.
+static Ref<CSVOptions> _make_writer_options(const Ref<CSVOptions> &p_options) {
+	Ref<CSVOptions> options = p_options->duplicate();
+	options->set_layout(Ref<DataLayout>());
+	return options;
+}
+
+Ref<DataResult> CSVSerializer::make_tables(const Variant &p_value, const Ref<CSVOptions> &p_options, const String &p_main) {
+	const Ref<CSVOptions> options = p_options.is_valid() ? p_options : CSVOptions::get_default();
+	const Ref<DataResult> rows = _make_rows(p_value, options, p_main);
+	if (!rows->is_ok()) {
+		return rows;
+	}
+	const Dictionary tables = rows->get_value();
+	const Ref<CSVOptions> writer_options = _make_writer_options(options);
 	Dictionary texts;
 	for (const Variant &name : tables.get_key_list()) {
 		const Array table_rows = tables[name];
@@ -196,21 +212,32 @@ Ref<DataResult> CSVSerializer::make_tables(const Variant &p_value, const Ref<CSV
 		writer->close();
 		texts[name] = writer->get_text();
 	}
-	return DataResult::create(texts, OK, String(), 0, 0, String(), warnings);
+	return DataResult::create(texts, OK, String(), 0, 0, String(), rows->get_warnings());
+}
+
+// The main table is named after the file, its name may hold dots.
+static String _get_main_name(const String &p_path) {
+	const String base = p_path.get_file().get_basename();
+	return base.is_empty() ? String(CSVSerializer::MAIN_TABLE) : base;
+}
+
+// The file of a table: `<main>` is the file itself, `<main>.effects` becomes `<base>.effects`.
+static String _get_table_path(const String &p_path, const String &p_table) {
+	const String table = p_path.get_file().get_basename() + p_table.substr(_get_main_name(p_path).length());
+	const String directory = p_path.get_base_dir();
+	return (directory.is_empty() ? String() : directory + "/") + table + "." + p_path.get_extension();
 }
 
 Error CSVSerializer::write_files(const String &p_path, const Dictionary &p_tables, String &r_message) {
-	const String base = p_path.get_file().get_basename();
-	const String directory = p_path.get_base_dir();
-	const String extension = p_path.get_extension();
 	Vector<Pair<String, String>> files; // temp path, final path
 	Error err = OK;
 	for (const Variant &name : p_tables.get_key_list()) {
-		String table = String(name);
-		// The main table is named after the file; `data.effects` becomes `<base>.effects`.
-		const int dot = table.find_char('.');
-		table = dot < 0 ? base : base + table.substr(dot);
-		const String final_path = (directory.is_empty() ? String() : directory + "/") + table + "." + extension;
+		const String final_path = _get_table_path(p_path, String(name));
+		if (DataRequests::is_writing(final_path)) {
+			r_message = DataRequests::get_busy_message(final_path);
+			err = ERR_BUSY; // Both would use the same temporary file.
+			break;
+		}
 		const String temp_path = final_path + ".tmp";
 		Ref<FileAccess> file = FileAccess::open(temp_path, FileAccess::WRITE, &err);
 		if (file.is_null()) {
@@ -219,10 +246,9 @@ Error CSVSerializer::write_files(const String &p_path, const Dictionary &p_table
 			break;
 		}
 		files.push_back(Pair<String, String>(temp_path, final_path));
-		file->store_string(String(p_tables[name]));
-		file->flush();
-		const Error file_error = file->get_error();
-		if (file_error != OK && file_error != ERR_FILE_EOF) {
+		const PackedByteArray content = String(p_tables[name]).to_utf8_buffer();
+		file->store_buffer(content);
+		if (FileAccess::close_temp(file, temp_path, content.size()) != OK) {
 			r_message = vformat("Cannot write \"%s\".", temp_path);
 			err = ERR_FILE_CANT_WRITE;
 			break;
@@ -231,8 +257,7 @@ Error CSVSerializer::write_files(const String &p_path, const Dictionary &p_table
 	}
 	if (err == OK) {
 		for (const Pair<String, String> &file : files) {
-			Ref<DirAccess> dir = DirAccess::create_for_path(file.second);
-			if (dir.is_null() || dir->rename(file.first, file.second) != OK) {
+			if (FileAccess::replace_with_temp(file.first, file.second) != OK) {
 				r_message = vformat("Cannot rename \"%s\" to \"%s\".", file.first, file.second);
 				err = ERR_FILE_CANT_WRITE;
 				break;
@@ -241,7 +266,9 @@ Error CSVSerializer::write_files(const String &p_path, const Dictionary &p_table
 	}
 	if (err != OK) {
 		for (const Pair<String, String> &file : files) {
-			DirAccess::remove_absolute(file.first);
+			if (FileAccess::exists(file.first)) {
+				DirAccess::remove_absolute(file.first);
+			}
 		}
 	}
 	return err;
@@ -260,8 +287,12 @@ static Ref<DataResult> _to_text(const Variant &p_value, const Ref<CSVOptions> &p
 }
 
 static Ref<DataResult> _to_file(const String &p_path, const Variant &p_value, const Ref<CSVOptions> &p_options) {
-	const String base = p_path.get_file().get_basename();
-	const Ref<DataResult> tables = CSVSerializer::make_tables(p_value, p_options, base.is_empty() ? String(CSVSerializer::MAIN_TABLE) : base);
+	Ref<CSVOptions> options = p_options.is_valid() ? p_options : CSVOptions::get_default();
+	if (options->get_separator().is_empty() && p_path.get_extension().to_lower() == "tsv") {
+		options = options->duplicate(); // The text does not know its file.
+		options->set_separator("\t");
+	}
+	const Ref<DataResult> tables = CSVSerializer::make_tables(p_value, options, _get_main_name(p_path));
 	if (!tables->is_ok()) {
 		return tables;
 	}
@@ -311,42 +342,72 @@ Ref<DataResult> CSVSerializer::try_serialize_tables(const Variant &p_value, cons
 	return make_tables(p_value, p_options, MAIN_TABLE);
 }
 
-namespace {
-// The values become text on the calling thread (objects, scripts); the files are written on the worker.
-class SerializeWork : public CSVRequestWork {
-	String path;
-	Dictionary tables;
+// A save in the background: the objects become flat records inside the call, the worker writes them one by one.
+class CSVWriteFormat : public DataFormat {
+	Ref<CSVOptions> options;
+	Ref<CSVOptions> writer_options;
+	LocalVector<Array> tables; // The records of every file of the job.
+	PackedStringArray names;
+	Ref<CSVWriter> writer;
+	uint32_t table = 0;
+	int record = 0;
 
 public:
-	virtual bool run_worker() override {
-		if (result.is_valid()) {
-			return false;
+	virtual Ref<DataResult> copy_values(DataJob &r_job, const Variant &p_value) override {
+		const String path = r_job.files[0].path;
+		const Ref<DataResult> made = _make_rows(p_value, options, _get_main_name(path));
+		if (!made->is_ok()) {
+			return made;
 		}
-		String message;
-		const Error err = CSVSerializer::write_files(path, tables, message);
+		const Dictionary rows = made->get_value();
+		r_job.files.clear();
+		for (const Variant &name : rows.get_key_list()) {
+			Variant table_rows;
+			const Ref<DataResult> copied = copy_deep(rows[name], table_rows); // A converter may return a list the game still uses.
+			if (copied.is_valid()) {
+				return copied;
+			}
+			tables.push_back(table_rows);
+			names.push_back(String(name));
+			r_job.files.push_back({ _get_table_path(path, String(name)), String() });
+			r_job.records_total += tables[tables.size() - 1].size();
+		}
+		r_job.values = tables[0];
+		return made;
+	}
+
+	virtual Ref<DataResult> write_step(const DataJob &p_job, int64_t &r_records_done, bool &r_last) override {
+		if (writer.is_null()) {
+			writer = CSVWriter::open_for_request(p_job.files[table].path, writer_options);
+		}
+		const Array &records = tables[table];
+		Error err = OK;
+		if (record < records.size()) {
+			err = writer->write_record(records[record++]);
+			r_records_done += err == OK ? 1 : 0;
+		}
+		if (err == OK && record == records.size()) {
+			err = writer->close_temp();
+		}
 		if (err != OK) {
-			result = DataResult::create(Variant(), err, vformat("CSVSerializer.request_serialize_to_file(): %s", message));
-		} else {
-			result = DataResult::create(Variant(), OK);
+			const Ref<DataResult> result = writer->get_result();
+			return err == ERR_INVALID_DATA ? DataResult::create(Variant(), err, vformat("Table \"%s\": %s", names[table], result->get_error_message())) : result;
 		}
-		return false;
+		if (record == records.size()) {
+			writer.unref();
+			record = 0;
+			r_last = ++table == tables.size();
+		}
+		return Ref<DataResult>();
 	}
-	SerializeWork(const String &p_path, const Dictionary &p_tables, const Ref<DataResult> &p_failed = Ref<DataResult>()) :
-			path(p_path), tables(p_tables) {
-		result = p_failed;
-	}
+
+	CSVWriteFormat(const Ref<CSVOptions> &p_options) :
+			options(p_options), writer_options(_make_writer_options(p_options)) {}
 };
-} //namespace
 
 Ref<LoadRequest> CSVSerializer::request_serialize_to_file(const String &p_path, const Variant &p_value, const Ref<CSVOptions> &p_options) {
-	const Ref<CSVOptions> options = p_options.is_valid() ? p_options->duplicate_for_request() : CSVOptions::get_default()->duplicate_for_request();
-	const String base = p_path.get_file().get_basename();
-	const Ref<DataResult> tables = make_tables(p_value, options, base.is_empty() ? String(MAIN_TABLE) : base);
-	if (!tables->is_ok()) {
-		ERR_PRINT(_serializer_message("request_serialize_to_file", tables));
-		return CSVRequest::start(p_path, memnew(SerializeWork(String(), Dictionary(), tables)), false);
-	}
-	return CSVRequest::start(p_path, memnew(SerializeWork(p_path, tables->get_value())), true);
+	const Ref<CSVOptions> options = (p_options.is_valid() ? p_options : CSVOptions::get_default())->duplicate_for_request();
+	return DataRequests::start_write(memnew(CSVWriteFormat(options)), { p_path }, p_value, options);
 }
 
 void CSVSerializer::_bind_methods() {

@@ -209,6 +209,7 @@ bool INIReader::_next_record(Dictionary &r_record) {
 	const bool named = !name_path.is_empty();
 	bool in_record = false;
 	String label;
+	int start_line = 0;
 	LocalVector<INIText::Segment> sub;
 	Dictionary record;
 	int64_t size = 0;
@@ -216,6 +217,7 @@ bool INIReader::_next_record(Dictionary &r_record) {
 		has_pending = false;
 		in_record = true;
 		label = pending_label;
+		start_line = pending_line;
 	}
 	String line;
 	while (true) {
@@ -279,8 +281,9 @@ bool INIReader::_next_record(Dictionary &r_record) {
 					return false;
 				}
 			}
-			if (!in_record) {
+			if (!in_record && !has_top_keys) {
 				has_top_keys = true;
+				top_line = number;
 			}
 			continue;
 		}
@@ -333,6 +336,7 @@ bool INIReader::_next_record(Dictionary &r_record) {
 					r_record = record;
 					record_count++;
 					last_label = label;
+					record_line = start_line;
 					return true;
 				}
 				continue;
@@ -356,13 +360,16 @@ bool INIReader::_next_record(Dictionary &r_record) {
 				if (in_record) {
 					has_pending = true;
 					pending_label = section_label;
+					pending_line = number;
 					r_record = record;
 					record_count++;
 					last_label = label;
+					record_line = start_line;
 					return true;
 				}
 				in_record = true;
 				label = section_label;
+				start_line = number;
 				sub.clear();
 				continue;
 			}
@@ -409,6 +416,7 @@ bool INIReader::_next_record(Dictionary &r_record) {
 				_fail(ERR_INVALID_DATA, message, number);
 				return false;
 			}
+			top_line = has_top_keys ? top_line : number;
 			has_top_keys = true;
 		} else {
 			continue;
@@ -422,6 +430,7 @@ bool INIReader::_next_record(Dictionary &r_record) {
 		r_record = record;
 		record_count++;
 		last_label = label;
+		record_line = start_line;
 		return true;
 	}
 	if (!named && has_top_keys && record_count == 0 && labels.is_empty()) {
@@ -429,6 +438,7 @@ bool INIReader::_next_record(Dictionary &r_record) {
 		single = true;
 		record_count++;
 		last_label = String();
+		record_line = top_line;
 		return true;
 	}
 	if (named && record_count == 0) {

@@ -139,34 +139,45 @@ Every piece of work has an issue. The plan of a feature stands in its FEATURE is
 - **Language:** issues, titles, commits and code comments are in **English**. Chat with the person is in German.
 - **Forms:** [`.github/ISSUE_TEMPLATE/`](../.github/ISSUE_TEMPLATE), one per issue type. On the CLI, write the body as Markdown with exactly the headings of the form (`## <heading>`).
 
-| Type | Form | Label | Child of |
-|---|---|---|---|
-| `TRACKER ⏱️` | `tracker.yml` | `type: tracker`, `flag: tracker` | - |
-| `EPIC 🧩` | `epic.yml` | `type: epic` | tracker |
-| `FEATURE 📦` | `feature.yml` | `type: feature` | tracker or epic |
-| `MOCKUP 📐` | `mockup.yml` | `type: mockup` | feature |
-| `DOCS 📚` | `docs.yml` | `type: docs` | feature |
-| `CODE 💻` | `code.yml` | `type: code` | feature |
-| `UI/UX 🎨` | `ui.yml` | `type: ui` | feature |
-| `ART 🧱` | `asset.yml` | `type: asset` | feature |
-| `FILES 📁` | `files.yml` | `type: files` | feature |
-| `BUGFIX 🔨` | `bug.yml` | `type: bug` | feature (none: it belongs to no feature) |
-| `PLAYTEST 🎮` | `playtest.yml` | `type: playtest` | feature |
-| `PERFORMANCE ⚡` | `performance.yml` | `type: performance` | feature |
-| `FINALIZE 🏁` | `finalize.yml` | `type: finalize` | feature |
+| Type | Title starts with | Form | Label | Child of |
+|---|---|---|---|---|
+| TRACKER | `⏱️` | `tracker.yml` | `type: tracker`, `flag: tracker` | - |
+| EPIC | `🧩` | `epic.yml` | `type: epic` | tracker |
+| SPECS | `📐` | `specs.yml` | `type: specs` | tracker |
+| FEATURE | `✨` | `feature.yml` | `type: feature` | tracker or epic |
+| ENHANCEMENT | `📈` | `enhancement.yml` | `type: enhancement` | tracker |
+| BUGFIX | `❌` | `bugfix.yml` | `type: bugfix` | none: it belongs to no feature |
+| BUGFIX | `❌` | `bug.yml` | `task: bugfix` | feature |
+| REFACTOR | `♻️` | `refactor.yml` | `type: refactor` | tracker |
+| PERFORMANCE | `⚡` | `optimize.yml`, `performance.yml` | `type: performance` | feature |
+| PROOF | `✏️` | `proof.yml` | `type: proof` | tracker |
+| MOCKUP | `MOCKUP 🖼️` | `mockup.yml` | `plan: mockup` | feature |
+| DOCS | `DOCS 📄` | `docs.yml` | `plan: docs` | feature |
+| REQUIREMENTS | `REQUIREMENTS ✅` | `requirements.yml` | `plan: requirements` | feature |
+| CODE | `CODE 💻` | `code.yml` | `task: code` | feature |
+| UI/UX | `UI/UX 🧱` | `ui.yml` | `task: ui` | feature |
+| ART | `ART 🎨` | `asset.yml` | `task: art` | feature |
+| AUDIO | `AUDIO 🔊` | `audio.yml` | `task: audio` | feature |
+| FILES | `FILES 📦` | `files.yml` | `task: files` | feature |
+| UNIT-TESTS | `UNIT-TESTS ☑️` | `unit-tests.yml` | `task: unit-tests` | feature |
+| REVIEW CODE | `REVIEW CODE 🔍` | `review-code.yml` | `task: review` | feature |
+| PLAYTEST | `PLAYTEST 🎮` | `playtest.yml` | `task: playtest` | feature |
+| FINALIZE | `FINALIZE 🎯` | `finalize.yml` | `task: finalize` | feature |
 
-- **BRAINSTORM, RESEARCH, REQUIREMENTS and CONCEPT** are the first four comments of the FEATURE, not issues. They are edited in place.
+- **BRAINSTORM, RESEARCH and CONCEPT** are comments of the FEATURE, not issues. They are edited in place. **REQUIREMENTS** is an issue of its own.
 - **The data** stands in the CONCEPT, **the names** on the class pages of the wiki, **the files** in a task once it is done (3.5). There are no issues for them.
-- **A refactoring** is a FEATURE when users notice it, else a CODE task.
+- **A refactoring** is a REFACTOR when nobody outside notices it, a SPECS when a promise changes. Inside a feature it is a CODE task.
 - Older issues may carry other words. What they mean: wiki [Issue-Symbols](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Issue-Symbols).
 
 ### 3.0 Issue titles
 
-- **Title:** type and symbol, an imperative verb, the user-visible thing, no period: `FEATURE 📦 Support large data tables in the editor`, `CODE 💻 Load tables in the background in the Data Table dock`, `BUGFIX 🔨 Fix duplicate keys not shown in the row header`.
+- **Title:** the start from the table above, an imperative verb, the user-visible thing, no period.
+  - **Above the tasks** (TRACKER to PROOF, every BUGFIX too): the symbol alone, without the word: `✨ Support large data tables in the editor`, `❌ Fix duplicate keys not shown in the row header`.
+  - **Planning issues and tasks:** word and symbol: `DOCS 📄 Document data tables in the wiki`, `CODE 💻 Load tables in the background in the Data Table dock`.
 - **Children are real sub-issues** of their parent, in working order.
-- **Tag line:** the first line of the body repeats the type and links the parent and the legend: `> DOCS 📚 · child of #551 · [what the symbols mean](…/wiki/Issue-Symbols)`.
+- **Tag line:** the first line of the body names the type, word and symbol, and links the parent and the legend: `> DOCS 📄 · child of #551 · [what the symbols mean](…/wiki/Issue-Symbols)`.
 - **Tag line of a task:** the parent and the neighbors in the task list: `> CODE 💻 · Child of #40 - Before #43 - After #41`. The first task has no After, the last no Before. Scripts write it from `## Tasks` of the FEATURE.
-- **Release posts** group by label, not by title: ✨ `type: feature` · 🔧 `type: enhancement` · 🛠️ `area: editor` · ⚡ `topic: performance` · ⚠️ `flag: breaks-compat`.
+- **Release posts** group by label, not by title: ✨ `type: feature` · 📈 `type: enhancement` · 🛠️ `area: editor` · ⚡ `topic: performance` · ⚠️ `flag: breaks-compat`.
 
 ### 3.1 Writing
 
@@ -202,7 +213,7 @@ The template for every description is [`.github/PULL_REQUEST_TEMPLATE.md`](../.g
 - **Public and self-contained:** this repository, the wiki and the test project are public.
   - **No references to private repositories:** no names, links, paths or class names from them.
   - An issue justifies itself only through the state of the engine and the goal.
-- **Labels:** exactly one `type:`, at least one `area:`, 0-3 `topic:`. A task also has its planned size (`size: xxs` to `xxxl`).
+- **Labels:** exactly one `type:`, `plan:` or `task:`, at least one `area:`, 0-3 `topic:`. A task also has its planned size (`size: xxs` to `xxxl`).
   - Engine areas for `area:`: `core`, `scene`, `servers`, `editor`, `modules`, `dotnet`, `platform`, `thirdparty`, `build`, `tests`, `docs`.
 - **Feasibility and platforms:** the CONCEPT says what works in the engine, what does not, and what differs per platform (web: one thread, files only in `user://` and in the PCK). It stands there before the plan is approved.
 - **Acceptance:** every feature passes the five checks of `FEATURE-WORKFLOW.md`, section 6.

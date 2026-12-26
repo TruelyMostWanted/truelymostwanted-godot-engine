@@ -33,11 +33,13 @@
 #include "json_reader.h"
 
 #include "core/io/data_table.h"
+#include "core/io/record_window.h"
 
 namespace {
 // The rows of a JSON file one at a time: the elements of the top list. A top object is read whole (up to
 // JSONReader::MAX_RECORD_SIZE) and gives the elements of its only entry when that is a list, the entries of a dictionary of
-// records (the keys become the key column), or one row. JSONReader only reads forward: a row before the current one starts over.
+// records (the keys become the key column), or one row. JSONReader only reads forward: a row before the current one starts at the
+// last known place before it.
 class JSONRowCursor : public DataTableRowCursor {
 	String path;
 	Ref<JSONReader> reader;
@@ -54,6 +56,27 @@ class JSONRowCursor : public DataTableRowCursor {
 	LocalVector<char> pending_texts;
 	bool pending_row = false;
 	bool pending_end = false;
+	RecordFileStamp stamp;
+	// Where every INDEX_ROWS-th row of a streamed list begins, noted while the rows are read (#919).
+	static constexpr int64_t INDEX_ROWS = 64;
+	struct Place {
+		int64_t position = 0;
+		int line = 0;
+	};
+	LocalVector<Place> places;
+
+	void _note_place() {
+		if (!held && row % INDEX_ROWS == 0 && row / INDEX_ROWS == int64_t(places.size()) && !reader->is_eof()) {
+			places.push_back({ reader->get_byte_position(), reader->get_line() });
+		}
+	}
+	bool _resume(DataTableCodecContext &r_context) {
+		if (stamp.resume(path)) {
+			return true;
+		}
+		r_context.error = "The file changed since it was opened.";
+		return false;
+	}
 
 	int _column(const StringName &p_name) {
 		const int *found = indices.getptr(p_name);
@@ -111,25 +134,35 @@ class JSONRowCursor : public DataTableRowCursor {
 	Error _fetch(DataTableCodecContext &r_context) {
 		pending_row = false;
 		if (held) {
-			pending = row < held_rows.size() ? held_rows[row] : Variant();
+			pending_end = row >= held_rows.size();
+			pending = pending_end ? Variant() : held_rows[row];
 		} else {
+			_note_place();
 			const int kind = reader->read_row_entries(pending_entries, pending, &pending_texts);
 			pending_row = kind == 1;
-			if (kind == 0 || (kind == 2 && pending.get_type() == Variant::NIL)) {
-				pending = Variant();
+			pending_end = kind == 0; // A null between the rows is no end: read_row() names its line.
+			if (pending_end) {
 				if (!reader->get_result()->is_ok()) {
-					r_context.error = reader->get_result()->get_error_message();
+					const int line = reader->get_result()->get_error_line();
+					const String message = reader->get_result()->get_error_message();
+					r_context.error = line > 0 ? vformat("Line %d: %s", line, message) : message;
 					return reader->get_result()->get_error();
 				}
 			}
 		}
-		pending_end = !pending_row && pending.get_type() == Variant::NIL;
 		has_pending = true;
 		return OK;
 	}
 
 	Error _skip_to(int64_t p_row, DataTableCodecContext &r_context) {
-		if (p_row < row && open(path, r_context) != OK) {
+		const int64_t place = MIN(p_row / INDEX_ROWS, int64_t(places.size()) - 1);
+		if (place >= 0 && (p_row < row || place * INDEX_ROWS > row) && reader->jump_record(places[place].position, places[place].line)) {
+			row = place * INDEX_ROWS;
+			has_pending = false;
+			pending = Variant();
+			pending_row = false;
+			pending_end = false;
+		} else if (p_row < row && !held && open(path, r_context) != OK) {
 			return ERR_CANT_OPEN;
 		}
 		if (held) {
@@ -154,6 +187,7 @@ class JSONRowCursor : public DataTableRowCursor {
 			if (reader->is_eof()) {
 				return ERR_FILE_EOF;
 			}
+			_note_place();
 			if (!reader->skip_record()) {
 				r_context.error = reader->get_result()->get_error_message();
 				return reader->get_result()->is_ok() ? ERR_FILE_EOF : reader->get_result()->get_error();
@@ -170,6 +204,8 @@ public:
 		has_pending = false;
 		held = false;
 		held_rows = Array();
+		places.clear();
+		stamp.take(p_path);
 		reader = JSONReader::open(p_path);
 		if (reader.is_null() || !reader->is_open()) {
 			r_context.error = reader.is_valid() && !reader->get_result()->is_ok() ? reader->get_result()->get_error_message() : vformat("Cannot open \"%s\".", p_path);
@@ -200,7 +236,16 @@ public:
 		return held ? row >= held_rows.size() : (reader.is_null() || reader->is_eof());
 	}
 
+	virtual void release_file() override {
+		reader->release_file();
+		stamp.release();
+	}
+	virtual bool is_file_changed() const override { return stamp.is_changed(path); }
+
 	virtual Error read_row(DataTableRowSink &r_sink, DataTableCodecContext &r_context) override {
+		if (!_resume(r_context)) {
+			return ERR_FILE_CORRUPT;
+		}
 		if (!has_pending) {
 			const Error err = _fetch(r_context);
 			if (err != OK) {
@@ -235,7 +280,8 @@ public:
 		has_pending = false;
 		pending = Variant();
 		if (record.get_type() != Variant::DICTIONARY) {
-			r_context.error = vformat("Row %d is not an object.", row + 1);
+			const String what = record.get_type() == Variant::NIL ? "is null, not an object." : "is not an object.";
+			r_context.error = held ? vformat("Row %d %s", row + 1, what) : vformat("Line %d: row %d %s", reader->get_record_line(), row + 1, what);
 			return ERR_INVALID_DATA;
 		}
 		r_sink.add_row();
@@ -251,6 +297,9 @@ public:
 	}
 
 	virtual Error seek_row(int64_t p_row, DataTableCodecContext &r_context) override {
+		if (!_resume(r_context)) {
+			return ERR_FILE_CORRUPT;
+		}
 		const int64_t saved = row;
 		const Error err = _skip_to(p_row, r_context);
 		if (err == ERR_FILE_EOF) {

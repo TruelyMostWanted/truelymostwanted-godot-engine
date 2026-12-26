@@ -36,6 +36,8 @@ TEST_FORCE_LINK(test_editor_data_document)
 
 #ifdef TOOLS_ENABLED
 
+#include "core/config/project_settings.h"
+#include "core/config/project_settings_migration.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
@@ -49,6 +51,7 @@ TEST_FORCE_LINK(test_editor_data_document)
 #include "editor/data/file_data_table.h"
 #include "editor/data/file_data_tables_dock.h"
 #include "editor/inspector/file_data_inspector_plugin.h"
+#include "editor/settings/editor_settings.h"
 
 #include "modules/modules_enabled.gen.h" // For json, toml, yaml.
 
@@ -921,6 +924,113 @@ TEST_CASE("[EditorDataDocument] YAML with several documents is no table, also as
 	CHECK(FileDataTable::find(file).is_empty());
 }
 #endif // MODULE_YAML_ENABLED
+
+// The settings of the class reference; the format name is the middle part.
+static const char *const SIZE_LIMIT_SETTINGS[] = {
+	"data_files/json/max_file_size_mb",
+	"data_files/csv/max_file_size_mb",
+	"data_files/ini/max_file_size_mb",
+	"data_files/xml/max_file_size_mb",
+	"data_files/yaml/max_file_size_mb",
+	"data_files/toml/max_file_size_mb",
+	"data_files/binary/max_file_size_mb",
+};
+
+// The size limits of the Editor Settings at their defaults; puts the values back at the end of the case.
+struct SizeLimitScope {
+	EditorSettings *settings = EditorSettings::get_singleton();
+	Vector<Variant> old;
+	SizeLimitScope() {
+		for (const char *setting : SIZE_LIMIT_SETTINGS) {
+			old.push_back(settings->get_setting(setting));
+			settings->set_setting(setting, settings->property_get_revert(setting));
+		}
+	}
+	~SizeLimitScope() {
+		int idx = 0;
+		for (const char *setting : SIZE_LIMIT_SETTINGS) {
+			settings->set_setting(setting, old[idx++]);
+		}
+	}
+};
+
+constexpr int64_t MIB = 1024 * 1024;
+
+TEST_CASE("[EditorDataDocument][Editor] REQ-9: the size limit is one Editor Setting per data format") {
+	const SizeLimitScope scope;
+	for (const char *setting : SIZE_LIMIT_SETTINGS) {
+		CHECK_MESSAGE(scope.settings->has_setting(setting), setting);
+		scope.settings->set_setting(setting, 9);
+		for (const char *other : SIZE_LIMIT_SETTINGS) {
+			const String format = String(other).get_slicec('/', 1);
+			CHECK_MESSAGE(EditorDataDocument::get_max_file_size(format) == (String(other) == setting ? 9 : 4) * MIB, vformat("%s -> %s", setting, format));
+		}
+		scope.settings->set_setting(setting, 4);
+	}
+}
+
+TEST_CASE("[EditorDataDocument][Editor] REQ-44: every format starts with 4 MiB and can be changed by itself") {
+	const SizeLimitScope scope;
+	for (const char *setting : SIZE_LIMIT_SETTINGS) {
+		CHECK_MESSAGE(int(scope.settings->property_get_revert(setting)) == 4, setting);
+		CHECK_MESSAGE(EditorDataDocument::get_max_file_size(String(setting).get_slicec('/', 1)) == 4 * MIB, setting);
+	}
+	scope.settings->set_setting("data_files/csv/max_file_size_mb", 32);
+	CHECK(EditorDataDocument::get_max_file_size("CSV") == 32 * MIB);
+	CHECK(EditorDataDocument::get_max_file_size("JSON") == 4 * MIB);
+	// A value below 1 counts as 1.
+	for (int value : { 0, -5 }) {
+		scope.settings->set_setting("data_files/csv/max_file_size_mb", value);
+		CHECK(EditorDataDocument::get_max_file_size("CSV") == MIB);
+	}
+}
+
+TEST_CASE("[EditorDataDocument][Editor] REQ-9: a file has the limit of its format, the hint names the setting and the size") {
+	const SizeLimitScope scope;
+	// 1.5 MiB of text.
+	const Ref<JSON> json = make_json("\"" + String("x").repeat(1536 * 1024) + "\"", "res://test_document_limit.json");
+	scope.settings->set_setting("data_files/csv/max_file_size_mb", 1);
+	CHECK_FALSE(EditorDataDocument::is_too_large(json));
+	scope.settings->set_setting("data_files/json/max_file_size_mb", 1);
+	CHECK(EditorDataDocument::is_too_large(json));
+
+	const String hint = EditorDataDocument::get_too_large_hint("JSON", 3 * MIB);
+	CHECK_MESSAGE(hint.contains("data_files/json/max_file_size_mb"), hint);
+	CHECK_MESSAGE(hint.contains(String::humanize_size(3 * MIB)), hint);
+	CHECK_MESSAGE(hint.contains(String::humanize_size(MIB)), hint);
+
+	// The ending decides; CFG has the limit of INI.
+	CHECK(EditorDataDocument::get_max_file_size_setting(EditorDataDocument::get_limit_format_of_path("res://a.json")) == "data_files/json/max_file_size_mb");
+	CHECK(EditorDataDocument::get_max_file_size_setting(EditorDataDocument::get_limit_format_of_path("res://a.cfg")) == "data_files/ini/max_file_size_mb");
+#ifdef MODULE_CSV_ENABLED
+	CHECK(EditorDataDocument::get_max_file_size_setting(EditorDataDocument::get_limit_format_of_path("res://a.tsv")) == "data_files/csv/max_file_size_mb");
+#endif
+#ifdef MODULE_YAML_ENABLED
+	CHECK(EditorDataDocument::get_max_file_size_setting(EditorDataDocument::get_limit_format_of_path("res://a.yml")) == "data_files/yaml/max_file_size_mb");
+#endif
+#ifdef MODULE_BINARY_LAYOUT_ENABLED
+	CHECK(EditorDataDocument::get_max_file_size_setting(EditorDataDocument::get_limit_format_of_path("res://a.bin")) == "data_files/binary/max_file_size_mb");
+#endif
+}
+
+TEST_CASE("[EditorDataDocument] REQ-10: the two project settings are gone, a project that still has them opens without an error") {
+	ProjectSettings *settings = ProjectSettings::get_singleton();
+	const String docks = "data_files/docks/max_file_size_mb";
+	const String document = "filesystem/data_tables/document_limit_mb";
+	CHECK_FALSE(settings->has_setting(docks));
+	CHECK_FALSE(settings->has_setting(document));
+	CHECK(ProjectSettingsMigration::get_new_name("application/data_tables/document_limit_mb").is_empty());
+
+	// An old project.godot: the values are kept and ignored.
+	settings->set_setting(docks, 1);
+	settings->set_setting(document, 1);
+	ProjectSettingsMigration::migrate(settings);
+	const Ref<JSON> json = make_json("\"" + String("x").repeat(1536 * 1024) + "\"", "res://test_document_old_settings.json");
+	CHECK_FALSE(EditorDataDocument::is_too_large(json));
+	CHECK(EditorDataDocument::get_for(json).is_valid());
+	settings->set_setting(docks, Variant());
+	settings->set_setting(document, Variant());
+}
 #endif // MODULE_JSON_ENABLED
 } // namespace TestEditorDataDocument
 

@@ -150,14 +150,17 @@ public:
 
 class EditorScriptCodeCompletionCache;
 class FindInFiles;
+class LargeFileNotice;
 class TextFile;
 class ShaderCreateDialog;
 
 // Truely (#871): the tab of a data file or another text file of the last session that was not selected yet. It is no
 // ScriptEditorBase, so whatever works on open editors (Save All, reloading, closing) leaves it alone; the file is read when the
-// tab is selected.
-class ScriptEditorUnloadedFile : public Control {
-	GDCLASS(ScriptEditorUnloadedFile, Control);
+// tab is selected. A data file above its size limit is not read then: the tab shows the large-file notice (#919).
+class ScriptEditorUnloadedFile : public MarginContainer {
+	GDCLASS(ScriptEditorUnloadedFile, MarginContainer);
+
+	LargeFileNotice *large_file_notice = nullptr;
 
 protected:
 	void _notification(int p_what);
@@ -166,7 +169,11 @@ public:
 	String path;
 	String type; // The class of the file, for its icon.
 	Callable load_request; // Called with the id of this tab when it is shown.
+	Callable open_text_request; // Called with the id of this tab by "Open as text anyway" of the notice.
 
+	// Shows the notice, with the size and the limit of now. False for a file within its limit: it can be read.
+	bool show_large_file_notice();
+	void focus_large_file_notice();
 	Ref<Texture2D> get_icon() const;
 };
 
@@ -361,6 +368,8 @@ class DocumentEditorContainer : public MarginContainer {
 	bool _add_unloaded_file(const String &p_path, bool p_is_resource);
 	void _unloaded_file_shown(ObjectID p_unloaded);
 	void _load_unloaded_file(int p_idx);
+	String large_file_text_path; // The file "Open as text anyway" is loading: edit() shows its text.
+	void _open_large_file_text(ObjectID p_unloaded);
 	void _ask_close_current_unsaved_tab(ScriptEditorBase *p_seb);
 
 	bool pending_auto_reload = false;
@@ -471,6 +480,9 @@ public:
 	void open_script_create_dialog(const String &p_base_name, const String &p_base_path);
 	void open_text_file_create_dialog(const String &p_base_path, const String &p_base_name = "");
 	Ref<Resource> open_file(const String &p_file);
+	// Truely (#919): shows the tab with the large-file notice for a data file above its size limit, without reading the file.
+	// False for every other file and for one that is open as text already.
+	bool open_large_file(const String &p_path, bool p_grab_focus = true);
 	bool can_open_file(const String &p_file) const;
 	Error close_file(const String &p_file);
 
@@ -568,6 +580,8 @@ public:
 	void open_script_create_dialog(const String &p_base_name, const String &p_base_path) { script_container->open_script_create_dialog(p_base_name, p_base_path); }
 	void open_text_file_create_dialog(const String &p_base_path, const String &p_base_name = "") { script_container->open_text_file_create_dialog(p_base_path, p_base_name); }
 	Ref<Resource> open_file(const String &p_file) { return script_container->open_file(p_file); }
+	// Truely (#919): opens a data file above its size limit unread: the notice in this dock and, if it has pages, the Tables dock.
+	bool open_large_file(const String &p_path);
 	Error close_file(const String &p_file) { return script_container->close_file(p_file); }
 
 	_FORCE_INLINE_ bool edit(const Ref<Resource> &p_resource, bool p_grab_focus = true) { return edit(p_resource, -1, 0, p_grab_focus); }

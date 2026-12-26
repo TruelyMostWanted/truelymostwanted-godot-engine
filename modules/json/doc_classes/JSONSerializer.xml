@@ -6,7 +6,7 @@
 	<description>
 		[JSONSerializer] maps a value to plain values with [DataMapper] and writes them with [JSONWriter]. No type marker is written: the caller names the type when reading. Keys keep the order of the variables of the class.
 
-		The [code]try_[/code] forms return a [DataResult] with line and variable of an error instead of printing it. The [code]request_[/code] form returns a started [LoadRequest] that works in slices of the frame on the main thread; its [method LoadRequest.get_result] holds the [DataResult].
+		The [code]try_[/code] forms return a [DataResult] with line and variable of an error instead of printing it. The [code]request_[/code] form returns a running [LoadRequest] that writes the file in the background; its [method LoadRequest.get_result] holds the [DataResult].
 		[codeblocks]
 		[gdscript]
 		var text := JSONSerializer.serialize(statistics)
@@ -35,7 +35,8 @@
 			<param index="1" name="value" type="Variant" />
 			<param index="2" name="options" type="JSONOptions" default="null" />
 			<description>
-				Writes [param value] to [param path] in slices of the frame. The options are copied before the request starts.
+				Writes [param value] to [param path] in the background and returns the running [LoadRequest]. The values and the options are copied inside the call: later changes are not in the file. The progress counts the written records.
+				The old file is replaced in the last step. After [method LoadRequest.cancel] or an error it is as it was, and no temporary file stays behind. A second request for the same file waits for the first one.
 			</description>
 		</method>
 		<method name="save_layout" qualifiers="static">
@@ -61,7 +62,7 @@
 			<param index="1" name="value" type="Variant" />
 			<param index="2" name="options" type="JSONOptions" default="null" />
 			<description>
-				Writes [param value] to [param path].
+				Writes [param value] to [param path]. Returns [constant ERR_BUSY] while a request of [method request_serialize_to_file] writes the same file.
 			</description>
 		</method>
 		<method name="try_save_layout" qualifiers="static">
