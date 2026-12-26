@@ -44,6 +44,7 @@
 #include "scene/resources/packed_scene.h"
 
 class SceneInstantiation;
+struct DataJob;
 
 // One request for everything that loads: resources (with their dependencies), the files of a
 // `FilesManifest`, `Preloads`, scenes built in slices, spawned nodes and custom steps of the game. A step is again a
@@ -52,6 +53,8 @@ class SceneInstantiation;
 // completes; the signals are emitted on the main thread, at most once per request and flush.
 class LoadRequest : public RefCounted {
 	GDCLASS(LoadRequest, RefCounted);
+
+	friend class DataRequests;
 
 public:
 	enum Kind {
@@ -62,6 +65,8 @@ public:
 		KIND_CUSTOM,
 		KIND_SCENE,
 		KIND_SPAWN,
+		KIND_DATA_READ,
+		KIND_DATA_WRITE,
 		KIND_MAX,
 	};
 
@@ -156,7 +161,13 @@ private:
 	bool built = false;
 	Error build_error = OK;
 
+	// Data requests, made and run by `DataRequests`.
+	DataJob *data = nullptr;
+	int32_t frame_budget_msec = 0; // 0: of the group, then the project setting.
+
 	static void _load_task_notify(const String &p_local_path, int p_step, int p_steps, Error p_error, bool p_finished);
+	static void _queue_flush();
+	static void _queue_build(const Ref<LoadRequest> &p_request);
 	static void _push_units(ObjectID p_request, int p_units);
 	static void _collect_task(void *p_userdata);
 	static void _collect(CollectJob *p_job);
@@ -197,6 +208,11 @@ private:
 	BuildResult _build_units(uint64_t p_left_usec, bool p_first);
 	bool _add_built(Node *p_node);
 	void _end_build(Error p_error);
+	void _end_data(const Ref<DataResult> &p_result);
+	bool _is_data() const { return kind == KIND_DATA_READ || kind == KIND_DATA_WRITE; }
+	int _get_group_count(bool p_total) const; // What this step adds to the counts of its group.
+	int _get_budget_msec() const;
+	void _print_unheard_error() const;
 	void _mark_dirty();
 	void _update_state();
 	void _load_profile();
@@ -251,6 +267,8 @@ public:
 	bool is_keep_finished_steps() const;
 	void set_timing_profile(const String &p_path);
 	String get_timing_profile() const;
+	void set_frame_budget_msec(int p_msec);
+	int get_frame_budget_msec() const;
 
 	void set_completed_count(int p_count);
 	int get_completed_count() const;

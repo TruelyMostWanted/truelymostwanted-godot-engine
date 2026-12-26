@@ -53,6 +53,7 @@ class SectionedInspector : public HSplitContainer {
 	CheckButton *advanced_toggle = nullptr;
 
 	String selected_category;
+	String single_page_category;
 
 	bool restrict_to_basic = false;
 
@@ -74,6 +75,8 @@ public:
 	String get_full_item_path(const String &p_item);
 
 	void set_current_section(const String &p_section);
+	// Truely (#919): the settings of this category stand on one page, with a title per subsection. Call it before edit().
+	void set_single_page_category(const String &p_category) { single_page_category = p_category; }
 	String get_current_section() const;
 
 	void update_category_list();

@@ -841,6 +841,12 @@ TEST_CASE("[SceneTree][DataTableContainer] attach_view() leaves the edits to the
 	CHECK_FALSE(box->get_grid()->is_editable()); // A CSV view is read-only.
 	CHECK(box->get_view() == view);
 	CHECK(box->get_page_count() == 3);
+	{
+		ErrorDetector errors;
+		box->set_page(999); // After the last page: the last page, without an error of the view.
+		CHECK_FALSE(errors.has_error);
+		CHECK(view->get_page() == 2);
+	}
 	box->set_page(1);
 	CHECK(view->get_page() == 1);
 	box->get_grid()->emit_signal(SNAME("cell_edited"), 1, 1, 5);

@@ -121,7 +121,8 @@ private:
 	bool stale = false; // The file changed while hidden: the rows are old.
 	Error last_error = OK; // The error of the last write-back, see take_last_error().
 	String last_error_message;
-	Ref<DataTableView> view; // The changes of a Parquet file, see use_view().
+	Ref<DataTableView> view; // The changes of a paged file, see use_view().
+	bool text_view = false; // See is_text_view().
 	uint64_t view_time = 0; // The file as the view read it: Save refuses another one.
 	uint64_t view_size = 0;
 	FileDataTableJob *job = nullptr;
@@ -190,10 +191,12 @@ public:
 	// The table of this one becomes a table that something else fills and owns, the page of a DataTableView (#557): no
 	// row of it is tracked, flush() has nothing to write.
 	void use_table(const Ref<DataTable> &p_table);
-	// The table becomes the page of `p_view`, a Parquet file (#2227). OK: cells, rows and columns can be changed, and the view
+	// The table becomes the page of `p_view`, a Parquet, CSV or JSON file (#2227, #919). OK: cells, rows and columns can be changed, and the view
 	// keeps the changes of all pages until start_save(). Else the file can only be looked at; get_last_error_message() says why.
 	Error use_view(const Ref<DataTableView> &p_view);
 	Ref<DataTableView> get_view() const { return view; }
+	// A CSV or JSON file in pages: cells and rows change, columns do not.
+	bool is_text_view() const { return text_view; }
 	// The file of the view was renamed or moved. A running job ends without a result, the changes stay.
 	void move_view_file(const String &p_path);
 	// Why a page of a Parquet file cannot be read, as the end of a sentence; empty: it can. Reads up to `p_count` records.

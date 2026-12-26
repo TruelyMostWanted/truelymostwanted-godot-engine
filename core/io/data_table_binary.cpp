@@ -140,6 +140,7 @@ struct Writer {
 	LocalVector<uint8_t> data;
 	// With a file the data is stored at the end of a row once it holds FLUSH_SIZE bytes: the file has no size limit.
 	Ref<FileAccess> file;
+	uint64_t written = 0; // Bytes stored in the file.
 	// Set when the file would get larger than MAX_WRITE_SIZE; nothing is written after it.
 	bool overflow = false;
 	uint8_t spare[8] = {};
@@ -148,6 +149,7 @@ struct Writer {
 	void flush(bool p_force) {
 		if (file.is_valid() && !overflow && (p_force || data.size() >= FLUSH_SIZE) && !data.is_empty()) {
 			file->store_buffer(data.ptr(), data.size());
+			written += data.size();
 			data.clear();
 		}
 	}
@@ -373,7 +375,7 @@ static Error write_bytes(const DataTableRowSource &p_source, DataTableCodecConte
 	return OK;
 }
 
-// Writes the file row by row through a small buffer (any size, also over 2 GiB), to `<path>.tmp` and renamed. The
+// Writes the file row by row through a small buffer (any size, also over 2 GiB), to `<path>.tmp`, which replaces it. The
 // columns layout needs the whole file in memory: it stays below 2 GiB.
 static Error write_file(const DataTableRowSource &p_source, DataTableCodecContext &r_context, const String &p_path) {
 	const String temp_path = p_path + ".tmp";
@@ -389,30 +391,25 @@ static Error write_file(const DataTableRowSource &p_source, DataTableCodecContex
 		writer.file = file;
 	}
 	err = write_table(p_source, r_context, writer);
-	if (err == OK) {
-		if (whole) {
-			file->store_buffer(writer.data.ptr(), writer.data.size());
-		} else {
-			writer.flush(true);
-		}
-	}
 	writer.file.unref();
-	const Error file_error = file->get_write_error(ERR_FILE_CANT_WRITE);
-	file.unref();
-	if (err == OK && file_error != OK) {
-		r_context.error = vformat("Cannot write \"%s\".", temp_path);
-		err = file_error;
-	}
 	if (err != OK) {
+		file.unref();
 		DirAccess::remove_absolute(temp_path);
 		return err;
 	}
-	if (DirAccess::rename_absolute(temp_path, p_path) != OK) {
-		DirAccess::remove_absolute(temp_path);
-		r_context.error = vformat("Cannot rename \"%s\" to \"%s\".", temp_path, p_path);
-		return FileAccess::get_replace_error(p_path, ERR_FILE_CANT_WRITE);
+	writer.file = file;
+	writer.flush(true);
+	writer.file.unref();
+	err = FileAccess::close_temp(file, temp_path, writer.written);
+	if (err != OK) {
+		r_context.error = vformat("Cannot write \"%s\".", temp_path);
+		return err;
 	}
-	return OK;
+	err = FileAccess::replace_with_temp(temp_path, p_path);
+	if (err != OK) {
+		r_context.error = vformat("Cannot rename \"%s\" to \"%s\".", temp_path, p_path);
+	}
+	return err;
 }
 
 // Reading.

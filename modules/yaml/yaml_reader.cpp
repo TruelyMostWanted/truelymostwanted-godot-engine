@@ -107,7 +107,7 @@ Error YAMLReader::_open(const String &p_path, const String *p_text, const Ref<YA
 	}
 	opened = true;
 	YAMLText::ParseResult parsed;
-	YAMLText::parse(text, parsed);
+	YAMLText::parse(text, parsed, options->get_entry_name());
 	warnings = parsed.warnings;
 	if (parsed.error != OK) {
 		_fail(parsed.error, parsed.message);
@@ -117,6 +117,8 @@ Error YAMLReader::_open(const String &p_path, const String *p_text, const Ref<YA
 	}
 	documents = parsed.documents;
 	more_documents = documents.size() > 1;
+	value_line = parsed.value_line;
+	record_lines = parsed.record_lines;
 	if (_select(documents[0])) {
 		if (mode == MODE_LIST && records.is_empty()) {
 			_finish();

@@ -47,6 +47,7 @@ class INIWriter : public RefCounted {
 	String path;
 	String temp_path;
 	Ref<FileAccess> file;
+	uint64_t written = 0; // Bytes stored in the file.
 	bool text_mode = false;
 	bool closed = false;
 	INIText::Emitter emitter;
@@ -74,7 +75,10 @@ protected:
 	static void _bind_methods();
 
 public:
+	// `ERR_BUSY` while a request writes the same file: both would use the same temporary file.
 	static Ref<INIWriter> open(const String &p_path, const Ref<INIOptions> &p_options = Ref<INIOptions>());
+	// C++: the writer of the request itself.
+	static Ref<INIWriter> open_for_request(const String &p_path, const Ref<INIOptions> &p_options);
 
 	// C++: writes into memory; get_text() after close().
 	static Ref<INIWriter> open_text(const Ref<INIOptions> &p_options = Ref<INIOptions>());
@@ -85,6 +89,8 @@ public:
 	// C++: one record as the keys of the file, without a section (a typed Dictionary writes one section per key).
 	Error write_document(const Variant &p_value);
 	Error close();
+	// C++: close() without the last step: `<path>.tmp` is complete, the caller replaces the file (`FileAccess::replace_with_temp()`).
+	Error close_temp();
 
 	~INIWriter();
 };

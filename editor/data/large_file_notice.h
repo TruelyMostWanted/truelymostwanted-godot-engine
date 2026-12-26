@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  json_request.h                                                        */
+/*  large_file_notice.h                                                   */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -30,60 +30,60 @@
 
 #pragma once
 
-#include "json_options.h"
-#include "json_reader.h"
-#include "json_writer.h"
+#include "scene/gui/panel_container.h"
 
-#include "core/object/ref_counted.h"
-#include "scene/main/load_request.h"
+class Button;
+class HBoxContainer;
+class RichTextLabel;
+class TextureRect;
 
-// The work behind the request_ calls: reads or writes a file in slices of the frame, on the main thread (one thread model
-// on every platform, the Web export included). The request is a custom step; the result goes in with finish().
-class JSONRequestJob : public RefCounted {
-	GDCLASS(JSONRequestJob, RefCounted);
+// The notice of the Script tab for a data file above the size limit of its format (#919, `script-tab-notice.png`). It stands in
+// the place of the text, which is not read until "Open as text anyway" is pressed. CSV and JSON files also open in the Tables
+// dock; the other formats open only as text.
+class LargeFileNotice : public PanelContainer {
+	GDCLASS(LargeFileNotice, PanelContainer);
 
 public:
-	enum Kind {
-		KIND_READ,
-		KIND_WRITE,
+	enum State {
+		STATE_TABLE, // The file is open in the Tables dock too.
+		STATE_TEXT_ONLY, // The format has no pages in the Tables dock.
+		STATE_LOADING, // The text loads after this state is on the screen.
+		STATE_CHANGED, // The dock has unsaved changes: the text waits.
 	};
 
 private:
-	static constexpr uint64_t SLICE_USEC = 4000;
-	static inline LocalVector<Ref<JSONRequestJob>> running;
-
-	Kind kind = KIND_READ;
-	Ref<LoadRequest> request;
-	Ref<JSONOptions> options;
 	String path;
-	Variant target; // Read: the target of deserialize_from_file_into. Write: the value.
-	int phase = 0;
-	bool done = false;
-	Ref<JSONReader> reader;
-	Ref<JSONWriter> writer;
-	Variant stream_type; // The element type of a typed array target, records are built one by one.
-	bool streaming = false;
-	Array plain;
-	Variant single;
-	Array write_records;
-	int write_index = 0;
-	Ref<DataResult> result;
-	PackedStringArray warnings;
-	int64_t reported = 0;
+	Callable open_request; // Loads the text; may free this notice.
+	State state = STATE_TEXT_ONLY;
 
-	void _step();
-	void _schedule();
-	bool _run_slice();
-	bool _read_slice();
-	bool _write_slice();
-	void _end(const Ref<DataResult> &p_result);
-	void _report_progress(int64_t p_position, int64_t p_size);
+	TextureRect *icon = nullptr;
+	RichTextLabel *text = nullptr;
+	HBoxContainer *buttons = nullptr;
+	Button *dock_button = nullptr;
+	Button *text_button = nullptr;
+
+	void _update();
+	void _link_clicked(const Variant &p_setting);
+	void _dock_pressed();
+	void _text_pressed();
+	void _loading_drawn();
 
 protected:
-	static void _bind_methods() {}
+	void _notification(int p_what);
 
 public:
-	static Ref<LoadRequest> start_read(const String &p_path, const Variant &p_target, const Ref<JSONOptions> &p_options);
-	static Ref<LoadRequest> start_write(const String &p_path, const Variant &p_value, const Ref<JSONOptions> &p_options);
-	static void cancel_all();
+	// A data file whose text is above the limit of its format. Asks the size only, never reads the file. False for Markdown,
+	// for files without a text (binary, SQLite) and for files that load as something else (translations, catalogs).
+	static bool is_needed(const String &p_path);
+	// Shows the file in the Tables dock without reading its text.
+	static void show_in_tables_dock(const String &p_path);
+
+	// `p_open_request` is called, without arguments, to load the text.
+	void set_file(const String &p_path, const Callable &p_open_request);
+	// Reads the size, the limit and the unsaved changes again; nothing while the text loads.
+	void refresh();
+	void focus_main_button();
+	State get_state() const { return state; }
+
+	LargeFileNotice();
 };

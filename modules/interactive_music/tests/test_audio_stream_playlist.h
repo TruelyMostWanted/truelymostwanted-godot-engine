@@ -960,6 +960,11 @@ TEST_CASE("[Audio][AudioStreamPlaylist] REQ-14: back to a track that still fades
 
 TEST_CASE("[Audio][AudioStreamPlaylist] REQ-12, REQ-14: back to a track in its last seconds does not click and does not start again") {
 	const Ref<AudioStreamPlaylist> playlist = make_loud_playlist(5.0, true);
+	for (int i = 0; i < 2; i++) {
+		// `loop_end` is the last frame that is played. One more would be read behind the data, and its random value counts as a click.
+		const Ref<AudioStreamWAV> track = playlist->get_list_stream(i);
+		track->set_loop_end(track->get_loop_end() - 1);
+	}
 	const Ref<AudioStreamPlaybackPlaylist> playback = playlist->instantiate_playback();
 
 	SUBCASE("During the crossfade at its end") {

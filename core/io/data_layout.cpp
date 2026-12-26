@@ -187,7 +187,7 @@ Ref<DataLayout> DataLayout::create_from_class(const Variant &p_type, const Ref<D
 		ERR_PRINT("DataLayout.create_from_class() needs a script class or the name of a class.");
 		return Ref<DataLayout>();
 	}
-	Ref<DataResult> made = mapper->try_from_values(Dictionary(), p_type, p_options);
+	Ref<DataResult> made = mapper->try_make_object(p_type);
 	if (!made->is_ok() || made->get_value().get_type() != Variant::OBJECT) {
 		ERR_PRINT(vformat("DataLayout.create_from_class(): %s", made->get_error_message()));
 		return Ref<DataLayout>();

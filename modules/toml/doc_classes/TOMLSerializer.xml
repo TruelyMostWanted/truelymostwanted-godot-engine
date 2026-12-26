@@ -27,7 +27,8 @@
 			<param index="1" name="value" type="Variant" />
 			<param index="2" name="options" type="TOMLOptions" default="null" />
 			<description>
-				Writes the file on a worker thread. Objects are mapped on the main thread before the request starts.
+				Saves [param value] in the background and returns the running [LoadRequest]. The values are copied inside the call, so later changes are not in the file. The progress counts the written records.
+				The old file is replaced in the last step. If the request fails or is canceled, it stays as it was. If another request is writing the same file, this one waits for it.
 			</description>
 		</method>
 		<method name="serialize" qualifiers="static">
@@ -44,7 +45,7 @@
 			<param index="1" name="value" type="Variant" />
 			<param index="2" name="options" type="TOMLOptions" default="null" />
 			<description>
-				Writes [param value] to [param path] and returns the error.
+				Writes [param value] to [param path] and returns the error. Returns [constant @GlobalScope.ERR_BUSY] while a request writes the same file.
 			</description>
 		</method>
 		<method name="try_serialize" qualifiers="static">
