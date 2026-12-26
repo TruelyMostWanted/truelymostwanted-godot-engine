@@ -304,23 +304,27 @@ TEST_CASE("[OpenStreetMap][OSMDeserializer] REQ-19: missing parts give one warni
 
 	const PackedStringArray warnings = result->get_warnings();
 	REQUIRE(warnings.size() == 1);
-	CHECK(warnings[0].contains("not in the file: 3."));
-	CHECK(warnings[0].contains("without a closed border: 2."));
-	CHECK(warnings[0].contains("north or south: 2."));
+	CHECK(warnings[0].contains(": 3 parts are not in the file and were left out."));
+	CHECK(warnings[0].contains(" 2 areas have no closed border and were left out."));
+	CHECK(warnings[0].contains(" 2 points beyond 85 degrees north or south were left out."));
+
+	const PackedStringArray single = _read(nodes + _way(10, { 1, 2, 99 }, "highway=residential"))->get_warnings();
+	REQUIRE(single.size() == 1);
+	CHECK(single[0].contains(": 1 part is not in the file and was left out."));
 }
 
 TEST_CASE("[OpenStreetMap][OSMDeserializer] Nothing at the chosen center gives an error that says what is in the file") {
 	const String text = _node(1, 47.14, 9.54, "shop=bakery") + _node(2, 47.16, 9.56);
 	Ref<DataResult> result = _read(text, _options(52.5, 13.4, Vector2(2000, 2000)));
 	CHECK(result->get_error() == ERR_DOES_NOT_EXIST);
-	for (const String &number : { String("52.5"), String("13.4"), String("47.14"), String("47.16"), String("9.54"), String("9.56") }) {
+	for (const String &number : { String("Nothing found around 52.5000, 13.4000. The file covers"), String("47.14"), String("47.16"), String("9.54"), String("9.56") }) {
 		CHECK_MESSAGE(result->get_error_message().contains(number), result->get_error_message());
 	}
 
 	// With bounds, their numbers count.
 	result = _read("<bounds minlat=\"47.1\" minlon=\"9.5\" maxlat=\"47.2\" maxlon=\"9.6\"/>" + text, _options(52.5, 13.4, Vector2(2000, 2000)));
 	CHECK(result->get_error() == ERR_DOES_NOT_EXIST);
-	CHECK(result->get_error_message().contains("47.1 to 47.2"));
+	CHECK(result->get_error_message().contains("latitude 47.1000 to 47.2000 and longitude 9.5000 to 9.6000."));
 
 	// Files without anything to show.
 	CHECK(_read(_node(1, 47.14, 9.54))->get_error() == ERR_DOES_NOT_EXIST);

@@ -183,15 +183,19 @@ bool OSMMapBuilder::_is_inside(double p_latitude, double p_longitude) const {
 	return !has_square || (p_latitude >= square_min_latitude && p_latitude <= square_max_latitude && Math::abs(_wrap_degrees(p_longitude - data.origin_longitude)) <= square_half_width);
 }
 
+static String _format_degrees(double p_degrees) {
+	return String::num(p_degrees, 4).pad_decimals(4);
+}
+
 bool OSMMapBuilder::_fail_empty() {
 	if (!extent.known) {
 		return _fail(ERR_DOES_NOT_EXIST, "The file has no places.");
 	}
-	const String part = vformat("latitude %s to %s and longitude %s to %s", String::num(extent.min_latitude, 4), String::num(extent.max_latitude, 4), String::num(extent.min_longitude, 4), String::num(extent.max_longitude, 4));
+	const String part = vformat("latitude %s to %s and longitude %s to %s", _format_degrees(extent.min_latitude), _format_degrees(extent.max_latitude), _format_degrees(extent.min_longitude), _format_degrees(extent.max_longitude));
 	if (!has_square) {
 		return _fail(ERR_DOES_NOT_EXIST, vformat("The file has no street, area or place with a tag. It covers %s.", part));
 	}
-	return _fail(ERR_DOES_NOT_EXIST, vformat("Nothing is at the chosen center, latitude %s and longitude %s. The file covers %s.", String::num(data.origin_latitude, 4), String::num(data.origin_longitude, 4), part));
+	return _fail(ERR_DOES_NOT_EXIST, vformat("Nothing found around %s, %s. The file covers %s.", _format_degrees(data.origin_latitude), _format_degrees(data.origin_longitude), part));
 }
 
 // The places have to come before the lines and these before the relations, to know what lies in the square.
@@ -810,17 +814,17 @@ bool OSMMapBuilder::step(uint64_t p_max_usec) {
 }
 
 String OSMMapBuilder::get_warning() const {
-	String text;
+	PackedStringArray texts;
 	if (missing_parts > 0) {
-		text += vformat(" Parts that are not in the file: %d.", missing_parts);
+		texts.push_back(missing_parts == 1 ? String("1 part is not in the file and was left out.") : vformat("%d parts are not in the file and were left out.", missing_parts));
 	}
 	if (open_areas > 0) {
-		text += vformat(" Areas without a closed border: %d.", open_areas);
+		texts.push_back(open_areas == 1 ? String("1 area has no closed border and was left out.") : vformat("%d areas have no closed border and were left out.", open_areas));
 	}
 	if (too_far_points > 0) {
-		text += vformat(" Points beyond 85 degrees north or south: %d.", too_far_points);
+		texts.push_back(too_far_points == 1 ? String("1 point beyond 85 degrees north or south was left out.") : vformat("%d points beyond 85 degrees north or south were left out.", too_far_points));
 	}
-	return text.is_empty() ? text : "The map is not complete." + text;
+	return String(" ").join(texts);
 }
 
 OSMMapBuilder::OSMMapBuilder(OSMSource *p_source, const Options &p_options) :
