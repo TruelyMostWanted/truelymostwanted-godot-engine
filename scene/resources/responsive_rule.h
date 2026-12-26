@@ -38,7 +38,7 @@ class ResponsiveRule : public Resource {
 	GDCLASS(ResponsiveRule, Resource);
 
 	int min_width = 0; // In pixels of the container, 0 = no limit.
-	float min_aspect_ratio = 0.0f; // Width by height of the window, 0 = no limit.
+	float min_aspect_ratio = 0.0f; // Width by height of the visible picture, 0 = no limit.
 	FlexContainer::DirectionMode direction = FlexContainer::DIRECTION_ROW;
 	FlexContainer::WrapMode wrap = FlexContainer::WRAP_NONE;
 	FlexContainer::JustifyMode justify = FlexContainer::JUSTIFY_START;
