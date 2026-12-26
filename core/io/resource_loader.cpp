@@ -875,16 +875,20 @@ void ResourceLoader::_free_load_token(uint64_t p_token) {
 	memdelete(token);
 }
 
-String ResourceLoader::_validate_local_path(const String &p_path) {
+String ResourceLoader::_resolve_path_prefix(const String &p_path) {
 	// A registered prefix that resolves into `res://` or `uid://` loads like that path (cache, UIDs, remaps, PCK).
 	// Prefixes into `user://` keep their own resource path, so that saved references stay portable.
-	String path = p_path;
 	if (PathPrefixServer::get_singleton() && PathPrefixServer::get_singleton()->handles_path(p_path)) {
 		const String engine_path = PathPrefixServer::get_singleton()->resolve_engine_path(p_path);
 		if (engine_path.begins_with("res://") || engine_path.begins_with("uid://")) {
-			path = engine_path;
+			return engine_path;
 		}
 	}
+	return p_path;
+}
+
+String ResourceLoader::_validate_local_path(const String &p_path) {
+	const String path = _resolve_path_prefix(p_path);
 	ResourceUID::ID uid = ResourceUID::get_singleton()->text_to_id(path);
 	if (uid != ResourceUID::INVALID_ID) {
 		return ResourceUID::get_singleton()->get_id_path(uid);
@@ -1449,6 +1453,24 @@ Ref<Resource> ResourceLoader::get_resource_ref_override(const String &p_path) {
 	}
 
 	return F->value;
+}
+
+Ref<Resource> ResourceLoader::get_loaded_ref(const String &p_path) {
+	const String path = _resolve_path_prefix(p_path);
+	const ResourceUID::ID uid = ResourceUID::get_singleton()->text_to_id(path);
+	if (uid != ResourceUID::INVALID_ID && !ResourceUID::get_singleton()->has_id(uid)) {
+		return Ref<Resource>(); // `_validate_local_path()` would print an error for it.
+	}
+	const String local_path = _validate_local_path(path);
+	const String file_path = local_path.get_slice("::", 0); // A built-in resource is loaded together with its scene.
+
+	// One lock for both questions, so no load can start in between.
+	MutexLock thread_load_lock(thread_load_mutex);
+	const ThreadLoadTask *load_task = thread_load_tasks.getptr(file_path);
+	if (load_task && load_task->status == THREAD_LOAD_IN_PROGRESS) {
+		return Ref<Resource>();
+	}
+	return ResourceCache::get_ref(local_path);
 }
 
 bool ResourceLoader::exists(const String &p_path, const String &p_type_hint) {

@@ -10,6 +10,40 @@
 	<tutorials>
 		<link title="Voxel Game Demo">https://store.godotengine.org/asset/godot-foundation/voxel-game-demo/</link>
 	</tutorials>
+	<methods>
+		<method name="set_cached_texture">
+			<return type="bool" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Sets [member texture] to the image at [param path], but only when it is in memory already. Returns [code]true[/code] when it was set. Else it returns [code]false[/code] and changes nothing. It never loads, so the game never waits.
+				Every other path gives [code]false[/code], without an error: a file that is not loaded, a missing one, an empty path, an unknown [code]uid://[/code], or a resource that is no [Texture2D]. To clear the node, set [member texture] to [code]null[/code].
+				[RefTextureRect] has this method too: after a hit, [member RefTextureRect.texture_path] reads the path of the image. Setting [member RefTextureRect.texture_path] loads the file when it is not in memory.
+				A file counts while something still holds it: a node, a variable, a preloaded list. While its load runs in the background it does not count. Once the load is complete it does, also before [method ResourceLoader.load_threaded_get].
+				The path has the same forms as in [method @GDScript.load]: [code]res://[/code], a [code]uid://[/code], a path without [code]res://[/code], or an own prefix. Upper and lower case count, on Windows too.
+				[codeblocks]
+				[gdscript]
+				# "icon_path" comes from the save file. The inventory opens without a stop.
+				func show_item(icon_path: String) -&gt; void:
+					if not $Icon.set_cached_texture(icon_path):
+						$Icon.texture = preload("res://icons/placeholder.png")
+				[/gdscript]
+				[csharp]
+				[Export] public Texture2D Placeholder { get; set; }
+
+				public void ShowItem(string iconPath)
+				{
+				    var icon = GetNode&lt;TextureRect&gt;(path: "Icon");
+				    if (!icon.SetCachedTexture(path: iconPath))
+				    {
+				        icon.Texture = Placeholder;
+				    }
+				}
+				[/csharp]
+				[/codeblocks]
+				[b]Note:[/b] [method ResourceLoader.get_cached_ref] gives the resource without setting it, also one that is only half loaded.
+			</description>
+		</method>
+	</methods>
 	<members>
 		<member name="expand_mode" type="int" setter="set_expand_mode" getter="get_expand_mode" enum="TextureRect.ExpandMode" default="0" experimental="Using [constant EXPAND_FIT_WIDTH], [constant EXPAND_FIT_WIDTH_PROPORTIONAL], [constant EXPAND_FIT_HEIGHT], or [constant EXPAND_FIT_HEIGHT_PROPORTIONAL] may result in unstable behavior in some [Container] controls. This behavior may be re-evaluated and changed in the future.">
 			Defines how minimum size is determined based on the texture's size.

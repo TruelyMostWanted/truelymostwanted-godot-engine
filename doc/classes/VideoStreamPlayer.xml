@@ -166,6 +166,32 @@
 				If the playlist is empty or [member stream] is not a [VideoStreamPlaylist], this gives an error and changes nothing.
 			</description>
 		</method>
+		<method name="set_cached_video_stream">
+			<return type="bool" />
+			<param index="0" name="path" type="String" />
+			<description>
+				Sets [member stream] to the film at [param path], but only when its resource is in memory already. Returns [code]true[/code] when it was set. Else it returns [code]false[/code] and changes nothing.
+				Every other path gives [code]false[/code], without an error: a file that is not loaded, a missing one, an empty path, an unknown [code]uid://[/code], or a resource that is no [VideoStream]. On [code]true[/code] it is the same as setting [member stream]: what plays stops, also when it is the same film. Call [method play] after it. On [code]false[/code] the old film plays on.
+				The resource holds only the path of the film. The film file itself is opened when the film is set, as with [member stream]. If it is missing by then, the engine prints an error.
+				A file counts while something still holds it: a node, a variable, a preloaded list. While its load runs in the background it does not count. Once the load is complete it does, also before [method ResourceLoader.load_threaded_get].
+				The path has the same forms as in [method @GDScript.load]: [code]res://[/code], a [code]uid://[/code], a path without [code]res://[/code], or an own prefix. Upper and lower case count, on Windows too.
+				[codeblocks]
+				[gdscript]
+				# The film behind the menu. Without it, the still picture stays.
+				if $Backdrop.set_cached_video_stream("res://films/menu.ogv"):
+					$Backdrop.play()
+				[/gdscript]
+				[csharp]
+				var backdrop = GetNode&lt;VideoStreamPlayer&gt;(path: "Backdrop");
+				if (backdrop.SetCachedVideoStream(path: "res://films/menu.ogv"))
+				{
+				    backdrop.Play();
+				}
+				[/csharp]
+				[/codeblocks]
+				[b]Note:[/b] [method ResourceLoader.get_cached_ref] gives the resource without setting it, also one that is only half loaded.
+			</description>
+		</method>
 		<method name="stop">
 			<return type="void" />
 			<description>

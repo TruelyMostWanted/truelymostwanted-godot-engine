@@ -334,6 +334,7 @@ private:
 
 	static bool _ensure_load_progress();
 
+	static String _resolve_path_prefix(const String &p_path);
 	static String _validate_local_path(const String &p_path);
 
 public:
@@ -353,6 +354,9 @@ public:
 
 	static Ref<Resource> load(const String &p_path, const String &p_type_hint = "", CacheMode p_cache_mode = CACHE_MODE_REUSE, Error *r_error = nullptr);
 	static bool exists(const String &p_path, const String &p_type_hint = "");
+	// The resource of `p_path` if it is in memory and complete, else null. Never loads and never prints (#3123).
+	// `ResourceCache::get_ref()` also gives a resource whose load still runs.
+	static Ref<Resource> get_loaded_ref(const String &p_path);
 
 	static void get_recognized_extensions_for_type(const String &p_type, List<String> *p_extensions);
 	static void add_resource_format_loader(Ref<ResourceFormatLoader> p_format_loader, bool p_at_front = false);
