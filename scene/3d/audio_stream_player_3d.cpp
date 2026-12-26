@@ -164,12 +164,13 @@ void AudioStreamPlayer3D::_notification(int p_what) {
 			}
 
 			if (setplayback.is_valid() && setplay.get() >= 0) {
+				const bool start_paused = internal->take_starting();
 				// A change that was turned around in the same frame has dropped it.
 				if (internal->stream_playbacks.has(setplayback)) {
 					internal->active.set();
 					HashMap<StringName, Vector<AudioFrame>> bus_map;
 					bus_map[_get_actual_bus()] = internal->get_faded_volumes(volume_vector);
-					AudioServer::get_singleton()->start_playback_stream(setplayback, bus_map, setplay.get(), actual_pitch_scale, linear_attenuation, attenuation_filter_cutoff_hz, internal->fades_paused);
+					AudioServer::get_singleton()->start_playback_stream(setplayback, bus_map, setplay.get(), actual_pitch_scale, linear_attenuation, attenuation_filter_cutoff_hz, start_paused);
 				}
 				setplayback.unref();
 				setplay.set(-1);
@@ -491,6 +492,9 @@ void AudioStreamPlayer3D::play(float p_from_pos) {
 	}
 	setplayback = stream_playback;
 	setplay.set(p_from_pos);
+	if (p_from_pos >= 0.0f) {
+		internal->set_starting(stream_playback);
+	}
 
 	// Sample handling.
 	if (stream_playback->get_is_sample() && stream_playback->get_sample_playback().is_valid()) {
@@ -513,10 +517,7 @@ void AudioStreamPlayer3D::stop() {
 }
 
 bool AudioStreamPlayer3D::is_playing() const {
-	if (setplay.get() >= 0) {
-		return true; // play() has been called this frame, but no playback exists just yet.
-	}
-	return internal->is_playing();
+	return internal->is_playing(); // Also if play() has been called this frame, but no playback exists just yet.
 }
 
 float AudioStreamPlayer3D::get_playback_position() {

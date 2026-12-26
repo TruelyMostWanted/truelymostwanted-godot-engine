@@ -562,7 +562,7 @@ Error AudioCommandRegistry::_dispatch(const AudioCommand &p_command, String &r_m
 
 	const int queue_size = (int)server->get_queue(channel_name).size();
 	const bool starts_playback = (type == AudioCommand::COMMAND_TOGGLE && !stops) || type == AudioCommand::COMMAND_PLAY || type == AudioCommand::COMMAND_FADE_IN || type == AudioCommand::COMMAND_CROSS_FADE || type == AudioCommand::COMMAND_SET_QUEUE_INDEX || type == AudioCommand::COMMAND_PLAY_NEXT || type == AudioCommand::COMMAND_PLAY_PREVIOUS || type == AudioCommand::COMMAND_RESTART_TRACK || type == AudioCommand::COMMAND_FINISH_TRACK;
-	if (starts_playback && stream.is_null() && queue_size == 0 && !(type == AudioCommand::COMMAND_FADE_IN && playing)) {
+	if (starts_playback && stream.is_null() && queue_size == 0 && !((type == AudioCommand::COMMAND_FADE_IN || type == AudioCommand::COMMAND_FINISH_TRACK) && playing)) {
 		r_message = vformat("the command has no stream_path and the queue of the audio mixer channel \"%s\" is empty.", channel_name);
 		return ERR_DOES_NOT_EXIST;
 	}

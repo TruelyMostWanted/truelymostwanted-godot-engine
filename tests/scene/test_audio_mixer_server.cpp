@@ -578,4 +578,65 @@ TEST_CASE("[Audio][AudioMixerServer] REQ-8: Finish Track goes to the next entry 
 	ERR_PRINT_ON;
 }
 
+TEST_CASE("[Audio][AudioMixerServer] REQ-8: Finish Track ends a stream that is not from the queue, as at its end") {
+	MixerReset reset;
+	REQUIRE(AudioMixerServer::get_singleton() != nullptr);
+	QueueScene scene;
+	SIGNAL_WATCH(scene.mixer, "channel_finished");
+	SIGNAL_WATCH(scene.mixer, "channel_started");
+	SIGNAL_WATCH(scene.mixer, "queue_finished");
+	Array once;
+	once.push_back(args2(StringName("music"), -1));
+
+	for (const bool with_queue : { true, false }) {
+		CAPTURE(with_queue);
+		if (!with_queue) {
+			scene.mixer->clear_queue("music");
+		}
+		for (const float fade_time : { 0.0f, 0.5f }) {
+			CAPTURE(fade_time);
+			scene.mixer->play("music", make_wav(10.0));
+			SIGNAL_DISCARD("channel_started");
+			CHECK(scene.run(AudioCommand::COMMAND_FINISH_TRACK, fade_time) == OK);
+			SIGNAL_CHECK("channel_finished", once);
+			SIGNAL_CHECK_FALSE("channel_started");
+			SIGNAL_CHECK_FALSE("queue_finished");
+			CHECK_FALSE(scene.mixer->is_playing("music"));
+			CHECK(scene.mixer->get_voice_count("music") == (fade_time > 0.0f ? 1 : 0)); // It fades out.
+			scene.mixer->process(0.6);
+			CHECK(scene.mixer->get_voice_count("music") == 0);
+		}
+	}
+	SIGNAL_UNWATCH(scene.mixer, "queue_finished");
+	SIGNAL_UNWATCH(scene.mixer, "channel_started");
+	SIGNAL_UNWATCH(scene.mixer, "channel_finished");
+}
+
+TEST_CASE("[Audio][AudioMixerServer] REQ-8: Finish Track ends the entry of a channel, also if the next one cannot be loaded") {
+	MixerReset reset;
+	AudioMixerServer *mixer = AudioMixerServer::get_singleton();
+	REQUIRE(mixer != nullptr);
+	mixer->add_channel(make_channel("music"));
+	mixer->enqueue("music", make_wav(10.0));
+	mixer->enqueue("music", TestUtils::get_temp_path("mixer_missing.ogg"));
+	Ref<AudioCommand> finish;
+	finish.instantiate();
+	finish->set_command(AudioCommand::COMMAND_FINISH_TRACK);
+	finish->set_channel("music");
+	finish->set_fade_time(0.0f);
+	Array once;
+	once.push_back(args2(StringName("music"), 0));
+
+	ERR_PRINT_OFF; // The missing file.
+	mixer->play("music");
+	REQUIRE(mixer->is_playing("music"));
+	SIGNAL_WATCH(mixer, "channel_finished");
+	CHECK(mixer->execute(finish) == OK);
+	ERR_PRINT_ON;
+	SIGNAL_CHECK("channel_finished", once);
+	SIGNAL_UNWATCH(mixer, "channel_finished");
+	CHECK_FALSE(mixer->is_playing("music"));
+	CHECK(mixer->get_voice_count("music") == 0);
+}
+
 } // namespace TestAudioMixerServer

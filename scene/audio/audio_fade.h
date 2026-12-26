@@ -37,6 +37,9 @@
 // The owner advances it on the main thread and applies the value to the playback volume; AudioServer
 // ramps that volume over each mix block, so the fade has no audible steps.
 struct AudioFade {
+	// Below this level nothing is heard. A move from or to silence (`-INF` dB) goes over it.
+	static constexpr float SILENT_DB = -80.0f;
+
 	// Same values as AudioMixerServer::FadeCurve, the bound enum.
 	enum Curve {
 		CURVE_LINEAR,

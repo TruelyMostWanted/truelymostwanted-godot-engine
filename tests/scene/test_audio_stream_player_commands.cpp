@@ -35,6 +35,7 @@ TEST_FORCE_LINK(test_audio_stream_player_commands)
 #include "core/io/dir_access.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
+#include "core/object/callable_mp.h"
 #include "scene/audio/audio_command.h"
 #include "scene/audio/audio_mixer_server.h"
 #include "scene/audio/audio_stream_player.h"
@@ -46,6 +47,7 @@ TEST_FORCE_LINK(test_audio_stream_player_commands)
 #include "scene/resources/audio/audio_stream_transitions.h"
 #include "scene/resources/audio/audio_stream_wav.h"
 #include "tests/audio_speaker_mixer.h"
+#include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
 
 #include "modules/modules_enabled.gen.h" // For interactive_music.
@@ -255,6 +257,201 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] REQ-2: A list runs in i
 	CHECK(errors.take("The AudioCommands resource is null."));
 	memdelete(player);
 }
+
+static Ref<AudioCommands> make_list(const Vector<Ref<AudioCommand>> &p_commands) {
+	Ref<AudioCommands> list;
+	list.instantiate();
+	for (const Ref<AudioCommand> &command : p_commands) {
+		list->add_command(command);
+	}
+	return list;
+}
+
+// No frame and no mix between the commands: a 2D or 3D player hands its sound over only in the next physics frame.
+template <typename T>
+static void check_lists_in_one_frame() {
+	SpeakerMixer mixer;
+	ErrorRecorder errors;
+	const Ref<AudioCommand> play = make_command(AudioCommand::COMMAND_PLAY);
+	const Ref<AudioCommand> seek = make_command(AudioCommand::COMMAND_SEEK);
+	seek->set_position(4.0f);
+	{
+		INFO("Play, Pause");
+		T *player = add_player<T>(make_song());
+		CHECK(player->execute_commands(make_list({ play, make_command(AudioCommand::COMMAND_PAUSE) })) == OK);
+		CHECK(player->get_stream_paused());
+		CHECK_FALSE(player->is_playing());
+		run(mixer);
+		CHECK(player->has_stream_playback());
+		CHECK(player->get_stream_paused());
+		const float position = player->get_playback_position();
+		run(mixer);
+		CHECK(player->get_playback_position() == position);
+		CHECK(player->execute(make_command(AudioCommand::COMMAND_RESUME)) == OK);
+		run(mixer);
+		CHECK(player->is_playing());
+		CHECK(player->get_playback_position() > position);
+		memdelete(player);
+	}
+	{
+		INFO("Play, Seek");
+		T *player = add_player<T>(make_song());
+		CHECK(player->execute_commands(make_list({ play, seek })) == OK);
+		CHECK(player->is_playing());
+		run(mixer);
+		CHECK(player->is_playing());
+		CHECK(player->get_playback_position() >= 4.0f);
+		memdelete(player);
+	}
+	{
+		INFO("Play, Fade In");
+		T *player = add_player<T>(make_song());
+		SIGNAL_WATCH(player, "finished");
+		CHECK(player->execute(play) == OK);
+		const Ref<AudioStreamPlayback> playback = player->get_stream_playback();
+		CHECK(player->execute(make_command(AudioCommand::COMMAND_FADE_IN, 2.0f)) == OK);
+		CHECK(player->get_stream_playback() == playback); // Not started twice.
+		run(mixer, 0.2);
+		CHECK(player->get_stream_playback() == playback);
+		CHECK(player->is_playing());
+		SIGNAL_CHECK_FALSE("finished");
+		SIGNAL_UNWATCH(player, "finished");
+		memdelete(player);
+	}
+	CHECK(errors.texts.is_empty());
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] REQ-1, REQ-2: Play and the next command in the same frame work on a player") {
+	check_lists_in_one_frame<AudioStreamPlayer>();
+}
+
+#ifndef _2D_DISABLED
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] REQ-1, REQ-2: Play and the next command in the same frame work on a 2D player") {
+	check_lists_in_one_frame<AudioStreamPlayer2D>();
+}
+#endif // _2D_DISABLED
+
+#ifndef _3D_DISABLED
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] REQ-1, REQ-2: Play and the next command in the same frame work on a 3D player") {
+	check_lists_in_one_frame<AudioStreamPlayer3D>();
+}
+#endif // _3D_DISABLED
+
+static void free_changed_player(Node *p_player, bool p_playing) {
+	memdelete(p_player);
+}
+
+// A handler of `playing_changed` frees the player while its command runs.
+template <typename T>
+static void check_freed_player() {
+	SpeakerMixer mixer;
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+	const String path = TestUtils::get_temp_path("player_commands_freed.wav");
+	REQUIRE(ResourceSaver::save(make_song(), path) == OK);
+	ErrorRecorder errors;
+	ObjectID player_id;
+	const auto add = [&](bool p_plays) {
+		T *player = add_player<T>(make_song());
+		player_id = player->get_instance_id();
+		if (p_plays) {
+			player->play();
+			run(mixer);
+		}
+		server->connect("playing_changed", callable_mp_static(&free_changed_player), Object::CONNECT_ONE_SHOT);
+		return player;
+	};
+	const Ref<AudioCommand> stop = make_command(AudioCommand::COMMAND_STOP);
+	const Ref<AudioCommand> volume = make_command(AudioCommand::COMMAND_SET_VOLUME);
+
+	// The rest of the list does not run.
+	CHECK(add(true)->execute_commands(make_list({ stop, volume, volume })) == ERR_UNCONFIGURED);
+	CHECK(ObjectDB::get_instance(player_id) == nullptr);
+	CHECK(errors.take("The player 'Jukebox' was freed by a signal of command 1. 2 more did not run."));
+	CHECK(add(true)->execute_commands(make_list({ volume, stop })) == OK);
+	CHECK(ObjectDB::get_instance(player_id) == nullptr);
+
+	// The command that freed it was done.
+	CHECK(add(true)->execute(make_command(AudioCommand::COMMAND_PAUSE)) == OK);
+	CHECK(ObjectDB::get_instance(player_id) == nullptr);
+	const Ref<AudioCommand> fade = make_command(AudioCommand::COMMAND_CROSS_FADE, 1.0f);
+	fade->set_stream_path(path);
+	const Ref<AudioCommand> use = make_command(AudioCommand::COMMAND_USE_TRANSITION);
+	use->set_stream_path(path);
+	for (const Ref<AudioCommand> &command : { make_command(AudioCommand::COMMAND_PLAY), make_command(AudioCommand::COMMAND_TOGGLE), make_command(AudioCommand::COMMAND_FADE_IN, 1.0f), fade, use }) {
+		INFO("Command: ", AudioCommand::get_command_label(command->get_command()));
+		CHECK(add(false)->execute(command) == OK);
+		CHECK(ObjectDB::get_instance(player_id) == nullptr);
+	}
+	add(false);
+	const Ref<AudioCommand> served = make_command(AudioCommand::COMMAND_PLAY);
+	served->set_channel("Jukebox");
+	CHECK(server->execute(served) == OK);
+	CHECK(ObjectDB::get_instance(player_id) == nullptr);
+	CHECK(errors.texts.is_empty());
+
+	// Freed by the end of the old stream: the new one never played.
+	const Ref<AudioCommand> other = make_command(AudioCommand::COMMAND_PLAY);
+	other->set_stream_path(path);
+	CHECK(add(true)->execute(other) == ERR_UNAVAILABLE);
+	CHECK(ObjectDB::get_instance(player_id) == nullptr);
+	CHECK(errors.take("'Play' ended early: the player 'Jukebox' was freed by a signal."));
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] REQ-2: A signal may free a player while its commands run") {
+	check_freed_player<AudioStreamPlayer>();
+}
+
+#ifndef _2D_DISABLED
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] REQ-2: A signal may free a 2D player while its commands run") {
+	check_freed_player<AudioStreamPlayer2D>();
+}
+#endif // _2D_DISABLED
+
+#ifndef _3D_DISABLED
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] REQ-2: A signal may free a 3D player while its commands run") {
+	check_freed_player<AudioStreamPlayer3D>();
+}
+#endif // _3D_DISABLED
+
+template <typename T>
+static void check_volume_from_silence() {
+	T *player = add_player<T>(make_song());
+	SceneTree *tree = SceneTree::get_singleton();
+	ErrorRecorder errors;
+	player->set_volume_linear(0.0f);
+	const Ref<AudioCommand> volume = make_command(AudioCommand::COMMAND_SET_VOLUME, 1.0f);
+	CHECK(player->execute(volume) == OK);
+	tree->process(0.5);
+	CHECK(player->get_volume_db() == doctest::Approx(-40.0));
+	tree->process(0.6);
+	CHECK(player->get_volume_db() == 0.0f);
+
+	volume->set_volume_db(-Math::INF);
+	CHECK(player->execute(volume) == OK);
+	tree->process(0.5);
+	CHECK(player->get_volume_db() == doctest::Approx(-40.0));
+	tree->process(0.6);
+	CHECK(player->get_volume_linear() == 0.0f);
+	CHECK(errors.texts.is_empty());
+	memdelete(player);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] REQ-1: Set Volume from and to silence has a level at every step on a player") {
+	check_volume_from_silence<AudioStreamPlayer>();
+}
+
+#ifndef _2D_DISABLED
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] REQ-1: Set Volume from and to silence has a level at every step on a 2D player") {
+	check_volume_from_silence<AudioStreamPlayer2D>();
+}
+#endif // _2D_DISABLED
+
+#ifndef _3D_DISABLED
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] REQ-1: Set Volume from and to silence has a level at every step on a 3D player") {
+	check_volume_from_silence<AudioStreamPlayer3D>();
+}
+#endif // _3D_DISABLED
 
 TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] REQ-11: A command that works elsewhere names the place and changes nothing") {
 	SpeakerMixer mixer;

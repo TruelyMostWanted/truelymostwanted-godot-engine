@@ -76,7 +76,7 @@
 			<return type="int" enum="Error" />
 			<param index="0" name="commands" type="AudioCommands" />
 			<description>
-				Runs all commands in order on this player, each like [method execute]. If one fails, the others still run. Returns [constant OK] or the first error. If [param commands] is [code]null[/code], prints an error and returns [constant ERR_INVALID_PARAMETER].
+				Runs all commands in order on this player, each like [method execute]. If one fails, the others still run. Returns [constant OK] or the first error. If a handler of a signal frees the player, the rest of the list does not run: prints an error and returns [constant ERR_UNCONFIGURED]. If [param commands] is [code]null[/code], prints an error and returns [constant ERR_INVALID_PARAMETER].
 			</description>
 		</method>
 		<method name="fade_in">
