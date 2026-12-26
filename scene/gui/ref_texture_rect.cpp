@@ -34,6 +34,13 @@
 #include "core/object/class_db.h"
 #include "scene/property_utils.h"
 
+// False only for a type that is known and never a texture, such as a scene or a script: those are not even loaded.
+// The type is empty when no loader names it, also for a `.tres` that the export converted.
+static bool can_be_texture(const StringName &p_type) {
+	const StringName &texture_type = Texture2D::get_class_static();
+	return !ClassDB::class_exists(p_type) || ClassDB::is_parent_class(p_type, texture_type) || ClassDB::is_parent_class(texture_type, p_type);
+}
+
 void RefTextureRect::set_texture_path(const String &p_value) {
 	if (p_value == get_texture_path()) {
 		return; // The inspector sends an unchanged empty field too: a texture without a path has to stay.
@@ -43,10 +50,10 @@ void RefTextureRect::set_texture_path(const String &p_value) {
 		return;
 	}
 
-	// Without a loader for the file, only the error below is printed. exists() ignores the type of cached and imported files, the cast does not.
+	// Without a loader for the file, only the error below is printed. No type hint: loaders of own file endings often name no type, so the cast decides.
 	Ref<Texture2D> loaded;
-	if (ResourceLoader::exists(p_value, Texture2D::get_class_static())) {
-		loaded = ResourceLoader::load(p_value, Texture2D::get_class_static());
+	if (ResourceLoader::exists(p_value) && can_be_texture(ResourceLoader::get_resource_type(p_value))) {
+		loaded = ResourceLoader::load(p_value);
 	}
 	set_texture(loaded);
 	ERR_FAIL_COND_MSG(loaded.is_null(), vformat("Cannot set texture_path: \"%s\" does not exist or is not a Texture2D.", p_value));
