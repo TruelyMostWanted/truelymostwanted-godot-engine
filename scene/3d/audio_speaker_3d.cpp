@@ -33,6 +33,7 @@
 #include "core/config/project_settings.h"
 #include "core/object/class_db.h"
 #include "scene/3d/camera_3d.h"
+#include "scene/audio/audio_command.h"
 #include "scene/audio/audio_speaker_internal.h"
 #include "scene/main/viewport.h"
 #include "scene/resources/3d/world_3d.h"
@@ -224,6 +225,14 @@ float AudioSpeaker3D::get_attenuation_filter_db() const {
 	return attenuation_filter_db;
 }
 
+Error AudioSpeaker3D::execute(const Ref<AudioCommand> &p_command) {
+	return internal->execute(p_command);
+}
+
+Error AudioSpeaker3D::execute_commands(const Ref<AudioCommands> &p_commands) {
+	return internal->execute_commands(p_commands);
+}
+
 void AudioSpeaker3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_bus", "bus"), &AudioSpeaker3D::set_bus);
 	ClassDB::bind_method(D_METHOD("get_bus"), &AudioSpeaker3D::get_bus);
@@ -269,6 +278,9 @@ void AudioSpeaker3D::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("set_attenuation_filter_db", "db"), &AudioSpeaker3D::set_attenuation_filter_db);
 	ClassDB::bind_method(D_METHOD("get_attenuation_filter_db"), &AudioSpeaker3D::get_attenuation_filter_db);
+
+	ClassDB::bind_method(D_METHOD("execute", "command"), &AudioSpeaker3D::execute);
+	ClassDB::bind_method(D_METHOD("execute_commands", "commands"), &AudioSpeaker3D::execute_commands);
 
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "bus", PROPERTY_HINT_AUDIO_BUS), "set_bus", "get_bus");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "enabled"), "set_enabled", "is_enabled");

@@ -1,5 +1,5 @@
 <!--
-Title: what the PR does, issue number at the end, e.g. `Subtitles dock: timing tools (#443)`.
+Title: the symbol of the issue, what the PR does, issue number at the end, e.g. `✨ Add timing tools to the Subtitles dock (#443)`.
 Base branch: a feature goes into the default branch (merge commit). A task has no PR: it is one commit on its feature branch.
 Short: bullets, no filler. Agent-made PRs end with the attribution lines at the bottom.
 -->

@@ -33,6 +33,7 @@
 
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "scene/audio/audio_command.h"
 #include "scene/audio/audio_stream_player_internal.h"
 #include "scene/resources/audio/audio_stream.h"
 #include "servers/audio/audio_server.h"
@@ -294,6 +295,34 @@ double AudioStreamPlayer::get_position_in_playlist() {
 	return internal->get_position_in_playlist();
 }
 
+void AudioStreamPlayer::restart_track() {
+	internal->move_track(AudioStreamPlayback::TRACK_MOVE_RESTART);
+}
+
+void AudioStreamPlayer::play_previous_track(int p_amount) {
+	internal->step_tracks(p_amount, false);
+}
+
+void AudioStreamPlayer::play_next_track(int p_amount) {
+	internal->step_tracks(p_amount, true);
+}
+
+void AudioStreamPlayer::finish_track() {
+	internal->move_track(AudioStreamPlayback::TRACK_MOVE_FINISH);
+}
+
+void AudioStreamPlayer::play_track(int p_index) {
+	internal->move_track(AudioStreamPlayback::TRACK_MOVE_TO, p_index);
+}
+
+Error AudioStreamPlayer::execute(const Ref<AudioCommand> &p_command) {
+	return internal->execute(p_command);
+}
+
+Error AudioStreamPlayer::execute_commands(const Ref<AudioCommands> &p_commands) {
+	return internal->execute_commands(p_commands);
+}
+
 void AudioStreamPlayer::set_position_signal_interval(float p_interval) {
 	internal->position_signal_interval = MAX(p_interval, 0.0f);
 }
@@ -359,6 +388,13 @@ void AudioStreamPlayer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_current_track_stream"), &AudioStreamPlayer::get_current_track_stream);
 	ClassDB::bind_method(D_METHOD("get_track_position"), &AudioStreamPlayer::get_track_position);
 	ClassDB::bind_method(D_METHOD("get_position_in_playlist"), &AudioStreamPlayer::get_position_in_playlist);
+	ClassDB::bind_method(D_METHOD("restart_track"), &AudioStreamPlayer::restart_track);
+	ClassDB::bind_method(D_METHOD("play_previous_track", "amount"), &AudioStreamPlayer::play_previous_track, DEFVAL(1));
+	ClassDB::bind_method(D_METHOD("play_next_track", "amount"), &AudioStreamPlayer::play_next_track, DEFVAL(1));
+	ClassDB::bind_method(D_METHOD("finish_track"), &AudioStreamPlayer::finish_track);
+	ClassDB::bind_method(D_METHOD("play_track", "index"), &AudioStreamPlayer::play_track);
+	ClassDB::bind_method(D_METHOD("execute", "command"), &AudioStreamPlayer::execute);
+	ClassDB::bind_method(D_METHOD("execute_commands", "commands"), &AudioStreamPlayer::execute_commands);
 	ClassDB::bind_method(D_METHOD("set_position_signal_interval", "interval"), &AudioStreamPlayer::set_position_signal_interval);
 	ClassDB::bind_method(D_METHOD("get_position_signal_interval"), &AudioStreamPlayer::get_position_signal_interval);
 

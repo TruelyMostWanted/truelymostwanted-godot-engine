@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VideoCommand" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		One action of a film player as data, such as "next film" or "lower the film sound".
+	</brief_description>
+	<description>
+		Describes one action of a [VideoStreamPlayer] with flat values, so it can be saved and edited: a button of a TV remote, a step of a cutscene, a line in the file of a modder. Run it with [method VideoStreamPlayer.execute], or collect many in a [VideoCommands] list. It is to a film what [AudioCommand] is to a sound.
+		Films and transitions are paths, not resources, so a list saves as [code].tres[/code], JSON, INI or CSV with one row per command. A path is loaded when the command runs, not when the list loads. Text files hold [member command] by its name: they are written as [code]play_next[/code], and [code]Play Next[/code] and numbers are read too.
+		Each command uses only some properties. The Inspector shows only those; the values of the others are still saved, but ignored:
+		- [constant COMMAND_PLAY]: [member stream_path] (empty: the stream that is set), [member position].
+		- [constant COMMAND_PLAY_TRACK]: [member track_index].
+		- [constant COMMAND_SET_VOLUME]: [member volume_db], [member fade_time].
+		- [constant COMMAND_SET_SPEED]: [member speed_scale].
+		- [constant COMMAND_SEEK]: [member position].
+		- [constant COMMAND_TRANSITION_TO]: [member stream_path] (required), [member transition_path] (empty: the lists of transitions choose).
+		- All others: none.
+		[codeblocks]
+		[gdscript]
+		var skip := VideoCommand.new()
+		skip.command_name = &amp;"skip"
+		skip.command = VideoCommand.COMMAND_PLAY_NEXT
+		$TV.execute(skip)
+
+		var voice := VideoCommand.new()
+		voice.command = VideoCommand.COMMAND_SET_VOLUME
+		voice.volume_db = -12.0
+		voice.fade_time = 0.5
+		$TV.execute(voice)
+		[/gdscript]
+		[csharp]
+		var tv = GetNode&lt;VideoStreamPlayer&gt;(path: "TV");
+		var skip = new VideoCommand();
+		skip.CommandName = "skip";
+		skip.Command = VideoCommand.CommandEnum.PlayNext;
+		tv.Execute(command: skip);
+
+		var voice = new VideoCommand();
+		voice.Command = VideoCommand.CommandEnum.SetVolume;
+		voice.VolumeDb = -12.0f;
+		voice.FadeTime = 0.5f;
+		tv.Execute(command: voice);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="command" type="int" setter="set_command" getter="get_command" enum="VideoCommand.Command" default="0">
+			What the command does. A value outside the enum, for example from a file edited by hand, is kept; running it gives [constant ERR_INVALID_PARAMETER].
+		</member>
+		<member name="command_name" type="StringName" setter="set_command_name" getter="get_command_name" default="&amp;&quot;&quot;">
+			The name that [method VideoCommands.find_command] looks for, such as [code]&amp;"skip"[/code]. If empty, the command is found only by its place in the list. Two commands can have the same name; the first one is found.
+		</member>
+		<member name="fade_time" type="float" setter="set_fade_time" getter="get_fade_time" default="-1.0">
+			Seconds for [constant COMMAND_SET_VOLUME] to reach [member volume_db]. [code]0[/code] or less sets it at once. A value that is not finite gives [constant ERR_INVALID_PARAMETER].
+		</member>
+		<member name="position" type="float" setter="set_position" getter="get_position" default="0.0">
+			Seconds from the start of the film, for [constant COMMAND_PLAY] and [constant COMMAND_SEEK]. A negative value counts as [code]0[/code]. A value past the end ends the film, as at its end: the player emits [signal VideoStreamPlayer.finished] or repeats the film, and a playlist goes on. A value that is not finite gives [constant ERR_INVALID_PARAMETER].
+		</member>
+		<member name="speed_scale" type="float" setter="set_speed_scale" getter="get_speed_scale" default="1.0">
+			The speed for [constant COMMAND_SET_SPEED]: [code]1.0[/code] is normal, [code]0.5[/code] is half. [code]0[/code] or less gives [constant ERR_INVALID_PARAMETER]; use [constant COMMAND_PAUSE] for a pause.
+		</member>
+		<member name="stream_path" type="String" setter="set_stream_path" getter="get_stream_path" default="&quot;&quot;">
+			The path of a [VideoStream], for example a [code].webm[/code], an [code].ogv[/code] or the [code].tres[/code] of a [VideoStreamPlaylist], for [constant COMMAND_PLAY] and [constant COMMAND_TRANSITION_TO]. A path that cannot be loaded as a [VideoStream], or a film that cannot be opened, gives [constant ERR_FILE_NOT_FOUND] and changes nothing.
+		</member>
+		<member name="track_index" type="int" setter="set_track_index" getter="get_track_index" default="0">
+			The place of a film in [member VideoStreamPlaylist.streams], from [code]0[/code], for [constant COMMAND_PLAY_TRACK]. An index outside the list gives [constant ERR_INVALID_PARAMETER] and changes nothing.
+		</member>
+		<member name="transition_path" type="String" setter="set_transition_path" getter="get_transition_path" default="&quot;&quot;">
+			The path of a [VideoStreamTransition] for [constant COMMAND_TRANSITION_TO]. If empty, the player finds the transition in its lists, as [method VideoStreamPlayer.transition_to] with [code]null[/code]. A path that cannot be loaded gives [constant ERR_FILE_NOT_FOUND] and changes nothing.
+		</member>
+		<member name="volume_db" type="float" setter="set_volume_db" getter="get_volume_db" default="0.0">
+			The target volume of the film sound in dB, for [constant COMMAND_SET_VOLUME]. Values below [code]-80[/code], also minus infinity, count as [code]-80[/code]. Plus infinity gives [constant ERR_INVALID_PARAMETER].
+		</member>
+	</members>
+	<constants>
+		<constant name="COMMAND_PLAY" value="0" enum="Command">
+			Sets the stream to [member stream_path] if it is not empty, then plays from [member position].
+			See [method VideoStreamPlayer.play].
+		</constant>
+		<constant name="COMMAND_STOP" value="1" enum="Command">
+			Stops the player.
+			See [method VideoStreamPlayer.stop].
+		</constant>
+		<constant name="COMMAND_PAUSE" value="2" enum="Command">
+			Pauses the player.
+			See [member VideoStreamPlayer.paused].
+		</constant>
+		<constant name="COMMAND_RESUME" value="3" enum="Command">
+			Resumes a paused player.
+			See [member VideoStreamPlayer.paused].
+		</constant>
+		<constant name="COMMAND_TOGGLE" value="4" enum="Command">
+			Stops a player that plays or is paused, and plays a stopped one. Made for one button.
+			A stopped player plays the film that is set, from its start.
+		</constant>
+		<constant name="COMMAND_PLAY_TRACK" value="5" enum="Command">
+			Goes to the film at [member track_index] of the playlist.
+			See [method VideoStreamPlayer.play_track].
+		</constant>
+		<constant name="COMMAND_PLAY_NEXT" value="6" enum="Command">
+			Goes one film forward in the playlist.
+			See [method VideoStreamPlayer.play_next_track].
+		</constant>
+		<constant name="COMMAND_PLAY_PREVIOUS" value="7" enum="Command">
+			Goes one film back in the playlist.
+			See [method VideoStreamPlayer.play_previous_track].
+		</constant>
+		<constant name="COMMAND_SET_VOLUME" value="8" enum="Command">
+			Moves the volume of the player to [member volume_db], in [member fade_time] seconds.
+			See [member VideoStreamPlayer.volume_db].
+		</constant>
+		<constant name="COMMAND_SET_SPEED" value="9" enum="Command">
+			Sets the speed of the player to [member speed_scale].
+			See [member VideoStreamPlayer.speed_scale].
+		</constant>
+		<constant name="COMMAND_SEEK" value="10" enum="Command">
+			Jumps to [member position] in the film that plays.
+			See [member VideoStreamPlayer.stream_position].
+		</constant>
+		<constant name="COMMAND_RESTART_TRACK" value="11" enum="Command">
+			Plays the film that plays again from its start.
+			See [method VideoStreamPlayer.restart_track].
+		</constant>
+		<constant name="COMMAND_FINISH_TRACK" value="12" enum="Command">
+			Ends the film that plays; what comes then is as at its end.
+			See [method VideoStreamPlayer.finish_track].
+		</constant>
+		<constant name="COMMAND_TRANSITION_TO" value="13" enum="Command">
+			Changes to [member stream_path] with the transition at [member transition_path].
+			See [method VideoStreamPlayer.transition_to].
+		</constant>
+	</constants>
+</class>

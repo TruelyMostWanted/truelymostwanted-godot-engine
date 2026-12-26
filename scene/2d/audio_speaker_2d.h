@@ -33,6 +33,8 @@
 #include "scene/2d/node_2d.h"
 #include "servers/audio/audio_server.h"
 
+class AudioCommand;
+class AudioCommands;
 class AudioSpeakerInternal;
 
 class AudioSpeaker2D : public Node2D {
@@ -78,6 +80,9 @@ public:
 
 	void set_panning_strength(float p_panning_strength);
 	float get_panning_strength() const;
+
+	Error execute(const Ref<AudioCommand> &p_command);
+	Error execute_commands(const Ref<AudioCommands> &p_commands);
 
 	AudioSpeaker2D();
 	~AudioSpeaker2D();

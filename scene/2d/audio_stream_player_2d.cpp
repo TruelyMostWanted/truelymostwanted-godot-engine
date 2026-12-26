@@ -34,6 +34,7 @@
 #include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "scene/audio/audio_command.h"
 #include "scene/audio/audio_speaker_internal.h"
 #include "scene/audio/audio_stream_player_internal.h"
 #include "scene/main/viewport.h"
@@ -68,10 +69,11 @@ void AudioStreamPlayer2D::_notification(int p_what) {
 			}
 
 			if (setplayback.is_valid() && setplay.get() >= 0) {
+				const bool start_paused = internal->take_starting();
 				// A change that was turned around in the same frame has dropped it.
 				if (internal->stream_playbacks.has(setplayback)) {
 					internal->active.set();
-					AudioServer::get_singleton()->start_playback_stream(setplayback, _get_actual_bus(), internal->get_faded_volumes(volume_vector), setplay.get(), internal->pitch_scale, internal->fades_paused);
+					AudioServer::get_singleton()->start_playback_stream(setplayback, _get_actual_bus(), internal->get_faded_volumes(volume_vector), setplay.get(), internal->pitch_scale, start_paused);
 				}
 				setplayback.unref();
 				setplay.set(-1);
@@ -230,6 +232,9 @@ void AudioStreamPlayer2D::play(float p_from_pos) {
 	}
 	setplayback = stream_playback;
 	setplay.set(p_from_pos);
+	if (p_from_pos >= 0.0f) {
+		internal->set_starting(stream_playback);
+	}
 
 	// Sample handling.
 	if (stream_playback->get_is_sample() && stream_playback->get_sample_playback().is_valid()) {
@@ -252,10 +257,7 @@ void AudioStreamPlayer2D::stop() {
 }
 
 bool AudioStreamPlayer2D::is_playing() const {
-	if (setplay.get() >= 0) {
-		return true; // play() has been called this frame, but no playback exists just yet.
-	}
-	return internal->is_playing();
+	return internal->is_playing(); // Also if play() has been called this frame, but no playback exists just yet.
 }
 
 float AudioStreamPlayer2D::get_playback_position() {
@@ -403,6 +405,34 @@ double AudioStreamPlayer2D::get_position_in_playlist() {
 	return internal->get_position_in_playlist();
 }
 
+void AudioStreamPlayer2D::restart_track() {
+	internal->move_track(AudioStreamPlayback::TRACK_MOVE_RESTART);
+}
+
+void AudioStreamPlayer2D::play_previous_track(int p_amount) {
+	internal->step_tracks(p_amount, false);
+}
+
+void AudioStreamPlayer2D::play_next_track(int p_amount) {
+	internal->step_tracks(p_amount, true);
+}
+
+void AudioStreamPlayer2D::finish_track() {
+	internal->move_track(AudioStreamPlayback::TRACK_MOVE_FINISH);
+}
+
+void AudioStreamPlayer2D::play_track(int p_index) {
+	internal->move_track(AudioStreamPlayback::TRACK_MOVE_TO, p_index);
+}
+
+Error AudioStreamPlayer2D::execute(const Ref<AudioCommand> &p_command) {
+	return internal->execute(p_command);
+}
+
+Error AudioStreamPlayer2D::execute_commands(const Ref<AudioCommands> &p_commands) {
+	return internal->execute_commands(p_commands);
+}
+
 void AudioStreamPlayer2D::set_position_signal_interval(float p_interval) {
 	internal->position_signal_interval = MAX(p_interval, 0.0f);
 }
@@ -477,6 +507,13 @@ void AudioStreamPlayer2D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_current_track_stream"), &AudioStreamPlayer2D::get_current_track_stream);
 	ClassDB::bind_method(D_METHOD("get_track_position"), &AudioStreamPlayer2D::get_track_position);
 	ClassDB::bind_method(D_METHOD("get_position_in_playlist"), &AudioStreamPlayer2D::get_position_in_playlist);
+	ClassDB::bind_method(D_METHOD("restart_track"), &AudioStreamPlayer2D::restart_track);
+	ClassDB::bind_method(D_METHOD("play_previous_track", "amount"), &AudioStreamPlayer2D::play_previous_track, DEFVAL(1));
+	ClassDB::bind_method(D_METHOD("play_next_track", "amount"), &AudioStreamPlayer2D::play_next_track, DEFVAL(1));
+	ClassDB::bind_method(D_METHOD("finish_track"), &AudioStreamPlayer2D::finish_track);
+	ClassDB::bind_method(D_METHOD("play_track", "index"), &AudioStreamPlayer2D::play_track);
+	ClassDB::bind_method(D_METHOD("execute", "command"), &AudioStreamPlayer2D::execute);
+	ClassDB::bind_method(D_METHOD("execute_commands", "commands"), &AudioStreamPlayer2D::execute_commands);
 	ClassDB::bind_method(D_METHOD("set_position_signal_interval", "interval"), &AudioStreamPlayer2D::set_position_signal_interval);
 	ClassDB::bind_method(D_METHOD("get_position_signal_interval"), &AudioStreamPlayer2D::get_position_signal_interval);
 

@@ -32,6 +32,7 @@
 
 #include "core/config/project_settings.h"
 #include "core/object/class_db.h"
+#include "scene/audio/audio_command.h"
 #include "scene/audio/audio_speaker_internal.h"
 #include "scene/main/viewport.h"
 #include "scene/resources/world_2d.h"
@@ -133,6 +134,14 @@ float AudioSpeaker2D::get_panning_strength() const {
 	return panning_strength;
 }
 
+Error AudioSpeaker2D::execute(const Ref<AudioCommand> &p_command) {
+	return internal->execute(p_command);
+}
+
+Error AudioSpeaker2D::execute_commands(const Ref<AudioCommands> &p_commands) {
+	return internal->execute_commands(p_commands);
+}
+
 void AudioSpeaker2D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_bus", "bus"), &AudioSpeaker2D::set_bus);
 	ClassDB::bind_method(D_METHOD("get_bus"), &AudioSpeaker2D::get_bus);
@@ -157,6 +166,9 @@ void AudioSpeaker2D::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("set_panning_strength", "panning_strength"), &AudioSpeaker2D::set_panning_strength);
 	ClassDB::bind_method(D_METHOD("get_panning_strength"), &AudioSpeaker2D::get_panning_strength);
+
+	ClassDB::bind_method(D_METHOD("execute", "command"), &AudioSpeaker2D::execute);
+	ClassDB::bind_method(D_METHOD("execute_commands", "commands"), &AudioSpeaker2D::execute_commands);
 
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "bus", PROPERTY_HINT_AUDIO_BUS), "set_bus", "get_bus");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "enabled"), "set_enabled", "is_enabled");

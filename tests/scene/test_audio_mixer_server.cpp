@@ -37,6 +37,7 @@ TEST_FORCE_LINK(test_audio_mixer_server)
 #include "core/io/resource_saver.h"
 #include "core/math/math_funcs.h"
 #include "core/os/os.h"
+#include "scene/audio/audio_command.h"
 #include "scene/audio/audio_mixer_server.h"
 #include "scene/resources/audio/audio_mixer_channel.h"
 #include "scene/resources/audio/audio_mixer_layout.h"
@@ -469,6 +470,195 @@ TEST_CASE("[Audio][AudioMixerServer] The queue advances at the end of a stream")
 	finished.push_back(args1(StringName("music")));
 	SIGNAL_CHECK("queue_finished", finished);
 	SIGNAL_UNWATCH(mixer, "queue_finished");
+}
+
+// A channel "music" with three long tracks.
+struct QueueScene {
+	AudioMixerServer *mixer = AudioMixerServer::get_singleton();
+	Ref<AudioMixerChannel> channel = make_channel("music");
+	Vector<Ref<AudioStreamWAV>> tracks;
+
+	Error run(AudioCommand::Command p_type, float p_fade_time = 0.0f, AudioCommand::LoopMode p_loop_mode = AudioCommand::LOOP_MODE_CHANNEL) {
+		Ref<AudioCommand> command;
+		command.instantiate();
+		command->set_command_name("move");
+		command->set_command(p_type);
+		command->set_channel("music");
+		command->set_fade_time(p_fade_time);
+		command->set_loop_mode(p_loop_mode);
+		return mixer->execute(command);
+	}
+
+	QueueScene() {
+		mixer->add_channel(channel);
+		for (int i = 0; i < 3; i++) {
+			tracks.push_back(make_wav(10.0));
+			mixer->enqueue("music", tracks[i]);
+		}
+	}
+};
+
+TEST_CASE("[Audio][AudioMixerServer] REQ-8: Restart Track plays the current entry of a channel from its start") {
+	MixerReset reset;
+	REQUIRE(AudioMixerServer::get_singleton() != nullptr);
+	QueueScene scene;
+	scene.mixer->set_queue_index("music", 1);
+	scene.mixer->play("music");
+	const Ref<AudioStreamPlayback> before = scene.mixer->get_channel_playback("music");
+
+	Array once;
+	once.push_back(args3(StringName("music"), 1, String())); // A stream of the test has no path.
+	SIGNAL_WATCH(scene.mixer, "channel_started");
+	CHECK(scene.run(AudioCommand::COMMAND_RESTART_TRACK, 0.0f, AudioCommand::LOOP_MODE_ON) == OK);
+	SIGNAL_CHECK("channel_started", once);
+	SIGNAL_UNWATCH(scene.mixer, "channel_started");
+	CHECK(scene.mixer->get_queue_index("music") == 1);
+	CHECK(scene.mixer->get_voice_count("music") == 1);
+	CHECK(scene.mixer->get_channel_playback("music") != before);
+	CHECK(scene.channel->is_loop_current_entry());
+
+	// Nothing plays: it starts the entry at the cursor, like Play.
+	scene.mixer->stop("music", 0.0f);
+	CHECK(scene.run(AudioCommand::COMMAND_RESTART_TRACK) == OK);
+	CHECK(scene.mixer->is_playing("music"));
+	CHECK(scene.mixer->get_queue_index("music") == 1);
+}
+
+TEST_CASE("[Audio][AudioMixerServer] REQ-8: Finish Track goes to the next entry of a channel, as at the end of the current one") {
+	MixerReset reset;
+	REQUIRE(AudioMixerServer::get_singleton() != nullptr);
+	QueueScene scene;
+	scene.mixer->play("music");
+
+	SIGNAL_WATCH(scene.mixer, "channel_finished");
+	SIGNAL_WATCH(scene.mixer, "queue_finished");
+	Array once;
+	once.push_back(args2(StringName("music"), 0));
+	CHECK(scene.run(AudioCommand::COMMAND_FINISH_TRACK, 0.5f) == OK);
+	SIGNAL_CHECK("channel_finished", once);
+	SIGNAL_CHECK_FALSE("queue_finished");
+	CHECK(scene.mixer->get_queue_index("music") == 1);
+	CHECK(scene.mixer->get_voice_count("music") == 2); // Both during the change.
+	scene.mixer->process(0.6);
+	CHECK(scene.mixer->get_voice_count("music") == 1);
+
+	// A loop that the command turns on counts for the entry that comes.
+	CHECK(scene.run(AudioCommand::COMMAND_FINISH_TRACK, 0.0f, AudioCommand::LOOP_MODE_ON) == OK);
+	CHECK(scene.mixer->get_queue_index("music") == 2);
+	// Now the entry loops: as at its end, it starts again.
+	const Ref<AudioStreamPlayback> before = scene.mixer->get_channel_playback("music");
+	CHECK(scene.run(AudioCommand::COMMAND_FINISH_TRACK) == OK);
+	CHECK(scene.mixer->get_queue_index("music") == 2);
+	CHECK(scene.mixer->is_playing("music"));
+	CHECK(scene.mixer->get_channel_playback("music") != before);
+	SIGNAL_DISCARD("channel_finished");
+
+	// Without the loop, the queue is over after its last entry.
+	CHECK(scene.run(AudioCommand::COMMAND_FINISH_TRACK, 0.0f, AudioCommand::LOOP_MODE_OFF) == OK);
+	Array over;
+	over.push_back(args1(StringName("music")));
+	SIGNAL_CHECK("queue_finished", over);
+	CHECK_FALSE(scene.mixer->is_playing("music"));
+	CHECK(scene.mixer->get_voice_count("music") == 0);
+	SIGNAL_UNWATCH(scene.mixer, "queue_finished");
+	SIGNAL_UNWATCH(scene.mixer, "channel_finished");
+
+	// A queue that loops goes on with its first entry.
+	scene.channel->set_queue_mode(AudioMixerChannel::QUEUE_MODE_LOOP_QUEUE);
+	scene.mixer->play("music");
+	CHECK(scene.run(AudioCommand::COMMAND_FINISH_TRACK) == OK);
+	CHECK(scene.mixer->get_queue_index("music") == 0);
+
+	// Nothing to play.
+	scene.mixer->clear_queue("music");
+	scene.mixer->stop("music", 0.0f);
+	ERR_PRINT_OFF;
+	CHECK(scene.run(AudioCommand::COMMAND_FINISH_TRACK) == ERR_DOES_NOT_EXIST);
+	CHECK(scene.run(AudioCommand::COMMAND_RESTART_TRACK) == ERR_DOES_NOT_EXIST);
+	ERR_PRINT_ON;
+}
+
+TEST_CASE("[Audio][AudioMixerServer] REQ-8: Finish Track ends a stream that is not from the queue, as at its end") {
+	MixerReset reset;
+	REQUIRE(AudioMixerServer::get_singleton() != nullptr);
+	QueueScene scene;
+	SIGNAL_WATCH(scene.mixer, "channel_finished");
+	SIGNAL_WATCH(scene.mixer, "channel_started");
+	SIGNAL_WATCH(scene.mixer, "queue_finished");
+	Array once;
+	once.push_back(args2(StringName("music"), -1));
+
+	for (const bool with_queue : { true, false }) {
+		CAPTURE(with_queue);
+		if (!with_queue) {
+			scene.mixer->clear_queue("music");
+		}
+		for (const float fade_time : { 0.0f, 0.5f }) {
+			CAPTURE(fade_time);
+			scene.mixer->play("music", make_wav(10.0));
+			SIGNAL_DISCARD("channel_started");
+			CHECK(scene.run(AudioCommand::COMMAND_FINISH_TRACK, fade_time) == OK);
+			SIGNAL_CHECK("channel_finished", once);
+			SIGNAL_CHECK_FALSE("channel_started");
+			SIGNAL_CHECK_FALSE("queue_finished");
+			CHECK_FALSE(scene.mixer->is_playing("music"));
+			CHECK(scene.mixer->get_voice_count("music") == (fade_time > 0.0f ? 1 : 0)); // It fades out.
+			scene.mixer->process(0.6);
+			CHECK(scene.mixer->get_voice_count("music") == 0);
+		}
+	}
+	SIGNAL_UNWATCH(scene.mixer, "queue_finished");
+	SIGNAL_UNWATCH(scene.mixer, "channel_started");
+	SIGNAL_UNWATCH(scene.mixer, "channel_finished");
+}
+
+TEST_CASE("[Audio][AudioMixerServer] REQ-8: Finish Track ends the entry of a channel, also if the next one cannot be loaded") {
+	MixerReset reset;
+	AudioMixerServer *mixer = AudioMixerServer::get_singleton();
+	REQUIRE(mixer != nullptr);
+	mixer->add_channel(make_channel("music"));
+	mixer->enqueue("music", make_wav(10.0));
+	mixer->enqueue("music", TestUtils::get_temp_path("mixer_missing.ogg"));
+	Ref<AudioCommand> finish;
+	finish.instantiate();
+	finish->set_command(AudioCommand::COMMAND_FINISH_TRACK);
+	finish->set_channel("music");
+	finish->set_fade_time(0.0f);
+	Array once;
+	once.push_back(args2(StringName("music"), 0));
+
+	ERR_PRINT_OFF; // The missing file.
+	mixer->play("music");
+	REQUIRE(mixer->is_playing("music"));
+	SIGNAL_WATCH(mixer, "channel_finished");
+	CHECK(mixer->execute(finish) == OK);
+	ERR_PRINT_ON;
+	SIGNAL_CHECK("channel_finished", once);
+	SIGNAL_UNWATCH(mixer, "channel_finished");
+	CHECK_FALSE(mixer->is_playing("music"));
+	CHECK(mixer->get_voice_count("music") == 0);
+}
+
+TEST_CASE("[Audio][AudioMixerServer] The volume of a channel has a level at every step from and to silence") {
+	MixerReset reset;
+	AudioMixerServer *mixer = AudioMixerServer::get_singleton();
+	REQUIRE(mixer != nullptr);
+	mixer->add_channel(make_channel("music"));
+	mixer->play("music", make_wav(10.0));
+	mixer->set_channel_volume_db("music", -Math::INF);
+
+	mixer->set_channel_volume_db("music", 0.0f, 1.0f);
+	mixer->process(0.5);
+	CHECK(mixer->get_channel_volume_db("music") == doctest::Approx(-40.0));
+	mixer->process(0.6);
+	CHECK(mixer->get_channel_volume_db("music") == 0.0f);
+
+	mixer->set_channel_volume_db("music", -Math::INF, 1.0f);
+	mixer->process(0.5);
+	CHECK(mixer->get_channel_volume_db("music") == doctest::Approx(-40.0));
+	mixer->process(0.6);
+	CHECK(mixer->get_channel_volume_db("music") == -Math::INF);
+	CHECK_FALSE(mixer->is_fading("music"));
 }
 
 } // namespace TestAudioMixerServer

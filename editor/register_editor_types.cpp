@@ -95,6 +95,7 @@
 #include "editor/import/resource_importer_texture_atlas.h"
 #include "editor/import/resource_importer_wav.h"
 #include "editor/inspector/audio_bus_settings_editor_plugin.h"
+#include "editor/inspector/audio_command_editor_plugin.h"
 #include "editor/inspector/audio_device_property.h"
 #include "editor/inspector/audio_stream_info_editor_plugin.h"
 #include "editor/inspector/audio_stream_transition_editor_plugin.h"
@@ -114,6 +115,8 @@
 #include "editor/inspector/sub_viewport_preview_editor_plugin.h"
 #include "editor/inspector/subtitle_editor_plugin.h"
 #include "editor/inspector/tool_button_editor_plugin.h"
+#include "editor/inspector/video_command_editor_plugin.h"
+#include "editor/inspector/video_stream_playlist_editor_plugin.h"
 #include "editor/inspector/video_stream_transition_editor_plugin.h"
 #include "editor/inspector/video_stream_transitions_editor_plugin.h"
 #include "editor/plugins/pck_extract_editor_plugin.h"
@@ -311,6 +314,7 @@ void register_editor_types() {
 	EditorPlugins::add_by_type<FileDataTreeDockPlugin>();
 	EditorPlugins::add_by_type<LocalizationCatalogEditorPlugin>();
 	EditorPlugins::add_by_type<AudioBusSettingsEditorPlugin>();
+	EditorPlugins::add_by_type<AudioCommandEditorPlugin>();
 	EditorPlugins::add_by_type<AudioDeviceEditorPlugin>();
 	EditorPlugins::add_by_type<ClockEditorPlugin>();
 	EditorPlugins::add_by_type<ColorTokenThemeEditorPlugin>();
@@ -357,6 +361,8 @@ void register_editor_types() {
 	EditorPlugins::add_by_type<ThemeEditorPlugin>();
 	EditorPlugins::add_by_type<ToolButtonEditorPlugin>();
 	EditorPlugins::add_by_type<TransitionTemplateEditorPlugin>();
+	EditorPlugins::add_by_type<VideoCommandEditorPlugin>();
+	EditorPlugins::add_by_type<VideoStreamPlaylistEditorPlugin>();
 	EditorPlugins::add_by_type<VideoStreamTransitionEditorPlugin>();
 	EditorPlugins::add_by_type<VideoStreamTransitionsEditorPlugin>();
 	EditorPlugins::add_by_type<VirtualJoystickEditorPlugin>();
