@@ -523,6 +523,21 @@ TEST_CASE("[SceneTree][TexturePath2D] A number that is not finite changes nothin
 	memdelete(band);
 }
 
+TEST_CASE("[SceneTree][TexturePath2D] A width that is not finite changes nothing") { // REQ-22
+	TexturePath2D *band = memnew(TexturePath2D);
+	band->set_width(30.0);
+
+	for (const double value : { Math::NaN, Math::INF, -Math::INF }) {
+		ErrorDetector errors;
+		ERR_PRINT_OFF;
+		band->set("width", value); // As a script does it, through the binding of Line2D.
+		ERR_PRINT_ON;
+		CHECK(errors.has_error);
+	}
+	CHECK(band->get_width() == 30.0);
+	memdelete(band);
+}
+
 TEST_CASE("[SceneTree][TexturePath2D] Many changes build the band once, a hidden band is not built") { // REQ-25
 	BandScene scene(make_curve({ Vector2(0, 0), Vector2(100, 0) }));
 	scene.band->connect("draw", callable_mp_static(&count_draw));

@@ -82,7 +82,7 @@ public:
 	void set_closed(bool p_closed);
 	bool is_closed() const;
 
-	void set_width(float width);
+	virtual void set_width(float width);
 	float get_width() const;
 
 	void set_curve(const Ref<Curve> &curve);

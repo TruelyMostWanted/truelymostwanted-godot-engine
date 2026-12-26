@@ -27,6 +27,7 @@
 		[/csharp]
 		[/codeblocks]
 		[b]Note:[/b] [member Line2D.points] and [member Line2D.closed] come from the path. They are not shown and not saved, and what a script writes there is lost with the next change.
+		[b]Note:[/b] A [member Line2D.width] that is not finite gives an error, and the old value stays.
 		[b]Note:[/b] The band is built once per frame at most, and not while it is hidden.
 		[b]Note:[/b] An [AtlasTexture] cannot be used. The band shows the whole atlas.
 	</description>

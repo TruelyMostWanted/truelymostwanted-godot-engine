@@ -55,6 +55,7 @@ public:
 	// Called by the Path2D when its curve has changed.
 	void path_changed();
 
+	virtual void set_width(float p_width) override;
 	virtual void set_texture(const Ref<Texture2D> &p_texture) override;
 
 	void set_scroll_offset(double p_offset);

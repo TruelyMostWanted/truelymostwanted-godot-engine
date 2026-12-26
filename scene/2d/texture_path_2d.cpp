@@ -97,6 +97,11 @@ void TexturePath2D::_validate_property(PropertyInfo &p_property) const {
 	}
 }
 
+void TexturePath2D::set_width(float p_width) {
+	ERR_FAIL_COND_MSG(!Math::is_finite(p_width), vformat("The width must be a finite number. \"%s\" keeps the old one.", is_inside_tree() ? String(get_path()) : String(get_name())));
+	Line2D::set_width(p_width);
+}
+
 void TexturePath2D::set_texture(const Ref<Texture2D> &p_texture) {
 	Line2D::set_texture(p_texture);
 	update_configuration_warnings();
