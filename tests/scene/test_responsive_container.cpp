@@ -92,7 +92,7 @@ static Rect2 child_rect(const Node *p_container, int p_index) {
 // The arguments of one emission of rule_changed.
 static Array one_change(const Ref<ResponsiveRule> &p_rule) {
 	Array arguments;
-	arguments.push_back(p_rule);
+	arguments.push_back(p_rule.is_valid() ? Variant(p_rule) : Variant());
 	Array emissions;
 	emissions.push_back(arguments);
 	return emissions;

@@ -193,7 +193,7 @@ void ResponsiveContainer::_announce_rule() {
 		return;
 	}
 	announced_rule = active_rule;
-	emit_signal(SNAME("rule_changed"), active_rule);
+	emit_signal(SNAME("rule_changed"), active_rule.is_valid() ? Variant(active_rule) : Variant()); // A real null, not an empty object: they differ inside an array.
 }
 
 void ResponsiveContainer::_forget_frame() {
