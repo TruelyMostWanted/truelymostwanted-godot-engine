@@ -61,6 +61,12 @@ static void _receive_step(const Ref<PaintStep> &p_step) {
 	received_steps.push_back(p_step);
 }
 
+static int list_draws = 0;
+
+static void _count_list_draw() {
+	list_draws++;
+}
+
 // The panel next to a canvas with the picture of the guide: Shield, Star, Scratches.
 struct TestPanel {
 	Ref<PaintPicture> picture;
@@ -176,6 +182,28 @@ TEST_CASE("[SceneTree][PaintLayerPanel] REQ-13: the chosen row is the active lay
 	test.picture->remove_layer(1);
 	CHECK(test.canvas->get_active_layer() == 0);
 	CHECK(test.list->get_selected() == test.get_row(0));
+}
+
+TEST_CASE("[SceneTree][PaintLayerPanel] REQ-13: the list is drawn again when the panel chooses another row") {
+	TestPanel test;
+	// Both rows are of layers with full opacity, so nothing but the highlight changes in the list.
+	list_draws = 0;
+	test.list->connect(SceneStringName(draw), callable_mp_static(&_count_list_draw));
+	SUBCASE("The game sets the active layer") {
+		test.canvas->set_active_layer(1);
+		MessageQueue::get_singleton()->flush();
+	}
+	SUBCASE("A long press on a row") {
+		Ref<InputEventScreenTouch> touch;
+		touch.instantiate();
+		touch->set_pressed(true);
+		touch->set_position(test.list->get_item_rect(test.get_row(1), 1).get_center());
+		test.list->emit_signal(SceneStringName(gui_input), touch);
+		SceneTree::get_singleton()->process(0.6);
+	}
+	CHECK(test.canvas->get_active_layer() == 1);
+	CHECK(test.list->get_selected() == test.get_row(1));
+	CHECK(list_draws > 0);
 }
 
 TEST_CASE("[SceneTree][PaintLayerPanel] REQ-25: size and memory of all layers") {

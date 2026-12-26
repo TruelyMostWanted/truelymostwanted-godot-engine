@@ -80,7 +80,7 @@ void PaintLayerPanel::_update_state() {
 		// The canvas may hear later that layers have disappeared.
 		TreeItem *active_item = items[MIN(canvas->get_active_layer(), int(items.size()) - 1)];
 		if (list->get_selected() != active_item) {
-			list->set_selected(active_item, COLUMN_NAME);
+			active_item->select(COLUMN_NAME); // `Tree::set_selected()` does not draw the list again.
 			list->ensure_cursor_is_visible();
 		}
 	}
@@ -504,7 +504,7 @@ void PaintLayerPanel::_notification(int p_what) {
 				_stop_press();
 				TreeItem *item = list->get_item_at_position(press_position);
 				if (item) {
-					list->set_selected(item, COLUMN_NAME);
+					item->select(COLUMN_NAME);
 					_open_menu(press_position);
 				}
 			}
