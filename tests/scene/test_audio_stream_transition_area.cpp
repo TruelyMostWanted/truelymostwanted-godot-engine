@@ -1077,6 +1077,24 @@ TEST_CASE("[SceneTree][Audio][AudioStreamTransitionArea] pause_fires_nothing_che
 			CHECK_FALSE_MESSAGE(stage.has_exited(), "Going on starts no exit.");
 			CHECK_FALSE_MESSAGE(stage.has_entered(), "Going on starts no enter.");
 		}
+
+		// An area that also processes in the pause is switched off and on again during it.
+		for (Node *node : { area, (Node *)stage.music, (Node *)stage.rain }) {
+			node->set_process_mode(Node::PROCESS_MODE_ALWAYS);
+		}
+		stage.frames();
+		stage.reset();
+		SceneTree::get_singleton()->set_pause(true);
+		area->set_process_mode(Node::PROCESS_MODE_DISABLED);
+		stage.frames();
+		area->set_process_mode(Node::PROCESS_MODE_ALWAYS);
+		for (const bool is_paused : { true, false }) {
+			INFO("Still paused: ", is_paused);
+			SceneTree::get_singleton()->set_pause(is_paused);
+			stage.frames();
+			CHECK_FALSE_MESSAGE(stage.has_exited(), "Switched on again in the pause it starts no exit.");
+			CHECK_FALSE_MESSAGE(stage.has_entered(), "Switched on again in the pause it starts no enter.");
+		}
 	}
 }
 
