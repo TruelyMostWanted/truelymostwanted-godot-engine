@@ -119,7 +119,12 @@ public:
 	virtual int get_channels() const override { return 2; }
 	virtual int get_mix_rate() const override { return AudioServer::get_singleton()->get_mix_rate(); }
 
+	FreeableVideoPlayer *freed_by_update = nullptr;
+
 	virtual void update(double p_delta) override {
+		if (freed_by_update != nullptr) {
+			freed_by_update->free();
+		}
 		if (!playing || paused || broken) {
 			return;
 		}
@@ -149,12 +154,17 @@ public:
 	bool broken = false;
 	int times_opened = 0;
 	VideoStreamPlayer *stopped_player = nullptr; // As a script of a format that stops the player while the film is opened.
+	FreeableVideoPlayer *freed_player = nullptr; // The same, but it frees the player.
+	bool frees_with_first_picture = false; // Else before the film is there.
 	Ref<FilmPlayback> playback; // The last one.
 
 	virtual Ref<VideoStreamPlayback> instantiate_playback() override {
 		times_opened++;
 		if (stopped_player != nullptr) {
 			stopped_player->stop();
+		}
+		if (freed_player != nullptr && !frees_with_first_picture) {
+			freed_player->free();
 		}
 		playback.instantiate();
 		playback->texture.instantiate();
@@ -163,6 +173,7 @@ public:
 			playback->texture->set_image(Image::create_empty(size.width, size.height, false, Image::FORMAT_RGBA8));
 		}
 		playback->length = length;
+		playback->freed_by_update = frees_with_first_picture ? freed_player : nullptr;
 		playback->is_length_known = is_length_known;
 		playback->late_updates = late_updates;
 		playback->set_tone(side);
@@ -1554,6 +1565,74 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlaylist][VideoStreamPlayer] REQ-25 A h
 			CHECK(ObjectDB::get_instance(player_id) == nullptr);
 			CHECK(freed_calls == 1);
 			CHECK(freeable.signal_errors == (way == FREED_AFTER_LEAVE ? 0 : 1)); // The engine advises against it, by its own error.
+		}
+	}
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlaylist][VideoStreamPlayer] REQ-25 A film frees the player while it is opened") {
+	enum {
+		OPENED_BY_STREAM,
+		OPENED_BY_PLAY,
+		OPENED_BY_TRANSITION,
+		OPENED_BY_NEXT,
+		OPENED_BY_RESTART,
+		OPENED_BY_STOP_OF_FADE,
+		OPENED_MAX,
+	};
+	for (int way = OPENED_BY_STREAM; way < OPENED_MAX; way++) {
+		for (const bool with_first_picture : { false, true }) {
+			if (way == OPENED_BY_STREAM && with_first_picture) {
+				continue; // `set_stream()` asks for no picture.
+			}
+			CAPTURE(way);
+			CAPTURE(with_first_picture);
+			FreeableVideoPlayer freeable;
+			VideoStreamPlayer *player = freeable.node;
+			const ObjectID player_id = player->get_instance_id();
+			const Ref<Film> film = make_film();
+			const Ref<Film> old_film = way == OPENED_BY_RESTART ? film : make_film();
+			film->frees_with_first_picture = with_first_picture;
+			Ref<VideoStreamPlaylist> list;
+			list.instantiate();
+			list->add_stream(old_film);
+			list->add_stream(film);
+			if (way != OPENED_BY_PLAY) {
+				player->set_stream(list);
+				player->play();
+			}
+
+			switch (way) {
+				case OPENED_BY_STREAM: {
+					film->freed_player = &freeable;
+					player->set_stream(film);
+				} break;
+				case OPENED_BY_PLAY: {
+					list->remove_stream(0);
+					player->set_stream(list);
+					film->freed_player = &freeable;
+					player->play();
+				} break;
+				case OPENED_BY_TRANSITION: {
+					film->freed_player = &freeable;
+					player->transition_to(film);
+				} break;
+				case OPENED_BY_NEXT: {
+					film->freed_player = &freeable;
+					player->play_next_track();
+				} break;
+				case OPENED_BY_RESTART: {
+					film->freed_player = &freeable;
+					player->restart_track();
+				} break;
+				case OPENED_BY_STOP_OF_FADE: { // Behind the color, the film is opened a second time.
+					player->transition_to(film, make_transition(VideoStreamTransition::MODE_FADE_OUT_IN, 0.5f));
+					film->freed_player = &freeable;
+					player->stop();
+				} break;
+			}
+			CHECK(ObjectDB::get_instance(player_id) == nullptr);
+			CHECK(freeable.signal_errors == 0);
+			CHECK(film->playback->get_reference_count() == 1); // Nobody else holds the opened film.
 		}
 	}
 }

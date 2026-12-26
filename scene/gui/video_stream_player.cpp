@@ -477,7 +477,12 @@ void VideoStreamPlayer::set_stream(const Ref<VideoStream> &p_stream) {
 	track->playback.unref();
 	if (track->stream.is_valid()) {
 		track->stream->set_audio_track(audio_track);
-		track->playback = track->stream->instantiate_playback();
+		const Ref<VideoStreamPlayback> new_playback = new_stream->instantiate_playback();
+		if (_is_freed(player_id)) { // By a script of its format.
+			AudioServer::get_singleton()->unlock();
+			return;
+		}
+		track->playback = new_playback;
 	}
 	AudioServer::get_singleton()->unlock();
 
@@ -537,7 +542,12 @@ void VideoStreamPlayer::_play(bool p_new_start) {
 		return;
 	}
 	AudioServer::get_singleton()->set_mix_callback_state(_mix_audios, this, true);
-	track->playback->play();
+	const ObjectID player_id = get_instance_id();
+	const Ref<VideoStreamPlayback> playback = track->playback;
+	playback->play();
+	if (_is_freed(player_id)) { // By a script of its format.
+		return;
+	}
 	_update_mixing(track);
 	_set_film_processing(true);
 	track->first_frame = true;
@@ -640,12 +650,16 @@ void VideoStreamPlayer::_prepare_film(VideoTrack *p_track, double p_step) {
 	const Ref<VideoStreamPlayback> playback = p_track->playback;
 	const Ref<Texture2D> image_texture = Ref<ImageTexture>(playback->get_texture());
 	const Callable arrived = callable_mp(this, &VideoStreamPlayer::_picture_arrived);
+	const ObjectID player_id = get_instance_id();
 
 	picture_arrived = image_texture.is_null(); // Only an ImageTexture reports its pictures.
 	if (image_texture.is_valid()) {
 		image_texture->connect_changed(arrived);
 	}
 	playback->update(p_step);
+	if (_is_freed(player_id)) {
+		return; // The connection is gone with the player.
+	}
 	if (image_texture.is_valid()) {
 		image_texture->disconnect_changed(arrived);
 	}
@@ -660,9 +674,14 @@ VideoStreamPlayer::VideoTrack *VideoStreamPlayer::_open_film(const VideoFilm &p_
 	VideoTrack *new_track = memnew(VideoTrack);
 	const VideoFilm film = p_film; // A script of a format may free the original.
 	*static_cast<VideoFilm *>(new_track) = film;
+	const ObjectID player_id = get_instance_id(); // A script of a format may even free the player.
 	if (new_track->stream.is_valid()) { // Null: an empty entry of a playlist.
 		new_track->stream->set_audio_track(audio_track);
 		new_track->playback = new_track->stream->instantiate_playback();
+		if (_is_freed(player_id)) {
+			_drop_opened_track(new_track);
+			return nullptr;
+		}
 	}
 
 	bool is_open = false;
@@ -670,7 +689,13 @@ VideoStreamPlayer::VideoTrack *VideoStreamPlayer::_open_film(const VideoFilm &p_
 		_set_up_sound(new_track);
 		new_track->playback->set_paused(false);
 		new_track->playback->play();
-		_prepare_film(new_track, 0.0);
+		if (!_is_freed(player_id)) {
+			_prepare_film(new_track, 0.0);
+		}
+		if (_is_freed(player_id)) {
+			_drop_opened_track(new_track);
+			return nullptr;
+		}
 		const Ref<Texture2D> new_texture = new_track->playback->get_texture();
 		is_open = new_texture.is_valid() && new_texture->get_width() > 0 && new_texture->get_height() > 0;
 	}
@@ -691,8 +716,12 @@ VideoStreamPlayer::VideoTrack *VideoStreamPlayer::_open_film(const VideoFilm &p_
 
 // Opens the film that waits. Returns false if a script of its format changed the player.
 bool VideoStreamPlayer::_open_next_film() {
+	const ObjectID player_id = get_instance_id();
 	const uint32_t id = change_id;
 	VideoTrack *new_track = _open_film(change->next_film);
+	if (_is_freed(player_id)) {
+		return false;
+	}
 	if (id == change_id) {
 		change->next_track = new_track;
 		return true;
@@ -714,6 +743,12 @@ void VideoStreamPlayer::_close_playback(VideoTrack *p_track) {
 }
 
 // Null is allowed: a film that could not be opened.
+// For a film that never was in the player, because the player was freed while it was opened.
+void VideoStreamPlayer::_drop_opened_track(VideoTrack *p_track) {
+	_close_playback(p_track);
+	memdelete(p_track);
+}
+
 void VideoStreamPlayer::_close_track(VideoTrack *p_track) {
 	if (p_track == nullptr) {
 		return;
@@ -792,6 +827,7 @@ bool VideoStreamPlayer::_transition_to(const Ref<VideoStream> &p_stream, const R
 
 	const bool nothing_plays = change != nullptr ? change->from_nothing && !change->is_started : !is_playing();
 
+	const ObjectID player_id = get_instance_id();
 	const uint32_t id = change_id;
 	VideoTrack *new_track = nullptr;
 	const Ref<VideoStreamPlaylist> new_list = new_stream;
@@ -804,6 +840,9 @@ bool VideoStreamPlayer::_transition_to(const Ref<VideoStream> &p_stream, const R
 		VideoFilm new_film;
 		new_film.stream = new_stream;
 		new_track = _open_film(new_film);
+	}
+	if (_is_freed(player_id)) {
+		return;
 	}
 	if (new_track == nullptr || id != change_id || !is_inside_tree()) { // The film is broken, or a script of its format changed the player.
 		_close_track(new_track);
@@ -1108,7 +1147,7 @@ void VideoStreamPlayer::_process_change(double p_step) {
 		}
 	} else if (!change->next_track->has_picture) {
 		_prepare_film(change->next_track, p_step);
-		if (id != change_id) {
+		if (_is_freed(player_id) || id != change_id) {
 			return;
 		}
 	}
@@ -1214,7 +1253,7 @@ bool VideoStreamPlayer::_end_change() {
 	}
 	if (!change->is_started && !change->backwards) {
 		if (change->next_track == nullptr && !_open_next_film()) {
-			return false;
+			return false; // Also if the player was freed.
 		}
 		if (change->next_track != nullptr) {
 			const ObjectID player_id = get_instance_id();
@@ -1287,6 +1326,7 @@ void VideoStreamPlayer::_finish_list() {
 // Opens the film of the run. One that cannot be opened is passed over in the given direction, with one error, also if a random
 // order leads to it again. Returns null if no film is left, or if the way leads to `p_current_index`.
 VideoStreamPlayer::VideoTrack *VideoStreamPlayer::_open_list_film(VideoListRun &r_run, int p_direction, int p_current_index) {
+	const ObjectID player_id = get_instance_id();
 	const uint32_t id = change_id;
 	HashSet<int> failed;
 	// Two rounds have every film, wherever they start. The limit is for a script that edits the list all the time.
@@ -1303,7 +1343,7 @@ VideoStreamPlayer::VideoTrack *VideoStreamPlayer::_open_list_film(VideoListRun &
 		film.index = r_run.get_index();
 		film.films = r_run.get_films();
 		VideoTrack *new_track = _open_film(film);
-		if (new_track != nullptr || id != change_id) {
+		if (new_track != nullptr || _is_freed(player_id) || id != change_id) {
 			return new_track;
 		}
 		failed.insert(film.index);
@@ -1322,6 +1362,9 @@ void VideoStreamPlayer::_start_list(int p_index) {
 	new_run.start(track->playlist, p_index);
 	const uint32_t id = change_id;
 	VideoTrack *new_track = _open_list_film(new_run, 1);
+	if (_is_freed(player_id)) {
+		return;
+	}
 	if (id != change_id || !is_inside_tree()) {
 		_close_track(new_track);
 		return;
@@ -1419,8 +1462,12 @@ void VideoStreamPlayer::_process_list() {
 		}
 		plan->is_open = true;
 		const uint32_t id = change_id;
+		const ObjectID player_id = get_instance_id();
 		const VideoPlan *opened_plan = plan;
 		VideoTrack *new_track = _open_list_film(plan->run, 1);
+		if (_is_freed(player_id)) {
+			return;
+		}
 		if (id != change_id || plan != opened_plan) { // A script of its format changed the player.
 			_close_track(new_track);
 			return;
@@ -1477,11 +1524,15 @@ void VideoStreamPlayer::_change_to(VideoTrack *p_new_track, const Ref<VideoStrea
 void VideoStreamPlayer::_go_to(VideoListRun &r_new_run, int p_direction, bool p_is_end) {
 	run->follow_edits();
 	const int current_index = run->get_index();
+	const ObjectID player_id = get_instance_id();
 	const uint32_t id = change_id;
 	VideoTrack *new_track = nullptr;
 	if (r_new_run.get_index() != current_index) {
 		_drop_plan();
 		new_track = _open_list_film(r_new_run, p_direction, current_index);
+		if (_is_freed(player_id)) {
+			return;
+		}
 		if (id != change_id || !is_inside_tree()) {
 			_close_track(new_track);
 			return;
@@ -1573,8 +1624,12 @@ void VideoStreamPlayer::restart_track() {
 		return; // The film that comes in has not started yet.
 	}
 
+	const ObjectID player_id = get_instance_id();
 	const uint32_t id = change_id;
 	VideoTrack *new_track = _open_film(*track);
+	if (_is_freed(player_id)) {
+		return;
+	}
 	if (new_track == nullptr || id != change_id || !is_inside_tree()) {
 		_close_track(new_track);
 		return;
