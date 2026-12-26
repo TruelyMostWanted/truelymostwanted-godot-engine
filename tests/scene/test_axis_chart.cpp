@@ -37,7 +37,9 @@ TEST_FORCE_LINK(test_axis_chart)
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/gui/axis_chart.h"
+#include "scene/gui/bar_chart.h"
 #include "scene/gui/chart_ticks.h"
+#include "scene/resources/packed_scene.h"
 #include "tests/scene/test_chart.h"
 #include "tests/test_tools.h"
 
@@ -174,6 +176,27 @@ TEST_CASE("[SceneTree][Chart][AxisChart] The axes are there from the start, neve
 	CHECK(other->get_y().max >= 2000);
 	CHECK(chart->get_y().max < 10);
 	memdelete(other);
+	memdelete(chart);
+}
+
+TEST_CASE("[SceneTree][Chart][AxisChart] No axis is a default value, and a changed one is saved") {
+	for (const char *chart_class : { "BarChart", "LineChart", "LineChartEdit", "ScatterChart", "RadarChart" }) {
+		const StringName property = String(chart_class) == "RadarChart" ? "value_axis" : "x_axis";
+		bool valid = false;
+		const Variant value = ClassDB::class_get_default_property_value(chart_class, property, &valid);
+		CHECK(valid);
+		CHECK(value.get_validated_object() == nullptr);
+	}
+
+	BarChart *chart = memnew(BarChart);
+	chart->get_y_axis()->set_title("Points");
+	Ref<PackedScene> scene;
+	scene.instantiate();
+	CHECK(scene->pack(chart) == OK);
+	BarChart *copy = Object::cast_to<BarChart>(scene->instantiate());
+	REQUIRE(copy);
+	CHECK(copy->get_y_axis()->get_title() == "Points");
+	memdelete(copy);
 	memdelete(chart);
 }
 

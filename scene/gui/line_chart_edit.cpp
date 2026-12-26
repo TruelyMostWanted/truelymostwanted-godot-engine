@@ -729,6 +729,10 @@ void LineChartEdit::remove_selected_point() {
 }
 
 void LineChartEdit::_bind_methods() {
+	// The constructor makes the axes: without this, ClassDB would take one of them as the default value.
+	ADD_PROPERTY_DEFAULT("x_axis", Ref<ChartAxis>());
+	ADD_PROPERTY_DEFAULT("y_axis", Ref<ChartAxis>());
+
 	ClassDB::bind_method(D_METHOD("set_editable", "editable"), &LineChartEdit::set_editable);
 	ClassDB::bind_method(D_METHOD("is_editable"), &LineChartEdit::is_editable);
 	ClassDB::bind_method(D_METHOD("set_edited_series", "edited_series"), &LineChartEdit::set_edited_series);

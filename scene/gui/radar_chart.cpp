@@ -506,6 +506,9 @@ Vector2 RadarChart::chart_to_local(int p_axis, double p_value) const {
 }
 
 void RadarChart::_bind_methods() {
+	// The constructor makes the axis: without this, ClassDB would take it as the default value.
+	ADD_PROPERTY_DEFAULT("value_axis", Ref<ChartAxis>());
+
 	ClassDB::bind_method(D_METHOD("set_axis_titles", "axis_titles"), &RadarChart::set_axis_titles);
 	ClassDB::bind_method(D_METHOD("get_axis_titles"), &RadarChart::get_axis_titles);
 	ClassDB::bind_method(D_METHOD("set_value_axis", "value_axis"), &RadarChart::set_value_axis);

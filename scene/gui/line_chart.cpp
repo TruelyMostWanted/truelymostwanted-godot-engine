@@ -573,6 +573,10 @@ void LineChart::set_filled(bool p_filled) {
 }
 
 void LineChart::_bind_methods() {
+	// The constructor makes the axes: without this, ClassDB would take one of them as the default value.
+	ADD_PROPERTY_DEFAULT("x_axis", Ref<ChartAxis>());
+	ADD_PROPERTY_DEFAULT("y_axis", Ref<ChartAxis>());
+
 	ClassDB::bind_method(D_METHOD("set_filled", "filled"), &LineChart::set_filled);
 	ClassDB::bind_method(D_METHOD("is_filled"), &LineChart::is_filled);
 

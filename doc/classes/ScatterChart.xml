@@ -43,10 +43,6 @@
 	<tutorials>
 		<link title="Charts">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Charts</link>
 	</tutorials>
-	<members>
-		<member name="x_axis" type="ChartAxis" setter="set_x_axis" getter="get_x_axis" overrides="AxisChart" />
-		<member name="y_axis" type="ChartAxis" setter="set_y_axis" getter="get_y_axis" overrides="AxisChart" />
-	</members>
 	<theme_items>
 		<theme_item name="marker_opacity" data_type="constant" type="int" default="70">
 			How strongly a marker is drawn, in percent from 0 to 100. Outside counts as the nearest end.

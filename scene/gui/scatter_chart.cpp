@@ -228,5 +228,9 @@ PackedStringArray ScatterChart::get_configuration_warnings() const {
 }
 
 void ScatterChart::_bind_methods() {
+	// The constructor makes the axes: without this, ClassDB would take one of them as the default value.
+	ADD_PROPERTY_DEFAULT("x_axis", Ref<ChartAxis>());
+	ADD_PROPERTY_DEFAULT("y_axis", Ref<ChartAxis>());
+
 	BIND_THEME_ITEM(Theme::DATA_TYPE_CONSTANT, ScatterChart, marker_opacity);
 }
