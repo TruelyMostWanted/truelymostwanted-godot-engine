@@ -1,0 +1,65 @@
+name: "Requirements"
+description: "What must be true when the feature is finished, each with its proof. Approved with the Documentation."
+title: "REQUIREMENTS ✅ Collect the requirements of "
+labels: ["plan: requirements"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write short, simple and direct: bullet points, no filler, one thread from top to bottom.
+        Everything in `<...>` is a placeholder: replace it or delete the line.
+        Exactly these five sections. A new or changed case is a new or changed row UNIT-x / PLAY-x, never a bullet more.
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: "Goal"
+      description: "What the feature has to pass, 3 to 6 bullets. A requirement is referred to by its name; expected values come from here, never from the code."
+      value: |
+        - <What must work when it is finished.>
+    validations:
+      required: true
+
+  - type: textarea
+    id: use-cases
+    attributes:
+      label: "Use Cases"
+      description: "Who uses it, in which game situation. 3 to 8 bullets."
+      value: |
+        - <who uses it, in which game situation: one line each>
+    validations:
+      required: true
+
+  - type: textarea
+    id: edge-cases
+    attributes:
+      label: "Edge Cases"
+      description: "Only the most important ones, 3 to 8 bullets; each names the requirement that says it. Every case is a row below."
+      value: |
+        - <empty, zero, negative, very large, twice, wrong order, missing file, freed node, paused, web, wrong use: what happens, and the name of the requirement that says it>
+    validations:
+      required: true
+
+  - type: textarea
+    id: unit
+    attributes:
+      label: "Unit Tests (Functional Tests)"
+      description: "What can break and a test can show."
+      value: |
+        | ID | Name | Description |
+        |---|---|---|
+        | UNIT-0 | <snake_case, says what is checked: fastest_lap_check> | <one plain sentence that can be proven by a test, with its value; only what can break> |
+    validations:
+      required: true
+
+  - type: textarea
+    id: play
+    attributes:
+      label: "Playtests (UI/UX and In-Game Experience)"
+      description: "What a playtest or a look proves."
+      value: |
+        | ID | Name | Description |
+        |---|---|---|
+        | PLAY-0 | <snake_case: best_lap_visible_check> | <one plain sentence a playtest or a look proves; a target that is measured stands here with its number, performance and look too> |
+    validations:
+      required: true

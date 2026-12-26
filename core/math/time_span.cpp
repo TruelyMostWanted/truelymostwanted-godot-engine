@@ -208,6 +208,22 @@ TimeSpan TimeSpan::from_text(const String &p_text) {
 	return from_microseconds(negative ? _time_span_limit(-rough, 0 - wrapped) : _time_span_limit(rough, wrapped));
 }
 
+bool TimeSpan::try_from_text(const String &p_text, TimeSpan &r_span) {
+	bool negative = false;
+	uint64_t days = 0;
+	uint64_t rest = 0;
+	if (!_time_span_parse(p_text.strip_edges(), negative, days, rest)) {
+		return false;
+	}
+	const uint64_t limit = uint64_t(INT64_MAX) + (negative ? 1 : 0);
+	if (days > (limit - rest) / uint64_t(TIME_SPAN_DAY)) {
+		return false;
+	}
+	const uint64_t magnitude = days * uint64_t(TIME_SPAN_DAY) + rest;
+	r_span = from_microseconds(int64_t(negative ? 0 - magnitude : magnitude));
+	return true;
+}
+
 int64_t TimeSpan::get_days() const {
 	return total_microseconds / TIME_SPAN_DAY;
 }
