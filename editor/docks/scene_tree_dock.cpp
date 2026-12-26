@@ -1675,6 +1675,7 @@ void SceneTreeDock::_perform_property_drop(Node *p_node, const String &p_propert
 	undo_redo->create_action(vformat(TTR("Set %s"), p_property));
 	undo_redo->add_do_property(p_node, p_property, p_res);
 	undo_redo->add_undo_property(p_node, p_property, p_node->get(p_property));
+	editor_data->call_property_undo_callbacks(p_node, p_property, p_res);
 	undo_redo->commit_action();
 }
 

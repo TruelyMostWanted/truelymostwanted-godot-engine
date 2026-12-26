@@ -1,13 +1,21 @@
 name: "Docs"
 description: "The class pages and the guide, written before the code. This issue only links them."
-title: "DOCS 📚 Document "
-labels: ["type: docs"]
+title: "DOCS 📄 Document "
+labels: ["plan: docs"]
 body:
   - type: markdown
     attributes:
       value: |
         Write short, simple and direct: bullet points, no filler, one thread from top to bottom.
         Everything in `<...>` is a placeholder: replace it or delete the line.
+
+  - type: textarea
+    id: before-you-approve
+    attributes:
+      label: "Before you approve"
+      description: "Filled by `issues/plan.py finish`: what the person needs to decide, linked. Leave it as it is."
+      value: |
+        - Filled when the whole plan is finished.
 
   - type: textarea
     id: goal
@@ -22,9 +30,9 @@ body:
     id: mockup
     attributes:
       label: "Mockup"
-      description: "The MOCKUP the guide shows, or: no screen."
+      description: "The MOCKUP of the feature, or: no screen. It is drawn after these pages: not there yet, say `follows`; the ui-ux-designer puts its link here."
       value: |
-        - <#N, or: no screen>
+        - <#N, follows, or: no screen>
     validations:
       required: true
 
@@ -54,6 +62,7 @@ body:
       label: "Checklist"
       value: |
         - [ ] Class page of every class: every public name with its signature, behavior on invalid input, an example per requirement
+        - [ ] Class pages: the first sentence says what the class is, `Not to be confused with` names every similar class, function or Godot name
         - [ ] Guide: the user's way step by step, examples in GDScript and C#
         - [ ] The guide uses only names that stand on the class pages
         - [ ] Every requirement a user sees has a step in the guide
