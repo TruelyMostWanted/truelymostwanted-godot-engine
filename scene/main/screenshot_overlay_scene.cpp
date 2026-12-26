@@ -39,6 +39,7 @@
 #include "scene/main/viewport.h"
 #include "scene/main/window.h"
 #include "scene/resources/image_texture.h"
+#include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server.h"
 
 #ifndef _3D_DISABLED
@@ -94,6 +95,26 @@ public:
 		}
 	}
 };
+
+// The picture of the viewport for a picture of the format `p_format`. `Viewport.get_texture().get_image()` takes the alpha
+// of a viewport that is not transparent away. A picture with alpha needs it back, so that both conversions are for nothing.
+static Ref<Image> get_viewport_picture(const Viewport *p_viewport, Image::Format p_format) {
+	const Ref<ViewportTexture> texture = p_viewport->get_texture();
+	RenderingDevice *device = RenderingDevice::get_singleton(); // The Compatibility renderer has none.
+	if (p_format == Image::FORMAT_RGB8 || p_viewport->has_transparent_background() || device == nullptr || !RenderingServer::get_singleton()->is_on_render_thread()) {
+		return texture->get_image();
+	}
+	Vector<uint8_t> data = device->texture_get_data(RenderingServer::get_singleton()->texture_get_rd_texture(texture->get_rid()), 0);
+	const int64_t pixel_count = int64_t(texture->get_width()) * texture->get_height();
+	if (data.size() != pixel_count * 4) {
+		return texture->get_image();
+	}
+	uint8_t *pixels = data.ptrw();
+	for (int64_t i = 0; i < pixel_count; i++) {
+		pixels[i * 4 + 3] = 255; // A material of the scene can write any alpha.
+	}
+	return Image::create_from_data(texture->get_width(), texture->get_height(), false, Image::FORMAT_RGBA8, data);
+}
 
 bool ScreenshotOverlayScene::is_usable_root(const Node *p_root) {
 	return Object::cast_to<Control>(p_root) || Object::cast_to<Node2D>(p_root);
@@ -191,7 +212,7 @@ bool ScreenshotOverlayScene::draw(const Ref<Image> &p_image, Node *p_root) {
 			const RestingViewports resting_viewports(tree, viewport);
 			RenderingServer::get_singleton()->draw(false);
 		}
-		result = viewport->get_texture()->get_image();
+		result = get_viewport_picture(viewport, p_image->get_format());
 
 		tree->set_hidden_viewport_inside_tree(viewport, false);
 		memdelete(viewport);
@@ -215,8 +236,9 @@ bool ScreenshotOverlayScene::draw(const Ref<Image> &p_image, Node *p_root) {
 		}
 	}
 	result->convert(p_image->get_format());
-	p_image->blit_rect(result, Rect2i(Point2i(), image_size), Point2i());
-	if (p_image->has_mipmaps()) {
+	const bool has_mipmaps = p_image->has_mipmaps();
+	p_image->set_data(image_size.x, image_size.y, false, result->get_format(), result->get_data()); // Shares the pixels.
+	if (has_mipmaps) {
 		p_image->generate_mipmaps();
 	}
 	return true;
