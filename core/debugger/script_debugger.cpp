@@ -31,6 +31,7 @@
 #include "script_debugger.h"
 
 #include "core/debugger/engine_debugger.h"
+#include "core/os/os.h"
 
 thread_local Vector<ScriptDebugger::StackInfo> ScriptDebugger::error_stack_info;
 
@@ -87,7 +88,9 @@ bool ScriptDebugger::is_ignoring_error_breaks() {
 void ScriptDebugger::debug(ScriptLanguage *p_lang, bool p_can_continue, bool p_is_error_breakpoint) {
 	ScriptLanguage *prev = break_lang;
 	break_lang = p_lang;
+	const uint64_t begin_usec = OS::get_singleton()->get_ticks_usec();
 	EngineDebugger::get_singleton()->debug(p_can_continue, p_is_error_breakpoint);
+	break_usec.add(OS::get_singleton()->get_ticks_usec() - begin_usec);
 	break_lang = prev;
 }
 

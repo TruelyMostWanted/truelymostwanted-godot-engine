@@ -5,6 +5,7 @@
 	</brief_description>
 	<description>
 		One call takes a screenshot of the main window and saves it to [member ProjectSettings.display/screenshots/folder] with the file name pattern [member ProjectSettings.display/screenshots/file_name] in [member ProjectSettings.display/screenshots/format]. No screenshot is overwritten. [method capture_viewport] and [method capture_screen] return the [Image] without saving it, for example to show a preview first. [ClipRecorderServer] saves its clips in the same folder, named with the same placeholders.
+		If [member ScreenshotOverlayServer.enabled] is [code]true[/code], [method take_screenshot] and [method take_screen_screenshot] write info lines, such as version, date and level, into the picture. The lines and the file name show the same second. If the lines cannot be drawn, there is an error or a warning, and the picture is saved without them.
 		[codeblocks]
 		[gdscript]
 		func _unhandled_input(event):
@@ -60,14 +61,14 @@
 			<return type="String" />
 			<param index="0" name="screen" type="int" default="-4" />
 			<description>
-				Captures the screen [param screen] with [method capture_screen] and saves it with [method save_screenshot]. Returns the path, or an empty string.
+				Captures the screen [param screen] with [method capture_screen], adds the lines of [ScreenshotOverlayServer] if they are switched on, and saves it with [method save_screenshot]. Returns the path, or an empty string.
 			</description>
 		</method>
 		<method name="take_screenshot">
 			<return type="String" />
 			<param index="0" name="viewport" type="Viewport" default="null" />
 			<description>
-				Captures [param viewport] (the main window if [code]null[/code]) with [method capture_viewport] and saves it with [method save_screenshot]. Returns the path, or an empty string.
+				Captures [param viewport] (the main window if [code]null[/code]) with [method capture_viewport], adds the lines of [ScreenshotOverlayServer] if they are switched on, and saves it with [method save_screenshot]. Returns the path, or an empty string.
 			</description>
 		</method>
 	</methods>
@@ -76,7 +77,7 @@
 			<param index="0" name="path" type="String" />
 			<param index="1" name="image" type="Image" />
 			<description>
-				Emitted after a screenshot was saved to [param path]. [param image] is the saved image, for example for a thumbnail.
+				Emitted after a screenshot was saved to [param path]. [param image] is the saved image, with the lines of [ScreenshotOverlayServer] if it has some, for example for a thumbnail.
 			</description>
 		</signal>
 	</signals>

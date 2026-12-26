@@ -17,6 +17,17 @@
             android:exported="false"
             />
 
+        <!-- Switched on while a message of DeviceNotificationServer is planned -->
+        <receiver
+            android:name=".notifications.GodotDeviceNotificationReceiver"
+            android:enabled="false"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

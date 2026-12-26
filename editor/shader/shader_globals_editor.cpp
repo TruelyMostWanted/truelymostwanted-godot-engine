@@ -39,6 +39,7 @@
 #include "scene/gui/label.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/margin_container.h"
+#include "servers/color_tokens/color_token_server.h"
 #include "servers/rendering/rendering_server.h"
 #include "servers/rendering/shader_language.h"
 
@@ -137,6 +138,9 @@ protected:
 		Vector<StringName> variables;
 		variables = RS::get_singleton()->global_shader_parameter_get_list();
 		for (int i = 0; i < variables.size(); i++) {
+			if (ColorTokenServer::get_singleton()->has_shader_parameter(variables[i])) {
+				continue; // Truely (#938): color tokens are edited in their own place.
+			}
 			PropertyInfo pinfo;
 			pinfo.name = variables[i];
 

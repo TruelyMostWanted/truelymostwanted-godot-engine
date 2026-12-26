@@ -32,6 +32,7 @@
 
 #include "android_input_handler.h"
 #include "api/java_class_wrapper.h"
+#include "device_notifications_android.h"
 #include "dir_access_jandroid.h"
 #include "display_server_android.h"
 #include "file_access_android.h"
@@ -127,6 +128,7 @@ static void _terminate(JNIEnv *env, bool p_restart = false) {
 	}
 
 	TTS_Android::terminate();
+	DeviceNotificationsAndroid::terminate();
 	FileAccessAndroid::terminate();
 	DirAccessJAndroid::terminate();
 	FileAccessFilesystemJAndroid::terminate();
@@ -198,7 +200,7 @@ JNIEXPORT void JNICALL Java_org_godotengine_godot_GodotLib_ondestroy(JNIEnv *env
 	_terminate(env, false);
 }
 
-JNIEXPORT jboolean JNICALL Java_org_godotengine_godot_GodotLib_setup(JNIEnv *env, jclass clazz, jobjectArray p_cmdline, jobject p_godot_tts) {
+JNIEXPORT jboolean JNICALL Java_org_godotengine_godot_GodotLib_setup(JNIEnv *env, jclass clazz, jobjectArray p_cmdline, jobject p_godot_tts, jobject p_device_notifications) {
 	setup_android_thread();
 
 	const char **cmdline = nullptr;
@@ -243,6 +245,7 @@ JNIEXPORT jboolean JNICALL Java_org_godotengine_godot_GodotLib_setup(JNIEnv *env
 	set_current_thread_safe_for_nodes(false);
 
 	TTS_Android::setup(p_godot_tts);
+	DeviceNotificationsAndroid::setup(p_device_notifications);
 
 	java_class_wrapper = memnew(JavaClassWrapper);
 	return true;
@@ -294,6 +297,14 @@ JNIEXPORT void JNICALL Java_org_godotengine_godot_GodotLib_back(JNIEnv *env, jcl
 
 JNIEXPORT void JNICALL Java_org_godotengine_godot_GodotLib_ttsCallback(JNIEnv *env, jclass clazz, jint event, jlong id, jint pos) {
 	TTS_Android::_java_utterance_callback(event, id, pos);
+}
+
+JNIEXPORT void JNICALL Java_org_godotengine_godot_GodotLib_deviceNotificationOpened(JNIEnv *env, jclass clazz, jstring p_id) {
+	DeviceNotificationsAndroid::java_opened(env, p_id);
+}
+
+JNIEXPORT void JNICALL Java_org_godotengine_godot_GodotLib_deviceNotificationPermissionAnswered(JNIEnv *env, jclass clazz, jboolean p_granted) {
+	DeviceNotificationsAndroid::java_permission_answered(p_granted);
 }
 
 JNIEXPORT jboolean JNICALL Java_org_godotengine_godot_GodotLib_createAccessKitAdapter(JNIEnv *env, jclass clazz, jlong p_window_id) {

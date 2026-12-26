@@ -260,6 +260,10 @@ void RemoteDebugger::flush_output() {
 	flushing = false;
 }
 
+bool RemoteDebugger::can_send_message() {
+	return !is_peer_connected() || peer->can_put_message();
+}
+
 void RemoteDebugger::send_message(const String &p_message, const Array &p_args) {
 	MutexLock lock(mutex);
 	if (is_peer_connected()) {

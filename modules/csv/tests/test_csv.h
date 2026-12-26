@@ -38,13 +38,17 @@
 
 #include "core/config/project_settings.h"
 #include "core/io/data_layout.h"
+#include "core/io/data_mapper.h"
 #include "core/io/data_table.h"
 #include "core/io/data_table_reader.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/io/text_file.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/variant/variant_internal.h"
+#include "tests/core/io/test_data_time_item.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -104,12 +108,230 @@ public:
 	PackedStringArray get_tags() const { return tags; }
 };
 
+// An object inside a record and a list of objects inside a record, each with a date.
+class CsvEvent : public RefCounted {
+	GDCLASS(CsvEvent, RefCounted);
+
+	String title;
+	Ref<DataTimeItem> item;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_title", "value"), &CsvEvent::set_title);
+		ClassDB::bind_method(D_METHOD("get_title"), &CsvEvent::get_title);
+		ClassDB::bind_method(D_METHOD("set_item", "value"), &CsvEvent::set_item);
+		ClassDB::bind_method(D_METHOD("get_item"), &CsvEvent::get_item);
+		ADD_PROPERTY(PropertyInfo(Variant::STRING, "title"), "set_title", "get_title");
+		ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "item", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT, "DataTimeItem"), "set_item", "get_item");
+	}
+
+public:
+	void set_title(const String &p_value) { title = p_value; }
+	String get_title() const { return title; }
+	void set_item(const Ref<DataTimeItem> &p_value) { item = p_value; }
+	Ref<DataTimeItem> get_item() const { return item; }
+};
+
+class CsvSchedule : public RefCounted {
+	GDCLASS(CsvSchedule, RefCounted);
+
+	String title;
+	TypedArray<DataTimeItem> items;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_title", "value"), &CsvSchedule::set_title);
+		ClassDB::bind_method(D_METHOD("get_title"), &CsvSchedule::get_title);
+		ClassDB::bind_method(D_METHOD("set_items", "value"), &CsvSchedule::set_items);
+		ClassDB::bind_method(D_METHOD("get_items"), &CsvSchedule::get_items);
+		ADD_PROPERTY(PropertyInfo(Variant::STRING, "title"), "set_title", "get_title");
+		ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "items", PROPERTY_HINT_ARRAY_TYPE, "DataTimeItem"), "set_items", "get_items");
+	}
+
+public:
+	void set_title(const String &p_value) { title = p_value; }
+	String get_title() const { return title; }
+	void set_items(const TypedArray<DataTimeItem> &p_value) { items = p_value; }
+	TypedArray<DataTimeItem> get_items() const { return items; }
+};
+
+// One typed list per element type that a DataLayout stores as a packed array, each with one value by default.
+class CsvLists : public RefCounted {
+	GDCLASS(CsvLists, RefCounted);
+
+public:
+	static constexpr int LIST_COUNT = 7;
+	static constexpr Variant::Type ELEMENT_TYPES[LIST_COUNT] = { Variant::STRING, Variant::INT, Variant::FLOAT, Variant::VECTOR2, Variant::VECTOR3, Variant::VECTOR4, Variant::COLOR };
+
+private:
+	int amount = 1; // Not a list: an object whose cells are all empty is read as null.
+	Array lists[LIST_COUNT];
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_amount", "value"), &CsvLists::set_amount);
+		ClassDB::bind_method(D_METHOD("get_amount"), &CsvLists::get_amount);
+		ClassDB::bind_method(D_METHOD("set_list", "index", "value"), &CsvLists::set_list);
+		ClassDB::bind_method(D_METHOD("get_list", "index"), &CsvLists::get_list);
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "amount"), "set_amount", "get_amount");
+		for (int i = 0; i < LIST_COUNT; i++) {
+			const String type_name = Variant::get_type_name(ELEMENT_TYPES[i]);
+			ADD_PROPERTYI(PropertyInfo(Variant::ARRAY, "list_" + type_name.to_lower(), PROPERTY_HINT_ARRAY_TYPE, type_name), "set_list", "get_list", i);
+		}
+	}
+
+public:
+	void set_amount(int p_value) { amount = p_value; }
+	int get_amount() const { return amount; }
+	void set_list(int p_index, const Array &p_value) { lists[p_index] = p_value; }
+	Array get_list(int p_index) const { return lists[p_index]; }
+
+	void clear_lists() {
+		for (int i = 0; i < LIST_COUNT; i++) {
+			lists[i].clear();
+		}
+	}
+
+	CsvLists() {
+		for (int i = 0; i < LIST_COUNT; i++) {
+			Variant element;
+			Callable::CallError call_error;
+			Variant::construct(ELEMENT_TYPES[i], element, nullptr, 0, call_error);
+			lists[i].set_typed(ELEMENT_TYPES[i], StringName(), Variant());
+			lists[i].push_back(element);
+		}
+	}
+};
+
+// The same record as an object inside a record and in a list of objects.
+class CsvListHolder : public RefCounted {
+	GDCLASS(CsvListHolder, RefCounted);
+
+	Ref<CsvLists> inner;
+	TypedArray<CsvLists> items;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_inner", "value"), &CsvListHolder::set_inner);
+		ClassDB::bind_method(D_METHOD("get_inner"), &CsvListHolder::get_inner);
+		ClassDB::bind_method(D_METHOD("set_items", "value"), &CsvListHolder::set_items);
+		ClassDB::bind_method(D_METHOD("get_items"), &CsvListHolder::get_items);
+		ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "inner", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT, "CsvLists"), "set_inner", "get_inner");
+		ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "items", PROPERTY_HINT_ARRAY_TYPE, "CsvLists"), "set_items", "get_items");
+	}
+
+public:
+	void set_inner(const Ref<CsvLists> &p_value) { inner = p_value; }
+	Ref<CsvLists> get_inner() const { return inner; }
+	void set_items(const TypedArray<CsvLists> &p_value) { items = p_value; }
+	TypedArray<CsvLists> get_items() const { return items; }
+};
+
+static void _check_empty_lists(const Ref<CsvLists> &p_record) {
+	REQUIRE(p_record.is_valid());
+	for (int i = 0; i < CsvLists::LIST_COUNT; i++) {
+		const Array list = p_record->get_list(i);
+		INFO(Variant::get_type_name(CsvLists::ELEMENT_TYPES[i]));
+		CHECK(list.is_empty());
+		CHECK(list.get_typed_builtin() == uint32_t(CsvLists::ELEMENT_TYPES[i]));
+	}
+}
+
+// Holds its list as a Variant, as a script does: two records that got the same list change together.
+class CsvReward : public RefCounted {
+	GDCLASS(CsvReward, RefCounted);
+
+	int gold = 5;
+	Variant tags = PackedStringArray({ "default" });
+	DateTime start_at = DateTime::from_unix_microseconds(1);
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_gold", "value"), &CsvReward::set_gold);
+		ClassDB::bind_method(D_METHOD("get_gold"), &CsvReward::get_gold);
+		ClassDB::bind_method(D_METHOD("set_tags", "value"), &CsvReward::set_tags);
+		ClassDB::bind_method(D_METHOD("get_tags"), &CsvReward::get_tags);
+		ClassDB::bind_method(D_METHOD("set_start_at", "value"), &CsvReward::set_start_at);
+		ClassDB::bind_method(D_METHOD("get_start_at"), &CsvReward::get_start_at);
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "gold"), "set_gold", "get_gold");
+		ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "tags"), "set_tags", "get_tags");
+		ADD_PROPERTY(PropertyInfo(Variant::DATE_TIME, "start_at"), "set_start_at", "get_start_at");
+	}
+
+public:
+	void set_gold(int p_value) { gold = p_value; }
+	int get_gold() const { return gold; }
+	void set_tags(const Variant &p_value) { tags = p_value; }
+	Variant get_tags() const { return tags; }
+	void set_start_at(const DateTime &p_value) { start_at = p_value; }
+	DateTime get_start_at() const { return start_at; }
+
+	void append_tag(const String &p_tag) { VariantInternal::get_string_array(&tags)->push_back(p_tag); }
+};
+
+class CsvQuest : public RefCounted {
+	GDCLASS(CsvQuest, RefCounted);
+
+	Ref<CsvReward> reward;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_reward", "value"), &CsvQuest::set_reward);
+		ClassDB::bind_method(D_METHOD("get_reward"), &CsvQuest::get_reward);
+		ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "reward", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT, "CsvReward"), "set_reward", "get_reward");
+	}
+
+public:
+	void set_reward(const Ref<CsvReward> &p_value) { reward = p_value; }
+	Ref<CsvReward> get_reward() const { return reward; }
+};
+
+class CsvQuestLog : public RefCounted {
+	GDCLASS(CsvQuestLog, RefCounted);
+
+	TypedArray<CsvReward> rewards;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_rewards", "value"), &CsvQuestLog::set_rewards);
+		ClassDB::bind_method(D_METHOD("get_rewards"), &CsvQuestLog::get_rewards);
+		ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "rewards", PROPERTY_HINT_ARRAY_TYPE, "CsvReward"), "set_rewards", "get_rewards");
+	}
+
+public:
+	void set_rewards(const TypedArray<CsvReward> &p_value) { rewards = p_value; }
+	TypedArray<CsvReward> get_rewards() const { return rewards; }
+};
+
+// A converter of CsvReward that keeps what it was called with.
+class CsvRewardConverter : public Object {
+	GDCLASS(CsvRewardConverter, Object);
+
+public:
+	Array calls;
+
+	Variant to_values(const Variant &p_object) { return Dictionary(); }
+	Variant from_values(const Variant &p_values) {
+		calls.push_back(p_values);
+		Ref<CsvReward> reward;
+		reward.instantiate();
+		return reward;
+	}
+};
+
 static void _register_test_classes() {
 	static bool registered = false;
 	if (!registered) {
 		registered = true;
 		GDREGISTER_CLASS(CsvItem);
 		GDREGISTER_CLASS(CsvTagged);
+		GDREGISTER_CLASS(CsvEvent);
+		GDREGISTER_CLASS(CsvSchedule);
+		GDREGISTER_CLASS(CsvLists);
+		GDREGISTER_CLASS(CsvListHolder);
+		GDREGISTER_CLASS(CsvReward);
+		GDREGISTER_CLASS(CsvQuest);
+		GDREGISTER_CLASS(CsvQuestLog);
 	}
 }
 
@@ -677,6 +899,176 @@ TEST_CASE("[CSV][DataTableReader] Typed cells give the same table as cells read 
 		CHECK_FALSE(tables[0]->has_cell(0, 5));
 	}
 	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[CSV] A TimeSpan and a DateTime of an object round-trip as text, an empty date stays empty") {
+	const String text = CSVSerializer::serialize(DataTimeItem::create_records());
+	CHECK(text == "wait,at\n04:00:00,2026-12-24T17:30:00Z\n-02:00:00,\n");
+	TypedArray<DataTimeItem> back;
+	CHECK(CSVDeserializer::deserialize_into(text, back) == OK);
+	CHECK(DataTimeItem::are_records(back));
+}
+
+TEST_CASE("[CSV] An empty DateTime of an object inside a record stays empty, an object without values stays null") {
+	_register_test_classes();
+	const TypedArray<DataTimeItem> items = DataTimeItem::create_records(); // Registers the class; the second date is empty.
+	Ref<CsvEvent> dateless;
+	dateless.instantiate();
+	dateless->set_title("market");
+	dateless->set_item(items[1]);
+	Ref<CsvEvent> without_item;
+	without_item.instantiate();
+	without_item->set_title("rest");
+	TypedArray<CsvEvent> events;
+	events.push_back(dateless);
+	events.push_back(without_item);
+
+	TypedArray<CsvEvent> back;
+	CHECK(CSVDeserializer::deserialize_into(CSVSerializer::serialize(events), back) == OK);
+	REQUIRE(back.size() == 2);
+	const Ref<DataTimeItem> item = Ref<CsvEvent>(back[0])->get_item();
+	REQUIRE(item.is_valid());
+	CHECK(item->get_wait() == TimeSpan::from_hours(-2));
+	CHECK(item->get_at().is_empty());
+	CHECK(Ref<CsvEvent>(back[1])->get_title() == "rest");
+	CHECK(Ref<CsvEvent>(back[1])->get_item().is_null());
+}
+
+TEST_CASE("[CSV] An empty DateTime in a list of objects stays empty, from tables and from files") {
+	_register_test_classes();
+	Ref<CsvSchedule> schedule;
+	schedule.instantiate();
+	schedule->set_title("winter");
+	schedule->set_items(DataTimeItem::create_records());
+	TypedArray<CsvSchedule> schedules;
+	schedules.push_back(schedule);
+
+	TypedArray<CsvSchedule> from_tables;
+	CHECK(CSVDeserializer::deserialize_tables_into(CSVSerializer::serialize_tables(schedules), from_tables) == OK);
+	REQUIRE(from_tables.size() == 1);
+	CHECK(DataTimeItem::are_records(Ref<CsvSchedule>(from_tables[0])->get_items()));
+
+	const String path = "user://csv_test_schedule.csv";
+	REQUIRE(CSVSerializer::serialize_to_file(path, schedules) == OK);
+	TypedArray<CsvSchedule> from_files;
+	CHECK(CSVDeserializer::deserialize_from_file_into(path, from_files) == OK);
+	DirAccess::remove_absolute(path);
+	DirAccess::remove_absolute("user://csv_test_schedule.items.csv");
+	REQUIRE(from_files.size() == 1);
+	CHECK(DataTimeItem::are_records(Ref<CsvSchedule>(from_files[0])->get_items()));
+}
+
+TEST_CASE("[CSV] An empty typed list loads again, flat, in an object inside a record and in a list of objects") {
+	_register_test_classes();
+	Ref<CsvLists> emptied;
+	emptied.instantiate();
+	emptied->clear_lists();
+
+	TypedArray<CsvLists> records;
+	records.push_back(emptied);
+	TypedArray<CsvLists> flat;
+	CHECK(CSVDeserializer::deserialize_into(CSVSerializer::serialize(records), flat) == OK);
+	REQUIRE(flat.size() == 1);
+	_check_empty_lists(flat[0]);
+
+	Ref<CsvListHolder> holder;
+	holder.instantiate();
+	holder->set_inner(emptied);
+	holder->set_items(records);
+	TypedArray<CsvListHolder> holders;
+	holders.push_back(holder);
+	TypedArray<CsvListHolder> back;
+	CHECK(CSVDeserializer::deserialize_tables_into(CSVSerializer::serialize_tables(holders), back) == OK);
+	REQUIRE(back.size() == 1);
+	const Ref<CsvListHolder> holder_back = back[0];
+	_check_empty_lists(holder_back->get_inner());
+	REQUIRE(holder_back->get_items().size() == 1);
+	_check_empty_lists(holder_back->get_items()[0]);
+}
+
+TEST_CASE("[CSV] Each record with an empty list gets a list of its own (#3071)") {
+	_register_test_classes();
+	TypedArray<CsvReward> rewards;
+	REQUIRE(CSVDeserializer::deserialize_into("gold,tags\n1,\n2,\n", rewards) == OK);
+	REQUIRE(rewards.size() == 2);
+	Ref<CsvReward>(rewards[0])->append_tag("x");
+	CHECK(PackedStringArray(Ref<CsvReward>(rewards[0])->get_tags()) == PackedStringArray({ "x" }));
+	CHECK(PackedStringArray(Ref<CsvReward>(rewards[1])->get_tags()).is_empty());
+
+	TypedArray<CsvQuest> quests;
+	REQUIRE(CSVDeserializer::deserialize_into("reward.gold,reward.tags\n1,\n2,\n", quests) == OK);
+	REQUIRE(quests.size() == 2);
+	const Ref<CsvReward> first = Ref<CsvQuest>(quests[0])->get_reward();
+	const Ref<CsvReward> second = Ref<CsvQuest>(quests[1])->get_reward();
+	REQUIRE(first.is_valid());
+	REQUIRE(second.is_valid());
+	first->append_tag("x");
+	CHECK(PackedStringArray(first->get_tags()) == PackedStringArray({ "x" }));
+	CHECK(PackedStringArray(second->get_tags()).is_empty());
+}
+
+TEST_CASE("[CSV] An empty cell never calls the converter of an object inside a record (#3071)") {
+	_register_test_classes();
+	DataMapper *mapper = DataMapper::get_singleton();
+	CsvRewardConverter converter;
+	REQUIRE(mapper->register_converter("CsvReward", callable_mp(&converter, &CsvRewardConverter::to_values), callable_mp(&converter, &CsvRewardConverter::from_values)) == OK);
+	TypedArray<CsvQuest> quests;
+	const Error error = CSVDeserializer::deserialize_into("reward.gold,reward.tags\n1,\n2,\n", quests);
+	mapper->unregister_converter("CsvReward");
+	CHECK(error == OK);
+	REQUIRE(converter.calls.size() == 2); // Once per object, never with an empty Dictionary.
+	CHECK(Dictionary(converter.calls[0]).get("gold", Variant()) == Variant("1"));
+	CHECK(Dictionary(converter.calls[1]).get("gold", Variant()) == Variant("2"));
+}
+
+TEST_CASE("[CSV] Without a type, an empty cell of an object inside a record is left out (#3071)") {
+	_register_test_classes();
+	Ref<CSVOptions> options;
+	options.instantiate();
+	options->set_layout(DataLayout::create_from_class("CsvQuest"));
+	const Ref<DataResult> result = CSVDeserializer::try_deserialize("reward.gold,reward.tags\n1,x\n2,\n", Variant(), options);
+	REQUIRE(result->is_ok());
+	const Array records = result->get_value();
+	REQUIRE(records.size() == 2);
+	const Dictionary filled = Dictionary(records[0])["reward"];
+	const Dictionary empty = Dictionary(records[1])["reward"];
+	CHECK(filled.get("tags", Variant()) == Variant("x"));
+	CHECK(empty.get("gold", Variant()) == Variant("2"));
+	CHECK_FALSE(empty.has("tags"));
+}
+
+TEST_CASE("[CSV] An empty DateTime stays empty in another name style, in a record and in a list of objects (#3071)") {
+	_register_test_classes();
+	Ref<DataMapperOptions> mapping;
+	mapping.instantiate();
+	mapping->set_name_case(DataMapperOptions::NAME_CASE_CAMEL);
+	Ref<CSVOptions> options;
+	options.instantiate();
+	options->set_mapping(mapping);
+	Ref<CsvReward> dateless;
+	dateless.instantiate();
+	dateless->set_start_at(DateTime());
+	TypedArray<CsvReward> rewards;
+	rewards.push_back(dateless);
+
+	const String text = CSVSerializer::serialize(rewards, options);
+	REQUIRE(text.contains("startAt"));
+	TypedArray<CsvReward> flat;
+	CHECK(CSVDeserializer::deserialize_into(text, flat, options) == OK);
+	REQUIRE(flat.size() == 1);
+	CHECK(Ref<CsvReward>(flat[0])->get_start_at().is_empty());
+
+	Ref<CsvQuestLog> quest_log;
+	quest_log.instantiate();
+	quest_log->set_rewards(rewards);
+	TypedArray<CsvQuestLog> logs;
+	logs.push_back(quest_log);
+	TypedArray<CsvQuestLog> back;
+	CHECK(CSVDeserializer::deserialize_tables_into(CSVSerializer::serialize_tables(logs, options), back, options) == OK);
+	REQUIRE(back.size() == 1);
+	const TypedArray<CsvReward> rewards_back = Ref<CsvQuestLog>(back[0])->get_rewards();
+	REQUIRE(rewards_back.size() == 1);
+	CHECK(Ref<CsvReward>(rewards_back[0])->get_start_at().is_empty());
 }
 
 } // namespace TestCSV
