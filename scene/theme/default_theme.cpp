@@ -1070,7 +1070,7 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_color("grid_color", "AxisChart", Color::hex(0x3e3e3eff));
 	theme->set_color("axis_color", "AxisChart", Color::hex(0x959595ff));
 	theme->set_color("title_color", "AxisChart", Color(1, 1, 1));
-	theme->set_constant("grid_separation", "AxisChart", Math::round(46 * scale));
+	theme->set_constant("grid_separation", "AxisChart", Math::round(44 * scale));
 
 	theme->set_constant("fill_opacity", "LineChart", 25);
 	theme->set_constant("line_width", "LineChart", Math::round(2 * scale));

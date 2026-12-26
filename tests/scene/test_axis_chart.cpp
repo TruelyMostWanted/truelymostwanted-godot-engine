@@ -205,7 +205,7 @@ TEST_CASE("[SceneTree][Chart][AxisChart] REQ-22: every theme item has its defaul
 	CHECK(chart->get_theme_color("grid_color") == Color::hex(0x3e3e3eff));
 	CHECK(chart->get_theme_color("axis_color") == Color::hex(0x959595ff));
 	CHECK(chart->get_theme_color("title_color") == Color(1, 1, 1));
-	CHECK(chart->get_theme_constant("grid_separation") == 46);
+	CHECK(chart->get_theme_constant("grid_separation") == 44);
 	CHECK(chart->get_coordinate_anchor() == CORNER_BOTTOM_LEFT);
 	memdelete(chart);
 }
@@ -241,6 +241,30 @@ TEST_CASE("[SceneTree][Chart][AxisChart] REQ-4: round numbers that never overlap
 		}
 	}
 	memdelete(chart);
+}
+
+TEST_CASE("[SceneTree][Chart][AxisChart] REQ-4: the numbers of the MOCKUP at its size and the default font size") {
+	struct Sheet {
+		PackedFloat64Array values;
+		bool zero_included; // Bars and areas.
+		String labels;
+	};
+	const Sheet sheets[] = {
+		{ { 100, 120, 90, 160, 150, 210 }, false, "50 100 150 200 250" }, // Line 1.
+		{ { 100, 120, 90, 160, 150, 210 }, true, "0 100 200 300" }, // Line 13.
+		{ { 20, 34, -12, -25, 15, 30, 22 }, true, "-40 -20 0 20 40" }, // Line 14.
+		{ { 120, 85, 150, 60 }, true, "0 50 100 150" }, // Bar 13.
+		{ { 50 }, true, "0 20 40 60" }, // Bar 8.
+		{ { 14, 18, 22, 35, 30, 44 }, false, "10 20 30 40 50" }, // Scatter 1.
+	};
+	for (const Sheet &sheet : sheets) {
+		AxisChartTestKind *chart = create(sheet.values);
+		chart->add_theme_font_size_override("font_size", 16);
+		chart->zero_included = sheet.zero_included;
+		chart->recalculate();
+		CHECK(join(chart->get_y().labels) == sheet.labels);
+		memdelete(chart);
+	}
 }
 
 TEST_CASE("[SceneTree][Chart][AxisChart] REQ-5: each end is fixed or follows the data") {
