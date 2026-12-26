@@ -616,7 +616,7 @@ DisplayServerEnums::NotificationID WinRTUtils::send_toast_notification(const Str
 	nd->cb = p_callback;
 
 	// The process ID keeps messages of an earlier run apart: Windows replaces a message with the same tag and group.
-	// At most 16 characters, the limit of Windows before version 1703.
+	// At most 16 characters: the limit before Windows 10 build 15063, 64 since then.
 	const String tag = vformat("%x-%x", OS::get_singleton()->get_process_id(), nid).left(16);
 	Ref<HStringWrapper> htag;
 	htag.instantiate();
@@ -654,18 +654,18 @@ DisplayServerEnums::NotificationID WinRTUtils::send_toast_notification(const Str
 }
 
 // `Hide()` only reaches a message on the screen, the notification center has its own list.
-static bool _remove_from_notification_center(const String &p_tag) {
+static void _remove_from_notification_center(const String &p_tag) {
 	if (p_tag.is_empty()) {
-		return false;
+		return;
 	}
 
 	ComPtr<ROToastNotificationManagerStatics2> toastman_fact;
 	if (FAILED(WinRTUtils::activation_factory(ROToastNotificationManagerName, IID_PPV_ARGS(&toastman_fact)))) {
-		return false;
+		return;
 	}
 	ComPtr<ROToastNotificationHistory> history;
 	if (FAILED(toastman_fact->get_History((void **)history.GetAddressOf()))) {
-		return false;
+		return;
 	}
 
 	Ref<HStringWrapper> tag;
@@ -677,7 +677,7 @@ static bool _remove_from_notification_center(const String &p_tag) {
 	Ref<HStringWrapper> app_id;
 	app_id.instantiate();
 	app_id->set_string(notifier_app_id);
-	return SUCCEEDED(history->RemoveGroupedTagWithId(tag->get_ptr(), group->get_ptr(), app_id->get_ptr()));
+	history->RemoveGroupedTagWithId(tag->get_ptr(), group->get_ptr(), app_id->get_ptr()); // No error if the message is not there.
 }
 
 void WinRTUtils::hide_toast_notification(DisplayServerEnums::NotificationID p_id) {
@@ -692,7 +692,7 @@ void WinRTUtils::hide_toast_notification(DisplayServerEnums::NotificationID p_id
 	Ref<WinRTNotificationData> nd = notifications[p_id];
 	notifications.erase(p_id);
 
-	if (!nd->in_notification_center || !_remove_from_notification_center(nd->tag)) {
-		notifier->Hide(nd->nt.Get());
-	}
+	// Always both: it is not certain that Windows reports every message that is in the notification center.
+	notifier->Hide(nd->nt.Get());
+	_remove_from_notification_center(nd->tag);
 }
