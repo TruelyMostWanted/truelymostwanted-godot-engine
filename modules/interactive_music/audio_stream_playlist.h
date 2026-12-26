@@ -206,6 +206,7 @@ private:
 	void _shorten_old_track(double p_duration);
 	void _swap_tracks(float p_fade_out, float p_fade_in, int p_curve);
 	void _run_move();
+	void _run_silent_move();
 	void _end_wait();
 
 	void _update_playback_instances();

@@ -909,7 +909,8 @@ bool AudioStreamPlayerInternal::move_track(AudioStreamPlayback::TrackMove p_move
 		if (playback->move_track(p_move, p_value)) {
 			return true;
 		}
-	} else if (waiting.stream.is_valid()) {
+	}
+	if (waiting.stream.is_valid()) {
 		return false; // The playlist has ended, and transition_to() goes on to the next stream.
 	}
 
