@@ -318,6 +318,16 @@ Ref<CSVReader> CSVReader::open_text(const String &p_text, const Ref<CSVOptions> 
 	return reader;
 }
 
+bool CSVReader::jump_record(int64_t p_position, int p_line) {
+	if (!opened || error != OK) {
+		return false;
+	}
+	window.rewind(p_position, p_line);
+	column = 1;
+	eof = false;
+	return true;
+}
+
 const LocalVector<String> *CSVReader::read_cells() {
 	if (!opened || eof) {
 		return nullptr;

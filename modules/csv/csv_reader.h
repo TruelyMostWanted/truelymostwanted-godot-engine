@@ -95,6 +95,11 @@ public:
 	int get_line() const { return record_line; }
 	// C++ only: the bytes read so far, 0 after close().
 	int64_t get_byte_position() const { return window.get_position(); }
+	// C++ only (the row cursor): the line of the next byte, and back to a place where a record begins. False after an error.
+	int get_byte_line() const { return window.line; }
+	bool jump_record(int64_t p_position, int p_line);
+	// C++ only (the row cursor): closes the file until the next read; `p_path` is the path of open().
+	void release_file(const String &p_path) { window.release_file(p_path); }
 	Ref<DataResult> get_result() const;
 	void close();
 

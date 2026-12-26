@@ -182,6 +182,11 @@ public:
 	int64_t get_byte_size() const { return byte_size; }
 	int64_t get_byte_position() const { return window.get_position(); }
 	int get_line() const { return window.line; }
+	// C++ (the JSON row cursor): back to a place (get_byte_position() and get_line()) where a record of the list begins, also
+	// after the end. False for another file or after an error.
+	bool jump_record(int64_t p_position, int p_line);
+	// C++ (the JSON row cursor): closes the file until the next read.
+	void release_file() { window.release_file(path); }
 	// C++: the line where the record of the last read_record() begins; get_line() is already at the next one.
 	int get_record_line() const { return record_line; }
 	Ref<DataResult> get_result() const;

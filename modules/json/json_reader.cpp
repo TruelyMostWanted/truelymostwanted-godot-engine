@@ -1069,6 +1069,23 @@ int JSONReader::read_row_entries(LocalVector<RowEntry> &r_entries, Variant &r_ot
 	return 2;
 }
 
+bool JSONReader::jump_record(int64_t p_position, int p_line) {
+	if (!opened || error != OK || mode != MODE_LIST || path.is_empty()) {
+		return false;
+	}
+	if (!window.is_open()) { // The end of the list closed it.
+		const Ref<FileAccess> file = FileAccess::open(path, FileAccess::READ);
+		if (file.is_null()) {
+			return false;
+		}
+		window.open(file);
+	}
+	window.rewind(p_position, p_line);
+	column = 1;
+	eof = false;
+	return true;
+}
+
 bool JSONReader::skip_record() {
 	if (!opened || eof || error != OK || mode != MODE_LIST) {
 		return false;

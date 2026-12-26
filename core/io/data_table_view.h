@@ -131,6 +131,7 @@ private:
 	bool opened = false;
 	bool second_pass = false; // Refining a text sort: reading the next bytes of the rows whose sort keys tie.
 	Error error = OK;
+	String error_message;
 	int64_t rows = 0;
 	// A text sort sorts by the first 8 bytes of the text; runs of rows that tie on them are refined in passes over the file:
 	// each pass reads the next `slice_step` bytes of the rows of the runs (a slice, zero padded), sorts the runs by it and
@@ -227,6 +228,7 @@ private:
 	Ref<DataTable> table;
 	Ref<DataTable> scratch; // The rows of a page in file order.
 	State state = STATE_CLOSED;
+	String error_message; // Why open(), a page or the indexing failed.
 	bool read_only = false; // A CSV, JSON or Parquet file: paged, sorted, filtered and searched, never edited or saved.
 	bool keep_changes = false; // A read-only file whose edits stay in memory: somebody else writes it (#2227).
 	bool saving = false; // Between begin_save() and end_save().
@@ -315,6 +317,8 @@ public:
 	void close();
 	String get_path() const { return path; }
 	State get_state() const { return state; }
+	// C++ only: why open(), the last page or the indexing failed (`Line 12: ...`); the Tables dock shows it.
+	String get_error_message() const { return error_message; }
 	// True for a CSV, JSON or Parquet file: its edit calls and save() answer ERR_UNAVAILABLE. A .gdtable view is editable.
 	bool is_read_only() const { return read_only; }
 	bool is_loading() const { return state == STATE_INDEXING || state == STATE_SCANNING; }
@@ -348,6 +352,10 @@ public:
 	int get_sort_column() const { return sort_column; }
 	DataTable::SortOrder get_sort_order() const { return sort_order; }
 	String get_filter_text() const { return filter_text; }
+	// C++ only: those of the rows that are shown, until a running scan ends.
+	int get_shown_sort_column() const { return committed.sort_column; }
+	DataTable::SortOrder get_shown_sort_order() const { return committed.sort_order; }
+	String get_shown_filter_text() const { return committed.filter_text; }
 
 	// Edits by page row (ERR_BUSY while a scan runs).
 	Error set_cell(int p_page_row, int p_column, const Variant &p_value);

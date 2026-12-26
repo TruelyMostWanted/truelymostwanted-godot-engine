@@ -593,6 +593,7 @@ void DataTableViewScan::_work(uint64_t p_usec) {
 	if (!opened) {
 		error = _open_reader();
 		if (error != OK) {
+			error_message = reader->get_error_message();
 			finished.set();
 			return;
 		}
@@ -615,6 +616,7 @@ void DataTableViewScan::_work(uint64_t p_usec) {
 		_finish_reading(); // A refining pass ends with the last row it needs.
 	} else if (err != OK) {
 		error = err;
+		error_message = reader->get_error_message();
 		finished.set();
 	}
 }
@@ -805,6 +807,7 @@ Error DataTableView::_open_reader() {
 	reader->set_warnings_enabled(state == STATE_CLOSED);
 	const Error err = reader->open(path, layout);
 	if (err != OK) {
+		error_message = reader->get_error_message();
 		reader.unref();
 	} else {
 		reader->release_file();
@@ -866,7 +869,9 @@ Error DataTableView::open(const String &p_path, const Ref<DataLayout> &p_layout)
 	}
 	Error err = _open_reader();
 	if (err != OK) {
+		const String why = error_message;
 		close();
+		error_message = why;
 		return err;
 	}
 	_sync_reader_columns();
@@ -900,6 +905,7 @@ void DataTableView::close() {
 	table.unref();
 	layout.unref();
 	path = String();
+	error_message = String();
 	read_only = false;
 	keep_changes = false;
 	saving = false;
@@ -1026,6 +1032,7 @@ void DataTableView::_scan_finished(const Ref<DataTableViewScan> &p_scan) {
 		source_rows = int32_t(MIN(done->rows, int64_t(INT32_MAX)));
 		next_row_id = source_rows;
 		if (done->error != OK) {
+			error_message = done->error_message;
 			// The rows before the broken one stay and can be paged; nothing is sorted, edited or saved from them.
 			_fill_page(true);
 			_set_state(STATE_ERROR);
@@ -1237,6 +1244,7 @@ Error DataTableView::_fetch(bool p_keep_same) {
 	}
 	table->clear_rows();
 	if (result != OK) {
+		error_message = reader->get_error_message();
 		ERR_PRINT(vformat("Cannot read the page of \"%s\": %s.", path, error_names[result]));
 		_replace_failed_reader();
 		return result;
