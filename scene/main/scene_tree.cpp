@@ -972,22 +972,9 @@ void SceneTree::_main_window_focus_in() {
 	}
 }
 
-void SceneTree::_canvas_focus_in() {
-	// The root also gets the focus when an embedded window closes, while the canvas may still be without it.
-	check_canvas_focus();
-}
-
-void SceneTree::_canvas_focus_out() {
-	if (!root->get_focused_subwindow()) {
-		// An embedded window that takes the focus also ends the focus of the root, but it is known only after this signal.
-		check_canvas_focus();
-	} else if (!_quit && ApplicationServer::get_singleton()) {
-		ApplicationServer::get_singleton()->set_focus_reported(false);
-	}
-}
-
 void SceneTree::check_canvas_focus() {
-	// Deferred: inside a focus event the browser may still give the old answer.
+	// Deferred: inside a focus event the browser may still give the old answer, and text input, also in an
+	// embedded window, takes the focus from the canvas only for a moment.
 	callable_mp(this, &SceneTree::_report_canvas_focus).call_deferred();
 }
 
@@ -2475,8 +2462,9 @@ SceneTree::SceneTree() {
 	root->connect("go_back_requested", callable_mp(this, &SceneTree::_main_window_go_back));
 	root->connect(SceneStringName(focus_entered), callable_mp(this, &SceneTree::_main_window_focus_in));
 #ifdef WEB_ENABLED
-	root->connect(SceneStringName(focus_entered), callable_mp(this, &SceneTree::_canvas_focus_in));
-	root->connect(SceneStringName(focus_exited), callable_mp(this, &SceneTree::_canvas_focus_out));
+	// The root also gets and loses the focus when an embedded window closes or opens, so both ask the canvas.
+	root->connect(SceneStringName(focus_entered), callable_mp(this, &SceneTree::check_canvas_focus));
+	root->connect(SceneStringName(focus_exited), callable_mp(this, &SceneTree::check_canvas_focus));
 #endif // WEB_ENABLED
 
 	ProjectSettings::get_singleton()->connect("settings_changed", callable_mp(this, &SceneTree::_project_settings_changed));
