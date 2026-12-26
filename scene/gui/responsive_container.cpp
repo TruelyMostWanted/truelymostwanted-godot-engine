@@ -76,10 +76,10 @@ Size2 ResponsiveContainer::_get_narrowest_size(const FlexContent &p_content) con
 	return size;
 }
 
-Ref<ResponsiveRule> ResponsiveContainer::_find_rule(const FlexContent &p_content, int p_width, float p_aspect_ratio) const {
+Ref<ResponsiveRule> ResponsiveContainer::_find_rule(const FlexContent &p_content, int p_width, float p_aspect_ratio, const Vector<Ref<ResponsiveRule>> &p_skipped) const {
 	Ref<ResponsiveRule> best;
 	for (const Ref<ResponsiveRule> &rule : rules) {
-		if (rule.is_null() || rule->get_min_width() > p_width || rule->get_min_aspect_ratio() > p_aspect_ratio) {
+		if (rule.is_null() || p_skipped.has(rule) || rule->get_min_width() > p_width || rule->get_min_aspect_ratio() > p_aspect_ratio) {
 			continue;
 		}
 		if (best.is_valid()) {
@@ -106,6 +106,35 @@ float ResponsiveContainer::get_window_aspect_ratio() const {
 		size = Size2(GLOBAL_GET("display/window/size/viewport_width"), GLOBAL_GET("display/window/size/viewport_height"));
 	} else if (const Window *window = Object::cast_to<Window>(viewport)) {
 		size = window->get_size();
+		const Size2 picture = window->get_content_scale_size();
+		bool scaled = window->get_content_scale_mode() != Window::CONTENT_SCALE_MODE_DISABLED && picture.width > 0 && picture.height > 0;
+#ifndef XR_DISABLED
+		scaled = scaled && !window->is_using_xr();
+#endif // XR_DISABLED
+		if (scaled) {
+			// Black bars do not count. With them the picture has the ratio of the project, not of its size in whole pixels.
+			const bool wider = size.width * picture.height > picture.width * size.height;
+			bool has_bars = false;
+			switch (window->get_content_scale_aspect()) {
+				case Window::CONTENT_SCALE_ASPECT_IGNORE: {
+					has_bars = window->get_content_scale_stretch() == Window::CONTENT_SCALE_STRETCH_INTEGER;
+				} break;
+				case Window::CONTENT_SCALE_ASPECT_KEEP: {
+					has_bars = true;
+				} break;
+				case Window::CONTENT_SCALE_ASPECT_KEEP_WIDTH: {
+					has_bars = wider;
+				} break;
+				case Window::CONTENT_SCALE_ASPECT_KEEP_HEIGHT: {
+					has_bars = !wider;
+				} break;
+				case Window::CONTENT_SCALE_ASPECT_EXPAND: {
+				} break;
+			}
+			if (has_bars) {
+				size = picture;
+			}
+		}
 	} else {
 		size = viewport->get_visible_rect().size;
 	}
@@ -126,36 +155,36 @@ void ResponsiveContainer::_choose_rule() {
 	if (new_aspect_ratio || (width != int(swing_widths.x) && width != int(swing_widths.y))) {
 		swing_widths = Vector2(-1, -1);
 	}
-	Ref<ResponsiveRule> rule = _find_rule(content, swing_widths.x >= 0 ? int(swing_widths.x) : width, aspect_ratio);
+	if (new_width || new_aspect_ratio) {
+		left_rules.clear();
+	}
+	Ref<ResponsiveRule> rule = _find_rule(content, swing_widths.x >= 0 ? int(swing_widths.x) : width, aspect_ratio, left_rules);
 
 	if (new_width) {
 		if (!new_aspect_ratio && width == previous_width && rule != active_rule) {
 			// Back at the last width in the same frame: the layout itself changes the width, as a scroll bar does. Stay at the narrower one.
 			swing_widths = Vector2(MIN(width, chosen_width), MAX(width, chosen_width));
-			rule = _find_rule(content, int(swing_widths.x), aspect_ratio);
+			rule = _find_rule(content, int(swing_widths.x), aspect_ratio, left_rules);
 		}
 		previous_width = chosen_width;
 		chosen_width = width;
 	}
-	if (new_width || new_aspect_ratio) {
-		rechecked = false;
-	} else if (rule != active_rule) {
-		// The content changed. If this layout causes the change itself, for example in a script, it must not go on forever.
-		if (rechecked) {
-			rule = active_rule;
-		}
-		rechecked = true;
-	}
 	chosen_aspect_ratio = aspect_ratio;
 
-	if ((previous_width >= 0 || rechecked) && !waiting_for_frame) {
-		waiting_for_frame = true;
-		get_tree()->connect(SNAME("process_frame"), callable_mp(this, &ResponsiveContainer::_frame_started), CONNECT_ONE_SHOT);
-	}
-
 	if (rule != active_rule) {
+		if (active_rule.is_valid()) {
+			left_rules.push_back(active_rule);
+		}
 		active_rule = rule;
 		update_minimum_size();
+	}
+
+	if ((previous_width >= 0 || !left_rules.is_empty()) && !waiting_for_frame) {
+		waiting_for_frame = true;
+		// A frame starts with its physics steps, if it has any. They sort too.
+		const Callable frame_started = callable_mp(this, &ResponsiveContainer::_frame_started);
+		get_tree()->connect(SNAME("physics_frame"), frame_started);
+		get_tree()->connect(SNAME("process_frame"), frame_started);
 	}
 }
 
@@ -167,16 +196,25 @@ void ResponsiveContainer::_announce_rule() {
 	emit_signal(SNAME("rule_changed"), active_rule);
 }
 
-void ResponsiveContainer::_frame_started() {
-	waiting_for_frame = false;
+void ResponsiveContainer::_forget_frame() {
 	previous_width = -1;
-	rechecked = false;
+	left_rules.clear();
+}
+
+void ResponsiveContainer::_frame_started() {
+	if (!waiting_for_frame) {
+		return; // It left the tree while the signal was sent.
+	}
+	waiting_for_frame = false;
+	const Callable frame_started = callable_mp(this, &ResponsiveContainer::_frame_started);
+	get_tree()->disconnect(SNAME("physics_frame"), frame_started);
+	get_tree()->disconnect(SNAME("process_frame"), frame_started);
+	_forget_frame();
 }
 
 void ResponsiveContainer::_rules_changed() {
 	chosen_width = -1;
-	previous_width = -1;
-	rechecked = false;
+	_forget_frame();
 	swing_widths = Vector2(-1, -1);
 	update_minimum_size();
 	queue_sort();
@@ -222,8 +260,8 @@ TypedArray<ResponsiveRule> ResponsiveContainer::get_rules() const {
 Ref<ResponsiveRule> ResponsiveContainer::find_rule(int p_width, float p_aspect_ratio) const {
 	ERR_READ_THREAD_GUARD_V(Ref<ResponsiveRule>());
 	ERR_FAIL_COND_V_MSG(p_width < 0, Ref<ResponsiveRule>(), vformat("The width of the container cannot be negative: %d.", p_width));
-	ERR_FAIL_COND_V_MSG(!Math::is_finite(p_aspect_ratio) || p_aspect_ratio < 0, Ref<ResponsiveRule>(), vformat("The aspect ratio of the window must be a number from 0: %s.", p_aspect_ratio));
-	return _find_rule(_measure_content(false), p_width, p_aspect_ratio);
+	ERR_FAIL_COND_V_MSG(!Math::is_finite(p_aspect_ratio) || p_aspect_ratio < 0, Ref<ResponsiveRule>(), vformat("The aspect ratio of the visible picture must be a number from 0: %s.", p_aspect_ratio));
+	return _find_rule(_measure_content(false), p_width, p_aspect_ratio, Vector<Ref<ResponsiveRule>>());
 }
 
 int ResponsiveContainer::get_content_width(const Ref<ResponsiveRule> &p_rule) const {
@@ -317,10 +355,7 @@ void ResponsiveContainer::_notification(int p_what) {
 				ProjectSettings::get_singleton()->disconnect(SNAME("settings_changed"), window_changed);
 			}
 #endif // TOOLS_ENABLED
-			if (waiting_for_frame) {
-				get_tree()->disconnect(SNAME("process_frame"), callable_mp(this, &ResponsiveContainer::_frame_started));
-				_frame_started();
-			}
+			_frame_started();
 		} break;
 
 		// Before FlexContainer places the children.

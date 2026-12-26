@@ -33,6 +33,7 @@
 TEST_FORCE_LINK(test_responsive_container)
 
 #include "core/object/callable_mp.h"
+#include "core/object/message_queue.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/responsive_container.h"
@@ -222,6 +223,66 @@ TEST_CASE("[SceneTree][ResponsiveContainer] REQ-3: A new shape of the window is 
 	process_frame();
 }
 
+TEST_CASE("[SceneTree][ResponsiveContainer] REQ-3: Black bars around the picture do not count") {
+	Window *root = SceneTree::get_singleton()->get_root();
+	const Size2i old_size = root->get_size();
+	const Size2i old_scale_size = root->get_content_scale_size();
+	const Window::ContentScaleMode old_scale_mode = root->get_content_scale_mode();
+	const Window::ContentScaleAspect old_scale_aspect = root->get_content_scale_aspect();
+	const Window::ContentScaleStretch old_scale_stretch = root->get_content_scale_stretch();
+	const float picture_ratio = 16.0f / 9.0f;
+	root->set_content_scale_size(Size2i(1600, 900));
+	root->set_content_scale_mode(Window::CONTENT_SCALE_MODE_CANVAS_ITEMS);
+	root->set_content_scale_aspect(Window::CONTENT_SCALE_ASPECT_KEEP);
+	root->set_size(Size2i(1600, 900));
+
+	ResponsiveContainer *container = make_column(2, Size2(100, 40));
+	const Ref<ResponsiveRule> sideways = make_rule(0, picture_ratio);
+	container->set_rules(make_list({ sideways }));
+	root->add_child(container);
+	resize(container, Size2(500, 300));
+	CHECK(container->get_active_rule() == sideways);
+
+	// High and narrow, with bars above and below. The height of the picture is no whole number.
+	root->set_size(Size2i(601, 1200));
+	process_frame();
+	CHECK(container->get_active_rule() == sideways);
+
+	// The same window without bars.
+	root->set_content_scale_aspect(Window::CONTENT_SCALE_ASPECT_EXPAND);
+	process_frame();
+	CHECK(container->get_active_rule().is_null());
+
+	// These two have bars on one axis only.
+	root->set_size(Size2i(600, 1200));
+	root->set_content_scale_aspect(Window::CONTENT_SCALE_ASPECT_KEEP_WIDTH);
+	CHECK(container->get_window_aspect_ratio() == 0.5f);
+	root->set_content_scale_aspect(Window::CONTENT_SCALE_ASPECT_KEEP_HEIGHT);
+	CHECK(container->get_window_aspect_ratio() == picture_ratio);
+	root->set_size(Size2i(2000, 500));
+	CHECK(container->get_window_aspect_ratio() == 4.0f);
+	root->set_content_scale_aspect(Window::CONTENT_SCALE_ASPECT_KEEP_WIDTH);
+	CHECK(container->get_window_aspect_ratio() == picture_ratio);
+
+	// Ignore has bars only if the picture grows in whole steps.
+	root->set_content_scale_aspect(Window::CONTENT_SCALE_ASPECT_IGNORE);
+	CHECK(container->get_window_aspect_ratio() == 4.0f);
+	root->set_content_scale_stretch(Window::CONTENT_SCALE_STRETCH_INTEGER);
+	CHECK(container->get_window_aspect_ratio() == picture_ratio);
+
+	root->set_content_scale_aspect(Window::CONTENT_SCALE_ASPECT_KEEP);
+	root->set_content_scale_mode(Window::CONTENT_SCALE_MODE_DISABLED);
+	CHECK(container->get_window_aspect_ratio() == 4.0f);
+
+	memdelete(container);
+	root->set_content_scale_stretch(old_scale_stretch);
+	root->set_content_scale_aspect(old_scale_aspect);
+	root->set_content_scale_mode(old_scale_mode);
+	root->set_content_scale_size(old_scale_size);
+	root->set_size(old_size);
+	process_frame();
+}
+
 TEST_CASE("[SceneTree][ResponsiveContainer] REQ-4: The highest limit that is reached wins, in any order") {
 	ResponsiveContainer *container = make_column(2, Size2(100, 40));
 	SceneTree::get_singleton()->get_root()->add_child(container);
@@ -275,6 +336,38 @@ TEST_CASE("[SceneTree][ResponsiveContainer] REQ-5: A layout without room for its
 
 	// A hidden child needs no room.
 	Object::cast_to<Control>(container->get_child(0))->hide();
+	process_frame();
+	CHECK(container->get_active_rule() == row);
+
+	memdelete(container);
+}
+
+TEST_CASE("[SceneTree][ResponsiveContainer] REQ-5: A layout without room is left, also after a second change in one frame") {
+	ResponsiveContainer *container = make_column(3, Size2(100, 40));
+	const Ref<ResponsiveRule> row = make_rule(300);
+	container->set_rules(make_list({ row }));
+	Control *child = Object::cast_to<Control>(container->get_child(0));
+	child->set_custom_minimum_size(Size2(250, 40));
+	SceneTree::get_singleton()->get_root()->add_child(container);
+	resize(container, Size2(400, 200));
+	process_frame();
+	REQUIRE(container->get_active_rule().is_null());
+
+	// Every flush sorts, all in the same frame.
+	child->set_custom_minimum_size(Size2(100, 40));
+	MessageQueue::get_singleton()->flush();
+	CHECK(container->get_active_rule() == row);
+	child->set_custom_minimum_size(Size2(250, 40));
+	MessageQueue::get_singleton()->flush();
+	CHECK(container->get_active_rule().is_null());
+	CHECK(child_rect(container, 1) == Rect2(0, 40, 400, 40));
+
+	// It was left in this frame, so it waits for a change in a later one.
+	child->set_custom_minimum_size(Size2(100, 40));
+	MessageQueue::get_singleton()->flush();
+	CHECK(container->get_active_rule().is_null());
+	process_frame();
+	child->set_custom_minimum_size(Size2(90, 40));
 	process_frame();
 	CHECK(container->get_active_rule() == row);
 
@@ -355,6 +448,25 @@ TEST_CASE("[SceneTree][ResponsiveContainer] REQ-8: The narrower layout stays whe
 	CHECK(container->get_active_rule() == high);
 
 	memdelete(scroll);
+}
+
+TEST_CASE("[SceneTree][ResponsiveContainer] REQ-8: Dragged there and back over two frames is no swinging") {
+	ResponsiveContainer *container = make_column(2, Size2(100, 40));
+	const Ref<ResponsiveRule> wide = make_rule(600);
+	container->set_rules(make_list({ wide }));
+	SceneTree::get_singleton()->get_root()->add_child(container);
+	resize(container, Size2(600, 100));
+	resize(container, Size2(500, 100));
+	REQUIRE(container->get_active_rule().is_null());
+
+	// The next frame starts with a physics step, which sorts before process_frame.
+	container->set_size(Size2(600, 100));
+	SceneTree::get_singleton()->physics_process(0);
+	CHECK(container->get_active_rule() == wide);
+	process_frame();
+	CHECK(container->get_active_rule() == wide);
+
+	memdelete(container);
 }
 
 TEST_CASE("[SceneTree][ResponsiveContainer] REQ-9: It can always get as narrow as its narrowest layout") {

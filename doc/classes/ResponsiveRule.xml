@@ -44,7 +44,7 @@
 			The space in pixels between two lines. It only matters with [member wrap]. Every negative number means the line gap of the container and is kept as [code]-1[/code].
 		</member>
 		<member name="min_aspect_ratio" type="float" setter="set_min_aspect_ratio" getter="get_min_aspect_ratio" default="0.0">
-			The rule applies from this ratio of width to height on. It is the ratio of the window, not of the container. [code]1.0[/code] is a square, a desktop has about [code]1.78[/code], an upright phone about [code]0.45[/code].
+			The rule applies from this ratio of width to height on. It is the ratio of the window without its black bars, not of the container. [code]1.0[/code] is a square, a desktop has about [code]1.78[/code], an upright phone about [code]0.45[/code].
 			A negative number, [constant @GDScript.NAN] or [constant @GDScript.INF] gives an error and changes nothing.
 		</member>
 		<member name="min_width" type="int" setter="set_min_width" getter="get_min_width" default="0">
