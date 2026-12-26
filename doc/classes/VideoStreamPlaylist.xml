@@ -6,7 +6,7 @@
 	<description>
 		Holds films in an order, and says if this order is random, if the list repeats and if one film repeats. Use it for the intro of a game, or for a film made of several files. Choose it as [member VideoStreamPlayer.stream] and call [method VideoStreamPlayer.play], or turn on [member VideoStreamPlayer.autoplay].
 		The player opens the next film before it is needed, so there is no empty frame between two films. If it finds a [VideoStreamTransition] for them, it uses it, otherwise it cuts. Each film keeps its own subtitles.
-		An empty entry, a missing or broken file, and a playlist in the playlist give one error each while playing, and the next film comes. If no film is left, the player stops and emits [signal VideoStreamPlayer.finished].
+		An empty entry, a missing or broken file, and a playlist in the playlist give one error of the player each while playing, and the next film comes. The format of the film can add a line that says why. If no film is left, the player stops and emits [signal VideoStreamPlayer.finished].
 		A film tells its length only after it is opened, so the playlist has no length and no start times. If the list is edited while it plays, the film that plays goes on, and the next one comes from the new list.
 		[member VideoStreamPlayer.loop] is only for a single film. With a playlist it does nothing, use [member loop] and [member loop_track] instead.
 		[codeblocks]
