@@ -60,6 +60,7 @@ class SpriteSetEntryTile : public Control {
 	Label *number_label = nullptr;
 
 	void _set_picture(const Ref<Texture2D> &p_picture);
+	void _fit_number_line();
 
 protected:
 	void _notification(int p_what);

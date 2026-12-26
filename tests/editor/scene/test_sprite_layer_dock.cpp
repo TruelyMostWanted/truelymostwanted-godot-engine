@@ -34,11 +34,21 @@ TEST_FORCE_LINK(test_sprite_layer_dock)
 
 #ifdef TOOLS_ENABLED
 
+#include "core/object/message_queue.h"
 #include "editor/scene/2d/sprite_layer_dock.h"
 #include "editor/scene/2d/sprite_layer_editor_plugin.h"
 #include "editor/scene/2d/sprite_set_entry_editor_plugin.h"
+#include "editor/themes/editor_scale.h"
+#include "scene/gui/label.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
+#include "scene/resources/font.h"
 #include "scene/resources/gradient_texture.h"
 #include "scene/resources/sprite_sheet.h"
+#include "scene/resources/style_box.h"
+#include "scene/resources/theme.h"
+
+#include "modules/modules_enabled.gen.h" // For freetype.
 
 namespace TestSpriteLayerDock {
 
@@ -315,6 +325,49 @@ TEST_CASE("[SpriteLayer][Editor] The preview of an entry fits into the Inspector
 	frames->add_frame("default", wide_image);
 	CHECK(SpriteSetEntryPreview::get_bounds(entry) == Rect2(0, -64, 100, 64));
 }
+
+#ifdef MODULE_FREETYPE_ENABLED
+TEST_CASE("[SceneTree][SpriteLayer][Editor] The number line of a missing entry is never cut (#3111)") {
+	Ref<FontFile> font;
+	font.instantiate();
+	REQUIRE(font->load_dynamic_font("thirdparty/fonts/Inter_Regular.woff2") == OK);
+
+	for (const float scale : { 1.0f, 2.0f }) {
+		CAPTURE(scale);
+		EditorScale::set_scale(scale);
+		// As the editor theme: its font, and margins around every Label.
+		Ref<StyleBoxEmpty> label_style;
+		label_style.instantiate();
+		label_style->set_content_margin_individual(8 * scale, 4 * scale, 8 * scale, 4 * scale);
+		Ref<Theme> theme;
+		theme.instantiate();
+		theme->set_default_font(font);
+		theme->set_default_font_size(14 * scale);
+		theme->set_stylebox("normal", "Label", label_style);
+
+		SpriteSetEntryTile *tile = memnew(SpriteSetEntryTile);
+		tile->set_theme(theme);
+		SceneTree::get_singleton()->get_root()->add_child(tile);
+		const Label *line = Object::cast_to<Label>(tile->get_child(1));
+		REQUIRE(line);
+		for (const int count : { 12, 1234 }) {
+			CAPTURE(count);
+			tile->setup(2, Ref<SpriteSetEntry>(), count);
+			MessageQueue::get_singleton()->flush();
+			tile->set_size(Size2()); // As narrow as the dock can make it.
+			CHECK(line->get_text() == vformat("2, %d sprites", count));
+			const float room = line->get_size().width - line->get_theme_stylebox("normal")->get_minimum_size().width;
+			CHECK(room >= font->get_string_size(line->get_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, line->get_theme_font_size("font_size")).width);
+			CHECK(line->get_position().x + line->get_size().width <= tile->get_size().width);
+			if (count == 12) {
+				CHECK(tile->get_size().width == doctest::Approx(92 * scale)); // The tile of the MOCKUP.
+			}
+		}
+		memdelete(tile);
+	}
+	EditorScale::set_scale(1.0);
+}
+#endif // MODULE_FREETYPE_ENABLED
 
 } // namespace TestSpriteLayerDock
 

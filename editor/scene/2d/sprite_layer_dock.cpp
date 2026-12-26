@@ -54,6 +54,7 @@
 #include "scene/gui/separator.h"
 #include "scene/gui/texture_rect.h"
 #include "scene/main/scene_tree.h"
+#include "scene/resources/font.h"
 #include "scene/resources/sprite_sheet.h"
 #include "scene/resources/style_box_flat.h"
 
@@ -92,11 +93,26 @@ void SpriteSetEntryTile::_set_picture(const Ref<Texture2D> &p_picture) {
 	queue_redraw();
 }
 
+// The number line is never cut: it is smaller than the name, as in the MOCKUP, and the tile grows when it still needs more.
+void SpriteSetEntryTile::_fit_number_line() {
+	const int font_size = get_theme_font_size(SceneStringName(font_size), SNAME("Label")) - EDSCALE_RND(2);
+	number_label->add_theme_font_size_override(SceneStringName(font_size), font_size);
+	const Ref<Font> font = get_theme_font(SceneStringName(font), SNAME("Label"));
+	const float text_width = font->get_string_size(number_label->get_text(), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).width;
+	// One pixel more, as a fraction of the editor scale must not take the last letter away.
+	const float line_width = MAX((TILE_WIDTH - 8) * EDSCALE, Math::ceil(text_width) + 1);
+	set_custom_minimum_size(Size2(line_width + 8 * EDSCALE, TILE_HEIGHT * EDSCALE));
+	for (Label *label : { name_label, number_label }) {
+		label->set_size(Size2(line_width, 18 * EDSCALE));
+	}
+}
+
 void SpriteSetEntryTile::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_THEME_CHANGED: {
 			const Color font_color = get_theme_color(SceneStringName(font_color), SNAME("Label"));
 			number_label->add_theme_color_override(SceneStringName(font_color), font_color * Color(1, 1, 1, 0.6));
+			_fit_number_line();
 			queue_redraw();
 		} break;
 
@@ -116,7 +132,8 @@ void SpriteSetEntryTile::_notification(int p_what) {
 				draw_style_box(_make_tile_style(_get_tile_color(this, hovered)), rect);
 			}
 
-			const Rect2 area = Rect2(PICTURE_RECT.position * EDSCALE, PICTURE_RECT.size * EDSCALE);
+			Rect2 area = Rect2(PICTURE_RECT.position * EDSCALE, PICTURE_RECT.size * EDSCALE);
+			area.position.x = Math::round((rect.size.x - area.size.x) / 2); // In the middle of a tile that grew, too.
 			if (entry.is_null()) {
 				const Ref<Texture2D> icon = get_editor_theme_icon(SNAME("NodeWarning"));
 				draw_texture(icon, (area.get_center() - icon->get_size() / 2).round(), Color(1, 1, 1, 0.7));
@@ -151,6 +168,7 @@ void SpriteSetEntryTile::setup(int32_t p_id, const Ref<SpriteSetEntry> &p_entry,
 		number_label->set_text(vformat(TTRN("%d, %d sprite", "%d, %d sprites", p_sprite_count), id, p_sprite_count));
 		_set_picture(Ref<Texture2D>());
 	}
+	_fit_number_line();
 	set_focus_mode(entry.is_valid() ? FOCUS_ALL : FOCUS_NONE);
 	set_accessibility_name(name_label->get_text() + " " + number_label->get_text());
 	queue_redraw();
@@ -201,6 +219,8 @@ SpriteSetEntryTile::SpriteSetEntryTile() {
 		label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 		label->set_clip_text(true);
 		label->set_mouse_filter(MOUSE_FILTER_IGNORE);
+		// The margins of a Label of the editor would take a sixth of the narrow tile.
+		label->add_theme_style_override(CoreStringName(normal), memnew(StyleBoxEmpty));
 		add_child(label);
 		label->set_size(Size2(TILE_WIDTH - 8, 18) * EDSCALE);
 	}
