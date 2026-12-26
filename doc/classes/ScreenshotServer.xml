@@ -4,7 +4,7 @@
 		Takes screenshots of viewports and screens and saves them with the project's folder and file name pattern.
 	</brief_description>
 	<description>
-		One call takes a screenshot of the main window and saves it to [member ProjectSettings.display/screenshots/folder] with the file name pattern [member ProjectSettings.display/screenshots/file_name] in [member ProjectSettings.display/screenshots/format]. No screenshot is overwritten. [method capture_viewport] and [method capture_screen] return the [Image] without saving it, for example to show a preview first.
+		One call takes a screenshot of the main window and saves it to [member ProjectSettings.display/screenshots/folder] with the file name pattern [member ProjectSettings.display/screenshots/file_name] in [member ProjectSettings.display/screenshots/format]. No screenshot is overwritten. [method capture_viewport] and [method capture_screen] return the [Image] without saving it, for example to show a preview first. [ClipRecorderServer] saves its clips in the same folder, named with the same placeholders.
 		If [member ScreenshotOverlayServer.enabled] is [code]true[/code], [method take_screenshot] and [method take_screen_screenshot] write info lines, such as version, date and level, into the picture. The lines and the file name show the same second. If the lines cannot be drawn, there is an error or a warning, and the picture is saved without them.
 		[codeblocks]
 		[gdscript]

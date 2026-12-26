@@ -140,6 +140,12 @@ String ScreenshotServer::_make_screenshot_path(double p_unix_time) {
 	return make_unique_path(folder.path_join(name + "." + format));
 }
 
+String ScreenshotServer::make_file_path(const String &p_pattern, const String &p_extension) {
+	const String folder = String(GLOBAL_GET(SETTING_FOLDER)).strip_edges();
+	const String name = _fill_file_name(p_pattern, make_file_name_values(OS::get_singleton()->get_unix_time()));
+	return make_unique_path(folder.path_join(name + "." + p_extension));
+}
+
 String ScreenshotServer::save_screenshot(const Ref<Image> &p_image, const String &p_path) {
 	ERR_FAIL_COND_V_MSG(p_image.is_null() || p_image->is_empty(), String(), "No image to save.");
 	const String path = p_path.is_empty() ? make_screenshot_path() : p_path;

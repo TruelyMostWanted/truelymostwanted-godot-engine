@@ -523,6 +523,38 @@ void AudioServer::_mix_step() {
 
 	mix_frames += buffer_size;
 	to_mix = buffer_size;
+
+	if (mixed_callback) {
+		_call_mixed_callback();
+	}
+}
+
+void AudioServer::_call_mixed_callback() {
+	for (AudioFrame &frame : mixed_buffer) {
+		frame = AudioFrame(0, 0);
+	}
+	const Bus *master = buses[0];
+	for (int i = 0; i < master->channels.size(); i++) {
+#ifdef DEBUG_ENABLED
+		if (debug_mute) {
+			break;
+		}
+#endif // DEBUG_ENABLED
+		if (!master->channels[i].active) {
+			continue;
+		}
+		// The front speakers stay as they are, all others join them 3 dB quieter. The second pair is center and LFE, and
+		// the LFE is left out, as usual for two channels.
+		const AudioFrame *buf = master->channels[i].buffer.ptr();
+		for (uint32_t j = 0; j < buffer_size; j++) {
+			if (i == 0) {
+				mixed_buffer[j] = buf[j];
+			} else {
+				mixed_buffer[j] += (i == 1 ? AudioFrame(buf[j].left, buf[j].left) : buf[j]) * float(Math::SQRT12);
+			}
+		}
+	}
+	mixed_callback(mixed_userdata, mixed_buffer.ptr(), buffer_size);
 }
 
 void AudioServer::_mix_step_for_channel(AudioFrame *p_out_buf, AudioFrame *p_source_buf, AudioFrame p_vol_start, AudioFrame p_vol_final, float p_attenuation_filter_cutoff_hz, float p_highshelf_gain, AudioFilterSW::Processor *p_processor_l, AudioFilterSW::Processor *p_processor_r) {
@@ -1671,6 +1703,7 @@ void AudioServer::init_channels_and_buffers() {
 	channel_count = get_channel_count();
 	temp_buffer.resize(channel_count);
 	mix_buffer.resize(buffer_size + AuSC::LOOKAHEAD_BUFFER_SIZE);
+	mixed_buffer.resize(buffer_size);
 
 	for (int i = 0; i < temp_buffer.size(); i++) {
 		temp_buffer.write[i].resize(buffer_size);
@@ -1952,6 +1985,13 @@ void AudioServer::set_mix_callback_state(AudioCallback p_callback, void *p_userd
 			ci->is_playing = p_is_playing;
 		}
 	}
+}
+
+void AudioServer::set_mixed_callback(MixedCallback p_callback, void *p_userdata) {
+	lock();
+	mixed_callback = p_callback;
+	mixed_userdata = p_userdata;
+	unlock();
 }
 
 void AudioServer::remove_mix_callback(AudioCallback p_callback, void *p_userdata) {

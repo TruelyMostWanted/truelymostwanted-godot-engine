@@ -1,4 +1,7 @@
 path	kind	made by	source	license
+editor/icons/ResponsiveContainer.svg	picture	2d-artist	made here, after MOCKUP #1338	own (MIT, as the engine)
+editor/icons/ResponsiveRule.svg	picture	2d-artist	made here, after MOCKUP #1338	own (MIT, as the engine)
+editor/icons/SafeAreaContainer.svg	picture	2d-artist	made here, after MOCKUP #1338	own (MIT, as the engine)
 editor/icons/ColorTokenTheme.svg	picture	ui-ux-designer	made here, after MOCKUP #1268	own (MIT, as the engine)
 editor/icons/ColorTokens.svg	picture	ui-ux-designer	made here, after MOCKUP #1268	own (MIT, as the engine)
 modules/open_street_map/icons/OpenStreetMap.svg	picture	2d-artist	made here	own work, MIT as the engine
@@ -19,3 +22,29 @@ editor/icons/BitmaskEdit.svg	picture	developer	made here (#1825)	own (MIT, as th
 editor/icons/EventPad.svg	picture	2d-artist	made here (#2487)	own work, MIT as the engine
 editor/icons/NamedEvent.svg	picture	2d-artist	made here (#2487)	own work, MIT as the engine
 editor/icons/NamedEvents.svg	picture	2d-artist	made here (#2487)	own work, MIT as the engine
+editor/icons/PlacedSprites.svg	picture	2d-artist	made here, after MOCKUP #1514	own (MIT, as the engine)
+editor/icons/SpriteLayer.svg	picture	2d-artist	made here, after MOCKUP #1514	own (MIT, as the engine)
+editor/icons/SpriteSet.svg	picture	2d-artist	made here, after MOCKUP #1514	own (MIT, as the engine)
+editor/icons/SpriteSetEntry.svg	picture	2d-artist	made here, after MOCKUP #1514	own (MIT, as the engine)
+modules/animated_image/icons/AnimatedImage.svg	picture	developer	exact copy of editor/icons/AnimatedTexture.svg, Godot Engine	MIT
+modules/animated_image/icons/AnimatedImageTexture.svg	picture	developer	exact copy of editor/icons/AnimatedTexture.svg, Godot Engine	MIT
+editor/icons/Ellipse.svg	picture	2d-artist	made here, after MOCKUP #1283	own (MIT, as the engine)
+editor/icons/PaintBrush.svg	picture	2d-artist	made here, after MOCKUP #1283	own (MIT, as the engine)
+editor/icons/PaintCanvas.svg	picture	2d-artist	made here, after MOCKUP #1283	own (MIT, as the engine)
+editor/icons/PaintEditor.svg	picture	2d-artist	made here, after MOCKUP #1283	own (MIT, as the engine)
+editor/icons/PaintLayer.svg	picture	2d-artist	made here, after MOCKUP #1283	own (MIT, as the engine)
+editor/icons/PaintLayerPanel.svg	picture	2d-artist	made here, after MOCKUP #1283	own (MIT, as the engine)
+editor/icons/PaintPicture.svg	picture	2d-artist	made here, after MOCKUP #1283	own (MIT, as the engine)
+editor/icons/PaintToolbar.svg	picture	2d-artist	made here, after MOCKUP #1283	own (MIT, as the engine)
+scene/theme/icons/duplicate.svg	picture	2d-artist	made here, after MOCKUP #1283	own (MIT, as the engine)
+scene/theme/icons/paint_brush.svg	picture	2d-artist	made here, after MOCKUP #1283	own (MIT, as the engine)
+scene/theme/icons/paint_ellipse.svg	picture	2d-artist	made here, after MOCKUP #1283	own (MIT, as the engine)
+scene/theme/icons/paint_eraser.svg	picture	2d-artist	made here, after MOCKUP #1283	own (MIT, as the engine)
+scene/theme/icons/paint_fill.svg	picture	2d-artist	made here, after MOCKUP #1283	own (MIT, as the engine)
+scene/theme/icons/paint_line.svg	picture	2d-artist	made here, after MOCKUP #1283	own (MIT, as the engine)
+scene/theme/icons/paint_rectangle.svg	picture	2d-artist	made here, after MOCKUP #1283	own (MIT, as the engine)
+scene/theme/icons/redo.svg	picture	2d-artist	made here, after MOCKUP #1283	own (MIT, as the engine)
+scene/theme/icons/remove.svg	picture	2d-artist	made here, after MOCKUP #1283	own (MIT, as the engine)
+scene/theme/icons/undo.svg	picture	2d-artist	made here, after MOCKUP #1283	own (MIT, as the engine)
+scene/theme/icons/visibility_hidden.svg	picture	2d-artist	made here, after MOCKUP #1283	own (MIT, as the engine)
+editor/icons/ClipRecordingOptions.svg	picture	2d-artist	made here (#2593), after MOCKUP #1717	own (MIT, as the engine)

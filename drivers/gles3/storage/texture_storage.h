@@ -487,6 +487,7 @@ private:
 	struct DecalAtlas {
 		struct Texture {
 			int users;
+			bool drawn = false; // Fork (#3083): only its pixels are new, the place in the atlas stays.
 			Rect2 uv_rect;
 		};
 
@@ -508,6 +509,7 @@ private:
 
 		HashMap<RID, Texture> textures;
 		bool dirty = true;
+		bool draw_dirty = false;
 		int mipmaps = 5;
 
 		GLuint texture = 0;
@@ -782,6 +784,7 @@ public:
 	/* DECAL ATLAS API */
 
 	void update_decal_atlas();
+	void decal_atlas_redraw_textures();
 
 	GLuint decal_atlas_get_texture() const;
 	_FORCE_INLINE_ Rect2 decal_atlas_get_texture_rect(RID p_texture) {
@@ -797,6 +800,7 @@ public:
 	virtual void texture_add_to_decal_atlas(RID p_texture, bool p_panorama_to_dp = false) override;
 	virtual void texture_remove_from_decal_atlas(RID p_texture, bool p_panorama_to_dp = false) override;
 	void decal_atlas_mark_dirty_on_texture(RID p_texture);
+	void decal_atlas_mark_draw_on_texture(RID p_texture);
 	void decal_atlas_remove_texture(RID p_texture);
 
 	/* DECAL INSTANCE */

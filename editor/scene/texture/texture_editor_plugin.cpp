@@ -45,6 +45,7 @@
 #include "scene/resources/audio/audio_spectrum_texture.h"
 #include "scene/resources/compressed_texture.h"
 #include "scene/resources/dpi_texture.h"
+#include "scene/resources/drawable_texture_2d.h"
 #include "scene/resources/gradient_texture.h"
 #include "scene/resources/image_texture.h"
 #include "scene/resources/material.h"
@@ -136,7 +137,9 @@ void TexturePreview::_draw_outline() {
 
 void TexturePreview::_update_texture_display_ratio() {
 	if (texture_display->get_texture().is_valid()) {
-		centering_container->set_ratio(texture_display->get_texture()->get_size().aspect());
+		// Truely: an AnimatedImageTexture without an image has the size 0.
+		const Size2 size = texture_display->get_texture()->get_size();
+		centering_container->set_ratio(size.x > 0 && size.y > 0 ? size.aspect() : 1.0);
 	}
 }
 
@@ -375,6 +378,9 @@ bool EditorInspectorPluginTexture::can_handle(Object *p_object) {
 	if (Object::cast_to<GradientTexture1D>(p_object) || Object::cast_to<GradientTexture2D>(p_object) || Object::cast_to<AudioSpectrumTexture>(p_object)) {
 		return false;
 	}
+	if (p_object != nullptr && p_object->is_class("AnimatedImageTexture")) { // Null for a value of type Variant.
+		return false; // Truely: EditorInspectorPluginAnimatedImage shows its preview.
+	}
 
 	if (Object::cast_to<Image>(p_object) != nullptr ||
 			Object::cast_to<ImageTexture>(p_object) != nullptr ||
@@ -392,6 +398,11 @@ bool EditorInspectorPluginTexture::can_handle(Object *p_object) {
 		return true;
 	}
 #endif
+
+	const DrawableTexture2D *drawable_texture = Object::cast_to<DrawableTexture2D>(p_object);
+	if (drawable_texture && !drawable_texture->is_drawn_on()) {
+		return true; // It has no pixels yet, parse_begin() shows empty ones.
+	}
 
 	Ref<Texture2D> texture_2d(Object::cast_to<Texture2D>(p_object));
 	if (texture_2d.is_valid()) {
@@ -411,6 +422,12 @@ void EditorInspectorPluginTexture::parse_begin(Object *p_object) {
 			if (image.is_valid()) {
 				texture = ImageTexture::create_from_image(image);
 			}
+		}
+
+		// Nothing is drawn on it yet: only the checks behind transparent pixels.
+		const Ref<DrawableTexture2D> drawable_texture(texture);
+		if (drawable_texture.is_valid() && !drawable_texture->is_drawn_on()) {
+			texture = ImageTexture::create_from_image(Image::create_empty(drawable_texture->get_width(), drawable_texture->get_height(), false, drawable_texture->get_format()));
 		}
 	} else {
 		// Not a texture, try to load as an image.
