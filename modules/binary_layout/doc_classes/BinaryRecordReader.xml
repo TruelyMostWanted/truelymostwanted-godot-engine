@@ -5,6 +5,7 @@
 	</brief_description>
 	<description>
 		[BinaryRecordReader] reads the fixed-size records of a binary file as described by a [BinaryLayout]. It copies the fields of the layout when the file is opened, so a later change of the layout does not move the offsets of an open file. The record count is the file size divided by the record size; a file with bytes left over fails with [constant @GlobalScope.ERR_FILE_CORRUPT], an empty file has no records. [method seek_record] is one seek of the file, so record 5000 is read without the 4999 before it. Memory is one chunk of 64 KiB (or one record, if larger) and one record, also on the Web.
+		With [constant BinaryLayout.ORDER_FIELDS] the reader reads whole blocks of [member BinaryLayout.records_per_block] records, and memory is 64 KiB or one block, whichever is larger. The wrong size is the only sign of a cut file: a file in this order that was cut to a whole number of records opens and gives wrong values in its last block.
 		A record is a flat [Dictionary] with one entry per field, in the order of the layout. A [constant BinaryLayout.FIELD_OBJECT] field is [code]true[/code] if the object is there and [code]null[/code] if not; the fields of an object that is not there are left out and not checked. A byte of a bool that is not [code]0[/code] or [code]1[/code], a text that is no valid UTF-8 and a [constant BinaryLayout.FIELD_UINT64] above the largest [int] fail with [constant @GlobalScope.ERR_INVALID_DATA]; the line of the error is the number of the record (1-based) and the column is the offset of the field plus one.
 		[codeblocks]
 		[gdscript]
@@ -63,7 +64,19 @@
 			<param index="0" name="path" type="String" />
 			<param index="1" name="layout" type="BinaryLayout" />
 			<description>
-				Opens the file at [param path]. Always returns a reader; after a failed open [method is_open] is [code]false[/code] and [method get_result] holds the error: [constant @GlobalScope.ERR_UNCONFIGURED] for a layout without fields, [constant @GlobalScope.ERR_OUT_OF_MEMORY] for a record of more than 16 MiB, [constant @GlobalScope.ERR_FILE_CORRUPT] for a file that is no whole number of records.
+				Opens the file at [param path]. Always returns a reader; after a failed open [method is_open] is [code]false[/code] and [method get_result] holds the error: [constant @GlobalScope.ERR_UNCONFIGURED] for a layout without fields, [constant @GlobalScope.ERR_OUT_OF_MEMORY] for a record of more than 16 MiB or, with [constant BinaryLayout.ORDER_FIELDS], a block of more than 64 MiB, [constant @GlobalScope.ERR_FILE_CORRUPT] for a file that is no whole number of records.
+			</description>
+		</method>
+		<method name="read_field_values">
+			<return type="Variant" />
+			<param index="0" name="field" type="String" />
+			<param index="1" name="first" type="int" default="0" />
+			<param index="2" name="count" type="int" default="-1" />
+			<description>
+				Returns the values of one field as a packed array, without building a record. [param first] is the first record (0-based) and [param count] the number of records; below [code]0[/code] it means all the rest. If fewer records are left, the array is shorter. The place of [method read_record] does not move.
+				All integer kinds give a [PackedInt64Array], [constant BinaryLayout.FIELD_FLOAT32] and [constant BinaryLayout.FIELD_FLOAT64] a [PackedFloat64Array], [constant BinaryLayout.FIELD_BOOL] and [constant BinaryLayout.FIELD_OBJECT] a [PackedByteArray] with [code]0[/code] and [code]1[/code], [constant BinaryLayout.FIELD_TEXT] a [PackedStringArray], and [constant BinaryLayout.FIELD_VECTOR2], [constant BinaryLayout.FIELD_VECTOR3] and [constant BinaryLayout.FIELD_COLOR] a [PackedVector2Array], [PackedVector3Array] and [PackedColorArray].
+				With [constant BinaryLayout.ORDER_FIELDS] only the bytes of this field are read, with [constant BinaryLayout.ORDER_RECORDS] the whole records pass by. [param field] matches in any of the four cases, a field of an object is [code]"reward.gold"[/code]. Where the object is missing, its fields are [code]0[/code] or empty: read [code]"reward"[/code] to see where it is there. The fields are not compared with it, so a file of another program that holds other bytes there gives these bytes.
+				A field the layout does not have, or a [param first] below [code]0[/code] or past the end, prints an error and returns [code]null[/code]; the reader stays usable. [param first] at the end gives an empty array. A broken value in this field returns [code]null[/code] and stops the reader; [method get_result] has the record.
 			</description>
 		</method>
 		<method name="read_record">

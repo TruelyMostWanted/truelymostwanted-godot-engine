@@ -38,6 +38,12 @@
 // The bytes of a record, shared by the reader and the writer (#859): a copy of the fields of a layout taken when a file is
 // opened, so that a later change of the layout does not move the offsets of an open file; and the encoding of one field.
 struct BinaryRecordPlan {
+	// The block of a record: its first record and how many records it holds (the last block of a file is shorter).
+	struct Block {
+		int64_t first = 0;
+		int64_t count = 0;
+	};
+
 	LocalVector<BinaryLayout::Field> fields;
 	// The OBJECT field that owns a field (`reward` owns `reward.gold`), else -1. A field of an absent object is not stored.
 	LocalVector<int> owner;
@@ -46,13 +52,19 @@ struct BinaryRecordPlan {
 	HashMap<String, int> exact;
 	HashMap<String, int> normal;
 	uint64_t record_size = 0;
+	// `records_per_block` in field order; 1 in record order, so that one formula places the values of both orders.
+	int64_t block_records = 1;
 	bool truncate = false;
 
 	// Takes the fields of `p_layout`. ERR_UNCONFIGURED (null or empty layout), ERR_INVALID_DATA (a field without a name),
-	// ERR_OUT_OF_MEMORY (a record above 16 MiB).
+	// ERR_OUT_OF_MEMORY (a record above 16 MiB, in field order a block above 64 MiB).
 	Error make(const Ref<BinaryLayout> &p_layout, String &r_message);
 	// The field a key of a record names: the exact name, else any of the four cases. -1 if none.
 	int find(const String &p_key) const;
+	// The block of the record in a file of `p_total` records.
+	Block get_block(int64_t p_record, int64_t p_total) const;
+	// The place of the value in the file, in bytes; `p_block` is the block of the record.
+	uint64_t get_place(const BinaryLayout::Field &p_field, int64_t p_record, const Block &p_block) const;
 };
 
 namespace BinaryRecordCodec {

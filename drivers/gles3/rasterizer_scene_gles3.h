@@ -41,6 +41,7 @@
 #include "servers/rendering/renderer_scene_render.h"
 #include "servers/rendering/rendering_server_enums.h"
 #include "servers/rendering/rendering_server_types.h"
+#include "servers/rendering/sky_blend.h"
 
 class RenderSceneBuffersGLES3;
 
@@ -844,6 +845,7 @@ protected:
 		GLuint raw_radiance = 0;
 
 		RID material;
+		SkyBlend blend;
 		GLuint uniform_buffer;
 
 		int radiance_size = 256;
@@ -884,6 +886,11 @@ protected:
 	void _draw_sky(RID p_env, const Projection &p_projection, const Transform3D &p_transform, float p_sky_energy_multiplier, float p_luminance_multiplier, bool p_use_multiview, bool p_flip_y, bool p_apply_color_adjustments_in_post);
 	void _free_sky_data(Sky *p_sky);
 
+	// The mix of two sky materials, in sky_blend_gles3.cpp.
+	const GLES3::SkyShaderData *_setup_sky_blend(Sky *p_sky);
+	bool _begin_sky_blend(RID p_env, bool p_background);
+	void _end_sky_blend(RID p_env);
+
 	// Needed for a single argument calls (material and uv2).
 	PagedArrayPool<RenderGeometryInstance *> cull_argument_pool;
 	PagedArray<RenderGeometryInstance *> cull_argument;
@@ -923,6 +930,7 @@ public:
 	void sky_set_radiance_size(RID p_sky, int p_radiance_size) override;
 	void sky_set_mode(RID p_sky, RSE::SkyMode p_mode) override;
 	void sky_set_material(RID p_sky, RID p_material) override;
+	void sky_set_blend(RID p_sky, RID p_material, float p_weight) override;
 	Ref<Image> sky_bake_panorama(RID p_sky, float p_energy, bool p_bake_irradiance, const Size2i &p_size) override;
 	float sky_get_baked_exposure(RID p_sky) const;
 

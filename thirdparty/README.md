@@ -710,6 +710,32 @@ Files extracted from upstream source:
 
 - `*`
 
+The WebM file writer is `mkvmuxer` in `third_party/libwebm/`. It comes with libvpx:
+
+- Upstream: https://chromium.googlesource.com/webm/libwebm
+- Version: git (3b630045052e1e4d563207ab9e3be8d137c26067)
+- License: BSD-3-Clause
+
+Files added for the engine:
+
+- `vpx_config.h`: the configuration for all platforms. The VP8 encoder is on with
+  the build option `webm_encoder`, only in its live mode (`CONFIG_REALTIME_ONLY`).
+- `vpx_version.h`: written by `configure`.
+- `vp8_rtcd.h`, `vp9_rtcd.h`, `vpx_dsp_rtcd.h`, `vpx_scale_rtcd.h` and `rtcd/`: the
+  function tables, plain C only.
+
+After an update, make `rtcd/vp8_rtcd_c.h` and `rtcd/vpx_dsp_rtcd_c.h` again in a copy
+of libvpx. They are the files `vp8_rtcd.h` and `vpx_dsp_rtcd.h` that `make` writes after:
+
+```
+./configure --target=generic-gnu --enable-realtime-only --enable-runtime-cpu-detect \
+    --disable-spatial-resampling --disable-temporal-denoising --disable-vp9-encoder \
+    --disable-postproc --disable-vp9-postproc
+```
+
+Keep the declaration of `vpx_yv12_copy_frame` in `rtcd/vpx_dsp_rtcd_c.h` and its
+include of `vpx_scale/yv12config.h`: both are added by hand.
+
 
 ## libwebp
 

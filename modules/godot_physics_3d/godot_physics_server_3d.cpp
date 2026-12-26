@@ -1437,6 +1437,10 @@ void GodotPhysicsServer3D::joint_disable_collisions_between_bodies(RID p_joint, 
 		GodotBody3D *body_a = *joint->get_body_ptr();
 		GodotBody3D *body_b = *(joint->get_body_ptr() + 1);
 
+		if (body_a->get_space() && body_b->get_self() == body_a->get_space()->get_static_global_body()) {
+			return; // It stands for the world and has no shapes. The exception would stay when the joint gets a second body.
+		}
+
 		if (p_disable) {
 			body_add_collision_exception(body_a->get_self(), body_b->get_self());
 			body_add_collision_exception(body_b->get_self(), body_a->get_self());

@@ -61,6 +61,7 @@ import org.godotengine.godot.io.StorageScope
 import org.godotengine.godot.io.directory.DirectoryAccessHandler
 import org.godotengine.godot.io.file.FileAccessHandler
 import org.godotengine.godot.nativeapi.GodotNativeBridge
+import org.godotengine.godot.notifications.GodotDeviceNotifications
 import org.godotengine.godot.plugin.AndroidRuntimePlugin
 import org.godotengine.godot.plugin.GodotPlugin
 import org.godotengine.godot.plugin.GodotPluginRegistry
@@ -153,6 +154,7 @@ class Godot private constructor(val context: Context) {
 	val isXrRuntime: Boolean by lazy { hasFeature("xr_runtime") }
 
 	val tts = GodotTTS(context)
+	private val deviceNotifications = GodotDeviceNotifications(context, this)
 	val directoryAccessHandler = DirectoryAccessHandler(context)
 	val fileAccessHandler = FileAccessHandler(context)
 	val netUtils = GodotNetUtils(context)
@@ -343,7 +345,7 @@ class Godot private constructor(val context: Context) {
 
 			if (nativeLayerInitializeCompleted && !nativeLayerSetupCompleted) {
 				Log.v(TAG, "Setting up native layer with params: $commandLine")
-				nativeLayerSetupCompleted = GodotLib.setup(commandLine.toTypedArray(), tts)
+				nativeLayerSetupCompleted = GodotLib.setup(commandLine.toTypedArray(), tts, deviceNotifications)
 				if (!nativeLayerSetupCompleted) {
 					throw IllegalStateException("Unable to setup the Godot engine! Aborting...")
 				} else {
@@ -702,6 +704,7 @@ class Godot private constructor(val context: Context) {
 
 		godotInputHandler.onActivityResumed()
 		renderView?.onActivityResumed()
+		deviceNotifications.onResume(getActivity()?.intent)
 		registerSensorsIfNeeded()
 		for (plugin in pluginRegistry.allPlugins) {
 			plugin.onMainResume()
@@ -848,6 +851,7 @@ class Godot private constructor(val context: Context) {
 		for (plugin in pluginRegistry.allPlugins) {
 			plugin.onMainRequestPermissionsResult(requestCode, permissions, grantResults)
 		}
+		deviceNotifications.onRequestPermissionsResult(requestCode, permissions, grantResults)
 		runOnRenderThread {
 			for (i in permissions.indices) {
 				GodotLib.requestPermissionResult(
@@ -863,6 +867,7 @@ class Godot private constructor(val context: Context) {
 	 */
 	internal fun onGodotSetupCompleted() {
 		Log.v(TAG, "OnGodotSetupCompleted")
+		deviceNotifications.onGodotSetupCompleted()
 
 		// These properties are defined after Godot setup completion, so we retrieve them here.
 		val rightClickEmulataionEnabled = java.lang.Boolean.parseBoolean(GodotLib.getGlobal("input_devices/pointing/android/enable_long_press_as_right_click"))

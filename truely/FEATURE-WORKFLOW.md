@@ -3,7 +3,7 @@
 How a feature gets into this engine fork: from the approved plan through branch, build and test to the merge.
 Read it before you start any feature or task. Branches and remotes are described in [`README.md`](README.md).
 
-> The workflow is **Full Agentic**: the person approves the plan of a feature (`APPROVE FEATURE`), the AI does the rest and reports at the end.
+> The workflow is **Full Agentic**: the person approves the plan of a feature (its REQUIREMENTS, DOCS and, with a user interface, MOCKUP on `Done`), the AI does the rest and reports at the end.
 > Long form: wiki page [Full-Agentic-Development](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Full-Agentic-Development). There are no `APPROVE TASKS`, `REVIEW TASK`, `REVIEW FEATURE` or `PATHS` issues.
 
 ---
@@ -23,7 +23,7 @@ The rules for code and issues are in [`CONVENTIONS.md`](CONVENTIONS.md). In shor
 
 ```
 FEATURE with its plan (requirements, concept, mockup, docs)
-  └─► APPROVE FEATURE  (the person, the only approval)
+  └─► REQUIREMENTS, DOCS, MOCKUP on Done  (the person, the only approval)
         └─► Tasks (CODE, ART, UI/UX, FILES; a small feature has only one), listed in "## Tasks" of the FEATURE
               ├─► Feature branch from truely-godot-engine
               ├─► Per task: code + tests, trial compile, one commit on the feature branch

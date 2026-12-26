@@ -227,15 +227,18 @@ void DataFileStyles::populate(const Ref<EditorTheme> &p_theme, const EditorTheme
 			p_theme->set_stylebox("pressed", name, _box(button.pressed_fill, box_radius, margin_x, margin_y));
 			p_theme->set_stylebox("hover_pressed", name, _box(button.pressed_fill, box_radius, margin_x, margin_y));
 			p_theme->set_stylebox("focus", name, _box(clear, box_radius, margin_x, margin_y));
-			p_theme->set_stylebox("disabled", name, _box(_faded(button.fill, mode ? 1.0 : 0.38), box_radius, margin_x, margin_y));
+			// Both mode buttons get the same gray while they are off, also the active one. It is opaque: the frame lies behind them.
+			const Color disabled_fill = mode ? p.head.lerp(p.button, 0.38) : _faded(button.fill, 0.38);
+			const Color disabled_font = _faded(mode ? p.text_strong : button.font, 0.38);
+			p_theme->set_stylebox("disabled", name, _box(disabled_fill, box_radius, margin_x, margin_y));
 			for (const char *color : { "font_color", "font_hover_color", "font_focus_color", "icon_normal_color", "icon_hover_color" }) {
 				p_theme->set_color(color, name, button.font);
 			}
 			for (const char *color : { "font_pressed_color", "font_hover_pressed_color", "icon_pressed_color", "icon_hover_pressed_color" }) {
 				p_theme->set_color(color, name, button.pressed_font);
 			}
-			p_theme->set_color("font_disabled_color", name, mode ? button.font : _faded(button.font, 0.38));
-			p_theme->set_color("icon_disabled_color", name, _faded(button.font, 0.38));
+			p_theme->set_color("font_disabled_color", name, disabled_font);
+			p_theme->set_color("icon_disabled_color", name, disabled_font);
 			if (!mode) {
 				p_theme->set_constant("h_separation", name, EDSCALE_RND(4));
 			}
@@ -378,6 +381,7 @@ void DataFileStyles::populate(const Ref<EditorTheme> &p_theme, const EditorTheme
 			{ "FileDataHeadBar", p.head, 8, 5 },
 			{ "FileDataTitleBar", p.title, 10, 5 },
 			{ "FileDataNoticeBar", p.notice_background, 10, 5 },
+			{ "FileDataErrorBar", p.bad_background, 10, 5 },
 			{ "FileDataHeaderCell", p.table_header, 9, 4 },
 			{ "FileDataCell", p.panel, 9, 4 },
 			{ "FileDataAltCell", p.row_alt, 9, 4 },

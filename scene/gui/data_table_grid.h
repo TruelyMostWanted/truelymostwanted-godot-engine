@@ -390,6 +390,11 @@ protected:
 	// Per-cell look and tooltip (invalid cells, missing translations, unsaved edits); alpha 0 / empty: default.
 	virtual Color _get_cell_background_color(int p_row, int p_column) const;
 	virtual Color _get_cell_font_color(int p_row, int p_column) const;
+	// The same for a column title and a row number; C++ only.
+	virtual Color _get_title_background_color(int p_column) const { return Color(0, 0, 0, 0); }
+	virtual Color _get_row_number_background_color(int p_row) const { return Color(0, 0, 0, 0); }
+	// True when the owner counts the cells that a new column type empties, and asks: the grid sees only a page; C++ only.
+	virtual bool _is_retype_checked_by_owner() const { return false; }
 	virtual String _get_cell_tooltip(int p_row, int p_column) const;
 	// The text drawn in a cell, also the text of a text editor, of the filter, the column width, copy and paste; the default is the value as text (the
 	// name of an enum item for an enum column). A subclass shows times or ids in its own format here.
