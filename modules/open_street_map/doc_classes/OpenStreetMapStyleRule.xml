@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="OpenStreetMapStyleRule" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Color and width of one kind of street or area.
+	</brief_description>
+	<description>
+		A rule looks at one tag. [member tag_key] = [code]highway[/code] with [member tag_values] = [code]primary[/code], [code]secondary[/code] means all larger streets. Areas are filled, lines are drawn with their width. Places are not drawn. Use [method OpenStreetMap.find_features] and put your own scenes there.
+		[b]Widths are meters,[/b] so a street fits the cars at every zoom.
+		[b]Hide something:[/b] Remove its rule, or give an exception the color [constant Color.TRANSPARENT] and no outline.
+		[codeblocks]
+		[gdscript]
+		var footway := OpenStreetMapStyleRule.new()
+		footway.tag_key = "highway"
+		footway.tag_values = ["footway", "path", "steps"]
+		footway.color = Color.SANDY_BROWN
+		footway.width = 1.5
+		footway.min_pixels_per_meter = 1.0
+		[/gdscript]
+		[csharp]
+		var footway = new OpenStreetMapStyleRule
+		{
+		    TagKey = "highway",
+		    TagValues = ["footway", "path", "steps"],
+		    Color = Colors.SandyBrown,
+		    Width = 1.5f,
+		    MinPixelsPerMeter = 1.0f,
+		};
+		[/csharp]
+		[/codeblocks]
+		Change it from the main thread only.
+	</description>
+	<tutorials>
+		<link title="City maps">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/City-Maps</link>
+	</tutorials>
+	<members>
+		<member name="color" type="Color" setter="set_color" getter="get_color" default="Color(0.7, 0.7, 0.7, 1)">
+			Fills the area or the line. A color override at a node wins over it, if the tag has a category. Every color is allowed.
+		</member>
+		<member name="min_pixels_per_meter" type="float" setter="set_min_pixels_per_meter" getter="get_min_pixels_per_meter" default="0.0">
+			The rule counts only if a meter is at least this many pixels long on the screen, with all scales and the zoom of the camera. 0 means always. A negative or not finite number gives an error and changes nothing.
+		</member>
+		<member name="outline_color" type="Color" setter="set_outline_color" getter="get_outline_color" default="Color(0.4, 0.4, 0.4, 1)">
+			The color of the edge on both sides of a line, or around an area. Every color is allowed.
+		</member>
+		<member name="outline_width" type="float" setter="set_outline_width" getter="get_outline_width" default="0.0">
+			The width of the edge in meters. 0 means no edge. It lies outside of a line, so the street gets wider. A negative or not finite number gives an error and changes nothing.
+		</member>
+		<member name="tag_key" type="String" setter="set_tag_key" getter="get_tag_key" default="&quot;&quot;">
+			The key of the tag, such as [code]highway[/code], [code]building[/code], [code]landuse[/code] or [code]natural[/code]. The [url=https://wiki.openstreetmap.org/wiki/Map_features]list of all tags[/url] is in the OpenStreetMap wiki. An empty or unknown key fits nothing.
+		</member>
+		<member name="tag_values" type="PackedStringArray" setter="set_tag_values" getter="get_tag_values" default="PackedStringArray()">
+			The values that count. An empty list means every value, such as all kinds of [code]building[/code]. An unknown value fits nothing.
+		</member>
+		<member name="width" type="float" setter="set_width" getter="get_width" default="4.0">
+			The width of a line in meters, without its edge. Areas do not use it. A negative or not finite number gives an error and changes nothing.
+		</member>
+	</members>
+</class>

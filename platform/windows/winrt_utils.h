@@ -63,6 +63,8 @@ public:
 	static void window_get_advanced_color_info(const WinRTWindowData *p_data, bool &r_hdr_supported, float &r_min_luminance, float &r_max_luminance, float &r_max_average_luminance, float &r_sdr_white_level);
 	static void destroy_wd(WinRTWindowData *p_data);
 
+	static bool is_toast_notification_supported();
+	static bool is_toast_notification_enabled(); // `false`: switched off in the settings of Windows.
 	static DisplayServerEnums::NotificationID send_toast_notification(const String &p_title, const String &p_text, const Ref<Texture2D> &p_image, const Callable &p_callback);
 	static void hide_toast_notification(DisplayServerEnums::NotificationID p_id);
 };

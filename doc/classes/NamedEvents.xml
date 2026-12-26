@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="NamedEvents" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Several events in one file, sent together.
+	</brief_description>
+	<description>
+		Use [NamedEvents] for events that belong together, such as a dragon and the text on the screen. Save it as a file to share it between pads ([EventPad]), timers and scripts.
+		[method emit] can be connected to a signal without values, to send the events without a script function. For a signal with values, drop them with [method Callable.unbind].
+		[codeblocks]
+		[gdscript]
+		var dragon = load("res://events/dragon.tres")
+
+		func _ready():
+			$Timer.timeout.connect(dragon.emit)
+		[/gdscript]
+		[csharp]
+		private NamedEvents _dragon = ResourceLoader.Load&lt;NamedEvents&gt;(path: "res://events/dragon.tres");
+
+		public override void _Ready()
+		{
+			GetNode&lt;Timer&gt;(path: "Timer").Timeout += () =&gt; _dragon.Emit();
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="emit" qualifiers="const">
+			<return type="void" />
+			<param index="0" name="sender" type="Object" default="null" />
+			<description>
+				Sends every event with [method NamedEvent.emit] and returns after all listeners ran. [param sender] is what the listeners get as the sender.
+				An event without a name gives an error, the others still go out. If a listener changes the list, the events that were in it at the start still go out.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="events" type="NamedEvent[]" setter="set_events" getter="get_events" default="[]">
+			The events in the order in which they are sent. The same event can be there twice, with different values. An empty entry is left out. A change in one of the events also emits [signal Resource.changed] of this file.
+		</member>
+	</members>
+</class>

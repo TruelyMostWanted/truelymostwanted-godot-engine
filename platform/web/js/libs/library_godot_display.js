@@ -559,6 +559,19 @@ const GodotDisplay = {
 	},
 
 	/*
+	 * Dark mode
+	 */
+	godot_js_display_is_dark_mode__proxy: 'sync',
+	godot_js_display_is_dark_mode__sig: 'i',
+	godot_js_display_is_dark_mode: function () {
+		if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
+			return 1;
+		}
+		// A browser that does not know the question answers no to both.
+		return window.matchMedia('(prefers-color-scheme: light)').matches ? 0 : -1;
+	},
+
+	/*
 	 * Clipboard
 	 */
 	godot_js_display_clipboard_set__proxy: 'sync',
@@ -746,6 +759,15 @@ const GodotDisplay = {
 		}, false);
 		GodotEventListeners.add(window, 'pagehide', function () {
 			report(true); // The page may still count as visible here.
+		}, false);
+	},
+
+	godot_js_display_dark_mode_cb__proxy: 'sync',
+	godot_js_display_dark_mode_cb__sig: 'vi',
+	godot_js_display_dark_mode_cb: function (callback) {
+		const func = GodotRuntime.get_func(callback);
+		GodotEventListeners.add(window.matchMedia('(prefers-color-scheme: dark)'), 'change', function () {
+			func();
 		}, false);
 	},
 

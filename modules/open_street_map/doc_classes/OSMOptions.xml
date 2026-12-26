@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="OSMOptions" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Which part of an OpenStreetMap file is read.
+	</brief_description>
+	<description>
+		Files often hold a whole country. Set a center and a size, and only this square is kept. The center becomes position (0, 0) of the map.
+		On openstreetmap.org, a right click and "Show address" gives latitude and longitude of a place.
+		[codeblocks]
+		[gdscript]
+		var options := OSMOptions.new()
+		options.center_latitude = 47.1392
+		options.center_longitude = 9.5215
+		options.size = Vector2(2000, 2000)
+		[/gdscript]
+		[csharp]
+		var options = new OsmOptions
+		{
+		    CenterLatitude = 47.1392,
+		    CenterLongitude = 9.5215,
+		    Size = new Vector2(2000, 2000),
+		};
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+		<link title="City maps">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/City-Maps</link>
+	</tutorials>
+	<members>
+		<member name="center_latitude" type="float" setter="set_center_latitude" getter="get_center_latitude" default="0.0">
+			North or south, in degrees from -85 to 85. If latitude and longitude are both 0, the middle of the file is used. Another number is kept, and reading gives [constant @GlobalScope.ERR_INVALID_PARAMETER].
+		</member>
+		<member name="center_longitude" type="float" setter="set_center_longitude" getter="get_center_longitude" default="0.0">
+			East or west, in degrees from -180 to 180. Another number is kept, and reading gives [constant @GlobalScope.ERR_INVALID_PARAMETER].
+		</member>
+		<member name="max_points" type="int" setter="set_max_points" getter="get_max_points" default="2000000">
+			Reading stops with an error when the map gets more points than this. 2,000,000 points need about 34 MB. Raise it only if you know the memory of your players.
+			Tags and parts are limited with it, so a small harmful file cannot fill the memory. Tags, members of areas and, with a [member size], the places and lines inside the square may each be 2 x [member max_points] + 40,000. The texts of the tags may have about four times as many characters. Above that, reading stops with [constant @GlobalScope.ERR_OUT_OF_MEMORY] too.
+			A number below 1 is kept, and reading gives [constant @GlobalScope.ERR_INVALID_PARAMETER].
+		</member>
+		<member name="size" type="Vector2" setter="set_size" getter="get_size" default="Vector2(0, 0)">
+			Width and height in meters. [code]Vector2(0, 0)[/code] reads the whole file. A negative number, or only one of the two at 0, is kept, and reading gives [constant @GlobalScope.ERR_INVALID_PARAMETER].
+		</member>
+	</members>
+</class>

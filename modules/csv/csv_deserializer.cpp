@@ -57,6 +57,12 @@ struct Request {
 	Variant type; // The type or the target.
 	Ref<DataLayout> element_layout; // The layout of one record of the type (null: unknown).
 };
+
+// What an empty cell of one column reads as.
+struct EmptyCell {
+	Variant value; // Null: the cell is left out.
+	bool in_object = false; // The column belongs to an object inside the record.
+};
 } //namespace
 
 static String _deserializer_message(const char *p_call, const Ref<DataResult> &p_result) {
@@ -155,7 +161,8 @@ static void _collect_inner(const String &p_prefix, const Ref<DataLayout> &p_layo
 	}
 }
 
-// The empty value of a column the layout types as a text or a list: CSV writes that value as an empty cell (#814).
+// The empty value of a column the layout types as a text, a list or a date: CSV writes that value as an empty cell (#814).
+// The names are in snake case: the file may use another name style.
 static HashMap<String, Variant> _empty_cell_values(const Ref<DataLayout> &p_layout) {
 	HashMap<String, Variant> values;
 	if (p_layout.is_null()) {
@@ -168,24 +175,80 @@ static HashMap<String, Variant> _empty_cell_values(const Ref<DataLayout> &p_layo
 			continue;
 		}
 		const Variant::Type type = column->get_value_type();
-		const bool text_or_list = type == Variant::STRING || type == Variant::STRING_NAME || type == Variant::NODE_PATH || type == Variant::ARRAY || (type >= Variant::PACKED_BYTE_ARRAY && type <= Variant::PACKED_VECTOR4_ARRAY);
-		if (text_or_list) {
+		const bool has_empty_text = type == Variant::STRING || type == Variant::STRING_NAME || type == Variant::NODE_PATH || type == Variant::DATE_TIME || type == Variant::ARRAY || (type >= Variant::PACKED_BYTE_ARRAY && type <= Variant::PACKED_VECTOR4_ARRAY);
+		if (has_empty_text) {
 			Variant empty;
 			Callable::CallError call_error;
 			Variant::construct(type, empty, nullptr, 0, call_error);
-			values.insert(String(column->get_name()), empty);
+			values.insert(String(column->get_name()).to_snake_case(), empty);
 		}
 	}
 	return values;
 }
 
-// All records of a reader as rows. An empty cell of a text or list column of `p_layout` reads as the empty value;
-// any other empty cell is left out (the variable keeps its class default).
-static Ref<DataResult> _read_rows(const Ref<CSVReader> &p_reader, const Ref<DataLayout> &p_layout, Array &r_rows) {
-	if (p_layout.is_valid() && !p_reader->refuse_similar_names()) {
+// The layout of the class of the objects below `p_path` (the variables from the record of `p_layout` down to them).
+// Null when a variable on the way holds no object of a known class, or one of a class with a converter: it alone reads the values.
+static Ref<DataLayout> _object_layout(const Ref<DataLayout> &p_layout, const Vector<String> &p_path) {
+	Ref<DataLayout> layout = p_layout;
+	for (const String &variable : p_path) {
+		if (layout.is_null()) {
+			return Ref<DataLayout>();
+		}
+		const String wanted = variable.to_snake_case(); // The file may use another name style.
+		StringName object_class;
+		const TypedArray<DataLayoutColumn> columns = layout->get_columns();
+		for (int i = 0; i < columns.size(); i++) {
+			const Ref<DataLayoutColumn> column = columns[i];
+			if (column.is_valid() && String(column->get_name()).to_snake_case() == wanted) {
+				const bool holds_object = column->get_value_type() == Variant::OBJECT || column->get_value_type() == Variant::ARRAY;
+				if (holds_object && column->get_kind() != DataLayoutColumn::KIND_NODE_PATH) {
+					object_class = column->get_object_class();
+				}
+				break;
+			}
+		}
+		if (object_class == StringName() || !(ClassDB::class_exists(object_class) || ScriptServer::is_global_class(object_class))) {
+			return Ref<DataLayout>();
+		}
+		if (DataMapper::get_singleton()->has_converter(object_class)) {
+			return Ref<DataLayout>();
+		}
+		layout = DataLayout::create_from_class(String(object_class));
+	}
+	return layout;
+}
+
+// The empty value of a column of an object inside (`reward.at`), by the class of the object; null when it has none.
+static Variant _inner_empty_value(const Ref<DataLayout> &p_layout, const String &p_column) {
+	Vector<String> path = DataMapper::split_column(p_column);
+	const String variable = path[path.size() - 1].to_snake_case();
+	path.resize(path.size() - 1);
+	const HashMap<String, Variant> values = _empty_cell_values(_object_layout(p_layout, path));
+	const Variant *value = values.getptr(variable);
+	return value == nullptr ? Variant() : *value;
+}
+
+// Whether the object that holds the column (`reward` of `reward.at`) has a cell with text.
+static bool _has_object_text(const Dictionary &p_record, const String &p_column) {
+	const String prefix = p_column.substr(0, p_column.rfind_char('.') + 1);
+	for (const KeyValue<Variant, Variant> &kv : p_record) {
+		if (!String(kv.value).is_empty() && String(kv.key).begins_with(prefix)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// All records of a reader as rows. An empty cell of a text, list or date column of `p_layout` reads as the empty value, also
+// in an object inside, unless all cells of that object are empty (the object is null); any other empty cell is left out (the
+// variable keeps its class default). `p_type_layout`: the class of the rows, null without a type; it alone types the objects
+// inside, because without a type their filled cells stay text.
+static Ref<DataResult> _read_rows(const Ref<CSVReader> &p_reader, const Ref<DataLayout> &p_layout, const Ref<DataLayout> &p_type_layout, Array &r_rows, bool p_inner_table = false) {
+	if (!p_inner_table && p_layout.is_valid() && !p_reader->refuse_similar_names()) {
 		return p_reader->get_result();
 	}
 	const HashMap<String, Variant> empty_values = _empty_cell_values(p_layout);
+	HashMap<String, EmptyCell> empty_cells; // By column, filled at its first empty cell.
 	while (true) {
 		const Array batch = p_reader->read_records(1024);
 		if (batch.is_empty()) {
@@ -206,10 +269,24 @@ static Ref<DataResult> _read_rows(const Ref<CSVReader> &p_reader, const Ref<Data
 			}
 			Dictionary row;
 			for (const Variant &key : record.get_key_list()) {
+				const String column = String(key);
 				if (!String(record[key]).is_empty()) {
 					row[key] = record[key];
-				} else if (const Variant *empty = empty_values.getptr(String(key))) {
-					row[key] = *empty;
+					continue;
+				}
+				if (!empty_cells.has(column)) {
+					EmptyCell cell;
+					if (const Variant *empty = empty_values.getptr(column.to_snake_case())) {
+						cell.value = *empty;
+					} else if (p_type_layout.is_valid() && column.contains_char('.')) {
+						cell.value = _inner_empty_value(p_type_layout, column);
+						cell.in_object = true;
+					}
+					empty_cells.insert(column, cell);
+				}
+				const EmptyCell &empty_cell = empty_cells[column];
+				if (empty_cell.value.get_type() != Variant::NIL && (!empty_cell.in_object || _has_object_text(record, column))) {
+					row[key] = empty_cell.value.duplicate(); // A list in a Variant is shared: each record gets its own.
 				}
 			}
 			r_rows.push_back(row);
@@ -229,7 +306,7 @@ static bool _is_flat(const PackedStringArray &p_columns) {
 }
 
 // `r_flat`: the rows were read here and are plain values already.
-static Ref<DataResult> _table_rows(const String &p_name, const Variant &p_table, const Ref<CSVOptions> &p_options, const Ref<DataLayout> &p_typing, Array &r_rows, PackedStringArray &r_warnings, bool &r_flat) {
+static Ref<DataResult> _table_rows(const String &p_name, const Variant &p_table, const Ref<CSVOptions> &p_options, const Ref<DataLayout> &p_typing, const Ref<DataLayout> &p_type_layout, bool p_inner_table, Array &r_rows, PackedStringArray &r_warnings, bool &r_flat) {
 	if (p_table.get_type() == Variant::ARRAY) {
 		r_rows = p_table;
 		return DataResult::create(Variant(), OK);
@@ -238,7 +315,7 @@ static Ref<DataResult> _table_rows(const String &p_name, const Variant &p_table,
 		return _fail(ERR_INVALID_DATA, vformat("The table \"%s\" is neither CSV text nor a list of records.", p_name));
 	}
 	const Ref<CSVReader> reader = CSVReader::open_text(p_table, p_options);
-	const Ref<DataResult> result = _read_rows(reader, p_typing, r_rows);
+	const Ref<DataResult> result = _read_rows(reader, p_typing, p_type_layout, r_rows, p_inner_table);
 	r_flat = _is_flat(reader->get_column_names());
 	r_warnings.append_array(result->get_warnings());
 	if (!result->is_ok()) {
@@ -293,11 +370,16 @@ static Ref<DataResult> _values_of(const Dictionary &p_tables, const Request &p_r
 		}
 		// The layout that types the empty cells: the given one, else the one of the type (#814).
 		Ref<DataLayout> typing;
+		Ref<DataLayout> type_layout = p_request.element_layout;
 		if (name == main_name) {
 			typing = p_layout.is_valid() ? p_layout : (p_options->get_layout().is_valid() ? p_options->get_layout() : p_request.element_layout);
+		} else if (p_tables[key].get_type() == Variant::STRING) {
+			// An inner table holds the objects of a list: their class types its cells.
+			typing = _object_layout(p_request.element_layout, DataMapper::split_column(name.substr(main_name.length() + 1)));
+			type_layout = typing;
 		}
 		Array rows;
-		const Ref<DataResult> result = _table_rows(name, p_tables[key], table_options, typing, rows, warnings, flat);
+		const Ref<DataResult> result = _table_rows(name, p_tables[key], table_options, typing, type_layout, name != main_name, rows, warnings, flat);
 		if (!result->is_ok()) {
 			return result;
 		}
@@ -458,7 +540,7 @@ static Ref<DataResult> _from_file(const String &p_path, const Variant &p_type, b
 	}
 	const Ref<CSVReader> reader = CSVReader::open(p_path, main_options);
 	Array main_rows;
-	const Ref<DataResult> read = _read_rows(reader, layout.is_valid() ? layout : request.element_layout, main_rows);
+	const Ref<DataResult> read = _read_rows(reader, layout.is_valid() ? layout : request.element_layout, request.element_layout, main_rows);
 	if (!read->is_ok()) {
 		return DataResult::create(Variant(), read->get_error(), vformat("\"%s\": %s", p_path, read->get_error_message()), read->get_error_line(), read->get_error_column());
 	}
@@ -484,7 +566,8 @@ static Ref<DataResult> _from_file(const String &p_path, const Variant &p_type, b
 		inner_options->set_header(true);
 		const Ref<CSVReader> inner_reader = CSVReader::open(inner_path, inner_options);
 		Array inner_rows;
-		const Ref<DataResult> inner_read = _read_rows(inner_reader, Ref<DataLayout>(), inner_rows);
+		const Ref<DataLayout> object_layout = _object_layout(request.element_layout, DataMapper::split_column(name.substr(base.length() + 1)));
+		const Ref<DataResult> inner_read = _read_rows(inner_reader, object_layout, object_layout, inner_rows, true);
 		if (!inner_read->is_ok()) {
 			return DataResult::create(Variant(), inner_read->get_error(), vformat("\"%s\": %s", inner_path, inner_read->get_error_message()), inner_read->get_error_line(), inner_read->get_error_column());
 		}

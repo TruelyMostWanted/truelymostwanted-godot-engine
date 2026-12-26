@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ResourceImporterOSM" inherits="ResourceImporter" api_type="editor" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Imports an OpenStreetMap file of the project as an [OpenStreetMap].
+	</brief_description>
+	<description>
+		Turns the [code].osm[/code] and [code].osm.pbf[/code] files of the project into a ready map. Put the file into the project and use it like a picture. After a change in the import dock, click [b]Reimport[/b].
+		The exported game only has the finished map, not the file. So a file of 96 MB with a size of 2 km costs about 1 MB in the game.
+		Every file that ends in [code].osm[/code] or [code].pbf[/code] is taken. Map tiles also end in [code].pbf[/code], but have another content. They give an error in the Output. Choose [b]Keep File (No Import)[/b] for them.
+		If the file or an option is wrong, the import fails with the errors of [OSMDeserializer], and the file has a red cross in the FileSystem dock. For files of the player, use [OSMDeserializer].
+		[codeblocks]
+		[gdscript]
+		var config := ConfigFile.new()
+		config.load("res://maps/liechtenstein.osm.pbf.import")
+		config.set_value("params", "size", Vector2(2000, 2000))
+		config.save("res://maps/liechtenstein.osm.pbf.import")
+		EditorInterface.get_resource_filesystem().reimport_files(["res://maps/liechtenstein.osm.pbf"])
+		[/gdscript]
+		[csharp]
+		var config = new ConfigFile();
+		config.Load("res://maps/liechtenstein.osm.pbf.import");
+		config.SetValue("params", "size", new Vector2(2000, 2000));
+		config.Save("res://maps/liechtenstein.osm.pbf.import");
+		EditorInterface.Singleton.GetResourceFilesystem().ReimportFiles(["res://maps/liechtenstein.osm.pbf"]);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+		<link title="City maps">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/City-Maps</link>
+	</tutorials>
+	<members>
+		<member name="center_latitude" type="float" setter="" getter="" default="0.0">
+			North or south, in degrees from -85 to 85. If latitude and longitude are both 0, the middle of the file is used. Another number stops the import with an error.
+		</member>
+		<member name="center_longitude" type="float" setter="" getter="" default="0.0">
+			East or west, in degrees from -180 to 180. Another number stops the import with an error.
+		</member>
+		<member name="max_points" type="int" setter="" getter="" default="2000000">
+			Reading stops with an error when the map gets more points than this. 2,000,000 points need about 34 MB. Raise it only if you know the memory of your players. Tags and parts are limited with it, see [member OSMOptions.max_points]. A number below 1 stops the import with an error.
+		</member>
+		<member name="size" type="Vector2" setter="" getter="" default="Vector2(0, 0)">
+			Width and height in meters. [code]Vector2(0, 0)[/code] reads the whole file. A negative number, or only one of the two at 0, stops the import with an error.
+		</member>
+	</members>
+</class>
