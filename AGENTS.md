@@ -23,7 +23,7 @@
 ## Repository
 
 - `master`: pure copy of `upstream/master`, **no own commits**.
-- `truely-godot-engine`: default branch, our engine. Feature branches start here, never from another feature branch, named `<issue number, two digits or more>-<type>-<name>`. A task (`CODE`, `ART`, `UI/UX`, `FILES`) is one commit on the feature branch. Features begun with a branch per task keep it.
+- `truely-godot-engine`: default branch, our engine. Feature branches start here, never from another feature branch, named `<issue number, two digits or more>-<type>-<name>`. A task (`CODE`, `ART`, `UI/UX`, `FILES`) is one commit on the feature branch.
 - Remotes: `origin` = this fork (push), `upstream` = godotengine/godot (fetch only).
 - Godot 4.8 stable, C++17, no exceptions. C#: .NET 11, `Godot.NET.Sdk/4.8.0` from the local NuGet folder.
 - Build: `./truely/build.ps1 module_mono_enabled=yes`, then glue and C# packages (`FEATURE-WORKFLOW.md`, section 3). Windows with .NET is the only local build, everything else is built and tested on GitHub Actions.
@@ -35,7 +35,7 @@
 - **Language:** German in the chat. English in the repository, issues, commits, code comments and the wiki.
 - **Check first, then build:** feasibility stands in the CONCEPT (comment 4 of the FEATURE) before the plan is approved.
 - **Cross-platform and web:** design for Windows, Linux, macOS, Android, iOS and the web export (single-threaded, files only in `user://` and the PCK, little memory). What cannot work stands in the CONCEPT under "Platforms".
-- **Never:** commit on `master`, change `version.py`, push to `upstream`, delete a feature branch (task branches are deleted after their merge). PRs to Godot only on explicit request.
+- **Never:** commit on `master`, change `version.py`, push to `upstream`, delete a feature branch. PRs to Godot only on explicit request.
 - **Tasks:** the size of the feature decides their number. Up to 250 lines of code, one task does everything (`CONVENTIONS.md` 3.5).
 - **Task:** no engine build. The commit on the feature branch needs the pre-commit hook and the trial compile only.
 - **Feature:** after its last task it is built once and runs its own unit tests.
