@@ -1078,6 +1078,54 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	theme->set_constant("v_separation", "DataTableGrid", Math::round(4 * scale));
 	theme->set_constant("row_header_max_width", "DataTableGrid", Math::round(200 * scale));
 
+	// Chart, ChartLegend (fork, #937). Series 1 to 4 are measured on the mockup.
+
+	const Color chart_series_colors[] = { Color::hex(0x4cc2ffff), Color::hex(0xffb545ff), Color::hex(0x5fd38dff), Color::hex(0xff8ab5ff), Color::hex(0xb39dffff), Color::hex(0xff7b6bff), Color::hex(0x4fd8c8ff), Color::hex(0xd8d86aff) };
+	for (int i = 0; i < 8; i++) {
+		theme->set_color(vformat("series_%d_color", i + 1), "Chart", chart_series_colors[i]);
+	}
+	theme->set_color(SceneStringName(font_color), "Chart", Color::hex(0xb4b4b4ff));
+	theme->set_stylebox(SceneStringName(panel), "Chart", make_flat_stylebox(style_normal_color, 10, 8, 10, 8));
+	theme->set_font(SceneStringName(font), "Chart", Ref<Font>());
+	theme->set_font_size(SceneStringName(font_size), "Chart", -1);
+	theme->set_constant("marker_size", "Chart", Math::round(8 * scale));
+
+	theme->set_color("grid_color", "AxisChart", Color::hex(0x3e3e3eff));
+	theme->set_color("axis_color", "AxisChart", Color::hex(0x959595ff));
+	theme->set_color("title_color", "AxisChart", Color(1, 1, 1));
+	theme->set_constant("grid_separation", "AxisChart", Math::round(44 * scale));
+
+	theme->set_constant("fill_opacity", "LineChart", 25);
+	theme->set_constant("line_width", "LineChart", Math::round(2 * scale));
+
+	theme->set_color("selected_color", "LineChartEdit", Color(1, 1, 1));
+	theme->set_stylebox("focus", "LineChartEdit", focus);
+	theme->set_constant("grab_size", "LineChartEdit", Math::round(32 * scale));
+
+	theme->set_color("marker_color", "BarChart", Color::hex(0x2b2b2bff));
+	theme->set_constant("bar_separation", "BarChart", Math::round(2 * scale));
+	theme->set_constant("group_separation", "BarChart", Math::round(12 * scale));
+	theme->set_constant("bar_max_width", "BarChart", Math::round(64 * scale));
+
+	theme->set_constant("marker_opacity", "ScatterChart", 70);
+
+	theme->set_color("marker_color", "PieChart", Color::hex(0x2b2b2bff));
+	theme->set_color("empty_color", "PieChart", Color::hex(0x3e3e3eff));
+	theme->set_constant("slice_separation", "PieChart", Math::round(2 * scale));
+
+	theme->set_color("grid_color", "RadarChart", Color::hex(0x3e3e3eff));
+	theme->set_color("axis_color", "RadarChart", Color::hex(0x959595ff));
+	theme->set_color("title_color", "RadarChart", Color(1, 1, 1));
+	theme->set_constant("grid_separation", "RadarChart", Math::round(16 * scale));
+	theme->set_constant("fill_opacity", "RadarChart", 25);
+	theme->set_constant("line_width", "RadarChart", Math::round(2 * scale));
+
+	theme->set_color(SceneStringName(font_color), "ChartLegend", Color(1, 1, 1));
+	theme->set_font(SceneStringName(font), "ChartLegend", Ref<Font>());
+	theme->set_font_size(SceneStringName(font_size), "ChartLegend", -1);
+	theme->set_constant("h_separation", "ChartLegend", Math::round(20 * scale));
+	theme->set_constant("v_separation", "ChartLegend", Math::round(4 * scale));
+
 	// LocalePicker (fork, #789).
 
 	theme->set_constant("list_separation", "LocalePicker", Math::round(8 * scale));

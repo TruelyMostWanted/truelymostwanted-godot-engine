@@ -63,12 +63,16 @@
 #include "scene/gui/audio_device_option_button.h"
 #include "scene/gui/audio_stream_pad.h"
 #include "scene/gui/audio_waveform.h"
+#include "scene/gui/axis_chart.h"
+#include "scene/gui/bar_chart.h"
 #include "scene/gui/bitmask_edit.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/callable_button.h"
 #include "scene/gui/callable_pad.h"
 #include "scene/gui/center_container.h"
+#include "scene/gui/chart.h"
+#include "scene/gui/chart_legend.h"
 #include "scene/gui/check_box.h"
 #include "scene/gui/check_button.h"
 #include "scene/gui/clock_label.h"
@@ -100,6 +104,8 @@
 #include "scene/gui/interval.h"
 #include "scene/gui/item_list.h"
 #include "scene/gui/label.h"
+#include "scene/gui/line_chart.h"
+#include "scene/gui/line_chart_edit.h"
 #include "scene/gui/line_edit.h"
 #include "scene/gui/link_button.h"
 #include "scene/gui/locale_dialog.h"
@@ -119,8 +125,10 @@
 #include "scene/gui/panel_container.h"
 #include "scene/gui/picker_calendar.h"
 #include "scene/gui/picker_number_field.h"
+#include "scene/gui/pie_chart.h"
 #include "scene/gui/popup_menu.h"
 #include "scene/gui/progress_bar.h"
+#include "scene/gui/radar_chart.h"
 #include "scene/gui/range_slider.h"
 #include "scene/gui/ref_texture_rect.h"
 #include "scene/gui/reference_rect.h"
@@ -129,6 +137,7 @@
 #include "scene/gui/rich_text_effect.h"
 #include "scene/gui/rich_text_label.h"
 #include "scene/gui/safe_area_container.h"
+#include "scene/gui/scatter_chart.h"
 #include "scene/gui/screen_option_button.h"
 #include "scene/gui/scroll_bar.h"
 #include "scene/gui/scroll_container.h"
@@ -216,6 +225,8 @@
 #include "scene/resources/camera_attributes.h"
 #include "scene/resources/camera_texture.h"
 #include "scene/resources/canvas_item_material.h"
+#include "scene/resources/chart_axis.h"
+#include "scene/resources/chart_series.h"
 #include "scene/resources/clip_recording_options.h"
 #include "scene/resources/clock_set.h"
 #include "scene/resources/color_palette.h"
@@ -824,6 +835,15 @@ void register_scene_types() {
 	GDREGISTER_CLASS(StatisticLabel); // Fork: shows one statistic (#651).
 	GDREGISTER_CLASS(ClockLabel); // Fork: shows a clock of TimeServer (#790).
 	GDREGISTER_CLASS(TimerLabel); // Fork: shows a Timer (#790).
+	GDREGISTER_ABSTRACT_CLASS(Chart); // Fork: the base of all charts (#937).
+	GDREGISTER_ABSTRACT_CLASS(AxisChart); // Fork: the base of the charts with an x axis and a y axis (#937).
+	GDREGISTER_CLASS(LineChart); // Fork: lines and areas (#937).
+	GDREGISTER_CLASS(LineChartEdit); // Fork: lines whose points a player changes (#937).
+	GDREGISTER_CLASS(BarChart); // Fork: bars, side by side or stacked (#937).
+	GDREGISTER_CLASS(ScatterChart); // Fork: single points (#937).
+	GDREGISTER_CLASS(PieChart); // Fork: slices of a pie or a ring (#937).
+	GDREGISTER_CLASS(RadarChart); // Fork: shapes on axes around a center (#937).
+	GDREGISTER_CLASS(ChartLegend); // Fork: which series of a chart is which (#937).
 	GDREGISTER_CLASS(StatisticsView); // Fork: read-only table of all statistics (#651).
 	GDREGISTER_CLASS(AchievementItem); // Fork: shows one achievement (#652).
 	GDREGISTER_CLASS(AchievementView); // Fork: list of all achievements (#652).
@@ -1307,6 +1327,8 @@ void register_scene_types() {
 	GDREGISTER_CLASS(ColorPalette);
 
 	GDREGISTER_CLASS(Curve);
+	GDREGISTER_CLASS(ChartAxis);
+	GDREGISTER_CLASS(ChartSeries);
 
 	GDREGISTER_CLASS(LabelSettings);
 
