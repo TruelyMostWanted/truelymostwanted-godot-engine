@@ -41,10 +41,13 @@ TEST_FORCE_LINK(test_video_stream_transition)
 #include "tests/test_utils.h"
 
 #ifdef TOOLS_ENABLED
+#include "editor/editor_string_names.h"
 #include "editor/inspector/video_stream_transition_editor_plugin.h"
+#include "editor/themes/editor_icons.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "scene/resources/dpi_texture.h"
 #endif // TOOLS_ENABLED
 
 namespace TestVideoStreamTransition {
@@ -300,6 +303,18 @@ TEST_CASE("[VideoStreamTransition][Editor] The warning row can be shown in the I
 	CHECK(row->get_theme_constant("margin_left") == int(8 * EDSCALE));
 	CHECK(row->get_theme_constant("margin_right") == int(8 * EDSCALE));
 	memdelete(row);
+}
+
+TEST_CASE("[VideoStreamTransition][Editor] REQ-41: a saturated editor theme keeps the drawn colors of the preview pictures") {
+	Ref<Theme> theme;
+	theme.instantiate();
+	editor_register_icons(theme, true, 2.0f, 64, 1.0f);
+	for (const char *icon_name : { "VideoTransitionPreviewOld", "VideoTransitionPreviewNew" }) {
+		CAPTURE(icon_name);
+		const Ref<DPITexture> picture = theme->get_icon(icon_name, EditorStringName(EditorIcons));
+		REQUIRE(picture.is_valid());
+		CHECK(picture->get_saturation() == 1.0f);
+	}
 }
 #endif // TOOLS_ENABLED
 
