@@ -31,6 +31,7 @@
 #include "audio_stream_player_internal.h"
 
 #include "core/config/engine.h"
+#include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
 #include "scene/audio/audio_command.h"
@@ -380,6 +381,15 @@ void AudioStreamPlayerInternal::set_stream(Ref<AudioStream> p_stream) {
 	if (!_is_freed(player_id) && _assign_stream(p_stream) && !_is_freed(player_id)) {
 		node->emit_signal(SNAME("stream_changed"), stream);
 	}
+}
+
+bool AudioStreamPlayerInternal::set_cached_stream(const String &p_path) {
+	const Ref<AudioStream> cached = ResourceLoader::get_loaded_ref(p_path);
+	if (cached.is_null()) {
+		return false;
+	}
+	set_stream(cached);
+	return true; // No member from here on: a handler of `stream_changed` may have freed the player.
 }
 
 bool AudioStreamPlayerInternal::_assign_stream(const Ref<AudioStream> &p_stream) {

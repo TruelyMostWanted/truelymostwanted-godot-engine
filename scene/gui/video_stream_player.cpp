@@ -499,6 +499,15 @@ void VideoStreamPlayer::set_stream(const Ref<VideoStream> &p_stream) {
 	}
 }
 
+bool VideoStreamPlayer::set_cached_video_stream(const String &p_path) {
+	const Ref<VideoStream> cached = ResourceLoader::get_loaded_ref(p_path);
+	if (cached.is_null()) {
+		return false;
+	}
+	set_stream(cached);
+	return true; // No member from here on: a handler of `stream_changed` may have freed the player.
+}
+
 Ref<VideoStream> VideoStreamPlayer::get_stream() const {
 	return track->get_source();
 }
@@ -2369,6 +2378,7 @@ void VideoStreamPlayer::_write_target(bool p_setup) {
 
 void VideoStreamPlayer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_stream", "stream"), &VideoStreamPlayer::set_stream);
+	ClassDB::bind_method(D_METHOD("set_cached_video_stream", "path"), &VideoStreamPlayer::set_cached_video_stream);
 	ClassDB::bind_method(D_METHOD("get_stream"), &VideoStreamPlayer::get_stream);
 	ClassDB::bind_method(D_METHOD("set_subtitle_path", "subtitle_path"), &VideoStreamPlayer::set_subtitle_path);
 	ClassDB::bind_method(D_METHOD("get_subtitle_path"), &VideoStreamPlayer::get_subtitle_path);

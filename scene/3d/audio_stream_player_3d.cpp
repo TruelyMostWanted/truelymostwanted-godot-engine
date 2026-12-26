@@ -423,6 +423,10 @@ void AudioStreamPlayer3D::set_stream(Ref<AudioStream> p_stream) {
 	internal->set_stream(p_stream);
 }
 
+bool AudioStreamPlayer3D::set_cached_audio_stream(const String &p_path) {
+	return internal->set_cached_stream(p_path);
+}
+
 Ref<AudioStream> AudioStreamPlayer3D::get_stream() const {
 	return internal->stream;
 }
@@ -771,6 +775,7 @@ float AudioStreamPlayer3D::get_position_signal_interval() const {
 
 void AudioStreamPlayer3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_stream", "stream"), &AudioStreamPlayer3D::set_stream);
+	ClassDB::bind_method(D_METHOD("set_cached_audio_stream", "path"), &AudioStreamPlayer3D::set_cached_audio_stream);
 	ClassDB::bind_method(D_METHOD("get_stream"), &AudioStreamPlayer3D::get_stream);
 	ClassDB::bind_method(D_METHOD("set_transitions", "value"), &AudioStreamPlayer3D::set_transitions);
 	ClassDB::bind_method(D_METHOD("get_transitions"), &AudioStreamPlayer3D::get_transitions);

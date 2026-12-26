@@ -280,6 +280,7 @@ public:
 	Ref<Texture2D> get_video_texture() const;
 
 	void set_stream(const Ref<VideoStream> &p_stream);
+	bool set_cached_video_stream(const String &p_path);
 	Ref<VideoStream> get_stream() const;
 
 	void set_subtitle_path(const String &p_subtitle_path);

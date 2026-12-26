@@ -55,10 +55,13 @@ String EditorInspectorPluginAudioCommand::get_command_tooltip(AudioCommand::Comm
 }
 
 bool EditorInspectorPluginAudioCommand::can_handle(Object *p_object) {
-	return Object::cast_to<AudioCommand>(p_object) != nullptr;
+	return Object::cast_to<AudioCommand>(p_object) != nullptr || is_list(p_object);
 }
 
 bool EditorInspectorPluginAudioCommand::parse_property(Object *p_object, const Variant::Type p_type, const String &p_path, const PropertyHint p_hint, const String &p_hint_text, const BitField<PropertyUsageFlags> p_usage, const bool p_wide) {
+	if (is_list(p_object)) {
+		return add_row_editor(p_object, p_type, p_path, p_hint, p_hint_text, AudioCommand::get_class_static());
+	}
 	if (p_path != "command") {
 		return false;
 	}

@@ -214,7 +214,7 @@ public:
 	void insert_row(int p_row, const Dictionary &p_values = Dictionary());
 	void insert_rows(int p_at, const TypedArray<Dictionary> &p_rows);
 	// C++ (DataTableReader::append_chunk()): appends the rows of a chunk, column by column (`p_columns`: the table column
-	// of each chunk column), with one rows_inserted.
+	// of each chunk column, -1 leaves it out), with one rows_inserted.
 	void append_chunk(const DataTableChunk &p_chunk, const LocalVector<int> &p_columns);
 	// C++ (DataTableReader::read_rows()): the same for typed cells, a column of the same type is copied as a whole.
 	void append_batch(const DataTableRowBatch &p_batch, const LocalVector<int> &p_columns);

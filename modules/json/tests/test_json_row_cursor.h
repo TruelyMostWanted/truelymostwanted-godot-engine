@@ -316,11 +316,11 @@ TEST_CASE("[JSONReader][RowCursor] Typed cells at every place of the chunk borde
 
 TEST_CASE("[JSONReader][RowCursor] An empty key and keys that are equal after decoding") {
 	Error error = OK;
-	// No column can have an empty name: its cells go into the last column before, as with append_chunk().
+	// No column can have an empty name: its cells are left out, as with append_chunk().
 	Ref<DataTable> table = read_both_ways("[{\"a\":1,\"\":2},{\"a\":5}]", 100, Ref<DataLayout>(), Dictionary(), error);
 	CHECK(error == ERR_FILE_EOF);
 	REQUIRE(table->get_row_count() == 2);
-	CHECK(table->get_cell(0, 0) == Variant(2));
+	CHECK(table->get_cell(0, 0) == Variant(1));
 	CHECK(table->get_cell(1, 0) == Variant(5));
 	table->add_row();
 	CHECK_FALSE(table->has_cell(2, 0));
@@ -434,6 +434,76 @@ TEST_CASE("[JSONReader][RowCursor] A number outside float warns once, also when 
 	REQUIRE(entries.size() == 2);
 	CHECK(entries[0].value == Variant(String("1.5e-300").to_float()));
 	CHECK(entries[1].value == Variant(String("2e200").to_float()));
+}
+
+TEST_CASE("[JSONReader][RowCursor] The cells of an empty key are left out with one warning") {
+	struct MessageCounter {
+		ErrorHandlerList handler;
+		int warnings = 0;
+		int errors = 0;
+		static void count_message(void *p_self, const char *p_function, const char *p_file, int p_line, const char *p_error, const char *p_message, bool p_editor_notify, ErrorHandlerType p_type) {
+			MessageCounter *self = (MessageCounter *)p_self;
+			(p_type == ERR_HANDLER_WARNING ? self->warnings : self->errors)++;
+		}
+		MessageCounter() {
+			handler.errfunc = &MessageCounter::count_message;
+			handler.userdata = this;
+			add_error_handler(&handler);
+			ERR_PRINT_OFF;
+		}
+		~MessageCounter() {
+			ERR_PRINT_ON;
+			remove_error_handler(&handler);
+		}
+	};
+	String many = "[{\"\":0,\"a\":0}";
+	for (int i = 1; i < 500; i++) {
+		many += vformat(",{\"a\":%d,\"\":\"x\"}", i);
+	}
+	many += "]";
+	for (const String &text : { String("[{\"\":1}]"), many }) {
+		const bool is_many = text == many;
+		const JSONRowFile file(text);
+		for (int way = 0; way < 3; way++) { // Typed cells, chunks, dictionaries.
+			CAPTURE(is_many);
+			CAPTURE(way);
+			Ref<DataTable> table;
+			table.instantiate();
+			Ref<DataTableReader> reader;
+			reader.instantiate();
+			bool left_out = true;
+			MessageCounter counter;
+			Error error = reader->open(file.path);
+			while (error == OK) {
+				if (way == 0) {
+					error = reader->read_rows(table, 100);
+				} else if (way == 1) {
+					DataTableChunk chunk;
+					error = reader->read_chunk(chunk, 100);
+					if (chunk.rows > 0) {
+						reader->append_chunk(table, chunk);
+					}
+				} else {
+					left_out = left_out && !reader->read_row().has("");
+					error = reader->is_eof() ? ERR_FILE_EOF : OK;
+				}
+			}
+			CHECK(error == ERR_FILE_EOF);
+			CHECK(counter.warnings == 1);
+			CHECK(counter.errors == 0);
+			CHECK(left_out);
+			CHECK(reader->get_row_index() == (is_many ? 500 : 1));
+			if (way < 2) {
+				CHECK(table->get_row_count() == (is_many ? 500 : 1));
+				CHECK(table->get_column_count() == (is_many ? 1 : 0));
+			}
+			if (way < 2 && is_many) {
+				CHECK(table->get_column_name(0) == StringName("a"));
+				CHECK(table->get_cell(0, 0) == Variant(0));
+				CHECK(table->get_cell(499, 0) == Variant(499));
+			}
+		}
+	}
 }
 
 TEST_CASE("[JSONReader][RowCursor] REQ-28: A null between the rows is an error with its line, not the end") {
