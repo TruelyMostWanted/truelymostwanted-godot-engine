@@ -2104,6 +2104,10 @@ void SceneTreeDock::fill_path_renames(Node *p_node, Node *p_new_parent, HashMap<
 
 bool SceneTreeDock::_update_node_path(Node *p_root_node, NodePath &r_node_path, HashMap<Node *, NodePath> *p_renames) const {
 	Node *target_node = p_root_node->get_node_or_null(r_node_path);
+	// Truely (#3010): an absolute path that leads out of the edited scene, such as "/root/GameMusic" for an autoload, stays as it is.
+	if (r_node_path.is_absolute() && (!target_node || (target_node != scene_root && !scene_root->is_ancestor_of(target_node)))) {
+		return false;
+	}
 	ERR_FAIL_NULL_V_MSG(target_node, false, "Found invalid node path '" + String(r_node_path) + "' on node '" + String(scene_root->get_path_to(p_root_node)) + "'");
 
 	// Try to find the target node in modified node paths.
