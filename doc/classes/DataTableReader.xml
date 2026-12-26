@@ -4,9 +4,10 @@
 		Reads a table file row by row.
 	</brief_description>
 	<description>
-		[DataTableReader] reads a table file in the formats that register a row cursor one row at a time, as a [Dictionary] of the present cells keyed by column name. [constant DataTable.FORMAT_BINARY] (both layouts), [constant DataTable.FORMAT_CSV], [constant DataTable.FORMAT_JSON] and [constant DataTable.FORMAT_SQLITE] stream from the file: memory use is one row (one record for a text format) and a read buffer (a buffer per column for the column layout), not the size of the file. A JSON file whose top value is an object is read whole once, up to 16 MiB.
+		[DataTableReader] reads a table file in the formats that register a row cursor one row at a time, as a [Dictionary] of the present cells keyed by column name. [constant DataTable.FORMAT_BINARY] (both layouts), [constant DataTable.FORMAT_CSV], [constant DataTable.FORMAT_JSON], [constant DataTable.FORMAT_SQLITE] and Parquet files ([code].parquet[/code]) stream from the file: memory use is one row (one record for a text format) and a read buffer (a buffer per column for the column layout, a page per column for Parquet), not the size of the file. A JSON file whose top value is an object is read whole once, up to 16 MiB.
 		Other formats are read by the reader of their module: [INIReader], [XMLReader], [YAMLReader] and [TOMLReader].
 		The cells have the types of their columns, the types the file declares, or the types of the [DataLayout] passed to [method open]. Text cells of untyped columns (CSV) become numbers or bools, cell by cell. A cell that does not convert to its column type is absent from the row.
+		[b]Parquet:[/b] the columns have the types of the file, and [method get_row_count] knows the rows right after [method open]. A column that the engine cannot read stays in [method get_columns] with the type [constant TYPE_NIL], all its cells are absent, and [method open] prints a warning that names it. [method seek_row] jumps to the group of the row. To read one column alone, use [method ParquetReader.read_column_values].
 		The file is read through [FileAccess], so [code]res://[/code], [code]user://[/code] and packed files work on every platform, including the Web export. Nothing is read in a thread. [method close], a new [method open], an error and freeing the reader release the file.
 		[codeblocks]
 		[gdscript]
@@ -131,7 +132,7 @@
 			<return type="int" enum="Error" />
 			<param index="0" name="row" type="int" />
 			<description>
-				Moves to [param row], so the next [method read_row] returns it. Binary rows jump to the nearest known 1024th row and read forward from there; formats that cannot seek are opened again and read forward. Returns [constant ERR_PARAMETER_RANGE_ERROR] if [param row] is after the end; the reader then stays at its row. If the file cannot be read up to [param row], prints the error and closes the reader.
+				Moves to [param row], so the next [method read_row] returns it. Binary rows jump to the nearest known 1024th row and read forward from there, Parquet jumps to the group of the row; formats that cannot seek are opened again and read forward. Returns [constant ERR_PARAMETER_RANGE_ERROR] if [param row] is after the end; the reader then stays at its row. If the file cannot be read up to [param row], prints the error and closes the reader.
 			</description>
 		</method>
 	</methods>

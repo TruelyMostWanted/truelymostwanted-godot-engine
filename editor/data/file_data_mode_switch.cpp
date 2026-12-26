@@ -48,15 +48,21 @@ static Button *_make_part(const String &p_text) {
 void FileDataModeSwitch::_update() {
 	const bool has_document = document.is_valid();
 	const bool unavailable = !unavailable_note.is_empty();
-	set_visible(has_document || unavailable);
-	const bool edit = unavailable || (has_document && document->get_mode() == EditorDataDocument::MODE_EDIT);
+	const bool owner = owner_changed.is_valid();
+	set_visible(has_document || unavailable || owner);
+	const bool edit = unavailable || (owner ? owner_edit : has_document && document->get_mode() == EditorDataDocument::MODE_EDIT);
 	view_button->set_pressed_no_signal(!edit);
 	edit_button->set_pressed_no_signal(edit);
 	view_button->set_disabled(unavailable);
-	edit_button->set_disabled(unavailable);
+	edit_button->set_disabled(unavailable || (owner && !owner_note.is_empty()));
 	const String tip = unavailable ? unavailable_note : String();
 	view_button->set_tooltip_text(unavailable ? tip : TTR("View Mode: the text is edited in the script editor. The dock shows it read-only."));
 	edit_button->set_tooltip_text(unavailable ? tip : TTR("Edit Mode: the dock edits the file. The script editor is locked and follows every change."));
+
+	if (owner && !unavailable) {
+		view_button->set_tooltip_text(TTR("View Mode: the dock shows the file read-only."));
+		edit_button->set_tooltip_text(owner_note.is_empty() ? TTR("Edit Mode: the dock edits the file. Only Save writes it.") : owner_note);
+	}
 
 	// The parts of the mock-up: gray, the active one blue and bold.
 	for (Button *button : { view_button, edit_button }) {
@@ -65,6 +71,12 @@ void FileDataModeSwitch::_update() {
 }
 
 void FileDataModeSwitch::_view_pressed() {
+	if (owner_changed.is_valid()) {
+		owner_edit = false;
+		_update();
+		owner_changed.call(false);
+		return;
+	}
 	if (document.is_valid()) {
 		document->set_mode(EditorDataDocument::MODE_VIEW);
 	}
@@ -72,6 +84,12 @@ void FileDataModeSwitch::_view_pressed() {
 }
 
 void FileDataModeSwitch::_edit_pressed() {
+	if (owner_changed.is_valid()) {
+		owner_edit = true;
+		_update();
+		owner_changed.call(true);
+		return;
+	}
 	if (document.is_null()) {
 		return;
 	}
@@ -101,6 +119,13 @@ void FileDataModeSwitch::set_document(const Ref<EditorDataDocument> &p_document,
 
 void FileDataModeSwitch::set_unavailable(const String &p_note) {
 	unavailable_note = p_note;
+	_update();
+}
+
+void FileDataModeSwitch::set_owner_mode(const Callable &p_changed, bool p_edit, const String &p_edit_note) {
+	owner_changed = p_changed;
+	owner_edit = p_edit;
+	owner_note = p_edit_note;
 	_update();
 }
 

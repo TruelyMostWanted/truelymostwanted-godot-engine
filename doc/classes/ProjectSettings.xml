@@ -585,6 +585,10 @@
 		<member name="audio/subtitles/speakers" type="String" setter="" getter="" default="&quot;&quot;">
 			Path of a [DialogueSpeakers] resource with the speakers of the game: their names, portraits, colors and TTS personas. Loaded into [member SubtitleServer.speakers] when the engine starts and again when this setting changes.
 		</member>
+		<member name="audio/transitions/default_list" type="String" setter="" getter="" default="&quot;&quot;">
+			Path to an [AudioStreamTransitions] ([code].tres[/code] or [code].res[/code]) with the transitions of the game. Every [AudioStreamPlayer], [AudioStreamPlayer2D] and [AudioStreamPlayer3D] uses it for [method AudioStreamPlayer.transition_to], after its own [member AudioStreamPlayer.transitions]. The list is loaded when the first change needs it, without the streams that it names. An export of selected scenes or resources contains it too.
+			If the file is missing or is not an [AudioStreamTransitions], there is one error, and everything works as without a list. If empty, there is no list.
+		</member>
 		<member name="audio/video/video_delay_compensation_ms" type="int" setter="" getter="" default="0">
 			Setting to hardcode audio delay when playing video. Best to leave this unchanged unless you know what you are doing.
 		</member>
@@ -1123,6 +1127,24 @@
 		</member>
 		<member name="display/screenshots/format" type="String" setter="" getter="" default="&quot;png&quot;">
 			The image format of screenshots saved by [ScreenshotServer]: [code]png[/code] (lossless), [code]jpg[/code] or [code]webp[/code] (lossy, see [member display/screenshots/quality]).
+		</member>
+		<member name="display/screenshots/overlay/corner" type="int" setter="" getter="" default="3">
+			The corner of the picture with the info lines: top left, top right, bottom right or bottom left. Start value of [member ScreenshotOverlayServer.corner].
+		</member>
+		<member name="display/screenshots/overlay/enabled" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], every screenshot that [ScreenshotServer] takes and saves in one call has info lines, such as version, graphics card and date. They are only in the file, never on the screen. Start value of [member ScreenshotOverlayServer.enabled].
+		</member>
+		<member name="display/screenshots/overlay/layout" type="int" setter="" getter="" default="0">
+			A box with one value per row, or one line from left to right. Start value of [member ScreenshotOverlayServer.layout].
+		</member>
+		<member name="display/screenshots/overlay/scene" type="String" setter="" getter="" default="&quot;&quot;">
+			The path of a scene that is drawn over the picture instead of box and line, with your own logo, font and colors. Empty means box or line. The file is loaded for the first picture. Start value of [member ScreenshotOverlayServer.scene].
+		</member>
+		<member name="display/screenshots/overlay/text" type="String" setter="" getter="" default="&quot;{project} {version} {engine} {cpu} {gpu} {ram} {year}-{month}-{day} {hour}:{minute}:{second}&quot;">
+			The lines in the picture. Placeholders: all of [member display/screenshots/file_name], and [code]{version}[/code], [code]{engine}[/code], [code]{os}[/code], [code]{gpu}[/code], [code]{cpu}[/code], [code]{ram}[/code], [code]{renderer}[/code], [code]{fps}[/code], [code]{physics_frame}[/code]. An empty placeholder leaves no gap. No placeholder tells the name of the player or the device, or a folder. Start value of [member ScreenshotOverlayServer.text].
+		</member>
+		<member name="display/screenshots/overlay/text_scale" type="float" setter="" getter="" default="1.0">
+			Makes the letters of box and line larger or smaller, from [code]0.5[/code] to [code]4.0[/code]. Start value of [member ScreenshotOverlayServer.text_scale].
 		</member>
 		<member name="display/screenshots/quality" type="float" setter="" getter="" default="0.9">
 			The quality of [code]jpg[/code] and [code]webp[/code] screenshots saved by [ScreenshotServer], from [code]0.01[/code] to [code]1.0[/code].

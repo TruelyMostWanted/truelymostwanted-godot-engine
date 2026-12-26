@@ -599,7 +599,12 @@ TEST_CASE("[SceneTree][AccessibilitySettingsServer] A wider focus outline keeps 
 	CHECK(focus->get_border_color() == Color(1, 0, 0));
 	CHECK(focus->get_border_width_min() == 5);
 	// They take the box of Button from the project theme, before their own one of the default theme.
-	for (const char *type : { "OptionButton", "CheckBox", "MenuButton" }) {
+#ifdef ADVANCED_GUI_DISABLED // OptionButton and MenuButton do not exist, so ClassDB knows no Button above them.
+	const char *button_types[] = { "CheckBox" };
+#else
+	const char *button_types[] = { "OptionButton", "CheckBox", "MenuButton" };
+#endif // ADVANCED_GUI_DISABLED
+	for (const char *type : button_types) {
 		focus = scope.server->get_overlay_theme()->get_stylebox("focus", type);
 		REQUIRE_MESSAGE(focus.is_valid(), type);
 		CHECK_MESSAGE(focus->get_border_color() == line, type);

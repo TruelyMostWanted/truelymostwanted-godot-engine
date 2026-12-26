@@ -37,6 +37,8 @@
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
 #include "scene/resources/audio/audio_stream.h"
+#include "scene/resources/audio/audio_stream_transition.h"
+#include "scene/resources/audio/audio_stream_transitions.h"
 #include "servers/audio/audio_server.h"
 
 void AudioStreamPlayerInternal::_set_process(bool p_enabled) {
@@ -77,24 +79,44 @@ bool AudioStreamPlayerInternal::_is_sample() {
 void AudioStreamPlayerInternal::process() {
 	const double delta = physical ? node->get_physics_process_delta_time() : node->get_process_delta_time();
 
-	// Fades. The signals are emitted after the state is updated, so handlers may start new fades.
-	for (uint32_t i = 0; i < fading_out.size();) {
-		FadingPlayback &fading = fading_out[i];
-		if (fading.fade.advance(delta, fading.gain) || !fading.fade.active) {
-			AudioServer::get_singleton()->stop_playback_stream(fading.playback);
-			fading_out.remove_at_unordered(i);
-			continue;
+	// Collected before the signals: a playback that a handler starts in 2D or 3D is not active yet, but has not ended.
+	Vector<Ref<AudioStreamPlayback>> ended_playbacks;
+	for (const Ref<AudioStreamPlayback> &playback : stream_playbacks) {
+		if (playback.is_valid() && _has_ended(playback)) {
+			ended_playbacks.push_back(playback);
 		}
-		volumes_dirty = true;
-		i++;
 	}
-	if (fade.active) {
-		volumes_dirty = true;
-		if (fade.advance(delta, fade_gain)) {
-			if (fade_stop_at_end) {
-				stop_callable.call();
+
+	// Fades. The signals are emitted after the state is updated, so handlers may start new fades.
+	if (!fades_paused) {
+		for (uint32_t i = 0; i < fading_out.size();) {
+			FadingPlayback &fading = fading_out[i];
+			// `_has_ended()` searches all playbacks of the server, so it is only asked when the playback itself has stopped.
+			const bool ended = !fading.playback->is_playing() && _has_ended(fading.playback);
+			if (!ended && waiting.stream.is_valid() && fading.stream == waiting.stream) {
+				i++; // Comes back where it is, so it keeps its gain until the others are silent.
+				continue;
 			}
-			node->emit_signal(SNAME("fade_finished"));
+			if (ended || fading.fade.advance(delta, fading.gain) || !fading.fade.active) {
+				AudioServer::get_singleton()->stop_playback_stream(fading.playback);
+				fading_out.remove_at_unordered(i);
+				continue;
+			}
+			volumes_dirty = true;
+			i++;
+		}
+		if (fade.active) {
+			volumes_dirty = true;
+			if (fade.advance(delta, fade_gain)) {
+				if (waiting.stream.is_valid()) {
+					_stop_playbacks(); // The old stream is silent. The change itself goes on.
+				} else {
+					if (fade_stop_at_end) {
+						stop_callable.call();
+					}
+					node->emit_signal(SNAME("fade_finished"));
+				}
+			}
 		}
 	}
 
@@ -126,24 +148,26 @@ void AudioStreamPlayerInternal::process() {
 		}
 	}
 
-	Vector<Ref<AudioStreamPlayback>> playbacks_to_remove;
-	for (Ref<AudioStreamPlayback> &playback : stream_playbacks) {
-		if (playback.is_valid() && !AudioServer::get_singleton()->is_playback_active(playback) && !AudioServer::get_singleton()->is_playback_paused(playback)) {
-			playbacks_to_remove.push_back(playback);
+	bool any_ended = false;
+	for (const Ref<AudioStreamPlayback> &playback : ended_playbacks) {
+		any_ended = stream_playbacks.erase(playback) || any_ended;
+	}
+	if (waiting.stream.is_valid()) {
+		// The old stream does not report `finished`, also if it ended early.
+		if (!fades_paused && _can_start_waiting()) {
+			_start_waiting();
 		}
+		return;
 	}
-	// Now go through and remove playbacks that have finished. Removing elements from a Vector in a range based for is asking for trouble.
-	for (Ref<AudioStreamPlayback> &playback : playbacks_to_remove) {
-		stream_playbacks.erase(playback);
-	}
-	if (!playbacks_to_remove.is_empty() && stream_playbacks.is_empty()) {
+	if (stream_playbacks.is_empty() && (any_ended || fading_out.is_empty())) {
 		// This node is no longer actively playing audio.
 		active.clear();
 		_stop_fading_out(); // The old stream of a crossfade ends with the new one.
+		fade.active = false; // A stream that is shorter than its fade in.
 		_set_process(false);
 		update_playing_state();
 	}
-	if (!playbacks_to_remove.is_empty()) {
+	if (any_ended) {
 		node->emit_signal(SceneStringName(finished));
 	}
 }
@@ -175,10 +199,8 @@ void AudioStreamPlayerInternal::notification(int p_what) {
 		} break;
 
 		case Node::NOTIFICATION_PREDELETE: {
-			for (Ref<AudioStreamPlayback> &playback : stream_playbacks) {
-				AudioServer::get_singleton()->stop_playback_stream(playback);
-			}
-			stream_playbacks.clear();
+			_stop_playbacks();
+			_stop_fading_out();
 		} break;
 
 		case Node::NOTIFICATION_SUSPENDED:
@@ -209,6 +231,15 @@ Ref<AudioStreamPlayback> AudioStreamPlayerInternal::play_basic() {
 		return stream_playback;
 	}
 	ERR_FAIL_COND_V_MSG(!node->is_inside_tree(), stream_playback, "Playback can only happen when a node is inside the scene tree");
+	if (!keep_fade_on_play) {
+		// A plain play() ends a change of transition_to().
+		waiting = WaitingStream();
+		fades_paused = false;
+		if (transitioning) {
+			_stop_fading_out();
+			transitioning = false;
+		}
+	}
 	if (stream->is_monophonic() && is_playing()) {
 		restarting = true;
 		stop_callable.call();
@@ -220,6 +251,7 @@ Ref<AudioStreamPlayback> AudioStreamPlayerInternal::play_basic() {
 	for (const KeyValue<StringName, ParameterData> &K : playback_parameters) {
 		stream_playback->set_parameter(K.value.path, K.value.value);
 	}
+	_set_track_transitions(stream_playback);
 
 	// Sample handling.
 	if (_is_sample()) {
@@ -256,18 +288,31 @@ Ref<AudioStreamPlayback> AudioStreamPlayerInternal::play_basic() {
 	return stream_playback;
 }
 
+static void _set_playback_paused(const Ref<AudioStreamPlayback> &p_playback, bool p_pause) {
+	AudioServer::get_singleton()->set_playback_paused(p_playback, p_pause);
+	// Not `_is_sample()`: a sample that plays keeps its kind when the bus gets speakers.
+	if (p_playback->get_sample_playback().is_valid()) {
+		AudioServer::get_singleton()->set_sample_playback_pause(p_playback->get_sample_playback(), p_pause);
+	}
+}
+
 void AudioStreamPlayerInternal::set_stream_paused(bool p_pause) {
 	// TODO this does not have perfect recall, fix that maybe? If there are zero playbacks registered with the AudioServer, this bool isn't persisted.
-	for (Ref<AudioStreamPlayback> &playback : stream_playbacks) {
-		AudioServer::get_singleton()->set_playback_paused(playback, p_pause);
-		if (playback->get_sample_playback().is_valid()) {
-			AudioServer::get_singleton()->set_sample_playback_pause(playback->get_sample_playback(), p_pause);
-		}
+	// While something fades, it is kept in `fades_paused`.
+	fades_paused = p_pause && (fades_paused || is_fading());
+	for (const Ref<AudioStreamPlayback> &playback : stream_playbacks) {
+		_set_playback_paused(playback, p_pause);
+	}
+	for (const FadingPlayback &fading : fading_out) {
+		_set_playback_paused(fading.playback, p_pause);
 	}
 	update_playing_state();
 }
 
 bool AudioStreamPlayerInternal::get_stream_paused() const {
+	if (fades_paused) {
+		return true;
+	}
 	// There's currently no way to pause some playback streams but not others. Check the first and don't bother looking at the rest.
 	if (!stream_playbacks.is_empty()) {
 		return AudioServer::get_singleton()->is_playback_paused(stream_playbacks[0]);
@@ -317,10 +362,12 @@ void AudioStreamPlayerInternal::get_property_list(List<PropertyInfo> *p_list) co
 
 void AudioStreamPlayerInternal::set_stream(Ref<AudioStream> p_stream) {
 	stop_callable.call();
-	_assign_stream(p_stream);
+	if (_assign_stream(p_stream)) {
+		node->emit_signal(SNAME("stream_changed"), stream);
+	}
 }
 
-void AudioStreamPlayerInternal::_assign_stream(const Ref<AudioStream> &p_stream) {
+bool AudioStreamPlayerInternal::_assign_stream(const Ref<AudioStream> &p_stream) {
 	if (stream.is_valid()) {
 		stream->disconnect(SNAME("parameter_list_changed"), callable_mp(this, &AudioStreamPlayerInternal::_update_stream_parameters));
 	}
@@ -331,13 +378,11 @@ void AudioStreamPlayerInternal::_assign_stream(const Ref<AudioStream> &p_stream)
 		stream->connect(SNAME("parameter_list_changed"), callable_mp(this, &AudioStreamPlayerInternal::_update_stream_parameters));
 	}
 	node->notify_property_list_changed();
-	if (changed) {
-		node->emit_signal(SNAME("stream_changed"), stream);
-	}
+	return changed;
 }
 
 void AudioStreamPlayerInternal::seek(float p_seconds) {
-	if (is_playing()) {
+	if (!stream_playbacks.is_empty() && is_playing()) {
 		// A seek keeps a running fade.
 		keep_fade_on_play = true;
 		restarting = true;
@@ -349,18 +394,27 @@ void AudioStreamPlayerInternal::seek(float p_seconds) {
 }
 
 void AudioStreamPlayerInternal::stop_basic() {
-	for (Ref<AudioStreamPlayback> &playback : stream_playbacks) {
-		AudioServer::get_singleton()->stop_playback_stream(playback);
+	_stop_playbacks();
+	if (!keep_fade_on_play || !transitioning) {
+		_stop_fading_out();
 	}
-	stream_playbacks.clear();
-	_stop_fading_out();
 	if (!keep_fade_on_play) {
 		fade.active = false;
+		waiting = WaitingStream();
+		fades_paused = false;
+		transitioning = false;
 	}
 
 	active.clear();
 	_set_process(false);
 	update_playing_state();
+}
+
+void AudioStreamPlayerInternal::_stop_playbacks() {
+	for (const Ref<AudioStreamPlayback> &playback : stream_playbacks) {
+		AudioServer::get_singleton()->stop_playback_stream(playback);
+	}
+	stream_playbacks.clear();
 }
 
 void AudioStreamPlayerInternal::_stop_fading_out() {
@@ -370,7 +424,28 @@ void AudioStreamPlayerInternal::_stop_fading_out() {
 	fading_out.clear();
 }
 
+void AudioStreamPlayerInternal::_move_to_fading_out(float p_duration, int p_curve) {
+	for (const Ref<AudioStreamPlayback> &playback : stream_playbacks) {
+		FadingPlayback fading;
+		fading.playback = playback;
+		fading.stream = stream;
+		fading.gain = fade_gain;
+		fading.pitch_scale = pitch_scale;
+		fading.fade.start(fade_gain, 0.0f, p_duration, p_curve);
+		fading.fade.active = true;
+		fading_out.push_back(fading);
+	}
+	stream_playbacks.clear();
+}
+
+bool AudioStreamPlayerInternal::_has_ended(const Ref<AudioStreamPlayback> &p_playback) const {
+	return !AudioServer::get_singleton()->is_playback_active(p_playback) && !AudioServer::get_singleton()->is_playback_paused(p_playback);
+}
+
 bool AudioStreamPlayerInternal::is_playing() const {
+	if (waiting.stream.is_valid() && !get_stream_paused()) {
+		return true; // Also in the short silence between both streams.
+	}
 	for (const Ref<AudioStreamPlayback> &playback : stream_playbacks) {
 		if (AudioServer::get_singleton()->is_playback_active(playback)) {
 			return true;
@@ -399,7 +474,7 @@ void AudioStreamPlayerInternal::update_playing_state() {
 	if (restarting) {
 		return;
 	}
-	const bool now = !stream_playbacks.is_empty() && !get_stream_paused();
+	const bool now = (!stream_playbacks.is_empty() || waiting.stream.is_valid()) && !get_stream_paused();
 	if (now != playing_state) {
 		playing_state = now;
 		node->emit_signal(SNAME("playing_changed"), now);
@@ -444,6 +519,7 @@ AuSE::PlaybackType AudioStreamPlayerInternal::get_playback_type() const {
 }
 
 void AudioStreamPlayerInternal::fade_in(float p_duration, int p_curve) {
+	waiting = WaitingStream();
 	if (!is_playing()) {
 		// Start silent; the node applies the gain to the first mix block.
 		fade_gain = 0.0f;
@@ -461,6 +537,7 @@ void AudioStreamPlayerInternal::fade_in(float p_duration, int p_curve) {
 }
 
 void AudioStreamPlayerInternal::fade_out(float p_duration, int p_curve, bool p_stop_at_end) {
+	waiting = WaitingStream();
 	if (stream_playbacks.is_empty()) {
 		return;
 	}
@@ -472,21 +549,251 @@ void AudioStreamPlayerInternal::fade_out(float p_duration, int p_curve, bool p_s
 void AudioStreamPlayerInternal::crossfade_to(const Ref<AudioStream> &p_stream, float p_duration, int p_curve) {
 	ERR_FAIL_COND_MSG(p_stream.is_null(), "Cannot crossfade to a null stream; use fade_out() to fade to silence.");
 	// The current playbacks fade out from their gain and stop at the end; the new stream fades in from 0.
-	for (const Ref<AudioStreamPlayback> &playback : stream_playbacks) {
-		FadingPlayback fading;
-		fading.playback = playback;
-		fading.gain = fade_gain;
-		fading.fade.start(fade_gain, 0.0f, p_duration, p_curve);
-		fading.fade.active = true;
-		fading_out.push_back(fading);
+	transitioning = false;
+	fades_paused = false;
+	_move_to_fading_out(p_duration, p_curve);
+	if (_assign_stream(p_stream)) {
+		node->emit_signal(SNAME("stream_changed"), stream);
 	}
-	stream_playbacks.clear();
-	_assign_stream(p_stream);
 	fade_in(p_duration, p_curve);
 }
 
+void AudioStreamPlayerInternal::transition_to(const Ref<AudioStream> &p_stream, const Ref<AudioStreamTransition> &p_transition) {
+	ERR_FAIL_COND_MSG(p_stream.is_null(), "Cannot change to a null stream; use fade_out() to fade to silence.");
+	ERR_FAIL_COND_MSG(!node->is_inside_tree(), "Cannot change the stream outside the scene tree.");
+
+	// The same stream again goes on, unless it is getting quiet.
+	const bool is_current = !stream_playbacks.is_empty() && stream == p_stream;
+	if (waiting.stream.is_valid()) {
+		if (waiting.stream == p_stream) {
+			return;
+		}
+	} else if (is_current && (fade.active ? fade.to : fade_gain) >= 1.0f) {
+		return;
+	}
+
+	// Without a transition in the call and in the lists: a crossfade of one second.
+	AudioStreamTransition::Mode mode = AudioStreamTransition::MODE_CROSSFADE;
+	float fade_out_duration = 1.0f;
+	float fade_in_duration = 1.0f;
+	int curve = AudioFade::CURVE_EQUAL_POWER;
+	const Ref<AudioStreamTransition> transition = p_transition.is_valid() ? p_transition : _find_transition_to(p_stream);
+	if (transition.is_valid()) {
+		mode = transition->get_mode();
+		curve = transition->get_curve();
+		fade_out_duration = mode == AudioStreamTransition::MODE_CUT ? 0.0f : transition->get_fade_out_duration();
+		fade_in_duration = mode == AudioStreamTransition::MODE_CUT ? 0.0f : transition->get_fade_in_duration();
+	}
+
+	fades_paused = get_stream_paused();
+	transitioning = true;
+	waiting.stream = p_stream;
+	waiting.fade_in_duration = fade_in_duration;
+	waiting.curve = curve;
+
+	// Everything else gets quiet from the gain it has.
+	fade_stop_at_end = false;
+	if (is_current) {
+		fade.active = false;
+	} else if (mode == AudioStreamTransition::MODE_FADE_OUT_IN) {
+		// Stays the current stream until it is silent. If it is silent already, nobody waits for it.
+		fade.start(fade_gain, 0.0f, fade_gain > 0.0f ? fade_out_duration : 0.0f, curve);
+		fade.active = !stream_playbacks.is_empty();
+	} else {
+		_move_to_fading_out(fade_out_duration, curve);
+	}
+	for (FadingPlayback &fading : fading_out) {
+		fading.fade.start(fading.gain, 0.0f, fade_out_duration, curve);
+		fading.fade.active = true; // A duration of 0 stops it in the next frame that is not paused.
+	}
+	if (fade_out_duration <= 0.0f && !fades_paused) {
+		for (uint32_t i = 0; i < fading_out.size();) {
+			if (fading_out[i].stream == p_stream) {
+				i++;
+				continue;
+			}
+			AudioServer::get_singleton()->stop_playback_stream(fading_out[i].playback);
+			fading_out.remove_at_unordered(i);
+		}
+		if (!is_current) {
+			_stop_playbacks();
+		}
+	}
+
+	if (mode != AudioStreamTransition::MODE_FADE_OUT_IN || _can_start_waiting()) {
+		_start_waiting();
+	}
+}
+
+Ref<AudioStreamTransition> AudioStreamPlayerInternal::_find_transition_to(const Ref<AudioStream> &p_to) const {
+	Ref<AudioStream> from;
+	Ref<AudioStreamPlayback> playback;
+	if (!stream_playbacks.is_empty()) {
+		from = stream;
+		playback = stream_playbacks[stream_playbacks.size() - 1];
+	} else if (waiting.stream.is_valid()) {
+		// The stream before ended early: the loudest one that still fades out.
+		float loudest = 0.0f;
+		for (const FadingPlayback &fading : fading_out) {
+			if (fading.gain > loudest) {
+				loudest = fading.gain;
+				from = fading.stream;
+				playback = fading.playback;
+			}
+		}
+	}
+	AudioStreamPlayback::TrackInfo info;
+	return find_transition(from, playback.is_valid() && playback->get_track_info(info) ? info.stream : from, p_to);
+}
+
+// The closest rule of one list. A playlist counts with its file and with its track.
+static Ref<AudioStreamTransition> _find_rule_transition(const Ref<AudioStreamTransitions> &p_list, const Ref<AudioStream> &p_from, const Ref<AudioStream> &p_from_track, const Ref<AudioStream> &p_to) {
+	if (p_list.is_null()) {
+		return Ref<AudioStreamTransition>();
+	}
+	int closeness = 0;
+	Ref<AudioStreamTransitionRule> rule = p_list->find_closest_rule(p_from_track, p_to, closeness);
+	if (p_from != p_from_track) {
+		int file_closeness = 0;
+		const Ref<AudioStreamTransitionRule> file_rule = p_list->find_closest_rule(p_from, p_to, file_closeness);
+		if (file_closeness > closeness) { // If both are equally close, the track counts.
+			rule = file_rule;
+		}
+	}
+	return rule.is_valid() ? rule->get_transition() : Ref<AudioStreamTransition>();
+}
+
+Ref<AudioStreamTransition> AudioStreamPlayerInternal::find_transition(const Ref<AudioStream> &p_from, const Ref<AudioStream> &p_from_track, const Ref<AudioStream> &p_to) const {
+	Ref<AudioStreamTransition> found = _find_rule_transition(transitions, p_from, p_from_track, p_to);
+	if (found.is_valid()) {
+		return found; // The list of the project is not loaded for it.
+	}
+	const Ref<AudioStreamTransitions> project_list = AudioStreamTransitions::get_project_list();
+	found = _find_rule_transition(project_list, p_from, p_from_track, p_to);
+	if (found.is_null() && transitions.is_valid()) {
+		found = transitions->get_default_transition();
+	}
+	if (found.is_null() && project_list.is_valid()) {
+		found = project_list->get_default_transition();
+	}
+	return found;
+}
+
+// The order of find_transition() for all pairs of tracks. Without a table the tracks follow each other as before.
+void AudioStreamPlayerInternal::_set_track_transitions(const Ref<AudioStreamPlayback> &p_playback) const {
+	const Vector<Ref<AudioStream>> tracks = p_playback->get_track_streams();
+	const uint32_t count = tracks.size();
+	if (count < 2) {
+		return;
+	}
+	const Ref<AudioStreamTransitions> project_list = AudioStreamTransitions::get_project_list();
+	if (transitions.is_null() && project_list.is_null()) {
+		return;
+	}
+
+	LocalVector<const AudioStreamTransition *> found;
+	found.resize_initialized(count * count);
+	Ref<AudioStreamTransition> general;
+	for (const Ref<AudioStreamTransitions> &list : { transitions, project_list }) {
+		if (list.is_valid()) {
+			list->find_track_transitions(tracks, found);
+			if (general.is_null()) {
+				general = list->get_default_transition();
+			}
+		}
+	}
+
+	TrackTransitions table;
+	table.pairs.resize_initialized(count * count);
+	for (uint32_t from = 0; from < count; from++) {
+		for (uint32_t to = 0; to < count; to++) {
+			const uint32_t pair = from * count + to;
+			const AudioStreamTransition *transition = found[pair] ? found[pair] : general.ptr();
+			if (!transition || tracks[from].is_null() || tracks[to].is_null() || tracks[from] == tracks[to]) {
+				continue; // The same track again goes on as before.
+			}
+			const float longest = 0.5 * MIN(p_playback->get_track_length(from), p_playback->get_track_length(to));
+			if (longest <= 0.0f) {
+				continue; // Without a known length nobody knows when to start.
+			}
+			TrackTransition values;
+			values.mode = transition->get_mode();
+			if (values.mode != AudioStreamTransition::MODE_CUT) {
+				values.curve = transition->get_curve();
+				values.fade_out_duration = MIN(transition->get_fade_out_duration(), longest);
+				values.fade_in_duration = MIN(transition->get_fade_in_duration(), longest);
+			}
+			int64_t index = table.transitions.find(values);
+			if (index < 0) {
+				index = table.transitions.size();
+				table.transitions.push_back(values);
+			}
+			table.pairs[pair] = index + 1;
+		}
+	}
+	if (!table.transitions.is_empty()) {
+		p_playback->set_track_transitions(table);
+	}
+}
+
+bool AudioStreamPlayerInternal::_can_start_waiting() const {
+	if (!stream_playbacks.is_empty() && stream != waiting.stream) {
+		return false;
+	}
+	for (const FadingPlayback &fading : fading_out) {
+		if (fading.stream != waiting.stream) {
+			return false;
+		}
+	}
+	return true;
+}
+
+void AudioStreamPlayerInternal::_start_waiting() {
+	const WaitingStream next = waiting;
+	waiting = WaitingStream();
+	const bool goes_on = !stream_playbacks.is_empty(); // Only the waiting stream itself can still be here.
+	bool comes_back = false;
+	if (!goes_on) {
+		// If it can still be heard, it comes back where it is. Of two copies the louder one.
+		uint32_t loudest = UINT32_MAX;
+		for (uint32_t i = 0; i < fading_out.size(); i++) {
+			const FadingPlayback &fading = fading_out[i];
+			if (fading.stream == next.stream && fading.gain > 0.0f && !_has_ended(fading.playback) && (loudest == UINT32_MAX || fading.gain > fading_out[loudest].gain)) {
+				loudest = i;
+			}
+		}
+		comes_back = loudest != UINT32_MAX;
+		if (comes_back) {
+			stream_playbacks.push_back(fading_out[loudest].playback);
+			fade_gain = fading_out[loudest].gain;
+			fading_out.remove_at_unordered(loudest);
+		} else {
+			fade_gain = next.fade_in_duration > 0.0f ? 0.0f : 1.0f; // At once means that the first block is loud too.
+		}
+	}
+	fade.start(fade_gain, 1.0f, next.fade_in_duration, next.curve);
+	fade.active = true; // A duration of 0 finishes in the next frame and emits `fade_finished` there.
+	fade_stop_at_end = false;
+	if (goes_on) {
+		return;
+	}
+
+	_assign_stream(next.stream);
+	if (!comes_back) {
+		keep_fade_on_play = true;
+		play_callable.call(0.0);
+		keep_fade_on_play = false;
+		if (stream_playbacks.is_empty()) {
+			fade.active = false; // Nothing to play.
+			fade_gain = 1.0f;
+		}
+	}
+	// After the start, so handlers see a player that plays.
+	node->emit_signal(SNAME("stream_changed"), stream);
+}
+
 bool AudioStreamPlayerInternal::is_fading() const {
-	return fade.active || !fading_out.is_empty();
+	return fade.active || !fading_out.is_empty() || waiting.stream.is_valid();
 }
 
 static HashMap<StringName, Vector<AudioFrame>> _scale_bus_volumes(const HashMap<StringName, Vector<AudioFrame>> &p_bus_volumes, float p_gain) {
@@ -511,6 +818,16 @@ void AudioStreamPlayerInternal::apply_bus_volumes(const HashMap<StringName, Vect
 	}
 	for (const FadingPlayback &fading : fading_out) {
 		audio_server->set_playback_bus_volumes_linear(fading.playback, _scale_bus_volumes(p_bus_volumes, fading.gain));
+	}
+}
+
+void AudioStreamPlayerInternal::update_place_of_fading_out(float p_highshelf_gain, float p_attenuation_cutoff_hz, float p_doppler) {
+	if (!transitioning) {
+		return; // The old stream of crossfade_to() keeps its values, as before.
+	}
+	for (const FadingPlayback &fading : fading_out) {
+		AudioServer::get_singleton()->set_playback_highshelf_params(fading.playback, p_highshelf_gain, p_attenuation_cutoff_hz);
+		AudioServer::get_singleton()->set_playback_pitch_scale(fading.playback, fading.pitch_scale * p_doppler);
 	}
 }
 
