@@ -39,8 +39,11 @@
 #include "scene/main/viewport.h"
 #include "scene/main/window.h"
 #include "scene/resources/image_texture.h"
-#include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server.h"
+
+#ifdef RD_ENABLED
+#include "servers/rendering/rendering_device.h"
+#endif // RD_ENABLED
 
 #ifndef _3D_DISABLED
 #include "scene/resources/3d/world_3d.h"
@@ -100,6 +103,7 @@ public:
 // of a viewport that is not transparent away. A picture with alpha needs it back, so that both conversions are for nothing.
 static Ref<Image> get_viewport_picture(const Viewport *p_viewport, Image::Format p_format) {
 	const Ref<ViewportTexture> texture = p_viewport->get_texture();
+#ifdef RD_ENABLED
 	RenderingDevice *device = RenderingDevice::get_singleton(); // The Compatibility renderer has none.
 	if (p_format == Image::FORMAT_RGB8 || p_viewport->has_transparent_background() || device == nullptr || !RenderingServer::get_singleton()->is_on_render_thread()) {
 		return texture->get_image();
@@ -114,6 +118,9 @@ static Ref<Image> get_viewport_picture(const Viewport *p_viewport, Image::Format
 		pixels[i * 4 + 3] = 255; // A material of the scene can write any alpha.
 	}
 	return Image::create_from_data(texture->get_width(), texture->get_height(), false, Image::FORMAT_RGBA8, data);
+#else
+	return texture->get_image();
+#endif // RD_ENABLED
 }
 
 bool ScreenshotOverlayScene::is_usable_root(const Node *p_root) {
