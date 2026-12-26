@@ -1,7 +1,7 @@
 name: "Finalize"
 description: "Leftovers, docs, release line and the end report. Closes the feature."
-title: "FINALIZE 🏁 Finalize "
-labels: ["type: finalize"]
+title: "FINALIZE 🎯 Finalize "
+labels: ["task: finalize"]
 body:
   - type: markdown
     attributes:

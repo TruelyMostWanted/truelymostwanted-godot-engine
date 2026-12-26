@@ -1,6 +1,6 @@
 <!--
-PR of a WHOLE feature into the base branch, merge commit. FEATURE_TASKS_AS = Commits: opened as a draft with the first task, its text is written at the end.
-Title: what a user gets, then the number of the FEATURE: `Add TimeSpan and the controls to set a duration (#123)`.
+PR of a WHOLE feature into the base branch, merge commit. Opened as a draft with the first task, its text is written at the end.
+Title: the symbol of the FEATURE, what a user gets, then its number: `✨ Add TimeSpan and the controls to set a duration (#123)`.
 -->
 
 <!-- One or two sentences: what people can do now that they could not do before. -->

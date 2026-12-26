@@ -1,7 +1,7 @@
 name: "Task: UI/UX"
-description: "Controls, inspectors, docks or windows, exactly as the pictures. One pull request."
-title: "UI/UX 🎨 Add "
-labels: ["type: ui"]
+description: "Controls, inspectors, docks or windows, exactly as the pictures. One commit."
+title: "UI/UX 🧱 Add "
+labels: ["task: ui"]
 body:
   - type: markdown
     attributes:

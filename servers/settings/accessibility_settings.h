@@ -44,6 +44,7 @@ class AccessibilitySettings : public Settings {
 	String custom_color_scheme_path;
 	int focus_outline_width = 0; // 0: the theme's own focus style box.
 	bool speak_focused_controls = false;
+	bool speak_toasts = false;
 	String speech_persona;
 
 	// Game-side.
@@ -70,6 +71,8 @@ public:
 	int get_focus_outline_width() const;
 	void set_speak_focused_controls(bool p_enabled);
 	bool is_speaking_focused_controls() const;
+	void set_speak_toasts(bool p_enabled);
+	bool is_speaking_toasts() const;
 	void set_speech_persona(const String &p_persona);
 	String get_speech_persona() const;
 

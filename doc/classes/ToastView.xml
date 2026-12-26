@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ToastView" inherits="Control" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Shows the toasts of [ToastServer] as a stack inside its rectangle.
+	</brief_description>
+	<description>
+		Add it to your HUD, best in a [CanvasLayer]. Set its rectangle with anchors or a container, like every control. It fills its parent at first, works in a paused game and lets clicks through where no toast is.
+		- [b]Room:[/b] toasts are as wide as the rectangle, at most [theme_item max_width]. If fewer fit than [member max_visible_count], fewer show and the others wait. One always shows, also in a room that is too small. A warning in the scene dock says so.
+		- [b]Order:[/b] the oldest toast is next to the edge, a new one comes at the other end. If one goes, the others move up to the edge.
+		- [b]Notch:[/b] toasts stay in the safe area of the screen on Android, iOS and macOS. On the web the browser does not report a notch, so leave room there.
+		- [b]Several views:[/b] the one that became visible last shows the toasts. If it goes or hides, the one before takes over.
+		- [b]Mouse and touch:[/b] see [member closable]. Toasts never take the focus of keyboard or gamepad.
+		- [b]Less motion:[/b] with [member AccessibilitySettings.reduce_motion], toasts appear without sliding.
+		- [b]Reading aloud:[/b] a screen reader says every new toast, an error at once.
+		- [b]Right to left:[/b] in such a language, icon, stripe and [member horizontal_alignment] are mirrored.
+		In the editor it shows sample toasts. They are not saved and never in the game.
+		[codeblocks]
+		[gdscript]
+		@onready var toasts: ToastView = $HUD/Toasts
+
+		func _ready():
+			toasts.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			toasts.max_visible_count = 2
+		[/gdscript]
+		[csharp]
+		public override void _Ready()
+		{
+			var toasts = GetNode&lt;ToastView&gt;(path: "HUD/Toasts");
+			toasts.HorizontalAlignment = HorizontalAlignment.Center;
+			toasts.MaxVisibleCount = 2;
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="_create_toast_control" qualifiers="virtual">
+			<return type="Control" />
+			<param index="0" name="toast" type="ToastMessage" />
+			<description>
+				Override it to show a toast with a scene of your own. It is called each time a toast appears. [ToastView] adds the control, moves it, lets the player close it and frees it. Return [code]null[/code] for the usual look, for example for all kinds but one.
+				Your control updates itself: connect [signal Resource.changed] of the toast for a new text, and [signal ToastServer.toast_repeated] for the counter.
+				A control that already has a parent gives an error, and the usual look is taken.
+				[codeblocks]
+				[gdscript]
+				extends ToastView
+
+				const CARROT_TOAST = preload("res://ui/carrot_toast.tscn")
+
+				func _create_toast_control(toast):
+					if toast.kind != ToastMessage.KIND_INFO:
+						return null
+					var control = CARROT_TOAST.instantiate()
+					control.get_node("Text").text = toast.text
+					return control
+				[/gdscript]
+				[csharp]
+				using Godot;
+
+				public partial class FarmToasts : ToastView
+				{
+					private static readonly PackedScene CarrotToast = GD.Load&lt;PackedScene&gt;(path: "res://ui/carrot_toast.tscn");
+
+					public override Control _CreateToastControl(ToastMessage toast)
+					{
+						if (toast.Kind != ToastMessage.KindEnum.Info)
+						{
+							return null;
+						}
+						var control = CarrotToast.Instantiate&lt;Control&gt;();
+						control.GetNode&lt;Label&gt;(path: "Text").Text = toast.Text;
+						return control;
+					}
+				}
+				[/csharp]
+				[/codeblocks]
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="anchor_bottom" type="float" setter="_set_anchor" getter="get_anchor" overrides="Control" default="1.0" />
+		<member name="anchor_right" type="float" setter="_set_anchor" getter="get_anchor" overrides="Control" default="1.0" />
+		<member name="closable" type="bool" setter="set_closable" getter="is_closable" default="true">
+			If [code]true[/code], a click or tap closes a toast, and no time runs while the mouse rests on one. If [code]false[/code], toasts ignore mouse and touch, so the click reaches the game behind them.
+		</member>
+		<member name="horizontal_alignment" type="int" setter="set_horizontal_alignment" getter="get_horizontal_alignment" enum="HorizontalAlignment" default="2">
+			Where the stack stands: left, center or right. [constant HORIZONTAL_ALIGNMENT_FILL] makes toasts as wide as the control, also above [theme_item max_width]. An unknown number gives an error and changes nothing.
+		</member>
+		<member name="max_visible_count" type="int" setter="set_max_visible_count" getter="get_max_visible_count" default="3">
+			So many toasts show at once, if they fit. If you lower it, the least important ones go back to the queue. A number below 1 gives an error and changes nothing. To show nothing, use [member ToastServer.paused] or hide the view.
+		</member>
+		<member name="mouse_filter" type="int" setter="set_mouse_filter" getter="get_mouse_filter" overrides="Control" enum="Control.MouseFilter" default="2" />
+		<member name="process_mode" type="int" setter="set_process_mode" getter="get_process_mode" overrides="Node" enum="Node.ProcessMode" default="3" />
+		<member name="vertical_alignment" type="int" setter="set_vertical_alignment" getter="get_vertical_alignment" enum="VerticalAlignment" default="0">
+			Where the stack stands: top, center or bottom. The oldest toast is next to this edge, so new ones do not move it. In the center, the oldest one is on top. An unknown number gives an error and changes nothing. [constant VERTICAL_ALIGNMENT_FILL] counts as top.
+		</member>
+	</members>
+	<theme_items>
+		<theme_item name="error_color" data_type="color" type="Color" default="Color(1, 0.45, 0.45, 1)">
+			Stripe and icon of [constant ToastMessage.KIND_ERROR].
+		</theme_item>
+		<theme_item name="font_color" data_type="color" type="Color" default="Color(0.875, 0.875, 0.875, 1)">
+			The text.
+		</theme_item>
+		<theme_item name="info_color" data_type="color" type="Color" default="Color(0.55, 0.75, 1, 1)">
+			Stripe and icon of [constant ToastMessage.KIND_INFO].
+		</theme_item>
+		<theme_item name="success_color" data_type="color" type="Color" default="Color(0.45, 0.85, 0.5, 1)">
+			Stripe and icon of [constant ToastMessage.KIND_SUCCESS].
+		</theme_item>
+		<theme_item name="title_color" data_type="color" type="Color" default="Color(1, 1, 1, 1)">
+			The title and the counter.
+		</theme_item>
+		<theme_item name="warning_color" data_type="color" type="Color" default="Color(1, 0.85, 0.35, 1)">
+			Stripe and icon of [constant ToastMessage.KIND_WARNING].
+		</theme_item>
+		<theme_item name="icon_size" data_type="constant" type="int" default="24">
+			Width and height of the icon.
+		</theme_item>
+		<theme_item name="margin" data_type="constant" type="int" default="16">
+			Space to the edge of the control. A negative number counts as 0.
+		</theme_item>
+		<theme_item name="max_text_lines" data_type="constant" type="int" default="3">
+			Lines of the text before the dots. A number below 1 counts as 1.
+		</theme_item>
+		<theme_item name="max_width" data_type="constant" type="int" default="400">
+			Widest toast in pixels. 0 means as wide as the control. A negative number counts as 0.
+		</theme_item>
+		<theme_item name="separation" data_type="constant" type="int" default="6">
+			Space between two toasts. A negative number counts as 0.
+		</theme_item>
+		<theme_item name="stripe_width" data_type="constant" type="int" default="4">
+			Width of the colored stripe. 0 hides it.
+		</theme_item>
+		<theme_item name="font" data_type="font" type="Font">
+			Font of the text.
+		</theme_item>
+		<theme_item name="title_font" data_type="font" type="Font">
+			Font of the title and the counter.
+		</theme_item>
+		<theme_item name="font_size" data_type="font_size" type="int">
+			Font size of the text.
+		</theme_item>
+		<theme_item name="title_font_size" data_type="font_size" type="int">
+			Font size of the title and the counter.
+		</theme_item>
+		<theme_item name="error" data_type="icon" type="Texture2D">
+			Icon of [constant ToastMessage.KIND_ERROR], in white. It takes the color of the kind.
+		</theme_item>
+		<theme_item name="info" data_type="icon" type="Texture2D">
+			Icon of [constant ToastMessage.KIND_INFO], in white. It takes the color of the kind.
+		</theme_item>
+		<theme_item name="success" data_type="icon" type="Texture2D">
+			Icon of [constant ToastMessage.KIND_SUCCESS], in white. It takes the color of the kind.
+		</theme_item>
+		<theme_item name="warning" data_type="icon" type="Texture2D">
+			Icon of [constant ToastMessage.KIND_WARNING], in white. It takes the color of the kind.
+		</theme_item>
+		<theme_item name="panel" data_type="style" type="StyleBox">
+			Background of a toast.
+		</theme_item>
+	</theme_items>
+</class>

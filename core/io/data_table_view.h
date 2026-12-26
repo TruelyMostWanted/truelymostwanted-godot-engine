@@ -39,6 +39,13 @@
 
 class DataTableView;
 
+// A column of a table whose columns were changed (#2227). `id` stays when the column moves or gets another name.
+struct ChangedColumn {
+	StringName name;
+	int32_t id = 0; // Its number in the file; a new column counts on from there.
+	uint8_t value_type = 0; // A Variant::Type.
+};
+
 // The edits of a DataTableView that are not saved yet (#557): cells by row id, removed row ids and inserted rows. Row ids
 // are the rows of the file (0..N-1) and, for inserted rows, N, N+1, ... Internal, not bound.
 struct DataTableChanges {
@@ -50,16 +57,19 @@ struct DataTableChanges {
 		int32_t id = 0;
 		int32_t before = -1; // The row id the row is inserted before, -1: at the end of the file.
 	};
-	HashMap<int32_t, HashMap<int, Cell>> cells; // Row id -> column -> cell; the cells of inserted rows are here too.
+	HashMap<int32_t, HashMap<int, Cell>> cells; // Row id -> column id -> cell; the cells of inserted rows are here too.
 	HashSet<int32_t> removed;
 	LocalVector<Inserted> inserted; // In creation order.
+	LocalVector<ChangedColumn> columns; // All columns in their new order; empty: those of the file, the id is the index.
 
-	bool is_empty() const { return cells.is_empty() && removed.is_empty() && inserted.is_empty(); }
+	bool is_empty() const { return cells.is_empty() && removed.is_empty() && inserted.is_empty() && columns.is_empty(); }
 	void clear() {
 		cells.clear();
 		removed.clear();
 		inserted.clear();
+		columns.clear();
 	}
+	int get_column_id(int p_column) const { return columns.is_empty() ? p_column : columns[p_column].id; }
 };
 
 // How the row ids of one generation of a DataTableView map to the next after a save: the removed rows and the inserted
@@ -144,7 +154,7 @@ private:
 	LocalVector<Variant> variant_keys;
 	LocalVector<int32_t> order; // Positions in `ids`, sorted.
 	LocalVector<int32_t> result;
-	LocalVector<StringName> table_names; // The columns of the view's table, by name.
+	LocalVector<StringName> table_names; // The columns of the view's table, by their name in the file (empty: a new column).
 	LocalVector<int> column_map; // Table column -> reader column (-1: none), rebuilt when the reader gets columns.
 	uint32_t mapped_columns = 0;
 	LocalVector<Vector2i> runs; // Sorted positions [first, last] whose text keys tie.
@@ -212,10 +222,16 @@ private:
 	String path;
 	Ref<DataLayout> layout;
 	Ref<DataTableReader> reader; // The page reader, main thread (the indexing scan uses it while the state is STATE_INDEXING).
+	uint64_t lost_time = 0; // The file when a read error closed it, or when it got another name.
+	int64_t lost_size = -1;
 	Ref<DataTable> table;
 	Ref<DataTable> scratch; // The rows of a page in file order.
 	State state = STATE_CLOSED;
-	bool read_only = false; // A text file (CSV, JSON): paged, sorted, filtered and searched, never edited or saved.
+	bool read_only = false; // A CSV, JSON or Parquet file: paged, sorted, filtered and searched, never edited or saved.
+	bool keep_changes = false; // A read-only file whose edits stay in memory: somebody else writes it (#2227).
+	bool saving = false; // Between begin_save() and end_save().
+	LocalVector<ChangedColumn> source_columns; // The columns of the file, once a column was changed.
+	int32_t next_column_id = 0; // 0: no new column yet.
 	int page_size = DEFAULT_PAGE_SIZE;
 	int page = 0;
 	int32_t source_rows = 0; // The rows of the file.
@@ -251,6 +267,10 @@ private:
 	void _set_frame_connected(bool p_connected);
 	void _frame();
 	Error _open_reader();
+	// Without a reader: opens the file again, if it is still the same one.
+	Error _open_lost_reader();
+	// After a read error, which closes the reader.
+	void _replace_failed_reader();
 	void _start_index();
 	void _start_view_scan();
 	void _scan_finished(const Ref<DataTableViewScan> &p_scan);
@@ -268,7 +288,9 @@ private:
 	Error _fetch();
 	Error _check_editable() const;
 	void _compute_remap(const LocalVector<int32_t> &p_order, DataTableRowRemap &r_remap) const;
-	Dictionary _row_values(int32_t p_id);
+	// The cells of a row of the file with the changes: other cells, other names and types of the columns.
+	Dictionary _apply_changes(int32_t p_id, const Dictionary &p_source) const;
+	Error _reopen_saved(const LocalVector<int32_t> &p_order);
 
 protected:
 	static void _bind_methods();
@@ -278,7 +300,7 @@ public:
 	static int64_t get_memory_budget();
 	// What the file costs as a DataTable, by its size and format; -1 if the file does not exist.
 	static int64_t estimate_table_bytes(const String &p_path);
-	// Whether a file of this format is paged: CSV and the other text records, and the binary rows layout.
+	// Whether a file of this format is paged: CSV and the other text records, Parquet, and the binary rows layout.
 	static bool is_pageable(const String &p_path);
 	// True when the file is pageable and its estimate is above the budget (a budget of 0 never pages).
 	static bool needs_view(const String &p_path);
@@ -289,7 +311,7 @@ public:
 	void close();
 	String get_path() const { return path; }
 	State get_state() const { return state; }
-	// True for a CSV or JSON file: its edit calls and save() answer ERR_UNAVAILABLE. A .gdtable view is editable.
+	// True for a CSV, JSON or Parquet file: its edit calls and save() answer ERR_UNAVAILABLE. A .gdtable view is editable.
 	bool is_read_only() const { return read_only; }
 	bool is_loading() const { return state == STATE_INDEXING || state == STATE_SCANNING; }
 	float get_progress() const;
@@ -336,6 +358,8 @@ public:
 	Error restore_rows(const PackedInt32Array &p_row_ids, const PackedInt32Array &p_view_rows);
 	// The cells of a row as a Dictionary (the edits applied); empty for an unknown row.
 	Dictionary get_row_values(int p_row_id);
+	// C++ only: the same with the error, when the file cannot be read.
+	Error read_row_values(int p_row_id, Dictionary &r_values);
 	// The view row of a row id, -1 if the row is not in the view.
 	int find_view_row(int p_row_id) const;
 	// The same for many ids in one pass over the view (C++: the undo history); -1 for a row that is not in the view.
@@ -350,6 +374,34 @@ public:
 	// the file is replaced, reopened and indexed again. The edits are gone, the row ids are renumbered (generation + 1); the sort and
 	// the filter stay and are applied to the saved file (state SCANNING after the indexing).
 	Error save();
+
+	// C++ only (#2227): a file without a writer of its own (Parquet) whose edits stay in memory until the caller writes it. For
+	// a view without a layout: then the columns are those of the file. save() still answers ERR_UNAVAILABLE.
+	Error set_keep_changes(bool p_enable);
+	const DataTableChanges &get_changes() const { return changes; }
+	int32_t get_source_row_count() const { return source_rows; }
+	// The columns in their order, also while none was changed.
+	LocalVector<ChangedColumn> get_changed_columns() const;
+	// Every change of the columns, also a step of the undo history: `p_columns` are all columns in their new order. Cells stay
+	// with the id of their column. A value that does not fit the type is absent; it is back when the old type is.
+	Error set_changed_columns(const LocalVector<ChangedColumn> &p_columns);
+	// The columns of the file; empty until a column is changed.
+	const LocalVector<ChangedColumn> &get_source_columns() const { return source_columns; }
+	// The change of each cell for the undo history: null as in the file, `[]` erased, `[value]` another value.
+	Array get_cell_changes(const PackedInt32Array &p_row_ids, const PackedInt32Array &p_column_ids) const;
+	// Sets them, all or none (ERR_INVALID_DATA: a value does not fit its column).
+	Error set_cell_changes(const PackedInt32Array &p_row_ids, const PackedInt32Array &p_column_ids, const Array &p_changes);
+	// The id of a new column. Never given twice: the cells of a column that was undone keep theirs.
+	int32_t make_column_id();
+	// Between these two calls the view shows its pages, but takes no edit, sort or filter. `r_order`: the row ids to write.
+	Error begin_save(LocalVector<int32_t> &r_order);
+	// Closes the file of the view: Windows does not replace an open file.
+	void release_file() { reader.unref(); }
+	// The file has another name or folder now; the changes and the row ids stay. It is read only while it still has this time and size.
+	void move_file(const String &p_path, uint64_t p_time, int64_t p_size);
+	// `p_saved`: the file holds the rows of `p_order` now, the changes are gone. Else they stay.
+	Error end_save(bool p_saved, const LocalVector<int32_t> &p_order);
+	bool is_saving() const { return saving; }
 	int get_generation() const { return generation; }
 	// The id a row id of an older generation has now, -1 if the row is not in the file (removed and saved).
 	int translate_row_id(int p_row_id, int p_generation) const;

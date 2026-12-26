@@ -1,7 +1,7 @@
 name: "Task: ART"
-description: "One kind of asset: 2D, 3D or audio. One pull request."
-title: "ART 🧱 Add "
-labels: ["type: asset"]
+description: "One kind of asset: 2D or 3D. One commit."
+title: "ART 🎨 Add "
+labels: ["task: art"]
 body:
   - type: markdown
     attributes:

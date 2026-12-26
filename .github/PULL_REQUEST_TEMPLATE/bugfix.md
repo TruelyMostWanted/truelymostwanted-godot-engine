@@ -1,6 +1,6 @@
 <!--
-PR of a BUGFIX task, squashed into its feature branch (feature already merged: into the branch the issue names).
-Title: what is right again, then the number of the BUGFIX: `Keep the selection after an undo (#123)`.
+PR of a BUGFIX whose feature is already merged, into the branch the issue names. While the feature is open a BUGFIX is one commit on its branch, without a PR.
+Title: the symbol of the BUGFIX, what is right again, then its number: `❌ Keep the selection after an undo (#123)`.
 -->
 
 <!-- One or two sentences: what went wrong for the user. -->

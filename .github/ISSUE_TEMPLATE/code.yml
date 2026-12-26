@@ -1,7 +1,7 @@
 name: "Task: CODE"
-description: "Classes with their unit tests. One pull request."
+description: "Classes with their unit tests. One commit."
 title: "CODE 💻 Add "
-labels: ["type: code"]
+labels: ["task: code"]
 body:
   - type: markdown
     attributes:

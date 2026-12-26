@@ -72,7 +72,13 @@ Ref<Resource> ResourceFormatLoaderBinaryRecordFile::load(const String &p_path, c
 	// Nothing is read here: the Tables dock reads the records with the layout.
 	Ref<BinaryRecordFile> file;
 	file.instantiate();
-	file->set_path_cache(p_original_path.is_empty() ? p_path : p_original_path);
+	const String path = p_original_path.is_empty() ? p_path : p_original_path;
+	const bool ignores_cache = p_cache_mode == CACHE_MODE_IGNORE || p_cache_mode == CACHE_MODE_IGNORE_DEEP;
+	if (ignores_cache || ResourceCache::has(path)) {
+		file->set_path_cache(path);
+	} else {
+		file->set_path(path); // ResourceLoader does not register a resource that has its path already: every load would be a new one.
+	}
 	const String layout_path = BinaryRecordFile::get_default_layout_path(file->get_path());
 	if (ResourceLoader::exists(layout_path, "BinaryLayout")) {
 		const Ref<BinaryLayout> layout = ResourceLoader::load(layout_path, "BinaryLayout");

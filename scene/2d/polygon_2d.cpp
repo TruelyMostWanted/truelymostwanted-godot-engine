@@ -37,6 +37,10 @@
 #include "scene/2d/skeleton_2d.h"
 #include "servers/rendering/rendering_server.h"
 
+#ifndef PHYSICS_2D_DISABLED
+#include "scene/2d/physics/collision_object_2d.h"
+#endif // PHYSICS_2D_DISABLED
+
 #ifndef NAVIGATION_2D_DISABLED
 #include "scene/resources/2d/navigation_mesh_source_geometry_data_2d.h"
 #include "scene/resources/2d/navigation_polygon.h"
@@ -107,12 +111,29 @@ void Polygon2D::_skeleton_bone_setup_changed() {
 	queue_redraw();
 }
 
+// A `CollisionChunk2D` can make painted polygons solid.
+void Polygon2D::_outline_changed() {
+#ifndef PHYSICS_2D_DISABLED
+	CollisionObject2D *body = Object::cast_to<CollisionObject2D>(get_parent());
+	if (body) {
+		body->notify_chunk(CollisionObject2D::CHUNK_CHANGE_PAINTED);
+	}
+#endif // PHYSICS_2D_DISABLED
+}
+
 void Polygon2D::_notification(int p_what) {
 	if (p_what == NOTIFICATION_TRANSFORM_CHANGED && !Engine::get_singleton()->is_editor_hint()) {
 		return; // Mesh recreation for NOTIFICATION_TRANSFORM_CHANGED is only needed in editor.
 	}
 
 	switch (p_what) {
+		case NOTIFICATION_ENTER_TREE:
+		case NOTIFICATION_LOCAL_TRANSFORM_CHANGED:
+		case NOTIFICATION_VISIBILITY_CHANGED:
+		case NOTIFICATION_UNPARENTED: {
+			_outline_changed();
+		} break;
+
 		case NOTIFICATION_TRANSFORM_CHANGED:
 		case NOTIFICATION_DRAW: {
 			if (polygon.size() < 3) {
@@ -439,6 +460,7 @@ void Polygon2D::set_polygon(const Vector<Vector2> &p_polygon) {
 	polygon = p_polygon;
 	rect_cache_dirty = true;
 	queue_redraw();
+	_outline_changed();
 }
 
 Vector<Vector2> Polygon2D::get_polygon() const {
@@ -447,6 +469,7 @@ Vector<Vector2> Polygon2D::get_polygon() const {
 
 void Polygon2D::set_internal_vertex_count(int p_count) {
 	internal_vertices = p_count;
+	_outline_changed();
 }
 
 int Polygon2D::get_internal_vertex_count() const {
@@ -465,6 +488,7 @@ Vector<Vector2> Polygon2D::get_uv() const {
 void Polygon2D::set_polygons(const Array &p_polygons) {
 	polygons = p_polygons;
 	queue_redraw();
+	_outline_changed();
 }
 
 Array Polygon2D::get_polygons() const {
@@ -528,6 +552,7 @@ Size2 Polygon2D::get_texture_scale() const {
 void Polygon2D::set_invert(bool p_invert) {
 	invert = p_invert;
 	queue_redraw();
+	_outline_changed();
 }
 
 bool Polygon2D::get_invert() const {
@@ -556,6 +581,7 @@ void Polygon2D::set_offset(const Vector2 &p_offset) {
 	offset = p_offset;
 	rect_cache_dirty = true;
 	queue_redraw();
+	_outline_changed();
 }
 
 Vector2 Polygon2D::get_offset() const {
@@ -755,6 +781,7 @@ void Polygon2D::_bind_methods() {
 
 Polygon2D::Polygon2D() {
 	mesh = RS::get_singleton()->mesh_create();
+	set_notify_local_transform(true);
 }
 
 Polygon2D::~Polygon2D() {

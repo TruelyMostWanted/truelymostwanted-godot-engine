@@ -1,0 +1,219 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="AudioStreamPlayerServer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Finds and controls all audio players of the running game.
+	</brief_description>
+	<description>
+		Use [AudioStreamPlayerServer] if one place has to reach many players, such as a cutscene that silences all steps. It knows every [AudioStreamPlayer], [AudioStreamPlayer2D] and [AudioStreamPlayer3D] in the scene tree. A player is in the list as long as it is in the scene tree, you do not have to add it. If you know the one player you want, call it directly.
+		Players are returned in the order in which they entered the tree. Sounds of [AudioMixerServer], the sound of videos and the click sounds of a GUI theme are not in the list. In the editor the list is empty, also for [code]@tool[/code] scripts.
+		[b]Patterns:[/b] a pattern says which players you mean. Upper and lower case matter, and the whole name or path has to fit. [code]*[/code] stands for any text, also for none, and [code]?[/code] for one character.
+		- [code]Steps[/code] finds every player with the node name "Steps".
+		- [code]Radio*[/code] finds "Radio", "Radio2" and "RadioOld".
+		- [code]/root/Level/House/Radio[/code] finds the one player at this path.
+		- [code]/root/Level/House/*[/code] finds every player below "House", also deeper.
+		- [code]*[/code] finds every player, also internal children of other nodes.
+		With a [code]/[/code], the pattern is compared with the whole path. Such a pattern starts with [code]/[/code], [code]*[/code] or [code]?[/code]: [code]House/Radio[/code] can never fit and gives an error, write [code]*/House/Radio[/code]. An absolute [NodePath] works too.
+		The three players share only the class [Node]. In C#, cast them to use their own members.
+		[codeblocks]
+		[gdscript]
+		for player in AudioStreamPlayerServer.find_players("Radio*"):
+			player.pitch_scale = 0.8
+		[/gdscript]
+		[csharp]
+		foreach (Node player in AudioStreamPlayerServer.FindPlayers(pattern: "Radio*"))
+		{
+			if (player is AudioStreamPlayer3D radio)
+			{
+				radio.PitchScale = 0.8f;
+			}
+		}
+		[/csharp]
+		[/codeblocks]
+		[method play], [method stop], [method pause] and [method resume] reach many players with one call, without a cast:
+		[codeblocks]
+		[gdscript]
+		func start_cutscene():
+			AudioStreamPlayerServer.stop("Steps", 0.5)
+			AudioStreamPlayerServer.pause("/root/Level/House/Radio")
+
+		func end_cutscene():
+			AudioStreamPlayerServer.resume("/root/Level/House/Radio")
+		[/gdscript]
+		[csharp]
+		public void StartCutscene()
+		{
+			AudioStreamPlayerServer.Stop(pattern: "Steps", fadeTime: 0.5f);
+			AudioStreamPlayerServer.Pause(pattern: "/root/Level/House/Radio");
+		}
+
+		public void EndCutscene()
+		{
+			AudioStreamPlayerServer.Resume(pattern: "/root/Level/House/Radio");
+		}
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] When the scene tree goes on after a pause, every player is resumed, also one that you paused yourself.
+		[b]Note:[/b] Call it on the main thread only. From another thread, every method gives an error and returns 0, an empty array, [code]null[/code] or [constant ERR_UNAVAILABLE].
+	</description>
+	<tutorials>
+		<link title="Controlling all audio players">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Controlling-All-Audio-Players</link>
+	</tutorials>
+	<methods>
+		<method name="execute">
+			<return type="int" enum="Error" />
+			<param index="0" name="command" type="AudioCommand" />
+			<description>
+				Runs [param command] on every player that fits the pattern in [member AudioCommand.channel]. Returns [constant OK] if at least one player could do it.
+				- [constant AudioCommand.COMMAND_PLAY] sets [member AudioCommand.stream_path] if it is not empty, then plays from [member AudioCommand.position].
+				- [constant AudioCommand.COMMAND_TOGGLE] looks at each player on its own: it stops a player that plays or is paused, and plays the others.
+				- [constant AudioCommand.COMMAND_STOP], [constant AudioCommand.COMMAND_PAUSE] and [constant AudioCommand.COMMAND_RESUME] do the same as [method stop], [method pause] and [method resume].
+				- [constant AudioCommand.COMMAND_FADE_IN] fades in. With a [member AudioCommand.stream_path], it cross-fades to it.
+				- [constant AudioCommand.COMMAND_FADE_OUT] and [constant AudioCommand.COMMAND_CROSS_FADE] do the same as [method AudioStreamPlayer.fade_out] and [method AudioStreamPlayer.crossfade_to].
+				- [constant AudioCommand.COMMAND_SET_VOLUME] moves the volume of the player to [member AudioCommand.volume_db] in [member AudioCommand.fade_time] seconds. It waits while the player is paused by the scene tree.
+				- [constant AudioCommand.COMMAND_SET_PITCH] sets the pitch, [constant AudioCommand.COMMAND_SEEK] jumps to [member AudioCommand.position].
+				- [constant AudioCommand.COMMAND_SWITCH_TO_CLIP] switches the clip of an [AudioStreamInteractive].
+				- [constant AudioCommand.COMMAND_STOP_ALL] needs no [member AudioCommand.channel] and stops all players, not the channels of [AudioMixerServer].
+				A negative [member AudioCommand.fade_time] acts at once. [member AudioCommand.loop_mode] is not used, because the stream of the player decides. Any other value than [constant AudioCommand.LOOP_MODE_CHANNEL] gives a warning.
+				On invalid input, nothing changes:
+				- [constant ERR_INVALID_PARAMETER] and an error if [param command] is [code]null[/code], has no [member AudioCommand.channel] or a pattern that can never fit, if a needed [member AudioCommand.stream_path] or [member AudioCommand.clip_name] is missing, or if [member AudioCommand.pitch_scale] is not above 0.
+				- [constant ERR_DOES_NOT_EXIST] and one warning per pattern if no player fits.
+				- [constant ERR_FILE_NOT_FOUND] or [constant ERR_FILE_UNRECOGNIZED] and an error if the stream file is missing or is no audio.
+				- [constant ERR_UNAVAILABLE] and an error if players fit, but none can do it, such as [constant AudioCommand.COMMAND_SEEK] while nothing plays. The same for the queue commands and [constant AudioCommand.COMMAND_PLAY_ONE_SHOT], they work only with [method AudioMixerServer.execute].
+			</description>
+		</method>
+		<method name="execute_commands">
+			<return type="int" enum="Error" />
+			<param index="0" name="commands" type="AudioCommands" />
+			<description>
+				Runs all commands in order, see [method execute]. If one fails, the others still run. Returns [constant OK] or the first error. If [param commands] is [code]null[/code], it gives an error and returns [constant ERR_INVALID_PARAMETER].
+				The commands can come from a CSV file. [method CSVDeserializer.deserialize_from_file_into] reads the rows into a list:
+				[codeblocks]
+				[gdscript]
+				var sounds := AudioCommands.new()
+
+				func _ready():
+					var commands: Array[AudioCommand] = []
+					CSVDeserializer.deserialize_from_file_into("res://audio/cutscene.csv", commands)
+					sounds.commands = commands
+
+				func start():
+					AudioStreamPlayerServer.execute_commands(sounds)
+				[/gdscript]
+				[csharp]
+				private AudioCommands _sounds = new AudioCommands();
+
+				public override void _Ready()
+				{
+					var commands = new Godot.Collections.Array&lt;AudioCommand&gt;();
+					CsvDeserializer.DeserializeFromFileInto(path: "res://audio/cutscene.csv", target: commands);
+					_sounds.Commands = commands;
+				}
+
+				public void Start()
+				{
+					AudioStreamPlayerServer.ExecuteCommands(commands: _sounds);
+				}
+				[/csharp]
+				[/codeblocks]
+			</description>
+		</method>
+		<method name="find_player" qualifiers="const">
+			<return type="Node" />
+			<param index="0" name="pattern" type="String" />
+			<description>
+				Returns the first player that fits [param pattern], or [code]null[/code] without an error if there is none. An empty pattern or one that can never fit gives an error and [code]null[/code].
+			</description>
+		</method>
+		<method name="find_players" qualifiers="const">
+			<return type="Node[]" />
+			<param index="0" name="pattern" type="String" />
+			<description>
+				Returns every player that fits [param pattern], or an empty array without an error if there is none. The array is a copy. An empty pattern or one that can never fit gives an error and an empty array.
+			</description>
+		</method>
+		<method name="get_or_add_global_player">
+			<return type="AudioStreamPlayer" />
+			<param index="0" name="name" type="StringName" />
+			<description>
+				Returns the global player with this [param name]. If there is none yet, it is created, without a stream. A global player does not belong to a scene, so it goes on when the scene changes. It also goes on while the game is paused, set its [member Node.process_mode] to change that.
+				It is a normal player with the path [code]/root/GlobalPlayers/&lt;name&gt;[/code]. You can call this method in the first [method Node._ready] of the game. To remove the player, call [method Node.queue_free] on it. A player of a scene with the same name is not touched, but the pattern [code]Music[/code] then finds both.
+				An empty name or one with [code].[/code], [code]:[/code], [code]@[/code], [code]/[/code], [code]"[/code] or [code]%[/code] gives an error and [code]null[/code]. The same happens in the editor and before the scene tree exists.
+				[codeblocks]
+				[gdscript]
+				@export var music: AudioStream
+
+				func _ready():
+					var player = AudioStreamPlayerServer.get_or_add_global_player("Music")
+					if player.stream != music:
+						player.crossfade_to(music, 2.0)
+				[/gdscript]
+				[csharp]
+				[Export] public AudioStream Music { get; set; }
+
+				public override void _Ready()
+				{
+					AudioStreamPlayer player = AudioStreamPlayerServer.GetOrAddGlobalPlayer(name: "Music");
+					if (player.Stream != Music)
+					{
+						player.CrossfadeTo(stream: Music, duration: 2.0f);
+					}
+				}
+				[/csharp]
+				[/codeblocks]
+			</description>
+		</method>
+		<method name="get_players" qualifiers="const">
+			<return type="Node[]" />
+			<description>
+				Returns all players in the scene tree, playing or not. The array is a copy.
+			</description>
+		</method>
+		<method name="get_playing_players" qualifiers="const">
+			<return type="Node[]" />
+			<description>
+				Returns the players that sound right now. Paused ones are left out, one that fades out is still in.
+			</description>
+		</method>
+		<method name="pause">
+			<return type="int" />
+			<param index="0" name="pattern" type="String" />
+			<description>
+				Pauses every playing player that fits [param pattern], and returns how many. An empty pattern or one that can never fit gives an error and 0.
+			</description>
+		</method>
+		<method name="play">
+			<return type="int" />
+			<param index="0" name="pattern" type="String" />
+			<param index="1" name="from_position" type="float" default="0.0" />
+			<description>
+				Plays every player that fits [param pattern] from [param from_position] in seconds, and returns how many started. A player without a stream is skipped. One that plays already does the same as with its own [method AudioStreamPlayer.play].
+				An empty pattern, one that can never fit or a negative [param from_position] gives an error and 0.
+			</description>
+		</method>
+		<method name="resume">
+			<return type="int" />
+			<param index="0" name="pattern" type="String" />
+			<description>
+				Goes on with every paused player that fits [param pattern], and returns how many. An empty pattern or one that can never fit gives an error and 0.
+			</description>
+		</method>
+		<method name="stop">
+			<return type="int" />
+			<param index="0" name="pattern" type="String" />
+			<param index="1" name="fade_time" type="float" default="0.0" />
+			<description>
+				Stops every playing or paused player that fits [param pattern], and returns how many. With a [param fade_time] in seconds, it fades out first. A paused player stops at once. [code]0[/code] or less stops at once.
+				An empty pattern or one that can never fit gives an error and 0.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="playing_changed">
+			<param index="0" name="player" type="Node" />
+			<param index="1" name="playing" type="bool" />
+			<description>
+				Emitted when any player of the list starts or stops to sound, also by a pause, at its end and when it leaves the tree. It comes right after the signal [signal AudioStreamPlayer.playing_changed] of the player itself. A player that starts again while it plays does not emit it.
+			</description>
+		</signal>
+	</signals>
+</class>

@@ -1,7 +1,7 @@
 name: "Task: FILES"
-description: "Scenes, resources and scripts that use the finished classes. One pull request."
-title: "FILES 📁 Add "
-labels: ["type: files"]
+description: "Scenes, resources and scripts that use the finished classes. One commit."
+title: "FILES 📦 Add "
+labels: ["task: files"]
 body:
   - type: markdown
     attributes:

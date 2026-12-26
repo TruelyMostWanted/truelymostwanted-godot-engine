@@ -585,6 +585,10 @@
 		<member name="audio/subtitles/speakers" type="String" setter="" getter="" default="&quot;&quot;">
 			Path of a [DialogueSpeakers] resource with the speakers of the game: their names, portraits, colors and TTS personas. Loaded into [member SubtitleServer.speakers] when the engine starts and again when this setting changes.
 		</member>
+		<member name="audio/transitions/default_list" type="String" setter="" getter="" default="&quot;&quot;">
+			Path to an [AudioStreamTransitions] ([code].tres[/code] or [code].res[/code]) with the transitions of the game. Every [AudioStreamPlayer], [AudioStreamPlayer2D] and [AudioStreamPlayer3D] uses it for [method AudioStreamPlayer.transition_to], after its own [member AudioStreamPlayer.transitions]. The list is loaded when the first change needs it, without the streams that it names. An export of selected scenes or resources contains it too.
+			If the file is missing or is not an [AudioStreamTransitions], there is one error, and everything works as without a list. If empty, there is no list.
+		</member>
 		<member name="audio/video/video_delay_compensation_ms" type="int" setter="" getter="" default="0">
 			Setting to hardcode audio delay when playing video. Best to leave this unchanged unless you know what you are doing.
 		</member>
@@ -839,6 +843,9 @@
 			Path to a [PerformanceRecordingProfile] resource used when recording starts at startup. If empty, a new [PerformanceRecordingProfile] with its default columns is used.
 			This can be specified on the command line with [code]--record-performance-profile &lt;file&gt;[/code].
 		</member>
+		<member name="debug/safe_area/test_margins" type="Vector4i" setter="" getter="" default="Vector4i(0, 0, 0, 0)">
+			A notch to test [SafeAreaContainer] without a phone: the pixels that are covered at the left, top, right and bottom of the window. It counts in the 2D editor and in a game started from the editor on a computer, never on a phone and never in an exported game. Negative numbers count as [code]0[/code].
+		</member>
 		<member name="debug/settings/crash_handler/message" type="String" setter="" getter="" default="&quot;Please include this when reporting the bug to the project developer.&quot;">
 			Message to be displayed before the backtrace when the engine crashes. By default, this message is only used in exported projects due to the editor-only override applied to this setting.
 		</member>
@@ -1080,6 +1087,32 @@
 		<member name="debug/shapes/paths/geometry_width" type="float" setter="" getter="" default="2.0">
 			Line width of the curve path geometry, visible when "Visible Paths" is enabled in the Debug menu.
 		</member>
+		<member name="debug/tests/timeout" type="float" setter="" getter="" default="10.0">
+			The time in seconds that one unit test may wait. After that, the test fails with [code]Waited longer than 10 seconds.[/code], and the next test starts. [code]0[/code] means no limit, and a negative number counts as [code]0[/code].
+			Time at a breakpoint does not count. The limit works only while a test waits with [code]await[/code]. A loop that never ends has to be stopped by hand or by the build server.
+			See also [annotation @GDScript.@test].
+		</member>
+		<member name="display/clips/file_name" type="String" setter="" getter="" default="&quot;Clip {year}-{month}-{day} {hour}-{minute}-{second}&quot;">
+			The file name of clips, without extension, with the placeholders of [member display/screenshots/file_name]. Clips are saved in the folder of the screenshots, [member display/screenshots/folder]. If the file exists, [code] (2)[/code], [code] (3)[/code], … is added.
+		</member>
+		<member name="display/clips/format" type="int" setter="" getter="" default="0">
+			The kind of file of clips that are recorded without own [ClipRecordingOptions]: [code]0[/code] is a WebM with sound, [code]1[/code] a GIF. See [member ClipRecordingOptions.format].
+		</member>
+		<member name="display/clips/frames_per_second" type="int" setter="" getter="" default="0">
+			Pictures per second of clips without own [ClipRecordingOptions], at most 60. [code]0[/code] fits the format: WebM 30, GIF 15, GIF on the web 10. See [member ClipRecordingOptions.frames_per_second].
+		</member>
+		<member name="display/clips/max_height" type="int" setter="" getter="" default="0">
+			Largest height in pixels of clips without own [ClipRecordingOptions], from 16 to 4320. [code]0[/code] fits the format: WebM 720, GIF 480, GIF on the web 270. See [member ClipRecordingOptions.max_height].
+		</member>
+		<member name="display/clips/max_length" type="float" setter="" getter="" default="60.0">
+			Longest time in seconds of clips without own [ClipRecordingOptions], from 1 to 3600. Then the recording stops by itself and is saved. See [member ClipRecordingOptions.max_length].
+		</member>
+		<member name="display/clips/quality" type="float" setter="" getter="" default="0.75">
+			Quality of WebM clips without own [ClipRecordingOptions], from 0.01 to 1. See [member ClipRecordingOptions.quality].
+		</member>
+		<member name="display/clips/record_audio" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], WebM clips without own [ClipRecordingOptions] have the sound that the player hears. See [member ClipRecordingOptions.record_audio].
+		</member>
 		<member name="display/display_server/driver" type="String" setter="" getter="">
 			Sets the driver to be used by the display server. This property can not be edited directly, instead, set the driver using the platform-specific overrides.
 		</member>
@@ -1118,6 +1151,24 @@
 		</member>
 		<member name="display/screenshots/format" type="String" setter="" getter="" default="&quot;png&quot;">
 			The image format of screenshots saved by [ScreenshotServer]: [code]png[/code] (lossless), [code]jpg[/code] or [code]webp[/code] (lossy, see [member display/screenshots/quality]).
+		</member>
+		<member name="display/screenshots/overlay/corner" type="int" setter="" getter="" default="3">
+			The corner of the picture with the info lines: top left, top right, bottom right or bottom left. Start value of [member ScreenshotOverlayServer.corner].
+		</member>
+		<member name="display/screenshots/overlay/enabled" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], every screenshot that [ScreenshotServer] takes and saves in one call has info lines, such as version, graphics card and date. They are only in the file, never on the screen. Start value of [member ScreenshotOverlayServer.enabled].
+		</member>
+		<member name="display/screenshots/overlay/layout" type="int" setter="" getter="" default="0">
+			A box with one value per row, or one line from left to right. Start value of [member ScreenshotOverlayServer.layout].
+		</member>
+		<member name="display/screenshots/overlay/scene" type="String" setter="" getter="" default="&quot;&quot;">
+			The path of a scene that is drawn over the picture instead of box and line, with your own logo, font and colors. Empty means box or line. The file is loaded for the first picture. Start value of [member ScreenshotOverlayServer.scene].
+		</member>
+		<member name="display/screenshots/overlay/text" type="String" setter="" getter="" default="&quot;{project} {version} {engine} {cpu} {gpu} {ram} {year}-{month}-{day} {hour}:{minute}:{second}&quot;">
+			The lines in the picture. Placeholders: all of [member display/screenshots/file_name], and [code]{version}[/code], [code]{engine}[/code], [code]{os}[/code], [code]{gpu}[/code], [code]{cpu}[/code], [code]{ram}[/code], [code]{renderer}[/code], [code]{fps}[/code], [code]{physics_frame}[/code]. An empty placeholder leaves no gap. No placeholder tells the name of the player or the device, or a folder. Start value of [member ScreenshotOverlayServer.text].
+		</member>
+		<member name="display/screenshots/overlay/text_scale" type="float" setter="" getter="" default="1.0">
+			Makes the letters of box and line larger or smaller, from [code]0.5[/code] to [code]4.0[/code]. Start value of [member ScreenshotOverlayServer.text_scale].
 		</member>
 		<member name="display/screenshots/quality" type="float" setter="" getter="" default="0.9">
 			The quality of [code]jpg[/code] and [code]webp[/code] screenshots saved by [ScreenshotServer], from [code]0.01[/code] to [code]1.0[/code].
@@ -1312,15 +1363,24 @@
 			The number of frames per second to record in the video when writing a movie. Simulation speed will adjust to always match the specified framerate, which means the engine will appear to run slower at higher [member editor/movie_writer/fps] values. Certain FPS values will require you to adjust [member editor/movie_writer/mix_rate] to prevent audio from desynchronizing over time.
 			This can be specified manually on the command line using the [code]--fixed-fps &lt;fps&gt;[/code] [url=$DOCS_URL/tutorials/editor/command_line_tutorial.html]command line argument[/url].
 		</member>
+		<member name="editor/movie_writer/gif/fps" type="int" setter="" getter="" default="20">
+			The number of pictures per second of a [code].gif[/code] file, between [code]1[/code] and [code]50[/code]. The movie itself still runs with [member editor/movie_writer/fps]: the GIF takes the pictures that are due, so it has the right speed. If the movie has fewer pictures per second, the GIF gets all of them.
+			[b]Note:[/b] A GIF shows no picture for less than 0.02 seconds. Close to [code]50[/code], some pictures are left out if the rate of the movie does not fit.
+		</member>
+		<member name="editor/movie_writer/gif/max_height" type="int" setter="" getter="" default="480">
+			The largest height of a [code].gif[/code] file in pixels, between [code]16[/code] and [code]4320[/code]. A higher movie is scaled down and keeps its aspect ratio. A smaller movie keeps its size.
+		</member>
 		<member name="editor/movie_writer/mix_rate" type="int" setter="" getter="" default="48000">
 			The audio mix rate to use in the recorded audio when writing a movie (in Hz). This can be different from [member audio/driver/mix_rate], but this value must be divisible by [member editor/movie_writer/fps] to prevent audio from desynchronizing over time.
 		</member>
 		<member name="editor/movie_writer/movie_file" type="String" setter="" getter="" default="&quot;&quot;">
 			The output path for the movie. The file extension determines the [MovieWriter] that will be used.
-			Godot has 3 built-in [MovieWriter]s:
+			Godot has 5 built-in [MovieWriter]s:
 			- OGV container with Theora for video and Vorbis for audio ([code].ogv[/code] file extension). Lossy compression, medium file sizes, fast encoding. The lossy compression quality can be adjusted by changing [member ProjectSettings.editor/movie_writer/video_quality] and [member ProjectSettings.editor/movie_writer/ogv/audio_quality]. The resulting file can be viewed in Godot with [VideoStreamPlayer] and most video players, but not web browsers as they don't support Theora.
 			- AVI container with MJPEG for video and uncompressed audio ([code].avi[/code] file extension). Lossy compression, medium file sizes, fast encoding. The lossy compression quality can be adjusted by changing [member ProjectSettings.editor/movie_writer/video_quality]. The resulting file can be viewed in most video players, but it must be converted to another format for viewing on the web or by Godot with [VideoStreamPlayer]. MJPEG does not support transparency. AVI output is currently limited to a file of 4 GB in size at most.
 			- PNG image sequence for video and WAV for audio ([code].png[/code] file extension). Lossless compression, large file sizes, slow encoding. Designed to be encoded to a video file with another tool such as [url=https://ffmpeg.org/]FFmpeg[/url] after recording. Transparency is currently not supported, even if the root viewport is set to be transparent.
+			- WebM container with VP8 for video and Opus for audio ([code].webm[/code] file extension). Lossy compression, small file sizes, slow encoding. The lossy compression quality can be adjusted by changing [member ProjectSettings.editor/movie_writer/video_quality]. The audio always has two channels. The resulting file can be viewed in Godot with [VideoStreamPlayer], in most video players and in web browsers.
+			- GIF image that repeats forever ([code].gif[/code] file extension), without audio. At most 256 colors per picture, large file sizes for longer movies. It has its own number of pictures per second and its own height, see [member ProjectSettings.editor/movie_writer/gif/fps] and [member ProjectSettings.editor/movie_writer/gif/max_height]. The resulting file can be viewed in web browsers and in most chats.
 			If you need to encode to a different format or pipe a stream through third-party software, you can extend this [MovieWriter] class to create your own movie writers.
 			When using PNG output, the frame number will be appended at the end of the file name. It starts from 0 and is padded with 8 digits to ensure correct sorting and easier processing. For example, if the output path is [code]/tmp/hello.png[/code], the first two frames will be [code]/tmp/hello00000000.png[/code] and [code]/tmp/hello00000001.png[/code]. The audio will be saved at [code]/tmp/hello.wav[/code].
 		</member>
@@ -1336,9 +1396,10 @@
 		</member>
 		<member name="editor/movie_writer/speaker_mode" type="int" setter="" getter="" default="0" keywords="stereo, surround">
 			The speaker mode to use in the recorded audio when writing a movie. See [enum AudioServer.SpeakerMode] for possible values.
+			[b]Note:[/b] A [code].webm[/code] file always has two channels, and a [code].gif[/code] file has no audio.
 		</member>
 		<member name="editor/movie_writer/video_quality" type="float" setter="" getter="" default="0.75">
-			The video encoding quality to use when writing a Theora or AVI (MJPEG) video to a file, between [code]0.0[/code] and [code]1.0[/code] (inclusive). Higher [code]quality[/code] values result in better-looking output at the cost of larger file sizes. Recommended [code]quality[/code] values are between [code]0.75[/code] and [code]0.9[/code]. Even at quality [code]1.0[/code], compression remains lossy.
+			The video encoding quality to use when writing a Theora, AVI (MJPEG) or WebM (VP8) video to a file, between [code]0.0[/code] and [code]1.0[/code] (inclusive). Higher [code]quality[/code] values result in better-looking output at the cost of larger file sizes. Recommended [code]quality[/code] values are between [code]0.75[/code] and [code]0.9[/code]. Even at quality [code]1.0[/code], compression remains lossy.
 		</member>
 		<member name="editor/naming/default_signal_callback_name" type="String" setter="" getter="" default="&quot;_on_{node_name}_{signal_name}&quot;">
 			The format of the default signal callback name (in the Signal Connection Dialog). The following substitutions are available: [code]{NodeName}[/code], [code]{nodeName}[/code], [code]{node_name}[/code], [code]{SignalName}[/code], [code]{signalName}[/code], and [code]{signal_name}[/code].
@@ -1455,6 +1516,12 @@
 		<member name="filesystem/streaming_assets/target_folder" type="String" setter="" getter="" default="&quot;{exe_name}_Data/StreamingAssets&quot;">
 			The folder that holds the streaming assets in [code]Raw[/code] mode, relative to the folder of the executable (Windows, Linux) or to the bundle resources (macOS, iOS). Placeholders are expanded with [method StreamingAssetsServer.expand_template]: [code]{exe_name}[/code] is the base name of the exported executable, for example [code]MyGame[/code] for [code]MyGame.exe[/code]. Must be a relative folder without [code].[/code] or [code]..[/code].
 		</member>
+		<member name="gui/colors/default_mode" type="int" setter="" getter="" default="0">
+			The [member ColorTokenServer.mode] at the start: [b]System[/b], [b]Light[/b] or [b]Dark[/b]. If the system does not tell its choice, [b]System[/b] means dark.
+		</member>
+		<member name="gui/colors/tokens" type="String" setter="" getter="" default="&quot;&quot;">
+			Path of the [ColorTokens] resource with the colors of the project, see [member ColorTokenServer.tokens]. If the file is missing or is something else, an error names it and the common names keep their default colors.
+		</member>
 		<member name="gui/common/auto_focus_strategy" type="int" setter="" getter="" default="0">
 			Determines what strategy to use when inferring the top/left/right/bottom [Control] to focus if no neighbor is defined.
 			- [b]Legacy[/b] is the old focus strategy up until Godot 4.8. It shouldn't be used for new projects, as the new default (Balloon) yields more intuitive results.
@@ -1542,6 +1609,12 @@
 		</member>
 		<member name="gui/timers/tooltip_delay_sec.editor_hint" type="float" setter="" getter="" default="0.5">
 			Delay for tooltips in the editor.
+		</member>
+		<member name="gui/toasts/default_duration" type="TimeSpan" setter="" getter="" default="TimeSpan(0, 0, 0, 4, 0)">
+			How long a toast stays if its own [member ToastMessage.duration] is 0. Start value of [member ToastServer.default_duration].
+		</member>
+		<member name="gui/toasts/max_waiting_count" type="int" setter="" getter="" default="20">
+			So many toasts can wait. Start value of [member ToastServer.max_waiting_count].
 		</member>
 		<member name="input/ui_accept" type="Dictionary" setter="" getter="">
 			Default [InputEventAction] to confirm a focused button, menu or list item, or validate input.

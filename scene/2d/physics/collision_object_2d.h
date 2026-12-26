@@ -83,6 +83,11 @@ private:
 	RBMap<uint32_t, ShapeData> shapes;
 	bool only_update_transform_changes = false; // This is used for sync to physics.
 
+	Callable chunk_hook; // Set while a chunk replaces the shapes of this object, or follows its painted outline.
+	bool chunk_rests = false; // The hook lets the shapes rest.
+	uint32_t chunk_shape_owner = UINT32_MAX; // Holds the shapes of the painted outline.
+	Transform2D chunk_transform; // The last global transform the hook knows about.
+
 	void _apply_disabled();
 	void _apply_enabled();
 
@@ -168,6 +173,21 @@ public:
 	void shape_owner_clear_shapes(uint32_t p_owner);
 
 	uint32_t shape_find_owner(int p_shape_index) const;
+
+	enum ChunkChange {
+		CHUNK_CHANGE_PROPERTY, // Also a shape, or leaving the tree.
+		CHUNK_CHANGE_TRANSFORM, // Of this object or a parent.
+		CHUNK_CHANGE_PAINTED, // Of a `Polygon2D` directly below this object.
+	};
+
+	// Internal, not exposed to scripts. A valid callable lets all shapes rest in the physics server and is called
+	// with this object and the `ChunkChange` after every change. An empty one gives the shapes back. No property changes.
+	// Without `p_rests`, it is only called and the shapes stay solid.
+	void set_chunk_hook(const Callable &p_on_changed, bool p_rests = true);
+	// Shapes that a chunk adds for a painted outline. `get_shape_owners()` leaves them out.
+	void set_chunk_shapes(const Vector<Ref<Shape2D>> &p_shapes);
+	bool is_chunk_resting() const;
+	void notify_chunk(ChunkChange p_change = CHUNK_CHANGE_PROPERTY);
 
 	void set_pickable(bool p_enabled);
 	bool is_pickable() const;

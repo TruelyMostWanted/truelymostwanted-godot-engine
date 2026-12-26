@@ -1,7 +1,7 @@
 name: Code review
-description: "Review of the code against phase 1: requirements, concept, data model, contract."
-title: "REVIEW CODE 📝 Review "
-labels: ["type: review"]
+description: "Review in the testing phase: the UI against the mockup, the code against the documentation."
+title: "REVIEW CODE 🔍 Review "
+labels: ["task: review"]
 body:
   - type: markdown
     attributes:
@@ -15,6 +15,8 @@ body:
     attributes:
       label: "Goal"
       description: "Which tasks or PRs are reviewed."
+      value: |
+        - The finished feature #<feature>: one review, after its playtesting.
     validations:
       required: true
 
@@ -24,7 +26,7 @@ body:
       label: "Built on"
       description: "Links to the frozen phase 1 issues this task follows (requirements with their names, concept, mockup, data model, contract). No decisions restated here."
       value: |
-        - #
+        - #<feature>
     validations:
       required: true
 
@@ -34,9 +36,11 @@ body:
       label: "Checklist"
       description: "The steps, each checkable, in order."
       value: |
-        - [ ] Every name and signature as in the contract
+        - [ ] UI/UX as in the MOCKUP, from the pictures of the playtest (delete the line without a user interface)
+        - [ ] Code as in the documentation: every public name, signature, default and behavior of the class pages
+        - [ ] A difference: the code follows, or the plan changes on the word of whoever approved it, never silently
         - [ ] Every requirement proven as its part says
-        - [ ] Findings fixed in one pass
+        - [ ] No mistake and no slow place left, findings fixed in one pass
         - [ ] Seen by me
     validations:
       required: true

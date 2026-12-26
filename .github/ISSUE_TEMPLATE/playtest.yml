@@ -1,7 +1,7 @@
 name: "Playtest"
 description: "The whole feature is played on the common build, one box per point."
 title: "PLAYTEST 🎮 Test the whole feature: "
-labels: ["type: playtest"]
+labels: ["task: playtest"]
 body:
   - type: markdown
     attributes:

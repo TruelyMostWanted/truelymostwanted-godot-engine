@@ -119,8 +119,19 @@ void _resolve_line(FlexItem *p_items, int p_count, real_t p_space) {
 
 } // namespace
 
-bool FlexContainer::_is_vertical() const {
-	return direction == DIRECTION_COLUMN || direction == DIRECTION_COLUMN_REVERSE;
+FlexContainer::FlexLayout FlexContainer::_get_own_layout() const {
+	FlexLayout layout;
+	layout.direction = direction;
+	layout.wrap = wrap;
+	layout.justify = justify;
+	layout.align_items = align_items;
+	layout.gap = theme_cache.gap;
+	layout.line_gap = theme_cache.line_gap;
+	return layout;
+}
+
+FlexContainer::FlexLayout FlexContainer::_get_used_layout() const {
+	return _get_own_layout();
 }
 
 void FlexContainer::_resort() {
@@ -129,7 +140,8 @@ void FlexContainer::_resort() {
 		return;
 	}
 
-	const bool vertical = _is_vertical();
+	const FlexLayout layout = _get_used_layout();
+	const bool vertical = layout.is_vertical();
 	const bool rtl = is_layout_rtl();
 	const int main_axis = vertical ? 1 : 0;
 	const int cross_axis = vertical ? 0 : 1;
@@ -173,7 +185,7 @@ void FlexContainer::_resort() {
 
 		Control::FlexAlign align = c->get_flex_align_self();
 		if (align == Control::FLEX_ALIGN_AUTO) {
-			align = Control::FlexAlign(int(Control::FLEX_ALIGN_START) + int(align_items));
+			align = Control::FlexAlign(int(Control::FLEX_ALIGN_START) + int(layout.align_items));
 		}
 		item.align = align;
 		items.push_back(item);
@@ -181,8 +193,8 @@ void FlexContainer::_resort() {
 
 	// Break the items into lines.
 	Vector<FlexLine> lines;
-	const int gap = theme_cache.gap;
-	if (wrap == WRAP_NONE) {
+	const int gap = layout.gap;
+	if (layout.wrap == WRAP_NONE) {
 		if (!items.is_empty()) {
 			FlexLine line;
 			line.count = items.size();
@@ -210,7 +222,7 @@ void FlexContainer::_resort() {
 	real_t cross_total = 0;
 	for (int l = 0; l < lines.size(); l++) {
 		FlexLine &line = lines.write[l];
-		if (wrap == WRAP_NONE) {
+		if (layout.wrap == WRAP_NONE) {
 			line.cross_size = avail_cross;
 		} else {
 			for (int i = 0; i < line.count; i++) {
@@ -218,14 +230,14 @@ void FlexContainer::_resort() {
 			}
 		}
 		line.cross_offset = cross_total;
-		cross_total += line.cross_size + theme_cache.line_gap;
+		cross_total += line.cross_size + layout.line_gap;
 	}
 	if (!lines.is_empty()) {
-		cross_total -= theme_cache.line_gap;
+		cross_total -= layout.line_gap;
 	}
 
-	const bool main_mirror = (direction == DIRECTION_ROW_REVERSE || direction == DIRECTION_COLUMN_REVERSE) != (!vertical && rtl);
-	const bool cross_mirror = (wrap == WRAP_REVERSE) != (vertical && rtl);
+	const bool main_mirror = (layout.direction == DIRECTION_ROW_REVERSE || layout.direction == DIRECTION_COLUMN_REVERSE) != (!vertical && rtl);
+	const bool cross_mirror = (layout.wrap == WRAP_REVERSE) != (vertical && rtl);
 
 	for (int l = 0; l < lines.size(); l++) {
 		const FlexLine &line = lines[l];
@@ -241,7 +253,7 @@ void FlexContainer::_resort() {
 
 		real_t offset = 0;
 		real_t extra = 0;
-		switch (justify) {
+		switch (layout.justify) {
 			case JUSTIFY_START:
 				break;
 			case JUSTIFY_CENTER:
@@ -313,7 +325,7 @@ void FlexContainer::_resort() {
 		}
 	}
 
-	const int new_cross = wrap == WRAP_NONE ? 0 : int(Math::ceil(cross_total));
+	const int new_cross = layout.wrap == WRAP_NONE ? 0 : int(Math::ceil(cross_total));
 	const bool changed = cached_line_count != lines.size() || cached_cross_size != new_cross;
 	cached_line_count = lines.size();
 	cached_cross_size = new_cross;
@@ -322,14 +334,8 @@ void FlexContainer::_resort() {
 	}
 }
 
-Size2 FlexContainer::_get_minimum_size(bool p_use_desired_sizes) const {
-	const bool vertical = _is_vertical();
-	const int main_axis = vertical ? 1 : 0;
-	const int cross_axis = vertical ? 0 : 1;
-
-	real_t main_size = 0;
-	real_t cross_size = 0;
-	int count = 0;
+FlexContainer::FlexContent FlexContainer::_measure_content(bool p_use_desired_sizes) const {
+	FlexContent content;
 	for (int i = 0; i < get_child_count(); i++) {
 		Control *c = as_sortable_control(get_child(i), SortableVisibilityMode::VISIBLE);
 		if (!c) {
@@ -337,51 +343,57 @@ Size2 FlexContainer::_get_minimum_size(bool p_use_desired_sizes) const {
 		}
 
 		const Size2 min_size = c->get_bound_minimum_size().ceil();
-		Size2 size = p_use_desired_sizes ? c->get_bound_desired_size().ceil() : min_size;
-		if (p_use_desired_sizes && c->get_flex_basis() >= 0) {
-			size[main_axis] = MAX(c->get_flex_basis(), min_size[main_axis]);
-		}
 		const Size2 max_size = c->get_combined_maximum_size().floor();
-		const BitField<SizeFlags> main_flags = vertical ? c->get_v_size_flags() : c->get_h_size_flags();
-		if (main_flags.has_flag(SIZE_MAXIMIZE) && max_size[main_axis] >= 0) {
-			size[main_axis] = max_size[main_axis];
+		const Size2 cross_size = p_use_desired_sizes ? c->get_bound_desired_size().ceil() : min_size;
+		Size2 main_size = cross_size;
+		if (p_use_desired_sizes && c->get_flex_basis() >= 0) {
+			main_size = min_size.maxf(c->get_flex_basis());
+		}
+		if (c->get_h_size_flags().has_flag(SIZE_MAXIMIZE) && max_size.x >= 0) {
+			main_size.x = max_size.x;
+		}
+		if (c->get_v_size_flags().has_flag(SIZE_MAXIMIZE) && max_size.y >= 0) {
+			main_size.y = max_size.y;
 		}
 
-		if (wrap == WRAP_NONE) {
-			main_size += size[main_axis];
-		} else {
-			main_size = MAX(main_size, size[main_axis]);
-		}
-		cross_size = MAX(cross_size, size[cross_axis]);
-		count++;
+		content.main_sum += main_size;
+		content.main_max = content.main_max.max(main_size);
+		content.cross_max = content.cross_max.max(cross_size);
+		content.count++;
 	}
+	return content;
+}
 
-	if (wrap == WRAP_NONE) {
-		if (count > 1) {
-			main_size += real_t(theme_cache.gap) * (count - 1);
+Size2 FlexContainer::_get_layout_size(const FlexLayout &p_layout, const FlexContent &p_content, real_t p_lines_size) {
+	const int main_axis = p_layout.is_vertical() ? 1 : 0;
+	const int cross_axis = p_layout.is_vertical() ? 0 : 1;
+
+	Size2 size;
+	size[cross_axis] = p_content.cross_max[cross_axis];
+	if (p_layout.wrap == WRAP_NONE) {
+		size[main_axis] = p_content.main_sum[main_axis];
+		if (p_content.count > 1) {
+			size[main_axis] += real_t(p_layout.gap) * (p_content.count - 1);
 		}
 	} else {
-		cross_size = MAX(cross_size, real_t(cached_cross_size));
+		size[main_axis] = p_content.main_max[main_axis];
+		size[cross_axis] = MAX(size[cross_axis], p_lines_size);
 	}
-
-	Size2 minimum;
-	minimum[main_axis] = main_size;
-	minimum[cross_axis] = cross_size;
-	return minimum;
+	return size;
 }
 
 Size2 FlexContainer::get_minimum_size() const {
-	return _get_minimum_size(false);
+	return _get_layout_size(_get_used_layout(), _measure_content(false), cached_cross_size);
 }
 
 Size2 FlexContainer::get_desired_size() const {
-	return _get_minimum_size(true);
+	return _get_layout_size(_get_used_layout(), _measure_content(true), cached_cross_size);
 }
 
 Vector<int> FlexContainer::get_allowed_size_flags_horizontal() const {
 	Vector<int> flags;
 	flags.append(SIZE_FILL);
-	if (!_is_vertical()) {
+	if (!_get_own_layout().is_vertical()) {
 		flags.append(SIZE_EXPAND);
 		flags.append(SIZE_MAXIMIZE);
 	}
@@ -391,7 +403,7 @@ Vector<int> FlexContainer::get_allowed_size_flags_horizontal() const {
 Vector<int> FlexContainer::get_allowed_size_flags_vertical() const {
 	Vector<int> flags;
 	flags.append(SIZE_FILL);
-	if (_is_vertical()) {
+	if (_get_own_layout().is_vertical()) {
 		flags.append(SIZE_EXPAND);
 		flags.append(SIZE_MAXIMIZE);
 	}
