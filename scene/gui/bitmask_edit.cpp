@@ -338,6 +338,15 @@ void BitmaskEdit::_scroll_pages_to(const Rect2 &p_cell_rect) {
 	}
 }
 
+void BitmaskEdit::_scroll_pages_to_current() {
+	const Grid grid = _get_grid(true);
+	const int cell = _get_current_cell(grid);
+	// A click or tap hides the focus, the player already sees that cell.
+	if (cell >= 0 && has_focus(true)) {
+		_scroll_pages_to(_get_cell_rect(cell, grid));
+	}
+}
+
 void BitmaskEdit::_switch_bit(int p_bit_number, bool p_on) {
 	// During a drag, the game may have changed the control in a signal.
 	if (!editable || p_bit_number > bit_count) {
@@ -516,6 +525,11 @@ void BitmaskEdit::_notification(int p_what) {
 			if (!is_visible_in_tree()) {
 				_cancel_input();
 			}
+		} break;
+
+		case NOTIFICATION_FOCUS_ENTER: {
+			// A page with follow_focus scrolls to the whole control now and moves its content later.
+			callable_mp(this, &BitmaskEdit::_scroll_pages_to_current).call_deferred();
 		} break;
 
 		case NOTIFICATION_SCROLL_BEGIN: {
@@ -824,8 +838,12 @@ void BitmaskEdit::set_bit_count(int p_bit_count) {
 	if (bit_count == p_bit_count) {
 		return;
 	}
+	// The inspector shows high_value only above 64 bits. Not for each count: a new list builds the inspector again.
+	const bool list_changes = (bit_count > 64) != (p_bit_count > 64);
 	bit_count = p_bit_count;
-	notify_property_list_changed(); // The inspector shows high_value only above 64 bits.
+	if (list_changes) {
+		notify_property_list_changed();
+	}
 	update_configuration_warnings();
 	_cells_changed();
 }

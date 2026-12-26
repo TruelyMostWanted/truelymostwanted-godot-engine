@@ -117,6 +117,17 @@ void EditorPropertyBitmaskEdit::update_property() {
 	_update_names();
 }
 
+void EditorPropertyBitmaskEdit::update_cache() {
+	EditorProperty::update_cache();
+	const BitmaskEdit *edited = Object::cast_to<BitmaskEdit>(get_edited_object());
+	cached_bit_count = edited ? edited->get_bit_count() : 0;
+}
+
+bool EditorPropertyBitmaskEdit::is_cache_valid() const {
+	const BitmaskEdit *edited = Object::cast_to<BitmaskEdit>(const_cast<EditorPropertyBitmaskEdit *>(this)->get_edited_object());
+	return EditorProperty::is_cache_valid() && (!edited || edited->get_bit_count() == cached_bit_count);
+}
+
 EditorPropertyBitmaskEdit::EditorPropertyBitmaskEdit(bool p_is_high) :
 		is_high(p_is_high) {
 	// Without a control beside the name, the round arrow would be at the right edge.

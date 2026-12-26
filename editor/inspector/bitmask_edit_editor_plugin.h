@@ -68,6 +68,7 @@ class EditorPropertyBitmaskEdit : public EditorProperty {
 
 	BitmaskEdit *edit = nullptr;
 	bool is_high = false;
+	int cached_bit_count = 0;
 
 	void _update_names();
 	void _value_changed(int64_t p_value);
@@ -79,6 +80,9 @@ public:
 	BitmaskEdit *get_edit() const { return edit; }
 
 	virtual void update_property() override;
+	// The cells also follow bit_count, which does not build the inspector again.
+	virtual void update_cache() override;
+	virtual bool is_cache_valid() const override;
 
 	EditorPropertyBitmaskEdit(bool p_is_high = false);
 };

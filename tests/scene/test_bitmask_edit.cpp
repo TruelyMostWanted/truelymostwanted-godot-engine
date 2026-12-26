@@ -46,6 +46,7 @@ TEST_FORCE_LINK(test_bitmask_edit)
 #include "core/string/translation_domain.h"
 #include "core/string/translation_server.h"
 #include "scene/gui/bitmask_edit.h"
+#include "scene/gui/box_container.h"
 #include "scene/gui/button.h"
 #include "scene/gui/scroll_container.h"
 #include "scene/main/scene_tree.h"
@@ -1449,6 +1450,34 @@ TEST_CASE("[SceneTree][BitmaskEdit] REQ-9: a page with follow_focus follows the 
 	memdelete(outer_page);
 }
 
+TEST_CASE("[SceneTree][BitmaskEdit] REQ-9: Tab back into a tall control shows the current cell") {
+	ScrollContainer *page = memnew(ScrollContainer);
+	page->set_follow_focus(true);
+	page->set_size(Size2(340, 100));
+	SceneTree::get_singleton()->get_root()->add_child(page);
+	VBoxContainer *box = memnew(VBoxContainer);
+	page->add_child(box);
+	BitmaskEdit *edit = add_edit(128, box);
+	Button *bottom_button = memnew(Button);
+	box->add_child(bottom_button);
+	MessageQueue::get_singleton()->flush();
+	edit->grab_focus();
+	MessageQueue::get_singleton()->flush();
+
+	// A row in the middle: neither the start nor the end of the control shows it.
+	for (int i = 0; i < 7; i++) {
+		SEND_GUI_KEY_EVENT(Key::DOWN);
+	}
+	CHECK(edit->get_current_bit() == 57);
+	SEND_GUI_KEY_EVENT(Key::TAB);
+	CHECK(bottom_button->has_focus());
+	SEND_GUI_KEY_EVENT(Key::TAB | KeyModifierMask::SHIFT);
+	CHECK(edit->has_focus());
+	CHECK(edit->get_current_bit() == 57);
+	CHECK(page->get_global_rect().encloses(edit->get_global_transform().xform(edit->get_cell_rect(57))));
+	memdelete(page);
+}
+
 // As in the guidelines for web content (WCAG): 1 is the same color, a frame needs 3.
 static constexpr float MIN_FRAME_CONTRAST = 3.0f;
 
@@ -1730,6 +1759,26 @@ TEST_CASE("[Editor][BitmaskEdit] REQ-22: a click in the inspector gives the exac
 		CHECK(heard.is_empty());
 		memdelete(row);
 	}
+	memdelete(edited);
+}
+
+TEST_CASE("[Editor][BitmaskEdit] REQ-22: a new bit count keeps the inspector, the cells follow") {
+	BitmaskEdit *edited = memnew(BitmaskEdit);
+	EditorPropertyBitmaskEdit *row = add_row(edited, "value");
+	row->update_cache();
+
+	SIGNAL_WATCH(edited, "property_list_changed");
+	edited->set_bit_count(33); // One step of an arrow of the number field.
+	SIGNAL_CHECK_FALSE("property_list_changed");
+	SIGNAL_UNWATCH(edited, "property_list_changed");
+
+	// The inspector updates a row whose cache is not valid.
+	CHECK_FALSE(row->is_cache_valid());
+	row->update_property();
+	row->update_cache();
+	CHECK(row->is_cache_valid());
+	CHECK(row->get_edit()->get_bit_count() == 33);
+	memdelete(row);
 	memdelete(edited);
 }
 
