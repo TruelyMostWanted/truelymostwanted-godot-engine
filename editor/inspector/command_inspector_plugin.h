@@ -37,9 +37,15 @@ class EditorInspectorPluginCommand : public EditorInspectorPlugin {
 	GDCLASS(EditorInspectorPluginCommand, EditorInspectorPlugin);
 
 protected:
-	// What a value of an enum does: the first line of its text in the class reference, where it stands once.
+	// What a value of an enum does: the first line of its text in the class reference, in the words of the inspector.
 	static String get_constant_text(const StringName &p_class, const StringName &p_enum, int p_value);
 
 	// Adds the editor of the property with the commands. `p_get_tooltip` gets the value of an entry.
 	void add_command_editor(const String &p_path, const String &p_hint_text, String (*p_get_tooltip)(int p_value));
+
+public:
+	// The name of a property as the inspector shows it.
+	static String get_property_label(const StringName &p_class, const String &p_property);
+	// A text of the class reference without its tags: properties and values by their names in the inspector, without the sentences "See [method ...].".
+	static String get_readable_text(const StringName &p_class, const StringName &p_enum, const String &p_bbcode);
 };

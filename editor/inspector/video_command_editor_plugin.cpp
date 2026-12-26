@@ -34,20 +34,22 @@
 #include "core/object/class_db.h"
 #include "editor/editor_string_names.h"
 #include "editor/inspector/editor_properties_array_dict.h"
-#include "editor/inspector/editor_property_name_processor.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/label.h"
 #include "scene/scene_string_names.h"
 
+void EditorPropertyVideoCommand::show_name(Label *p_label, const String &p_name) {
+	p_label->set_visible(!p_name.is_empty());
+	p_label->set_text(p_name);
+	p_label->set_tooltip_text(p_name);
+	const float width = p_label->get_theme_font(SceneStringName(font))->get_string_size(p_name, HORIZONTAL_ALIGNMENT_LEFT, -1, p_label->get_theme_font_size(SceneStringName(font_size))).x;
+	const float margins = p_label->get_theme_stylebox(CoreStringName(normal))->get_minimum_size().x; // The Modern theme has some.
+	p_label->set_custom_minimum_size(Size2(MIN(Math::ceil(width), 120 * EDSCALE) + margins, 0));
+}
+
 void EditorPropertyVideoCommand::_update_name() {
-	const String command_name = shown_command.is_valid() ? String(shown_command->get_command_name()) : String();
-	name_label->set_visible(!command_name.is_empty());
-	name_label->set_text(command_name);
-	name_label->set_tooltip_text(command_name);
-	// As wide as the name, but a long one leaves room for the command.
-	const float width = name_label->get_theme_font(SceneStringName(font))->get_string_size(command_name, HORIZONTAL_ALIGNMENT_LEFT, -1, name_label->get_theme_font_size(SceneStringName(font_size))).x;
-	name_label->set_custom_minimum_size(Size2(MIN(Math::ceil(width), 120 * EDSCALE), 0));
+	show_name(name_label, shown_command.is_valid() ? String(shown_command->get_command_name()) : String());
 }
 
 void EditorPropertyVideoCommand::_notification(int p_what) {
@@ -77,6 +79,7 @@ void EditorPropertyVideoCommand::update_property() {
 EditorPropertyVideoCommand::EditorPropertyVideoCommand() {
 	name_label = memnew(Label);
 	name_label->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
+	name_label->set_theme_type_variation("LabelNoMargin");
 	name_label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
 	name_label->set_mouse_filter(MOUSE_FILTER_PASS); // For the tooltip with the whole name.
 	add_inline_control(name_label, INLINE_CONTROL_RIGHT);
@@ -85,8 +88,7 @@ EditorPropertyVideoCommand::EditorPropertyVideoCommand() {
 ///////////////////////////////////////////////////////////////////////////////
 
 String EditorInspectorPluginVideoCommand::get_field_label(const String &p_field) {
-	const EditorPropertyNameProcessor *processor = EditorPropertyNameProcessor::get_singleton();
-	return processor ? processor->process_name(p_field, EditorPropertyNameProcessor::get_default_inspector_style(), p_field, VideoCommand::get_class_static()) : p_field.capitalize();
+	return get_property_label(VideoCommand::get_class_static(), p_field);
 }
 
 String EditorInspectorPluginVideoCommand::get_usage_text(VideoCommand::Command p_command) {
@@ -131,11 +133,7 @@ String EditorInspectorPluginVideoCommand::get_usage_text(VideoCommand::Command p
 
 String EditorInspectorPluginVideoCommand::get_command_tooltip(int p_command) {
 	const VideoCommand::Command command = VideoCommand::Command(p_command);
-	String text = get_constant_text(VideoCommand::get_class_static(), "Command", p_command);
-	for (const String &field : VideoCommand::get_command_fields(command)) {
-		text = text.replace(vformat("member '%s'", field), get_field_label(field)); // The plain text of a link to a property.
-	}
-	return VideoCommand::get_command_label(command) + "\n" + text + "\n" + get_usage_text(command);
+	return VideoCommand::get_command_label(command) + "\n" + get_constant_text(VideoCommand::get_class_static(), "Command", p_command) + "\n" + get_usage_text(command);
 }
 
 bool EditorInspectorPluginVideoCommand::can_handle(Object *p_object) {

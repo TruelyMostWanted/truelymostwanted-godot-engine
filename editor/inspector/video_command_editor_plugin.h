@@ -50,6 +50,9 @@ protected:
 	void _notification(int p_what);
 
 public:
+	// Shows the name, as wide as it is. A long one leaves room for the command.
+	static void show_name(Label *p_label, const String &p_name);
+
 	virtual void update_property() override;
 
 	EditorPropertyVideoCommand();
@@ -60,7 +63,6 @@ class EditorInspectorPluginVideoCommand : public EditorInspectorPluginCommand {
 	GDCLASS(EditorInspectorPluginVideoCommand, EditorInspectorPluginCommand);
 
 public:
-	// The name of a property as the inspector shows it.
 	static String get_field_label(const String &p_field);
 	// The line "Needs: ... Uses: ..." of a command.
 	static String get_usage_text(VideoCommand::Command p_command);
