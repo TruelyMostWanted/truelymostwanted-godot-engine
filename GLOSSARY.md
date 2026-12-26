@@ -395,7 +395,19 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 ### O
 
+**OpenStreetMap** (#936): the streets, areas and places of a map file as a resource, in meters from the center; finds features by their tags and turns latitude and longitude into positions. Files: `modules/open_street_map/open_street_map.*`. Wiki: [City-Maps](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/City-Maps).
+  Details: The lists stand in `OpenStreetMapData` (C++); a reader fills one and swaps it in with `fill()`. `OpenStreetMapProjection` is Mercator on the WGS84 ellipsoid with the scale of the center and never changes, saved maps depend on it.
+
+**OpenStreetMap2D** (#936): 2D node that draws an `OpenStreetMap` with an `OpenStreetMapStyle` or the built-in look, only the visible part, and converts positions between map and scene. Files: `modules/open_street_map/open_street_map_2d.*`, `modules/open_street_map/open_street_map_square.*`. Wiki: [City-Maps](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/City-Maps).
+  Details: The map is cut into squares of 256 m, one mesh each. `OpenStreetMapSquareBuilder` (C++) joins the shapes of a rule and cuts them at the border of the square, so the order of the rules counts across squares. An `OpenStreetMapColorRun` (C++) names the points of one color: a new color is written into the finished mesh.
+
+**OpenStreetMapStyle** / **OpenStreetMapStyleRule** (#936): the look of a map as a background and rules from bottom to top; a rule looks at one tag and has the colors and widths in meters. Files: `modules/open_street_map/open_street_map_style*.*`. Wiki: [City-Maps](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/City-Maps).
+  Details: The last rule that fits draws a feature. `OpenStreetMapStyle::Matcher` (C++) turns the texts of the rules into places in the text list of one map, so no text is compared per feature.
+
 **Opus audio** (`AudioStreamOpus`, `ResourceImporterOpus`, #199): Opus audio import and runtime loading, carried from the Godot PR godotengine/godot#117921. Files: `modules/opus/`. Wiki: [Opus-Audio](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Opus-Audio).
+
+**OSMDeserializer** / **OSMOptions** (#936): static calls that read a map file of OpenStreetMap into an `OpenStreetMap`; the options hold the center, the size and the largest number of points. Files: `modules/open_street_map/osm_deserializer.*`, `modules/open_street_map/osm_options.*`. Wiki: [City-Maps](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/City-Maps).
+  Details: An `OSMSource` (C++, one per file format) gives the elements of a file, as often as asked. `OSMMapBuilder` makes the lists of the map from it in passes and in steps, so a request can work between frames. `OSMDeserializer::Job` holds both. `OSMRequest` (C++) runs a job on a thread or between the frames and fills the target on the main thread.
 
 ### P
 
@@ -468,6 +480,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 **Resource database** (`ResourceDatabase`, #9): singleton that keeps strong references to loaded resources and finds them by key, type or pattern. Files: `core/io/resource_database.*`. Wiki: [Resource-Database](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Resource-Database).
   Details: `LoadRequest.add_preloads()` reports the progress of a preload.
+
+**ResourceImporterOSM** (#936): editor importer that turns the `.osm` and `.osm.pbf` files of a project into an `OpenStreetMap`; its options have the names of `OSMOptions`. Files: `modules/open_street_map/editor/resource_importer_osm.*`. Wiki: [City-Maps](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/City-Maps).
 
 **ResourceLocalizationServer** (#339, #344, #357): singleton of the localization servers for localized resources (voice, textures, fonts); replaces `translation_remaps` for game code. Files: `core/string/resource_localization_server.*`. Wiki: [Localization](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Localization), [Class-ResourceLocalizationServer](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-ResourceLocalizationServer).
   Details: Keys of its `ResourceLocalizationCatalog`s are the original paths; `load()` gets the localized file through the hook `ResourceLoader::path_localizer` (the locale chain of the key's channel; voice files follow `audio`). On a locale change cached resources are reloaded on worker threads and updated in place (`resources_relocalized`). Old remaps are imported as the first layer; catalogs from `internationalization/localization/catalog_manifests`.
@@ -730,6 +744,7 @@ One table per feature area; the first column is the term to search for.
 | Text serialization | `ResourceTreeMapper`, `TextFile` (`core/io/text_file.*`), `JSON`, `INI`, `CSV`, `XML`, `TOML`, `YAML` | `core/io/resource_tree_mapper.*`, `core/io/resource_format_text_data.*`, `modules/csv/`, `modules/ini/`, `modules/xml/`, `modules/toml/`, `modules/yaml/` | `tests/core/io/test_resource_tree_mapper*.cpp`, `modules/toml/tests/`, `modules/yaml/tests/` |
 | Data mapping | `DataMapper`, `DataMapperOptions`, `DataResult`, `PropertySelection` | `core/io/data_mapper.*`, `core/io/data_mapper_tables.cpp`, `core/io/data_mapper_options.*`, `core/io/data_result.*`, `core/io/property_selection.*` | `tests/core/io/test_data_mapper.cpp` (#831) |
 | CSV module | `CSV`, `CSVReader`, `CSVWriter`, `CSVSerializer`, `CSVDeserializer`, `CSVOptions` | `modules/csv/` | `modules/csv/tests/` (#845) |
+| Maps of real places | `OpenStreetMap`, `OpenStreetMap2D`, `OpenStreetMapStyle`, `OpenStreetMapStyleRule`, `OSMDeserializer`, `OSMOptions`, `ResourceImporterOSM` | `modules/open_street_map/` | `modules/open_street_map/tests/` (#936) |
 | INI module | `INI`, `INIOptions`, `INIReader`, `INIWriter`, `INISerializer`, `INIDeserializer` | `modules/ini/` | `modules/ini/tests/test_ini.h` (#848) |
 | XML module | `XML`, `XMLOptions`, `XMLReader`, `XMLWriter`, `XMLSerializer`, `XMLDeserializer` | `modules/xml/` | `modules/xml/tests/test_xml.h` (#851) |
 | YAML module | `YAMLOptions`, `YAMLReader`, `YAMLWriter`, `YAMLSerializer`, `YAMLDeserializer` | `modules/yaml/` | `modules/yaml/tests/` (#854) |

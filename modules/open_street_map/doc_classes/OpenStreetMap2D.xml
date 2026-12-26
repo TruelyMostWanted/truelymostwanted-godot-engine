@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="OpenStreetMap2D" inherits="Node2D" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Shows a map of a real place in a 2D scene.
+	</brief_description>
+	<description>
+		Add the node and drag a map file onto [member map]. Use a [Camera2D] to move and zoom. Inside a [Control] with [member Control.clip_contents] it becomes a minimap or a map screen.
+		[b]The center[/b] of the map is at the position of the node.
+		[b]The look:[/b] Without a style, the built-in look counts. A [member style] of your own takes its place. A color override at this node wins over both.
+		[b]Color overrides:[/b] In the inspector, the group "Color Overrides" has one color for each [enum ColorCategory], such as Water or Buildings. Off means that the style decides. An override only changes a color. What is drawn, its order and its width stay with the style.
+		[b]Which category?[/b] The rule that draws a feature decides. If it looks at [code]highway[/code], then [code]highway[/code] = [code]primary[/code] counts as a main road. A rule for another tag, such as [code]amenity[/code] or [code]bridge[/code], has no category and keeps its color. An exception inside a category, such as a rule only for [code]landuse[/code] = [code]cemetery[/code], is recolored too as long as Grass is ticked.
+		[b]The credit:[/b] The data is free, but its source must be named. So the node shows [member OpenStreetMap.attribution] in the lower right corner of the part that is visible. It keeps its size at every zoom. It lies above everything else in the window, also above other canvas layers. A hidden node shows no credit.
+		[b]Speed:[/b] Only the visible part is prepared and drawn, in squares of 256 m. A square that comes into view for the first time may appear one or two frames later.
+		[codeblocks]
+		[gdscript]
+		@onready var city: OpenStreetMap2D = $City
+
+		func _ready() -&gt; void:
+			city.map = load("res://maps/liechtenstein.osm.pbf")
+			city.pixels_per_meter = 8.0
+			city.set_color_override(OpenStreetMap2D.COLOR_CATEGORY_WATER, Color.TEAL)
+			$Car.global_position = city.map_to_global(city.map.get_position(47.1407, 9.5219))
+		[/gdscript]
+		[csharp]
+		public override void _Ready()
+		{
+		    var city = GetNode&lt;OpenStreetMap2D&gt;("City");
+		    city.Map = GD.Load&lt;OpenStreetMap&gt;("res://maps/liechtenstein.osm.pbf");
+		    city.PixelsPerMeter = 8.0f;
+		    city.SetColorOverride(OpenStreetMap2D.ColorCategory.Water, Colors.Teal);
+		    Vector2 townHall = city.Map.GetPosition(47.1407, 9.5219);
+		    GetNode&lt;Node2D&gt;("Car").GlobalPosition = city.MapToGlobal(townHall);
+		}
+		[/csharp]
+		[/codeblocks]
+		Set its properties from the main thread only. It works the same on all platforms, with every renderer. It never uses the internet.
+	</description>
+	<tutorials>
+		<link title="City maps">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/City-Maps</link>
+	</tutorials>
+	<methods>
+		<method name="clear_color_override">
+			<return type="void" />
+			<param index="0" name="category" type="int" enum="OpenStreetMap2D.ColorCategory" />
+			<description>
+				Takes the override back. The style decides again. Without an override, nothing happens. A category that does not exist gives an error and changes nothing.
+			</description>
+		</method>
+		<method name="get_category_color" qualifiers="const">
+			<return type="Color" />
+			<param index="0" name="category" type="int" enum="OpenStreetMap2D.ColorCategory" />
+			<description>
+				Returns the color that is used now: the override, otherwise the one of the style. If several rules of the style belong to the category, the first one in the list counts, because general rules stand first. If none does, it is [constant Color.TRANSPARENT]. A category that does not exist gives an error and [constant Color.TRANSPARENT].
+			</description>
+		</method>
+		<method name="global_to_map" qualifiers="const">
+			<return type="Vector2" />
+			<param index="0" name="global_position" type="Vector2" />
+			<description>
+				Returns the position on the map, in meters, of a place in the scene. With [method OpenStreetMap.get_latitude] and [method OpenStreetMap.get_longitude] it becomes a place on earth. A position that is not finite, or a node scaled to 0, gives an error and [code]Vector2(0, 0)[/code].
+			</description>
+		</method>
+		<method name="has_color_override" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="category" type="int" enum="OpenStreetMap2D.ColorCategory" />
+			<description>
+				Returns [code]true[/code] if this node has a color of its own for the category. A category that does not exist gives an error and [code]false[/code].
+			</description>
+		</method>
+		<method name="map_to_global" qualifiers="const">
+			<return type="Vector2" />
+			<param index="0" name="map_position" type="Vector2" />
+			<description>
+				Returns the place in the scene of a position on the map. It works without a map too. A position that is not finite gives an error and [code]Vector2(0, 0)[/code].
+			</description>
+		</method>
+		<method name="set_color_override">
+			<return type="void" />
+			<param index="0" name="category" type="int" enum="OpenStreetMap2D.ColorCategory" />
+			<param index="1" name="color" type="Color" />
+			<description>
+				Gives everything of this category one color, only at this node. It is seen at once and can be called every frame, for example for a sunset. Saved scenes keep it. In the inspector and for [method Object.set] each category is a property, such as [code]color_overrides/water[/code] or [code]color_overrides/main_roads[/code], with [code]null[/code] for off.
+				An alpha of 0 hides the fill, but not the edge. To leave something out completely, remove its rule from the style. If the style does not draw the category, nothing is seen. A category that does not exist, or a color that is not finite, gives an error and changes nothing.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="attribution_visible" type="bool" setter="set_attribution_visible" getter="is_attribution_visible" default="true">
+			Shows the credit of the map. Switch it off only if your game names the source in another place, such as a splash screen or the credits page.
+		</member>
+		<member name="map" type="OpenStreetMap" setter="set_map" getter="get_map">
+			The map to show. A map that is loaded again is drawn again by itself. The old picture stays until the new one is ready. A hidden node, and a map without features, are cleared at once. With [code]null[/code], nothing is drawn.
+		</member>
+		<member name="pixels_per_meter" type="float" setter="set_pixels_per_meter" getter="get_pixels_per_meter" default="1.0">
+			How long a meter is. With 8, a car of 4 m is 32 pixels long. Use it instead of [member Node2D.scale], so child nodes and their pictures keep their size. A number that is 0, negative or not finite gives an error and changes nothing.
+		</member>
+		<member name="style" type="OpenStreetMapStyle" setter="set_style" getter="get_style">
+			The look. Color overrides of the node stay when you change it. [code]null[/code] uses the built-in one, see [method OpenStreetMapStyle.create_default].
+			After a change of widths or of what is drawn, the old picture stays until the new one is ready. New colors alone are seen at once.
+		</member>
+	</members>
+	<constants>
+		<constant name="COLOR_CATEGORY_BACKGROUND" value="0" enum="ColorCategory">
+			Everything where the map has nothing else. The [member OpenStreetMapStyle.background_color] of the style.
+		</constant>
+		<constant name="COLOR_CATEGORY_MAIN_ROADS" value="1" enum="ColorCategory">
+			[code]highway[/code]: motorways and the larger streets between and through towns.
+		</constant>
+		<constant name="COLOR_CATEGORY_SIDE_STREETS" value="2" enum="ColorCategory">
+			[code]highway[/code]: streets where people live, service roads and pedestrian zones.
+		</constant>
+		<constant name="COLOR_CATEGORY_PATHS" value="3" enum="ColorCategory">
+			[code]highway[/code]: footpaths, steps, cycleways and tracks.
+		</constant>
+		<constant name="COLOR_CATEGORY_ROAD_OUTLINES" value="4" enum="ColorCategory">
+			The edges of main roads, side streets and paths, if the style has some.
+		</constant>
+		<constant name="COLOR_CATEGORY_BUILDINGS" value="5" enum="ColorCategory">
+			[code]building[/code]: every house.
+		</constant>
+		<constant name="COLOR_CATEGORY_BUILDING_OUTLINES" value="6" enum="ColorCategory">
+			The edges of buildings, if the style has some.
+		</constant>
+		<constant name="COLOR_CATEGORY_RAILS" value="7" enum="ColorCategory">
+			[code]railway[/code]: trains and trams.
+		</constant>
+		<constant name="COLOR_CATEGORY_WATER" value="8" enum="ColorCategory">
+			[code]natural[/code], [code]landuse[/code]: lakes, ponds and reservoirs. A wide river is an area in the file, so it belongs here too.
+		</constant>
+		<constant name="COLOR_CATEGORY_RIVERS" value="9" enum="ColorCategory">
+			[code]waterway[/code]: rivers, streams and canals that are lines.
+		</constant>
+		<constant name="COLOR_CATEGORY_GRASS" value="10" enum="ColorCategory">
+			[code]landuse[/code], [code]natural[/code], [code]leisure[/code]: meadows, parks, gardens, sports fields and cemeteries.
+		</constant>
+		<constant name="COLOR_CATEGORY_FOREST" value="11" enum="ColorCategory">
+			[code]landuse[/code], [code]natural[/code]: woods.
+		</constant>
+		<constant name="COLOR_CATEGORY_FARMLAND" value="12" enum="ColorCategory">
+			[code]landuse[/code]: fields, orchards and vineyards.
+		</constant>
+		<constant name="COLOR_CATEGORY_SAND" value="13" enum="ColorCategory">
+			[code]natural[/code]: beaches and sand.
+		</constant>
+		<constant name="COLOR_CATEGORY_BUILT_UP_AREA" value="14" enum="ColorCategory">
+			[code]landuse[/code]: the ground between the houses, also for shops and industry.
+		</constant>
+		<constant name="COLOR_CATEGORY_MAX" value="15" enum="ColorCategory">
+			Represents the size of the [enum ColorCategory] enum.
+		</constant>
+	</constants>
+</class>
