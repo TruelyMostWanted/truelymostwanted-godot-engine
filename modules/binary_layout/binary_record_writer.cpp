@@ -378,6 +378,11 @@ Error BinaryRecordWriter::close_temp() {
 }
 
 Error BinaryRecordWriter::close() {
+	if (overwrite_mode) {
+		opened = false;
+		file.unref(); // Every value is on the disk already.
+		return existing_error != OK ? existing_error : disk_error;
+	}
 	if (!opened || close_temp() != OK || memory_mode) {
 		return error;
 	}
