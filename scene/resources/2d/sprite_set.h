@@ -31,6 +31,7 @@
 #pragma once
 
 #include "core/templates/hash_map.h"
+#include "core/templates/local_vector.h"
 #include "core/variant/typed_dictionary.h"
 #include "scene/resources/2d/sprite_set_entry.h"
 
@@ -46,7 +47,8 @@ class SpriteSet : public Resource {
 	uint64_t version = 0;
 
 	void _touch(int32_t p_id);
-	void _entry_changed(int32_t p_id);
+	LocalVector<int32_t> _find_ids(ObjectID p_entry) const;
+	void _entry_changed(ObjectID p_entry);
 	void _attach(int32_t p_id, const Ref<SpriteSetEntry> &p_entry);
 	void _detach(int32_t p_id);
 	void _raise_next_id(int64_t p_next_id);

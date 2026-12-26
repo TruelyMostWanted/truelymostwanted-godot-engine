@@ -38,22 +38,37 @@ void SpriteSet::_touch(int32_t p_id) {
 	entry_versions[p_id] = version;
 }
 
-void SpriteSet::_entry_changed(int32_t p_id) {
-	_touch(p_id);
-	emit_changed();
+LocalVector<int32_t> SpriteSet::_find_ids(ObjectID p_entry) const {
+	LocalVector<int32_t> ids;
+	for (const KeyValue<int32_t, Ref<SpriteSetEntry>> &kv : entries) {
+		if (kv.value->get_instance_id() == p_entry) {
+			ids.push_back(kv.key);
+		}
+	}
+	return ids;
+}
+
+void SpriteSet::_entry_changed(ObjectID p_entry) {
+	for (const int32_t id : _find_ids(p_entry)) {
+		_touch(id);
+		emit_changed();
+	}
 }
 
 void SpriteSet::_attach(int32_t p_id, const Ref<SpriteSetEntry> &p_entry) {
 	entries.insert(p_id, p_entry);
-	// The number is part of the callable, so one entry can stand under two numbers.
-	p_entry->connect_changed(callable_mp(this, &SpriteSet::_entry_changed).bind(p_id));
+	// An entry can stand under two numbers, but is connected once: a signal does not tell apart what is bound.
+	p_entry->connect_changed(callable_mp(this, &SpriteSet::_entry_changed).bind(p_entry->get_instance_id()));
 	_raise_next_id((int64_t)p_id + 1);
 	_touch(p_id);
 }
 
 void SpriteSet::_detach(int32_t p_id) {
-	entries[p_id]->disconnect_changed(callable_mp(this, &SpriteSet::_entry_changed).bind(p_id));
+	const Ref<SpriteSetEntry> entry = entries[p_id];
 	entries.erase(p_id);
+	if (_find_ids(entry->get_instance_id()).is_empty()) {
+		entry->disconnect_changed(callable_mp(this, &SpriteSet::_entry_changed).bind(entry->get_instance_id()));
+	}
 	_touch(p_id);
 }
 
