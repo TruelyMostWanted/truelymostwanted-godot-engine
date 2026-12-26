@@ -585,6 +585,10 @@
 		<member name="audio/subtitles/speakers" type="String" setter="" getter="" default="&quot;&quot;">
 			Path of a [DialogueSpeakers] resource with the speakers of the game: their names, portraits, colors and TTS personas. Loaded into [member SubtitleServer.speakers] when the engine starts and again when this setting changes.
 		</member>
+		<member name="audio/transitions/default_list" type="String" setter="" getter="" default="&quot;&quot;">
+			Path to an [AudioStreamTransitions] ([code].tres[/code] or [code].res[/code]) with the transitions of the game. Every [AudioStreamPlayer], [AudioStreamPlayer2D] and [AudioStreamPlayer3D] uses it for [method AudioStreamPlayer.transition_to], after its own [member AudioStreamPlayer.transitions]. The list is loaded when the first change needs it, without the streams that it names. An export of selected scenes or resources contains it too.
+			If the file is missing or is not an [AudioStreamTransitions], there is one error, and everything works as without a list. If empty, there is no list.
+		</member>
 		<member name="audio/video/video_delay_compensation_ms" type="int" setter="" getter="" default="0">
 			Setting to hardcode audio delay when playing video. Best to leave this unchanged unless you know what you are doing.
 		</member>

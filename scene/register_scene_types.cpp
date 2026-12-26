@@ -192,6 +192,9 @@
 #include "scene/resources/audio/audio_stream_microphone.h"
 #include "scene/resources/audio/audio_stream_polyphonic.h"
 #include "scene/resources/audio/audio_stream_randomizer.h"
+#include "scene/resources/audio/audio_stream_transition.h"
+#include "scene/resources/audio/audio_stream_transition_rule.h"
+#include "scene/resources/audio/audio_stream_transitions.h"
 #include "scene/resources/audio/audio_stream_wav.h"
 #include "scene/resources/audio/audio_stream_wav_resource_format.h"
 #include "scene/resources/audio/audio_waveform_texture.h"
@@ -1315,6 +1318,10 @@ void register_scene_types() {
 	GDREGISTER_CLASS(AudioCommands);
 	GDREGISTER_CLASS(AudioWaveformData);
 	GDREGISTER_CLASS(AudioWaveformTexture);
+	GDREGISTER_CLASS(AudioStreamTransition);
+	GDREGISTER_CLASS(AudioStreamTransitionRule);
+	GDREGISTER_CLASS(AudioStreamTransitions);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::STRING, "audio/transitions/default_list", PROPERTY_HINT_FILE, "*.tres,*.res"), "");
 	GDREGISTER_CLASS(AudioSpectrumTexture);
 	GDREGISTER_CLASS(SoundBank); // Fork: sounds of a soundboard by name (#929).
 #ifndef DISABLE_DEPRECATED
@@ -1653,6 +1660,7 @@ void unregister_scene_types() {
 
 	NodeRecords::unregister_hooks();
 	Node::clear_node_tag_names();
+	AudioStreamTransitions::clear_project_list();
 
 	SceneDebugger::deinitialize();
 	LoadRequest::finalize();
