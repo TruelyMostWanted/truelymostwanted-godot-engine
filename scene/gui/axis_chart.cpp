@@ -103,11 +103,11 @@ void AxisChart::_update_range(AxisView &r_view, const Ref<ChartAxis> &p_axis, do
 	}
 	double min = CLAMP(r_view.auto_min ? p_min : p_axis->get_min_value(), -limit, limit);
 	double max = CLAMP(r_view.auto_max ? p_max : p_axis->get_max_value(), -limit, limit);
-	if (min >= max) { // Equal values, or all data is beyond the fixed end.
+	if (max - min < ChartTicks::MIN_RANGE) { // Equal values, or all data is beyond the fixed end.
 		const double end = r_view.auto_min ? max : min;
 		const double room = MAX(Math::abs(end) * 0.1, 1.0);
 		min = r_view.auto_min ? end - room : end;
-		max = r_view.auto_max ? end + room : end;
+		max = r_view.auto_max || !r_view.auto_min ? end + room : end; // Two fixed ends can be equal, too.
 	}
 	r_view.min = min;
 	r_view.max = max;
@@ -160,22 +160,16 @@ void AxisChart::_update_ticks(AxisView &r_view, const Ref<ChartAxis> &p_axis, re
 	const bool automatic = p_axis->get_tick_step() <= 0.0;
 	double step = automatic ? round_step : p_axis->get_tick_step();
 	int factor = 0;
-	while (true) {
+	for (int tries = 0; tries < ChartTicks::MAX_TRIES; tries++) {
 		if (p_rounded) {
 			round_step = automatic ? step : MIN(step, round_step); // A huge `tick_step` does not press the data together.
 			r_view.min = r_view.auto_min ? ChartTicks::get_multiple_below(min, round_step) * round_step : min;
 			r_view.max = r_view.auto_max ? ChartTicks::get_multiple_above(max, round_step) * round_step : max;
 		}
-		const double distance = step * ChartTicks::get_factor(factor);
-		r_view.ticks.clear();
-		if (distance / (r_view.max - r_view.min) * p_length >= 1.0) { // Else there are more labels than pixels.
-			const double last = ChartTicks::get_multiple_below(r_view.max, distance);
-			for (double i = ChartTicks::get_multiple_above(r_view.min, distance); i <= last; i++) {
-				r_view.ticks.push_back(i * distance);
-			}
-			if (_update_labels(r_view, p_axis, p_length)) {
-				break;
-			}
+		r_view.labels.clear();
+		r_view.label_widths.clear();
+		if (ChartTicks::get_ticks(r_view.min, r_view.max, step * ChartTicks::get_factor(factor), p_length, r_view.ticks) && _update_labels(r_view, p_axis, p_length)) {
+			break;
 		}
 		if (automatic && step < max - min) {
 			step = ChartTicks::get_next_step(step);

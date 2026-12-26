@@ -293,6 +293,7 @@ void LineChart::_update_shape(int p_series, const Grid &p_grid) const {
 		if (!Math::is_finite(values[i])) {
 			_add_part(shape, p_grid, part, marked);
 			part.clear();
+			next_marker = -0.5; // A marker before the gap does not stand for a point after it.
 			continue;
 		}
 		const Place place = p_grid.get_place(entry->get_point_x(i), values[i]);

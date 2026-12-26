@@ -158,11 +158,11 @@ void RadarChart::_update_rings(double p_lowest, double p_highest) const {
 	const bool auto_max = value_axis->is_auto_max() || wrong;
 	double min = CLAMP(auto_min ? p_lowest : value_axis->get_min_value(), -limit, limit);
 	double max = CLAMP(auto_max ? p_highest : value_axis->get_max_value(), -limit, limit);
-	if (min >= max) { // All data is beyond the fixed end.
+	if (max - min < ChartTicks::MIN_RANGE) { // All data is beyond the fixed end.
 		const double end = auto_min ? max : min;
 		const double room = MAX(Math::abs(end) * 0.1, 1.0);
 		min = auto_min ? end - room : end;
-		max = auto_max ? end + room : end;
+		max = auto_max || !auto_min ? end + room : end; // Two fixed ends can be equal, too.
 	}
 	view.min = min;
 	view.max = max;
@@ -183,17 +183,13 @@ void RadarChart::_update_rings(double p_lowest, double p_highest) const {
 	const bool automatic = value_axis->get_tick_step() <= 0.0;
 	double step = automatic ? round_step : value_axis->get_tick_step();
 	int factor = 0;
-	while (true) {
+	for (int tries = 0; tries < ChartTicks::MAX_TRIES; tries++) {
 		round_step = automatic ? step : MIN(step, round_step); // A huge `tick_step` does not press the data together.
 		view.min = auto_min ? ChartTicks::get_multiple_below(min, round_step) * round_step : min;
 		view.max = auto_max ? ChartTicks::get_multiple_above(max, round_step) * round_step : max;
-		const double distance = step * ChartTicks::get_factor(factor);
-		view.rings.clear();
-		if (distance / (view.max - view.min) * view.radius >= 1.0) { // Else there are more rings than pixels.
-			const double last = ChartTicks::get_multiple_below(view.max, distance);
-			for (double i = ChartTicks::get_multiple_above(view.min, distance); i <= last; i++) {
-				view.rings.push_back(i * distance);
-			}
+		view.labels.clear();
+		view.label_widths.clear();
+		if (ChartTicks::get_ticks(view.min, view.max, step * ChartTicks::get_factor(factor), view.radius, view.rings)) {
 			_update_labels();
 			if (_do_labels_fit()) {
 				break;
@@ -230,7 +226,7 @@ const RadarChart::View &RadarChart::_get_view() const {
 			}
 		}
 	}
-	if (lowest == highest) { // Only zeros, or no data.
+	if (highest - lowest < ChartTicks::MIN_RANGE) { // Only zeros, or no data.
 		highest = 1.0;
 	}
 	_update_circle();

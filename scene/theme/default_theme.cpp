@@ -1062,7 +1062,7 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 		theme->set_color(vformat("series_%d_color", i + 1), "Chart", chart_series_colors[i]);
 	}
 	theme->set_color(SceneStringName(font_color), "Chart", Color::hex(0xb4b4b4ff));
-	theme->set_stylebox(SceneStringName(panel), "Chart", make_flat_stylebox(Color::hex(0x222222ff), 10, 8, 10, 8));
+	theme->set_stylebox(SceneStringName(panel), "Chart", make_flat_stylebox(style_normal_color, 10, 8, 10, 8));
 	theme->set_font(SceneStringName(font), "Chart", Ref<Font>());
 	theme->set_font_size(SceneStringName(font_size), "Chart", -1);
 	theme->set_constant("marker_size", "Chart", Math::round(8 * scale));

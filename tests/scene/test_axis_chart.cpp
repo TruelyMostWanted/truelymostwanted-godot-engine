@@ -353,6 +353,31 @@ TEST_CASE("[SceneTree][Chart][AxisChart] REQ-12: no data, one point, equal value
 	memdelete(chart);
 }
 
+static bool is_drawable(const AxisChartTestKind *p_chart) {
+	const auto check = [](double p_min, double p_max, const LocalVector<double> &p_ticks, real_t p_length) {
+		return p_max > p_min && p_ticks.size() <= p_length + 1;
+	};
+	return check(p_chart->get_x().min, p_chart->get_x().max, p_chart->get_x().ticks, p_chart->get_plot().size.x) &&
+			check(p_chart->get_y().min, p_chart->get_y().max, p_chart->get_y().ticks, p_chart->get_plot().size.y);
+}
+
+TEST_CASE("[SceneTree][Chart][AxisChart] REQ-12: nearly equal values are drawn") {
+	const double large = 9007199254740992.0; // 2^53
+	const PackedFloat64Array lists[] = { { 0.3, 0.1 + 0.2 }, { 100.0, 100.000000000001 }, { large - 1, large }, { 0.0, 1e-310 } };
+	for (const PackedFloat64Array &list : lists) {
+		CAPTURE(list);
+		AxisChartTestKind *chart = create(list);
+		CHECK(is_drawable(chart));
+		CHECK(chart->get_y().min <= list[0]);
+		CHECK(chart->get_y().max >= list[1]);
+		const Ref<ChartSeries> series = chart->get_series()[0];
+		series->set_values({ 1, 2 });
+		series->set_x_values(list);
+		CHECK(is_drawable(chart));
+		memdelete(chart);
+	}
+}
+
 TEST_CASE("[SceneTree][Chart][AxisChart] REQ-13: a wrong range gives a warning and is not used") {
 	for (const Size2 &size : sizes) {
 		AxisChartTestKind *chart = create({ 100, 200 }, size);

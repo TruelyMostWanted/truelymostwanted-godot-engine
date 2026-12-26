@@ -248,6 +248,18 @@ TEST_CASE("[SceneTree][Chart][LineChart] REQ-10: line and area stop at a gap") {
 	}
 }
 
+TEST_CASE("[SceneTree][Chart][LineChart] REQ-10: every single point between two gaps has a marker or a dot") {
+	PackedFloat64Array values;
+	for (int i = 0; i < 200; i++) {
+		values.push_back(i % 2 == 0 ? 10 + i % 3 : Math::NaN);
+	}
+	LineChartTestKind *chart = create(values); // Less room between two points than a marker is wide.
+	const Ref<ChartSeries> series = chart->get_series()[0];
+	series->set_marker(ChartSeries::MARKER_CIRCLE);
+	CHECK(chart->get_shape().dots.size() + chart->get_shape().markers.size() == 100);
+	memdelete(chart);
+}
+
 TEST_CASE("[SceneTree][Chart][LineChart] REQ-12: no data, one point, equal values") {
 	for (const Size2 &size : sizes) {
 		LineChartTestKind *chart = create(PackedFloat64Array(), size);

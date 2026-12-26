@@ -745,6 +745,14 @@ TEST_CASE("[SceneTree][Chart][LineChartEdit] REQ-21: a script is silent and ends
 	remove(chart);
 }
 
+TEST_CASE("[SceneTree][Chart][LineChartEdit] REQ-21: a script turns the selected point into a gap by its x") {
+	Kind *chart = create({ 1, 2, 3 }, { 1, 2, 3 });
+	chart->select_point(1);
+	heard_series->set_x_values({ 1, Math::NaN, 3 });
+	CHECK(chart->get_selected_point() == LineChartEdit::NO_POINT);
+	remove(chart);
+}
+
 TEST_CASE("[SceneTree][Chart][LineChartEdit] REQ-17: read-only") {
 	Kind *chart = create();
 	chart->grab_focus();

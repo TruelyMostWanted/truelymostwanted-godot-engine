@@ -319,6 +319,17 @@ TEST_CASE("[ChartSeries] An own color turns the automatic color off") {
 	CHECK(series->get_color() == Color(1, 1, 1, 1));
 }
 
+TEST_CASE("[ChartSeries] A copy keeps the automatic color, or the own one") {
+	Ref<ChartSeries> series;
+	series.instantiate();
+	const Ref<ChartSeries> automatic = series->duplicate();
+	CHECK(automatic->is_automatic_color());
+	series->set_color(Color(1, 0, 0));
+	const Ref<ChartSeries> own = series->duplicate();
+	CHECK_FALSE(own->is_automatic_color());
+	CHECK(own->get_color() == Color(1, 0, 0));
+}
+
 TEST_CASE("[ChartSeries] The inspector hides the points and the line shape while a curve is set") {
 	Ref<ChartSeries> series;
 	series.instantiate();

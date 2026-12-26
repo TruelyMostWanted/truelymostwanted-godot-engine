@@ -161,7 +161,7 @@ TEST_CASE("[SceneTree][Chart] REQ-22: every theme item has its default") {
 	CHECK(chart->get_text_size() == chart->get_theme_default_font_size());
 	const Ref<StyleBoxFlat> panel = chart->get_theme_stylebox("panel");
 	REQUIRE(panel.is_valid());
-	CHECK(panel->get_bg_color() == Color::hex(0x222222ff));
+	CHECK(panel->get_bg_color() == Color(0.1, 0.1, 0.1, 0.6));
 	memdelete(chart);
 }
 

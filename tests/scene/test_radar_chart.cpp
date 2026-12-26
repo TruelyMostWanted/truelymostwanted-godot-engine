@@ -294,6 +294,15 @@ TEST_CASE("[SceneTree][Chart][RadarChart] REQ-41: 0 is always in an automatic ra
 	memdelete(chart);
 }
 
+TEST_CASE("[SceneTree][Chart][RadarChart] REQ-41: a value nearly at a fixed end is drawn") {
+	RadarChartTestKind *chart = create(abilities, { { 100.000000000001 } });
+	chart->get_value_axis()->set_auto_min(false);
+	chart->get_value_axis()->set_min_value(100);
+	CHECK(chart->get_shown().max > chart->get_shown().min);
+	CHECK_FALSE(chart->get_shown().rings.is_empty());
+	memdelete(chart);
+}
+
 TEST_CASE("[SceneTree][Chart][RadarChart] REQ-41: fewer than three axes") {
 	RadarChartTestKind *chart = create({ "Strength", "Speed" }, { { 70, 40 } });
 	REQUIRE(chart->get_configuration_warnings().size() == 1);

@@ -372,8 +372,10 @@ double ChartSeries::sample(double p_x) const {
 
 void ChartSeries::_validate_property(PropertyInfo &p_property) const {
 	const bool replaced_by_curve = curve.is_valid() && (p_property.name == "values" || p_property.name == "x_values" || p_property.name == "line_shape");
-	if (replaced_by_curve || (automatic_color && p_property.name == "color")) {
+	if (replaced_by_curve) {
 		p_property.usage = PROPERTY_USAGE_NO_EDITOR;
+	} else if (automatic_color && p_property.name == "color") {
+		p_property.usage = PROPERTY_USAGE_NONE; // Not stored: a copy or a load would set it and end the automatic color.
 	}
 }
 

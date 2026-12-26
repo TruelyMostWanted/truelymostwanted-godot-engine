@@ -148,7 +148,7 @@ void LineChartEdit::_update_selected() {
 		return;
 	}
 	const Ref<ChartSeries> entry = _get_entry();
-	if (entry.is_null() || entry->get_instance_id() != selected_series || selected >= entry->get_point_count() || !Math::is_finite(entry->get_values()[selected])) {
+	if (entry.is_null() || entry->get_instance_id() != selected_series || selected >= entry->get_point_count() || !Math::is_finite(entry->get_values()[selected]) || !Math::is_finite(entry->get_point_x(selected))) {
 		_set_selected(NO_POINT);
 	}
 }

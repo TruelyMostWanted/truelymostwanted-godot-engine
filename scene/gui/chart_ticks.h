@@ -30,15 +30,19 @@
 
 #pragma once
 
+#include "core/templates/local_vector.h"
 #include "core/variant/callable.h"
 #include "scene/resources/chart_axis.h"
 
 // The round steps and the texts of an axis (#937), for the grid of an AxisChart and the rings of a RadarChart.
 class ChartTicks {
-	// A number that is a multiple of the step stays one, although 0.3 / 0.1 is a bit less than 3.
-	static double _get_tolerance(double p_multiple) { return MAX(1e-9, Math::abs(p_multiple) * 1e-14); }
+	// A number that is a multiple of the step stays one, although 0.3 / 0.1 is a bit less than 3. Never near a whole step.
+	static double _get_tolerance(double p_multiple) { return MIN(MAX(1e-9, Math::abs(p_multiple) * 1e-14), 0.01); }
 
 public:
+	static constexpr double MIN_RANGE = 1e-300; // A shorter range has no step: its ends count as equal.
+	static constexpr int MAX_TRIES = 1000; // Ends every search for a distance between ticks.
+
 	// The smallest 1, 2 or 5 times a power of ten that needs at most `p_count` steps for the range.
 	static double get_step(double p_range, double p_count) {
 		const double smallest = p_range / MAX(Math::floor(p_count), 1.0);
@@ -69,6 +73,22 @@ public:
 	static double get_multiple_above(double p_value, double p_step) {
 		const double multiple = p_value / p_step;
 		return Math::ceil(multiple - _get_tolerance(multiple));
+	}
+
+	// A tick at each multiple of the distance in a range. None, and false, with more ticks than pixels
+	// or with 2^52 or more multiples up to the larger end, where numbers are too coarse to count them.
+	static bool get_ticks(double p_min, double p_max, double p_distance, double p_length, LocalVector<double> &r_ticks) {
+		r_ticks.clear();
+		const double largest = MAX(Math::abs(p_min), Math::abs(p_max)) / p_distance;
+		if (!(p_distance / (p_max - p_min) * p_length >= 1.0) || !(largest < 4503599627370496.0)) {
+			return false;
+		}
+		const double first = get_multiple_above(p_min, p_distance);
+		const int count = int(get_multiple_below(p_max, p_distance) - first) + 1;
+		for (int i = 0; i < count; i++) {
+			r_ticks.push_back((first + i) * p_distance);
+		}
+		return true;
 	}
 
 	// The text of one label. `p_number`, `p_prefix` and `p_suffix` are ready to be shown. `r_failed` keeps the console at one error.
