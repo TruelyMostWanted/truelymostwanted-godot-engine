@@ -105,12 +105,61 @@ public:
 	PackedStringArray get_tags() const { return tags; }
 };
 
+// An object inside a record and a list of objects inside a record, each with a date.
+class CsvEvent : public RefCounted {
+	GDCLASS(CsvEvent, RefCounted);
+
+	String title;
+	Ref<DataTimeItem> item;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_title", "value"), &CsvEvent::set_title);
+		ClassDB::bind_method(D_METHOD("get_title"), &CsvEvent::get_title);
+		ClassDB::bind_method(D_METHOD("set_item", "value"), &CsvEvent::set_item);
+		ClassDB::bind_method(D_METHOD("get_item"), &CsvEvent::get_item);
+		ADD_PROPERTY(PropertyInfo(Variant::STRING, "title"), "set_title", "get_title");
+		ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "item", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT, "DataTimeItem"), "set_item", "get_item");
+	}
+
+public:
+	void set_title(const String &p_value) { title = p_value; }
+	String get_title() const { return title; }
+	void set_item(const Ref<DataTimeItem> &p_value) { item = p_value; }
+	Ref<DataTimeItem> get_item() const { return item; }
+};
+
+class CsvSchedule : public RefCounted {
+	GDCLASS(CsvSchedule, RefCounted);
+
+	String title;
+	TypedArray<DataTimeItem> items;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_title", "value"), &CsvSchedule::set_title);
+		ClassDB::bind_method(D_METHOD("get_title"), &CsvSchedule::get_title);
+		ClassDB::bind_method(D_METHOD("set_items", "value"), &CsvSchedule::set_items);
+		ClassDB::bind_method(D_METHOD("get_items"), &CsvSchedule::get_items);
+		ADD_PROPERTY(PropertyInfo(Variant::STRING, "title"), "set_title", "get_title");
+		ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "items", PROPERTY_HINT_ARRAY_TYPE, "DataTimeItem"), "set_items", "get_items");
+	}
+
+public:
+	void set_title(const String &p_value) { title = p_value; }
+	String get_title() const { return title; }
+	void set_items(const TypedArray<DataTimeItem> &p_value) { items = p_value; }
+	TypedArray<DataTimeItem> get_items() const { return items; }
+};
+
 static void _register_test_classes() {
 	static bool registered = false;
 	if (!registered) {
 		registered = true;
 		GDREGISTER_CLASS(CsvItem);
 		GDREGISTER_CLASS(CsvTagged);
+		GDREGISTER_CLASS(CsvEvent);
+		GDREGISTER_CLASS(CsvSchedule);
 	}
 }
 
@@ -686,6 +735,55 @@ TEST_CASE("[CSV] A TimeSpan and a DateTime of an object round-trip as text, an e
 	TypedArray<DataTimeItem> back;
 	CHECK(CSVDeserializer::deserialize_into(text, back) == OK);
 	CHECK(DataTimeItem::are_records(back));
+}
+
+TEST_CASE("[CSV] An empty DateTime of an object inside a record stays empty, an object without values stays null") {
+	_register_test_classes();
+	const TypedArray<DataTimeItem> items = DataTimeItem::create_records(); // Registers the class; the second date is empty.
+	Ref<CsvEvent> dateless;
+	dateless.instantiate();
+	dateless->set_title("market");
+	dateless->set_item(items[1]);
+	Ref<CsvEvent> without_item;
+	without_item.instantiate();
+	without_item->set_title("rest");
+	TypedArray<CsvEvent> events;
+	events.push_back(dateless);
+	events.push_back(without_item);
+
+	TypedArray<CsvEvent> back;
+	CHECK(CSVDeserializer::deserialize_into(CSVSerializer::serialize(events), back) == OK);
+	REQUIRE(back.size() == 2);
+	const Ref<DataTimeItem> item = Ref<CsvEvent>(back[0])->get_item();
+	REQUIRE(item.is_valid());
+	CHECK(item->get_wait() == TimeSpan::from_hours(-2));
+	CHECK(item->get_at().is_empty());
+	CHECK(Ref<CsvEvent>(back[1])->get_title() == "rest");
+	CHECK(Ref<CsvEvent>(back[1])->get_item().is_null());
+}
+
+TEST_CASE("[CSV] An empty DateTime in a list of objects stays empty, from tables and from files") {
+	_register_test_classes();
+	Ref<CsvSchedule> schedule;
+	schedule.instantiate();
+	schedule->set_title("winter");
+	schedule->set_items(DataTimeItem::create_records());
+	TypedArray<CsvSchedule> schedules;
+	schedules.push_back(schedule);
+
+	TypedArray<CsvSchedule> from_tables;
+	CHECK(CSVDeserializer::deserialize_tables_into(CSVSerializer::serialize_tables(schedules), from_tables) == OK);
+	REQUIRE(from_tables.size() == 1);
+	CHECK(DataTimeItem::are_records(Ref<CsvSchedule>(from_tables[0])->get_items()));
+
+	const String path = "user://csv_test_schedule.csv";
+	REQUIRE(CSVSerializer::serialize_to_file(path, schedules) == OK);
+	TypedArray<CsvSchedule> from_files;
+	CHECK(CSVDeserializer::deserialize_from_file_into(path, from_files) == OK);
+	DirAccess::remove_absolute(path);
+	DirAccess::remove_absolute("user://csv_test_schedule.items.csv");
+	REQUIRE(from_files.size() == 1);
+	CHECK(DataTimeItem::are_records(Ref<CsvSchedule>(from_files[0])->get_items()));
 }
 
 } // namespace TestCSV
