@@ -122,6 +122,16 @@ TEST_CASE("[SceneTree][Chart][PieChart] REQ-22: defaults") {
 	memdelete(chart);
 }
 
+TEST_CASE("[SceneTree][Chart][PieChart] REQ-40: the inspector lists the properties in the order of the MOCKUP") {
+	List<PropertyInfo> properties;
+	ClassDB::get_property_list(PieChart::get_class_static(), &properties, true);
+	PackedStringArray names;
+	for (const PropertyInfo &property : properties) {
+		names.push_back(property.name);
+	}
+	CHECK(String(", ").join(names) == "slice_label, prefix, suffix, start_angle_degrees, counterclockwise, inner_radius_ratio");
+}
+
 TEST_CASE("[SceneTree][Chart][PieChart] REQ-35: the share of each series, from the top and clockwise") {
 	for (const Size2 &size : sizes) {
 		PieChartTestKind *chart = create(income, size);

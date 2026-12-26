@@ -488,12 +488,12 @@ void PieChart::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_suffix"), &PieChart::get_suffix);
 	ClassDB::bind_method(D_METHOD("get_slice_center", "series"), &PieChart::get_slice_center);
 
-	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "start_angle_degrees", PROPERTY_HINT_RANGE, "0,360,0.1,degrees"), "set_start_angle_degrees", "get_start_angle_degrees");
-	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "counterclockwise"), "set_counterclockwise", "is_counterclockwise");
-	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "inner_radius_ratio", PROPERTY_HINT_RANGE, "0,0.95,0.01"), "set_inner_radius_ratio", "get_inner_radius_ratio");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "slice_label", PROPERTY_HINT_ENUM, "None,Percent,Value,Title"), "set_slice_label", "get_slice_label");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "prefix"), "set_prefix", "get_prefix");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "suffix"), "set_suffix", "get_suffix");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "start_angle_degrees", PROPERTY_HINT_RANGE, "0,360,0.1,degrees"), "set_start_angle_degrees", "get_start_angle_degrees");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "counterclockwise"), "set_counterclockwise", "is_counterclockwise");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "inner_radius_ratio", PROPERTY_HINT_RANGE, "0,0.95,0.01"), "set_inner_radius_ratio", "get_inner_radius_ratio");
 
 	BIND_ENUM_CONSTANT(SLICE_LABEL_NONE);
 	BIND_ENUM_CONSTANT(SLICE_LABEL_PERCENT);
