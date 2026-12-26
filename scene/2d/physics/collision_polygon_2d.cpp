@@ -135,6 +135,10 @@ void CollisionPolygon2D::_notification(int p_what) {
 				break;
 			}
 
+			if (collision_object && collision_object->is_chunk_resting()) {
+				break; // The chunk draws the merged outline.
+			}
+
 			if (polygon.size() > 2) {
 #ifdef TOOLS_ENABLED
 				if (build_mode == BUILD_SOLIDS) {

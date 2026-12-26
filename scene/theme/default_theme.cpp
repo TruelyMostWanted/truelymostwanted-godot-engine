@@ -173,6 +173,13 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 
 	theme->set_constant("align_to_largest_stylebox", "Button", 0); // Disabled.
 
+	// Pad
+
+	// White, because each pad tints it with its own color.
+	Ref<StyleBoxFlat> pad_panel = make_flat_stylebox(Color(1, 1, 1), default_margin, default_margin, default_margin, default_margin, default_corner_radius, true, 2);
+	pad_panel->set_border_color(Color(1, 1, 1));
+	theme->set_stylebox(SceneStringName(panel), "Pad", pad_panel);
+
 	// MenuBar
 	theme->set_stylebox(CoreStringName(normal), "MenuBar", button_normal);
 	theme->set_stylebox(SceneStringName(hover), "MenuBar", button_hover);

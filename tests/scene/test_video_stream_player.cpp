@@ -38,11 +38,14 @@ TEST_FORCE_LINK(test_video_stream_player)
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
+#include "core/os/os.h"
+#include "core/templates/safe_refcount.h"
 #include "scene/gui/video_stream_player.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/resources/image_texture.h"
 #include "scene/resources/packed_scene.h"
+#include "servers/audio/audio_server.h"
 #include "tests/test_utils.h"
 
 #include "modules/modules_enabled.gen.h" // For webm.
@@ -895,6 +898,257 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] A warning tells that nobody see
 
 	player->set_target_texture(create_target());
 	CHECK(player->get_configuration_warnings().is_empty());
+
+	memdelete(player);
+}
+
+// A film with an even tone. Like the real ones, it keeps its state in plain values.
+class TonePlayback : public FakePlayback {
+	bool paused = false;
+	Vector<float> tone;
+
+public:
+	static constexpr float LEVEL = 0.5;
+
+	virtual void set_paused(bool p_paused) override { paused = p_paused; }
+	virtual bool is_paused() const override { return paused; }
+	virtual int get_channels() const override { return 1; }
+	virtual int get_mix_rate() const override { return AudioServer::get_singleton()->get_mix_rate(); }
+	virtual void update(double p_delta) override {
+		FakePlayback::update(p_delta);
+		if (mix_callback != nullptr) {
+			mix_callback(mix_udata, tone.ptr(), tone.size()); // Takes what fits.
+		}
+	}
+
+	TonePlayback() {
+		tone.resize(4096);
+		tone.fill(LEVEL);
+		updates_left = 1000000;
+	}
+};
+
+class ToneStream : public VideoStream {
+public:
+	Ref<TonePlayback> playback; // The last one.
+
+	virtual Ref<VideoStreamPlayback> instantiate_playback() override {
+		playback.instantiate();
+		playback->image_texture.instantiate();
+		playback->show_picture(Size2i(16, 16));
+		return playback;
+	}
+};
+
+static Ref<ToneStream> create_tone_film() {
+	Ref<ToneStream> film;
+	film.instantiate();
+	return film;
+}
+
+// Listens on the audio thread to what the players mix into the buses "Master" and "Film".
+// Create it before the players: the callback that was added first is called last.
+struct BusListener {
+	static constexpr int BUSES = 2;
+	static constexpr int MIXES_PER_LOCK = 8; // The dummy driver mixes 4096 frames at once, the server 512.
+	static constexpr uint64_t TIMEOUT_MSEC = 5000;
+
+	SafeNumeric<int> mixes;
+	SafeNumeric<int> levels[BUSES]; // Of the last mix, in thousandths.
+
+	static void mix(void *p_self) {
+		BusListener *self = static_cast<BusListener *>(p_self);
+		AudioServer *audio_server = AudioServer::get_singleton();
+		for (int i = 0; i < BUSES; i++) {
+			const AudioFrame *frames = audio_server->thread_get_channel_mix_buffer(i, 0);
+			float level = 0.0;
+			for (int j = 0; j < audio_server->thread_get_mix_buffer_size(); j++) {
+				level = MAX(level, Math::abs(frames[j].left));
+			}
+			self->levels[i].set(Math::round(level * 1000.0));
+		}
+		self->mixes.increment();
+	}
+
+	// Plays until the bus has this level. Returns the last level.
+	int wait_for_level(int p_bus, int p_level) {
+		const uint64_t end = OS::get_singleton()->get_ticks_msec() + TIMEOUT_MSEC;
+		while (levels[p_bus].get() != p_level && OS::get_singleton()->get_ticks_msec() < end) {
+			next_frame();
+			OS::get_singleton()->delay_usec(1000);
+		}
+		return levels[p_bus].get();
+	}
+
+	// More than one batch, so `levels` is not from a mix before this call.
+	bool wait_for_new_mixes(bool p_with_frames) {
+		const int last_mix = mixes.get() + 2 * MIXES_PER_LOCK;
+		const uint64_t end = OS::get_singleton()->get_ticks_msec() + TIMEOUT_MSEC;
+		while (mixes.get() < last_mix && OS::get_singleton()->get_ticks_msec() < end) {
+			if (p_with_frames) {
+				next_frame();
+			}
+			OS::get_singleton()->delay_usec(1000);
+		}
+		return mixes.get() >= last_mix;
+	}
+
+	// For a change that keeps the level: the level of the last mix before it does not count.
+	int wait_for_level_again(int p_bus, int p_level) {
+		return wait_for_new_mixes(true) ? wait_for_level(p_bus, p_level) : -1;
+	}
+
+	// Without a frame in between: the player itself must be silent, also with sound left in its buffer.
+	bool is_silent() {
+		return wait_for_new_mixes(false) && levels[0].get() == 0 && levels[1].get() == 0;
+	}
+
+	BusListener() {
+		AudioServer::get_singleton()->set_bus_count(BUSES);
+		AudioServer::get_singleton()->set_bus_name(1, "Film");
+		AudioServer::get_singleton()->add_mix_callback(mix, this);
+	}
+	~BusListener() {
+		AudioServer::get_singleton()->lock();
+		AudioServer::get_singleton()->remove_mix_callback(mix, this);
+		AudioServer::get_singleton()->unlock();
+	}
+};
+
+static VideoStreamPlayer *add_tone_player(const Ref<ToneStream> &p_film) {
+	VideoStreamPlayer *player = memnew(VideoStreamPlayer);
+	player->set_buffering_msec(2000); // More than the silent checks could use up.
+	player->set_stream(p_film);
+	SceneTree::get_singleton()->get_root()->add_child(player);
+	return player;
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] The sound follows volume, bus, pause, seek and the end of the film") {
+	BusListener listener;
+	const Ref<ToneStream> film = create_tone_film();
+	VideoStreamPlayer *player = add_tone_player(film);
+	ChangeCounter *finished = memnew(ChangeCounter);
+	player->connect("finished", callable_mp(finished, &ChangeCounter::on_changed));
+
+	CHECK(listener.is_silent());
+	player->play();
+	CHECK(listener.wait_for_level(0, 500) == 500);
+	CHECK(listener.levels[1].get() == 0);
+
+	player->set_volume(0.5);
+	CHECK(player->get_volume() == doctest::Approx(0.5));
+	CHECK(listener.wait_for_level(0, 250) == 250);
+	player->set_volume(1.0);
+
+	player->set_bus("Film");
+	CHECK(listener.wait_for_level(1, 500) == 500);
+	CHECK(listener.wait_for_level(0, 0) == 0);
+
+	player->set_paused(true);
+	CHECK(listener.is_silent());
+	player->set_paused(false);
+	CHECK(listener.wait_for_level(1, 500) == 500);
+
+	SceneTree::get_singleton()->set_pause(true);
+	CHECK(listener.is_silent());
+	SceneTree::get_singleton()->set_pause(false);
+	CHECK(listener.wait_for_level(1, 500) == 500);
+
+	player->set_stream_position(0.5);
+	CHECK(listener.wait_for_level_again(1, 500) == 500);
+
+	player->stop();
+	CHECK(listener.is_silent());
+	player->play();
+	CHECK(listener.wait_for_level(1, 500) == 500);
+
+	player->set_loop(true);
+	film->playback->updates_left = 1;
+	next_frame();
+	CHECK(player->is_playing());
+	film->playback->updates_left = 1000000;
+	CHECK(listener.wait_for_level_again(1, 500) == 500);
+	CHECK(finished->changes == 0);
+
+	player->set_loop(false);
+	film->playback->updates_left = 1;
+	next_frame();
+	CHECK_FALSE(player->is_playing());
+	CHECK(finished->changes == 1);
+	CHECK(listener.is_silent());
+
+	const Ref<ToneStream> next_film = create_tone_film();
+	player->set_stream(next_film);
+	CHECK(listener.is_silent());
+	player->play();
+	CHECK(listener.wait_for_level(1, 500) == 500);
+
+	memdelete(player);
+	CHECK(listener.is_silent());
+	memdelete(finished);
+}
+
+// Its real judge is the ThreadSanitizer: it reports each value that the audio thread reads without a lock.
+TEST_CASE("[SceneTree][Audio][VideoStreamPlayer] The player can be changed while the audio thread mixes") {
+	BusListener listener;
+	Ref<ToneStream> film = create_tone_film();
+	VideoStreamPlayer *player = add_tone_player(film);
+	player->play();
+
+	const int last_mix = listener.mixes.get() + 10 * BusListener::MIXES_PER_LOCK;
+	const uint64_t end = OS::get_singleton()->get_ticks_msec() + 2 * BusListener::TIMEOUT_MSEC;
+	int rounds = 0;
+	while (listener.mixes.get() < last_mix && OS::get_singleton()->get_ticks_msec() < end) {
+		player->set_volume(rounds % 2 == 0 ? 0.25 : 0.75);
+		player->set_speed_scale(rounds % 2 == 0 ? 0.5 : 2.0);
+		player->set_bus(rounds % 2 == 0 ? "Film" : "Master");
+		next_frame();
+
+		switch (rounds % 8) {
+			case 1: {
+				player->set_paused(true);
+				player->set_paused(false);
+			} break;
+			case 2: {
+				SceneTree::get_singleton()->set_pause(true);
+				SceneTree::get_singleton()->set_pause(false);
+			} break;
+			case 3: {
+				player->set_stream_position(0.5);
+			} break;
+			case 4: {
+				player->stop();
+				player->play();
+			} break;
+			case 5: {
+				player->set_loop(true);
+				film->playback->updates_left = 1;
+				next_frame(); // Starts again.
+				film->playback->updates_left = 1000000;
+			} break;
+			case 6: {
+				player->set_loop(false);
+				film->playback->updates_left = 1;
+				next_frame(); // Ends.
+				film->playback->updates_left = 1000000;
+				player->play();
+			} break;
+			case 7: {
+				film = create_tone_film();
+				player->set_stream(film);
+				player->play();
+			} break;
+		}
+		rounds++;
+	}
+	CHECK(listener.mixes.get() >= last_mix);
+	CHECK(rounds >= 8); // Every change at least once.
+
+	player->set_volume(1.0);
+	player->set_speed_scale(1.0);
+	player->set_bus("Film");
+	CHECK(player->is_playing());
+	CHECK(listener.wait_for_level(1, 500) == 500);
 
 	memdelete(player);
 }
