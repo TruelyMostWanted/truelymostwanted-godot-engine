@@ -1040,6 +1040,7 @@ EditorSettingsDialog::EditorSettingsDialog() {
 	advanced_switch->connect(SceneStringName(toggled), callable_mp(this, &EditorSettingsDialog::_advanced_toggled));
 
 	inspector = memnew(SectionedInspector);
+	inspector->set_single_page_category("data_files"); // Truely (#919): the size limits of all formats, as in the MOCKUP.
 	inspector->get_inspector()->set_use_filter(true);
 	inspector->get_inspector()->set_mark_unsaved(false);
 	inspector->register_search_box(search_box);
