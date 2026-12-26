@@ -1602,6 +1602,9 @@
 		<member name="ClassDB" type="ClassDB" setter="" getter="">
 			The [ClassDB] singleton.
 		</member>
+		<member name="ClipRecorderServer" type="ClipRecorderServer" setter="" getter="">
+			The [ClipRecorderServer] singleton.
+		</member>
 		<member name="ColorTokenServer" type="ColorTokenServer" setter="" getter="">
 			The [ColorTokenServer] singleton.
 		</member>

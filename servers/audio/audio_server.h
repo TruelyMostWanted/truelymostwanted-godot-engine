@@ -54,6 +54,7 @@ class AudioServer : public Object {
 
 public:
 	typedef void (*AudioCallback)(void *p_userdata);
+	typedef void (*MixedCallback)(void *p_userdata, const AudioFrame *p_frames, int p_frame_count);
 
 	struct SpeakerVolumes {
 		AudioFrame volume[AuSC::MAX_CHANNELS_PER_BUS];
@@ -235,6 +236,9 @@ private:
 
 	Vector<Vector<AudioFrame>> temp_buffer; //temp_buffer for each level
 	Vector<AudioFrame> mix_buffer;
+	LocalVector<AudioFrame> mixed_buffer; // What `mixed_callback` gets.
+	MixedCallback mixed_callback = nullptr;
+	void *mixed_userdata = nullptr;
 	Vector<Bus *> buses;
 	HashMap<StringName, Bus *> bus_map;
 
@@ -246,6 +250,7 @@ private:
 	void init_channels_and_buffers();
 
 	void _mix_step();
+	void _call_mixed_callback();
 	void _mix_step_for_channel(AudioFrame *p_out_buf, AudioFrame *p_source_buf, AudioFrame p_vol_start, AudioFrame p_vol_final, float p_attenuation_filter_cutoff_hz, float p_highshelf_gain, AudioFilterSW::Processor *p_processor_l, AudioFilterSW::Processor *p_processor_r);
 
 	// Should only be called on the main thread.
@@ -444,6 +449,10 @@ public:
 	void add_mix_callback(AudioCallback p_callback, void *p_userdata);
 	void remove_mix_callback(AudioCallback p_callback, void *p_userdata);
 	void set_mix_callback_state(AudioCallback p_callback, void *p_userdata, bool p_is_playing);
+
+	// Gets the finished sound of the Master bus after every mix, as two channels. There is only one, `nullptr` removes it.
+	// It runs on the audio thread: it must not wait, allocate or print. After this call the one before never runs again.
+	void set_mixed_callback(MixedCallback p_callback, void *p_userdata);
 
 	// Buffers for live samples, C++ only. The caller owns the buffer.
 	void add_tap(AudioTap *p_tap);

@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ClipRecordingOptions" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		The choices for one clip: format, size, pictures per second, longest time, quality and sound.
+	</brief_description>
+	<description>
+		Without options, the project settings [code]display/clips/*[/code] count, see [member ProjectSettings.display/clips/format]. They have the same names and start values as the properties below. A new [ClipRecordingOptions] has the start values, not those of your project.
+		Changing a value while a clip runs changes the next clip. A GIF ignores [member quality] and [member record_audio], so the Inspector hides them.
+		[codeblocks]
+		[gdscript]
+		var options := ClipRecordingOptions.new()
+		options.format = ClipRecordingOptions.FORMAT_GIF
+		options.max_length = 8.0
+		[/gdscript]
+		[csharp]
+		var options = new ClipRecordingOptions();
+		options.Format = ClipRecordingOptions.FormatEnum.Gif;
+		options.MaxLength = 8.0f;
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="format" type="int" setter="set_format" getter="get_format" enum="ClipRecordingOptions.Format" default="0">
+			The kind of file. If the recording gets a path, the ending of the path counts instead. An unknown number gives an error and changes nothing.
+		</member>
+		<member name="frames_per_second" type="int" setter="set_frames_per_second" getter="get_frames_per_second" default="0">
+			How many pictures per second are recorded.
+			[code]0[/code] fits the format: WebM 30, GIF 15, GIF on the web 10.
+			A GIF takes at most 50, also with a higher number here. The most for a WebM is 60. A game that runs slower gives fewer pictures. A wrong number gives an error and changes nothing.
+		</member>
+		<member name="max_height" type="int" setter="set_max_height" getter="get_max_height" default="0">
+			The clip is at most this high, in pixels, from 16 to 4320. The width follows.
+			[code]0[/code] fits the format: WebM 720, GIF 480, GIF on the web 270.
+			A smaller view is never made larger. A WebM on the web has the size of the game. A wrong number gives an error and changes nothing.
+		</member>
+		<member name="max_length" type="float" setter="set_max_length" getter="get_max_length" default="60.0">
+			Longest time in seconds, from 1 to 3600. Then the clip stops by itself and is saved. A wrong number gives an error and changes nothing.
+		</member>
+		<member name="quality" type="float" setter="set_quality" getter="get_quality" default="0.75">
+			Quality of a WebM, from 0.01 to 1. At 0.75, one second of 1280 x 720 needs about 0.5 MiB. A wrong number gives an error and changes nothing.
+		</member>
+		<member name="record_audio" type="bool" setter="set_record_audio" getter="is_record_audio" default="true">
+			If [code]true[/code], a WebM has the sound that the player hears.
+		</member>
+	</members>
+	<constants>
+		<constant name="FORMAT_WEBM" value="0" enum="Format">
+			A video with sound (VP8 and Opus). For everything longer than a few seconds.
+		</constant>
+		<constant name="FORMAT_GIF" value="1" enum="Format">
+			A moving picture without sound, at most 256 colors per picture. It repeats forever. For chats and wikis.
+		</constant>
+		<constant name="FORMAT_MAX" value="2" enum="Format">
+			Represents the size of the [enum Format] enum.
+		</constant>
+	</constants>
+</class>

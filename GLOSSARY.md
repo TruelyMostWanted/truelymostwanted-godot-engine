@@ -144,6 +144,16 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 **Class reference**: the XML description of a class in `doc/classes/<Class>.xml` (written as `--doctool` writes it; module classes in `modules/<module>/doc_classes/`) and one wiki page `Class-<Class>` per class. Files: `doc/classes/<Class>.xml`, `modules/<module>/doc_classes/`.
   Details: Mandatory for every new or changed class.
 
+**Clip** / **ClipRecordingOptions** (#958, #2594): a short recording of the running game, saved as WebM or GIF. The resource holds format, pictures per second, height, longest time, quality and sound; the project settings `display/clips/*` hold the same for clips without options. Files: `scene/resources/clip_recording_options.*`. Wiki: [Record-Clips](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Record-Clips).
+  Details: 0 pictures per second or 0 pixels fit the format. C++ only: `ClipRecordingOptions::create_from_project_settings()`. Not a movie of Movie Maker (`MovieWriter`): that one makes the game wait.
+
+**Clip recorder** (`ClipRecorderServer`, #958, #2598): singleton that records the main window or one viewport as a clip while the game plays on, one clip at a time. Files: `scene/main/clip_recorder_server.*`. Tests: `tests/scene/test_clip_recorder_server.cpp`. Wiki: [Class-ClipRecorderServer](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-ClipRecorderServer).
+  Details: A small view draws the recorded one in clip size, Forward+ and Mobile read it without waiting. At most four pictures wait for the writer thread, the next one is left out. The names come from `ScreenshotServer::make_file_path()`. C++ only: `start_clip()` with an own `ClipWriter`, and `add_picture()`.
+  Web (#2601): a build without threads writes a GIF between two frames. The browser records a WebM through `ClipPlatformRecorder` (`ClipRecorderWeb`), its sound comes from the common output node `GodotAudio.output`. Files: `platform/web/clip_recorder_web.*`, `platform/web/js/libs/library_godot_clip_recorder.js`.
+
+**Clip writer** (`ClipWriter`, `ClipWriterGIF`, `ClipWriterWebM`, `ClipPicture`, #958): writes the pictures of a clip with their times, and the sound, to a file. C++ only. Files: `servers/movie_writer/clip_writer*.*`, `modules/webm/clip_writer_webm.*`. Tests: `tests/servers/test_clip_writer_gif.cpp`, `modules/webm/tests/test_clip_writer_webm.h`.
+  Details: `ClipWriter::add_format()` puts a writer into the list by format, so a module can add its own. The data goes to `<path>.part`, only `close()` replaces the target. A GIF stores 256 colors per picture and only the changed part. A WebM has VP8 pictures and Opus sound at 48 kHz.
+
 **Collision chunk** (`CollisionChunk2D`, #934): a node with an area that finds the static walls inside it, to merge them into one collider; the single walls stay as nodes and nothing is saved. Files: `scene/2d/physics/collision_chunk_2d.*`, editor: `editor/scene/2d/physics/collision_chunk_2d_editor_plugin.*` (area with handles, numbers and reasons in the inspector). Wiki: [Collision-Chunks](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Collision-Chunks), [Class-CollisionChunk2D](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-CollisionChunk2D).
 
 **Collision chunk 3D** (`CollisionChunk3D`, #961): a node with an area that finds the static walls inside it and joins their boxes into larger ones for the physics engine; the single walls stay as nodes, their shapes rest, and nothing is saved. `BoxJoiner3D` (internal) joins the boxes, the chunk hook of `CollisionObject3D` (internal) reports changes of a wall. In the editor, `CollisionChunk3DGizmoPlugin` draws the area and the boxes in the color of their group, `CollisionChunk3DEditorPlugin` adds the Inspector group "Merged" and the line of text in the 3D view. Files: `scene/3d/physics/collision_chunk_3d.*`, `scene/3d/physics/box_joiner_3d.*`, `editor/scene/3d/gizmos/physics/collision_chunk_3d_gizmo_plugin.*`, `editor/scene/3d/physics/collision_chunk_3d_editor_plugin.*`. Wiki: [Collision-Chunks-3D](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Collision-Chunks-3D), [Class-CollisionChunk3D](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-CollisionChunk3D).
@@ -405,6 +415,8 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 **Mono build**: engine build with `module_mono_enabled=yes` (`./truely/build.ps1 module_mono_enabled=yes`), followed by glue generation and `build_assemblies.py`, so C# checks can run. Files: `truely/build.ps1`.
   Details: Required for every feature check.
+
+**Movie Maker formats** (`MovieWriterGIF`, `MovieWriterWebM`, #958): `.gif` and `.webm` for Movie Maker, thin around the clip writers. C++ only, also in exported games. Settings `editor/movie_writer/gif/*`. Files: `servers/movie_writer/movie_writer_gif.*`, `modules/webm/movie_writer_webm.*`. Test: `tests/servers/test_movie_writer_gif.cpp`.
 
 ### N
 
@@ -743,6 +755,9 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 **VideoStreamWebm** (#200): WebM (VP8/VP9, alpha, seeking) video stream loadable at run time, carried from godotengine/godot#119299, experimental. Files: `modules/webm/`. Wiki: [WebM-Video](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/WebM-Video), [Video-Files](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Video-Files).
 
 ### W
+
+**WebM encoder** (`webm_encoder`, `WEBM_ENCODER_ENABLED`, #958): build option, on by default except on the web, that adds the VP8 encoder of libvpx and the WebM file writer `mkvmuxer`; C++ code checks the define. Files: `modules/webm/config.py`, `modules/webm/libvpx/SCsub`, `thirdparty/libvpx/vpx_config.h`. Tests: `modules/webm/tests/test_vp8_encoder.h`.
+  Details: Only the live mode of the encoder, plain C. `thirdparty/README.md` says how the function tables are made again.
 
 **WaypointGraph2D** (#933, #2133): resource with points (position, weight, closed state) and the one-way or two-way connections between them; the numbers of its points are never used twice, and it has no search of its own. Files: `scene/resources/2d/waypoint_graph_2d.*`. Wiki: [Free-Paths-In-2D](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Free-Paths-In-2D), [Class-WaypointGraph2D](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-WaypointGraph2D).
 

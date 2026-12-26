@@ -159,6 +159,7 @@
 #include "scene/main/application_server.h"
 #include "scene/main/canvas_item.h"
 #include "scene/main/canvas_layer.h"
+#include "scene/main/clip_recorder_server.h"
 #include "scene/main/clock_alarm.h"
 #include "scene/main/clock_cycle.h"
 #include "scene/main/clock_schedule.h"
@@ -215,6 +216,7 @@
 #include "scene/resources/camera_attributes.h"
 #include "scene/resources/camera_texture.h"
 #include "scene/resources/canvas_item_material.h"
+#include "scene/resources/clip_recording_options.h"
 #include "scene/resources/clock_set.h"
 #include "scene/resources/color_palette.h"
 #include "scene/resources/color_token_theme.h"
@@ -508,6 +510,7 @@
 
 static AudioMixerServer *audio_mixer_server = nullptr;
 static ScreenshotServer *screenshot_server = nullptr;
+static ClipRecorderServer *clip_recorder_server = nullptr;
 static ScreenshotOverlayServer *screenshot_overlay_server = nullptr;
 static ViewportServer *viewport_server = nullptr;
 static InputIconServer *input_icon_server = nullptr;
@@ -1361,6 +1364,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(AudioStreamTransitionRule);
 	GDREGISTER_CLASS(AudioStreamTransitions);
 	GLOBAL_DEF_BASIC(PropertyInfo(Variant::STRING, "audio/transitions/default_list", PROPERTY_HINT_FILE, "*.tres,*.res"), "");
+	GDREGISTER_CLASS(ClipRecordingOptions);
 	GDREGISTER_CLASS(AudioSpectrumTexture);
 	GDREGISTER_CLASS(SoundBank); // Fork: sounds of a soundboard by name (#929).
 #ifndef DISABLE_DEPRECATED
@@ -1704,6 +1708,10 @@ void unregister_scene_types() {
 	SceneDebugger::deinitialize();
 	LoadRequest::finalize();
 
+	if (clip_recorder_server) {
+		memdelete(clip_recorder_server);
+		clip_recorder_server = nullptr;
+	}
 	if (screenshot_overlay_server) {
 		memdelete(screenshot_overlay_server);
 		screenshot_overlay_server = nullptr;
@@ -1868,6 +1876,9 @@ void register_scene_singletons() {
 	screenshot_server = memnew(ScreenshotServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("ScreenshotServer", ScreenshotServer::get_singleton()));
 
+	GDREGISTER_ABSTRACT_CLASS(ClipRecorderServer);
+	clip_recorder_server = memnew(ClipRecorderServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("ClipRecorderServer", ClipRecorderServer::get_singleton()));
 	GDREGISTER_ABSTRACT_CLASS(ScreenshotOverlayServer); // Fork: info lines in saved pictures (#959).
 	screenshot_overlay_server = memnew(ScreenshotOverlayServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("ScreenshotOverlayServer", ScreenshotOverlayServer::get_singleton()));
