@@ -30,7 +30,7 @@
 		One texture can be used in many materials, it is calculated once per frame. Only the settings are saved. The Inspector lists only the settings of the chosen [member mode], both modes keep theirs.
 		In the editor, a still example picture is shown while nothing plays.
 		[b]Note:[/b] Use the texture on the main thread. On a dedicated server no frame is drawn, so the picture stays silent.
-		[b]Note:[/b] On the web, a sound that plays as a sample is played by the browser and gives no data. The texture warns once. Set the [code]playback_type[/code] of the player to [constant AudioServer.PLAYBACK_TYPE_STREAM].
+		[b]Note:[/b] On the web, a sound that plays as a sample is played by the browser and gives no data. The texture warns once. Set the [code]playback_type[/code] of the player to [constant AudioServer.PLAYBACK_TYPE_STREAM]. A player with an [AudioStreamPolyphonic] gives no warning: pass [constant AudioServer.PLAYBACK_TYPE_STREAM] to [method AudioStreamPlaybackPolyphonic.play_stream] instead.
 	</description>
 	<tutorials>
 	</tutorials>

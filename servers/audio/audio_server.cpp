@@ -1607,7 +1607,7 @@ bool AudioServer::is_playback_active(Ref<AudioStreamPlayback> p_playback) {
 
 	if (p_playback->get_is_sample()) {
 		if (p_playback->get_sample_playback().is_valid()) {
-			return sample_playback_list.has(p_playback->get_sample_playback());
+			return _has_sample_playback(p_playback->get_sample_playback());
 		} else {
 			return false;
 		}
@@ -2043,8 +2043,11 @@ void AudioServer::set_tap_playbacks(AudioTap *p_tap, const Vector<Ref<AudioStrea
 }
 
 bool AudioServer::is_source_sampled(const StringName &p_bus) {
+	if (sample_playback_count.get() == 0) {
+		return false; // Asked in every frame: some drivers skip a buffer when they meet the lock.
+	}
 	bool sampled = false;
-	lock(); // Polyphonic streams remove their samples on the audio thread.
+	lock();
 	for (const Ref<AudioSamplePlayback> &sample_playback : sample_playback_list) {
 		// From bus to bus as in `_mix_step()`: an unknown bus is Master, a wrong send goes to Master.
 		int bus = MAX(0, get_bus_index(sample_playback->bus));
@@ -2062,8 +2065,11 @@ bool AudioServer::is_source_sampled(const StringName &p_bus) {
 }
 
 bool AudioServer::is_source_sampled(const LocalVector<ObjectID> &p_playbacks) {
+	if (sample_playback_count.get() == 0) {
+		return false; // As above.
+	}
 	bool sampled = false;
-	lock(); // As above.
+	lock();
 	for (const Ref<AudioSamplePlayback> &sample_playback : sample_playback_list) {
 		if (sample_playback->stream_playback.is_valid() && p_playbacks.has(sample_playback->stream_playback->get_instance_id())) {
 			sampled = true;
@@ -2323,18 +2329,38 @@ void AudioServer::unregister_sample(const Ref<AudioSample> &p_sample) {
 	AudioDriver::get_singleton()->unregister_sample(p_sample);
 }
 
+bool AudioServer::_has_sample_playback(const Ref<AudioSamplePlayback> &p_playback) {
+	if (sample_playback_count.get() == 0) {
+		return false;
+	}
+	lock();
+	const bool found = sample_playback_list.has(p_playback);
+	unlock();
+	return found;
+}
+
+bool AudioServer::_erase_sample_playback(const Ref<AudioSamplePlayback> &p_playback) {
+	lock();
+	const bool erased = sample_playback_list.erase(p_playback);
+	sample_playback_count.set(sample_playback_list.size());
+	unlock();
+	return erased;
+}
+
 void AudioServer::start_sample_playback(const Ref<AudioSamplePlayback> &p_playback, bool p_paused) {
 	ERR_FAIL_COND_MSG(p_playback.is_null(), "Parameter p_playback is null.");
 	AudioDriver::get_singleton()->start_sample_playback(p_playback, p_paused);
+	lock();
 	sample_playback_list.ordered_insert(p_playback);
+	sample_playback_count.set(sample_playback_list.size());
+	unlock();
 }
 
 void AudioServer::stop_sample_playback(const Ref<AudioSamplePlayback> &p_playback) {
 	ERR_FAIL_COND_MSG(p_playback.is_null(), "Parameter p_playback is null.");
-	if (!sample_playback_list.has(p_playback)) {
+	if (!_erase_sample_playback(p_playback)) {
 		return;
 	}
-	sample_playback_list.erase(p_playback);
 	lock(); // Called on the main thread, and by polyphonic streams on the audio thread, which already holds the lock.
 	for (uint32_t i = 0; i < default_sample_list.size(); i++) {
 		if (default_sample_list[i].sample == p_playback) {
@@ -2389,12 +2415,11 @@ void AudioServer::_continue_samples_as_streams() {
 	unlock();
 
 	for (const Ref<AudioSamplePlayback> &sample : samples) {
-		if (!sample_playback_list.has(sample)) {
+		if (!_erase_sample_playback(sample)) {
 			continue; // Already stopped.
 		}
 		Ref<AudioStreamPlayback> playback = sample->stream_playback;
 		const double position = get_sample_playback_position(sample); // The driver forgets it with the stop.
-		sample_playback_list.erase(sample);
 		AudioDriver::get_singleton()->stop_sample_playback(sample);
 
 		// Not mixed yet, because it is still marked as a sample.
@@ -2428,7 +2453,7 @@ void AudioServer::set_sample_playback_pause(const Ref<AudioSamplePlayback> &p_pl
 
 bool AudioServer::is_sample_playback_active(const Ref<AudioSamplePlayback> &p_playback) {
 	ERR_FAIL_COND_V_MSG(p_playback.is_null(), false, "Parameter p_playback is null.");
-	return sample_playback_list.has(p_playback);
+	return _has_sample_playback(p_playback);
 }
 
 double AudioServer::get_sample_playback_position(const Ref<AudioSamplePlayback> &p_playback) {

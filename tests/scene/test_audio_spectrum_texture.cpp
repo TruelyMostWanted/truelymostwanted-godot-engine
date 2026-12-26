@@ -606,6 +606,78 @@ TEST_CASE("[Audio][AudioTap] The functions are not open to scripts") {
 	CHECK_FALSE(ClassDB::has_method("AudioServer", "is_source_sampled"));
 }
 
+// Counts how often the lock is taken. The sound still comes from the dummy driver.
+class LockDriver : public AudioDriver {
+	AudioDriver *dummy = AudioDriver::get_singleton();
+	int locks = 0;
+	int depth = 0;
+
+public:
+	bool called_locked = false;
+
+	virtual const char *get_name() const override { return "Lock"; }
+	virtual Error init() override { return OK; }
+	virtual void start() override {}
+	virtual int get_mix_rate() const override { return dummy->get_mix_rate(); }
+	virtual SpeakerMode get_speaker_mode() const override { return dummy->get_speaker_mode(); }
+	virtual void lock() override {
+		dummy->lock();
+		locks++;
+		depth++;
+	}
+	virtual void unlock() override {
+		depth--;
+		dummy->unlock();
+	}
+	virtual void finish() override {}
+	virtual void start_sample_playback(const Ref<AudioSamplePlayback> &p_playback, bool p_paused) override { called_locked = called_locked || depth > 0; }
+	virtual void stop_sample_playback(const Ref<AudioSamplePlayback> &p_playback) override { called_locked = called_locked || depth > 0; }
+
+	bool take_locked() {
+		const bool locked = locks > 0;
+		locks = 0;
+		return locked;
+	}
+
+	LockDriver() { set_singleton(); }
+	~LockDriver() { dummy->set_singleton(); }
+};
+
+TEST_CASE("[Audio][AudioTap] The samples are read and changed under the lock, without a sample nothing is locked (REQ-17)") {
+	Mixer mixer;
+	LockDriver driver;
+	AudioServer *audio_server = AudioServer::get_singleton();
+	const Ref<LevelPlayback> playback = make_playback(0.5f, 0.5f);
+	playback->sample = true;
+	LocalVector<ObjectID> playbacks;
+	playbacks.push_back(playback->get_instance_id());
+	Ref<AudioSamplePlayback> sample;
+	sample.instantiate();
+	sample->stream_playback = playback;
+	sample->bus = "Music";
+
+	CHECK_FALSE(audio_server->is_source_sampled("Music"));
+	CHECK_FALSE(audio_server->is_source_sampled(playbacks));
+	CHECK_FALSE(driver.take_locked());
+
+	audio_server->start_sample_playback(sample);
+	CHECK(driver.take_locked());
+	CHECK(audio_server->is_sample_playback_active(sample));
+	CHECK(driver.take_locked());
+	CHECK(audio_server->is_source_sampled("Music"));
+	CHECK(driver.take_locked());
+	CHECK(audio_server->is_source_sampled(playbacks));
+	CHECK(driver.take_locked());
+
+	audio_server->stop_sample_playback(sample);
+	CHECK(driver.take_locked());
+	CHECK_FALSE(audio_server->is_sample_playback_active(sample));
+	CHECK_FALSE(audio_server->is_source_sampled("Music"));
+	CHECK_FALSE(audio_server->is_source_sampled(playbacks));
+	CHECK_FALSE(driver.take_locked());
+	CHECK_FALSE(driver.called_locked);
+}
+
 // The shortest of some runs, so that other programs count less.
 uint64_t get_mix_time(Mixer &p_mixer, int p_steps) {
 	uint64_t shortest = UINT64_MAX;

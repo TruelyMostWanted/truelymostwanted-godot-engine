@@ -264,7 +264,11 @@ private:
 	friend class AudioDriver;
 	void _driver_process(int p_frames, int32_t *p_buffer);
 
+	// Polyphonic streams remove their samples on the audio thread, so every access to the list holds the lock.
 	LocalVector<Ref<AudioSamplePlayback>> sample_playback_list;
+	SafeNumeric<uint32_t> sample_playback_count; // The size of the list, to be read without the lock.
+	bool _has_sample_playback(const Ref<AudioSamplePlayback> &p_playback);
+	bool _erase_sample_playback(const Ref<AudioSamplePlayback> &p_playback);
 	// Samples of the type "Default". They go on as streams when a speaker or an output mode arrives on their way.
 	struct DefaultSample {
 		Ref<AudioSamplePlayback> sample;
