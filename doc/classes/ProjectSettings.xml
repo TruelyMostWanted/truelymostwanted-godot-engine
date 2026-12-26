@@ -4395,6 +4395,11 @@
 		<member name="time/clocks" type="String" setter="" getter="" default="&quot;&quot;">
 			Path of a [ClockSet] resource. When the game starts, [TimeServer] adds its clocks before the autoloads run, so they exist in every scene. Empty (default): only the built-in clocks exist; [method TimeServer.add_clock] works in both cases.
 		</member>
+		<member name="video/transitions/default_list" type="String" setter="" getter="" default="&quot;&quot;">
+			Path to a [VideoStreamTransitions] ([code].tres[/code] or [code].res[/code]) with the transitions of the game. Every [VideoStreamPlayer] uses it for [method VideoStreamPlayer.transition_to], after its own [member VideoStreamPlayer.transitions]. The list is loaded when the first change needs it, without the films that it names. Each export contains it.
+			Use a feature tag to give weak devices another list, such as [code]video/transitions/default_list.web[/code] or [code].mobile[/code]. A list that uses only [constant VideoStreamTransition.MODE_CUT] and [constant VideoStreamTransition.MODE_FADE_OUT_IN] never plays two films at once.
+			If the file is missing or is not a [VideoStreamTransitions], there is one error, and everything works as without a list. If empty, there is no list.
+		</member>
 		<member name="xr/openxr/binding_modifiers/analog_threshold" type="bool" setter="" getter="" default="false">
 			If [code]true[/code], enables the analog threshold binding modifier if supported by the XR runtime.
 		</member>

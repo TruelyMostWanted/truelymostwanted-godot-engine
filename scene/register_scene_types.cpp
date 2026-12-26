@@ -296,6 +296,10 @@
 #include "scene/resources/theme.h"
 #include "scene/resources/toast_message.h"
 #include "scene/resources/video_stream.h"
+#include "scene/resources/video_stream_transition.h"
+#include "scene/resources/video_stream_transition_rule.h"
+#include "scene/resources/video_stream_transitions.h"
+#include "scene/resources/video_transition_mixer.h"
 #include "scene/resources/world_2d.h"
 #include "scene/theme/theme_db.h"
 #include "servers/display/display_server.h"
@@ -776,6 +780,9 @@ void register_scene_types() {
 	GDREGISTER_CLASS(VideoStreamPlayer);
 	GDREGISTER_VIRTUAL_CLASS(VideoStreamPlayback);
 	GDREGISTER_VIRTUAL_CLASS(VideoStream);
+	GDREGISTER_CLASS(VideoStreamTransition);
+	GDREGISTER_CLASS(VideoStreamTransitionRule);
+	GDREGISTER_CLASS(VideoStreamTransitions);
 
 #ifndef ADVANCED_GUI_DISABLED
 	GDREGISTER_CLASS(AcceptDialog);
@@ -1735,6 +1742,7 @@ void unregister_scene_types() {
 	NodeRecords::unregister_hooks();
 	Node::clear_node_tag_names();
 	AudioStreamTransitions::clear_project_list();
+	VideoStreamTransitions::clear_project_list();
 
 	SceneDebugger::deinitialize();
 	LoadRequest::finalize();
@@ -1883,6 +1891,7 @@ void unregister_scene_types() {
 	ParticleProcessMaterial::finish_shaders();
 	CanvasItemMaterial::finish_shaders();
 	ColorPickerShape::finish_shaders();
+	VideoTransitionMixer::finish_shaders();
 	BlitMaterial::cleanup_shader();
 	GraphEdit::finish_shaders();
 #ifndef _2D_DISABLED
