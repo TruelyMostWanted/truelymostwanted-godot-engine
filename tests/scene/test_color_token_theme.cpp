@@ -719,8 +719,10 @@ TEST_CASE("[SceneTree][ColorTokenTheme] An own link wins, then the source, then 
 	CHECK(get_flat_color(theme, "PanelContainer", "panel", "bg_color") == surface);
 
 	// An OptionButton is a Button and takes its box from the source, as in every theme.
+#ifndef ADVANCED_GUI_DISABLED // Without the class, ClassDB knows no Button above it.
 	CHECK_FALSE(theme->has_stylebox("normal", "OptionButton"));
 	CHECK(theme->get_color_link("OptionButton/styles/normal:bg_color").is_empty());
+#endif // ADVANCED_GUI_DISABLED
 	CHECK(theme->get_color_link("OptionButton/styles/hover:bg_color") == StringName("surface_hover"));
 
 	theme->set_built_in_links(false);
