@@ -962,6 +962,29 @@ TEST_CASE("[DataTableView] REQ-1: The row and page counts grow while the file is
 	recorded_states.reset(); // Freed before the engine ends.
 }
 
+TEST_CASE("[DataTableView] The progress moves while a file is counted, sorted and filtered (#3136)") {
+	for (const String &format : get_counted_formats()) {
+		CAPTURE(format);
+		Ref<DataTableView> view;
+		view.instantiate();
+		view->set_threaded(false);
+		REQUIRE(view->open(write_counted("view_progress." + format, 20000)) == OK);
+		for (const String &pass : Vector<String>{ "count", "sort", "filter" }) {
+			CAPTURE(pass);
+			if (pass == "sort") {
+				REQUIRE(view->sort(0) == OK);
+			} else if (pass == "filter") {
+				REQUIRE(view->filter("n1") == OK);
+			}
+			view->step(1); // One small part of the file.
+			CHECK(view->is_loading());
+			CHECK(view->get_progress() > 0.0f);
+			CHECK(view->get_progress() < 1.0f);
+			wait_ready(view, false);
+		}
+	}
+}
+
 TEST_CASE("[DataTableView] REQ-2: Every page found so far can be shown, a page beyond is an error") {
 	for (const String &format : get_counted_formats()) {
 		CAPTURE(format);

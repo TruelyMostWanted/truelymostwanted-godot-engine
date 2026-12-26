@@ -252,7 +252,7 @@ static void _collect_layouts(const Ref<DataLayout> &p_layout, Request &r_request
 		if (name == StringName() || column->get_kind() == DataLayoutColumn::KIND_RESOURCE_PATH || r_request.class_layouts.has(name)) {
 			continue;
 		}
-		bool can_make = ClassDB::can_instantiate(name);
+		bool can_make = ClassDB::class_exists(name) && ClassDB::can_instantiate(name); // Alone it prints an error for a script class.
 		if (ScriptServer::is_global_class(name)) {
 			const Ref<Script> script = ResourceLoader::load(ScriptServer::get_global_class_path(name), "Script");
 			can_make = script.is_valid() && !script->is_abstract() && ClassDB::can_instantiate(script->get_instance_base_type());

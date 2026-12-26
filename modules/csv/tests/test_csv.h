@@ -60,6 +60,12 @@
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
+#include "modules/modules_enabled.gen.h" // For gdscript.
+
+#ifdef MODULE_GDSCRIPT_ENABLED
+#include "modules/gdscript/gdscript.h"
+#endif
+
 namespace TestCSV {
 
 // A typed class for the round trip: a text, a number and an enum.
@@ -1678,5 +1684,53 @@ TEST_CASE("[SceneTree][CSV] Request: objects inside a record are made on the mai
 	CHECK(Ref<CsvQuest>(quests[0])->get_reward()->get_gold() == 1);
 	DirAccess::remove_absolute(path);
 }
+
+#ifdef MODULE_GDSCRIPT_ENABLED
+// Whether an error says that ClassDB does not know a class.
+static void _find_class_error(void *p_found, const char *p_func, const char *p_file, int p_line, const char *p_error, const char *p_message, bool p_editor_notify, ErrorHandlerType p_type) {
+	if (String::utf8(p_message).contains("Cannot get class")) {
+		static_cast<SafeFlag *>(p_found)->set();
+	}
+}
+
+TEST_CASE("[SceneTree][CSV] Request: an object of a script class inside a record loads without an error (#3136)") {
+	GDScriptLanguage::get_singleton()->init();
+	DirAccess::make_dir_recursive_absolute(OS::get_singleton()->get_user_data_dir());
+	const String item_path = "user://test_csv_script_item.gd";
+	TestFailedSaves::store_text(item_path, "class_name CsvTestScriptItem\nextends Resource\n@export var label: String\n@export var power: int\n");
+	ScriptServer::add_global_class("CsvTestScriptItem", "Resource", "GDScript", item_path, false, false);
+	Ref<GDScript> slot = memnew(GDScript);
+	slot->set_source_code("extends Resource\n@export var id: int\n@export var item: CsvTestScriptItem\n");
+	ERR_PRINT_OFF;
+	const Error error = slot->reload();
+	ERR_PRINT_ON;
+	CHECK(error == OK);
+	if (error == OK) {
+		const String path = TestUtils::get_temp_path("csv_request_script_class.csv");
+		TestFailedSaves::store_text(path, "id,item.label,item.power\n1,Sword,7\n");
+		Array slots;
+		slots.set_typed(Variant::OBJECT, "Resource", slot);
+		SafeFlag found;
+		ErrorHandlerList handler;
+		handler.errfunc = _find_class_error;
+		handler.userdata = &found;
+		add_error_handler(&handler);
+		const Ref<LoadRequest> request = CSVDeserializer::request_deserialize_from_file_into(path, slots);
+		_wait_for_request(request);
+		remove_error_handler(&handler);
+		CHECK_FALSE(found.is_set());
+		CHECK(request->is_finished());
+		CHECK(slots.size() == 1);
+		if (slots.size() == 1) {
+			const Ref<Resource> item = Ref<Resource>(slots[0])->get("item");
+			CHECK(item.is_valid());
+			CHECK((item.is_valid() && item->get("label") == Variant("Sword") && item->get("power") == Variant(7)));
+		}
+		DirAccess::remove_absolute(path);
+	}
+	ScriptServer::remove_global_class("CsvTestScriptItem");
+	DirAccess::remove_absolute(item_path);
+}
+#endif // MODULE_GDSCRIPT_ENABLED
 
 } // namespace TestCSV

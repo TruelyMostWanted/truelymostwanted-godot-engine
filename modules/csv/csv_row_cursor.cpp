@@ -114,6 +114,7 @@ public:
 	virtual StringName get_column_name(int p_column) const override { return names[p_column]; }
 	virtual Variant::Type get_column_type(int p_column) const override { return Variant::NIL; }
 	virtual int64_t get_row_count() const override { return is_eof() ? row : -1; }
+	virtual int64_t get_byte_position() const override { return reader.is_null() ? -1 : reader->get_byte_position(); }
 	virtual bool has_text_cells() const override { return true; }
 	virtual bool is_eof() const override {
 		return ended || reader.is_null() || reader->is_eof();
