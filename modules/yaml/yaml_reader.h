@@ -67,6 +67,8 @@ private:
 	Array documents;
 	Array records;
 	Variant single;
+	int value_line = 0;
+	PackedInt32Array record_lines;
 
 	Error error = OK;
 	String error_message;
@@ -101,6 +103,10 @@ public:
 	bool is_list() const { return mode == MODE_LIST; }
 	int get_record_count() const { return records.size(); }
 	int get_record_index() const { return record_index; }
+	// C++, for errors: the first line of an element of the records (of a key when the one value is a mapping), and of the
+	// whole value. An element without a line of its own, as in an alias, has the line of the value.
+	int get_record_line(int p_record) const { return p_record >= 0 && p_record < record_lines.size() ? record_lines[p_record] : value_line; }
+	int get_value_line() const { return value_line; }
 	// C++: the whole rest as plain values: the records as an Array, or the one value. False on an error.
 	bool read_document(Variant &r_value);
 	Error get_error() const { return error; }

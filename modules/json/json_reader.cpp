@@ -498,7 +498,7 @@ bool JSONReader::_parse_value(Variant &r_value, int p_depth) {
 					break;
 				}
 				if (d != ',') {
-					return _fail(ERR_PARSE_ERROR, "Expected ',' or '}'.");
+					return _fail(ERR_PARSE_ERROR, "expected a comma or a closing brace");
 				}
 			}
 			r_value = dictionary;
@@ -533,7 +533,7 @@ bool JSONReader::_parse_value(Variant &r_value, int p_depth) {
 					break;
 				}
 				if (d != ',') {
-					return _fail(ERR_PARSE_ERROR, "Expected ',' or ']'.");
+					return _fail(ERR_PARSE_ERROR, "expected a comma or a closing bracket");
 				}
 			}
 			r_value = array;
@@ -643,7 +643,7 @@ int JSONReader::_next_entry(String &r_key) {
 			return 0;
 		}
 		if (c != ',') {
-			_fail(ERR_PARSE_ERROR, "Expected ',' or '}'.");
+			_fail(ERR_PARSE_ERROR, "expected a comma or a closing brace");
 			return -1;
 		}
 		_next();
@@ -690,7 +690,7 @@ bool JSONReader::_advance_list(bool p_first) {
 			return error == OK;
 		}
 		if (c != ',') {
-			return _fail(ERR_PARSE_ERROR, c < 0 ? "Unexpected end of the file inside a list." : "Expected ',' or ']'.");
+			return _fail(ERR_PARSE_ERROR, c < 0 ? "Unexpected end of the file inside a list." : "expected a comma or a closing bracket");
 		}
 		_next();
 		if (!_skip_space()) {
@@ -830,6 +830,7 @@ Variant JSONReader::read_record() {
 		return Variant();
 	}
 	record_start = window.get_position();
+	record_line = window.line;
 	Variant value;
 	if (mode == MODE_VALUE) {
 		if (!pending_value) {
@@ -1029,7 +1030,7 @@ bool JSONReader::_parse_row_object(LocalVector<RowEntry> &r_entries, LocalVector
 			return true;
 		}
 		if (d != ',') {
-			return _fail(ERR_PARSE_ERROR, "Expected ',' or '}'.");
+			return _fail(ERR_PARSE_ERROR, "expected a comma or a closing brace");
 		}
 	}
 }
@@ -1052,6 +1053,7 @@ int JSONReader::read_row_entries(LocalVector<RowEntry> &r_entries, Variant &r_ot
 	if (!_skip_space()) {
 		return 0;
 	}
+	record_line = window.line;
 	if (_peek() == '{') {
 		if (!_parse_row_object(r_entries, r_texts)) {
 			return 0;
@@ -1066,6 +1068,23 @@ int JSONReader::read_row_entries(LocalVector<RowEntry> &r_entries, Variant &r_ot
 	_advance_list(false);
 	r_other = value;
 	return 2;
+}
+
+bool JSONReader::jump_record(int64_t p_position, int p_line) {
+	if (!opened || error != OK || mode != MODE_LIST || path.is_empty()) {
+		return false;
+	}
+	if (!window.is_open()) { // The end of the list closed it.
+		const Ref<FileAccess> file = FileAccess::open(path, FileAccess::READ);
+		if (file.is_null()) {
+			return false;
+		}
+		window.open(file);
+	}
+	window.rewind(p_position, p_line);
+	column = 1;
+	eof = false;
+	return true;
 }
 
 bool JSONReader::skip_record() {

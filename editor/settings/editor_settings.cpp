@@ -49,6 +49,7 @@
 #include "core/string/translation_server.h"
 #include "core/templates/rb_set.h"
 #include "core/version.h"
+#include "editor/data/editor_data_document.h"
 #include "editor/docks/dock_tab_container.h"
 #include "editor/editor_node.h"
 #include "editor/file_system/editor_paths.h"
@@ -919,6 +920,17 @@ void EditorSettings::_load_defaults(Ref<ConfigFile> p_extra_config) {
 	EDITOR_SETTING_BASIC(Variant::INT, PROPERTY_HINT_ENUM, "text_editor/help/class_reference_examples", 0, "GDScript,C#,GDScript and C#")
 	_initial_set("text_editor/help/sort_functions_alphabetically", true);
 	_initial_set("text_editor/help/show_property_setters_and_getters", false);
+
+	/* Data Files */
+
+	// Fork (#919): per format, the largest data file that is loaded as a whole.
+	EDITOR_SETTING_BASIC(Variant::INT, PROPERTY_HINT_RANGE, "data_files/csv/max_file_size_mb", EditorDataDocument::DEFAULT_MAX_FILE_SIZE_MB, "1,1024,1,or_greater,suffix:MiB")
+	EDITOR_SETTING_BASIC(Variant::INT, PROPERTY_HINT_RANGE, "data_files/json/max_file_size_mb", EditorDataDocument::DEFAULT_MAX_FILE_SIZE_MB, "1,1024,1,or_greater,suffix:MiB")
+	EDITOR_SETTING_BASIC(Variant::INT, PROPERTY_HINT_RANGE, "data_files/ini/max_file_size_mb", EditorDataDocument::DEFAULT_MAX_FILE_SIZE_MB, "1,1024,1,or_greater,suffix:MiB")
+	EDITOR_SETTING_BASIC(Variant::INT, PROPERTY_HINT_RANGE, "data_files/xml/max_file_size_mb", EditorDataDocument::DEFAULT_MAX_FILE_SIZE_MB, "1,1024,1,or_greater,suffix:MiB")
+	EDITOR_SETTING_BASIC(Variant::INT, PROPERTY_HINT_RANGE, "data_files/yaml/max_file_size_mb", EditorDataDocument::DEFAULT_MAX_FILE_SIZE_MB, "1,1024,1,or_greater,suffix:MiB")
+	EDITOR_SETTING_BASIC(Variant::INT, PROPERTY_HINT_RANGE, "data_files/toml/max_file_size_mb", EditorDataDocument::DEFAULT_MAX_FILE_SIZE_MB, "1,1024,1,or_greater,suffix:MiB")
+	EDITOR_SETTING_BASIC(Variant::INT, PROPERTY_HINT_RANGE, "data_files/binary/max_file_size_mb", EditorDataDocument::DEFAULT_MAX_FILE_SIZE_MB, "1,1024,1,or_greater,suffix:MiB")
 
 	/* Editors */
 

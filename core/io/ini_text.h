@@ -120,7 +120,8 @@ bool place_value(Dictionary &r_root, const LocalVector<Segment> &p_path, const V
 // that name before it (`[weapons/0]` without `[weapons]`), as emit_record() writes a list in a Dictionary.
 bool is_document(const String &p_text);
 // Reads such a text as one tree: the keys before the first section at the root, each section at its path. False with
-// `r_error` and the 1-based `r_line` on a broken line or path.
-bool parse_document(const String &p_text, Dictionary &r_root, String &r_error, int &r_line);
+// `r_error` and the 1-based `r_line` on a broken line or path. `r_root_lines` takes the line where every name of the root
+// starts.
+bool parse_document(const String &p_text, Dictionary &r_root, String &r_error, int &r_line, PackedInt32Array *r_root_lines = nullptr);
 
 } // namespace INIText

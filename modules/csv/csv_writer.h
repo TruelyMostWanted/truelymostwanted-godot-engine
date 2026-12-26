@@ -50,6 +50,7 @@ class CSVWriter : public RefCounted {
 	String temp_path;
 	Ref<FileAccess> file;
 	String buffer;
+	uint64_t written = 0; // Bytes stored in the file.
 	bool text_mode = false;
 	bool opened = false;
 	bool columns_known = false;
@@ -64,6 +65,7 @@ class CSVWriter : public RefCounted {
 	String message;
 
 	void _begin(const Ref<CSVOptions> &p_options, const String &p_path_hint);
+	void _open(const String &p_path, const Ref<CSVOptions> &p_options);
 	void _fail(Error p_error, const String &p_message);
 	void _set_columns(const PackedStringArray &p_columns);
 	void _write_cell(const String &p_cell, bool p_only_column);
@@ -77,7 +79,10 @@ protected:
 	static void _bind_methods();
 
 public:
+	// `ERR_BUSY` while a request writes the same file: both would use the same temporary file.
 	static Ref<CSVWriter> open(const String &p_path, const Ref<CSVOptions> &p_options = Ref<CSVOptions>());
+	// C++ only: the writer of the request itself.
+	static Ref<CSVWriter> open_for_request(const String &p_path, const Ref<CSVOptions> &p_options);
 	// C++ only: writes into memory; get_text() holds the file after close().
 	static Ref<CSVWriter> open_text(const Ref<CSVOptions> &p_options = Ref<CSVOptions>(), const PackedStringArray &p_columns = PackedStringArray());
 
@@ -87,6 +92,8 @@ public:
 	Error write_record(const Variant &p_record);
 	Error write_records(const Array &p_records);
 	Error close();
+	// C++: close() without the last step: `<path>.tmp` is complete, the caller replaces the file (`FileAccess::replace_with_temp()`).
+	Error close_temp();
 	bool is_open() const { return opened; }
 	String get_text() const { return buffer; }
 	Ref<DataResult> get_result() const;

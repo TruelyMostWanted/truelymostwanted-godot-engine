@@ -52,7 +52,7 @@ protected:
 public:
 	// C++: the result holds a Dictionary table name -> CSV text. The main table is named `p_main`.
 	static Ref<DataResult> make_tables(const Variant &p_value, const Ref<CSVOptions> &p_options, const String &p_main);
-	// C++: writes the texts as files, all renamed together; the name of a table is `<base>` or `<base>.<variable>`.
+	// C++: writes the texts as files, all replaced together; the name of a table is `<base>` or `<base>.<variable>`.
 	static Error write_files(const String &p_path, const Dictionary &p_tables, String &r_message);
 
 	static String serialize(const Variant &p_value, const Ref<CSVOptions> &p_options = Ref<CSVOptions>());

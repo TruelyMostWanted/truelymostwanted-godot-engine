@@ -49,6 +49,7 @@
 #include "editor/data/editor_data_document.h"
 #include "editor/data/editor_data_format.h"
 #include "editor/data/editor_data_formats.h"
+#include "editor/data/file_data_table_changes.h"
 
 #include "modules/modules_enabled.gen.h" // For parquet.
 
@@ -1445,7 +1446,7 @@ void FileDataTable::use_table(const Ref<DataTable> &p_table) {
 	origin.clear(); // A page of a view has no rows of a file: nothing follows its rows.
 }
 
-// The changes of a Parquet file (#2227): the view keeps them, a job writes them or counts values.
+// The changes of a paged file (#2227): the view keeps them, a job writes them or counts values.
 
 struct FileDataTableJob {
 #ifdef MODULE_PARQUET_ENABLED
@@ -1459,6 +1460,8 @@ struct FileDataTableJob {
 	LocalVector<Column> columns;
 	LocalVector<Variant> cells;
 #endif
+	bool is_text = false; // A CSV or JSON file: `text_save` does the work (#919).
+	FileDataTableTextSave text_save;
 	bool write = false;
 	LocalVector<int32_t> order;
 	uint32_t next = 0;
@@ -1519,6 +1522,11 @@ Error FileDataTable::use_view(const Ref<DataTableView> &p_view) {
 		use_table(p_view->get_table());
 	}
 	view = p_view;
+	text_view = FileDataTableTextSave::can_page(view->get_path());
+	if (text_view) {
+		_note_view_file();
+		return view->set_keep_changes(true) == OK ? OK : _fail(ERR_UNAVAILABLE, vformat(TTR("\"%s\" can only be looked at."), view->get_path().get_file()));
+	}
 #ifdef MODULE_PARQUET_ENABLED
 	const String file = view->get_path();
 	if (!file.has_extension("parquet")) {
@@ -1641,10 +1649,23 @@ Error FileDataTable::_begin_job(bool p_write) {
 	if (job != nullptr) {
 		return _fail(ERR_BUSY, TTR("The table is still busy with the file."));
 	}
-#ifdef MODULE_PARQUET_ENABLED
 	if (_is_view_file_changed()) {
 		return _fail(ERR_FILE_CORRUPT, vformat(TTR("\"%s\" was changed by another program. Your changes are still here, the file was not written."), view->get_path().get_file()));
 	}
+	if (text_view) {
+		ERR_FAIL_COND_V(!p_write, ERR_UNAVAILABLE); // The columns of a text file have no types to count.
+		FileDataTableJob *text_job = memnew(FileDataTableJob);
+		text_job->write = true;
+		text_job->is_text = true;
+		const Error err = view->begin_save(text_job->order);
+		if (err != OK) {
+			memdelete(text_job);
+			return _fail(err, err == ERR_BUSY ? TTR("The table is still busy with the file.") : TTR("This file can only be looked at."));
+		}
+		job = text_job;
+		return OK;
+	}
+#ifdef MODULE_PARQUET_ENABLED
 	FileDataTableJob *started = memnew(FileDataTableJob);
 	started->write = p_write;
 	started->reader = ParquetReader::open(view->get_path());
@@ -1687,6 +1708,15 @@ Error FileDataTable::start_count(int p_column, Variant::Type p_type) {
 
 Error FileDataTable::start_save() {
 	const Error err = _begin_job(true);
+	if (err == OK && job->is_text) {
+		if (job->text_save.open(view.ptr(), job->order) != OK) {
+			const Error open_error = job->text_save.get_error();
+			const String why = job->text_save.get_error_message();
+			cancel_job();
+			return _fail(open_error, vformat(TTR("The file was not saved: %s"), why));
+		}
+		return OK;
+	}
 #ifdef MODULE_PARQUET_ENABLED
 	if (err == OK) {
 		TypedArray<DataLayoutColumn> fields;
@@ -1718,6 +1748,13 @@ Error FileDataTable::start_save() {
 
 // The next rows of the job; true at the end or after an error (job->error).
 bool FileDataTable::_work_job(uint64_t p_usec) {
+	if (job->is_text) {
+		const bool ended = job->text_save.work(p_usec);
+		if (job->text_save.get_error() != OK) {
+			job->fail(job->text_save.get_error(), vformat(TTR("The file was not saved: %s"), job->text_save.get_error_message()));
+		}
+		return ended;
+	}
 #ifdef MODULE_PARQUET_ENABLED
 	const uint64_t begin = OS::get_singleton()->get_ticks_usec();
 	const DataTableChanges &changes = view->get_changes();
@@ -1775,18 +1812,28 @@ bool FileDataTable::_work_job(uint64_t p_usec) {
 }
 
 void FileDataTable::_finish_save() {
-#ifdef MODULE_PARQUET_ENABLED
 	if (_is_view_file_changed()) {
 		job->fail(ERR_FILE_CORRUPT, vformat(TTR("\"%s\" was changed by another program. Your changes are still here, the file was not written."), view->get_path().get_file()));
 		return;
 	}
 	// Windows does not replace a file that is open.
-	job->reader.unref();
 	view->release_file();
-	const Error err = job->writer->close();
-	if (err != OK) {
-		job->fail(err, job->writer->get_result()->get_error_message());
+	Error err = ERR_UNAVAILABLE;
+	if (job->is_text) {
+		err = job->text_save.commit();
+		if (err != OK) {
+			job->fail(err, vformat(TTR("The file was not saved: %s"), job->text_save.get_error_message()));
+		}
 	}
+#ifdef MODULE_PARQUET_ENABLED
+	if (!job->is_text) {
+		job->reader.unref();
+		err = job->writer->close();
+		if (err != OK) {
+			job->fail(err, job->writer->get_result()->get_error_message());
+		}
+	}
+#endif
 	const Error reopened = view->end_save(err == OK, job->order);
 	if (err == OK) {
 		if (reopened != OK) {
@@ -1795,7 +1842,6 @@ void FileDataTable::_finish_save() {
 		}
 		_note_view_file();
 	}
-#endif
 }
 
 bool FileDataTable::work_job(uint64_t p_usec) {
@@ -1821,6 +1867,9 @@ bool FileDataTable::work_job(uint64_t p_usec) {
 }
 
 float FileDataTable::get_job_progress() const {
+	if (job != nullptr && job->is_text) {
+		return job->text_save.get_progress();
+	}
 	return job == nullptr || job->order.is_empty() ? 1.0f : float(double(job->next) / double(job->order.size()));
 }
 

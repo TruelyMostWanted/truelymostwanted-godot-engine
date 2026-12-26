@@ -56,16 +56,19 @@ class INIReader : public RefCounted {
 	// The header of the next record, read while the previous one ended.
 	bool has_pending = false;
 	String pending_label;
+	int pending_line = 0;
 	// Entries of a section that is not read are skipped.
 	bool skip_entries = false;
 	bool seen_section = false;
 	HashSet<String> labels;
 	Dictionary top_keys;
 	bool has_top_keys = false;
+	int top_line = 0;
 	bool top_warned = false;
 	bool single = false;
 	int record_count = 0;
 	String last_label;
+	int record_line = 0;
 
 	// What the fast path made of a line that holds only ASCII.
 	enum FastKind {
@@ -112,6 +115,8 @@ public:
 	bool read_entry(String &r_key, Variant &r_value);
 	// The file had no section: its one record is the top keys.
 	bool is_single() const { return single; }
+	// The first line of the record read last: its section, or the first key of a file without sections.
+	int get_record_line() const { return record_line; }
 
 	~INIReader();
 };
