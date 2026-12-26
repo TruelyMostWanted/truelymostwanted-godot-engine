@@ -125,7 +125,7 @@ public:
 	float get_playback_position();
 
 	void set_playing(bool p_enable);
-	// Emits `playing_changed` when "has a running, unpaused playback" changed.
+	// Emits `playing_changed` when "has a running, unpaused playback" changed, then the one of AudioStreamPlayerServer.
 	void update_playing_state();
 	bool is_active() const;
 

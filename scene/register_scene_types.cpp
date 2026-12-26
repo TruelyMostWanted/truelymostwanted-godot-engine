@@ -50,6 +50,7 @@
 #include "scene/audio/audio_mixer_server.h"
 #include "scene/audio/audio_speaker.h"
 #include "scene/audio/audio_stream_player.h"
+#include "scene/audio/audio_stream_player_server.h"
 #include "scene/audio/audio_waveform_data.h"
 #include "scene/debugger/scene_debugger.h"
 #include "scene/gui/achievement_item.h"
@@ -492,6 +493,7 @@ static TimeServer *time_server = nullptr;
 static SceneNotificationServer *scene_notification_server = nullptr;
 static StatisticsServer *statistics_server = nullptr;
 static AchievementsServer *achievements_server = nullptr;
+static AudioStreamPlayerServer *audio_stream_player_server = nullptr;
 static ToastServer *toast_server = nullptr;
 static ApplicationServer *application_server = nullptr;
 
@@ -1696,6 +1698,10 @@ void unregister_scene_types() {
 		memdelete(statistics_server);
 		statistics_server = nullptr;
 	}
+	if (audio_stream_player_server) {
+		memdelete(audio_stream_player_server);
+		audio_stream_player_server = nullptr;
+	}
 	if (application_server) {
 		memdelete(application_server);
 		application_server = nullptr;
@@ -1839,6 +1845,9 @@ void register_scene_singletons() {
 	achievements_server = memnew(AchievementsServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("AchievementsServer", AchievementsServer::get_singleton()));
 
+	GDREGISTER_ABSTRACT_CLASS(AudioStreamPlayerServer); // Fork: lists and finds the audio players of the game (#927).
+	audio_stream_player_server = memnew(AudioStreamPlayerServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("AudioStreamPlayerServer", AudioStreamPlayerServer::get_singleton()));
 	GDREGISTER_ABSTRACT_CLASS(ApplicationServer); // Fork: focus and background of the whole game (#944).
 	application_server = memnew(ApplicationServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("ApplicationServer", ApplicationServer::get_singleton()));

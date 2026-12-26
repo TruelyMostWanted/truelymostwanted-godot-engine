@@ -45,6 +45,7 @@ STATIC_ASSERT_INCOMPLETE_TYPE(class, RenderingServer);
 #include "core/profiling/profiling.h"
 #include "scene/animation/tween.h"
 #include "scene/audio/audio_stream_player.h"
+#include "scene/audio/audio_stream_player_server.h"
 #include "scene/debugger/scene_debugger.h"
 #include "scene/gui/control.h"
 #include "scene/main/achievements_server.h"
@@ -917,6 +918,7 @@ void SceneTree::finalize() {
 	_flush_ugc();
 
 	if (root) {
+		closing = true;
 		root->_set_tree(nullptr);
 		root->_propagate_after_exit_tree();
 		memdelete(root); //delete root
@@ -2043,7 +2045,35 @@ void SceneTree::play_theme_sound(const Ref<AudioStream> &p_stream) {
 	audio_stream_player->set_autoplay(true);
 	audio_stream_player->set_process_mode(Node::PROCESS_MODE_ALWAYS);
 	audio_stream_player->connect(SceneStringName(finished), callable_mp((Node *)audio_stream_player, &Node::queue_free));
+	AudioStreamPlayerServer::get_singleton()->ignore_player(audio_stream_player);
 	root->add_child(audio_stream_player);
+}
+
+Node *SceneTree::get_or_add_global_players() {
+	if (!root || !root->is_inside_tree() || Engine::get_singleton()->is_editor_hint() || Engine::get_singleton()->is_project_manager_hint()) {
+		return nullptr;
+	}
+	Node *global_players = ObjectDB::get_instance<Node>(global_players_id);
+	if (global_players && global_players->get_parent() == root) {
+		return global_players->is_inside_tree() ? global_players : nullptr;
+	}
+	const StringName name = SNAME("GlobalPlayers");
+	if (root->data.children.has(name)) {
+		return nullptr; // A node of the game has the name.
+	}
+	if (closing && root->data.blocked == 0) {
+		return nullptr; // The children have left the tree already.
+	}
+
+	global_players = memnew(Node);
+	global_players_id = global_players->get_instance_id();
+	global_players->set_process_mode(Node::PROCESS_MODE_ALWAYS); // The music goes on in the pause menu.
+	// `add_child()` refuses while the first scene enters the tree, but its `_ready()` may start music. As the first entry,
+	// the node is not visited twice by the loop that runs now, and it leaves the tree after the scenes.
+	root->data.children.insert(name, global_players, true);
+	// Internal at the back, so `get_child(0)` of root stays the same.
+	root->_add_child_nocheck(global_players, name, Node::INTERNAL_MODE_BACK);
+	return global_players;
 }
 
 RequiredResult<MultiplayerAPI> SceneTree::get_multiplayer(const NodePath &p_for_path) const {
@@ -2488,6 +2518,7 @@ SceneTree::~SceneTree() {
 		pending_new_scene_id = ObjectID();
 	}
 	if (root) {
+		closing = true;
 		root->_set_tree(nullptr);
 		root->_propagate_after_exit_tree();
 		memdelete(root);

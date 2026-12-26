@@ -11,3 +11,4 @@ editor/icons/TexturePath2D.svg	picture	2d-artist	made here, after MOCKUP #1484	o
 editor/icons/TexturePath3D.svg	picture	2d-artist	made here, after MOCKUP #1484	own (MIT, as the engine)
 editor/icons/AudioSpectrumTexture.svg	picture	ui-ux-designer	made here, in #1993	own (MIT, as the engine)
 editor/icons/CollisionChunk3D.svg	picture	2d-artist	made here: the cube of CollisionShape3D.svg with filled faces (decision row of #961)	own (MIT, as the engine)
+editor/icons/SimulateBackground.svg	picture	ui-ux-designer	made here (#1802)	own (MIT, as the engine)
