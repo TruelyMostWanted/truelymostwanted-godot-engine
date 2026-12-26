@@ -104,6 +104,30 @@ Ref<DataResult> DataFormat::take_values(const Variant &p_values, bool p_needs_co
 	return Ref<DataResult>();
 }
 
+// `assign()` gives no result, and the size says nothing when the target had as many values before: an empty container of the
+// same type tells whether the values fit.
+bool DataFormat::assign_list(Array p_target, const Array &p_values) {
+	Array checked;
+	checked.set_typed(p_target.get_element_type());
+	checked.assign(p_values);
+	if (checked.size() != p_values.size()) {
+		return false;
+	}
+	p_target.assign(checked);
+	return true;
+}
+
+bool DataFormat::assign_dictionary(Dictionary p_target, const Dictionary &p_values) {
+	Dictionary checked;
+	checked.set_typed(p_target.get_key_type(), p_target.get_value_type());
+	checked.assign(p_values);
+	if (checked.size() != p_values.size()) {
+		return false;
+	}
+	p_target.assign(checked);
+	return true;
+}
+
 Ref<DataResult> DataFormat::copy_values(DataJob &r_job, const Variant &p_value) {
 	return copy_deep(p_value, r_job.values);
 }
@@ -124,8 +148,7 @@ Ref<DataResult> DataFormat::fill_target(const DataJob &p_job) {
 		if (list.is_read_only()) {
 			return _error(ERR_INVALID_PARAMETER, "The target list is read-only.");
 		}
-		list.assign(built); // A typed list checks every value first and stays as it was if one does not fit.
-		return list.size() == built.size() ? Ref<DataResult>() : _error(ERR_INVALID_DATA, "A value does not fit the type of the target list.");
+		return assign_list(list, built) ? Ref<DataResult>() : _error(ERR_INVALID_DATA, "A value does not fit the type of the target list.");
 	}
 	if (built.size() != 1) {
 		return _error(ERR_INVALID_DATA, vformat("The target takes one value, the file has %d.", built.size()));
@@ -136,8 +159,7 @@ Ref<DataResult> DataFormat::fill_target(const DataJob &p_job) {
 		if (dictionary.is_read_only()) {
 			return _error(ERR_INVALID_PARAMETER, "The target dictionary is read-only.");
 		}
-		dictionary.assign(source);
-		return dictionary.size() == source.size() ? Ref<DataResult>() : _error(ERR_INVALID_DATA, "A value does not fit the type of the target dictionary.");
+		return assign_dictionary(dictionary, source) ? Ref<DataResult>() : _error(ERR_INVALID_DATA, "A value does not fit the type of the target dictionary.");
 	}
 	return DataMapper::get_singleton()->try_from_values_into(built[0], p_job.target);
 }
@@ -157,6 +179,21 @@ Ref<DataResult> DataFormat::commit_write(const DataJob &p_job) {
 		replaced += (replaced.is_empty() ? "\"" : ", \"") + file.path + "\"";
 	}
 	return Ref<DataResult>();
+}
+
+void DataBuiltObjects::add(const Variant &p_value) {
+	const Object *object = p_value.get_validated_object();
+	if (object && !object->is_ref_counted()) {
+		ids.push_back(object->get_instance_id());
+	}
+}
+
+DataBuiltObjects::~DataBuiltObjects() {
+	for (const ObjectID &id : ids) {
+		if (Object *object = ObjectDB::get_instance(id)) {
+			memdelete(object);
+		}
+	}
 }
 
 // The requests.

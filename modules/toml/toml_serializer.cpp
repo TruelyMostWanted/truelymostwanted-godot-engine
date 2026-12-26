@@ -413,6 +413,8 @@ class TOMLDataFormat : public DataFormat {
 	Ref<TOMLOptions> options; // A copy: the game may change its own while the request runs.
 	Variant type; // Load: an empty list or dictionary typed like the target, null for an object.
 	TOMLRead source; // Load: only the lines, for errors.
+	bool has_converter = false; // Load: it may return an object that belongs to the game.
+	DataBuiltObjects built_objects; // Load.
 	HashMap<String, int> warnings; // Load: of all records, with the number of records.
 	Ref<DataLayout> layout; // Save: written next to the data.
 	Ref<TOMLWriter> writer;
@@ -439,16 +441,8 @@ class TOMLDataFormat : public DataFormat {
 public:
 	// Nodes and classes with a converter are built on the main thread.
 	bool can_build_on_worker() const {
-		Variant script;
-		StringName class_name;
-		if (type.get_type() == Variant::ARRAY) {
-			script = Array(type).get_typed_script();
-			class_name = Array(type).get_typed_class_name();
-		} else if (type.get_type() == Variant::DICTIONARY) {
-			script = Dictionary(type).get_typed_value_script();
-			class_name = Dictionary(type).get_typed_value_class_name();
-		}
-		return options->is_build_on_worker() && !ClassDB::is_parent_class(class_name, SNAME("Node")) && !DataMapper::get_singleton()->has_converter(script.get_type() == Variant::OBJECT ? script : Variant(class_name));
+		const StringName class_name = type.get_type() == Variant::ARRAY ? Array(type).get_typed_class_name() : (type.get_type() == Variant::DICTIONARY ? Dictionary(type).get_typed_value_class_name() : StringName());
+		return options->is_build_on_worker() && !ClassDB::is_parent_class(class_name, SNAME("Node")) && !has_converter;
 	}
 
 	virtual Ref<DataResult> read_block(const DataJob &p_job, uint64_t p_max_bytes, DataBlock &r_block, bool &r_last) override {
@@ -512,6 +506,9 @@ public:
 			}
 			r_object = objects[0];
 		}
+		if (!has_converter) {
+			built_objects.add(is_list || Dictionary(r_object).is_empty() ? r_object : Dictionary(r_object).get_value_at_index(0));
+		}
 		return Ref<DataResult>();
 	}
 
@@ -530,7 +527,11 @@ public:
 			built.push_back(merged);
 		}
 		const Ref<DataResult> filled = DataFormat::fill_target(p_job);
-		return filled.is_valid() ? filled : DataResult::create(Variant(), OK, String(), 0, 0, String(), _get_warnings());
+		if (filled.is_valid()) {
+			return filled;
+		}
+		built_objects.keep();
+		return DataResult::create(Variant(), OK, String(), 0, 0, String(), _get_warnings());
 	}
 
 	virtual Ref<DataResult> copy_values(DataJob &r_job, const Variant &p_value) override {
@@ -570,15 +571,22 @@ public:
 
 	explicit TOMLDataFormat(const Ref<TOMLOptions> &p_options, const Variant &p_target = Variant()) {
 		options = Ref<TOMLOptions>(TOMLOptions::resolve(p_options)->duplicate_deep(RESOURCE_DEEP_DUPLICATE_ALL));
+		Variant script;
+		StringName class_name;
 		if (p_target.get_type() == Variant::ARRAY) {
 			Array list = Array(p_target).duplicate();
 			list.clear();
 			type = list;
+			script = list.get_typed_script();
+			class_name = list.get_typed_class_name();
 		} else if (p_target.get_type() == Variant::DICTIONARY) {
 			Dictionary dictionary = Dictionary(p_target).duplicate();
 			dictionary.clear();
 			type = dictionary;
+			script = dictionary.get_typed_value_script();
+			class_name = dictionary.get_typed_value_class_name();
 		}
+		has_converter = DataMapper::get_singleton()->has_converter(script.get_type() == Variant::OBJECT ? script : Variant(class_name));
 	}
 };
 

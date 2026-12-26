@@ -330,7 +330,7 @@
 			A [method sort] or [method filter] reads the file. The page table shows the rows of the previous view until the scan ends; edits return [constant @GlobalScope.ERR_BUSY].
 		</constant>
 		<constant name="STATE_ERROR" value="4" enum="State">
-			The indexing failed (a broken row, a file that ends in the middle of a row, a read error). The rows read before stay in [method get_table] and can be paged. The view takes no sort, filter, edit or save; call [method close].
+			The indexing failed (a broken row, a [code]null[/code] or another value that is no object between the rows of a JSON file, a file that ends in the middle of a row, a read error). The rows read before stay in [method get_table] and can be paged. The view takes no sort, filter, edit or save; call [method close].
 		</constant>
 		<constant name="FILTER_ALL_COLUMNS" value="-1">
 			The column of [method filter] that searches every column.

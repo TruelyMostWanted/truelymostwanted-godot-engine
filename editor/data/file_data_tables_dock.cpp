@@ -1555,6 +1555,7 @@ void FileDataTablesDock::save_binary_files() {
 		const String error = _save_binary(file);
 		if (!error.is_empty()) {
 			_set_message(vformat(TTR("Could not save %s: %s"), _get_path(file).get_file(), error));
+			_print_save_error(file, vformat(TTR("\"%s\" was not saved: %s"), _get_path(file), error));
 			continue; // The edits stay; the next save tries again.
 		}
 		if (EditorFileSystem::get_singleton()) {
@@ -1562,6 +1563,16 @@ void FileDataTablesDock::save_binary_files() {
 		}
 	}
 	_queue_update();
+}
+
+void FileDataTablesDock::save_all() {
+	if (EditorDataDocument::is_quitting()) {
+		return; // Quitting without saving drops the pending changes.
+	}
+	EditorDataDocument::save_all();
+	if (singleton) {
+		singleton->save_binary_files();
+	}
 }
 
 PackedStringArray FileDataTablesDock::get_unsaved_binary_paths() const {
@@ -3249,7 +3260,9 @@ void FileDataTablesDock::_save_paged(OpenFile &p_file) {
 	table->cancel_job(); // Counting for a new type.
 	p_file.paged_alert = String();
 	if (_is_binary_changed_on_disk(p_file)) {
-		return; // The red bar says so.
+		// The red bar says so too.
+		_print_save_error(p_file, vformat(TTR("\"%s\" was not saved: %s"), _get_path(p_file), TTR("it changed on disk since it was read.")));
+		return;
 	}
 	if (p_file.view->is_loading()) {
 		p_file.view->cancel(); // A sort or filter: the rows go back to the one before.
@@ -3262,7 +3275,15 @@ void FileDataTablesDock::_save_paged(OpenFile &p_file) {
 	}
 }
 
-void FileDataTablesDock::_paged_job_done(OpenFile &p_file) {
+// The red bar names a failed Save. Nobody sees it while another file or no dock is shown, or once the editor closes: then it
+// is an error in the output, as `EditorDataDocument::show_save_error()` prints it.
+void FileDataTablesDock::_print_save_error(const OpenFile &p_file, const String &p_message, bool p_always) const {
+	if (p_always || EditorDataDocument::is_quitting() || !is_visible_in_tree() || _get_file() != &p_file) {
+		ERR_PRINT(p_message);
+	}
+}
+
+void FileDataTablesDock::_paged_job_done(OpenFile &p_file, bool p_always_report) {
 	const Ref<FileDataTable> table = _get_paged_table(p_file);
 	const String path = _get_path(p_file);
 	const String reason = table->get_last_error_message().trim_prefix(vformat("Writing \"%s\": ", path)).trim_prefix(vformat("Reading \"%s\": ", path));
@@ -3290,7 +3311,11 @@ void FileDataTablesDock::_paged_job_done(OpenFile &p_file) {
 	if (err != OK) {
 		if (p_file.view->get_state() == DataTableView::STATE_CLOSED) {
 			_open_paged(p_file); // Written, but not readable: the bar says why.
-		} else if (!_is_binary_changed_on_disk(p_file)) {
+			_print_save_error(p_file, vformat(TTR("\"%s\" was saved, but cannot be read again: %s"), path, reason), p_always_report);
+			return;
+		}
+		_print_save_error(p_file, vformat(TTR("\"%s\" was not saved: %s"), path, reason.ends_with(".") ? reason : reason + "."), p_always_report);
+		if (!_is_binary_changed_on_disk(p_file)) {
 			p_file.paged_alert = vformat(TTR("%s was not saved: %s The old file is still there, and so are your changes."), path.get_file(), reason.ends_with(".") ? reason : reason + ".");
 		}
 		return;
@@ -3338,7 +3363,7 @@ void FileDataTablesDock::finish_saves() {
 		if (_is_job_running(file) && file.job_saves) {
 			while (!_get_paged_table(file)->work_job(UINT64_MAX)) {
 			}
-			_paged_job_done(file);
+			_paged_job_done(file, true); // The game or the end follows at once.
 		}
 	}
 }
@@ -4140,11 +4165,7 @@ String FileDataTablesDockPlugin::get_unsaved_status(const String &p_for_scene) c
 }
 
 void FileDataTablesDockPlugin::save_external_data() {
-	if (EditorDataDocument::is_quitting()) {
-		return; // Quitting without saving drops the pending changes.
-	}
-	EditorDataDocument::save_all();
-	dock->save_binary_files();
+	FileDataTablesDock::save_all();
 }
 
 bool FileDataTablesDockPlugin::build() {

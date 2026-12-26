@@ -43,6 +43,7 @@
 #include "core/object/message_queue.h"
 #include "core/os/os.h"
 #include "scene/main/load_request_data.h"
+#include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
 #include "tests/core/io/test_failed_saves.h"
 #include "tests/test_macros.h"
@@ -1046,6 +1047,49 @@ TEST_CASE("[INI] Text with one record is one object with a type and plain dictio
 		REQUIRE(record.get_type() == Variant::DICTIONARY);
 		CHECK(Dictionary(record)["id"] == "7");
 	}
+}
+
+TEST_CASE("[SceneTree][INI] Request: nodes of a load that is canceled or fails are freed (REQ-18, REQ-19)") {
+	const String path = TestUtils::get_temp_path("request_nodes.ini");
+	String records = "";
+	for (int idx = 0; idx < 20000; idx++) {
+		records += vformat("[%d]\nprocess_priority=1\n", idx);
+	}
+	const Dictionary by_name(Dictionary(), Variant::STRING, StringName(), Variant(), Variant::OBJECT, "Node", Variant());
+	_set_request_mode(0); // The first frames do a part of the work, for certain.
+	int before = 0;
+	for (int round = 0; round < 2; round++) { // The first round fills the caches.
+		before = ObjectDB::get_object_count();
+		TypedArray<Node> nodes;
+		TestFailedSaves::store_text(path, records);
+		Ref<LoadRequest> request = INIDeserializer::request_deserialize_from_file_into(path, nodes);
+		request->set_frame_budget_msec(1);
+		for (int frame = 0; frame < 100 && request->get_completed_count() == 0; frame++) {
+			_frame();
+		}
+		CHECK(request->is_running());
+		CHECK(request->get_completed_count() > 0);
+		request->cancel();
+		_frame();
+
+		ERR_PRINT_OFF;
+		TestFailedSaves::store_text(path, records + "[x]\nprocess_priority=x\n");
+		request = INIDeserializer::request_deserialize_from_file_into(path, nodes);
+		CHECK(_wait(request));
+		CHECK(request->get_error() == ERR_INVALID_DATA);
+		TestFailedSaves::store_text(path, "[a]\nprocess_priority=1\n[b]\nprocess_priority=x\n");
+		request = INIDeserializer::request_deserialize_from_file_into(path, by_name);
+		CHECK(_wait(request));
+		CHECK(request->get_error() == ERR_INVALID_DATA);
+		ERR_PRINT_ON;
+		request.unref();
+		_frame();
+		CHECK(nodes.is_empty());
+		CHECK(by_name.is_empty());
+	}
+	CHECK(ObjectDB::get_object_count() == before);
+	_set_request_mode(1);
+	DirAccess::remove_absolute(path);
 }
 
 } // namespace TestINI

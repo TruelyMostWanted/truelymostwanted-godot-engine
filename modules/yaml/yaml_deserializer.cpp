@@ -283,8 +283,7 @@ Ref<DataResult> YAMLDeserializer::_deserialize(const String *p_path, const Strin
 			if (target.is_read_only()) {
 				return DataResult::create(Variant(), ERR_INVALID_PARAMETER, "The target list is read-only.");
 			}
-			target.assign(objects);
-			if (target.size() != objects.size()) {
+			if (!DataFormat::assign_list(target, objects)) {
 				return DataResult::create(Variant(), ERR_INVALID_DATA, "A value does not fit the type of the target list.");
 			}
 			builder.keep_objects();

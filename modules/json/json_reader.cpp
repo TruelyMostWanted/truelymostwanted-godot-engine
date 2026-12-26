@@ -1053,6 +1053,7 @@ int JSONReader::read_row_entries(LocalVector<RowEntry> &r_entries, Variant &r_ot
 	if (!_skip_space()) {
 		return 0;
 	}
+	record_line = window.line;
 	if (_peek() == '{') {
 		if (!_parse_row_object(r_entries, r_texts)) {
 			return 0;

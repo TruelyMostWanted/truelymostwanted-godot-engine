@@ -1350,4 +1350,39 @@ TEST_CASE("[YAMLWriter] A save that fails leaves the old file as it was") {
 	});
 }
 
+// A converter that returns an object of another class.
+inline Variant wrong_from_values(const Variant &p_values) {
+	return Ref<RefCounted>(memnew(RefCounted));
+}
+
+TEST_CASE("[SceneTree][YAML] A converter of another class fails and leaves the target, also with as many values as before (REQ-19)") {
+	register_test_classes();
+	const String path = TestUtils::get_temp_path("wrong_class.yaml");
+	DataMapper *mapper = DataMapper::get_singleton();
+	REQUIRE(mapper->register_converter("YamlTestItem", callable_mp_static(&shared_to_values), callable_mp_static(&wrong_from_values)) == OK);
+	const Ref<YamlTestItem> old = memnew(YamlTestItem);
+	TypedArray<YamlTestItem> list;
+	list.push_back(old);
+	TypedDictionary<String, YamlTestItem> by_name;
+	by_name["a"] = old;
+	ERR_PRINT_OFF;
+	TestFailedSaves::store_text(path, "- price: 1\n");
+	CHECK(YAMLDeserializer::try_deserialize_from_file_into(path, list)->get_error() == ERR_INVALID_DATA);
+	Ref<LoadRequest> request = YAMLDeserializer::request_deserialize_from_file_into(path, list);
+	wait_for_request(request);
+	CHECK(request->get_error() == ERR_INVALID_DATA);
+	TestFailedSaves::store_text(path, "a:\n  price: 1\n");
+	CHECK(YAMLDeserializer::try_deserialize_from_file_into(path, by_name)->get_error() == ERR_INVALID_DATA);
+	request = YAMLDeserializer::request_deserialize_from_file_into(path, by_name);
+	wait_for_request(request);
+	CHECK(request->get_error() == ERR_INVALID_DATA);
+	ERR_PRINT_ON;
+	CHECK(mapper->unregister_converter("YamlTestItem"));
+	REQUIRE(list.size() == 1);
+	CHECK(list[0] == Variant(old));
+	REQUIRE(by_name.size() == 1);
+	CHECK(by_name["a"] == Variant(old));
+	DirAccess::remove_absolute(path);
+}
+
 } // namespace TestYAMLModule

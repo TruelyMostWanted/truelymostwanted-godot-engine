@@ -63,6 +63,7 @@
 #include "editor/data/data_serialize_menu_plugin.h" // Truely (#868).
 #include "editor/data/editor_data_document.h" // Truely (#871).
 #include "editor/data/editor_data_format.h"
+#include "editor/data/file_data_tables_dock.h"
 #include "editor/data/localization_catalog_editor_plugin.h" // Truely (#403).
 #include "editor/debugger/debugger_editor_plugin.h"
 #include "editor/debugger/editor_debugger_node.h"
@@ -2777,7 +2778,7 @@ void EditorNode::_save_all_scenes() {
 		}
 	}
 	save_default_environment();
-	EditorDataDocument::save_all(); // Truely (#871 U10): data files open only in a dock, also when no scene is unsaved.
+	FileDataTablesDock::save_all(); // Truely (#871 U10): data files open only in a dock, also when no scene is unsaved.
 
 	if (!scenes_to_save_as.is_empty()) {
 		_proceed_save_asing_scene_tabs();

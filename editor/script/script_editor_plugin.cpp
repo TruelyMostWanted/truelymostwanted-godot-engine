@@ -48,6 +48,7 @@
 #include "editor/data/editor_data_document.h"
 #include "editor/data/editor_data_format.h"
 #include "editor/data/editor_data_formats.h"
+#include "editor/data/file_data_tables_dock.h"
 #include "editor/data/large_file_notice.h"
 #include "editor/debugger/editor_debugger_node.h"
 #include "editor/debugger/script_editor_debugger.h"
@@ -3046,7 +3047,7 @@ void DocumentEditorContainer::save_all_scripts() {
 	if (!scenes_to_save.is_empty()) {
 		EditorNode::get_singleton()->save_scene_list(scenes_to_save);
 	}
-	EditorDataDocument::save_all(); // Truely (#871 U10): data files open only in a dock.
+	FileDataTablesDock::save_all(); // Truely (#871 U10): data files open only in a dock.
 
 	_update_filenames();
 }

@@ -49,6 +49,8 @@
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/os/os.h"
+#include "core/os/thread.h"
+#include "core/templates/safe_refcount.h"
 #include "core/variant/typed_dictionary.h"
 #include "core/variant/variant_internal.h"
 #include "scene/main/load_request_data.h"
@@ -297,6 +299,13 @@ public:
 	DateTime get_start_at() const { return start_at; }
 
 	void append_tag(const String &p_tag) { VariantInternal::get_string_array(&tags)->push_back(p_tag); }
+
+	static inline SafeNumeric<int> made_on_worker{ 0 };
+	CsvReward() {
+		if (!Thread::is_main_thread()) {
+			made_on_worker.increment();
+		}
+	}
 };
 
 class CsvQuest : public RefCounted {
@@ -1611,6 +1620,63 @@ TEST_CASE("[SceneTree][CSV] Request: typed empty cells keep their type, flat, in
 	DirAccess::remove_absolute(flat_path);
 	DirAccess::remove_absolute(holder_path);
 	DirAccess::remove_absolute(TestUtils::get_temp_path("csv_request_empty_lists.items.csv"));
+}
+
+static Variant _wrong_to_values(const Variant &p_object) {
+	return Dictionary();
+}
+
+// A converter that returns an object of another class.
+inline Variant wrong_from_values(const Variant &p_values) {
+	return Ref<RefCounted>(memnew(RefCounted));
+}
+
+TEST_CASE("[SceneTree][CSV] A converter of another class fails and leaves the target, also with as many values as before (REQ-19)") {
+	_register_test_classes();
+	const String path = TestUtils::get_temp_path("wrong_class.csv");
+	DataMapper *mapper = DataMapper::get_singleton();
+	REQUIRE(mapper->register_converter("CsvItem", callable_mp_static(&_wrong_to_values), callable_mp_static(&wrong_from_values)) == OK);
+	const Ref<CsvItem> old = memnew(CsvItem);
+	TypedArray<CsvItem> list;
+	list.push_back(old);
+	TypedDictionary<String, CsvItem> by_name;
+	by_name["a"] = old;
+	Ref<CSVOptions> keyed;
+	keyed.instantiate();
+	keyed->set_key("item_name");
+	ERR_PRINT_OFF;
+	TestFailedSaves::store_text(path, "item_name,power\na,1\n");
+	CHECK(CSVDeserializer::try_deserialize_from_file_into(path, list)->get_error() == ERR_INVALID_DATA);
+	Ref<LoadRequest> request = CSVDeserializer::request_deserialize_from_file_into(path, list);
+	_wait_for_request(request);
+	CHECK(request->get_error() == ERR_INVALID_DATA);
+	TestFailedSaves::store_text(path, "item_name,power\na,1\n");
+	CHECK(CSVDeserializer::try_deserialize_from_file_into(path, by_name, keyed)->get_error() == ERR_INVALID_DATA);
+	request = CSVDeserializer::request_deserialize_from_file_into(path, by_name, keyed);
+	_wait_for_request(request);
+	CHECK(request->get_error() == ERR_INVALID_DATA);
+	ERR_PRINT_ON;
+	CHECK(mapper->unregister_converter("CsvItem"));
+	REQUIRE(list.size() == 1);
+	CHECK(list[0] == Variant(old));
+	REQUIRE(by_name.size() == 1);
+	CHECK(by_name["a"] == Variant(old));
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[SceneTree][CSV] Request: objects inside a record are made on the main thread only (REQ-12)") {
+	_register_test_classes();
+	const String path = TestUtils::get_temp_path("csv_request_inner_class.csv");
+	TestFailedSaves::store_text(path, "reward.gold,reward.tags\n1,\n");
+	CsvReward::made_on_worker.set(0);
+	TypedArray<CsvQuest> quests;
+	const Ref<LoadRequest> request = CSVDeserializer::request_deserialize_from_file_into(path, quests);
+	_wait_for_request(request);
+	CHECK(request->is_finished());
+	CHECK(CsvReward::made_on_worker.get() == 0);
+	REQUIRE(quests.size() == 1);
+	CHECK(Ref<CsvQuest>(quests[0])->get_reward()->get_gold() == 1);
+	DirAccess::remove_absolute(path);
 }
 
 } // namespace TestCSV

@@ -358,7 +358,8 @@ private:
 	void _paged_column_menu_id_pressed(int p_id);
 	void _retype_paged_column();
 	void _save_paged(OpenFile &p_file);
-	void _paged_job_done(OpenFile &p_file);
+	void _print_save_error(const OpenFile &p_file, const String &p_message, bool p_always = false) const;
+	void _paged_job_done(OpenFile &p_file, bool p_always_report = false);
 	void _cancel_paged_job();
 	void _view_progressed(float p_progress);
 	void _update_page_bar();
@@ -513,6 +514,8 @@ public:
 	void edit_paged(const Ref<Resource> &p_file);
 	// Writes the binary files with edits (Ctrl+S, Save All); a file that cannot be written keeps its edits and says why.
 	void save_binary_files();
+	// Save All (#871 U10): every data file open in a dock, also those above. Nothing while the editor quits without saving.
+	static void save_all();
 	PackedStringArray get_unsaved_binary_paths() const;
 	// Signals of the FileSystem dock. A moved file comes here before or after its resource gets the new path.
 	void file_removed(const String &p_file);

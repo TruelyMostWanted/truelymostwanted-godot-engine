@@ -590,6 +590,89 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] REQ-20: A cancelled save of a
 	CHECK(String(large.table()->get_cell(1, 2)) == "99"); // Text in the CSV: the column has cells such as `0024999`.
 }
 
+// The errors printed while it is alive.
+struct ErrorCollector {
+	Vector<String> errors;
+	ErrorHandlerList handler;
+
+	static void collect(void *p_self, const char *, const char *, int, const char *p_error, const char *, bool, ErrorHandlerType) {
+		static_cast<ErrorCollector *>(p_self)->errors.push_back(String::utf8(p_error));
+	}
+	ErrorCollector() {
+		handler.errfunc = collect;
+		handler.userdata = this;
+		add_error_handler(&handler);
+		ERR_PRINT_OFF;
+	}
+	~ErrorCollector() {
+		ERR_PRINT_ON;
+		remove_error_handler(&handler);
+	}
+};
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] REQ-24: A short row whose only cell is cleared stays a row") {
+	String text = "a,b\nx\n";
+	for (int i = 1; i < LargeTextDock::ROWS; i++) {
+		text += vformat("Item %d of the large table in the shop,%d\n", i, i);
+	}
+	const LargeTextDock large("tables_dock_short_row.csv", text);
+	large.finish();
+	const int rows = large.view()->get_source_row_count();
+	CHECK(rows == LargeTextDock::ROWS);
+	large.press("Edit Mode");
+	large.edit_cell(0, 0, Variant());
+	large.save();
+	large.finish();
+	CHECK(FileAccess::get_file_as_string(large.path).begins_with("a,b\n\"\"\nItem 1 "));
+	CHECK(large.view()->get_source_row_count() == rows);
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] REQ-21: A save that fails before a run or behind a hidden dock is an error with the file and the reason") {
+	const LargeTextDock large("tables_dock_failed.csv", String("\n").join(LargeTextDock::make_lines(false)) + "\n");
+	large.finish();
+	large.press("Edit Mode");
+	large.edit_cell(1, 2, 99);
+	const String wanted = vformat("\"%s\" was not saved: ", large.path);
+	const String blocked = large.path + ".tmp";
+
+	// Nobody sees the red bar.
+	REQUIRE(DirAccess::make_dir_absolute(blocked) == OK);
+	large.dock->hide();
+	{
+		const ErrorCollector console;
+		large.dock->save_binary_files();
+		CHECK_MESSAGE(String("\n").join(console.errors).contains(wanted), String("\n").join(console.errors));
+	}
+	large.dock->show();
+	DirAccess::remove_absolute(blocked);
+
+	// The game starts while the save runs, and another program has changed the file.
+	large.dock->set_first_job_usec(0);
+	large.dock->save_binary_files();
+	REQUIRE(FileAccess::exists(blocked));
+	large.write("id,name,price\n");
+	{
+		const ErrorCollector console;
+		large.dock->finish_saves();
+		CHECK_MESSAGE(String("\n").join(console.errors).contains(wanted), String("\n").join(console.errors));
+	}
+	CHECK(FileAccess::get_file_as_string(large.path) == "id,name,price\n");
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] REQ-24: Save All also saves a file shown in pages") {
+	const LargeTextDock large("tables_dock_save_all.csv", String("\n").join(LargeTextDock::make_lines(false)) + "\n");
+	REQUIRE(FileDataTablesDock::get_singleton() == large.dock);
+	large.finish();
+	large.press("Edit Mode");
+	large.edit_cell(1, 1, "Saved by Save All");
+	FileDataTablesDock::save_all();
+	while (!large.dock->work_jobs(100000)) {
+	}
+	LargeTextDock::flush();
+	CHECK(FileAccess::get_file_as_string(large.path).contains("Saved by Save All"));
+	CHECK(large.dock->get_unsaved_binary_paths().is_empty());
+}
+
 } // namespace TestFileDataTablesEdits
 
 #endif // MODULE_JSON_ENABLED && MODULE_CSV_ENABLED && MODULE_INI_ENABLED && MODULE_XML_ENABLED

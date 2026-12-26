@@ -436,4 +436,17 @@ TEST_CASE("[JSONReader][RowCursor] A number outside float warns once, also when 
 	CHECK(entries[1].value == Variant(String("2e200").to_float()));
 }
 
+TEST_CASE("[JSONReader][RowCursor] REQ-28: A null between the rows is an error with its line, not the end") {
+	const JSONRowFile file("[{\"a\":1},\nnull,\n{\"a\":2}]");
+	Ref<DataTableReader> reader;
+	reader.instantiate();
+	REQUIRE(reader->open(file.path) == OK);
+	CHECK(reader->read_row().size() == 1);
+	CHECK_FALSE(reader->is_eof());
+	ERR_PRINT_OFF;
+	CHECK(reader->read_row().is_empty());
+	ERR_PRINT_ON;
+	CHECK_MESSAGE(reader->get_error_message().contains("Line 2: row 2 is null, not an object."), reader->get_error_message());
+}
+
 } // namespace TestJSONRowCursor

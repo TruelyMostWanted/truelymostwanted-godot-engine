@@ -356,7 +356,7 @@ bool FileDataTableTextSave::_write_csv_line(const HashMap<int, DataTableChanges:
 			line[edit.key] = _quoted(text, separator).utf8();
 		}
 	}
-	if (names.size() == 1 && line[0].length() == 0) {
+	if (line.size() == 1 && line[0].length() == 0) { // Also a short row of a file with more columns.
 		line[0] = "\"\""; // An empty line is no row.
 	}
 	for (uint32_t i = 0; i < line.size(); i++) {

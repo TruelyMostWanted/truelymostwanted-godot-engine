@@ -1838,6 +1838,10 @@ Variant DataMapper::_from_plain(const Variant &p_values, const TypeSpec &p_spec,
 					return Variant();
 				}
 				out.push_back(converted);
+				if (out.size() == i) { // An object of another class, from a converter.
+					p_context.fail(ERR_INVALID_DATA, "The value does not fit the type of the list.", _index_path(p_path, i));
+					return Variant();
+				}
 			}
 			return out;
 		}
@@ -1865,7 +1869,10 @@ Variant DataMapper::_from_plain(const Variant &p_values, const TypeSpec &p_spec,
 				if (p_context.failed()) {
 					return Variant();
 				}
-				out[converted_key] = converted;
+				if (!out.set(converted_key, converted)) { // An object of another class, from a converter.
+					p_context.fail(ERR_INVALID_DATA, "The value does not fit the type of the dictionary.", key_path);
+					return Variant();
+				}
 			}
 			return out;
 		}

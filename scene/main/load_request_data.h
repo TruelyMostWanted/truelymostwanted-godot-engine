@@ -77,6 +77,10 @@ protected:
 	static Ref<DataResult> take_values(const Variant &p_values, bool p_needs_copy, Variant &r_values);
 
 public:
+	// Fills a typed list or dictionary at once. False: a value does not fit its type, the target stays as it was.
+	static bool assign_list(Array p_target, const Array &p_values);
+	static bool assign_dictionary(Dictionary p_target, const Dictionary &p_values);
+
 	// Save, inside the call: copies the value to `r_job.values`. May fill `files` and `records_total`.
 	virtual Ref<DataResult> copy_values(DataJob &r_job, const Variant &p_value);
 	// Load, worker: the next plain values, about `p_max_bytes` of the file. Closes the file with the last block.
@@ -91,6 +95,16 @@ public:
 	// Save, worker, the last step, not canceled any more. The default replaces the files, a database commits.
 	virtual Ref<DataResult> commit_write(const DataJob &p_job);
 	virtual ~DataFormat() {}
+};
+
+// The objects without a reference count (nodes) that a load has built. They are freed with it, unless the target took them.
+class DataBuiltObjects {
+	LocalVector<ObjectID> ids;
+
+public:
+	void add(const Variant &p_value); // Values without such an object are ignored.
+	void keep() { ids.clear(); }
+	~DataBuiltObjects();
 };
 
 // Runs the data requests: the worker tasks, the order of the requests on one file, the end at quit.

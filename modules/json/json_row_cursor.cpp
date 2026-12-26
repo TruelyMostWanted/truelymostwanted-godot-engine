@@ -134,13 +134,14 @@ class JSONRowCursor : public DataTableRowCursor {
 	Error _fetch(DataTableCodecContext &r_context) {
 		pending_row = false;
 		if (held) {
-			pending = row < held_rows.size() ? held_rows[row] : Variant();
+			pending_end = row >= held_rows.size();
+			pending = pending_end ? Variant() : held_rows[row];
 		} else {
 			_note_place();
 			const int kind = reader->read_row_entries(pending_entries, pending, &pending_texts);
 			pending_row = kind == 1;
-			if (kind == 0 || (kind == 2 && pending.get_type() == Variant::NIL)) {
-				pending = Variant();
+			pending_end = kind == 0; // A null between the rows is no end: read_row() names its line.
+			if (pending_end) {
 				if (!reader->get_result()->is_ok()) {
 					const int line = reader->get_result()->get_error_line();
 					const String message = reader->get_result()->get_error_message();
@@ -149,7 +150,6 @@ class JSONRowCursor : public DataTableRowCursor {
 				}
 			}
 		}
-		pending_end = !pending_row && pending.get_type() == Variant::NIL;
 		has_pending = true;
 		return OK;
 	}
@@ -280,7 +280,8 @@ public:
 		has_pending = false;
 		pending = Variant();
 		if (record.get_type() != Variant::DICTIONARY) {
-			r_context.error = vformat("Row %d is not an object.", row + 1);
+			const String what = record.get_type() == Variant::NIL ? "is null, not an object." : "is not an object.";
+			r_context.error = held ? vformat("Row %d %s", row + 1, what) : vformat("Line %d: row %d %s", reader->get_record_line(), row + 1, what);
 			return ERR_INVALID_DATA;
 		}
 		r_sink.add_row();

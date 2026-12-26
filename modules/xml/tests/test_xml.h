@@ -44,6 +44,7 @@
 #include "core/object/message_queue.h"
 #include "core/os/os.h"
 #include "scene/main/load_request_data.h"
+#include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
 #include "tests/core/io/test_failed_saves.h"
 #include "tests/test_macros.h"
@@ -1141,6 +1142,49 @@ TEST_CASE("[SceneTree][XML] Request: a direct save of the same file is busy, the
 	CHECK(save->is_finished());
 	CHECK(Array(XMLDeserializer::deserialize_from_file(path, Variant::ARRAY)).size() == 3);
 	CHECK(XMLSerializer::serialize_to_file(path, _numbered_records(1)) == OK);
+	_set_request_mode(1);
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[SceneTree][XML] Request: nodes of a load that is canceled or fails are freed (REQ-18, REQ-19)") {
+	const String path = TestUtils::get_temp_path("request_nodes.xml");
+	String records = "<items>";
+	for (int idx = 0; idx < 20000; idx++) {
+		records += String("<record process_priority=\"1\"/>\n");
+	}
+	const Dictionary by_name(Dictionary(), Variant::STRING, StringName(), Variant(), Variant::OBJECT, "Node", Variant());
+	_set_request_mode(0); // The first frames do a part of the work, for certain.
+	int before = 0;
+	for (int round = 0; round < 2; round++) { // The first round fills the caches.
+		before = ObjectDB::get_object_count();
+		TypedArray<Node> nodes;
+		TestFailedSaves::store_text(path, records + "</items>");
+		Ref<LoadRequest> request = XMLDeserializer::request_deserialize_from_file_into(path, nodes);
+		request->set_frame_budget_msec(1);
+		for (int frame = 0; frame < 100 && request->get_completed_count() == 0; frame++) {
+			_frame();
+		}
+		CHECK(request->is_running());
+		CHECK(request->get_completed_count() > 0);
+		request->cancel();
+		_frame();
+
+		ERR_PRINT_OFF;
+		TestFailedSaves::store_text(path, records + "<record process_priority=\"x\"/>" + "</items>");
+		request = XMLDeserializer::request_deserialize_from_file_into(path, nodes);
+		CHECK(_wait(request));
+		CHECK(request->get_error() == ERR_INVALID_DATA);
+		TestFailedSaves::store_text(path, "<data><entry key=\"a\" process_priority=\"1\"/><entry key=\"b\" process_priority=\"x\"/></data>");
+		request = XMLDeserializer::request_deserialize_from_file_into(path, by_name);
+		CHECK(_wait(request));
+		CHECK(request->get_error() == ERR_INVALID_DATA);
+		ERR_PRINT_ON;
+		request.unref();
+		_frame();
+		CHECK(nodes.is_empty());
+		CHECK(by_name.is_empty());
+	}
+	CHECK(ObjectDB::get_object_count() == before);
 	_set_request_mode(1);
 	DirAccess::remove_absolute(path);
 }
