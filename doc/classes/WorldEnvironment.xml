@@ -34,6 +34,7 @@
 			<description>
 				Changes the look softly from what is shown now to [param environment]. [param transition] gives the duration, the curve and the ease. With [code]null[/code] the look changes evenly within 1 second.
 				Numbers and colors mix. Lists, switches and textures change once, at half of the time. An effect that is on in one look only fades: fog, volumetric fog, glow, SSAO, SSIL and the adjustments. The files of both looks are never written.
+				Two different skies fade in the background and in the light they give, also from or to a plain color. The mix is made on a sky of this node, so the [Sky] of a look never changes. If a third sky comes during a change, the sky jumps once.
 				[member environment] is the target from the call on, [method get_displayed_environment] returns the mixed look. If [param environment] is shown or coming already, nothing happens. During another change, the new one starts at the values of that moment. If the node has no environment, the change starts at [member World3D.fallback_environment].
 				The change stands still while the node cannot process. It goes on when the caller is freed. [signal transition_finished] is emitted at its end.
 				If [param environment] is [code]null[/code] or the node is outside the scene tree, an error is printed and nothing changes.

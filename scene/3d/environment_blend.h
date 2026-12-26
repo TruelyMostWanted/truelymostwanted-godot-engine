@@ -33,10 +33,24 @@
 #include "core/templates/local_vector.h"
 #include "scene/resources/environment.h"
 #include "scene/resources/environment_transition.h"
+#include "scene/resources/sky.h"
 
 // The running change of a WorldEnvironment: a private copy that is mixed from one look to another.
 // The looks of the user are only read.
 class EnvironmentBlend {
+public:
+	// Two skies on the working sky. A side with no sky is a plain color, at most one of the two.
+	struct SkyMix {
+		Ref<Sky> base; // Seen at weight 0.
+		Ref<Sky> over; // Drawn over it, seen alone at weight 1.
+		double weight = 0.0;
+		Color color;
+		bool is_shown = false; // The displayed look has the working sky.
+
+		bool has_color() const { return base.is_null() || over.is_null(); }
+	};
+
+private:
 	enum Phase : uint8_t {
 		PHASE_IDLE,
 		PHASE_RUNNING,
@@ -51,6 +65,12 @@ class EnvironmentBlend {
 		KIND_EFFECT_ON,
 		KIND_GLOW_MAP,
 		KIND_SKY,
+	};
+
+	enum SkyFade : uint8_t {
+		SKY_FADE_NONE,
+		SKY_FADE_LIGHT, // The background is no sky in both looks, but both get their light from one.
+		SKY_FADE_BACKGROUND,
 	};
 
 	enum Effect : uint8_t {
@@ -80,6 +100,11 @@ class EnvironmentBlend {
 
 	Ref<Environment> displayed_environment;
 	Ref<Environment> from_environment;
+	Ref<Sky> working_sky; // Kept after a change, so the next one does not build its light again.
+	Ref<ShaderMaterial> color_sky_material; // A plain color as a sky.
+	SkyMix from_sky_mix; // What the working sky showed at the call.
+	SkyMix sky_mix;
+	SkyFade sky_fade = SKY_FADE_NONE;
 	double elapsed = 0.0;
 	EnvironmentTransitionTiming timing;
 	Phase phase = PHASE_IDLE;
@@ -90,7 +115,16 @@ class EnvironmentBlend {
 	static bool _has_effect(const Ref<Environment> &p_look, Effect p_effect);
 	static Variant _mix(const Variant &p_from, const Variant &p_to, double p_weight);
 
+	static bool _is_plain_color(const Ref<Environment> &p_look);
+	static bool _has_sky_light(const Ref<Environment> &p_look);
+	static Ref<Sky> _get_usable_sky(const Ref<Environment> &p_look);
+	static Color _get_plain_color(const Ref<Environment> &p_look);
+
 	Moment _get_moment() const;
+	SkyFade _get_sky_fade(const Ref<Environment> &p_to) const;
+	void _update_sky_mix(const Ref<Environment> &p_to, const Moment &p_moment);
+	void _update_working_sky();
+	void _update_color_sky();
 	Variant _get_plain_value(const Rule &p_rule, const Ref<Environment> &p_to, const Moment &p_moment) const;
 	Variant _get_effect_value(const Rule &p_rule, const Ref<Environment> &p_to, const Moment &p_moment, bool p_comes) const;
 	Variant _get_sky_value(const Rule &p_rule, const Ref<Environment> &p_to, const Moment &p_moment) const;
@@ -101,6 +135,7 @@ public:
 
 	bool is_running() const { return phase == PHASE_RUNNING; }
 	const Ref<Environment> &get_displayed_environment() const { return displayed_environment; }
+	const SkyMix &get_sky_mix() const { return sky_mix; }
 
 	// `p_shown` is the look to start at when no change runs.
 	void start(const Ref<Environment> &p_shown, const Ref<Environment> &p_to, const EnvironmentTransitionTiming &p_timing);

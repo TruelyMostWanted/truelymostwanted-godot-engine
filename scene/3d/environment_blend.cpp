@@ -30,6 +30,7 @@
 
 #include "environment_blend.h"
 
+#include "core/config/project_settings.h"
 #include "core/object/class_db.h"
 #include "scene/resources/animation.h"
 #include "scene/resources/texture.h"
@@ -188,6 +189,14 @@ Variant EnvironmentBlend::_get_plain_value(const Rule &p_rule, const Ref<Environ
 				} else if (from_environment->get_background() == Environment::BG_COLOR && p_to->get_background() == Environment::BG_CLEAR_COLOR) {
 					to = clear_color;
 				}
+			} else if (sky_fade == SKY_FADE_BACKGROUND && p_rule.property == SNAME("ambient_light_sky_contribution")) {
+				// The light of a plain background is all of its color, whatever this value says.
+				if (_is_plain_color(from_environment) && from_environment->get_ambient_source() == Environment::AMBIENT_SOURCE_BG) {
+					from = 1.0;
+				}
+				if (_is_plain_color(p_to) && p_to->get_ambient_source() == Environment::AMBIENT_SOURCE_BG) {
+					to = 1.0;
+				}
 			}
 			return _mix(from, to, p_moment.weight);
 		}
@@ -251,8 +260,14 @@ Variant EnvironmentBlend::_get_effect_value(const Rule &p_rule, const Ref<Enviro
 	return value;
 }
 
-// The background and its sky. The mix of two skies belongs here; without it both switch at half of the time.
+// The background and its sky: the working sky while two skies mix, else both switch at half of the time.
 Variant EnvironmentBlend::_get_sky_value(const Rule &p_rule, const Ref<Environment> &p_to, const Moment &p_moment) const {
+	if (sky_fade != SKY_FADE_NONE && p_rule.property == SNAME("sky")) {
+		return working_sky;
+	}
+	if (sky_fade == SKY_FADE_BACKGROUND) {
+		return Environment::BG_SKY;
+	}
 	const Environment::BGMode from_mode = from_environment->get_background();
 	const Environment::BGMode to_mode = p_to->get_background();
 	const bool mixes_colors = (from_mode == Environment::BG_COLOR && to_mode == Environment::BG_CLEAR_COLOR) || (from_mode == Environment::BG_CLEAR_COLOR && to_mode == Environment::BG_COLOR);
@@ -262,8 +277,146 @@ Variant EnvironmentBlend::_get_sky_value(const Rule &p_rule, const Ref<Environme
 	return p_moment.second_half ? p_to->get(p_rule.property) : from_environment->get(p_rule.property);
 }
 
+bool EnvironmentBlend::_is_plain_color(const Ref<Environment> &p_look) {
+	return p_look->get_background() == Environment::BG_COLOR || p_look->get_background() == Environment::BG_CLEAR_COLOR;
+}
+
+bool EnvironmentBlend::_has_sky_light(const Ref<Environment> &p_look) {
+	return p_look->get_ambient_source() == Environment::AMBIENT_SOURCE_SKY || p_look->get_reflection_source() == Environment::REFLECTION_SOURCE_SKY;
+}
+
+// Null: nothing to mix with. The renderers draw a sky with no material black.
+Ref<Sky> EnvironmentBlend::_get_usable_sky(const Ref<Environment> &p_look) {
+	const Ref<Sky> sky = p_look->get_sky();
+	return sky.is_valid() && sky->get_material().is_valid() ? sky : Ref<Sky>();
+}
+
+Color EnvironmentBlend::_get_plain_color(const Ref<Environment> &p_look) {
+	if (p_look->get_background() == Environment::BG_CLEAR_COLOR) {
+		return RS::get_singleton()->get_default_clear_color();
+	}
+	return p_look->get_background() == Environment::BG_COLOR ? p_look->get_bg_color() : Color();
+}
+
+EnvironmentBlend::SkyFade EnvironmentBlend::_get_sky_fade(const Ref<Environment> &p_to) const {
+	const bool from_sky = from_environment->get_background() == Environment::BG_SKY;
+	const bool to_sky = p_to->get_background() == Environment::BG_SKY;
+	if (from_sky || to_sky) {
+		return (from_sky || _is_plain_color(from_environment)) && (to_sky || _is_plain_color(p_to)) ? SKY_FADE_BACKGROUND : SKY_FADE_NONE;
+	}
+	const bool has_skies = _get_usable_sky(from_environment).is_valid() && _get_usable_sky(p_to).is_valid();
+	return has_skies && _has_sky_light(from_environment) && _has_sky_light(p_to) ? SKY_FADE_LIGHT : SKY_FADE_NONE;
+}
+
+// Always from the mix at the call, so every frame and every further call in the same frame finds the same pair.
+void EnvironmentBlend::_update_sky_mix(const Ref<Environment> &p_to, const Moment &p_moment) {
+	sky_fade = _get_sky_fade(p_to);
+	sky_mix = from_sky_mix; // Stays as it is until the background switches.
+	if (sky_fade == SKY_FADE_NONE) {
+		return;
+	}
+
+	const bool in_background = sky_fade == SKY_FADE_BACKGROUND;
+	const Ref<Sky> to_sky = in_background && _is_plain_color(p_to) ? Ref<Sky>() : _get_usable_sky(p_to);
+	Color from_color = _get_plain_color(from_environment);
+	double weight_from = 0.0;
+	double weight_to = 1.0;
+	bool from_has_color = false;
+
+	if (from_sky_mix.is_shown && !(in_background && _is_plain_color(from_environment))) {
+		from_color = from_sky_mix.color;
+		from_has_color = from_sky_mix.has_color();
+		if (to_sky == sky_mix.base || to_sky == sky_mix.over) {
+			// The way back, or on again: the same two skies from the weight they have.
+			weight_from = from_sky_mix.weight;
+			weight_to = to_sky == sky_mix.base ? 0.0 : 1.0;
+		} else {
+			// A third sky: the old pair jumps to its nearer one.
+			if (from_sky_mix.weight >= 0.5) {
+				sky_mix.base = from_sky_mix.over;
+			}
+			sky_mix.over = to_sky;
+		}
+	} else {
+		sky_mix.base = in_background && _is_plain_color(from_environment) ? Ref<Sky>() : _get_usable_sky(from_environment);
+		sky_mix.over = to_sky;
+		if (sky_mix.base == sky_mix.over) {
+			sky_fade = SKY_FADE_NONE; // One sky in both looks is not mixed.
+			sky_mix = SkyMix();
+			return;
+		}
+	}
+
+	sky_mix.is_shown = true;
+	sky_mix.weight = Math::lerp(weight_from, weight_to, p_moment.weight);
+	sky_mix.color = from_color;
+	if (to_sky.is_null()) {
+		const Color to_color = _get_plain_color(p_to);
+		sky_mix.color = from_has_color ? from_color.lerp(to_color, p_moment.weight) : to_color;
+	}
+
+	if (working_sky.is_null()) {
+		working_sky.instantiate();
+		working_sky->set_process_mode(Sky::PROCESS_MODE_INCREMENTAL);
+	}
+	const Ref<Sky> &sized_like = to_sky.is_valid() ? to_sky : (sky_mix.base.is_valid() ? sky_mix.base : sky_mix.over);
+	if (working_sky->get_radiance_size() != sized_like->get_radiance_size()) {
+		working_sky->set_radiance_size(sized_like->get_radiance_size());
+	}
+}
+
+void EnvironmentBlend::_update_working_sky() {
+	if (!sky_mix.is_shown) {
+		return;
+	}
+	if (sky_mix.has_color()) {
+		_update_color_sky();
+	}
+	const Ref<Material> base = sky_mix.base.is_valid() ? sky_mix.base->get_material() : Ref<Material>(color_sky_material);
+	const Ref<Material> over = sky_mix.over.is_valid() ? sky_mix.over->get_material() : Ref<Material>(color_sky_material);
+	if (working_sky->get_material() != base) {
+		working_sky->set_material(base);
+	}
+	RS::get_singleton()->sky_set_blend(working_sky->get_rid(), over.is_valid() ? over->get_rid() : RID(), sky_mix.weight);
+}
+
+void EnvironmentBlend::_update_color_sky() {
+	if (color_sky_material.is_null()) {
+		Ref<Shader> shader;
+		shader.instantiate();
+		// Fog tints the background of a plain color, but not the light it gives: FOG puts the light in place of the fogged sky.
+		shader->set_code(R"(
+shader_type sky;
+
+uniform vec4 plain_color : source_color;
+uniform vec4 plain_light; // Linear, with the energy of the background.
+
+void sky() {
+	COLOR = plain_color.rgb;
+	if (AT_CUBEMAP_PASS) {
+		FOG = plain_light;
+	}
+}
+)");
+		color_sky_material.instantiate();
+		color_sky_material->set_shader(shader);
+	}
+
+	const Color linear = sky_mix.color.srgb_to_linear() * displayed_environment->get_bg_energy_multiplier();
+	// With physical light units the renderer also applies the exposure of the camera, which is not known here.
+	const bool has_exposure = GLOBAL_GET_CACHED(bool, "rendering/lights_and_shadows/use_physical_light_units");
+	const Vector4 light(linear.r, linear.g, linear.b, has_exposure ? 0.0 : 1.0);
+	if (color_sky_material->get_shader_parameter(SNAME("plain_color")) != Variant(sky_mix.color)) {
+		color_sky_material->set_shader_parameter(SNAME("plain_color"), sky_mix.color);
+	}
+	if (color_sky_material->get_shader_parameter(SNAME("plain_light")) != Variant(light)) {
+		color_sky_material->set_shader_parameter(SNAME("plain_light"), light);
+	}
+}
+
 void EnvironmentBlend::_update_displayed(const Ref<Environment> &p_to) {
 	const Moment moment = _get_moment();
+	_update_sky_mix(p_to, moment);
 	for (const Rule &rule : _get_rules()) {
 		const bool from_has_effect = _has_effect(from_environment, rule.effect);
 		const bool to_has_effect = _has_effect(p_to, rule.effect);
@@ -272,13 +425,16 @@ void EnvironmentBlend::_update_displayed(const Ref<Environment> &p_to) {
 			displayed_environment->set(rule.property, value);
 		}
 	}
+	_update_working_sky();
 }
 
 void EnvironmentBlend::start(const Ref<Environment> &p_shown, const Ref<Environment> &p_to, const EnvironmentTransitionTiming &p_timing) {
 	if (phase != PHASE_RUNNING) {
 		from_environment = _copy_look(p_shown);
+		from_sky_mix = SkyMix();
 	} else if (elapsed > 0.0) {
 		from_environment = displayed_environment; // Already a copy, and no longer mixed.
+		from_sky_mix = sky_mix.is_shown && from_environment->get_sky() == working_sky ? sky_mix : SkyMix();
 	} // Else another call before the first step: it starts at the same look.
 
 	displayed_environment.instantiate();
@@ -297,6 +453,13 @@ void EnvironmentBlend::stop() {
 	phase = PHASE_IDLE;
 	displayed_environment.unref();
 	from_environment.unref();
+	from_sky_mix = SkyMix();
+	sky_mix = SkyMix();
+	if (working_sky.is_valid()) {
+		// Holds no sky of the user between two changes. The renderer still knows what the light of the working sky shows.
+		working_sky->set_material(Ref<Material>());
+		RS::get_singleton()->sky_set_blend(working_sky->get_rid(), RID(), 0.0);
+	}
 }
 
 bool EnvironmentBlend::advance(double p_delta, const Ref<Environment> &p_to) {
