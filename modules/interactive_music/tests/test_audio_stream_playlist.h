@@ -958,6 +958,57 @@ TEST_CASE("[Audio][AudioStreamPlaylist] REQ-14: back to a track that still fades
 	playback->stop();
 }
 
+TEST_CASE("[Audio][AudioStreamPlaylist] REQ-12, REQ-14: back to a track in its last seconds does not click and does not start again") {
+	const Ref<AudioStreamPlaylist> playlist = make_loud_playlist(5.0, true);
+	const Ref<AudioStreamPlaybackPlaylist> playback = playlist->instantiate_playback();
+
+	SUBCASE("During the crossfade at its end") {
+		playback->set_track_transitions(make_table(2, make_track_transition(AudioStreamTransition::MODE_CROSSFADE, 1.0f, 1.0f)));
+		playback->start();
+		mix_seconds(playback, 4.5);
+		REQUIRE(playback->get_current_index() == 1);
+		playback->move_track(STEP, -1);
+		Vector<AudioFrame> frames = mix_seconds(playback, 0.2);
+		CHECK(playback->get_current_index() == 0);
+		CHECK(playback->get_position_in_stream() == doctest::Approx(4.7).epsilon(0.01));
+		// Loud after half of the 0.5 seconds, then the change to the next track in the other half.
+		frames.append_array(mix_seconds(playback, 0.5));
+		CHECK(is_loud(frames, 0.249, 1.0, 0.0));
+		CHECK(count_clicks(frames) == 0);
+		CHECK(playback->get_current_index() == 1);
+	}
+
+	SUBCASE("Without a transition, after a jump shortly before its end") {
+		playlist->set_fade_time(0.3f);
+		playback->start(4.75);
+		mix_seconds(playback, 0.01);
+		playback->move_track(STEP, 1);
+		mix_seconds(playback, 0.1);
+		REQUIRE(playback->get_current_index() == 1);
+		playback->move_track(STEP, -1);
+		Vector<AudioFrame> frames = mix_seconds(playback, 0.1);
+		CHECK(playback->get_current_index() == 0);
+		CHECK(playback->get_position_in_stream() == doctest::Approx(4.96).epsilon(0.01));
+		frames.append_array(mix_seconds(playback, 0.3));
+		CHECK(count_clicks(frames) == 0);
+		CHECK(playback->get_current_index() == 1);
+	}
+
+	SUBCASE("Too little is left: it starts from its beginning") {
+		playlist->set_fade_time(0.3f);
+		playback->start(4.9);
+		mix_seconds(playback, 0.01);
+		playback->move_track(STEP, 1);
+		mix_seconds(playback, 0.078); // 0.012 seconds are left.
+		playback->move_track(STEP, -1);
+		CHECK(count_clicks(mix_seconds(playback, 0.4)) == 0);
+		CHECK(playback->get_current_index() == 0);
+		CHECK(playback->get_position_in_stream() == doctest::Approx(0.39).epsilon(0.03));
+	}
+
+	playback->stop();
+}
+
 TEST_CASE("[Audio][AudioStreamPlaylist] REQ-18: entries that cannot play are passed over and do not count") {
 	Ref<AudioStreamPlaylist> playlist;
 	playlist.instantiate();
