@@ -137,10 +137,10 @@
 	</methods>
 	<members>
 		<member name="animation_time" type="float" setter="set_animation_time" getter="get_animation_time">
-			The clock of all animations in this layer, in seconds. It starts at 0 when the layer enters the scene tree and stands still while the node is paused. It is not saved. For a save game with running animations, keep it next to the sprites and set it again. [constant @GDScript.NAN] or infinity changes nothing, with an error.
+			The clock of all animations in this layer, in seconds. It starts at 0 when the layer enters the scene tree and stands still while the node is paused. It is not saved. For a save game with running animations, keep it next to the sprites and set it again. A value past the end of an animation that plays once shows its last frame without [signal animation_finished], also later. [constant @GDScript.NAN] or infinity changes nothing, with an error.
 		</member>
 		<member name="disabled_quadrants" type="Vector2i[]" setter="set_disabled_quadrants" getter="get_disabled_quadrants" default="[]">
-			The quadrants that are off. The getter returns a sorted copy, so assign the array again after a change. Double entries are kept once.
+			The quadrants that are off. The getter returns a sorted copy, so assign the array again after a change. Double entries are kept once. If one call of [method set_quadrants_enabled] turned off more than 1024 x 1024 quadrants, only those where a sprite stands are listed and saved. Turn the block off again after loading.
 		</member>
 		<member name="first_quadrant" type="Rect2" setter="set_first_quadrant" getter="get_first_quadrant" default="Rect2(0, 0, 1024, 1024)">
 			Place and size of the quadrant [code](0, 0)[/code], in pixels of the layer. All others follow from it in every direction. A change clears [member disabled_quadrants] with one warning, because the numbers mean other places now. A size of 0 or less, [constant @GDScript.NAN] or infinity changes nothing, with an error.
