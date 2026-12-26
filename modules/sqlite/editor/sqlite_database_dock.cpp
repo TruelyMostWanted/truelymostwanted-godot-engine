@@ -57,7 +57,6 @@
 #include "scene/gui/split_container.h"
 #include "scene/gui/text_edit.h"
 #include "scene/gui/tree.h"
-#include "scene/resources/syntax_highlighter.h"
 #include "scene/scene_string_names.h"
 
 // SQLiteDatabaseDockGrid
@@ -792,7 +791,7 @@ void SQLiteDatabaseDock::_refresh_content() {
 			titles.push_back(spec.name);
 			// "TEXT · key": the type and the key mark, small and in the type color.
 			String suffix = spec.type;
-			if (spec.key) {
+			if (spec.is_primary()) {
 				suffix += (suffix.is_empty() ? String() : String(U" · ")) + TTR("key");
 			}
 			suffixes.push_back(suffix);
@@ -819,7 +818,7 @@ void SQLiteDatabaseDock::_refresh_columns() {
 		Dictionary row;
 		row["name"] = spec.name;
 		row["type"] = spec.type.is_empty() ? String("TEXT") : spec.type.to_upper();
-		row["key"] = spec.key ? U"●" : U"○";
+		row["key"] = spec.is_primary() ? U"●" : U"○";
 		row["not_null"] = spec.not_null ? String(U"✓") : String();
 		String default_text = SQLiteDatabaseDockSchema::default_sql_to_text(spec.default_sql);
 		if (default_text.is_empty()) {
@@ -1041,16 +1040,18 @@ void SQLiteDatabaseDock::_column_cell_clicked(int p_row, int p_column, const Vec
 		old_names.push_back(spec.name);
 	}
 	String reason;
+	String blocked_reason;
 	if (p_column == 2) {
-		specs.write[p_row].key = !specs[p_row].key;
-		reason = specs[p_row].key ? vformat(TTR("%s becomes part of the key."), specs[p_row].name) : vformat(TTR("%s leaves the key."), specs[p_row].name);
+		blocked_reason = vformat(TTR("The key of %s cannot change."), _get_table());
+		SQLiteDatabaseDockSchema::set_key(specs, p_row, specs[p_row].is_primary() ? SQLiteDatabaseDockSchema::Key::NONE : SQLiteDatabaseDockSchema::Key::PRIMARY);
+		reason = specs[p_row].is_primary() ? vformat(TTR("%s becomes part of the key."), specs[p_row].name) : vformat(TTR("%s leaves the key."), specs[p_row].name);
 	} else if (p_column == 3) {
 		specs.write[p_row].not_null = !specs[p_row].not_null;
 		reason = specs[p_row].not_null ? vformat(TTR("%s must not be empty."), specs[p_row].name) : vformat(TTR("%s may be empty."), specs[p_row].name);
 	} else {
 		return;
 	}
-	_prepare_rebuild(specs, old_names, reason);
+	_prepare_rebuild(specs, old_names, reason, blocked_reason);
 }
 
 void SQLiteDatabaseDock::_column_cell_edited(int p_row, int p_column, const Variant &p_value) {
@@ -1124,23 +1125,20 @@ void SQLiteDatabaseDock::_change_type_requested() {
 	if (selected < 0 || selected >= column_specs.size()) {
 		return;
 	}
-	const SQLiteDatabaseDockSchema::ColumnSpec spec = column_specs[selected];
-	_ensure_saved(_get_table(), callable_mp(change_type_dialog, &SQLiteDatabaseDockChangeTypeDialog::popup_for).bind(_get_database()->path, _get_table(), spec.name, spec.type.is_empty() ? String("TEXT") : spec.type));
+	_ensure_saved(_get_table(), callable_mp(this, &SQLiteDatabaseDock::_show_change_type).bind(column_specs[selected].name));
 }
 
-void SQLiteDatabaseDock::_type_confirmed(const String &p_column, const String &p_type) {
-	Vector<SQLiteDatabaseDockSchema::ColumnSpec> specs = column_specs;
-	PackedStringArray old_names;
-	for (SQLiteDatabaseDockSchema::ColumnSpec &spec : specs) {
-		old_names.push_back(spec.name);
-		if (spec.name == p_column) {
-			spec.type = p_type;
-		}
+void SQLiteDatabaseDock::_show_change_type(const String &p_column) {
+	const Ref<SQLiteDatabase> connection = _open_unchanged();
+	if (connection.is_valid()) {
+		connection->close();
+		pending_select_column = -1;
+		change_type_dialog->popup_for(_get_database()->path, _get_table(), column_specs, p_column);
 	}
-	// The dialog was the question: the rebuild runs now.
-	pending_columns = specs;
-	pending_old_names = old_names;
-	_rebuild_confirmed();
+}
+
+void SQLiteDatabaseDock::_type_confirmed() {
+	_run_plan(change_type_dialog->get_plan());
 }
 
 void SQLiteDatabaseDock::_delete_column_requested() {
@@ -1148,32 +1146,19 @@ void SQLiteDatabaseDock::_delete_column_requested() {
 	if (selected < 0 || selected >= column_specs.size()) {
 		return;
 	}
-	pending_delete_column = column_specs[selected].name;
-	_ensure_saved(_get_table(), callable_mp(this, &SQLiteDatabaseDock::_show_delete_column));
+	_ensure_saved(_get_table(), callable_mp(this, &SQLiteDatabaseDock::_show_delete_column).bind(column_specs[selected].name));
 }
 
-void SQLiteDatabaseDock::_show_delete_column() {
-	delete_column_dialog->set_text(vformat(TTR("Delete the column %s of the table %s with its values? This cannot be undone."), pending_delete_column, _get_table()));
-	DataTransferStyle::popup_in_editor(delete_column_dialog, Size2());
-}
-
-void SQLiteDatabaseDock::_delete_column_confirmed() {
-	Database *database = _get_database();
-	if (!database) {
+void SQLiteDatabaseDock::_show_delete_column(const String &p_column) {
+	const Ref<SQLiteDatabase> connection = _open_unchanged();
+	if (connection.is_null()) {
 		return;
 	}
-	const Ref<SQLiteDatabase> connection = SQLiteDatabaseDockRows::open_connection(database->path, SQLiteDatabase::OPEN_MODE_READ_WRITE);
-	String message = TTR("The database can't be opened for writing.");
-	Error err = ERR_CANT_OPEN;
-	if (connection.is_valid()) {
-		err = SQLiteDatabaseDockSchema::delete_column(connection, database->table, pending_delete_column, message);
-		connection->close();
-	}
-	if (err != OK) {
-		_show_error(message);
-		return;
-	}
-	_after_structure_change(database->table);
+	pending_select_column = -1;
+	pending_plan = SQLiteDatabaseDockSchema::plan_delete_column(connection, _get_table(), p_column);
+	connection->close();
+	const String reason = pending_plan.is_possible() ? vformat(TTR("Delete the column %s of the table %s with its values?"), p_column, _get_table()) : vformat(TTR("The column %s cannot be deleted."), p_column);
+	rebuild_dialog->popup_for(vformat(TTR(U"Delete Column · %s"), p_column), reason, TTR("Delete Column"), pending_plan);
 }
 
 void SQLiteDatabaseDock::_move_column(int p_direction) {
@@ -1191,35 +1176,72 @@ void SQLiteDatabaseDock::_move_column(int p_direction) {
 	const String old_name = old_names[selected];
 	old_names.set(selected, old_names[target]);
 	old_names.set(target, old_name);
-	pending_select_column = target;
 	_prepare_rebuild(specs, old_names, vformat(TTR("The column %s moves."), column_specs[selected].name));
+	pending_select_column = target;
 }
 
-void SQLiteDatabaseDock::_prepare_rebuild(const Vector<SQLiteDatabaseDockSchema::ColumnSpec> &p_columns, const PackedStringArray &p_old_names, const String &p_reason) {
+void SQLiteDatabaseDock::_prepare_rebuild(const Vector<SQLiteDatabaseDockSchema::ColumnSpec> &p_columns, const PackedStringArray &p_old_names, const String &p_reason, const String &p_blocked_reason) {
 	// The columns wait in members: a Callable cannot carry them.
 	pending_columns = p_columns;
 	pending_old_names = p_old_names;
-	_ensure_saved(_get_table(), callable_mp(this, &SQLiteDatabaseDock::_request_rebuild).bind(p_reason));
+	pending_select_column = -1;
+	_ensure_saved(_get_table(), callable_mp(this, &SQLiteDatabaseDock::_request_rebuild).bind(p_reason, p_blocked_reason));
 }
 
-void SQLiteDatabaseDock::_request_rebuild(const String &p_reason) {
-	rebuild_dialog->set_text(p_reason + "\n" + vformat(TTR("This rebuilds the table %s. UNIQUE, CHECK and FOREIGN KEY clauses of the table are lost. This cannot be undone."), _get_table()));
-	DataTransferStyle::popup_in_editor(rebuild_dialog, Size2(440, 0) * EDSCALE);
-}
-
-void SQLiteDatabaseDock::_rebuild_confirmed() {
-	Database *database = _get_database();
-	if (!database) {
+void SQLiteDatabaseDock::_request_rebuild(const String &p_reason, const String &p_blocked_reason) {
+	const Ref<SQLiteDatabase> connection = _open_unchanged();
+	if (connection.is_null()) {
 		return;
+	}
+	pending_plan = SQLiteDatabaseDockSchema::plan_rebuild(connection, _get_table(), pending_columns, pending_old_names);
+	connection->close();
+	const String reason = pending_plan.is_possible() || p_blocked_reason.is_empty() ? p_reason : p_blocked_reason;
+	rebuild_dialog->popup_for(vformat(TTR(U"Rebuild Table · %s"), _get_table()), reason, TTR("Rebuild Table"), pending_plan);
+}
+
+// A connection to plan a change of the shown columns, or null after a message. When another program changed the columns they are
+// read again and nothing is planned: a column the dock does not know yet would count as deleted.
+Ref<SQLiteDatabase> SQLiteDatabaseDock::_open_unchanged() {
+	const Database *database = _get_database();
+	if (!database) {
+		return Ref<SQLiteDatabase>();
+	}
+	const Ref<SQLiteDatabase> connection = SQLiteDatabaseDockRows::open_connection(database->path, SQLiteDatabase::OPEN_MODE_READ_ONLY);
+	if (connection.is_null()) {
+		_show_error(TTR("The database can't be read."));
+		return connection;
+	}
+	const Vector<SQLiteDatabaseDockSchema::ColumnSpec> now = SQLiteDatabaseDockSchema::get_columns(connection, database->table);
+	bool same = now.size() == column_specs.size();
+	for (int i = 0; same && i < now.size(); i++) {
+		const SQLiteDatabaseDockSchema::ColumnSpec &shown = column_specs[i];
+		same = now[i].name == shown.name && now[i].type == shown.type && now[i].key_order == shown.key_order && now[i].not_null == shown.not_null && now[i].default_sql == shown.default_sql;
+	}
+	if (!same) {
+		connection->close();
+		_after_structure_change(database->table);
+		_show_error(TTR("The database changed in the meantime. Nothing was changed here. Try again."));
+		return Ref<SQLiteDatabase>();
+	}
+	return connection;
+}
+
+void SQLiteDatabaseDock::_run_plan(const SQLiteDatabaseDockSchema::TableChangePlan &p_plan) {
+	const Database *database = _get_database();
+	if (!database || !p_plan.is_possible()) {
+		return; // The dialog had only Close.
 	}
 	const Ref<SQLiteDatabase> connection = SQLiteDatabaseDockRows::open_connection(database->path, SQLiteDatabase::OPEN_MODE_READ_WRITE);
 	String message = TTR("The database can't be opened for writing.");
 	Error err = ERR_CANT_OPEN;
 	if (connection.is_valid()) {
-		err = SQLiteDatabaseDockSchema::rebuild_table(connection, database->table, pending_columns, pending_old_names, message);
+		err = SQLiteDatabaseDockSchema::rebuild_table(connection, p_plan, message);
 		connection->close();
 	}
 	if (err != OK) {
+		if (err == ERR_BUSY) {
+			_after_structure_change(database->table); // Show what is there now.
+		}
 		_show_error(message);
 		return;
 	}
@@ -1228,6 +1250,10 @@ void SQLiteDatabaseDock::_rebuild_confirmed() {
 		columns_grid->select_row(pending_select_column);
 		pending_select_column = -1;
 	}
+}
+
+void SQLiteDatabaseDock::_rebuild_confirmed() {
+	_run_plan(pending_plan);
 }
 
 // Query
@@ -1386,26 +1412,6 @@ void SQLiteDatabaseDock::_result_page(int p_direction) {
 
 // Style, notifications and the tree
 
-void SQLiteDatabaseDock::_update_highlighter() {
-	Ref<CodeHighlighter> highlighter;
-	highlighter.instantiate();
-	highlighter->set_number_color(EDITOR_GET("text_editor/theme/highlighting/number_color"));
-	highlighter->set_symbol_color(style.text);
-	highlighter->set_function_color(style.text);
-	highlighter->set_member_variable_color(style.text);
-	const Color keyword = EDITOR_GET("text_editor/theme/highlighting/keyword_color");
-	const Color string_color = EDITOR_GET("text_editor/theme/highlighting/string_color");
-	for (const char *word : { "SELECT", "FROM", "WHERE", "ORDER", "BY", "GROUP", "HAVING", "LIMIT", "OFFSET", "INSERT", "INTO", "VALUES", "UPDATE", "SET", "DELETE", "CREATE", "TABLE", "DROP", "ALTER", "ADD", "COLUMN", "INDEX", "VIEW", "TRIGGER", "JOIN", "LEFT", "INNER", "OUTER", "ON", "AS", "AND", "OR", "NOT", "NULL", "IS", "IN", "LIKE", "BETWEEN", "DISTINCT", "UNION", "ALL", "CASE", "WHEN", "THEN", "ELSE", "END", "BEGIN", "COMMIT", "ROLLBACK", "PRAGMA", "PRIMARY", "KEY", "DEFAULT", "REFERENCES", "UNIQUE", "CHECK", "ASC", "DESC", "WITH", "EXISTS", "REPLACE", "TRANSACTION" }) {
-		highlighter->add_keyword_color(word, keyword);
-		highlighter->add_keyword_color(String(word).to_lower(), keyword);
-	}
-	highlighter->add_color_region("'", "'", string_color);
-	highlighter->add_color_region("\"", "\"", string_color);
-	highlighter->add_color_region("--", "", style.text_faint, true);
-	highlighter->add_color_region("/*", "*/", style.text_faint);
-	query_edit->set_syntax_highlighter(highlighter);
-}
-
 void SQLiteDatabaseDock::_apply_style() {
 	// The controls get their look from the editor theme (type variations); this reads the palette for single items.
 	style = SQLiteDatabaseDockStyle::make(this);
@@ -1447,7 +1453,7 @@ void SQLiteDatabaseDock::_apply_style() {
 	query_edit->set_theme_type_variation(SNAME("FileDataQueryEdit"));
 	// Three lines of SQL and their padding without a scroll bar (`sqlite-dock-query.png`); the result starts below.
 	query_edit->set_custom_minimum_size(Size2(0, query_edit->get_line_height() * 3 + 24 * EDSCALE));
-	_update_highlighter();
+	query_edit->set_syntax_highlighter(style.make_sql_highlighter());
 
 	database_add_button->set_button_icon(get_editor_theme_icon(SNAME("Add")));
 	table_add_button->set_button_icon(get_editor_theme_icon(SNAME("Add")));
@@ -1609,7 +1615,7 @@ SQLiteDatabaseDock::SQLiteDatabaseDock() {
 	new_table_dialog->connect("table_created", callable_mp(this, &SQLiteDatabaseDock::_table_created));
 	add_child(new_table_dialog);
 	change_type_dialog = memnew(SQLiteDatabaseDockChangeTypeDialog);
-	change_type_dialog->connect("type_confirmed", callable_mp(this, &SQLiteDatabaseDock::_type_confirmed));
+	change_type_dialog->connect(SceneStringName(confirmed), callable_mp(this, &SQLiteDatabaseDock::_type_confirmed));
 	add_child(change_type_dialog);
 	unsaved_dialog = memnew(SQLiteDatabaseDockUnsavedDialog);
 	unsaved_dialog->connect("save_requested", callable_mp(this, &SQLiteDatabaseDock::_unsaved_save));
@@ -1632,12 +1638,7 @@ SQLiteDatabaseDock::SQLiteDatabaseDock() {
 	delete_dialog->set_ok_button_text(TTR("Delete"));
 	delete_dialog->connect(SceneStringName(confirmed), callable_mp(this, &SQLiteDatabaseDock::_delete_table_confirmed));
 	add_child(delete_dialog);
-	delete_column_dialog = memnew(ConfirmationDialog);
-	delete_column_dialog->set_ok_button_text(TTR("Delete"));
-	delete_column_dialog->connect(SceneStringName(confirmed), callable_mp(this, &SQLiteDatabaseDock::_delete_column_confirmed));
-	add_child(delete_column_dialog);
-	rebuild_dialog = memnew(ConfirmationDialog);
-	rebuild_dialog->set_ok_button_text(TTR("Rebuild Table"));
+	rebuild_dialog = memnew(SQLiteDatabaseDockRebuildDialog);
 	rebuild_dialog->connect(SceneStringName(confirmed), callable_mp(this, &SQLiteDatabaseDock::_rebuild_confirmed));
 	add_child(rebuild_dialog);
 	run_dialog = memnew(ConfirmationDialog);
@@ -1866,7 +1867,7 @@ void SQLiteDatabaseDock::_build_columns_page(VBoxContainer *p_page) {
 	p_page->add_child(columns_grid);
 
 	columns_note_bar = _make_bar(p_page);
-	columns_note_label = memnew(Label(TTR("Changes to columns run at once and cannot be undone. Moving a column or changing its type rebuilds the table: UNIQUE, CHECK and FOREIGN KEY clauses are lost, the dialog asks first.")));
+	columns_note_label = memnew(Label(TTR("Changes to columns run at once and cannot be undone. A change that rebuilds the table asks first and names everything that cannot stay.")));
 	columns_note_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	columns_note_label->set_custom_minimum_size(Size2(200, 0) * EDSCALE);
 	columns_note_bar->add_child(columns_note_label);

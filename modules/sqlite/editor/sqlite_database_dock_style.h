@@ -41,6 +41,7 @@ class Label;
 class LineEdit;
 class OptionButton;
 class PanelContainer;
+class SyntaxHighlighter;
 class Tree;
 class Window;
 
@@ -74,4 +75,7 @@ struct SQLiteDatabaseDockStyle {
 	// The body, the main button (the OK button) and the Cancel button of a dialog. Call it once, in the constructor.
 	static void style_dialog(ConfirmationDialog *p_dialog);
 	static void style_label(Label *p_label, const StringName &p_variation);
+
+	// The colors of SQL, from the script editor. `p_table_words` adds the types and rules of a CREATE TABLE statement.
+	Ref<SyntaxHighlighter> make_sql_highlighter(bool p_table_words = false) const;
 };

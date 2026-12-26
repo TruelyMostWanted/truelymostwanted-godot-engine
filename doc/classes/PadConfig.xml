@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PadConfig" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		The settings of a pad in a file: how it looks and what presses it.
+	</brief_description>
+	<description>
+		Use a [PadConfig] if the same pad is on several boards, or if many pads share a color. It holds the text, the icon, the color, the shortcut, the MIDI note and the MIDI channel, but not what a press does. It is optional: a pad alone has all these settings itself.
+		A value in the file wins over the value of the pad. A value that is empty in the file comes from the pad. So a file can set only a color, and every pad keeps its own text. A change shows at once on all pads that use the file, in the game and in the editor. A change by a script stays in memory, the file on the disk is not written.
+		For settings of one pad only, use "Make Unique" in the inspector or [method Resource.duplicate] in a script. With [member Resource.resource_local_to_scene] on, each copy of a scene gets its own settings.
+		Of two visible pads with the same shortcut only one is pressed. With the same MIDI note both are.
+		[codeblocks]
+		[gdscript]
+		var rain = PadConfig.new()
+		rain.text = "Rain"
+		rain.color = Color.STEEL_BLUE
+		rain.midi_note = 39
+		[/gdscript]
+		[csharp]
+		var rain = new PadConfig
+		{
+			Text = "Rain",
+			Color = Colors.SteelBlue,
+			MidiNote = 39,
+		};
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] Change it from the main thread only.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="get_translatable_strings" qualifiers="const">
+			<return type="PackedStringArray[]" />
+			<description>
+				Returns [member text] as one entry for the translation list, or an empty array without a text. The editor asks for it when the file is in the list under [b]Project Settings &gt; Localization &gt; POT Generation[/b], as for [Subtitle]. A [PadConfig] that is saved inside a scene is not found there, so save it as a file of its own.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="color" type="Color" setter="set_color" getter="get_color" default="Color(0, 0, 0, 0)">
+			The color of the pad. With alpha [code]0[/code] it is not set, and the pad uses its own color.
+		</member>
+		<member name="icon" type="Texture2D" setter="set_icon" getter="get_icon">
+			The picture of the pad, as [member Button.icon]. If it is [code]null[/code], the pad uses its own icon.
+		</member>
+		<member name="midi_channel" type="int" setter="set_midi_channel" getter="get_midi_channel" default="-1">
+			The MIDI channel from [code]0[/code] to [code]15[/code]. With [code]-1[/code] it is not set, and the channel of the pad counts. A file cannot say "any channel" to a pad that has a channel of its own. Any other number gives an error and the old value stays.
+		</member>
+		<member name="midi_note" type="int" setter="set_midi_note" getter="get_midi_note" default="-1">
+			The MIDI note from [code]0[/code] to [code]127[/code]. With [code]-1[/code] it is not set, and the note of the pad counts. Any other number gives an error and the old value stays.
+		</member>
+		<member name="shortcut" type="Shortcut" setter="set_shortcut" getter="get_shortcut">
+			The keys and gamepad buttons that press the pad, as [member BaseButton.shortcut]. If it is [code]null[/code], the pad uses its own. A [Shortcut] without events presses nothing and gives no error. It still counts as set.
+		</member>
+		<member name="text" type="String" setter="set_text" getter="get_text" default="&quot;&quot;">
+			The text of the pad, as [member Button.text]. If it is empty, the pad uses its own text. The pad translates it like its own, with its [member Node.auto_translate_mode].
+		</member>
+	</members>
+</class>
