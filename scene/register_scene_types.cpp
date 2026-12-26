@@ -184,6 +184,7 @@
 #include "scene/resources/atlas_texture.h"
 #include "scene/resources/audio/audio_mixer_channel.h"
 #include "scene/resources/audio/audio_mixer_layout.h"
+#include "scene/resources/audio/audio_spectrum_texture.h"
 #include "scene/resources/audio/audio_stream.h"
 #include "scene/resources/audio/audio_stream_microphone.h"
 #include "scene/resources/audio/audio_stream_polyphonic.h"
@@ -288,10 +289,12 @@
 #include "scene/2d/multimesh_instance_2d.h"
 #include "scene/2d/parallax_2d.h"
 #include "scene/2d/path_2d.h"
+#include "scene/2d/path_graph_2d.h"
 #include "scene/2d/polygon_2d.h"
 #include "scene/2d/remote_transform_2d.h"
 #include "scene/2d/skeleton_2d.h"
 #include "scene/2d/sprite_2d.h"
+#include "scene/2d/texture_path_2d.h"
 #include "scene/2d/trail_2d.h"
 #include "scene/2d/visible_on_screen_notifier_2d.h"
 #include "scene/resources/2d/polygon_path_finder.h"
@@ -302,6 +305,7 @@
 #include "scene/resources/2d/skeleton/skeleton_modification_2d_stackholder.h"
 #include "scene/resources/2d/skeleton/skeleton_modification_2d_twoboneik.h"
 #include "scene/resources/2d/skeleton/skeleton_modification_stack_2d.h"
+#include "scene/resources/2d/waypoint_graph_2d.h"
 #ifndef DISABLE_DEPRECATED
 #include "scene/2d/parallax_background.h"
 #include "scene/2d/parallax_layer.h"
@@ -367,6 +371,7 @@
 #include "scene/3d/spring_bone_collision_sphere_3d.h"
 #include "scene/3d/spring_bone_simulator_3d.h"
 #include "scene/3d/sprite_3d.h"
+#include "scene/3d/texture_path_3d.h"
 #include "scene/3d/trail_3d.h"
 #include "scene/3d/two_bone_ik_3d.h"
 #include "scene/3d/visible_on_screen_notifier_3d.h"
@@ -901,6 +906,7 @@ void register_scene_types() {
 
 	GDREGISTER_ABSTRACT_CLASS(LineBase3D);
 	GDREGISTER_CLASS(Trail3D);
+	GDREGISTER_CLASS(TexturePath3D);
 
 	GDREGISTER_CLASS(GPUParticles3D);
 	GDREGISTER_ABSTRACT_CLASS(GPUParticlesCollision3D);
@@ -1046,6 +1052,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(AnimatedSprite2D);
 	GDREGISTER_CLASS(Marker2D);
 	GDREGISTER_CLASS(Line2D);
+	GDREGISTER_CLASS(TexturePath2D);
 	GDREGISTER_CLASS(Trail2D);
 	GDREGISTER_CLASS(MeshInstance2D);
 	GDREGISTER_CLASS(MultiMeshInstance2D);
@@ -1090,6 +1097,7 @@ void register_scene_types() {
 #endif // PHYSICS_2D_DISABLED
 	GDREGISTER_CLASS(Parallax2D);
 	GDREGISTER_CLASS(RemoteTransform2D);
+	GDREGISTER_CLASS(WaypointGraph2D);
 
 #ifndef DISABLE_DEPRECATED
 	GDREGISTER_CLASS(ParallaxBackground);
@@ -1296,6 +1304,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(AudioCommands);
 	GDREGISTER_CLASS(AudioWaveformData);
 	GDREGISTER_CLASS(AudioWaveformTexture);
+	GDREGISTER_CLASS(AudioSpectrumTexture);
 	GDREGISTER_CLASS(SoundBank); // Fork: sounds of a soundboard by name (#929).
 #ifndef DISABLE_DEPRECATED
 	// Renamed in 0.2.2 (naming rule: no container type in a name); saved resources keep loading.
@@ -1319,6 +1328,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(AudioSpeaker2D);
 	GDREGISTER_CLASS(Path2D);
 	GDREGISTER_CLASS(PathFollow2D);
+	GDREGISTER_CLASS(PathGraph2D);
 
 #ifndef PHYSICS_2D_DISABLED
 	GDREGISTER_ABSTRACT_CLASS(Shape2D);
@@ -1610,6 +1620,7 @@ void register_scene_types() {
 		GraphEdit::init_shaders();
 #ifndef _3D_DISABLED
 		Trail3D::init_shaders();
+		TexturePath3D::init_shaders();
 #endif //_3D_DISABLED
 	}
 
@@ -1756,6 +1767,7 @@ void unregister_scene_types() {
 	ProceduralSkyMaterial::cleanup_shader();
 	FogMaterial::cleanup_shader();
 	Trail3D::finish_shaders();
+	TexturePath3D::finish_shaders();
 #endif // _3D_DISABLED
 
 	ParticleProcessMaterial::finish_shaders();

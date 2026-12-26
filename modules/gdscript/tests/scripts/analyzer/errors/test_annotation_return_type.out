@@ -1,0 +1,7 @@
+GDTEST_ANALYZER_ERROR
+>> ERROR at line 6: A function with "@test" must return "bool" or "Error".
+>> ERROR at line 10: A function with "@test" must return "bool" or "Error".
+>> ERROR at line 14: A function with "@test" must return "bool" or "Error".
+>> ERROR at line 18: A function with "@test" must return "bool" or "Error".
+>> ERROR at line 22: A function with "@test" must return "bool" or "Error".
+>> ERROR at line 27: A function with "@test" must return "bool" or "Error".

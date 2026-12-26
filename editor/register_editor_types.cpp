@@ -119,6 +119,7 @@
 #include "editor/scene/2d/line_2d_editor_plugin.h"
 #include "editor/scene/2d/particles_2d_editor_plugin.h"
 #include "editor/scene/2d/path_2d_editor_plugin.h"
+#include "editor/scene/2d/path_graph_2d_editor_plugin.h"
 #include "editor/scene/2d/physics/cast_2d_editor_plugin.h"
 #include "editor/scene/2d/physics/collision_chunk_2d_editor_plugin.h"
 #include "editor/scene/2d/physics/collision_polygon_2d_editor_plugin.h"
@@ -155,6 +156,7 @@
 #include "editor/scene/packed_scene_editor_plugin.h"
 #include "editor/scene/resource_preloader_editor_plugin.h"
 #include "editor/scene/sprite_frames_editor_plugin.h"
+#include "editor/scene/texture/audio_spectrum_texture_editor_plugin.h"
 #include "editor/scene/texture/bit_map_editor_plugin.h"
 #include "editor/scene/texture/gradient_texture_2d_editor_plugin.h"
 #include "editor/scene/texture/sprite_sheet_editor_plugin.h"
@@ -303,6 +305,7 @@ void register_editor_types() {
 	EditorPlugins::add_by_type<ClockEditorPlugin>();
 	EditorPlugins::add_by_type<ColorTokenThemeEditorPlugin>();
 	EditorPlugins::add_by_type<InputActionEditorPlugin>();
+	EditorPlugins::add_by_type<AudioSpectrumTextureEditorPlugin>();
 	EditorPlugins::add_by_type<AudioStreamRandomizerEditorPlugin>();
 	EditorPlugins::add_by_type<AudioStreamInfoEditorPlugin>();
 	EditorPlugins::add_by_type<BitMapEditorPlugin>();
@@ -349,6 +352,7 @@ void register_editor_types() {
 	EditorPlugins::add_by_type<LightOccluder2DEditorPlugin>();
 	EditorPlugins::add_by_type<Line2DEditorPlugin>();
 	EditorPlugins::add_by_type<Path2DEditorPlugin>();
+	EditorPlugins::add_by_type<PathGraph2DEditorPlugin>();
 	EditorPlugins::add_by_type<Polygon2DEditorPlugin>();
 	EditorPlugins::add_by_type<Skeleton2DEditorPlugin>();
 	EditorPlugins::add_by_type<Sprite2DEditorPlugin>();

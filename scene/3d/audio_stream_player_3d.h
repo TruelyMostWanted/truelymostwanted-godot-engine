@@ -49,6 +49,8 @@ class VelocityTracker3D;
 class AudioStreamPlayer3D : public Node3D {
 	GDCLASS(AudioStreamPlayer3D, Node3D);
 
+	friend class AudioSpectrumTexture; // Reads the playbacks.
+
 public:
 	enum AttenuationModel {
 		ATTENUATION_INVERSE_DISTANCE,

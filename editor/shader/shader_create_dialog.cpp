@@ -114,11 +114,39 @@ void ShaderCreateDialog::_path_hbox_sorted() {
 void ShaderCreateDialog::_mode_changed(int p_mode) {
 	current_mode = p_mode;
 	EditorSettings::get_singleton()->set_project_metadata("shader_setup", "last_selected_mode", p_mode);
+	_update_template_menu();
 }
 
 void ShaderCreateDialog::_template_changed(int p_template) {
 	current_template = p_template;
 	EditorSettings::get_singleton()->set_project_metadata("shader_setup", "last_selected_template", p_template);
+}
+
+void ShaderCreateDialog::_update_template_menu() {
+	const bool use_templates = type_data.get(current_type).use_templates;
+	template_menu->set_disabled(!use_templates);
+	template_menu->clear();
+
+	if (!use_templates) {
+		template_menu->add_item(TTRC("N/A"));
+		return;
+	}
+
+	// The order is the template index in `TextShaderLanguagePlugin::create_new_shader()`.
+	template_menu->add_item(TTRC("Default"));
+	template_menu->add_item(TTRC("Empty"));
+	if (current_mode == Shader::MODE_CANVAS_ITEM) {
+		template_menu->add_item(TTRC("Audio Bars"));
+		template_menu->add_item(TTRC("Audio Line"));
+	}
+
+	const int last_template = EditorSettings::get_singleton()->get_project_metadata("shader_setup", "last_selected_template", 0);
+	if (last_template < template_menu->get_item_count()) {
+		template_menu->select(last_template);
+		current_template = last_template;
+	} else {
+		_template_changed(0); // The remembered template does not exist in this mode.
+	}
 }
 
 void ShaderCreateDialog::ok_pressed() {
@@ -245,20 +273,7 @@ void ShaderCreateDialog::_type_changed(int p_language) {
 			type_menu->set_item_disabled(i, false);
 		}
 	}
-	template_menu->set_disabled(!shader_type_data.use_templates);
-	template_menu->clear();
-
-	if (shader_type_data.use_templates) {
-		int last_template = EditorSettings::get_singleton()->get_project_metadata("shader_setup", "last_selected_template", 0);
-
-		template_menu->add_item(TTRC("Default"));
-		template_menu->add_item(TTRC("Empty"));
-
-		template_menu->select(last_template);
-		current_template = last_template;
-	} else {
-		template_menu->add_item(TTRC("N/A"));
-	}
+	_update_template_menu();
 
 	EditorSettings::get_singleton()->set_project_metadata("shader_setup", "last_selected_language", type_menu->get_item_text(type_menu->get_selected()));
 	validation_panel->update();

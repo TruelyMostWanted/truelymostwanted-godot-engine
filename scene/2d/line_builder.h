@@ -49,6 +49,8 @@ public:
 	float sharp_limit = 2.f;
 	int round_precision = 8;
 	float tile_aspect = 1.f; // w/h
+	double texture_offset = 0.0; // How far the texture is moved along the line, in pixels.
+	bool fit_tiles = false; // Closed lines with LINE_TEXTURE_TILE: a whole number of tiles.
 	// TODO offset_joints option (offers alternative implementation of round joints)
 
 	// TODO Move in a struct and reference it
@@ -76,6 +78,8 @@ private:
 	void strip_add_arc(Vector2 center, float angle_delta, Orientation orientation);
 
 	void new_arc(Vector2 center, Vector2 vbegin, float angle_delta, Color color, Rect2 uv_rect);
+
+	void transform_uvs(float p_total_distance, bool p_wrap_around);
 
 private:
 	bool _interpolate_color = false;

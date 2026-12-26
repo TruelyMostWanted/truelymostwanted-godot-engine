@@ -32,6 +32,7 @@
 
 #include "core/config/project_settings.h"
 #include "core/io/config_file.h"
+#include "core/io/file_access.h"
 #include "core/os/os.h"
 #include "editor/debugger/editor_debugger_node.h"
 #include "editor/editor_node.h"
@@ -39,6 +40,49 @@
 #include "editor/settings/editor_settings.h"
 #include "main/main.h"
 #include "servers/display/display_server.h"
+
+// The project, and the connection to this editor.
+static void _add_project_arguments(List<String> &r_args, const String &p_debug_uri) {
+	for (const String &a : Main::get_forwardable_cli_arguments(Main::CLI_SCOPE_PROJECT)) {
+		r_args.push_back(a);
+	}
+
+	String resource_path = ProjectSettings::get_singleton()->get_resource_path();
+	if (!resource_path.is_empty()) {
+		r_args.push_back("--path");
+		r_args.push_back(resource_path.replace(" ", "%20"));
+	}
+
+	if (!p_debug_uri.is_empty()) {
+		r_args.push_back("--remote-debug");
+		r_args.push_back(p_debug_uri);
+	}
+
+	r_args.push_back("--editor-pid");
+	r_args.push_back(itos(OS::get_singleton()->get_process_id()));
+}
+
+static void _add_breakpoint_arguments(List<String> &r_args) {
+	List<String> breakpoints;
+	EditorNode::get_editor_data().get_editor_breakpoints(&breakpoints);
+
+	if (!breakpoints.is_empty()) {
+		r_args.push_back("--breakpoints");
+		String bpoints;
+		for (const List<String>::Element *E = breakpoints.front(); E; E = E->next()) {
+			bpoints += E->get().replace(" ", "%20");
+			if (E->next()) {
+				bpoints += ",";
+			}
+		}
+
+		r_args.push_back(bpoints);
+	}
+
+	if (EditorDebuggerNode::get_singleton()->is_skip_breakpoints()) {
+		r_args.push_back("--skip-breakpoints");
+	}
+}
 
 // Checks the `user://` folder in the arguments of one game, as the game itself will do at its start.
 static bool _check_user_dir(const List<String> &p_args, const String &p_project_dir, String &r_error) {
@@ -65,24 +109,7 @@ String EditorRun::get_running_scene() const {
 
 List<String> EditorRun::get_editor_arguments(const String &p_debug_uri, const String &p_scene, const String &p_write_movie, const Vector<String> &p_run_args) {
 	List<String> args;
-
-	for (const String &a : Main::get_forwardable_cli_arguments(Main::CLI_SCOPE_PROJECT)) {
-		args.push_back(a);
-	}
-
-	String resource_path = ProjectSettings::get_singleton()->get_resource_path();
-	if (!resource_path.is_empty()) {
-		args.push_back("--path");
-		args.push_back(resource_path.replace(" ", "%20"));
-	}
-
-	if (!p_debug_uri.is_empty()) {
-		args.push_back("--remote-debug");
-		args.push_back(p_debug_uri);
-	}
-
-	args.push_back("--editor-pid");
-	args.push_back(itos(OS::get_singleton()->get_process_id()));
+	_add_project_arguments(args, p_debug_uri);
 
 	bool debug_collisions = EditorSettings::get_singleton()->get_project_metadata("debug_options", "run_debug_collisions", false);
 	bool debug_paths = EditorSettings::get_singleton()->get_project_metadata("debug_options", "run_debug_paths", false);
@@ -139,25 +166,7 @@ List<String> EditorRun::get_editor_arguments(const String &p_debug_uri, const St
 	}
 #endif
 
-	List<String> breakpoints;
-	EditorNode::get_editor_data().get_editor_breakpoints(&breakpoints);
-
-	if (!breakpoints.is_empty()) {
-		args.push_back("--breakpoints");
-		String bpoints;
-		for (const List<String>::Element *E = breakpoints.front(); E; E = E->next()) {
-			bpoints += E->get().replace(" ", "%20");
-			if (E->next()) {
-				bpoints += ",";
-			}
-		}
-
-		args.push_back(bpoints);
-	}
-
-	if (EditorDebuggerNode::get_singleton()->is_skip_breakpoints()) {
-		args.push_back("--skip-breakpoints");
-	}
+	_add_breakpoint_arguments(args);
 
 	if (EditorDebuggerNode::get_singleton()->is_ignore_error_breaks()) {
 		args.push_back("--ignore-error-breaks");
@@ -251,6 +260,52 @@ Error EditorRun::run(const String &p_scene, const String &p_write_movie, const V
 	}
 	// Clear debug features in environment
 	OS::get_singleton()->unset_environment("GODOT_EDITOR_CUSTOM_FEATURES");
+	return OK;
+}
+
+Error EditorRun::run_tests(const Vector<String> &p_filters, const Vector<String> &p_places) {
+	for (const String &filter : p_filters) {
+		// The process would refuse it and end before it connects, and the editor would wait for it.
+		const String text = filter.strip_edges();
+		ERR_FAIL_COND_V_MSG(text.is_empty() || text.begins_with("--") || text == "++", ERR_INVALID_PARAMETER, vformat("Invalid test filter: \"%s\".", filter));
+	}
+
+	List<String> args;
+	_add_project_arguments(args, EditorDebuggerNode::get_singleton()->get_server_uri());
+	_add_breakpoint_arguments(args);
+
+	args.push_back("--headless");
+	args.push_back("--user-dir");
+	args.push_back(".godot/test_user"); // The real `user://` folder stays as it is.
+	String user_dir_error;
+	if (!_check_user_dir(args, ProjectSettings::get_singleton()->get_resource_path(), user_dir_error)) {
+		EditorNode::get_singleton()->show_warning(TTR("Can't run the tests.") + "\n" + user_dir_error);
+		return ERR_FILE_BAD_PATH;
+	}
+	args.push_back("--run-tests");
+	for (const String &filter : p_filters) {
+		args.push_back("--test-filter");
+		args.push_back(filter);
+	}
+	if (!p_places.is_empty()) {
+		// In a file, because a command line has a maximum length.
+		const String list_path = ProjectSettings::get_singleton()->get_project_data_path().path_join("test_list.txt");
+		Error file_error;
+		Ref<FileAccess> file = FileAccess::open(list_path, FileAccess::WRITE, &file_error);
+		ERR_FAIL_COND_V_MSG(file.is_null(), file_error, vformat("Cannot write the list of tests \"%s\".", list_path));
+		file->store_string(String("\n").join(p_places));
+		file->close();
+		args.push_back("--test-list");
+		args.push_back(list_path);
+	}
+
+	ProcessID pid = 0;
+	const Error err = OS::get_singleton()->create_instance(args, &pid);
+	ERR_FAIL_COND_V(err != OK, err);
+	if (pid != 0) {
+		pids.push_back(pid);
+	}
+	status = STATUS_PLAY;
 	return OK;
 }
 
