@@ -41,6 +41,7 @@
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
+#include "tests/core/io/test_data_time_item.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -718,6 +719,19 @@ TEST_CASE("[BinaryRecord] The options keep their defaults, never a null mapping"
 	CHECK(options->get_mapping().is_valid());
 	CHECK(BinaryRecordOptions::create_from_project_settings().is_valid());
 	CHECK(options->duplicate_for_request().is_valid());
+}
+
+TEST_CASE("[BinaryRecord] A TimeSpan and a DateTime of an object round-trip as text") {
+	const TypedArray<DataTimeItem> items = DataTimeItem::create_records();
+	const Ref<BinaryLayout> layout = BinaryLayout::create_from_class(String("DataTimeItem"));
+	REQUIRE(layout.is_valid());
+	CHECK(layout->get_field_kind(layout->find_field("wait")) == BinaryLayout::FIELD_TEXT);
+	CHECK(layout->get_field_kind(layout->find_field("at")) == BinaryLayout::FIELD_TEXT);
+	const PackedByteArray bytes = BinaryRecordSerializer::serialize(items, layout);
+	CHECK(bytes.size() == 2 * layout->get_record_size());
+	TypedArray<DataTimeItem> back;
+	CHECK(BinaryRecordDeserializer::deserialize_into(bytes, back, layout) == OK);
+	CHECK(DataTimeItem::are_records(back));
 }
 
 } //namespace TestBinaryLayout

@@ -124,4 +124,35 @@ TEST_CASE("[SceneTree][CallableButton] Configuration warnings") {
 	memdelete(button);
 }
 
+TEST_CASE("[SceneTree][CallableButton] CallablePad REQ-19: Runs its calls when it goes off too, warns for each call") {
+	CallableServer *server = CallableServer::get_singleton();
+	server->register_callable("test/buy", callable_mp_static(&_on_buy));
+	bought = 0;
+
+	Ref<NamedCalls> calls = _make_calls("test/buy");
+	Ref<NamedCall> call = calls->get_calls()[0];
+	Array args;
+	args.push_back(1);
+	call->set_arguments(args);
+	call->set_append_source(true);
+	CallableButton *button = memnew(CallableButton);
+	button->set_toggle_mode(true);
+	button->set_calls(calls);
+	button->press(); // Also outside of the tree.
+	CHECK(bought == 1);
+	button->press();
+	CHECK(bought == 2);
+	button->set_pressed(true);
+	CHECK(bought == 2);
+
+	TypedArray<NamedCall> unnamed;
+	unnamed.push_back(_make_calls(StringName())->get_calls()[0]);
+	unnamed.push_back(_make_calls(StringName())->get_calls()[0]);
+	calls->set_calls(unnamed);
+	CHECK(button->get_configuration_warnings().size() == 2);
+
+	memdelete(button);
+	CHECK(server->unregister_callable("test/buy", callable_mp_static(&_on_buy)));
+}
+
 } // namespace TestCallableButton

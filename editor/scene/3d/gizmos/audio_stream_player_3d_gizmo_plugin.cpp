@@ -35,12 +35,51 @@
 #include "editor/editor_string_names.h"
 #include "editor/editor_undo_redo_manager.h"
 #include "editor/settings/editor_settings.h"
+#include "scene/3d/audio_speaker_3d.h"
 #include "scene/3d/audio_stream_player_3d.h"
+
+// What the gizmo draws. The player and the speaker have the same properties, but no common class.
+struct AudioRange3D {
+	AudioStreamPlayer3D::AttenuationModel attenuation_model = AudioStreamPlayer3D::ATTENUATION_DISABLED;
+	float unit_size = 0.0f;
+	float max_distance = 0.0f;
+	bool emission_angle_enabled = false;
+	float emission_angle = 0.0f;
+
+	template <typename T>
+	static AudioRange3D from(const T *p_node) {
+		AudioRange3D range;
+		range.attenuation_model = p_node->get_attenuation_model();
+		range.unit_size = p_node->get_unit_size();
+		range.max_distance = p_node->get_max_distance();
+		range.emission_angle_enabled = p_node->is_emission_angle_enabled();
+		range.emission_angle = p_node->get_emission_angle();
+		return range;
+	}
+};
+
+static AudioRange3D _get_range(const Node3D *p_node) {
+	if (const AudioSpeaker3D *speaker = Object::cast_to<AudioSpeaker3D>(p_node)) {
+		return AudioRange3D::from(speaker);
+	}
+	const AudioStreamPlayer3D *player = Object::cast_to<AudioStreamPlayer3D>(p_node);
+	ERR_FAIL_NULL_V(player, AudioRange3D());
+	return AudioRange3D::from(player);
+}
+
+static void _set_emission_angle(Node3D *p_node, float p_degrees) {
+	if (AudioSpeaker3D *speaker = Object::cast_to<AudioSpeaker3D>(p_node)) {
+		speaker->set_emission_angle(p_degrees);
+	} else if (AudioStreamPlayer3D *player = Object::cast_to<AudioStreamPlayer3D>(p_node)) {
+		player->set_emission_angle(p_degrees);
+	}
+}
 
 AudioStreamPlayer3DGizmoPlugin::AudioStreamPlayer3DGizmoPlugin() {
 	Color gizmo_color = EDITOR_GET("editors/3d_gizmos/gizmo_colors/stream_player_3d");
 
 	create_icon_material("stream_player_3d_icon", EditorNode::get_singleton()->get_editor_theme()->get_icon(SNAME("Gizmo3DSamplePlayer"), EditorStringName(EditorIcons)));
+	create_icon_material("audio_speaker_3d_icon", EditorNode::get_singleton()->get_editor_theme()->get_icon(SNAME("GizmoAudioSpeaker3D"), EditorStringName(EditorIcons)));
 	create_material("stream_player_3d_material_primary", gizmo_color);
 	create_material("stream_player_3d_material_secondary", gizmo_color * Color(1, 1, 1, 0.35));
 	// Enable vertex colors for the billboard material as the gizmo color depends on the
@@ -50,7 +89,7 @@ AudioStreamPlayer3DGizmoPlugin::AudioStreamPlayer3DGizmoPlugin() {
 }
 
 bool AudioStreamPlayer3DGizmoPlugin::has_gizmo(Node3D *p_spatial) {
-	return Object::cast_to<AudioStreamPlayer3D>(p_spatial) != nullptr;
+	return Object::cast_to<AudioStreamPlayer3D>(p_spatial) != nullptr || Object::cast_to<AudioSpeaker3D>(p_spatial) != nullptr;
 }
 
 String AudioStreamPlayer3DGizmoPlugin::get_gizmo_name() const {
@@ -66,14 +105,13 @@ String AudioStreamPlayer3DGizmoPlugin::get_handle_name(const EditorNode3DGizmo *
 }
 
 Variant AudioStreamPlayer3DGizmoPlugin::get_handle_value(const EditorNode3DGizmo *p_gizmo, int p_id, bool p_secondary) const {
-	AudioStreamPlayer3D *player = Object::cast_to<AudioStreamPlayer3D>(p_gizmo->get_node_3d());
-	return player->get_emission_angle();
+	return _get_range(p_gizmo->get_node_3d()).emission_angle;
 }
 
 void AudioStreamPlayer3DGizmoPlugin::set_handle(const EditorNode3DGizmo *p_gizmo, int p_id, bool p_secondary, Camera3D *p_camera, const Point2 &p_point) {
-	AudioStreamPlayer3D *player = Object::cast_to<AudioStreamPlayer3D>(p_gizmo->get_node_3d());
+	Node3D *node = p_gizmo->get_node_3d();
 
-	Transform3D gt = player->get_global_transform();
+	Transform3D gt = node->get_global_transform();
 	Transform3D gi = gt.affine_inverse();
 
 	Vector3 ray_from = p_camera->project_ray_origin(p_point);
@@ -103,21 +141,21 @@ void AudioStreamPlayer3DGizmoPlugin::set_handle(const EditorNode3DGizmo *p_gizmo
 	}
 
 	if (closest_angle < 91) {
-		player->set_emission_angle(closest_angle);
+		_set_emission_angle(node, closest_angle);
 	}
 }
 
 void AudioStreamPlayer3DGizmoPlugin::commit_handle(const EditorNode3DGizmo *p_gizmo, int p_id, bool p_secondary, const Variant &p_restore, bool p_cancel) {
-	AudioStreamPlayer3D *player = Object::cast_to<AudioStreamPlayer3D>(p_gizmo->get_node_3d());
+	Node3D *node = p_gizmo->get_node_3d();
 
 	if (p_cancel) {
-		player->set_emission_angle(p_restore);
+		_set_emission_angle(node, p_restore);
 
 	} else {
 		EditorUndoRedoManager *ur = EditorUndoRedoManager::get_singleton();
-		ur->create_action(TTR("Change AudioStreamPlayer3D Emission Angle"));
-		ur->add_do_method(player, "set_emission_angle", player->get_emission_angle());
-		ur->add_undo_method(player, "set_emission_angle", p_restore);
+		ur->create_action(Object::cast_to<AudioSpeaker3D>(node) ? TTR("Change AudioSpeaker3D Emission Angle") : TTR("Change AudioStreamPlayer3D Emission Angle"));
+		ur->add_do_method(node, "set_emission_angle", _get_range(node).emission_angle);
+		ur->add_undo_method(node, "set_emission_angle", p_restore);
 		ur->commit_action();
 	}
 }
@@ -126,9 +164,9 @@ void AudioStreamPlayer3DGizmoPlugin::redraw(EditorNode3DGizmo *p_gizmo) {
 	p_gizmo->clear();
 
 	if (p_gizmo->is_selected()) {
-		const AudioStreamPlayer3D *player = Object::cast_to<AudioStreamPlayer3D>(p_gizmo->get_node_3d());
+		const AudioRange3D range = _get_range(p_gizmo->get_node_3d());
 
-		if (player->get_attenuation_model() != AudioStreamPlayer3D::ATTENUATION_DISABLED || player->get_max_distance() > CMP_EPSILON) {
+		if (range.attenuation_model != AudioStreamPlayer3D::ATTENUATION_DISABLED || range.max_distance > CMP_EPSILON) {
 			// Draw a circle to represent sound volume attenuation.
 			// Use only a billboard circle to represent radius.
 			// This helps distinguish AudioStreamPlayer3D gizmos from OmniLight3D gizmos.
@@ -137,7 +175,7 @@ void AudioStreamPlayer3DGizmoPlugin::redraw(EditorNode3DGizmo *p_gizmo) {
 			// Soft distance cap varies depending on attenuation model, as some will fade out more aggressively than others.
 			// Multipliers were empirically determined through testing.
 			float soft_multiplier;
-			switch (player->get_attenuation_model()) {
+			switch (range.attenuation_model) {
 				case AudioStreamPlayer3D::ATTENUATION_INVERSE_DISTANCE:
 					soft_multiplier = 12.0;
 					break;
@@ -159,9 +197,9 @@ void AudioStreamPlayer3DGizmoPlugin::redraw(EditorNode3DGizmo *p_gizmo) {
 			// or a soft distance cap with the Unit Size property (sound never reaches true zero).
 			// When Max Distance is 0.0, `r` represents the distance above which the
 			// sound can't be heard in *most* (but not all) scenarios.
-			float radius = player->get_unit_size() * soft_multiplier;
-			if (player->get_max_distance() > CMP_EPSILON) {
-				radius = MIN(radius, player->get_max_distance());
+			float radius = range.unit_size * soft_multiplier;
+			if (range.max_distance > CMP_EPSILON) {
+				radius = MIN(radius, range.max_distance);
 			}
 
 #define PUSH_QUARTER_XY(m_from_x, m_from_y, m_to_x, m_to_y, m_y) \
@@ -204,7 +242,7 @@ void AudioStreamPlayer3DGizmoPlugin::redraw(EditorNode3DGizmo *p_gizmo) {
 #undef PUSH_QUARTER_XY
 
 			Color color;
-			switch (player->get_attenuation_model()) {
+			switch (range.attenuation_model) {
 				// Pick cold colors for all attenuation models (except Disabled),
 				// so that soft caps can be easily distinguished from hard caps
 				// (which use warm colors).
@@ -225,7 +263,7 @@ void AudioStreamPlayer3DGizmoPlugin::redraw(EditorNode3DGizmo *p_gizmo) {
 					break;
 			}
 
-			if (player->get_max_distance() > CMP_EPSILON) {
+			if (range.max_distance > CMP_EPSILON) {
 				// Sound is hard-capped by max distance. The attenuation model still matters,
 				// so invert the hue of the color that was chosen above.
 				color.set_h(color.get_h() + 0.5);
@@ -234,8 +272,8 @@ void AudioStreamPlayer3DGizmoPlugin::redraw(EditorNode3DGizmo *p_gizmo) {
 			p_gizmo->add_lines(points_billboard, lines_billboard_material, true, color);
 		}
 
-		if (player->is_emission_angle_enabled()) {
-			const float ha = Math::deg_to_rad(player->get_emission_angle());
+		if (range.emission_angle_enabled) {
+			const float ha = Math::deg_to_rad(range.emission_angle);
 			const float ofs = -Math::cos(ha);
 			const float radius = Math::sin(ha);
 
@@ -310,6 +348,6 @@ void AudioStreamPlayer3DGizmoPlugin::redraw(EditorNode3DGizmo *p_gizmo) {
 		}
 	}
 
-	const Ref<Material> icon = get_material("stream_player_3d_icon", p_gizmo);
+	const Ref<Material> icon = get_material(Object::cast_to<AudioSpeaker3D>(p_gizmo->get_node_3d()) ? "audio_speaker_3d_icon" : "stream_player_3d_icon", p_gizmo);
 	p_gizmo->add_unscaled_billboard(icon, 0.05);
 }
