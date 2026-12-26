@@ -115,6 +115,7 @@ public:
 	void set_mode(Mode p_mode) { mode = p_mode; }
 	// The top element was one record (its attributes and children).
 	bool is_single() const { return single; }
+	bool has_top_attributes() const { return !top_attributes.is_empty(); }
 	// The line of the start tag of the record read last, and of the top element.
 	int get_record_line() const { return record_line; }
 	int get_top_line() const { return top_line; }

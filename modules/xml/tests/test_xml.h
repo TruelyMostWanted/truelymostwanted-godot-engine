@@ -920,6 +920,15 @@ TEST_CASE("[SceneTree][XML] Request: a load that fails keeps the target and name
 		REQUIRE(items.size() == 1);
 		CHECK(items[0] == Variant(item));
 
+		// One record in the attributes of the top element is no list.
+		TestFailedSaves::store_text(path, "<data id=\"5\" label=\"axe\"/>");
+		load = XMLDeserializer::request_deserialize_from_file_into(path, items, options);
+		REQUIRE(_wait(load));
+		CHECK(load->get_error() == ERR_INVALID_DATA);
+		CHECK(XMLDeserializer::try_deserialize_from_file_into(path, items, options)->get_error() == ERR_INVALID_DATA);
+		REQUIRE(items.size() == 1);
+		CHECK(items[0] == Variant(item));
+
 		// The third variable of the object does not fit, the first two do.
 		TestFailedSaves::store_text(path, "<item id=\"5\" label=\"axe\" position=\"abc\"/>");
 		item->set_id(1);

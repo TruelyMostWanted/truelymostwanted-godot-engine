@@ -408,6 +408,11 @@ static XMLRead _read_values(const Ref<XMLReader> &p_reader, const XMLShape &p_sh
 		read.result = _failure_of(status);
 		return read;
 	}
+	if (p_shape.mode == XMLReader::MODE_LIST && records.is_empty() && p_reader->has_top_attributes()) {
+		// Its values would be dropped and the list or dictionary emptied.
+		read.result = _failure(ERR_INVALID_DATA, "The top element holds one record in its attributes, not a list of child elements.", read.value_line, String(), status->get_warnings());
+		return read;
+	}
 	Variant values;
 	if (p_shape.keyed) {
 		Dictionary entries;
