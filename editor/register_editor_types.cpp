@@ -154,6 +154,7 @@
 #include "editor/scene/gui/control_editor_plugin.h"
 #include "editor/scene/gui/font_config_plugin.h"
 #include "editor/scene/gui/margin_container_editor_plugin.h"
+#include "editor/scene/gui/responsive_container_editor_plugin.h"
 #include "editor/scene/gui/style_box_editor_plugin.h"
 #include "editor/scene/gui/theme_editor_plugin.h"
 #include "editor/scene/gui/virtual_joystick_editor_plugin.h"
@@ -339,6 +340,7 @@ void register_editor_types() {
 	EditorPlugins::add_by_type<SubtitleEditorPlugin>();
 	EditorPlugins::add_by_type<PCKPackageExporterEditorPlugin>();
 	EditorPlugins::add_by_type<ResourcePreloaderEditorPlugin>();
+	EditorPlugins::add_by_type<ResponsiveContainerEditorPlugin>();
 	EditorPlugins::add_by_type<ShaderEditorPlugin>();
 	EditorPlugins::add_by_type<ShaderFileEditorPlugin>();
 	EditorPlugins::add_by_type<SpriteFramesEditorPlugin>();

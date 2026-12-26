@@ -125,8 +125,10 @@
 #include "scene/gui/ref_texture_rect.h"
 #include "scene/gui/reference_rect.h"
 #include "scene/gui/resolution_option_button.h"
+#include "scene/gui/responsive_container.h"
 #include "scene/gui/rich_text_effect.h"
 #include "scene/gui/rich_text_label.h"
+#include "scene/gui/safe_area_container.h"
 #include "scene/gui/screen_option_button.h"
 #include "scene/gui/scroll_bar.h"
 #include "scene/gui/scroll_container.h"
@@ -259,6 +261,7 @@
 #include "scene/resources/portable_compressed_texture.h"
 #include "scene/resources/progress_bar_style.h"
 #include "scene/resources/resource_format_text.h"
+#include "scene/resources/responsive_rule.h"
 #include "scene/resources/shader_include.h"
 #include "scene/resources/shader_include_resource_format.h"
 #include "scene/resources/shader_resource_format.h"
@@ -733,6 +736,9 @@ void register_scene_types() {
 	GDREGISTER_CLASS(ScrollContainer);
 	GDREGISTER_CLASS(PanelContainer);
 	GDREGISTER_CLASS(FlexContainer);
+	GDREGISTER_CLASS(ResponsiveRule);
+	GDREGISTER_CLASS(ResponsiveContainer);
+	GDREGISTER_CLASS(SafeAreaContainer);
 	GDREGISTER_CLASS(FlowContainer);
 	GDREGISTER_CLASS(HFlowContainer);
 	GDREGISTER_CLASS(VFlowContainer);
