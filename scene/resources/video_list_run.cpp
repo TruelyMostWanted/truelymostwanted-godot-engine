@@ -73,6 +73,48 @@ bool VideoListRun::is_up_to_date() const {
 	return is_shuffled == playlist->get_shuffle() && films == playlist->get_films();
 }
 
+// By old index, -1 for a removed film. The unchanged start and end of the list keep their films, the ones between are looked up.
+Vector<int> VideoListRun::_find_new_indices(const Vector<Ref<VideoStream>> &p_old, const Vector<Ref<VideoStream>> &p_new) {
+	const int shorter = MIN(p_old.size(), p_new.size());
+	int first = 0;
+	while (first < shorter && p_old[first] == p_new[first]) {
+		first++;
+	}
+	int last = 0; // Counted from the end.
+	while (last < shorter - first && p_old[p_old.size() - 1 - last] == p_new[p_new.size() - 1 - last]) {
+		last++;
+	}
+
+	const int new_end = p_new.size() - last;
+	Vector<bool> is_known; // By new index.
+	is_known.resize_initialized(p_new.size());
+	Vector<int> new_indices;
+	for (int i = 0; i < p_old.size(); i++) {
+		int index = i;
+		if (i >= p_old.size() - last) {
+			index = i + p_new.size() - p_old.size();
+		} else if (i >= first) {
+			index = p_new.find(p_old[i], first);
+			while (index >= 0 && index < new_end && is_known[index]) {
+				index = p_new.find(p_old[i], index + 1);
+			}
+			index = index < new_end ? index : -1;
+		}
+		if (index >= 0) {
+			is_known.write[index] = true;
+		}
+		new_indices.push_back(index);
+	}
+	return new_indices;
+}
+
+int VideoListRun::find_new_index(int p_index, const Vector<Ref<VideoStream>> &p_old, const Vector<Ref<VideoStream>> &p_new) {
+	if (p_index < 0 || p_index >= p_old.size()) {
+		return -1;
+	}
+	return p_old == p_new ? p_index : _find_new_indices(p_old, p_new)[p_index];
+}
+
 void VideoListRun::_move_indices(Vector<int> &r_round, const Vector<int> &p_new_indices) const {
 	Vector<int> moved;
 	for (int index : r_round) {
@@ -92,18 +134,13 @@ void VideoListRun::follow_edits() {
 	const bool was_shuffled = is_shuffled;
 	is_shuffled = playlist->get_shuffle();
 
-	Vector<int> new_indices; // By old index, -1 for a removed film.
+	const Vector<int> new_indices = _find_new_indices(films, new_films);
 	Vector<bool> is_known; // By new index.
 	is_known.resize_initialized(new_films.size());
-	for (const Ref<VideoStream> &film : films) {
-		int index = new_films.find(film);
-		while (index >= 0 && is_known[index]) {
-			index = new_films.find(film, index + 1);
-		}
+	for (int index : new_indices) {
 		if (index >= 0) {
 			is_known.write[index] = true;
 		}
-		new_indices.push_back(index);
 	}
 	films = new_films;
 
