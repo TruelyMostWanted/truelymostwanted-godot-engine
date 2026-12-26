@@ -46,6 +46,7 @@ private:
 	Point2i mouse_position = Point2i(-1, -1); // Outside of Window.
 	DisplayServerEnums::CursorShape cursor_shape = DisplayServerEnums::CursorShape::CURSOR_ARROW;
 	bool window_over = false;
+	bool window_focused = true;
 	Callable event_callback;
 
 	String clipboard_text;
@@ -100,6 +101,11 @@ public:
 	virtual DisplayServerEnums::WindowMode window_get_mode(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { return window_mode; }
 
 	virtual bool can_any_window_draw() const override { return window_mode != DisplayServerEnums::WINDOW_MODE_MINIMIZED; }
+
+	virtual bool window_is_focused(DisplayServerEnums::WindowID p_window = DisplayServerEnums::MAIN_WINDOW_ID) const override { return window_focused; }
+
+	// Only the answer of window_is_focused(), no event is sent.
+	void set_window_focused(bool p_focused) { window_focused = p_focused; }
 
 	virtual void cursor_set_shape(DisplayServerEnums::CursorShape p_shape) override {
 		cursor_shape = p_shape;
