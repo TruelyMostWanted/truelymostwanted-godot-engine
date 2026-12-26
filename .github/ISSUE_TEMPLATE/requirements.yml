@@ -1,70 +1,65 @@
-name: Requirements
-description: "What must be true for the user, numbered, each with its proof. No solution."
-title: "REQUIREMENTS ✅ Define "
-labels: ["type: requirements"]
+name: "Requirements"
+description: "What must be true when the feature is finished, each with its proof. Approved with the Documentation."
+title: "REQUIREMENTS ✅ Collect the requirements of "
+labels: ["plan: requirements"]
 body:
   - type: markdown
     attributes:
       value: |
         Write short, simple and direct: bullet points, no filler, one thread from top to bottom.
-        Link files and lines (`https://github.com/<owner>/<repo>/blob/<commit>/path#L10-L20`).
-        A reader who knows Godot should understand the issue without reading the code.
+        Everything in `<...>` is a placeholder: replace it or delete the line.
+        Exactly these five sections. A new or changed case is a new or changed row UNIT-x / PLAY-x, never a bullet more.
 
   - type: textarea
     id: goal
     attributes:
-      label: "Goal: what must work"
-      description: "The expectations in plain words, for a person and for the builders. Link brainstorm and research."
+      label: "Goal"
+      description: "What the feature has to pass, 3 to 6 bullets. A requirement is referred to by its name; expected values come from here, never from the code."
       value: |
-        -
+        - <What must work when it is finished.>
     validations:
       required: true
 
   - type: textarea
-    id: requirements
+    id: use-cases
     attributes:
-      label: "Requirements"
-      description: "One check per row, in user words, no class names. Proof: unit, project (test project, GDScript and C#), playtest, measure."
+      label: "Use Cases"
+      description: "Who uses it, in which game situation. 3 to 8 bullets."
       value: |
-        | REQ | What must be true | Proof | Decided in |
-        |---|---|---|---|
-        | REQ-1 | | | |
+        - <who uses it, in which game situation: one line each>
     validations:
       required: true
 
   - type: textarea
-    id: not-required
+    id: edge-cases
     attributes:
-      label: "Not required"
-      description: "What is left out and why."
+      label: "Edge Cases"
+      description: "Only the most important ones, 3 to 8 bullets; each names the requirement that says it. Every case is a row below."
       value: |
-        -
+        - <empty, zero, negative, very large, twice, wrong order, missing file, freed node, paused, web, wrong use: what happens, and the name of the requirement that says it>
+    validations:
+      required: true
 
   - type: textarea
-    id: questions
+    id: unit
     attributes:
-      label: "Open Questions"
-      description: "One question per bullet, each with a recommendation. Empty when all is decided."
+      label: "Unit Tests (Functional Tests)"
+      description: "What can break and a test can show."
       value: |
-        -
+        | ID | Name | Description |
+        |---|---|---|
+        | UNIT-0 | <snake_case, says what is checked: fastest_lap_check> | <one plain sentence that can be proven by a test, with its value; only what can break> |
+    validations:
+      required: true
 
-  - type: dropdown
-    id: area
+  - type: textarea
+    id: play
     attributes:
-      label: "Area"
-      description: "Which parts of the project are affected?"
-      multiple: true
-      options:
-        - Core · core/ (Variant, Object, I/O, math)
-        - Scene · scene/ (nodes, resources, GUI)
-        - Servers · servers/ (rendering, physics, audio, navigation, text)
-        - Editor · editor/
-        - Modules · modules/ (GDScript, glTF, ...)
-        - .NET · modules/mono (C# bindings)
-        - Platform & drivers · platform/, drivers/
-        - Third-party · thirdparty/
-        - Build & CI · SCons, workflows, misc/
-        - Tests · tests/
-        - Docs · doc/ (class reference)
+      label: "Playtests (UI/UX and In-Game Experience)"
+      description: "What a playtest or a look proves."
+      value: |
+        | ID | Name | Description |
+        |---|---|---|
+        | PLAY-0 | <snake_case: best_lap_visible_check> | <one plain sentence a playtest or a look proves; a target that is measured stands here with its number, performance and look too> |
     validations:
       required: true

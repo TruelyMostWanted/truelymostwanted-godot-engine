@@ -42,11 +42,19 @@
 #include "core/object/message_queue.h"
 #include "core/os/os.h"
 #include "core/variant/typed_dictionary.h"
+#include "tests/core/io/test_data_time_item.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
 // The records of #862 on SQLite (#863): column types, round trips, keys, matching tables, errors, the busy rule.
 namespace TestSQLiteModule {
+
+// Restores the setting, also when a check stops the test case.
+struct SpecificErrors {
+	const bool before = is_specific_errors_enabled();
+	SpecificErrors(bool p_enabled) { set_specific_errors_enabled(p_enabled); }
+	~SpecificErrors() { set_specific_errors_enabled(before); }
+};
 
 // An object inside a record, spread into `reward.gold`. RefCounted: an engine Resource class would be stored as its path.
 class SQLiteTestReward : public RefCounted {
@@ -321,7 +329,7 @@ TEST_CASE("[SQLiteSerializer] Every variable type gets its declared column type"
 
 TEST_CASE("[SQLiteSerializer] A list type that would get INTEGER affinity is declared TEXT array") {
 	DataMapper::Settings settings;
-	for (int type = Variant::PACKED_BYTE_ARRAY + 1; type < Variant::VARIANT_MAX; type++) {
+	for (int type = Variant::PACKED_BYTE_ARRAY + 1; type <= Variant::PACKED_VECTOR4_ARRAY; type++) {
 		const String declared = SQLiteSerializer::get_declared_type(Variant::Type(type), DataLayoutColumn::KIND_NONE, false, settings);
 		CHECK_MESSAGE(SQLiteColumn::get_affinity_for_type(declared) == SQLiteColumn::AFFINITY_TEXT, declared);
 	}
@@ -333,6 +341,19 @@ TEST_CASE("[SQLiteSerializer] A list type that would get INTEGER affinity is dec
 	CHECK(SQLiteSerializer::get_declared_type(Variant::STRING, DataLayoutColumn::KIND_RESOURCE_PATH, false, settings) == "TEXT resource_path");
 	settings.enum_form = DataMapperOptions::ENUM_FORM_NUMBER;
 	CHECK(SQLiteSerializer::get_declared_type(Variant::INT, DataLayoutColumn::KIND_ENUM, false, settings) == "INTEGER enum");
+}
+
+TEST_CASE("[SQLiteDatabase][TimeSpan] The declared type of a column reads back as TimeSpan") {
+	const String declared = SQLiteSerializer::get_declared_type(Variant::TIME_SPAN, DataLayoutColumn::KIND_NONE, false, DataMapper::Settings());
+	CHECK(declared == "TEXT time_span");
+	for (const String &text : { declared, String("TimeSpan") }) {
+		INFO(text);
+		Variant::Type type = Variant::NIL;
+		DataLayoutColumn::ColumnKind kind = DataLayoutColumn::KIND_ENUM;
+		SQLiteDatabase::declared_type_to_value_type(text, type, kind);
+		CHECK(type == Variant::TIME_SPAN);
+		CHECK(kind == DataLayoutColumn::KIND_NONE);
+	}
 }
 
 TEST_CASE("[SQLiteSerializer] A typed array round-trips without a type marker") {
@@ -571,7 +592,20 @@ TEST_CASE("[SQLiteSerializer] Errors: database, table name, generated names, mis
 	const String path = db->get_database_path();
 	db->close();
 	REQUIRE(db->open(path, SQLiteDatabase::OPEN_MODE_READ_ONLY) == OK);
-	CHECK(SQLiteSerializer::try_serialize_to_table(db, "items", _items())->get_error() == ERR_FILE_CANT_WRITE);
+	for (const bool enabled : { true, false }) {
+		SpecificErrors specific_errors(enabled);
+		const Error expected = enabled ? ERR_READ_ONLY : ERR_FILE_CANT_WRITE;
+		CHECK(SQLiteSerializer::try_serialize_to_table(db, "items", _items())->get_error() == expected);
+		const Ref<LoadRequest> request = SQLiteSerializer::request_serialize_to_table(db, "items", _items());
+		REQUIRE(request.is_valid());
+		const uint64_t start = OS::get_singleton()->get_ticks_msec();
+		while (request->is_running() && OS::get_singleton()->get_ticks_msec() - start < 5000) {
+			MessageQueue::get_singleton()->flush();
+			OS::get_singleton()->delay_usec(1000);
+		}
+		CHECK(request->get_state() == LoadRequest::STATE_FAILED);
+		CHECK(request->get_error() == expected);
+	}
 	_close(db);
 }
 
@@ -737,6 +771,17 @@ TEST_CASE("[SQLiteSerializer] request_ works in blocks: progress by rows, cancel
 	const TypedArray<Dictionary> first = db->query("SELECT substr(label, 1, 1) AS mark FROM big LIMIT 1;");
 	REQUIRE(first.size() == 1);
 	CHECK(String(Dictionary(first[0])["mark"]) == "a");
+	_close(db);
+}
+
+TEST_CASE("[SQLiteSerializer] A TimeSpan and a DateTime of an object round-trip as text") {
+	Ref<SQLiteDatabase> db = _open("sqlite_module_time.db");
+	REQUIRE(SQLiteSerializer::serialize_to_table(db, "timers", DataTimeItem::create_records()) == OK);
+	CHECK(_declared(db, "timers", "wait") == "TEXT time_span");
+	CHECK(_declared(db, "timers", "at") == "TEXT date_time");
+	TypedArray<DataTimeItem> back;
+	CHECK(SQLiteDeserializer::deserialize_table_into(db, "timers", back) == OK);
+	CHECK(DataTimeItem::are_records(back));
 	_close(db);
 }
 

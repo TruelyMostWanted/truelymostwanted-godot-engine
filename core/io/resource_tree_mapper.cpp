@@ -441,7 +441,7 @@ static bool _is_math_type(Variant::Type p_type) {
 }
 
 static bool _is_packed_type(Variant::Type p_type) {
-	return p_type >= Variant::PACKED_BYTE_ARRAY && p_type < Variant::VARIANT_MAX;
+	return p_type >= Variant::PACKED_BYTE_ARRAY && p_type <= Variant::PACKED_VECTOR4_ARRAY;
 }
 
 static Variant::Type _packed_element_type(Variant::Type p_type) {

@@ -1,30 +1,28 @@
-name: Docs
-description: "The guide page of the feature, written before the code. Links only: mockup, class pages, guide pages, the PATHS issue."
-title: "DOCS 📚 Document "
-labels: ["type: docs"]
+name: "Docs"
+description: "The class pages and the guide, written before the code. This issue only links them."
+title: "DOCS 📄 Document "
+labels: ["plan: docs"]
 body:
   - type: markdown
     attributes:
       value: |
         Write short, simple and direct: bullet points, no filler, one thread from top to bottom.
-        Link files and lines (`https://github.com/<owner>/<repo>/blob/<commit>/path#L10-L20`).
-        A reader who knows Godot should understand the issue without reading the code.
+        Everything in `<...>` is a placeholder: replace it or delete the line.
+
+  - type: textarea
+    id: before-you-approve
+    attributes:
+      label: "Before you approve"
+      description: "Filled by `issues/plan.py finish`: what the person needs to decide, linked. Leave it as it is."
+      value: |
+        - Filled when the whole plan is finished.
 
   - type: textarea
     id: goal
     attributes:
       label: "Goal"
-      description: "The task checks the data model and the contract by using them. At the end both pages exist (wiki, or .md without a wiki): the ClassRef page of every class and the guide page. Link them."
-    validations:
-      required: true
-
-  - type: textarea
-    id: built-on
-    attributes:
-      label: "Built on"
-      description: "The frozen phase 1 issues the guide is built on, one `- #<number>` per line, in working order: REQUIREMENTS, CONCEPT, MOCKUP, DATAMODEL, CONTRACT (those the feature has). Never the PATHS issue: it comes after DOCS."
       value: |
-        - #
+        - The class pages and the guide exist before the code. They are the contract: what stands there is built exactly so.
     validations:
       required: true
 
@@ -32,9 +30,9 @@ body:
     id: mockup
     attributes:
       label: "Mockup"
-      description: "Link to the frozen MOCKUP issue the guide shows."
+      description: "The MOCKUP of the feature, or: no screen. It is drawn after these pages: not there yet, say `follows`; the ui-ux-designer puts its link here."
       value: |
-        - MOCKUP #
+        - <#N, follows, or: no screen>
     validations:
       required: true
 
@@ -42,7 +40,7 @@ body:
     id: wiki-classref
     attributes:
       label: "Wiki: ClassRef"
-      description: "Every class page of the contract, one link per bullet."
+      description: "Every class page of the feature, one link per bullet."
       value: |
         - [Class-<Class>](https://github.com/<owner>/<repo>/wiki/Class-<Class>)
     validations:
@@ -62,13 +60,12 @@ body:
     id: checklist
     attributes:
       label: "Checklist"
-      description: "The steps, each checkable, in order."
       value: |
-        - [ ] ClassRef page of every class exists and fits the data model: type, unit, range, saved form
-        - [ ] Guide page exists, version box 🟡 Planned: the user's way step by step, examples in GDScript and C#
-        - [ ] Only names that stand on the class pages
-        - [ ] Every requirement that a user sees has a step in the guide
-        - [ ] Awkward steps and missing calls went back to the contract
-        - [ ] Both pages read and frozen by me
+        - [ ] Class page of every class: every public name with its signature, behavior on invalid input, an example per requirement
+        - [ ] Class pages: the first sentence says what the class is, `Not to be confused with` names every similar class, function or Godot name
+        - [ ] Guide: the user's way step by step, examples in GDScript and C#
+        - [ ] The guide uses only names that stand on the class pages
+        - [ ] Every requirement a user sees has a step in the guide
+        - [ ] Awkward steps and missing calls are fixed on the class page first
     validations:
       required: true

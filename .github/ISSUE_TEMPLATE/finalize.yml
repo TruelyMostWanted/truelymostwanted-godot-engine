@@ -1,20 +1,20 @@
-name: Finalize
-description: "Cleanup, glossary, changelog line; closes the feature."
-title: "FINALIZE 🏁 Finalize "
-labels: ["type: finalize"]
+name: "Finalize"
+description: "Leftovers, docs, release line and the end report. Closes the feature."
+title: "FINALIZE 🎯 Finalize "
+labels: ["task: finalize"]
 body:
   - type: markdown
     attributes:
       value: |
         Write short, simple and direct: bullet points, no filler, one thread from top to bottom.
-        Link files and lines (`https://github.com/<owner>/<repo>/blob/<commit>/path#L10-L20`).
-        A reader who knows Godot should understand the issue without reading the code.
+        Everything in `<...>` is a placeholder: replace it or delete the line.
 
   - type: textarea
     id: goal
     attributes:
       label: "Goal"
-      description: "The feature is complete and can be closed."
+      value: |
+        - The feature is complete and can be closed.
     validations:
       required: true
 
@@ -22,9 +22,9 @@ body:
     id: built-on
     attributes:
       label: "Built on"
-      description: "Links to the frozen phase 1 issues this task follows (requirements with REQ numbers, concept, mockup, data model, contract). No decisions restated here."
+      description: "The feature. Its plan is linked there, nothing is copied here."
       value: |
-        - #
+        - #<feature>
     validations:
       required: true
 
@@ -32,12 +32,41 @@ body:
     id: checklist
     attributes:
       label: "Checklist"
-      description: "The steps, each checkable, in order."
       value: |
-        - [ ] Every task of the feature closed
-        - [ ] Every acceptance box and test case met
-        - [ ] No leftovers (debug prints, TODO, dead code, unused assets)
-        - [ ] Glossary and class reference complete
-        - [ ] Changelog line in the tracker
+        - [ ] Every task of the feature is closed
+        - [ ] Every requirement is proven
+        - [ ] No leftovers: debug prints, TODO, dead code, unused assets
+        - [ ] Class pages, guide, class reference and glossary match the code
+        - [ ] Line for the release notes
     validations:
       required: true
+
+  - type: textarea
+    id: report
+    attributes:
+      label: "Report"
+      description: "Written at the end, readable in two minutes. Bad news first."
+      value: |
+        #### Red, open or not tested
+
+        - <what, with its reason>
+
+        #### Screenshots
+
+        | MOCKUP | Built |
+        |---|---|
+
+        #### Decided by the AI
+
+        | Question | Decision | Decided by |
+        |---|---|---|
+
+        #### Measurements
+
+        | What | Expected | Measured |
+        |---|---|---|
+
+        #### Pull requests
+
+        | Task | Size | Pull request |
+        |---|---|---|

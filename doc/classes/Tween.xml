@@ -610,6 +610,33 @@
 				[b]Note:[/b] The pause and process modes set by [method set_pause_mode] and [method set_process_mode] on [param subtween] will be overridden by the parent [Tween]'s settings.
 			</description>
 		</method>
+		<method name="tween_transition_screen">
+			<return type="TransitionScreenTweener" />
+			<param index="0" name="path" type="String" default="&quot;&quot;" />
+			<param index="1" name="transition_scene" type="PackedScene" default="null" />
+			<description>
+				Creates and appends a [TransitionScreenTweener]. This step covers the picture, changes the scene behind it and shows the picture again. The next step starts when the picture is back.
+				[param path] is the path or UID of the next scene, which loads in the background. If it is empty, the scene stays; use [method TransitionScreenTweener.set_covered_callback] to run your own code while nothing can be seen. [param transition_scene] is your own screen, a scene with a [TransitionScreen] root. Without it, the screen is a black fade. Both work as in [method SceneTree.change_scene_with_transition].
+				[codeblocks]
+				[gdscript]
+				var tween = get_tree().create_tween()
+				tween.tween_property($Door, "rotation", PI / 2, 0.4)
+				tween.tween_transition_screen("res://garden.tscn")
+				tween.tween_callback(PlaceName.show_name.bind("Garden"))
+				[/gdscript]
+				[csharp]
+				Tween tween = GetTree().CreateTween();
+				tween.TweenProperty(GetNode("Door"), "rotation", Mathf.Pi / 2, 0.4);
+				tween.TweenTransitionScreen("res://garden.tscn");
+				tween.TweenCallback(Callable.From(() =&gt; PlaceName.Instance.ShowName("Garden")));
+				[/csharp]
+				[/codeblocks]
+				The path and the screen are checked when the step starts. If nothing exists at [param path], another transition is running, the screen scene is not valid, or the tween runs in the editor, an error is printed and the step is skipped. If the scene cannot be loaded, the old scene stays and the picture comes back. The tween goes on in all these cases, and [method TransitionScreenTweener.get_error] tells what went wrong.
+				If [param path] is empty and there is nothing else to do behind the screen, a warning is printed and the screen still runs. If the tween has ended already, an error is printed and [code]null[/code] is returned.
+				[b]Note:[/b] A tween made with [method Node.create_tween] ends when the scene of its node is left. If more steps follow, a warning is printed, the scene changes and the later steps do not run. Use [method SceneTree.create_tween] when steps follow the scene change.
+				[b]Note:[/b] The screen has its own durations and animations. The speed, transition type and easing of the tween do not change them.
+			</description>
+		</method>
 	</methods>
 	<signals>
 		<signal name="finished">

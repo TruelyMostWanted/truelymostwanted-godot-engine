@@ -24,7 +24,7 @@ namespace GodotTools.Build
         public static event Action<string?>? StdOutputReceived;
         public static event Action<string?>? StdErrorReceived;
 
-        public static DateTime LastValidBuildDateTime { get; private set; }
+        public static System.DateTime LastValidBuildDateTime { get; private set; }
 
         static BuildManager()
         {

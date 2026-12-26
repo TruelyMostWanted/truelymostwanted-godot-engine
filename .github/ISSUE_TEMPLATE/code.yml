@@ -1,96 +1,61 @@
 name: "Task: CODE"
-description: "One module of code: a class, an API, logic, a data container, or the tests of the plan."
+description: "Classes with their unit tests. One commit."
 title: "CODE 💻 Add "
-labels: ["type: code"]
+labels: ["task: code"]
 body:
   - type: markdown
     attributes:
       value: |
-        Write short, simple and direct: bullet points, no filler, one thread from top to bottom.
-        Link files and lines (`https://github.com/<owner>/<repo>/blob/<commit>/path#L10-L20`).
-        A reader who knows Godot should understand the issue without reading the code.
+        Plain words, short sentences, one thought per bullet. 300 to 1,000 characters without Acceptance, best about 500.
+        No files and no lines: they are added when the task is done.
+        Everything in `<...>` is a placeholder: replace it or delete the line.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: "Problem"
+      description: "What is missing or hard today? 1 to 3 bullets."
+      value: |
+        - <...>
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: "Proposal"
+      description: "What this task adds. 1 to 3 bullets."
+      value: |
+        - <...>
+    validations:
+      required: true
 
   - type: textarea
     id: goal
     attributes:
       label: "Goal"
-      description: "What exists when this task is done, in one line. Then Size and what it needs. A step this task does not need falls away, the rest is numbered on."
+      description: "What somebody can do afterwards. 1 to 3 bullets."
+      value: |
+        - <...>
     validations:
       required: true
 
   - type: textarea
-    id: read
+    id: docs
     attributes:
-      label: "Step 1: Read and understand"
-      description: "Links to the exact parts: guide section, class members, CONTRACT, DATAMODEL, MOCKUP, PATHS, REQ numbers with their issue."
+      label: "Docs"
+      description: "Link the ClassRef page, the guide, or both."
       value: |
-        - [ ] Guide:
-        - [ ] ClassRef:
-        - [ ] CONTRACT #:
-        - [ ] DATAMODEL #:
-        - [ ] PATHS #:
-        - [ ] REQUIREMENTS #: REQ-
+        ClassRef: [<Class>](https://github.com/<owner>/<repo>/wiki/Class-<Class>)
     validations:
       required: true
 
   - type: textarea
-    id: create
+    id: acceptance
     attributes:
-      label: "Step 2: Create the class"
-      description: "With its REQ numbers and paths."
+      label: "Acceptance"
+      description: "One box per requirement: a short sentence, only the part this task does, then the link."
       value: |
-        - [ ] Header: variables (DATAMODEL), functions (CONTRACT) (REQ-1)
-        - [ ] Empty functions, bound
-        - [ ] Register it, compile
-
-  - type: textarea
-    id: implement
-    attributes:
-      label: "Step 3: Implement"
-      description: "One box per function, in the order of use, with its REQ numbers. A gap goes back to phase 1."
-      value: |
-        - [ ] `function()`: what it does (REQ-1)
-
-  - type: textarea
-    id: tests
-    attributes:
-      label: "Step 4: Write the unit tests"
-      description: "Expected values from the CONTRACT, never from the code."
-      value: |
-        - [ ] One test per REQ with proof "unit", in the order of Step 3
-
-  - type: textarea
-    id: document
-    attributes:
-      label: "Step 5: Document it"
-      description: "With its REQ numbers and paths."
-      value: |
-        - [ ] Class reference, glossary
-        - [ ] Icon
-
-  - type: textarea
-    id: try
-    attributes:
-      label: "Step 6: Try it in the test project repository"
-      description: "C# and measurements run in phase 5."
-      value: |
-        - [ ] GDScript checks
-        - [ ] C# checks
-
-  - type: textarea
-    id: check
-    attributes:
-      label: "Step 7: Check and hand over"
-      value: |
-        - [ ] Compiles, all tests green, no console errors
-        - [ ] Same names and signatures as the CONTRACT
-        - [ ] Class reference and glossary
-        - [ ] REVIEW TASK of the person
-        - [ ] REVIEW MERGE-REQUEST of the person
-        - [ ] MERGE into the feature branch
-
-  - type: textarea
-    id: rounds
-    attributes:
-      label: "Rounds"
-      description: "Phase 4, one line per round of findings and fixes, e.g. Round 2: 3 findings, 3 fixed. Written by the AI into this body, never as a comment."
+        - [ ] <the part of it this task does> ([<requirement_name>](https://github.com/<owner>/<repo>/issues/<N>))
+    validations:
+      required: true

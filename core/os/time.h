@@ -82,4 +82,4 @@ public:
 };
 
 VARIANT_ENUM_CAST(Month);
-VARIANT_ENUM_CAST(Weekday);
+VARIANT_ENUM_CAST_EXT(Weekday, Time::Weekday); // Used by DateTimePicker too, which needs the class in the name.

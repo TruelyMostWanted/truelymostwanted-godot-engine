@@ -1,5 +1,5 @@
-name: Performance
-description: "Measure: expected against measured."
+name: "Performance"
+description: "A measured requirement is missed: optimize the inside, measure again."
 title: "PERFORMANCE ⚡ Measure "
 labels: ["type: performance"]
 body:
@@ -7,14 +7,15 @@ body:
     attributes:
       value: |
         Write short, simple and direct: bullet points, no filler, one thread from top to bottom.
-        Link files and lines (`https://github.com/<owner>/<repo>/blob/<commit>/path#L10-L20`).
-        A reader who knows Godot should understand the issue without reading the code.
+        Everything in `<...>` is a placeholder: replace it or delete the line.
 
   - type: textarea
     id: goal
     attributes:
       label: "Goal"
-      description: "What is measured and which REQ number it proves."
+      description: "Which requirement is missed, and by how much."
+      value: |
+        - <requirement_name>: <what is too slow or too big>
     validations:
       required: true
 
@@ -22,9 +23,9 @@ body:
     id: built-on
     attributes:
       label: "Built on"
-      description: "Links to the frozen phase 1 issues this task follows (requirements with REQ numbers, concept, mockup, data model, contract). No decisions restated here."
+      description: "The feature. Its plan is linked there, nothing is copied here."
       value: |
-        - #
+        - #<feature>
     validations:
       required: true
 
@@ -32,12 +33,11 @@ body:
     id: checklist
     attributes:
       label: "Checklist"
-      description: "The steps, each checkable, in order."
       value: |
-        - [ ] Expected values taken from the requirements (none: baseline of the base branch, only measure)
+        - [ ] Expected values taken from the requirement
         - [ ] MEASURE: table filled
-        - [ ] OPTIMIZE while a goal is missed: only the inside, own pull request, all tests green
-        - [ ] MEASURE again: goal reached
+        - [ ] OPTIMIZE: only the inside, never the signatures, own pull request
+        - [ ] MEASURE again: goal reached, the tests of the feature green
     validations:
       required: true
 
@@ -47,5 +47,7 @@ body:
       label: "Measurements"
       description: "Machine and build type in one line. Same actions for every row."
       value: |
-        | Action | Expected | Measured |
+        | What | Expected | Measured |
         |---|---|---|
+    validations:
+      required: true

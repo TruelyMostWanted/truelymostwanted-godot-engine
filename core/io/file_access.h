@@ -152,7 +152,16 @@ private:
 		return memnew(T);
 	}
 
+	// Bound for scripts: they warn when an exported game does not have the file. The engine's own calls stay quiet.
+	static void _warn_if_missing(const String &p_path, int p_mode_flags = READ);
 	static Ref<FileAccess> _open(const String &p_path, ModeFlags p_mode_flags);
+	static Ref<FileAccess> _open_encrypted(const String &p_path, ModeFlags p_mode_flags, const Vector<uint8_t> &p_key, const Vector<uint8_t> &p_iv);
+	static Ref<FileAccess> _open_encrypted_pass(const String &p_path, ModeFlags p_mode_flags, const String &p_pass);
+	static Ref<FileAccess> _open_compressed(const String &p_path, ModeFlags p_mode_flags, CompressionMode p_compress_mode);
+	static String _get_md5(const String &p_file);
+	static String _get_sha256(const String &p_file);
+
+	static Ref<FileAccess> _open_quiet(const String &p_path, ModeFlags p_mode_flags);
 
 	bool _is_temp_file = false;
 	bool _temp_keep_after_use = false;
@@ -206,6 +215,8 @@ public:
 	inline bool is_big_endian() const { return big_endian; }
 
 	virtual Error get_error() const = 0; ///< get last error
+	// Call it after the last write. OK, or the cause of the failed write, or `p_before` if there is none or specific errors are off.
+	Error get_write_error(Error p_before);
 
 	virtual Error resize(int64_t p_length) = 0;
 	virtual void flush() = 0;
@@ -246,6 +257,8 @@ public:
 	static Ref<FileAccess> open_encrypted_pass(const String &p_path, ModeFlags p_mode_flags, const String &p_pass);
 	static Ref<FileAccess> open_compressed(const String &p_path, ModeFlags p_mode_flags, CompressionMode p_compress_mode = COMPRESSION_FASTLZ);
 	static Error get_open_error();
+	// Error of a failed replace or rename onto `p_target`: `p_before`, or the cause that opening the target names.
+	static Error get_replace_error(const String &p_target, Error p_before);
 
 	static CreateFunc get_create_func(AccessType p_access);
 	static bool exists(const String &p_name); ///< return true if a file exists
@@ -277,8 +290,8 @@ public:
 	static Vector<uint8_t> get_file_as_bytes(const String &p_path, Error *r_error = nullptr);
 	static String get_file_as_string(const String &p_path, Error *r_error = nullptr);
 
-	static PackedByteArray _get_file_as_bytes(const String &p_path) { return get_file_as_bytes(p_path, &last_file_open_error); }
-	static String _get_file_as_string(const String &p_path) { return get_file_as_string(p_path, &last_file_open_error); }
+	static PackedByteArray _get_file_as_bytes(const String &p_path);
+	static String _get_file_as_string(const String &p_path);
 
 	template <typename T>
 	static void make_default(AccessType p_access) {

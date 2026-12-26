@@ -76,18 +76,16 @@ private:
 	} status;
 
 	Ref<ButtonGroup> button_group;
+	bool press_repeated = false;
 
 	void _unpress_group();
 	void _pressed();
-	void _toggled(bool p_pressed);
-
-	void on_action_event(Ref<InputEvent> p_event);
-
-	Timer *shortcut_feedback_timer = nullptr;
-	bool in_shortcut_feedback = false;
-	void _shortcut_feedback_timeout();
+	void _toggled(bool p_pressed, bool p_repeated = false);
 
 protected:
+	Timer *shortcut_feedback_timer = nullptr;
+	bool in_shortcut_feedback = false;
+
 	virtual void pressed();
 	virtual void toggled(bool p_pressed);
 	static void _bind_methods();
@@ -95,6 +93,24 @@ protected:
 	virtual void shortcut_input(const Ref<InputEvent> &p_event) override;
 	void _notification(int p_what);
 
+	// Fork: runs before `_toggled()` and `_pressed()` of every press, not for `set_pressed()` (#929).
+	virtual void _press_begins() {}
+	virtual void _start_press_feedback(); // Lights the button for a moment, as its shortcut does.
+	virtual void _shortcut_feedback_timeout();
+	// Fork: the shortcut that presses the button, also shown in the tooltip and told to the screen reader (#929).
+	virtual Ref<Shortcut> _get_used_shortcut() const { return shortcut; }
+	// Fork: true inside of `toggled()` if a lit button of a group was pressed again and stays lit (#929).
+	bool _is_press_repeated() const { return press_repeated; }
+	// Fork: a lit button goes out, also if it is disabled or no signal is sent. Runs before `_toggled()` (#929).
+	virtual void _pressed_cleared() {}
+	// Fork: runs after `toggle_mode` changed (#929).
+	virtual void _toggle_mode_changed() {}
+	// Fork: false leaves out `pressed_sound` and `pressed_disabled_sound` of the theme (#929).
+	virtual bool _has_press_sound() const { return true; }
+	// Fork: false leaves the event of the shortcut to other nodes while the button is disabled (#929).
+	virtual bool _takes_shortcut_if_disabled() const { return true; }
+
+	void on_action_event(Ref<InputEvent> p_event);
 	bool _was_pressed_by_mouse() const;
 	void _accessibility_action_click(const Variant &p_data);
 
@@ -118,7 +134,7 @@ public:
 	bool is_pressing() const; ///< return whether button is pressed (toggled in)
 	bool is_hovered() const;
 
-	void press();
+	virtual void press();
 	void set_pressed(bool p_pressed); // Only works in toggle mode.
 	void set_pressed_no_signal(bool p_pressed);
 

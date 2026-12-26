@@ -78,6 +78,8 @@ void AudioWaveformData::_start() {
 	playback->start(0.0);
 
 #ifdef THREADS_ENABLED
+	// create() may run on any thread: `_emit_generated()` on the main thread must not read `task_id` before it is stored.
+	MutexLock lock(task_id_mutex);
 	task_id = WorkerThreadPool::get_singleton()->add_native_task(&AudioWaveformData::_generate_task, this, false, "AudioWaveformData");
 #else
 	// Single-threaded (Web): a slice per frame on the main thread, so a long stream fills in over several frames.
@@ -172,14 +174,21 @@ void AudioWaveformData::_finish() {
 	if (playback.is_valid()) {
 		playback->stop();
 	}
-	ready.set();
 	// Main thread: the message queue skips the call if this object is gone by then.
 	callable_mp(this, &AudioWaveformData::_emit_generated).call_deferred();
+	// Last: whoever sees `is_ready()` can rely on `generated` being queued (#2751).
+	ready.set();
 }
 
 void AudioWaveformData::_emit_generated() {
-	if (task_id != WorkerThreadPool::INVALID_TASK_ID) {
-		WorkerThreadPool::get_singleton()->wait_for_task_completion(task_id);
+	WorkerThreadPool::TaskID running_task;
+	{
+		MutexLock lock(task_id_mutex);
+		running_task = task_id;
+	}
+	if (running_task != WorkerThreadPool::INVALID_TASK_ID) {
+		// The task sets `ready` after it queued this call: wait, so listeners always see `is_ready()`.
+		WorkerThreadPool::get_singleton()->wait_for_task_completion(running_task);
 		task_id = WorkerThreadPool::INVALID_TASK_ID;
 	}
 	mix_buffer.clear();
