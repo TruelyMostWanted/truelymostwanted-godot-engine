@@ -118,7 +118,7 @@ void TexturePath3D::_update_mesh() {
 	}
 	dirty = false;
 
-	AABB custom_aabb; // Empty: the mesh knows its size.
+	AABB grown_aabb; // Empty: the mesh knows its size.
 	mesh->clear_surfaces();
 	const Array arrays = build_arrays();
 	if (!arrays.is_empty()) {
@@ -132,11 +132,11 @@ void TexturePath3D::_update_mesh() {
 			widest = MAX(widest, direction_and_side[i]);
 		}
 		if (widest > 0.0) {
-			custom_aabb = mesh->get_aabb().grow(widest);
+			grown_aabb = mesh->get_aabb().grow(widest);
 		}
 	}
-	if (custom_aabb != mesh->get_custom_aabb()) {
-		mesh->set_custom_aabb(custom_aabb);
+	if (grown_aabb != mesh->get_custom_aabb()) {
+		mesh->set_custom_aabb(grown_aabb);
 	}
 	update_gizmos();
 }
@@ -158,10 +158,23 @@ Ref<Material> TexturePath3D::_get_default_material() {
 	return default_material;
 }
 
+// A curve with all its points at one place has no line: Godot bakes a segment whose ends meet as one piece, whatever its
+// handles are. Asked before anything is baked, because baking such a curve can print an error.
+static bool _has_line(const Ref<Curve3D> &p_curve) {
+	if (p_curve.is_valid()) {
+		for (int i = 1; i < p_curve->get_point_count(); i++) {
+			if (p_curve->get_point_position(i).distance_squared_to(p_curve->get_point_position(0)) > CMP_EPSILON2) {
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
 // Fills one section per baked point of the curve. Returns true if the band is closed.
 bool TexturePath3D::_build_sections(LocalVector<Section> &r_sections) const {
 	const Ref<Curve3D> curve = path ? path->get_curve() : Ref<Curve3D>();
-	if (curve.is_null()) {
+	if (!_has_line(curve)) {
 		return false;
 	}
 
@@ -613,7 +626,7 @@ PackedStringArray TexturePath3D::get_configuration_warnings() const {
 	const Ref<Curve3D> curve = parent ? parent->get_curve() : Ref<Curve3D>();
 	if (!parent) {
 		warnings.push_back(RTR("TexturePath3D only works when set as a child of a Path3D node."));
-	} else if (curve.is_null() || curve->get_point_count() < 2 || curve->get_baked_length() <= 0.0) {
+	} else if (!_has_line(curve)) {
 		warnings.push_back(RTR("The path has no line yet. Select the Path3D and draw at least two points."));
 	} else if (!curve->is_up_vector_enabled() && mesh_alignment == LineBase3D::MESH_ALIGNMENT_LOCAL) {
 		warnings.push_back(RTR("\"Up Vector\" is off in the curve of the path. The band uses the Y axis of the path instead."));
