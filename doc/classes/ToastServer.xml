@@ -80,13 +80,13 @@
 		</method>
 	</methods>
 	<members>
-		<member name="default_duration" type="TimeSpan" setter="set_default_duration" getter="get_default_duration" default="TimeSpan(0, 0, 0, 4, 0)">
+		<member name="default_duration" type="TimeSpan" setter="set_default_duration" getter="get_default_duration">
 			How long a toast stays if its own [member ToastMessage.duration] is 0. The start value is [member ProjectSettings.gui/toasts/default_duration]. A change counts for toasts that show later. Zero or a negative duration gives an error and changes nothing.
 		</member>
-		<member name="max_waiting_count" type="int" setter="set_max_waiting_count" getter="get_max_waiting_count" default="20">
+		<member name="max_waiting_count" type="int" setter="set_max_waiting_count" getter="get_max_waiting_count">
 			So many toasts can wait. The visible ones do not count. With 0, a toast that finds no free place at the end of the frame is dropped. The start value is [member ProjectSettings.gui/toasts/max_waiting_count]. A smaller number drops at once what is too much. A negative number gives an error and changes nothing.
 		</member>
-		<member name="paused" type="bool" setter="set_paused" getter="is_paused" default="false">
+		<member name="paused" type="bool" setter="set_paused" getter="is_paused">
 			If [code]true[/code], no toast is on the screen and no time runs, for example during a cutscene. Sending still works. Afterwards the visible toasts come back for the rest of their time.
 		</member>
 	</members>

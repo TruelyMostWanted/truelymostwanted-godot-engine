@@ -526,6 +526,7 @@ TEST_CASE("[SceneTree][ToastView] REQ-25: right to left mirrors the place and th
 	CHECK(icon_of(toasts[0])->get_global_position().x == 184 + 14); // The stripe and the margin.
 
 	view->set_layout_direction(Control::LAYOUT_DIRECTION_RTL);
+	view->set_position(Point2()); // The view itself moved to the right side of the window.
 	stage.settle();
 	CHECK(toasts[0]->get_position() == Point2(16, 16));
 	CHECK(icon_of(toasts[0])->get_global_position().x == 16 + 400 - 14 - 24);
