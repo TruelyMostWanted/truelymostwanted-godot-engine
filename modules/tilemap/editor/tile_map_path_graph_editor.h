@@ -72,6 +72,7 @@ class TileMapPathGraphEditor : public HBoxContainer {
 	bool graph_dirty = true;
 	Vector2i path_cells[2];
 	int path_cell_count = 0;
+	bool exits_locked = false; // The cells belong to another scene: the exits are shown, but no click changes them (#786).
 	bool left_press_consumed = false; // The left button press was handled here, so its motion and release are too.
 
 	Ref<TileMapPathGraphOptions> _get_graph_options(const TileMapLayer *p_layer) const;
@@ -89,6 +90,7 @@ protected:
 
 public:
 	void queue_rebuild();
+	void set_exits_locked(bool p_locked) { exits_locked = p_locked; }
 	bool forward_canvas_gui_input(TileMapLayer *p_layer, const Ref<InputEvent> &p_event);
 	void draw(Control *p_overlay, TileMapLayer *p_layer, const Transform2D &p_xform);
 

@@ -57,7 +57,6 @@
 #include "scene/gui/split_container.h"
 #include "scene/gui/text_edit.h"
 #include "scene/gui/tree.h"
-#include "scene/resources/syntax_highlighter.h"
 #include "scene/scene_string_names.h"
 
 // SQLiteDatabaseDockGrid
@@ -792,7 +791,7 @@ void SQLiteDatabaseDock::_refresh_content() {
 			titles.push_back(spec.name);
 			// "TEXT · key": the type and the key mark, small and in the type color.
 			String suffix = spec.type;
-			if (spec.key) {
+			if (spec.is_primary()) {
 				suffix += (suffix.is_empty() ? String() : String(U" · ")) + TTR("key");
 			}
 			suffixes.push_back(suffix);
@@ -819,7 +818,7 @@ void SQLiteDatabaseDock::_refresh_columns() {
 		Dictionary row;
 		row["name"] = spec.name;
 		row["type"] = spec.type.is_empty() ? String("TEXT") : spec.type.to_upper();
-		row["key"] = spec.key ? U"●" : U"○";
+		row["key"] = spec.is_primary() ? U"●" : U"○";
 		row["not_null"] = spec.not_null ? String(U"✓") : String();
 		String default_text = SQLiteDatabaseDockSchema::default_sql_to_text(spec.default_sql);
 		if (default_text.is_empty()) {
@@ -1042,8 +1041,8 @@ void SQLiteDatabaseDock::_column_cell_clicked(int p_row, int p_column, const Vec
 	}
 	String reason;
 	if (p_column == 2) {
-		specs.write[p_row].key = !specs[p_row].key;
-		reason = specs[p_row].key ? vformat(TTR("%s becomes part of the key."), specs[p_row].name) : vformat(TTR("%s leaves the key."), specs[p_row].name);
+		SQLiteDatabaseDockSchema::set_key(specs, p_row, specs[p_row].is_primary() ? SQLiteDatabaseDockSchema::Key::NONE : SQLiteDatabaseDockSchema::Key::PRIMARY);
+		reason = specs[p_row].is_primary() ? vformat(TTR("%s becomes part of the key."), specs[p_row].name) : vformat(TTR("%s leaves the key."), specs[p_row].name);
 	} else if (p_column == 3) {
 		specs.write[p_row].not_null = !specs[p_row].not_null;
 		reason = specs[p_row].not_null ? vformat(TTR("%s must not be empty."), specs[p_row].name) : vformat(TTR("%s may be empty."), specs[p_row].name);
@@ -1386,26 +1385,6 @@ void SQLiteDatabaseDock::_result_page(int p_direction) {
 
 // Style, notifications and the tree
 
-void SQLiteDatabaseDock::_update_highlighter() {
-	Ref<CodeHighlighter> highlighter;
-	highlighter.instantiate();
-	highlighter->set_number_color(EDITOR_GET("text_editor/theme/highlighting/number_color"));
-	highlighter->set_symbol_color(style.text);
-	highlighter->set_function_color(style.text);
-	highlighter->set_member_variable_color(style.text);
-	const Color keyword = EDITOR_GET("text_editor/theme/highlighting/keyword_color");
-	const Color string_color = EDITOR_GET("text_editor/theme/highlighting/string_color");
-	for (const char *word : { "SELECT", "FROM", "WHERE", "ORDER", "BY", "GROUP", "HAVING", "LIMIT", "OFFSET", "INSERT", "INTO", "VALUES", "UPDATE", "SET", "DELETE", "CREATE", "TABLE", "DROP", "ALTER", "ADD", "COLUMN", "INDEX", "VIEW", "TRIGGER", "JOIN", "LEFT", "INNER", "OUTER", "ON", "AS", "AND", "OR", "NOT", "NULL", "IS", "IN", "LIKE", "BETWEEN", "DISTINCT", "UNION", "ALL", "CASE", "WHEN", "THEN", "ELSE", "END", "BEGIN", "COMMIT", "ROLLBACK", "PRAGMA", "PRIMARY", "KEY", "DEFAULT", "REFERENCES", "UNIQUE", "CHECK", "ASC", "DESC", "WITH", "EXISTS", "REPLACE", "TRANSACTION" }) {
-		highlighter->add_keyword_color(word, keyword);
-		highlighter->add_keyword_color(String(word).to_lower(), keyword);
-	}
-	highlighter->add_color_region("'", "'", string_color);
-	highlighter->add_color_region("\"", "\"", string_color);
-	highlighter->add_color_region("--", "", style.text_faint, true);
-	highlighter->add_color_region("/*", "*/", style.text_faint);
-	query_edit->set_syntax_highlighter(highlighter);
-}
-
 void SQLiteDatabaseDock::_apply_style() {
 	// The controls get their look from the editor theme (type variations); this reads the palette for single items.
 	style = SQLiteDatabaseDockStyle::make(this);
@@ -1447,7 +1426,7 @@ void SQLiteDatabaseDock::_apply_style() {
 	query_edit->set_theme_type_variation(SNAME("FileDataQueryEdit"));
 	// Three lines of SQL and their padding without a scroll bar (`sqlite-dock-query.png`); the result starts below.
 	query_edit->set_custom_minimum_size(Size2(0, query_edit->get_line_height() * 3 + 24 * EDSCALE));
-	_update_highlighter();
+	query_edit->set_syntax_highlighter(style.make_sql_highlighter());
 
 	database_add_button->set_button_icon(get_editor_theme_icon(SNAME("Add")));
 	table_add_button->set_button_icon(get_editor_theme_icon(SNAME("Add")));

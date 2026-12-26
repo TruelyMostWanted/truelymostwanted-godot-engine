@@ -1,0 +1,62 @@
+name: "Task: AUDIO"
+description: "Music or sounds. One commit."
+title: "AUDIO 🔊 Add "
+labels: ["task: audio"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Plain words, short sentences, one thought per bullet. 300 to 1,000 characters without Acceptance, best about 500.
+        No files and no lines: they are added when the task is done.
+        Everything in `<...>` is a placeholder: replace it or delete the line.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: "Problem"
+      description: "What is missing or hard today? 1 to 3 bullets."
+      value: |
+        - <...>
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: "Proposal"
+      description: "What this task adds. 1 to 3 bullets."
+      value: |
+        - <...>
+    validations:
+      required: true
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: "Goal"
+      description: "What somebody can do afterwards. 1 to 3 bullets."
+      value: |
+        - <...>
+    validations:
+      required: true
+
+  - type: textarea
+    id: docs
+    attributes:
+      label: "Docs"
+      description: "Link the ClassRef page, the guide, or both."
+      value: |
+        Guide: [<Guide>](https://github.com/<owner>/<repo>/wiki/<Guide>)
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: "Acceptance"
+      description: "One box per requirement: a short sentence, only the part this task does, then the link."
+      value: |
+        - [ ] <the part of it this task does> ([<requirement_name>](https://github.com/<owner>/<repo>/issues/<N>))
+        - [ ] The license of everything not made here is noted
+    validations:
+      required: true

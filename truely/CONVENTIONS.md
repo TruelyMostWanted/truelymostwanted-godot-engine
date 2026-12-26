@@ -125,9 +125,9 @@ For every singleton the C# generator creates two types (`modules/mono/editor/bin
   - Issue #1 -> `01-feature-resource-paths-retrieval`
   - Issue #3 -> `03-feature-path-prefix-server`
   - Issue #123 -> `123-feature-...`
-  - `<kind>` follows the issue type: `feature`, `bug`; for tasks `code`, `art`, `ui`, `files`, `bugfix`.
+  - `<kind>` follows the issue type, for example `feature`, `bug`, `bugfix`, `files`. A task of a feature has no branch of its own.
 - The test project folder and the wiki guide are named after the topic, not the branch. Example: guide `Path-Prefixes`, folder `res://path-prefixes/` (Example + Test, see `FEATURE-WORKFLOW.md` 4.5).
-- Feature branches start from `truely-godot-engine`, task branches from their feature branch. A feature branch is never deleted, a task branch goes after its merge (`FEATURE-WORKFLOW.md` 2.5).
+- Feature branches start from `truely-godot-engine`. A feature branch is never deleted (`FEATURE-WORKFLOW.md` 2.5).
 - PR branches for contributions to Godot start from `master` (see `README.md`).
 
 ---
@@ -157,7 +157,7 @@ Every piece of work has an issue. The plan of a feature stands in its FEATURE is
 | `FINALIZE 🏁` | `finalize.yml` | `type: finalize` | feature |
 
 - **BRAINSTORM, RESEARCH, REQUIREMENTS and CONCEPT** are the first four comments of the FEATURE, not issues. They are edited in place.
-- **The data** stands in the CONCEPT, **the names** on the class pages of the wiki, **the files** in the tasks. There are no issues for them.
+- **The data** stands in the CONCEPT, **the names** on the class pages of the wiki, **the files** in a task once it is done (3.5). There are no issues for them.
 - **A refactoring** is a FEATURE when users notice it, else a CODE task.
 - Older issues may carry other words. What they mean: wiki [Issue-Symbols](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Issue-Symbols).
 
@@ -165,7 +165,8 @@ Every piece of work has an issue. The plan of a feature stands in its FEATURE is
 
 - **Title:** type and symbol, an imperative verb, the user-visible thing, no period: `FEATURE 📦 Support large data tables in the editor`, `CODE 💻 Load tables in the background in the Data Table dock`, `BUGFIX 🔨 Fix duplicate keys not shown in the row header`.
 - **Children are real sub-issues** of their parent, in working order.
-- **Tag line:** the first line of the body repeats the type and links the parent and the legend: `> CODE 💻 · child of #551 · [what the symbols mean](…/wiki/Issue-Symbols)`.
+- **Tag line:** the first line of the body repeats the type and links the parent and the legend: `> DOCS 📚 · child of #551 · [what the symbols mean](…/wiki/Issue-Symbols)`.
+- **Tag line of a task:** the parent and the neighbors in the task list: `> CODE 💻 · Child of #40 - Before #43 - After #41`. The first task has no After, the last no Before. Scripts write it from `## Tasks` of the FEATURE.
 - **Release posts** group by label, not by title: ✨ `type: feature` · 🔧 `type: enhancement` · 🛠️ `area: editor` · ⚡ `topic: performance` · ⚠️ `flag: breaking`.
 
 ### 3.1 Writing
@@ -190,8 +191,8 @@ Every piece of work has an issue. The plan of a feature stands in its FEATURE is
 
 The template for every description is [`.github/PULL_REQUEST_TEMPLATE.md`](../.github/PULL_REQUEST_TEMPLATE.md): Changes, API, Tests, Measurements, Not in this PR. A PR shows the **result**. The issue stays the place for the plan.
 
-- **Task:** one task, one pull request into the feature branch, `Task #<nr> of #<feature>`. It says what was not compiled or not run, and lists what the common build must prove.
-- **Feature:** one pull request into `truely-godot-engine`, `Closes #<nr>`.
+- **Task:** one commit on the feature branch, no pull request of its own.
+- **Feature:** one pull request into `truely-godot-engine`, `Closes #<nr>`, a draft from the first task on. It says what was not compiled or not run, and lists what the common build must prove.
 - **Screenshots** come from the playtests and the wiki (`images/<page>/...` in the wiki repository).
   - Embed them with the full URL `https://raw.githubusercontent.com/wiki/TruelyMostWanted/truelymostwanted-godot-engine/images/<page>/<file>.png`.
   - Every UI change has at least one image.
@@ -202,9 +203,37 @@ The template for every description is [`.github/PULL_REQUEST_TEMPLATE.md`](../.g
 - **Public and self-contained:** this repository, the wiki and the test project are public.
   - **No references to private repositories:** no names, links, paths or class names from them.
   - An issue justifies itself only through the state of the engine and the goal.
-- **Labels:** exactly one `type:`, at least one `area:`, 0-3 `topic:`. A task also has its planned size (`merge-request: xs` to `l`).
+- **Labels:** exactly one `type:`, at least one `area:`, 0-3 `topic:`. A task also has its planned size (`size: xxs` to `xxxl`).
   - Engine areas for `area:`: `core`, `scene`, `servers`, `editor`, `modules`, `dotnet`, `platform`, `thirdparty`, `build`, `tests`, `docs`.
 - **Feasibility and platforms:** the CONCEPT says what works in the engine, what does not, and what differs per platform (web: one thread, files only in `user://` and in the PCK). It stands there before the plan is approved.
 - **Acceptance:** every feature passes the five checks of `FEATURE-WORKFLOW.md`, section 6.
 - **Wiki:** class pages (`Class-<Class>`) and guide pages (by topic, for example `Path-Prefixes`), built after the official Godot docs and written before the code. Details: `FEATURE-WORKFLOW.md`, section 5.
 - **Tracker:** every version has one TRACKER with `flag: tracker`. It lists the features in working order.
+
+### 3.5 Tasks
+
+A task (`CODE`, `UI/UX`, `ART`, `FILES`) is written for a person: which problem, which part, what it builds on. After the tag line it has exactly five sections:
+
+| Section | Content |
+|---|---|
+| Problem | what is missing today, 1 to 3 bullets |
+| Proposal | what this task adds, 1 to 3 bullets |
+| Goal | what somebody can do afterwards, 1 to 3 bullets |
+| Docs | links to the class page and the guide: the contract, read before the first line of code |
+| Acceptance | one box per requirement: what this task does of it, with the link to the `REQ-<n>` |
+
+- **Length:** 300 to 1,000 characters, best about 500. The tag line, Acceptance and link addresses do not count.
+- **No files and no lines before it is done.** Then `## How it was done` is added: the steps with links to files and lines.
+- **Older tasks** keep their form (Goal, Steps, Files, Needs).
+
+How many tasks a feature gets, by its estimated lines of code:
+
+| Lines of code | Tasks |
+|---|---|
+| up to 250 | 1 task that does everything: code, UI, tests, files |
+| up to 500 | 1, or 2 when code and UI are clearly separate |
+| up to 800 | about 2 to 3 |
+| more | split by area, each task at most 500 lines |
+
+- **Always a task of its own:** ART (new icons, models, sounds) and risky parts such as changes to the core of Godot.
+- **Several kinds in one task:** title and label are the kind with the most lines.
