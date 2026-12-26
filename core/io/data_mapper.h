@@ -182,6 +182,9 @@ public:
 	// not known, like a Dictionary variable), a list of records is an Array holding the record shape, one column is null.
 	// `p_type` as in from_values(); a typed Array gives the shape of its records.
 	Variant get_shape(const Variant &p_type, const Settings &p_settings) const;
+	// C++ only, for DataLayout (#919): a new object of the type with its default values. A converter of the class is not called:
+	// it reads the values of a file, and here are none.
+	Ref<DataResult> try_make_object(const Variant &p_type) const;
 
 	DataMapper();
 	~DataMapper();

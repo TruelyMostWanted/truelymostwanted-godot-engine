@@ -38,6 +38,7 @@
 #include "core/io/data_layout_column.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/os/os.h"
@@ -1176,6 +1177,39 @@ TEST_CASE("[SceneTree][SQLiteDeserializer] Request: nodes are built on the main 
 		}
 		_close(db);
 	}
+}
+
+// Writes a SQLiteTestObjective as its label.
+class SQLiteLabelConverter : public Object {
+	GDCLASS(SQLiteLabelConverter, Object);
+
+public:
+	Variant to_values(const Variant &p_object) { return Ref<SQLiteTestObjective>(p_object)->get_label(); }
+	Variant from_values(const Variant &p_values) {
+		Ref<SQLiteTestObjective> objective;
+		objective.instantiate();
+		objective->set_label(p_values);
+		return objective;
+	}
+};
+
+TEST_CASE("[SQLiteSerializer] A converter that writes a text needs no inner table (REQ-40)") {
+	Ref<SQLiteDatabase> db = _open("sqlite_module_converter.db");
+	const TypedArray<SQLiteTestItem> items = _items();
+	DataMapper *mapper = DataMapper::get_singleton();
+	SQLiteLabelConverter converter;
+	REQUIRE(mapper->register_converter("SQLiteTestObjective", callable_mp(&converter, &SQLiteLabelConverter::to_values), callable_mp(&converter, &SQLiteLabelConverter::from_values)) == OK);
+	const Error saved = SQLiteSerializer::serialize_to_table(db, "items", items);
+	TypedArray<SQLiteTestItem> back;
+	const Error loaded = SQLiteDeserializer::deserialize_table_into(db, "items", back);
+	mapper->unregister_converter("SQLiteTestObjective");
+	CHECK(saved == OK);
+	CHECK(loaded == OK);
+	REQUIRE(back.size() == 3);
+	const TypedArray<SQLiteTestObjective> objectives = Ref<SQLiteTestItem>(back[0])->get_objectives();
+	REQUIRE(objectives.size() == 2);
+	CHECK(Ref<SQLiteTestObjective>(objectives[1])->get_label() == "sword-1");
+	_close(db);
 }
 
 TEST_CASE("[SQLiteSerializer] A TimeSpan and a DateTime of an object round-trip as text") {

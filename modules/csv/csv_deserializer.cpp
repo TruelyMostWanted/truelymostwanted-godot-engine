@@ -58,6 +58,7 @@ struct Request {
 	bool into = false; // A typed target that is filled, not a type that is built.
 	Variant type; // The type or the target.
 	Ref<DataLayout> element_layout; // The layout of one record of the type (null: unknown).
+	bool converted = false; // The class of the records has a converter.
 };
 
 // What is known of the rows of the main table besides their cells.
@@ -113,6 +114,14 @@ static Ref<DataLayout> _element_layout(const Variant &p_type, const Ref<DataMapp
 	}
 }
 
+// The type of the elements of a typed container for DataMapper; null when it is not typed.
+static Variant _get_element_type(const ContainerType &p_type) {
+	if (p_type.variant_type != Variant::OBJECT) {
+		return p_type.variant_type == Variant::NIL ? Variant() : Variant(p_type.variant_type);
+	}
+	return p_type.script.is_valid() ? Variant(p_type.script) : Variant(String(p_type.class_name));
+}
+
 static Error _make_request(const Variant &p_type, bool p_into, const Ref<CSVOptions> &p_options, Request &r_request, String &r_message) {
 	r_request.into = p_into;
 	r_request.type = p_type;
@@ -149,23 +158,38 @@ static Error _make_request(const Variant &p_type, bool p_into, const Ref<CSVOpti
 			return ERR_INVALID_PARAMETER;
 	}
 	r_request.element_layout = _element_layout(p_type, p_options->get_mapping());
+	Variant element_type = p_type;
+	if (p_type.get_type() == Variant::ARRAY) {
+		element_type = _get_element_type(Array(p_type).get_element_type());
+	} else if (p_type.get_type() == Variant::DICTIONARY) {
+		element_type = _get_element_type(Dictionary(p_type).get_value_type());
+	}
+	r_request.converted = DataMapper::get_singleton()->has_converter(element_type);
 	return OK;
 }
 
-// A table that holds a list of objects inside a record: its name `<variable>` and the layout of the objects.
-static void _collect_inner(const String &p_prefix, const Ref<DataLayout> &p_layout, const Ref<DataMapperOptions> &p_mapping, int p_depth, Vector<String> &r_names) {
+// The names of the inner tables of a type, `<prefix>.<variable>`: one per list of objects inside a record. `r_converted`: the
+// variables of classes with a converter. It decides whether they have inner tables or a text in the cell, so none is missing.
+static void _collect_inner(const String &p_prefix, const Ref<DataLayout> &p_layout, const Ref<DataMapperOptions> &p_mapping, int p_depth, Vector<String> &r_names, Vector<String> &r_converted) {
 	if (p_layout.is_null() || p_depth > 8) {
 		return;
 	}
 	const TypedArray<DataLayoutColumn> columns = p_layout->get_columns();
 	for (int i = 0; i < columns.size(); i++) {
 		const Ref<DataLayoutColumn> column = columns[i];
-		if (column.is_null() || column->get_value_type() != Variant::ARRAY || column->get_object_class() == StringName()) {
+		if (column.is_null() || column->get_object_class() == StringName()) {
 			continue;
 		}
 		const String name = p_prefix + "." + String(column->get_name());
+		if (DataMapper::get_singleton()->has_converter(String(column->get_object_class()))) {
+			r_converted.push_back(name);
+			continue;
+		}
+		if (column->get_value_type() != Variant::ARRAY) {
+			continue;
+		}
 		r_names.push_back(name);
-		_collect_inner(name, DataLayout::create_from_class(String(column->get_object_class()), p_mapping), p_mapping, p_depth + 1, r_names);
+		_collect_inner(name, DataLayout::create_from_class(String(column->get_object_class()), p_mapping), p_mapping, p_depth + 1, r_names, r_converted);
 	}
 }
 
@@ -511,10 +535,15 @@ static Ref<DataResult> _apply(const Ref<DataResult> &p_values, const Request &p_
 	return DataResult::create(converted->get_value(), OK, String(), 0, 0, String(), warnings);
 }
 
-static bool _needs_inner_tables(const Request &p_request, const Ref<CSVOptions> &p_options) {
+// The names of the inner tables the type asks for: `<base>.<variable>`. For `r_converted` see `_collect_inner()`.
+static Vector<String> _get_inner_names(const String &p_base, const Request &p_request, const Ref<CSVOptions> &p_options, Vector<String> &r_converted) {
 	Vector<String> names;
-	_collect_inner("data", p_request.element_layout, p_options->get_mapping(), 0, names);
-	return !names.is_empty();
+	if (p_request.converted) {
+		r_converted.push_back(p_base);
+	} else {
+		_collect_inner(p_base, p_request.element_layout, p_options->get_mapping(), 0, names, r_converted);
+	}
+	return names;
 }
 
 static Ref<DataResult> _from_text(const String &p_text, const Variant &p_type, bool p_into, const Ref<CSVOptions> &p_options) {
@@ -525,20 +554,14 @@ static Ref<DataResult> _from_text(const String &p_text, const Variant &p_type, b
 	if (err != OK) {
 		return _fail(err, message);
 	}
-	if (_needs_inner_tables(request, options)) {
+	Vector<String> converted;
+	if (!_get_inner_names("data", request, options, converted).is_empty()) {
 		return _fail(ERR_INVALID_PARAMETER, "The type holds a list of objects inside a record (inner tables): use deserialize_tables_into() or a file call.");
 	}
 	Dictionary tables;
 	tables["data"] = p_text;
 	MainTable main;
 	return _apply(_values_of(tables, request, options, request.shape == SHAPE_PLAIN ? options->get_layout() : Ref<DataLayout>(), main), request, options);
-}
-
-// The names of the inner tables the type asks for: `<base>.<variable>`.
-static Vector<String> _get_inner_names(const String &p_path, const Request &p_request, const Ref<CSVOptions> &p_options) {
-	Vector<String> names;
-	_collect_inner(p_path.get_file().get_basename(), p_request.element_layout, p_options->get_mapping(), 0, names);
-	return names;
 }
 
 static String _get_inner_path(const String &p_path, const String &p_name) {
@@ -554,6 +577,7 @@ class TableFiles {
 	Request request;
 	Ref<CSVOptions> options;
 	Ref<DataLayout> layout; // The one assigned to the options, else the layout file next to the data.
+	Vector<String> converted; // Of a converter: the inner tables that are there, see `_collect_inner()`. Filled with `names`.
 	Vector<String> names; // The inner tables.
 	HashSet<String> found_names; // Those that were only found next to the file.
 	int current = -1; // The inner table that is read now, -1: the main table.
@@ -615,14 +639,23 @@ class TableFiles {
 		return _open_reader(inner_path, inner_options, object_layout, object_layout);
 	}
 
-	// Without a type the inner tables are the files `<base>.<variable>.<ext>` next to the data, when its rows carry an index.
+	// Without a type, or for the values of a converter, the inner tables are the files `<base>.<variable>.<ext>` next to the
+	// data, when its rows carry an index.
 	void _find_inner_tables() {
-		if (!names.is_empty() || request.element_layout.is_valid() || !_has_column(rows, "index")) {
+		const bool any = names.is_empty() && request.element_layout.is_null();
+		if ((!any && converted.is_empty()) || !_has_column(rows, "index")) {
 			return;
 		}
 		const String directory = path.get_base_dir();
 		for (const String &file : DirAccess::get_files_at(directory.is_empty() ? String(".") : directory)) {
-			if (file != path.get_file() && file.begins_with(base + ".") && file.get_extension() == path.get_extension() && !file.get_basename().ends_with("_data_layout")) {
+			if (file != path.get_file() && file.begins_with(base + ".") && file.get_extension() == path.get_extension() && !file.get_basename().ends_with("_data_layout") && !names.has(file.get_basename())) {
+				bool wanted = any;
+				for (const String &name : converted) {
+					wanted = wanted || (file.get_basename() + ".").begins_with(name + ".");
+				}
+				if (!wanted) {
+					continue;
+				}
 				names.push_back(file.get_basename());
 				found_names.insert(file.get_basename());
 			}
@@ -716,7 +749,7 @@ public:
 	int get_table_count() const { return tables.size(); }
 
 	TableFiles(const String &p_path, const Request &p_request, const Ref<CSVOptions> &p_options) :
-			path(p_path), base(p_path.get_file().get_basename()), request(p_request), options(p_options), layout(p_options->get_layout()), names(_get_inner_names(p_path, p_request, p_options)) {}
+			path(p_path), base(p_path.get_file().get_basename()), request(p_request), options(p_options), layout(p_options->get_layout()), names(_get_inner_names(base, p_request, p_options, converted)) {}
 };
 } //namespace
 
@@ -823,14 +856,6 @@ Ref<DataResult> CSVDeserializer::try_deserialize_from_file_into(const String &p_
 
 Ref<DataResult> CSVDeserializer::try_deserialize_tables_into(const Dictionary &p_tables, const Variant &p_target, const Ref<CSVOptions> &p_options) {
 	return _from_tables(p_tables, p_target, p_options);
-}
-
-// The type of the elements of a typed container for DataMapper; null when it is not typed.
-static Variant _get_element_type(const ContainerType &p_type) {
-	if (p_type.variant_type != Variant::OBJECT) {
-		return p_type.variant_type == Variant::NIL ? Variant() : Variant(p_type.variant_type);
-	}
-	return p_type.script.is_valid() ? Variant(p_type.script) : Variant(String(p_type.class_name));
 }
 
 // Whether a class inside the records has a converter of the game.
@@ -1030,7 +1055,10 @@ Ref<LoadRequest> CSVDeserializer::request_deserialize_from_file_into(const Strin
 		request.type = Variant();
 	}
 	Vector<String> paths = { p_path };
-	for (const String &name : _get_inner_names(p_path, request, options)) {
+	Vector<String> converted;
+	Vector<String> names = _get_inner_names(p_path.get_file().get_basename(), request, options, converted);
+	names.append_array(converted);
+	for (const String &name : names) {
 		paths.push_back(_get_inner_path(p_path, name));
 	}
 	CSVReadFormat *format = memnew(CSVReadFormat(p_path, request, options));

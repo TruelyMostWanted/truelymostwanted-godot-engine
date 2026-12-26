@@ -349,6 +349,23 @@ public:
 	}
 };
 
+// Writes a CsvReward as one text (`gold:7`).
+class CsvRewardTextConverter : public Object {
+	GDCLASS(CsvRewardTextConverter, Object);
+
+public:
+	bool only_text = true; // It was never called with anything else.
+
+	Variant to_values(const Variant &p_object) { return vformat("gold:%d", Ref<CsvReward>(p_object)->get_gold()); }
+	Variant from_values(const Variant &p_values) {
+		only_text = only_text && String(p_values).begins_with("gold:");
+		Ref<CsvReward> reward;
+		reward.instantiate();
+		reward->set_gold(String(p_values).trim_prefix("gold:").to_int());
+		return reward;
+	}
+};
+
 static void _register_test_classes() {
 	static bool registered = false;
 	if (!registered) {
@@ -1433,6 +1450,46 @@ TEST_CASE("[CSV] An empty cell never calls the converter of an object inside a r
 	REQUIRE(converter.calls.size() == 2); // Once per object, never with an empty Dictionary.
 	CHECK(Dictionary(converter.calls[0]).get("gold", Variant()) == Variant("1"));
 	CHECK(Dictionary(converter.calls[1]).get("gold", Variant()) == Variant("2"));
+}
+
+TEST_CASE("[SceneTree][CSV] A converter that writes a text needs no inner table and is only called with its texts (REQ-40)") {
+	_register_test_classes();
+	const String path = TestUtils::get_temp_path("csv_converter_text.csv");
+	Ref<CsvReward> first;
+	first.instantiate();
+	first->set_gold(7);
+	Ref<CsvReward> second;
+	second.instantiate();
+	second->set_gold(8);
+	Ref<CsvQuestLog> log;
+	log.instantiate();
+	log->set_rewards(Array{ first, second });
+	TypedArray<CsvQuestLog> logs;
+	logs.push_back(log);
+
+	DataMapper *mapper = DataMapper::get_singleton();
+	CsvRewardTextConverter converter;
+	REQUIRE(mapper->register_converter("CsvReward", callable_mp(&converter, &CsvRewardTextConverter::to_values), callable_mp(&converter, &CsvRewardTextConverter::from_values)) == OK);
+	const Error saved = CSVSerializer::serialize_to_file(path, logs);
+	TypedArray<CsvQuestLog> direct;
+	const Error loaded = CSVDeserializer::deserialize_from_file_into(path, direct);
+	TypedArray<CsvQuestLog> back;
+	const Ref<LoadRequest> load = CSVDeserializer::request_deserialize_from_file_into(path, back);
+	_wait_for_request(load);
+	mapper->unregister_converter("CsvReward");
+	DirAccess::remove_absolute(path);
+
+	CHECK(saved == OK);
+	CHECK(loaded == OK);
+	CHECK(load->is_finished());
+	CHECK(converter.only_text);
+	for (const TypedArray<CsvQuestLog> &result : { direct, back }) {
+		REQUIRE(result.size() == 1);
+		const TypedArray<CsvReward> rewards = Ref<CsvQuestLog>(result[0])->get_rewards();
+		REQUIRE(rewards.size() == 2);
+		CHECK(Ref<CsvReward>(rewards[0])->get_gold() == 7);
+		CHECK(Ref<CsvReward>(rewards[1])->get_gold() == 8);
+	}
 }
 
 TEST_CASE("[CSV] Without a type, an empty cell of an object inside a record is left out (#3071)") {

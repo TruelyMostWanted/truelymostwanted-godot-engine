@@ -87,6 +87,7 @@ struct ReadSpec {
 	Variant type; // The type or the target.
 	bool all_inner = true; // No type: every `<table>.*` table.
 	PackedStringArray inner; // With a type: the inner tables of the type.
+	PackedStringArray converted; // With a type: of a converter, the inner tables that are there.
 };
 
 struct ReadTables {
@@ -873,8 +874,9 @@ Ref<DataResult> SQLiteSerializer::try_serialize_to_table(const Ref<SQLiteDatabas
 
 // ---- Reading ----
 
-// The inner tables of a type: every list of objects, also inside an object, as `<table>.<variable>`.
-static void _layout_inner(const Ref<DataLayout> &p_layout, const String &p_table, const String &p_prefix, const Ref<DataMapperOptions> &p_mapping, int p_depth, PackedStringArray &r_names) {
+// The inner tables of a type: every list of objects, also inside an object, as `<table>.<variable>`. `r_converted`: the variables
+// of classes with a converter. It decides whether they have inner tables or a text in the cell, so none is missing.
+static void _layout_inner(const Ref<DataLayout> &p_layout, const String &p_table, const String &p_prefix, const Ref<DataMapperOptions> &p_mapping, int p_depth, PackedStringArray &r_names, PackedStringArray &r_converted) {
 	if (p_layout.is_null() || p_depth > 8) {
 		return;
 	}
@@ -884,13 +886,17 @@ static void _layout_inner(const Ref<DataLayout> &p_layout, const String &p_table
 		if (column.is_null() || column->get_object_class() == StringName()) {
 			continue;
 		}
-		const Ref<DataLayout> inner = DataLayout::create_from_class(String(column->get_object_class()), p_mapping);
 		const String name = p_prefix + DataMapper::escape_name(String(column->get_name()));
+		if (DataMapper::get_singleton()->has_converter(String(column->get_object_class()))) {
+			r_converted.push_back(p_table + "." + name);
+			continue;
+		}
+		const Ref<DataLayout> inner = DataLayout::create_from_class(String(column->get_object_class()), p_mapping);
 		if (column->get_value_type() == Variant::ARRAY) {
 			r_names.push_back(p_table + "." + name);
-			_layout_inner(inner, p_table + "." + name, String(), p_mapping, p_depth + 1, r_names);
+			_layout_inner(inner, p_table + "." + name, String(), p_mapping, p_depth + 1, r_names, r_converted);
 		} else if (column->get_value_type() == Variant::OBJECT) {
-			_layout_inner(inner, p_table, name + ".", p_mapping, p_depth + 1, r_names);
+			_layout_inner(inner, p_table, name + ".", p_mapping, p_depth + 1, r_names, r_converted);
 		}
 	}
 }
@@ -938,11 +944,11 @@ static Ref<DataResult> _make_read_spec(const Variant &p_type, bool p_into, const
 		default:
 			return _fail(ERR_INVALID_PARAMETER, "The type is not a script class, a class name, a typed Array or Dictionary, or a typed target.");
 	}
-	if (record_class.get_type() != Variant::NIL) {
+	if (record_class.get_type() != Variant::NIL && !DataMapper::get_singleton()->has_converter(record_class)) {
 		const Ref<DataLayout> layout = DataLayout::create_from_class(record_class, p_options->get_mapping());
 		if (layout.is_valid()) {
 			r_spec.all_inner = false;
-			_layout_inner(layout, p_table, String(), p_options->get_mapping(), 0, r_spec.inner);
+			_layout_inner(layout, p_table, String(), p_options->get_mapping(), 0, r_spec.inner, r_spec.converted);
 		}
 	}
 	return Ref<DataResult>();
@@ -1055,6 +1061,13 @@ static Ref<DataResult> _read_open(sqlite3 *p_db, const String &p_table, const Re
 				return _fail(ERR_FILE_NOT_FOUND, vformat("The inner table \"%s\" of the type is missing.", inner));
 			}
 			names.push_back(found);
+		}
+		for (const String &converted : p_spec.converted) {
+			for (const KeyValue<String, bool> &entry : existing) {
+				if ((entry.key.to_lower() + ".").begins_with(converted.to_lower() + ".")) {
+					names.push_back(entry.key);
+				}
+			}
 		}
 	}
 	for (const String &name : names) {

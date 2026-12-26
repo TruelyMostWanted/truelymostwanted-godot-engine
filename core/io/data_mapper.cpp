@@ -60,6 +60,7 @@ struct DataMapper::Context {
 	Error error = OK;
 	String message;
 	String variable;
+	bool converters = true; // False: an object is made without the converter of its class.
 	LocalVector<ObjectID> stack;
 	HashMap<String, int> warning_counts;
 	LocalVector<String> warning_order;
@@ -907,6 +908,9 @@ bool DataMapper::_find_converter(const Ref<Script> &p_script, const StringName &
 		native = script->get_instance_base_type();
 		script = script->get_base_script();
 	}
+	if (!ClassDB::class_exists(native)) {
+		return false; // A class of a script that has no global name.
+	}
 	for (StringName c = native; c != StringName(); c = ClassDB::get_parent_class(c)) {
 		const Converter *found = native_converters.getptr(c);
 		if (found != nullptr) {
@@ -922,8 +926,23 @@ bool DataMapper::_find_object_converter(const Object *p_object, Converter &r_con
 	return _find_converter(script, p_object->get_class_name(), r_converter);
 }
 
+static Ref<Script> _load_global_script(const StringName &p_class) {
+	if (p_class == StringName() || ClassDB::class_exists(p_class) || !ScriptServer::is_global_class(p_class)) {
+		return Ref<Script>();
+	}
+	return ResourceLoader::load(ScriptServer::get_global_class_path(p_class), Script::get_class_static());
+}
+
 bool DataMapper::_find_spec_converter(const TypeSpec &p_spec, Converter &r_converter) const {
-	return _find_converter(p_spec.script, p_spec.class_name, r_converter);
+	{
+		RWLockRead read(lock);
+		if (native_converters.is_empty() && script_converters.is_empty()) {
+			return false;
+		}
+	}
+	// A variable names a script class only by its name (#919).
+	const Ref<Script> script = p_spec.script.is_valid() ? p_spec.script : _load_global_script(p_spec.class_name);
+	return _find_converter(script, p_spec.class_name, r_converter);
 }
 
 Error DataMapper::_get_converter_key(const Variant &p_type, Ref<Script> &r_script, StringName &r_native) const {
@@ -1408,13 +1427,6 @@ static void _make_spec(const PropertyInfo &p_info, const Variant &p_current, Var
 	}
 }
 
-static Ref<Script> _load_global_script(const StringName &p_class) {
-	if (p_class == StringName() || ClassDB::class_exists(p_class) || !ScriptServer::is_global_class(p_class)) {
-		return Ref<Script>();
-	}
-	return ResourceLoader::load(ScriptServer::get_global_class_path(p_class), Script::get_class_static());
-}
-
 Variant DataMapper::_object_from_plain(const Variant &p_values, const TypeSpec &p_spec, Context &p_context, const String &p_path, const Vector<String> &p_selection) const {
 	if (p_values.get_type() == Variant::NIL) {
 		return Variant();
@@ -1437,7 +1449,7 @@ Variant DataMapper::_object_from_plain(const Variant &p_values, const TypeSpec &
 		return node;
 	}
 	Converter converter;
-	if (_find_spec_converter(p_spec, converter)) {
+	if (p_context.converters && _find_spec_converter(p_spec, converter)) {
 		return _call_converter(converter.from_values, p_values, p_context, p_path);
 	}
 	if (p_values.get_type() == Variant::STRING || p_values.get_type() == Variant::STRING_NAME) {
@@ -2100,6 +2112,20 @@ Ref<DataResult> DataMapper::_run_from_values(const Variant &p_values, const Vari
 	Variant value;
 	if (_resolve_type(p_type, spec, context)) {
 		value = _from_plain(p_values, spec, context, "", context.root_selection);
+	}
+	_finish(context, value, result.ptr());
+	return result;
+}
+
+Ref<DataResult> DataMapper::try_make_object(const Variant &p_type) const {
+	Context context;
+	context.converters = false;
+	Ref<DataResult> result;
+	result.instantiate();
+	TypeSpec spec;
+	Variant value;
+	if (_resolve_type(p_type, spec, context)) {
+		value = _from_plain(Dictionary(), spec, context, "", Vector<String>());
 	}
 	_finish(context, value, result.ptr());
 	return result;
