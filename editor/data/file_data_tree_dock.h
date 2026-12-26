@@ -93,6 +93,7 @@ class FileDataTreeDock : public EditorDock {
 
 	struct OpenFile {
 		Ref<Resource> resource;
+		String listed_path; // The FileSystem dock takes the path of a deleted resource before it says so.
 		Ref<EditorDataDocument> document;
 		Ref<EditorDataFormat> format;
 		FileDataTreeModel model; // The tree of the text of the document, read again when the text changes.
@@ -172,6 +173,7 @@ class FileDataTreeDock : public EditorDock {
 
 	OpenFile *_get_file();
 	const OpenFile *_get_file() const;
+	static String _get_listed_path(const OpenFile &p_file); // Also after the resource lost its path.
 	bool _is_editing() const;
 	String _get_error(const OpenFile &p_file) const;
 	PackedStringArray _get_default_node(const OpenFile &p_file) const;
@@ -240,8 +242,6 @@ class FileDataTreeDock : public EditorDock {
 	void _layout_menu_id_pressed(int p_id);
 	void _layout_file_selected(const String &p_path);
 	void _commit_cell_edit();
-	void _file_removed(const String &p_file);
-	void _folder_removed(const String &p_folder);
 	void _resource_changed() { _queue_update(); }
 
 protected:
@@ -254,6 +254,11 @@ public:
 	static bool can_open_automatically(const Object *p_object);
 	// Opens the file in the Files list, or selects it there. With `p_node` (join_path()) the node is selected.
 	void edit(const Ref<Resource> &p_resource, const String &p_node = String());
+	// Signals of the FileSystem dock. A moved file comes here before or after its resource gets the new path.
+	void file_removed(const String &p_file);
+	void folder_removed(const String &p_folder);
+	void file_moved(const String &p_old_file, const String &p_new_file);
+	int get_open_file_count() const { return open_files.size(); }
 
 	FileDataTreeDock();
 	~FileDataTreeDock();

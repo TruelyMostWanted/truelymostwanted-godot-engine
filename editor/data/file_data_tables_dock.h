@@ -182,7 +182,7 @@ private:
 		Ref<Resource> binary;
 		Array binary_saved; // The records as the file holds them (read or saved last): the table differs from them while it is modified.
 		String binary_error; // Why the layout does not read the file; empty: read, or no layout.
-		String listed_path; // Of a binary or Parquet file: the FileSystem dock takes the path of a deleted resource before it says so.
+		String listed_path; // The FileSystem dock takes the path of a deleted resource before it says so.
 		bool binary_read = false;
 		uint64_t binary_time = 0; // Modified time and size of the file when it was read or saved.
 		int64_t binary_size = -1;
