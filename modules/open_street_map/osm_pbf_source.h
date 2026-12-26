@@ -110,7 +110,8 @@ private:
 	int64_t longitude_offset = 0;
 
 	static bool _read_block_head(const Ref<FileAccess> &p_file, String &r_type, uint64_t &r_size);
-	bool _fail_damaged();
+	bool _fail_damaged(); // Keeps an error that is there already.
+	bool _has_room(const OSMElement &p_element);
 	bool _unpack(const Block &p_block);
 	bool _read_file_head(int &r_bounds_count);
 	bool _open_block();
@@ -126,7 +127,7 @@ public:
 
 	virtual bool open(const String &p_path) override;
 	virtual bool restart(int p_kinds) override;
-	virtual bool read(OSMElement &r_element) override;
+	virtual bool read_part(OSMElement &r_element, bool &r_found) override;
 	virtual uint64_t get_position() const override { return block < blocks.size() ? blocks[block].offset : length; }
 	virtual uint64_t get_length() const override { return length; }
 };

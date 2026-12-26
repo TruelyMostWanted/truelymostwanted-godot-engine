@@ -49,6 +49,13 @@ bool OSMSource::_fail(Error p_error, const String &p_message, int p_line) {
 	return false;
 }
 
+bool OSMSource::read(OSMElement &r_element) {
+	bool found = false;
+	while (!found && read_part(r_element, found)) {
+	}
+	return found;
+}
+
 static double _wrap_degrees(double p_degrees) {
 	return p_degrees >= -180.0 && p_degrees <= 180.0 ? p_degrees : Math::fposmod(p_degrees + 180.0, 360.0) - 180.0;
 }
@@ -76,6 +83,13 @@ bool OSMMapBuilder::_check_points(int64_t p_count) {
 	return true;
 }
 
+bool OSMMapBuilder::_check_parts(int64_t p_count) {
+	if (p_count > max_parts) {
+		return _fail(ERR_OUT_OF_MEMORY, vformat("The map has too many tags or parts for a \"max_points\" of %d. Set \"size\" to read a smaller part, or raise \"max_points\".", options.max_points));
+	}
+	return true;
+}
+
 int32_t OSMMapBuilder::_add_string(const String &p_text) {
 	const int32_t *place = string_places.getptr(p_text);
 	if (place) {
@@ -84,10 +98,14 @@ int32_t OSMMapBuilder::_add_string(const String &p_text) {
 	const int32_t added = data.strings.size();
 	string_places.insert(p_text, added);
 	data.strings.push_back(p_text);
+	text_size += p_text.length() + 8; // A short text needs memory too.
 	return added;
 }
 
-void OSMMapBuilder::_add_tags(int32_t &r_first_tag, int32_t &r_tag_count) {
+bool OSMMapBuilder::_add_tags(int32_t &r_first_tag, int32_t &r_tag_count) {
+	if (!_check_parts(int64_t(data.tags.size()) + element.tags.size())) {
+		return false;
+	}
 	r_first_tag = data.tags.size();
 	r_tag_count = element.tags.size();
 	for (const Pair<String, String> &pair : element.tags) {
@@ -96,6 +114,7 @@ void OSMMapBuilder::_add_tags(int32_t &r_first_tag, int32_t &r_tag_count) {
 		tag.value = _add_string(pair.second);
 		data.tags.push_back(tag);
 	}
+	return _check_parts(text_size / 4);
 }
 
 // A closed line is an area, unless it is a street, a wall, a rail or a river. The tag `area` decides over both.
@@ -213,6 +232,7 @@ bool OSMMapBuilder::_split_features() {
 	data.strings.clear();
 	string_places.clear();
 	point_count = 0;
+	text_size = 0;
 	too_far_points = 0;
 
 	passes[pass].kinds = OSMElement::KIND_NODE;
@@ -237,21 +257,21 @@ bool OSMMapBuilder::_add_line(bool p_feature) {
 	for (uint32_t i = 0; i < line.ref_count; i++) {
 		refs.push_back(element.refs[i]);
 	}
-	if (p_feature) {
-		_add_tags(line.first_tag, line.tag_count);
+	if (p_feature && !_add_tags(line.first_tag, line.tag_count)) {
+		return false;
 	}
 	lines.push_back(line);
 	return true;
 }
 
 // Only a relation that is an area, with a tag that says what it is.
-void OSMMapBuilder::_add_relation() {
+bool OSMMapBuilder::_add_relation() {
 	bool multipolygon = false;
 	for (const Pair<String, String> &tag : element.tags) {
 		multipolygon = multipolygon || (tag.first == "type" && tag.second == "multipolygon");
 	}
 	if (!multipolygon || element.tags.size() < 2) {
-		return;
+		return true;
 	}
 
 	bool inside = !has_square;
@@ -272,11 +292,11 @@ void OSMMapBuilder::_add_relation() {
 	}
 	if (!inside) {
 		parts.resize(relation.first_part);
-		return;
+		return true;
 	}
 	relation.part_count = parts.size() - relation.first_part;
-	_add_tags(relation.first_tag, relation.tag_count);
 	relations.push_back(relation);
+	return _check_parts(parts.size()) && _add_tags(relations[relations.size() - 1].first_tag, relations[relations.size() - 1].tag_count);
 }
 
 bool OSMMapBuilder::_read_feature() {
@@ -297,6 +317,9 @@ bool OSMMapBuilder::_read_feature() {
 		const bool valid = OpenStreetMapProjection::is_valid_place(element.latitude, element.longitude);
 		if (has_square && valid) {
 			places_inside.insert(element.id);
+			if (!_check_parts(places_inside.size())) {
+				return false;
+			}
 		}
 		// What has no tag is only a part of something else.
 		if (element.tags.is_empty()) {
@@ -309,14 +332,15 @@ bool OSMMapBuilder::_read_feature() {
 		Place place;
 		place.id = element.id;
 		place.position = projection.get_position(element.latitude, element.longitude);
-		_add_tags(place.first_tag, place.tag_count);
+		if (!_add_tags(place.first_tag, place.tag_count)) {
+			return false;
+		}
 		places.push_back(place);
 		return _count_points(1);
 	}
 
 	if (element.kind == OSMElement::KIND_RELATION) {
-		_add_relation();
-		return true;
+		return _add_relation();
 	}
 
 	// One point in the square is enough to keep the whole line.
@@ -329,6 +353,9 @@ bool OSMMapBuilder::_read_feature() {
 			return true;
 		}
 		lines_inside.insert(element.id);
+		if (!_check_parts(lines_inside.size())) {
+			return false;
+		}
 	}
 	return element.tags.is_empty() || _add_line(true);
 }
@@ -435,6 +462,7 @@ void OSMMapBuilder::_add_feature(int64_t p_id, OpenStreetMapFeature::Source p_so
 	feature.ring_count = data.rings.size() - p_first_ring;
 	feature.first_tag = p_first_tag;
 	feature.tag_count = p_tag_count;
+	feature_tag_count += p_tag_count;
 	data.features.push_back(feature);
 }
 
@@ -580,13 +608,14 @@ static double _get_ring_size(const OSMMapBuilder::Shape &p_shape, uint32_t p_rin
 }
 
 // Each hole belongs to the smallest border around it. An island in the hole is smaller than the hole. -1: there is none.
-static void _find_borders(const OSMMapBuilder::Shape &p_borders, const OSMMapBuilder::Shape &p_holes, LocalVector<int32_t> &r_borders) {
+// From top to bottom, so a hole is only compared with the borders at its height. False if there are far too many of them.
+static bool _find_borders(const OSMMapBuilder::Shape &p_borders, const OSMMapBuilder::Shape &p_holes, LocalVector<int32_t> &r_borders) {
 	r_borders.resize(p_holes.rings.size());
 	if (p_borders.rings.size() == 1) {
 		for (int32_t &border : r_borders) {
 			border = 0;
 		}
-		return;
+		return true;
 	}
 
 	LocalVector<Rect2> boxes;
@@ -597,21 +626,62 @@ static void _find_borders(const OSMMapBuilder::Shape &p_borders, const OSMMapBui
 		for (int j = 1; j < ring.point_count; j++) {
 			box.expand_to(p_borders.points[ring.first_point + j]);
 		}
-		boxes.push_back(box);
+		boxes.push_back(box.grow(1.0));
 		sizes.push_back(_get_ring_size(p_borders, i));
 	}
 
-	LocalVector<double> crossings;
+	struct Entry {
+		double y = 0.0;
+		uint32_t ring = 0;
+		double x = 0.0;
+
+		bool operator<(const Entry &p_other) const { return y == p_other.y ? ring < p_other.ring : y < p_other.y; }
+	};
+	LocalVector<Entry> tops;
+	for (uint32_t i = 0; i < boxes.size(); i++) {
+		tops.push_back({ boxes[i].position.y, i });
+	}
+	tops.sort();
+	LocalVector<Entry> insides;
 	for (uint32_t i = 0; i < r_borders.size(); i++) {
+		Entry inside;
+		inside.ring = i;
+		_get_ring_inside(p_holes, i, inside.x, inside.y);
+		insides.push_back(inside);
+	}
+	insides.sort();
+
+	constexpr int64_t MAX_COMPARISONS = 100000000; // Well below a second. The largest areas of the world need far less.
+	int64_t comparisons = 0;
+	uint32_t next_top = 0;
+	LocalVector<uint32_t> near_borders;
+	LocalVector<double> crossings;
+	for (const Entry &inside : insides) {
+		const uint32_t i = inside.ring;
+		const double x = inside.x;
+		const double y = inside.y;
 		r_borders[i] = -1;
 		const double hole_size = _get_ring_size(p_holes, i);
-		double x = 0.0;
-		double y = 0.0;
-		_get_ring_inside(p_holes, i, x, y);
-		for (uint32_t j = 0; j < boxes.size(); j++) {
-			if (sizes[j] < hole_size || !boxes[j].grow(1.0).has_point(Vector2(x, y)) || (r_borders[i] >= 0 && sizes[j] >= sizes[r_borders[i]])) {
+		while (next_top < tops.size() && tops[next_top].y <= y) {
+			near_borders.push_back(tops[next_top++].ring);
+		}
+		for (uint32_t k = 0; k < near_borders.size();) {
+			const uint32_t j = near_borders[k];
+			comparisons++;
+			if (boxes[j].get_end().y < y) {
+				near_borders.remove_at_unordered(k);
 				continue;
 			}
+			k++;
+			if (sizes[j] < hole_size || !boxes[j].has_point(Vector2(x, y))) {
+				continue;
+			}
+			// Of two borders with the same size, the first one counts.
+			const int32_t best = r_borders[i];
+			if (best >= 0 && (sizes[j] > sizes[best] || (sizes[j] == sizes[best] && j > uint32_t(best)))) {
+				continue;
+			}
+			comparisons += p_borders.rings[j].point_count;
 			crossings.clear();
 			_add_ring_crossings(p_borders, j, y, crossings);
 			int left = 0;
@@ -622,7 +692,11 @@ static void _find_borders(const OSMMapBuilder::Shape &p_borders, const OSMMapBui
 				r_borders[i] = j;
 			}
 		}
+		if (comparisons > MAX_COMPARISONS) {
+			return false;
+		}
 	}
+	return true;
 }
 
 void OSMMapBuilder::_add_ring(const Shape &p_shape, uint32_t p_ring) {
@@ -635,8 +709,8 @@ void OSMMapBuilder::_add_ring(const Shape &p_shape, uint32_t p_ring) {
 	data.rings.push_back(ring);
 }
 
-// Several borders give several features with the same id.
-void OSMMapBuilder::_build_relation(const Relation &p_relation) {
+// Several borders give several features with the same id. False at an error.
+bool OSMMapBuilder::_build_relation(const Relation &p_relation) {
 	LocalVector<int32_t> border_lines;
 	LocalVector<int32_t> hole_lines;
 	bool hole_missing = false;
@@ -649,14 +723,14 @@ void OSMMapBuilder::_build_relation(const Relation &p_relation) {
 			hole_missing = true;
 		} else {
 			open_areas++;
-			return;
+			return true;
 		}
 	}
 
 	Shape borders;
 	if (!_join_rings(border_lines, borders) || borders.rings.is_empty()) {
 		open_areas++;
-		return;
+		return true;
 	}
 	Shape holes;
 	if (!_join_rings(hole_lines, holes) && !hole_missing) {
@@ -664,7 +738,9 @@ void OSMMapBuilder::_build_relation(const Relation &p_relation) {
 	}
 
 	LocalVector<int32_t> hole_borders;
-	_find_borders(borders, holes, hole_borders);
+	if (!_find_borders(borders, holes, hole_borders)) {
+		return _fail(ERR_FILE_CORRUPT, vformat("The area %d has too many borders and holes.", p_relation.id));
+	}
 	LocalVector<Pair<int32_t, uint32_t>> order; // Border and hole, so the holes of a border follow each other.
 	for (uint32_t i = 0; i < hole_borders.size(); i++) {
 		if (hole_borders[i] >= 0) {
@@ -681,6 +757,8 @@ void OSMMapBuilder::_build_relation(const Relation &p_relation) {
 		}
 		_add_feature(p_relation.id, OpenStreetMapFeature::SOURCE_RELATION, OpenStreetMap::FEATURE_TYPE_AREA, p_relation.first_tag, p_relation.tag_count, first_ring);
 	}
+	// Several areas can use the same line, so there may be more points than were read.
+	return _check_points(data.points.size()) && _check_parts(feature_tag_count);
 }
 
 // Adds one feature: first the places, then the lines, then the areas of relations. False when all are done.
@@ -717,9 +795,7 @@ bool OSMMapBuilder::_build_next() {
 
 	index -= lines.size();
 	if (index < relations.size()) {
-		_build_relation(relations[index]);
-		// Several areas can use the same line, so there may be more points than were read.
-		return _check_points(data.points.size());
+		return _build_relation(relations[index]);
 	}
 	return false;
 }
@@ -750,6 +826,9 @@ bool OSMMapBuilder::_start_pass() {
 }
 
 bool OSMMapBuilder::_end_pass() {
+	if (source->get_error() == ERR_OUT_OF_MEMORY) {
+		return _check_parts(INT64_MAX); // One element alone has too many.
+	}
 	if (source->get_error() != OK) {
 		return _fail(source->get_error(), source->get_error_message(), source->get_error_line());
 	}
@@ -782,11 +861,22 @@ bool OSMMapBuilder::_end_pass() {
 }
 
 bool OSMMapBuilder::step(uint64_t p_max_usec) {
+	constexpr uint64_t WORK_PER_LOOK = 256; // The clock itself takes time.
 	const uint64_t start = OS::get_singleton()->get_ticks_usec();
-	uint32_t count = 0;
+	uint64_t work = 0;
 	while (error == OK && passes[pass].phase != PHASE_DONE) {
 		const Phase phase = passes[pass].phase;
-		const bool more = phase == PHASE_BUILD ? _build_next() : source->read(element);
+		bool more = false;
+		bool found = true;
+		if (phase == PHASE_BUILD) {
+			const uint32_t before = data.points.size();
+			const bool is_relation = build_index >= places.size() + lines.size();
+			more = _build_next();
+			work += is_relation ? WORK_PER_LOOK : 1 + data.points.size() - before;
+		} else {
+			more = source->read_part(element, found);
+			work += found ? 1 + element.get_part_count() : WORK_PER_LOOK;
+		}
 		if (error != OK) {
 			return false;
 		}
@@ -794,6 +884,9 @@ bool OSMMapBuilder::step(uint64_t p_max_usec) {
 			if (!_end_pass()) {
 				return false;
 			}
+			work += WORK_PER_LOOK;
+		} else if (!found) {
+			// Nothing of interest in this part of the file.
 		} else if (phase == PHASE_EXTENT) {
 			_read_extent();
 		} else if (phase == PHASE_POINTS) {
@@ -801,8 +894,11 @@ bool OSMMapBuilder::step(uint64_t p_max_usec) {
 		} else if ((phase == PHASE_FEATURES && !_read_feature()) || (phase == PHASE_LINES && !_read_line())) {
 			return false;
 		}
-		if ((++count & 255) == 0 && OS::get_singleton()->get_ticks_usec() - start >= p_max_usec) {
-			break;
+		if (work >= WORK_PER_LOOK) {
+			work = 0;
+			if (OS::get_singleton()->get_ticks_usec() - start >= p_max_usec) {
+				break;
+			}
 		}
 	}
 
@@ -829,6 +925,9 @@ String OSMMapBuilder::get_warning() const {
 
 OSMMapBuilder::OSMMapBuilder(OSMSource *p_source, const Options &p_options) :
 		source(p_source), options(p_options), extent(p_source->bounds) {
+	// Real maps have fewer tags than points. Small ones, and small limits, keep some room: one relation may have 32,000 members.
+	max_parts = MIN(MIN(options.max_points, int64_t(INT32_MAX)) * 2 + 40000, int64_t(INT32_MAX));
+	source->max_parts = max_parts;
 	has_center = options.center_latitude != 0.0 || options.center_longitude != 0.0;
 	has_square = options.size.x > 0 && options.size.y > 0;
 	if (extent.known && _get_extent_width() >= 360.0) {

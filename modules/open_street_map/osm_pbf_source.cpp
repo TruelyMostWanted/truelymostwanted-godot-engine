@@ -38,6 +38,8 @@
 // The limits of the format. They are checked before any memory is taken.
 static constexpr uint32_t MAX_HEAD_SIZE = 64 * 1024;
 static constexpr uint32_t MAX_BLOCK_SIZE = 32 * 1024 * 1024;
+// Not of the format: a list of empty texts or groups is tiny when it is packed. Usual blocks have some 10,000 texts.
+static constexpr uint32_t MAX_BLOCK_ITEMS = 1024 * 1024;
 
 bool OSMPBFSource::Bytes::read(uint64_t &r_value) {
 	r_value = 0;
@@ -142,7 +144,11 @@ bool OSMPBFSource::is_pbf(const Ref<FileAccess> &p_file) {
 }
 
 bool OSMPBFSource::_fail_damaged() {
-	return _fail(ERR_FILE_CORRUPT, vformat("Block %d is damaged.", unpacked_number));
+	return error == OK && _fail(ERR_FILE_CORRUPT, vformat("Block %d is damaged.", unpacked_number));
+}
+
+bool OSMPBFSource::_has_room(const OSMElement &p_element) {
+	return p_element.get_part_count() < max_parts || _fail(ERR_OUT_OF_MEMORY, "An element has too many parts.");
 }
 
 static bool _inflate(const OSMPBFSource::Bytes &p_bytes, LocalVector<uint8_t> &r_unpacked) {
@@ -314,7 +320,7 @@ bool OSMPBFSource::_open_block() {
 		switch (message.field) {
 			case 1: {
 				Message list(message.bytes);
-				while (list.next()) {
+				while (list.next() && texts.size() <= MAX_BLOCK_ITEMS) {
 					if (list.field == 1) {
 						texts.push_back(list.bytes);
 					}
@@ -335,6 +341,9 @@ bool OSMPBFSource::_open_block() {
 				break;
 			default:
 				break;
+		}
+		if (texts.size() > MAX_BLOCK_ITEMS || groups.size() > MAX_BLOCK_ITEMS) {
+			return _fail_damaged();
 		}
 	}
 	if (message.damaged) {
@@ -391,7 +400,7 @@ bool OSMPBFSource::_get_string(uint64_t p_index, String &r_string) {
 
 bool OSMPBFSource::_add_tag(uint64_t p_key, uint64_t p_value, OSMElement &r_element) {
 	Pair<String, String> tag;
-	if (!_get_string(p_key, tag.first) || !_get_string(p_value, tag.second)) {
+	if (!_has_room(r_element) || !_get_string(p_key, tag.first) || !_get_string(p_value, tag.second)) {
 		return false;
 	}
 	r_element.tags.push_back(tag);
@@ -481,7 +490,7 @@ bool OSMPBFSource::_read_element(int p_kind, Message p_message, OSMElement &r_el
 	}
 	int64_t id = 0;
 	while (!ids.is_empty()) {
-		if (!ids.add_to(id)) {
+		if (!_has_room(r_element) || !ids.add_to(id)) {
 			return false;
 		}
 		if (p_kind == OSMElement::KIND_WAY) {
@@ -501,19 +510,21 @@ bool OSMPBFSource::_read_element(int p_kind, Message p_message, OSMElement &r_el
 	return values.is_empty() && roles.is_empty() && types.is_empty();
 }
 
-bool OSMPBFSource::read(OSMElement &r_element) {
+// Stops after each block too, the largest part that has to be done at once.
+bool OSMPBFSource::read_part(OSMElement &r_element, bool &r_found) {
+	r_found = false;
 	while (error == OK && block < blocks.size()) {
 		if (!block_open) {
 			// Nothing of these kinds is in it, so it stays packed.
 			if ((blocks[block].kinds & kinds) == 0) {
 				block++;
-			} else if (!_open_block()) {
-				return false;
+				continue;
 			}
-			continue;
+			return _open_block();
 		}
 		if (!dense.ids.is_empty()) {
-			return _read_dense_place(r_element) || _fail_damaged();
+			r_found = _read_dense_place(r_element);
+			return r_found || _fail_damaged();
 		}
 		if (group.next()) {
 			const int kind = group.field <= 2 ? OSMElement::KIND_NODE : (group.field == 3 ? OSMElement::KIND_WAY : (group.field == 4 ? OSMElement::KIND_RELATION : 0));
@@ -522,7 +533,8 @@ bool OSMPBFSource::read(OSMElement &r_element) {
 				continue;
 			}
 			if (group.field != 2) {
-				return _read_element(kind, group.bytes, r_element) || _fail_damaged();
+				r_found = _read_element(kind, group.bytes, r_element);
+				return r_found || _fail_damaged();
 			}
 			dense = Places();
 			Message lists(group.bytes);

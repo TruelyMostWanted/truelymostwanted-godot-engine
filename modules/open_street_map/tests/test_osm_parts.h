@@ -35,6 +35,7 @@
 #include "../osm_xml_source.h"
 
 #include "core/io/file_access.h"
+#include "core/os/os.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -330,6 +331,119 @@ TEST_CASE("[OpenStreetMap][OSMDeserializer] Nothing at the chosen center gives a
 	CHECK(_read(_node(1, 47.14, 9.54))->get_error() == ERR_DOES_NOT_EXIST);
 	CHECK(_read(String())->get_error() == ERR_DOES_NOT_EXIST);
 	CHECK(_read(_way(10, { 1, 2 }, "highway=residential"))->get_error() == ERR_DOES_NOT_EXIST);
+}
+
+TEST_CASE("[OpenStreetMap][OSMDeserializer] REQ-3: an .osm file is read in parts") {
+	const String path = TestUtils::get_temp_path("large_parts.osm");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("<osm version=\"0.6\">\n");
+		String text;
+		for (int i = 0; i < 1000; i++) {
+			text += "<!-- > \" ' <node id=\"1\"> -->\n<user name=\"a > b\"/>\n<![CDATA[ </osm> ]]>\n";
+		}
+		while (file->get_position() < 8000000) {
+			file->store_string(text);
+		}
+		file->store_string(_node(7, 47.0, 9.0, "shop=a>b") + "</osm>\n");
+	}
+	OSMXMLSource source;
+	REQUIRE(source.open(path));
+	REQUIRE(source.restart(OSMElement::KIND_ALL));
+	OSMElement element;
+	REQUIRE_MESSAGE(source.read(element), source.get_error_message());
+	CHECK(element.id == 7);
+	REQUIRE(element.tags.size() == 1);
+	CHECK(element.tags[0].second == "a>b");
+	CHECK_FALSE(source.read(element));
+	CHECK(source.get_error() == OK);
+	CHECK(source.get_buffer_size() <= 2000000);
+}
+
+TEST_CASE("[OpenStreetMap][OSMDeserializer] REQ-21: a step ends in a part of the file without anything of interest") {
+	const String path = TestUtils::get_temp_path("many_places.osm");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("<osm version=\"0.6\">\n");
+		for (int i = 1; i <= 200000; i++) {
+			file->store_string(vformat("<node id=\"%d\" lat=\"47.%06d\" lon=\"9.0\"/>\n", i, i));
+		}
+		file->store_string(_way(1, { 1, 2, 3, 1 }) + _relation(2, "outer=1", "type=multipolygon natural=wood") + "</osm>\n");
+	}
+	OSMXMLSource source;
+	REQUIRE(source.open(path));
+	OSMMapBuilder builder(&source, OSMMapBuilder::Options());
+	float progress = 0.0;
+	float largest = 0.0;
+	while (builder.step(0)) {
+		largest = MAX(largest, builder.get_progress() - progress);
+		progress = builder.get_progress();
+	}
+	REQUIRE_MESSAGE(builder.get_error() == OK, builder.get_error_message());
+	CHECK(builder.get_data().features.size() == 1);
+	CHECK(largest <= 0.05f);
+}
+
+TEST_CASE("[OpenStreetMap][OSMDeserializer] REQ-20: the copied tags of an area with many borders are limited") {
+	String nodes;
+	String ways;
+	String members;
+	String tags = "type=multipolygon";
+	for (int i = 0; i < 1000; i++) {
+		const int id = i * 3 + 1;
+		nodes += _node(id, 47.0, 9.0 + i * 0.001) + _node(id + 1, 47.0, 9.0005 + i * 0.001) + _node(id + 2, 47.0005, 9.0 + i * 0.001);
+		ways += _way(i + 1, { id, id + 1, id + 2, id });
+		members += vformat("outer=%d ", i + 1);
+		tags += vformat(" key%d=yes", i);
+	}
+	Ref<OSMOptions> options = _options(0, 0);
+	options->set_max_points(5000);
+	const Ref<DataResult> result = _read(nodes + ways + _relation(1, members, tags), options);
+	CHECK(result->get_error() == ERR_OUT_OF_MEMORY);
+	CHECK(result->get_error_message().contains("max_points"));
+	CHECK(_read(nodes + ways + _relation(1, members, "type=multipolygon natural=wood"), options)->is_ok());
+}
+
+TEST_CASE("[OpenStreetMap][OSMDeserializer] REQ-21: many borders and holes stop no step for long") {
+	const String path = TestUtils::get_temp_path("many_holes.osm");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		String relation = "<relation id=\"1\">";
+		file->store_string("<osm version=\"0.6\">\n");
+		for (int i = 0; i < 20000; i++) {
+			const double latitude = 47.0 + (i / 200) * 0.001;
+			const double longitude = 9.0 + (i % 200) * 0.001;
+			file->store_string(_corners(i * 8 + 1, latitude, longitude, 0.0008) + _corners(i * 8 + 5, latitude + 0.0002, longitude + 0.0002, 0.0004));
+			relation += vformat("<member type=\"way\" ref=\"%d\" role=\"outer\"/><member type=\"way\" ref=\"%d\" role=\"inner\"/>", i * 2 + 1, i * 2 + 2);
+		}
+		for (int i = 0; i < 40000; i++) {
+			const int id = i * 4 + 1;
+			file->store_string(_way(i + 1, { id, id + 1, id + 2, id + 3, id }));
+		}
+		file->store_string(relation + _tags("type=multipolygon natural=wood") + "</relation>\n</osm>\n");
+	}
+	OSMXMLSource source;
+	REQUIRE(source.open(path));
+	OSMMapBuilder builder(&source, OSMMapBuilder::Options());
+	uint64_t longest = 0;
+	bool more = true;
+	while (more) {
+		const uint64_t start = OS::get_singleton()->get_ticks_usec();
+		more = builder.step(0);
+		longest = MAX(longest, OS::get_singleton()->get_ticks_usec() - start);
+	}
+	REQUIRE_MESSAGE(builder.get_error() == OK, builder.get_error_message());
+	CHECK(longest < 1000000);
+	const OpenStreetMapData &data = builder.get_data();
+	REQUIRE(data.features.size() == 20000);
+	int complete = 0;
+	for (const OpenStreetMapFeature &feature : data.features) {
+		complete += feature.ring_count == 2 ? 1 : 0;
+	}
+	CHECK(complete == 20000);
 }
 
 } // namespace TestOSMParts

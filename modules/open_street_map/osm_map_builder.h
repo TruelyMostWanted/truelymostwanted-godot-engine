@@ -60,6 +60,7 @@ struct OSMElement {
 	LocalVector<Pair<String, String>> tags;
 
 	void clear(int p_kind);
+	int64_t get_part_count() const { return int64_t(refs.size()) + members.size() + tags.size(); }
 };
 
 // Gives the elements of a map file, one after another and as often as asked. One subclass per file format.
@@ -81,13 +82,18 @@ public:
 		double max_longitude = 0.0; // Less than the smallest one if the part crosses the date line.
 	};
 	Bounds bounds;
+	// The most points, members and tags of one element. More is ERR_OUT_OF_MEMORY, before they are held.
+	int64_t max_parts = INT64_MAX;
 
 	// Opens the file and reads its head.
 	virtual bool open(const String &p_path) = 0;
 	// Starts from the first element again. Only elements of `p_kinds` are given.
 	virtual bool restart(int p_kinds) = 0;
-	// False at the end of the file or at an error.
-	virtual bool read(OSMElement &r_element) = 0;
+	// Reads a small part of the file and stops at the next element. If `r_found` is false, `r_element` may be
+	// half done, so the next call needs the same one. False at the end of the file or at an error.
+	virtual bool read_part(OSMElement &r_element, bool &r_found) = 0;
+	// The next element, however far away it is. False at the end of the file or at an error.
+	bool read(OSMElement &r_element);
 	virtual uint64_t get_position() const = 0;
 	virtual uint64_t get_length() const = 0;
 
@@ -201,6 +207,9 @@ private:
 	LocalVector<Part> parts;
 	HashMap<int64_t, int32_t> line_places; // For each line of an area its place in `lines`, or -1.
 	int64_t point_count = 0;
+	int64_t max_parts = 0; // The limit for everything that is no point: tags, members, places in the square.
+	int64_t text_size = 0;
+	int64_t feature_tag_count = 0; // The areas of one relation have their tags each.
 	uint64_t peak_places = 0;
 
 	int64_t missing_parts = 0; // Points and lines.
@@ -228,11 +237,12 @@ private:
 
 	bool _count_points(int64_t p_count);
 	bool _check_points(int64_t p_count);
+	bool _check_parts(int64_t p_count);
 	int32_t _add_string(const String &p_text);
-	void _add_tags(int32_t &r_first_tag, int32_t &r_tag_count);
+	bool _add_tags(int32_t &r_first_tag, int32_t &r_tag_count);
 	bool _is_area() const;
 	bool _add_line(bool p_feature);
-	void _add_relation();
+	bool _add_relation();
 	bool _read_feature();
 	bool _split_features();
 	bool _finish_features();
@@ -249,7 +259,7 @@ private:
 	void _add_line_points(const Line &p_line, bool p_reversed, uint32_t p_skip, LocalVector<Vector2> &r_points) const;
 	bool _join_rings(const LocalVector<int32_t> &p_lines, Shape &r_shape) const;
 	void _add_ring(const Shape &p_shape, uint32_t p_ring);
-	void _build_relation(const Relation &p_relation);
+	bool _build_relation(const Relation &p_relation);
 	bool _build_next();
 
 public:

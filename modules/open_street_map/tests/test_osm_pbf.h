@@ -486,4 +486,37 @@ TEST_CASE("[OpenStreetMap][OSMDeserializer] REQ-18: a damaged or wrong .osm.pbf 
 	CHECK_FALSE(detector.has_error);
 }
 
+TEST_CASE("[OpenStreetMap][OSMDeserializer] REQ-20: a small .osm.pbf file cannot fill the memory with tags, points or texts") {
+	Ref<OSMOptions> options;
+	options.instantiate();
+	options->set_max_points(10);
+	const auto read = [&options](const PackedByteArray &p_content) {
+		return OSMDeserializer::try_deserialize_from_file(_write("packed.osm.pbf", _file(_pack(p_content, PACKING_ZLIB))), options);
+	};
+	Writer texts;
+	texts.field(1, String()).field(1, String("highway"));
+	Writer ones;
+	for (int i = 0; i < 100000; i++) {
+		ones.number(1);
+	}
+
+	const Writer place = Writer().signed_field(1, 1).field(2, ones).field(3, ones).signed_field(8, 10).signed_field(9, 10);
+	Ref<DataResult> result = read(Writer().field(1, texts).field(2, Writer().field(1, place)).bytes);
+	CHECK(result->get_error() == ERR_OUT_OF_MEMORY);
+	CHECK(result->get_error_message().contains("size"));
+	CHECK(result->get_error_message().contains("max_points"));
+
+	const Writer line = Writer().field(1, uint64_t(1)).field(2, Writer().number(1)).field(3, Writer().number(1)).field(8, ones);
+	CHECK(read(Writer().field(1, texts).field(2, Writer().field(3, line)).bytes)->get_error() == ERR_OUT_OF_MEMORY);
+
+	// Two million empty texts, 2 bytes each.
+	PackedByteArray empty_texts;
+	empty_texts.resize(4000000);
+	for (int i = 0; i < empty_texts.size(); i += 2) {
+		empty_texts.set(i, (1 << 3) | 2);
+		empty_texts.set(i + 1, 0);
+	}
+	CHECK(read(Writer().field(1, empty_texts).bytes)->get_error() == ERR_FILE_CORRUPT);
+}
+
 } // namespace TestOSMPBF
