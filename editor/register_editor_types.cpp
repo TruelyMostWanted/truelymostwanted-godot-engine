@@ -155,6 +155,7 @@
 #include "editor/scene/packed_scene_editor_plugin.h"
 #include "editor/scene/resource_preloader_editor_plugin.h"
 #include "editor/scene/sprite_frames_editor_plugin.h"
+#include "editor/scene/texture/audio_spectrum_texture_editor_plugin.h"
 #include "editor/scene/texture/bit_map_editor_plugin.h"
 #include "editor/scene/texture/gradient_texture_2d_editor_plugin.h"
 #include "editor/scene/texture/sprite_sheet_editor_plugin.h"
@@ -300,6 +301,7 @@ void register_editor_types() {
 	EditorPlugins::add_by_type<AudioDeviceEditorPlugin>();
 	EditorPlugins::add_by_type<ClockEditorPlugin>();
 	EditorPlugins::add_by_type<InputActionEditorPlugin>();
+	EditorPlugins::add_by_type<AudioSpectrumTextureEditorPlugin>();
 	EditorPlugins::add_by_type<AudioStreamRandomizerEditorPlugin>();
 	EditorPlugins::add_by_type<AudioStreamInfoEditorPlugin>();
 	EditorPlugins::add_by_type<BitMapEditorPlugin>();

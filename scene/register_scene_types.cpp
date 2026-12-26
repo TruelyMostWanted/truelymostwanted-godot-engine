@@ -184,6 +184,7 @@
 #include "scene/resources/atlas_texture.h"
 #include "scene/resources/audio/audio_mixer_channel.h"
 #include "scene/resources/audio/audio_mixer_layout.h"
+#include "scene/resources/audio/audio_spectrum_texture.h"
 #include "scene/resources/audio/audio_stream.h"
 #include "scene/resources/audio/audio_stream_microphone.h"
 #include "scene/resources/audio/audio_stream_polyphonic.h"
@@ -1301,6 +1302,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(AudioCommands);
 	GDREGISTER_CLASS(AudioWaveformData);
 	GDREGISTER_CLASS(AudioWaveformTexture);
+	GDREGISTER_CLASS(AudioSpectrumTexture);
 	GDREGISTER_CLASS(SoundBank); // Fork: sounds of a soundboard by name (#929).
 #ifndef DISABLE_DEPRECATED
 	// Renamed in 0.2.2 (naming rule: no container type in a name); saved resources keep loading.

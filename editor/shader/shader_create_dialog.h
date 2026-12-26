@@ -89,6 +89,7 @@ class ShaderCreateDialog : public ConfirmationDialog {
 	void _built_in_toggled(bool p_enabled);
 	void _template_changed(int p_template = 0);
 	void _mode_changed(int p_mode = 0);
+	void _update_template_menu();
 	void _browse_path();
 	void _file_selected(const String &p_file);
 	void _refresh_type_icons();
