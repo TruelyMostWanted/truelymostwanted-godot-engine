@@ -134,6 +134,9 @@ TEST_CASE("[SceneTree][SpriteLayer] Defaults") {
 	CHECK(layer->is_y_sort_enabled());
 	REQUIRE(layer->get_placed_sprites().is_valid());
 	CHECK(layer->get_placed_sprites() != other->get_placed_sprites());
+	// The list of one node is not the default of all others, else a revert in the Inspector would share it.
+	const Ref<PlacedSprites> default_value = ClassDB::class_get_default_property_value(SpriteLayer::get_class_static(), "placed_sprites");
+	CHECK(default_value.is_null());
 	memdelete(layer);
 	memdelete(other);
 }
@@ -384,6 +387,28 @@ TEST_CASE("[SceneTree][SpriteLayer] No sprite, one and 100,000") {
 	memdelete(layer);
 }
 
+// The frame of make_animated_set() after some seconds, by the rule of SpriteFrames: a frame lasts its duration divided by
+// the speed of the animation, and ping-pong shows the first and the last frame once per turn.
+static int get_expected_frame(int p_animation, double p_played) {
+	const double ends[] = { 0.125, 0.375, 0.4375, 0.5625, 0.625, 0.875 };
+	const int frames[] = { 0, 1, 2, 3, 2, 1 };
+	if (p_animation == 2 && p_played >= ends[3]) {
+		return 3; // "attack" keeps its last frame.
+	}
+	const double in_turn = Math::fmod(p_played, p_animation == 1 ? ends[5] : ends[3]);
+	int i = 0;
+	while (in_turn >= ends[i]) {
+		i++;
+	}
+	return frames[i];
+}
+
+static void add_shown_frame(LocalVector<int> &r_frames, int p_frame) {
+	if (r_frames.is_empty() || r_frames[r_frames.size() - 1] != p_frame) {
+		r_frames.push_back(p_frame);
+	}
+}
+
 TEST_CASE("[SceneTree][SpriteLayer] Animations show the same frames as an AnimatedSprite2D") {
 	const Ref<SpriteSet> set = make_animated_set();
 	SpriteLayer *layer = add_layer(set);
@@ -399,18 +424,33 @@ TEST_CASE("[SceneTree][SpriteLayer] Animations show the same frames as an Animat
 	}
 	end_frame();
 
+	// AnimatedSprite2D plays the rest of a tick after a change of the frame with the speed of the frame before, so it runs
+	// off by a part of a tick. The time is checked against SpriteFrames, and the node gives the order of the pictures.
+	double played = 0;
+	LocalVector<int> layer_frames[3];
+	LocalVector<int> node_frames[3];
 	for (int step = 0; step < 70; step++) {
 		if (step == 10) {
 			// Slower from here on, without a jump.
 			for (int i = 0; i < 3; i++) {
 				layer->set_sprite_animation_speed(i, 0.5);
 				nodes[i]->set_speed_scale(0.5);
-				CHECK(layer->get_sprite_frame(i) == nodes[i]->get_frame());
+				CHECK(layer->get_sprite_frame(i) == get_expected_frame(i, played));
 			}
 		}
 		tick(0.037);
+		played += step < 10 ? 0.037 : 0.037 * 0.5;
 		for (int i = 0; i < 3; i++) {
-			CHECK_MESSAGE(layer->get_sprite_frame(i) == nodes[i]->get_frame(), vformat("Animation %s, step %d.", names[i], step));
+			CHECK_MESSAGE(layer->get_sprite_frame(i) == get_expected_frame(i, played), vformat("Animation %s, step %d.", names[i], step));
+			add_shown_frame(layer_frames[i], layer->get_sprite_frame(i));
+			add_shown_frame(node_frames[i], nodes[i]->get_frame());
+		}
+	}
+	for (int i = 0; i < 3; i++) {
+		const uint32_t count = MIN(layer_frames[i].size(), node_frames[i].size());
+		CHECK(count >= (i == 2 ? 4u : 8u)); // More than one turn.
+		for (uint32_t j = 0; j < count; j++) {
+			CHECK_MESSAGE(layer_frames[i][j] == node_frames[i][j], vformat("Animation %s, picture %d.", names[i], j));
 		}
 	}
 	SpriteLayer::Drawing drawing;

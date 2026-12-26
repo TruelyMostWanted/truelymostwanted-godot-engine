@@ -1186,6 +1186,7 @@ void SpriteLayer::_bind_methods() {
 	ADD_LINKED_PROPERTY("quadrant_flip_x", "disabled_quadrants");
 	ADD_LINKED_PROPERTY("quadrant_flip_y", "disabled_quadrants");
 	ADD_PROPERTY_DEFAULT("y_sort_enabled", true);
+	ADD_PROPERTY_DEFAULT("placed_sprites", Ref<PlacedSprites>()); // Not the list of one node, which all would share after a revert.
 }
 
 SpriteLayer::SpriteLayer() {
