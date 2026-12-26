@@ -72,7 +72,10 @@ struct ColorRow {
 
 	ColorRow() {
 		row->set_label("Buildings");
+		// A row that can be changed asks EditorNode for the open scenes, and the unit tests have no EditorNode.
+		row->set_read_only(true);
 		row->set_object_and_property(node, "color_overrides/buildings");
+		row->set_read_only(false);
 		row->set_checkable(true);
 		row->connect("property_changed", callable_mp_static(&_set_property).bind(node));
 		SceneTree::get_singleton()->get_root()->add_child(row);
