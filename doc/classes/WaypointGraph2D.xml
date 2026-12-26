@@ -150,7 +150,7 @@
 			<param index="1" name="weight_scale" type="float" />
 			<description>
 				Sets how slow the way to this point is. [code]1.0[/code] is normal, [code]3.0[/code] counts as three times the length. An unknown number, a value below [code]0.0[/code], or one that is not a finite number, prints an error and changes nothing.
-				[b]Note:[/b] Keep weights at [code]1.0[/code] or more. With less, the search may miss the cheapest way, as in [AStar2D].
+				[b]Note:[/b] [method PathGraph2D.get_global_path] finds the cheapest way with every weight. A weight near [code]0.0[/code] makes the search slower.
 			</description>
 		</method>
 	</methods>

@@ -458,6 +458,31 @@ TEST_CASE("[SceneTree][PathGraph2D] REQ-6: a slow point is avoided when another 
 		CHECK(is_way(roads->get_global_path(Vector2(0, 0), Vector2(200, 0)), { Vector2(0, 0), Vector2(100, 100), Vector2(200, 0) }));
 	}
 
+	SUBCASE("A weight of 0, with a closed point and a one-way connection") {
+		Ref<WaypointGraph2D> highway;
+		highway.instantiate();
+		highway->add_point(Vector2(0, 0));
+		highway->add_point(Vector2(100, 0), 0.5);
+		highway->add_point(Vector2(100, 150), 0.0);
+		highway->add_point(Vector2(200, 0), 0.1);
+		highway->connect_points(1, 2);
+		highway->connect_points(2, 4);
+		highway->connect_points(1, 3);
+		highway->connect_points(3, 4);
+		roads->set_graph(highway);
+		const PackedVector2Array over_2 = { Vector2(0, 0), Vector2(100, 0), Vector2(200, 0) };
+		const PackedVector2Array over_3 = { Vector2(0, 0), Vector2(100, 150), Vector2(200, 0) };
+		// Straight costs 50 + 10, the detour 0 + 18.
+		CHECK(is_way(roads->get_global_path(Vector2(0, 0), Vector2(200, 0)), over_3));
+		roads->set_point_disabled(3);
+		CHECK(is_way(roads->get_global_path(Vector2(0, 0), Vector2(200, 0)), over_2));
+		roads->set_point_disabled(3, false);
+		CHECK(is_way(roads->get_global_path(Vector2(0, 0), Vector2(200, 0)), over_3));
+		// Only from 4 to 3 is left.
+		highway->disconnect_points(3, 4, false);
+		CHECK(is_way(roads->get_global_path(Vector2(0, 0), Vector2(200, 0)), over_2));
+	}
+
 	SUBCASE("The first piece counts the weight of the point it leads to") {
 		// Halfway to the ford: turning around is longer, but costs less.
 		CHECK(is_way(roads->get_global_path(Vector2(384, 400), Vector2(672, 320)), { Vector2(384, 400), Vector2(288, 320), Vector2(480, 320), Vector2(672, 320) }));
