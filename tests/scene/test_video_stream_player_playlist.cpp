@@ -1463,4 +1463,95 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlaylist][VideoStreamPlayer] REQ-25 A s
 	CHECK(player.get_index() == -1);
 }
 
+static int freed_calls = 0;
+
+static void free_player(bool p_playing, VideoStreamPlayer *p_player) {
+	freed_calls++;
+	if (freed_calls == 1) { // A second call would free it twice.
+		memdelete(p_player);
+	}
+}
+
+static void free_player_of_track(int p_index, const Ref<VideoStream> &p_stream, VideoStreamPlayer *p_player) {
+	free_player(true, p_player);
+}
+
+static void count_calls(bool p_playing) {
+	freed_calls++;
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlaylist][VideoStreamPlayer] REQ-25 A handler frees the player, and one that is being freed emits no playing_changed") {
+	enum {
+		FREED_AT_START,
+		FREED_BY_STOP,
+		FREED_BY_STREAM,
+		FREED_BY_PAUSE,
+		FREED_BY_FIRST_FILM,
+		FREED_BY_NEXT_FILM,
+		FREED_AFTER_LEAVE,
+	};
+	Ref<VideoStreamPlaylist> list;
+	list.instantiate();
+	list->add_stream(make_film());
+	list->add_stream(make_film());
+	const Ref<VideoStream> film = make_film();
+	for (const Ref<VideoStream> &stream : { Ref<VideoStream>(list), film }) {
+		for (int way = FREED_AT_START; way <= FREED_AFTER_LEAVE; way++) {
+			CAPTURE(way);
+			VideoStreamPlayer *player = memnew(VideoStreamPlayer);
+			const ObjectID player_id = player->get_instance_id();
+			player->set_stream(stream);
+			SceneTree::get_singleton()->get_root()->add_child(player);
+			freed_calls = 0;
+			const Callable frees = callable_mp_static(&free_player).bind(player);
+
+			switch (way) {
+				case FREED_AT_START: {
+					player->connect("playing_changed", frees);
+					player->play();
+				} break;
+				case FREED_BY_STOP: {
+					player->play();
+					player->connect("playing_changed", frees);
+					player->stop();
+				} break;
+				case FREED_BY_STREAM: {
+					player->play();
+					player->connect("playing_changed", frees);
+					player->set_stream(make_film());
+				} break;
+				case FREED_BY_PAUSE: {
+					player->play();
+					player->connect("playing_changed", frees);
+					player->set_paused(true);
+				} break;
+				case FREED_BY_FIRST_FILM: {
+					player->set_stream(list);
+					player->connect("track_changed", callable_mp_static(&free_player_of_track).bind(player));
+					player->play();
+				} break;
+				case FREED_BY_NEXT_FILM: {
+					player->set_stream(list);
+					player->play();
+					player->connect("track_changed", callable_mp_static(&free_player_of_track).bind(player));
+					player->play_next_track();
+				} break;
+				case FREED_AFTER_LEAVE: {
+					player->play();
+					player->connect("playing_changed", callable_mp_static(&count_calls));
+					SceneTree::get_singleton()->get_root()->remove_child(player);
+					CHECK(freed_calls == 1);
+					SceneTree::get_singleton()->get_root()->add_child(player);
+					player->play();
+					CHECK(freed_calls == 2);
+					freed_calls = 1;
+					memdelete(player);
+				} break;
+			}
+			CHECK(ObjectDB::get_instance(player_id) == nullptr);
+			CHECK(freed_calls == 1);
+		}
+	}
+}
+
 } // namespace TestVideoStreamPlayerPlaylist

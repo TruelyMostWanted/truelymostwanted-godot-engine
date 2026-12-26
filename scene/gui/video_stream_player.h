@@ -151,6 +151,7 @@ private:
 	bool paused = false;
 	bool paused_from_tree = false;
 	bool playing_state = false; // Last value of `playing_changed`.
+	bool being_freed = false; // A handler of `playing_changed` could free the player a second time.
 	bool autoplay = false;
 	float volume = 1.0;
 	float speed_scale = 1.0;
@@ -193,6 +194,7 @@ private:
 
 	void _play(bool p_new_start);
 	void _update_playing_state();
+	static bool _is_freed(ObjectID p_player) { return ObjectDB::get_instance(p_player) == nullptr; } // To be asked after each signal: a handler can free the player.
 	void _disconnect_film();
 	void _connect_film();
 

@@ -230,7 +230,7 @@
 		<signal name="playing_changed">
 			<param index="0" name="playing" type="bool" />
 			<description>
-				Emitted when the player starts playing ([method play]), stops ([method stop], or setting a new stream), finishes (before [signal finished]), or is paused or resumed ([member paused]). [param playing] is the new state.
+				Emitted when the player starts playing ([method play]), stops ([method stop], or setting a new stream), finishes (before [signal finished]), or is paused or resumed ([member paused]). [param playing] is the new state. A player that is being freed does not emit it: use [signal Node.tree_exiting] for that.
 			</description>
 		</signal>
 		<signal name="stream_changed">
