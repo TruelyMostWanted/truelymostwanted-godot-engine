@@ -47,6 +47,7 @@
 using namespace RendererRD;
 
 #define RB_SCOPE_SKY SNAME("sky_buffers")
+#define RB_SCOPE_SKY_BLEND SNAME("sky_blend_buffers")
 #define RB_HALF_TEXTURE SNAME("half_texture")
 #define RB_QUARTER_TEXTURE SNAME("quarter_texture")
 
@@ -148,8 +149,10 @@ void SkyRD::SkyShaderData::set_code(const String &p_code) {
 		if (scene_singleton->sky.sky_shader.shader.is_variant_enabled(i)) {
 			RID shader_variant = scene_singleton->sky.sky_shader.shader.version_get_shader(version, i);
 			pipelines[i].setup(shader_variant, RD::RENDER_PRIMITIVE_TRIANGLES, RD::PipelineRasterizationState(), RD::PipelineMultisampleState(), depth_stencil_state, RD::PipelineColorBlendState::create_disabled(), 0);
+			blend_pipelines[i].setup(shader_variant, RD::RENDER_PRIMITIVE_TRIANGLES, RD::PipelineRasterizationState(), RD::PipelineMultisampleState(), depth_stencil_state, _get_blend_state(), RD::DYNAMIC_STATE_BLEND_CONSTANTS);
 		} else {
 			pipelines[i].clear();
+			blend_pipelines[i].clear();
 		}
 	}
 
@@ -242,7 +245,12 @@ void SkyRD::_render_sky(RD::DrawListID p_list, float p_time, RID p_fb, PipelineC
 
 	RD::DrawListID draw_list = p_list;
 
+	const bool use_blend = _use_blend_pipeline(p_pipeline);
 	RD::get_singleton()->draw_list_bind_render_pipeline(draw_list, p_pipeline->get_render_pipeline(RD::INVALID_ID, fb_format, false, RD::get_singleton()->draw_list_get_current_pass()));
+	if (use_blend) { // After the pipeline: D3D12 sets the constants of a pipeline when it binds it.
+		const float weight = blend_sky->blend.weight;
+		RD::get_singleton()->draw_list_set_blend_constants(draw_list, Color(weight, weight, weight, weight));
+	}
 
 	// Update uniform sets.
 	{
@@ -552,6 +560,7 @@ RID SkyRD::Sky::get_textures(SkyTextureSetVersion p_version, RID p_default_shade
 
 	thread_local LocalVector<RD::Uniform> uniforms;
 	uniforms.clear();
+	const StringName &scope = blend.drawing ? RB_SCOPE_SKY_BLEND : RB_SCOPE_SKY;
 
 	{
 		RD::Uniform u;
@@ -575,7 +584,7 @@ RID SkyRD::Sky::get_textures(SkyTextureSetVersion p_version, RID p_default_shade
 				u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_BLACK));
 			}
 		} else {
-			RID half_texture = p_render_buffers->has_texture(RB_SCOPE_SKY, RB_HALF_TEXTURE) ? p_render_buffers->get_texture(RB_SCOPE_SKY, RB_HALF_TEXTURE) : RID();
+			RID half_texture = p_render_buffers->has_texture(scope, RB_HALF_TEXTURE) ? p_render_buffers->get_texture(scope, RB_HALF_TEXTURE) : RID();
 			if (half_texture.is_valid() && p_version != SKY_TEXTURE_SET_HALF_RES) {
 				u.append_id(half_texture);
 			} else {
@@ -595,7 +604,7 @@ RID SkyRD::Sky::get_textures(SkyTextureSetVersion p_version, RID p_default_shade
 				u.append_id(texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_BLACK));
 			}
 		} else {
-			RID quarter_texture = p_render_buffers->has_texture(RB_SCOPE_SKY, RB_QUARTER_TEXTURE) ? p_render_buffers->get_texture(RB_SCOPE_SKY, RB_QUARTER_TEXTURE) : RID();
+			RID quarter_texture = p_render_buffers->has_texture(scope, RB_QUARTER_TEXTURE) ? p_render_buffers->get_texture(scope, RB_QUARTER_TEXTURE) : RID();
 			if (quarter_texture.is_valid() && p_version != SKY_TEXTURE_SET_QUARTER_RES) {
 				u.append_id(quarter_texture);
 			} else {
@@ -1003,6 +1012,7 @@ void SkyRD::setup_sky(const RenderDataRD *p_render_data, const Size2i p_screen_s
 	material_data->set_as_used();
 
 	Sky *sky = get_sky(RendererSceneRenderRD::get_singleton()->environment_get_sky(p_render_data->environment));
+	const SkyShaderData *blend_shader = _setup_blend(sky);
 	if (sky) {
 		// Save our screen size; our buffers will already have been cleared.
 		sky->screen_size.x = p_screen_size.x < 4 ? 4 : p_screen_size.x;
@@ -1037,7 +1047,7 @@ void SkyRD::setup_sky(const RenderDataRD *p_render_data, const Size2i p_screen_s
 			update_dirty_skys();
 		}
 
-		if (shader_data->uses_time && p_render_data->scene_data->time - sky->prev_time > 0.00001) {
+		if ((shader_data->uses_time || (blend_shader && blend_shader->uses_time)) && p_render_data->scene_data->time - sky->prev_time > 0.00001) {
 			sky->prev_time = p_render_data->scene_data->time;
 			sky->reflection.dirty = true;
 			RenderingServerDefault::redraw_request();
@@ -1095,7 +1105,7 @@ void SkyRD::setup_sky(const RenderDataRD *p_render_data, const Size2i p_screen_s
 			sky->reflection.dirty = true;
 		}
 
-		if (!p_render_data->scene_data->cam_transform.origin.is_equal_approx(sky->prev_position) && shader_data->uses_position) {
+		if (!p_render_data->scene_data->cam_transform.origin.is_equal_approx(sky->prev_position) && (shader_data->uses_position || (blend_shader && blend_shader->uses_position))) {
 			sky->prev_position = p_render_data->scene_data->cam_transform.origin;
 			sky->reflection.dirty = true;
 		}
@@ -1103,7 +1113,7 @@ void SkyRD::setup_sky(const RenderDataRD *p_render_data, const Size2i p_screen_s
 
 	bool sun_scatter_enabled = RendererSceneRenderRD::get_singleton()->environment_get_fog_enabled(p_render_data->environment) && RendererSceneRenderRD::get_singleton()->environment_get_fog_sun_scatter(p_render_data->environment) > 0.001;
 	sky_scene_state.ubo.directional_light_count = 0;
-	if (shader_data->uses_light || sun_scatter_enabled) {
+	if (shader_data->uses_light || (blend_shader && blend_shader->uses_light) || sun_scatter_enabled) {
 		const PagedArray<RID> &lights = *p_render_data->lights;
 		// Run through the list of lights in the scene and pick out the Directional Lights.
 		// This can't be done in RenderSceneRenderRD::_setup lights because that needs to be called
@@ -1290,7 +1300,7 @@ void SkyRD::update_radiance_buffers(Ref<RenderSceneBuffersRD> p_render_buffers, 
 	ERR_FAIL_NULL(shader_data);
 
 	Sky *sky = get_sky(RendererSceneRenderRD::get_singleton()->environment_get_sky(p_env));
-	RSE::SkyMode sky_mode = sky->internal_mode;
+	RSE::SkyMode sky_mode = sky->blend.limit_mode(sky->internal_mode);
 	bool update_single_frame = sky_mode == RSE::SKY_MODE_REALTIME || sky_mode == RSE::SKY_MODE_QUALITY;
 
 	if (sky->processing_layer == 0 && sky_mode == RSE::SKY_MODE_INCREMENTAL) {
@@ -1356,11 +1366,18 @@ void SkyRD::update_radiance_buffers(Ref<RenderSceneBuffersRD> p_render_buffers, 
 
 		RID texture_uniform_set = sky->get_textures(SKY_TEXTURE_SET_OCTMAP, sky_shader.default_shader_rd, false, p_render_buffers);
 
-		octmap_draw_list = RD::get_singleton()->draw_list_begin(sky->reflection.layers[0].mipmaps[0].framebuffer, RD::DRAW_IGNORE_COLOR_ALL, Vector<Color>(), 1.0f, 0, Rect2(), RDD::BreadcrumbMarker::SKY_PASS);
+		octmap_draw_list = RD::get_singleton()->draw_list_begin(sky->reflection.layers[0].mipmaps[0].framebuffer, sky->blend.drawing ? RD::DRAW_DEFAULT_ALL : RD::DRAW_IGNORE_COLOR_ALL, Vector<Color>(), 1.0f, 0, Rect2(), RDD::BreadcrumbMarker::SKY_PASS);
 		_render_sky(octmap_draw_list, p_time, sky->reflection.layers[0].mipmaps[0].framebuffer, pipeline, material_data->uniform_set, texture_uniform_set, cm, Basis(), p_global_pos, p_luminance_multiplier, p_brightness_multiplier, sky->uv_border_size);
 		RD::get_singleton()->draw_list_end();
 
 		RD::get_singleton()->draw_command_end_label();
+
+		if (sky->blend.drawing) {
+			return; // The call below filters the light of both materials.
+		} else if (_begin_blend(p_env, false)) {
+			update_radiance_buffers(p_render_buffers, p_env, p_global_pos, p_time, p_luminance_multiplier, p_brightness_multiplier);
+			_end_blend();
+		}
 
 		if (sky_mode == RSE::SKY_MODE_REALTIME) {
 			sky->reflection.create_reflection_fast_filter(sky_use_octmap_array);
@@ -1410,6 +1427,11 @@ void SkyRD::update_res_buffers(Ref<RenderSceneBuffersRD> p_render_buffers, RID p
 	SkyShaderData *shader_data = material_data->shader_data;
 	ERR_FAIL_NULL(shader_data);
 
+	if (_begin_blend(p_env, true)) {
+		update_res_buffers(p_render_buffers, p_env, p_time, p_luminance_multiplier, p_brightness_multiplier);
+		_end_blend();
+	}
+
 	if (!shader_data->uses_quarter_res && !shader_data->uses_half_res) {
 		return;
 	}
@@ -1435,7 +1457,7 @@ void SkyRD::update_res_buffers(Ref<RenderSceneBuffersRD> p_render_buffers, RID p
 		// Grab texture and framebuffer from cache, create if needed...
 		uint32_t usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT;
 		Size2i quarter_size = sky->screen_size / 4;
-		RID texture = p_render_buffers->create_texture(RB_SCOPE_SKY, RB_QUARTER_TEXTURE, texture_format, usage_bits, RD::TEXTURE_SAMPLES_1, quarter_size);
+		RID texture = p_render_buffers->create_texture(sky->blend.drawing ? RB_SCOPE_SKY_BLEND : RB_SCOPE_SKY, RB_QUARTER_TEXTURE, texture_format, usage_bits, RD::TEXTURE_SAMPLES_1, quarter_size);
 		RID framebuffer = FramebufferCacheRD::get_singleton()->get_cache_multiview(sky_scene_state.view_count, texture);
 
 		RID texture_uniform_set = sky->get_textures(SKY_TEXTURE_SET_QUARTER_RES, sky_shader.get_default_shader_rd(is_multiview), is_multiview, p_render_buffers);
@@ -1451,7 +1473,7 @@ void SkyRD::update_res_buffers(Ref<RenderSceneBuffersRD> p_render_buffers, RID p
 		// Grab texture and framebuffer from cache, create if needed...
 		uint32_t usage_bits = RD::TEXTURE_USAGE_SAMPLING_BIT | RD::TEXTURE_USAGE_COLOR_ATTACHMENT_BIT;
 		Size2i half_size = sky->screen_size / 2;
-		RID texture = p_render_buffers->create_texture(RB_SCOPE_SKY, RB_HALF_TEXTURE, texture_format, usage_bits, RD::TEXTURE_SAMPLES_1, half_size);
+		RID texture = p_render_buffers->create_texture(sky->blend.drawing ? RB_SCOPE_SKY_BLEND : RB_SCOPE_SKY, RB_HALF_TEXTURE, texture_format, usage_bits, RD::TEXTURE_SAMPLES_1, half_size);
 		RID framebuffer = FramebufferCacheRD::get_singleton()->get_cache_multiview(sky_scene_state.view_count, texture);
 
 		RID texture_uniform_set = sky->get_textures(SKY_TEXTURE_SET_HALF_RES, sky_shader.get_default_shader_rd(is_multiview), is_multiview, p_render_buffers);
@@ -1503,6 +1525,11 @@ void SkyRD::draw_sky(RD::DrawListID p_draw_list, Ref<RenderSceneBuffersRD> p_ren
 	}
 
 	_render_sky(p_draw_list, p_time, p_fb, pipeline, material_data->uniform_set, texture_uniform_set, projection, sky_transform, sky_scene_state.cam_transform.origin, p_luminance_multiplier, p_brightness_multiplier, border_size);
+
+	if (_begin_blend(p_env, true)) {
+		draw_sky(p_draw_list, p_render_buffers, p_env, p_fb, p_time, p_luminance_multiplier, p_brightness_multiplier);
+		_end_blend();
+	}
 }
 
 void SkyRD::invalidate_sky(Sky *p_sky) {
@@ -1625,7 +1652,7 @@ SkyRD::SkyMaterialData *SkyRD::_get_sky_material_data(RID p_env) {
 	RID sky_material;
 
 	if (sky) {
-		sky_material = sky_get_material(RendererSceneRenderRD::get_singleton()->environment_get_sky(p_env));
+		sky_material = sky->blend.drawing ? sky->blend.material : sky_get_material(RendererSceneRenderRD::get_singleton()->environment_get_sky(p_env));
 
 		if (sky_material.is_valid()) {
 			material_data = static_cast<SkyMaterialData *>(material_storage->material_get_data(sky_material, RendererRD::MaterialStorage::SHADER_TYPE_SKY));
@@ -1706,7 +1733,7 @@ void SkyRD::sky_set_material(RID p_sky, RID p_material) {
 	Sky *sky = get_sky(p_sky);
 	ERR_FAIL_NULL(sky);
 
-	if (sky->set_material(p_material)) {
+	if (sky->set_material(p_material) && !sky->blend.in_use) { // In a mix, _setup_blend() decides.
 		invalidate_sky(sky);
 	}
 }
