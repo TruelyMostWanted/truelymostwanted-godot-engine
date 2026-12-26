@@ -547,6 +547,34 @@ TEST_CASE("[DataTableView] Pages, sorts and filters a Parquet file, read-only (R
 	DirAccess::remove_absolute(path);
 }
 
+TEST_CASE("[DataTableView] A shown Parquet file can be written again and deleted, no page mixes two files (REQ-20, REQ-24)") {
+	const String path = TestUtils::get_temp_path("view_released.parquet");
+	const Ref<DataTable> source = make_table(700);
+	Ref<ParquetOptions> options;
+	options.instantiate();
+	options->set_records_per_group(100); // Every page of the view needs the file.
+	REQUIRE(ParquetSerializer::serialize_to_file(path, source, options) == OK);
+	const bool safe_save = FileAccess::is_backup_save_enabled();
+	FileAccess::set_backup_save(true); // As in the editor: Windows lets nobody write a file that is read.
+	Ref<DataTableView> view = open_view(path);
+	view->set_page(3);
+	CHECK(view->get_table()->get_row(5) == source->get_row(305)); // Opened again for this page.
+	CHECK(view->get_row_values(605) == source->get_row(605));
+
+	CHECK(ParquetSerializer::serialize_to_file(path, make_table(650), options) == OK);
+	ERR_PRINT_OFF;
+	view->set_page(5);
+	CHECK(view->get_table()->get_row_count() == 0);
+	view->set_page(4);
+	CHECK(view->get_table()->get_row_count() == 0);
+	ERR_PRINT_ON;
+	REQUIRE(view->open(path) == OK);
+	CHECK(view->get_row_count() == 650);
+	CHECK(DirAccess::remove_absolute(path) == OK);
+	view->close();
+	FileAccess::set_backup_save(safe_save);
+}
+
 TEST_CASE("[DataTableView] The changes of cells are read and put back, also to the value of the file (REQ-23, REQ-25)") {
 	const String path = TestUtils::get_temp_path("view_cell_changes.parquet");
 	const Ref<DataTable> source = make_table(300); // id, name, score, ratio.

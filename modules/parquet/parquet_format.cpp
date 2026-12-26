@@ -961,6 +961,25 @@ bool ParquetFormat::is_valid_text(const uint8_t *p_bytes, uint64_t p_size) {
 	return true;
 }
 
+uint32_t ParquetFormat::hash_file_end(const Ref<FileAccess> &p_file) {
+	const int64_t length = int64_t(p_file->get_length());
+	uint8_t bytes[FILE_END_SIZE] = {};
+	if (length < FILE_END_SIZE) {
+		return 0;
+	}
+	p_file->seek(uint64_t(length - FILE_END_SIZE));
+	p_file->get_buffer(bytes, FILE_END_SIZE);
+	const int64_t footer_size = decode_uint32(bytes);
+	if (footer_size > MIN(length - FILE_END_SIZE, int64_t(MAX_BLOCK_SIZE))) {
+		return 0;
+	}
+	LocalVector<uint8_t> footer_bytes;
+	footer_bytes.resize_uninitialized(uint32_t(footer_size));
+	p_file->seek(uint64_t(length - FILE_END_SIZE - footer_size));
+	const uint64_t count = p_file->get_buffer(footer_bytes.ptr(), uint64_t(footer_size));
+	return hash_murmur3_buffer(footer_bytes.ptr(), int(count), hash_murmur3_one_64(uint64_t(length)));
+}
+
 Error ParquetFormat::read_file_end(const Ref<FileAccess> &p_file, ParquetFooter &r_footer, String &r_message) {
 	r_footer.clear();
 	ERR_FAIL_COND_V(p_file.is_null(), ERR_INVALID_PARAMETER);

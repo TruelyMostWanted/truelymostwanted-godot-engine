@@ -1015,6 +1015,11 @@ void FileDataTablesDock::edit(const Ref<Resource> &p_file) {
 	_queue_update();
 }
 
+// A file that is loaded again can be another object.
+static bool _is_same_file(const Ref<Resource> &p_a, const Ref<Resource> &p_b) {
+	return p_a == p_b || (p_a.is_valid() && p_b.is_valid() && !p_a->get_path().is_empty() && p_a->get_path() == p_b->get_path());
+}
+
 // A Parquet file
 
 bool FileDataTablesDock::is_paged_file(const Object *p_object) {
@@ -1106,7 +1111,7 @@ void FileDataTablesDock::edit_paged(const Ref<Resource> &p_file) {
 	}
 	elsewhere_path = String();
 	for (uint32_t idx = 0; idx < open_files.size(); idx++) {
-		if (open_files[idx].paged == p_file) {
+		if (_is_same_file(open_files[idx].paged, p_file)) {
 			current = idx;
 			_queue_update();
 			return;
@@ -1135,6 +1140,15 @@ void FileDataTablesDock::_paged_mode_changed(bool p_edit) {
 	}
 }
 
+bool FileDataTablesDock::_is_page_outdated() {
+	const OpenFile *file = _get_file();
+	if (!file || file->paged.is_null() || !_is_binary_changed_on_disk(*file)) {
+		return false;
+	}
+	_queue_update();
+	return true;
+}
+
 void FileDataTablesDock::_go_to_page(int p_page) {
 	OpenFile *file = _get_file();
 	if (!file || file->view.is_null() || file->view->is_loading()) {
@@ -1142,6 +1156,10 @@ void FileDataTablesDock::_go_to_page(int p_page) {
 	}
 	const Ref<DataTableView> view = file->view;
 	grid->finish_cell_edit();
+	if (_is_page_outdated()) {
+		page_edit->set_text(itos(view->get_page() + 1));
+		return;
+	}
 	view->set_page(p_page);
 	page_edit->set_text(itos(view->get_page() + 1)); // Also while the field has the focus.
 	const int first = view->get_page() * view->get_page_size();
@@ -1193,7 +1211,7 @@ void FileDataTablesDock::_page_input(const Ref<InputEvent> &p_event) {
 void FileDataTablesDock::_filter_whole_file() {
 	filter_timer->stop();
 	const Ref<DataTableView> view = _get_view();
-	if (view.is_valid() && view->get_filter_text() != rows_filter_edit->get_text()) {
+	if (view.is_valid() && view->get_filter_text() != rows_filter_edit->get_text() && !_is_page_outdated()) {
 		view->filter(rows_filter_edit->get_text());
 		_queue_update();
 	}
@@ -1209,7 +1227,7 @@ void FileDataTablesDock::_sort_changed() {
 	if (updating || view.is_null() || grid->get_table() != view->get_table()) {
 		return;
 	}
-	if (grid->get_sort_column() != view->get_sort_column() || grid->get_sort_order() != view->get_sort_order()) {
+	if ((grid->get_sort_column() != view->get_sort_column() || grid->get_sort_order() != view->get_sort_order()) && !_is_page_outdated()) {
 		view->sort(grid->get_sort_column(), grid->get_sort_order());
 		_queue_update();
 	}
@@ -1364,7 +1382,7 @@ void FileDataTablesDock::edit_binary(const Ref<Resource> &p_file) {
 	}
 	elsewhere_path = String();
 	for (uint32_t idx = 0; idx < open_files.size(); idx++) {
-		if (open_files[idx].binary == p_file) {
+		if (_is_same_file(open_files[idx].binary, p_file)) {
 			current = idx;
 			_queue_update();
 			return;
@@ -1986,7 +2004,7 @@ void FileDataTablesDock::_update_toolbar() {
 		separators[i]->set_visible(edit);
 	}
 	separators[4]->set_visible(!edit);
-	rows_filter_edit->set_visible(!edit);
+	rows_filter_edit->set_visible(!edit || paged); // Set once: a field that is hidden loses the focus.
 	if (edit && !grid->get_filter_text().is_empty()) {
 		rows_filter_edit->clear();
 		grid->set_filter_text(String());
@@ -2004,7 +2022,6 @@ void FileDataTablesDock::_update_toolbar() {
 			separators[i]->set_visible(edit && i < 2);
 		}
 		layout_button->set_visible(false);
-		rows_filter_edit->set_visible(true);
 	} else {
 		for (Button *button : { add_row_button, duplicate_button, delete_button, add_column_button, undo_button, redo_button }) {
 			button->set_visible(true);

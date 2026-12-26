@@ -781,6 +781,8 @@ Error DataTableView::_open_reader() {
 	const Error err = reader->open(path, layout);
 	if (err != OK) {
 		reader.unref();
+	} else {
+		reader->release_file();
 	}
 	return err;
 }
@@ -944,6 +946,9 @@ void DataTableView::_scan_finished(const Ref<DataTableViewScan> &p_scan) {
 		return; // Cancelled or replaced.
 	}
 	const Ref<DataTableViewScan> done = scan;
+	if (done->error == OK && reader.is_valid() && reader->is_file_changed()) {
+		done->error = ERR_FILE_CORRUPT; // The scan may have read another file than the pages.
+	}
 	scan.unref();
 	_set_frame_connected(false);
 	if (done->error != OK) {
@@ -1093,9 +1098,16 @@ void DataTableView::_sync_columns() {
 }
 
 Error DataTableView::_fetch() {
-	ERR_FAIL_COND_V(table.is_null() || reader.is_null(), ERR_UNCONFIGURED);
+	ERR_FAIL_COND_V(table.is_null(), ERR_UNCONFIGURED);
 	table->clear_rows();
 	scratch->clear_rows();
+	if (reader.is_null()) {
+		// Another program had the file for a moment. It is opened again only if it is still the same one.
+		const bool is_same = FileAccess::exists(path) && FileAccess::get_modified_time(path) == lost_time && FileAccess::get_size(path) == lost_size;
+		if (!is_same || _open_reader() != OK) {
+			return ERR_FILE_CANT_OPEN;
+		}
+	}
 	const int rows = get_row_count();
 	const int first = page * page_size;
 	const int last = MIN(rows, first + page_size);
@@ -1134,11 +1146,16 @@ Error DataTableView::_fetch() {
 		}
 		i = j + 1;
 	}
+	reader->release_file();
 	if (result != OK) {
 		ERR_PRINT(vformat("Cannot read the page of \"%s\": %s.", path, error_names[result]));
 		// A read error of the file closes the reader (seeking after the end leaves it open): open it again, without the
 		// sparse index, so the next page can be read (a file that changed on disk shows an empty page, not a dead view).
-		if (reader.is_null() || reader->is_eof()) {
+		// A file that is closed between two reads (Parquet) and is another one now is not opened again: its rows would stand in the
+		// places of the old ones.
+		if (!reader->is_file_changed() && reader->is_eof() && FileAccess::exists(path)) {
+			lost_time = FileAccess::get_modified_time(path);
+			lost_size = FileAccess::get_size(path);
 			_open_reader();
 		}
 		return result;
@@ -1494,6 +1511,7 @@ Dictionary DataTableView::_row_values(int32_t p_id) {
 	Dictionary values;
 	if (p_id < source_rows && reader.is_valid() && reader->seek_row(p_id) == OK) {
 		values = reader->read_row();
+		reader->release_file();
 	}
 	return _apply_changes(p_id, values);
 }

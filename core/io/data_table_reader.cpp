@@ -161,6 +161,13 @@ void DataTableReader::close() {
 	capture.values.clear();
 	capture.present.clear();
 	row_index = 0;
+	file_changed = false;
+}
+
+void DataTableReader::release_file() {
+	if (cursor) {
+		cursor->release_file();
+	}
 }
 
 bool DataTableReader::is_eof() const {
@@ -198,6 +205,7 @@ Error DataTableReader::_read_cursor_row(DataTableRowSink &r_sink) {
 		const String message = vformat("Cannot read row %d of \"%s\": %s", row_index, path, context.error);
 		// Only the cursor closes: the columns stay until the next open(), so the rows read before can still be
 		// appended (read_rows(), the load task's last chunk).
+		file_changed = cursor->is_file_changed();
 		memdelete(cursor);
 		cursor = nullptr;
 		ERR_FAIL_V_MSG(err, message);

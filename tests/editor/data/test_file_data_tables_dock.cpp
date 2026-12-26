@@ -1933,6 +1933,42 @@ TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] A Parquet file opens
 	CHECK(dock->get_tool_button(FileDataTablesDock::TOOL_ADD_ROW)->is_visible());
 }
 
+TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] A file clicked again stays one entry (REQ-19, REQ-23)") {
+	const ParquetDock parquet(3);
+	const String other_path = TestUtils::get_temp_path("tables_dock_between.parquet");
+	REQUIRE(DirAccess::copy_absolute(parquet.path, other_path) == OK);
+	{
+		const Ref<Resource> file = ResourceLoader::load(parquet.path);
+		CHECK(ResourceLoader::load(parquet.path) == file);
+		CHECK(ResourceLoader::load(parquet.path, "", ResourceFormatLoader::CACHE_MODE_IGNORE) != file);
+		parquet.dock->edit_paged(ResourceLoader::load(other_path));
+		DockScope::flush();
+		parquet.dock->edit_paged(file); // The dock has another instance of it.
+		DockScope::flush();
+	}
+	int entries = 0;
+	const TypedArray<Node> trees = parquet.dock->find_children("*", "Tree", true, false);
+	for (int i = 0; i < trees.size(); i++) {
+		const TreeItem *root = Object::cast_to<Tree>(trees[i])->get_root();
+		for (const TreeItem *item = root ? root->get_first_child() : nullptr; item; item = item->get_next()) {
+			entries += item->get_text(0).contains(".parquet") ? 1 : 0;
+		}
+	}
+	CHECK(entries == 2);
+	CHECK(parquet.view()->get_path() == parquet.path);
+	DirAccess::remove_absolute(other_path);
+}
+
+TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] The filter keeps the focus in Edit Mode (REQ-25)") {
+	const ParquetDock parquet(30);
+	parquet.press("Edit Mode");
+	parquet.filter->grab_focus();
+	REQUIRE(parquet.filter->has_focus());
+	parquet.filter_rows("Item 2");
+	CHECK(parquet.view()->get_row_count() == 11);
+	CHECK(parquet.filter->has_focus());
+}
+
 TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] Sort and filter look at the whole file (REQ-19)") {
 	const ParquetDock parquet(2500);
 	FileDataTablesDock *dock = parquet.dock;

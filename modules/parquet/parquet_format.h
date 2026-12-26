@@ -225,6 +225,8 @@ bool is_valid_text(const uint8_t *p_bytes, uint64_t p_size);
 // ERR_FILE_UNRECOGNIZED (no Parquet file), ERR_FILE_CORRUPT (cut or broken), ERR_OUT_OF_MEMORY (a footer above 64 MiB).
 // On an error the footer is empty and `r_message` has the reason, without the path.
 Error read_file_end(const Ref<FileAccess> &p_file, ParquetFooter &r_footer, String &r_message);
+// A number for the size of the file and the bytes read_file_end() reads: another number is another file.
+uint32_t hash_file_end(const Ref<FileAccess> &p_file);
 // Appends footer, footer size and magic. The caller writes the magic at the start of the file.
 // ERR_INVALID_PARAMETER for a column type or compression that is not written, for a name that is no valid text and when the
 // numbers of parts and columns differ; ERR_OUT_OF_MEMORY for a footer that could not be read again. Then nothing is appended.

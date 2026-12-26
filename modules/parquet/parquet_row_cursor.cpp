@@ -104,6 +104,9 @@ public:
 		return OK;
 	}
 
+	virtual void release_file() override { reader->release_file(); }
+	virtual bool is_file_changed() const override { return reader->is_file_changed(); }
+
 	virtual Error seek_row(int64_t p_row, DataTableCodecContext &r_context) override {
 		const Error seek_error = reader->seek_record(p_row);
 		if (seek_error != OK) {

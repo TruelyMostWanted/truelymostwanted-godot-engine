@@ -67,6 +67,10 @@ class ParquetReader : public RefCounted {
 	LocalVector<Cursor> cursors;
 	int64_t record_index = 0;
 	bool opened = false;
+	// The file as it was opened, to know it again after release_file().
+	uint64_t file_time = 0;
+	int64_t file_size = -1;
+	uint32_t file_end_hash = 0;
 
 	Error error = OK;
 	String message;
@@ -79,6 +83,8 @@ class ParquetReader : public RefCounted {
 	String _get_message(const String &p_reason) const;
 	String _get_column_reason(Error p_error, uint32_t p_column, const String &p_reason) const;
 	void _start(const Ref<FileAccess> &p_file, const Ref<ParquetOptions> &p_options);
+	// The file again after release_file(). False if it is another one now or cannot be opened.
+	bool _open_again();
 	bool _select_columns(const Vector<String> &p_names);
 	int64_t _find_column(const String &p_name) const;
 	uint32_t _find_group(int64_t p_record) const;
@@ -113,6 +119,12 @@ public:
 	int get_records_per_group() const;
 	// read_record() without a Dictionary: one value per column of get_columns(), null = missing or not read.
 	bool read_cells(LocalVector<Variant> &r_cells);
+
+	// C++ only: closes the file until the next page is needed, so others can replace or delete it (Windows). The list of columns and the
+	// unpacked pages stay. A file that changed in the meantime gives an error, never records of the new file.
+	void release_file();
+	// True if the file is released and is not the one that was opened.
+	bool is_file_changed() const;
 
 	bool is_open() const { return opened; }
 	TypedArray<DataLayoutColumn> get_columns() const;

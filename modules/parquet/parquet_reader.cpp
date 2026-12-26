@@ -126,8 +126,52 @@ Ref<ParquetReader> ParquetReader::open(const String &p_path, const Ref<ParquetOp
 		reader->_fail(open_error == OK ? ERR_FILE_CANT_OPEN : open_error, open_error == ERR_FILE_NOT_FOUND ? "the file does not exist." : "cannot open the file.");
 		return reader;
 	}
+	reader->file_time = FileAccess::get_modified_time(p_path);
 	reader->_start(opened_file, p_options);
 	return reader;
+}
+
+void ParquetReader::release_file() {
+	if (memory_mode || file.is_null()) {
+		return;
+	}
+	if (file_size < 0) {
+		file_size = int64_t(file->get_length());
+		file_end_hash = ParquetFormat::hash_file_end(file);
+	}
+	for (Cursor &cursor : cursors) {
+		cursor.pages = ParquetPageReader(); // It holds the file too.
+		cursor.group = -1;
+	}
+	file.unref();
+}
+
+bool ParquetReader::is_file_changed() const {
+	if (!opened || memory_mode || file.is_valid()) {
+		return false;
+	}
+	return !FileAccess::exists(path) || FileAccess::get_modified_time(path) != file_time || FileAccess::get_size(path) != file_size;
+}
+
+bool ParquetReader::_open_again() {
+	bool is_changed = is_file_changed();
+	if (!is_changed) {
+		Error open_error = OK;
+		file = FileAccess::open(path, FileAccess::READ, &open_error);
+		if (file.is_null()) {
+			_fail(open_error == OK ? ERR_FILE_CANT_OPEN : open_error, "cannot open the file.");
+			return false;
+		}
+		// The time counts whole seconds: the end of the file tells the rest.
+		is_changed = int64_t(file->get_length()) != file_size || ParquetFormat::hash_file_end(file) != file_end_hash;
+	}
+	if (is_changed) {
+		file.unref();
+		file_size = -2; // It stays another file.
+		_fail(ERR_FILE_CORRUPT, "the file changed since it was opened.");
+		return false;
+	}
+	return true;
 }
 
 Ref<ParquetReader> ParquetReader::open_bytes(const PackedByteArray &p_bytes, const Ref<ParquetOptions> &p_options) {
@@ -236,6 +280,9 @@ bool ParquetReader::_load_record() {
 	}
 	for (Cursor &cursor : cursors) {
 		if (record_index < cursor.first_record || record_index >= cursor.first_record + cursor.record_count) {
+			if (file.is_null() && !_open_again()) {
+				return false;
+			}
 			String reason;
 			const Error fill_error = _fill(cursor, record_index, reason);
 			if (fill_error != OK) {
@@ -363,6 +410,10 @@ template <typename F>
 bool ParquetReader::_read_range(uint32_t p_column, int64_t p_first, int64_t p_count, F p_take) {
 	const int64_t end = p_first + p_count;
 	int64_t next = p_first;
+	if (file.is_null() && !_open_again()) {
+		ERR_PRINT(message);
+		return false;
+	}
 	Error read_error = OK;
 	String reason;
 	while (next < end && read_error == OK) {

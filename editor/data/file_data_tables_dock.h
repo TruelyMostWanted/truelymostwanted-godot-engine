@@ -314,6 +314,8 @@ private:
 	Ref<DataTableView> _get_view() const;
 	void _view_state_changed(int p_state);
 	void _paged_mode_changed(bool p_edit);
+	// True if the shown file is another one on disk now: no page of it can be read. The update opens it again or says so.
+	bool _is_page_outdated();
 	void _go_to_page(int p_page);
 	void _page_step(int p_direction);
 	void _page_last();

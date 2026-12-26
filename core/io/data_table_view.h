@@ -222,6 +222,8 @@ private:
 	String path;
 	Ref<DataLayout> layout;
 	Ref<DataTableReader> reader; // The page reader, main thread (the indexing scan uses it while the state is STATE_INDEXING).
+	uint64_t lost_time = 0; // The file when a read error closed it.
+	int64_t lost_size = -1;
 	Ref<DataTable> table;
 	Ref<DataTable> scratch; // The rows of a page in file order.
 	State state = STATE_CLOSED;
