@@ -813,6 +813,18 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoStreamTransition] REQ-23 I
 		CHECK(player.node->get_shown_picture() != old_film->playback->texture); // A copy: a closed film may lose its picture.
 		CHECK(player.node->get_shown_picture()->get_size() == Size2(16, 8));
 	}
+
+	SUBCASE("Its position stays with its picture") {
+		player.node->transition_to(new_film, make_transition(VideoStreamTransition::MODE_FADE_OUT_IN));
+		double position = 0.0;
+		for (int i = 0; player.node->get_stream() == old_film && i < 100; i++) {
+			CHECK(player.node->get_stream_position() >= position);
+			position = player.node->get_stream_position();
+			next_frames();
+		}
+		CHECK_FALSE(old_film->is_open());
+		CHECK(is_near(position, 0.2, STEP * 1.5)); // The last one before the end.
+	}
 	CHECK(player.count_frames() < 100);
 	CHECK(player.node->get_shown_picture() == new_film->playback->texture);
 	CHECK(player.log->take() == "stream_changed, transition_finished");
@@ -1136,6 +1148,18 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoStreamTransition] REQ-52 I
 		CHECK(is_near(player.count_frames(), 10, 1));
 		CHECK_FALSE(player.node->is_playing());
 		CHECK(player.log->take() == "stream_changed, transition_finished, not playing, finished");
+	}
+
+	SUBCASE("The new film, then play()") {
+		Player player(make_film(1));
+		const Ref<Film> short_film = make_film(1, 0.3);
+		player.node->transition_to(short_film);
+		next_frames(10);
+		CHECK_FALSE(short_film->is_open());
+		short_film->playback->set_tone(0); // So the rest of its first run is heard on the other side.
+		player.node->play();
+		next_frames();
+		CHECK(get_levels(mixer).is_equal_approx(Vector2(1, 0)));
 	}
 
 	SUBCASE("The new film with loop") {
