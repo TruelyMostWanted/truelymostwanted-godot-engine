@@ -1716,10 +1716,18 @@ PackedStringArray VideoStreamPlayer::get_configuration_warnings() const {
 	if (target_error == TARGET_ERROR_PAINTED) {
 		warnings.push_back(RTR("\"Target Texture\" is a painted texture. The video is not written into it. Use a new DrawableTexture2D."));
 	}
-	if (loop && track->playlist.is_valid()) {
-		warnings.push_back(RTR("Loop does nothing with a playlist. Use Loop or Loop Track of the playlist."));
+	if (is_loop_ignored()) {
+		warnings.push_back(get_loop_warning_text());
 	}
 	return warnings;
+}
+
+bool VideoStreamPlayer::is_loop_ignored() const {
+	return loop && track->playlist.is_valid();
+}
+
+String VideoStreamPlayer::get_loop_warning_text() {
+	return RTR("Loop does nothing with a playlist. Use Loop or Loop Track of the playlist.");
 }
 
 bool VideoStreamPlayer::_is_drawing_itself() const {

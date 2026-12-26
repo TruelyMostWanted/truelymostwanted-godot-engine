@@ -42,11 +42,12 @@
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/box_container.h"
-#include "scene/gui/button.h"
+#include "scene/gui/flow_container.h"
 #include "scene/gui/grid_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/panel_container.h"
-#include "scene/gui/texture_rect.h"
+#include "scene/gui/video_stream_player.h"
+#include "scene/main/scene_tree.h"
 #include "scene/resources/style_box_flat.h"
 #include "scene/resources/video_stream_playlist.h"
 #include "scene/scene_string_names.h"
@@ -213,7 +214,9 @@ void EditorPropertyVideoStreamList::_add_row(const Ref<VideoStream> &p_stream, i
 	number->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
 	grid->add_child(number);
 
-	HBoxContainer *film = memnew(HBoxContainer);
+	// Where the line is too narrow for both, the buttons go to a line of their own, so that the name of the film stays readable.
+	HFlowContainer *film = memnew(HFlowContainer);
+	film->set_alignment(FlowContainer::ALIGNMENT_END);
 	film->set_h_size_flags(SIZE_EXPAND_FILL);
 	grid->add_child(film);
 
@@ -221,6 +224,7 @@ void EditorPropertyVideoStreamList::_add_row(const Ref<VideoStream> &p_stream, i
 	picker->set_edited_resource(p_stream);
 	picker->set_editable(!locked);
 	picker->set_h_size_flags(SIZE_EXPAND_FILL);
+	picker->set_custom_minimum_size(Size2(190 * EDSCALE, 0)); // As the transition of a rule: a clipped name asks for no width of its own.
 	picker->connect(SNAME("resource_changed"), callable_mp(this, &EditorPropertyVideoStreamList::_stream_changed).bind(p_index));
 	picker->connect(SNAME("resource_selected"), callable_mp(this, &EditorPropertyVideoStreamList::_stream_selected));
 	film->add_child(picker);
@@ -236,6 +240,8 @@ void EditorPropertyVideoStreamList::_add_row(const Ref<VideoStream> &p_stream, i
 		{ "MoveDown", TTR("Move down: played later."), callable_mp(this, &EditorPropertyVideoStreamList::_move).bind(p_index, 1), p_index == p_count - 1 },
 		{ "Remove", TTR("Remove."), callable_mp(this, &EditorPropertyVideoStreamList::_remove).bind(p_index), false },
 	};
+	HBoxContainer *actions = memnew(HBoxContainer);
+	film->add_child(actions);
 	for (const RowButton &info : buttons) {
 		Button *button = memnew(Button);
 		button->set_flat(true);
@@ -245,26 +251,16 @@ void EditorPropertyVideoStreamList::_add_row(const Ref<VideoStream> &p_stream, i
 		button->set_disabled(locked || info.disabled);
 		button->set_mouse_filter(MOUSE_FILTER_PASS);
 		button->connect(SceneStringName(pressed), info.callback);
-		film->add_child(button);
+		actions->add_child(button);
 	}
 
 	if (p_warning.is_empty()) {
 		return;
 	}
 	grid->add_child(memnew(Control)); // Below the number.
-	HBoxContainer *warning = memnew(HBoxContainer);
+	AudioStreamTransitionWarning *warning = memnew(AudioStreamTransitionWarning(p_warning));
+	warning->set_h_size_flags(SIZE_EXPAND_FILL);
 	grid->add_child(warning);
-	TextureRect *icon = memnew(TextureRect);
-	icon->set_texture(get_editor_theme_icon(SNAME("NodeWarning")));
-	icon->set_stretch_mode(TextureRect::STRETCH_KEEP_CENTERED);
-	icon->set_mouse_filter(MOUSE_FILTER_PASS);
-	warning->add_child(icon);
-	Label *text = memnew(Label(p_warning));
-	text->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
-	text->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
-	text->set_h_size_flags(SIZE_EXPAND_FILL);
-	text->add_theme_color_override(SceneStringName(font_color), get_theme_color(SNAME("warning_color"), EditorStringName(Editor)));
-	warning->add_child(text);
 }
 
 void EditorPropertyVideoStreamList::update_property() {
@@ -291,7 +287,6 @@ void EditorPropertyVideoStreamList::_notification(int p_what) {
 		row_style->set_bg_color(get_theme_color(SNAME("bg"), SNAME("EditorInspectorArray")).darkened(-0.1)); // As the boxes of other arrays.
 		row_style->set_corner_radius_all(EDITOR_GET("interface/theme/corner_radius").operator int() * EDSCALE);
 		row_style->set_content_margin_all(6 * EDSCALE);
-		add_button->set_button_icon(get_editor_theme_icon(SNAME("Add")));
 		update_property();
 	}
 }
@@ -309,7 +304,7 @@ EditorPropertyVideoStreamList::EditorPropertyVideoStreamList() {
 	rows = memnew(VBoxContainer);
 	box->add_child(rows);
 
-	add_button = memnew(Button);
+	add_button = memnew(AudioStreamTransitionAddButton);
 	add_button->set_text(TTRC("Add Stream"));
 	add_button->set_tooltip_text(TTRC("Add an empty row at the end, or drop films from the FileSystem dock on the list."));
 	add_button->set_mouse_filter(MOUSE_FILTER_PASS);
@@ -320,12 +315,51 @@ EditorPropertyVideoStreamList::EditorPropertyVideoStreamList() {
 	EditorFileSystem::get_singleton()->connect("filesystem_changed", callable_mp(static_cast<EditorProperty *>(this), &EditorProperty::update_property));
 }
 
+///////////////////////////////////////////////////////////////////////////////
+
+void VideoStreamPlayerLoopWarning::_warnings_changed(Node *p_node) {
+	const VideoStreamPlayer *player = ObjectDB::get_instance<VideoStreamPlayer>(player_id);
+	if (player != nullptr && p_node == player) {
+		set_visible(player->is_loop_ignored());
+	}
+}
+
+void VideoStreamPlayerLoopWarning::_notification(int p_what) {
+	switch (p_what) {
+		case NOTIFICATION_ENTER_TREE: {
+			get_tree()->connect(SceneStringName(node_configuration_warning_changed), callable_mp(this, &VideoStreamPlayerLoopWarning::_warnings_changed));
+		} break;
+		case NOTIFICATION_EXIT_TREE: {
+			get_tree()->disconnect(SceneStringName(node_configuration_warning_changed), callable_mp(this, &VideoStreamPlayerLoopWarning::_warnings_changed));
+		} break;
+	}
+}
+
+VideoStreamPlayerLoopWarning::VideoStreamPlayerLoopWarning(VideoStreamPlayer *p_player) {
+	player_id = p_player->get_instance_id();
+	// In line with the names of the rows.
+	add_theme_constant_override("margin_left", 8 * EDSCALE);
+	add_theme_constant_override("margin_right", 8 * EDSCALE);
+	add_child(memnew(AudioStreamTransitionWarning(VideoStreamPlayer::get_loop_warning_text())));
+	_warnings_changed(p_player);
+}
+
+///////////////////////////////////////////////////////////////////////////////
+
 bool EditorInspectorPluginVideoStreamPlaylist::can_handle(Object *p_object) {
-	return Object::cast_to<VideoStreamPlaylist>(p_object) != nullptr;
+	return Object::cast_to<VideoStreamPlaylist>(p_object) != nullptr || Object::cast_to<VideoStreamPlayer>(p_object) != nullptr;
+}
+
+void EditorInspectorPluginVideoStreamPlaylist::parse_category(Object *p_object, const String &p_category) {
+	// Below the class header, above the first row.
+	VideoStreamPlayer *player = Object::cast_to<VideoStreamPlayer>(p_object);
+	if (player != nullptr && p_category == "VideoStreamPlayer") {
+		add_custom_control(memnew(VideoStreamPlayerLoopWarning(player)));
+	}
 }
 
 bool EditorInspectorPluginVideoStreamPlaylist::parse_property(Object *p_object, const Variant::Type p_type, const String &p_path, const PropertyHint p_hint, const String &p_hint_text, const BitField<PropertyUsageFlags> p_usage, const bool p_wide) {
-	if (p_path != "streams") {
+	if (p_path != "streams" || Object::cast_to<VideoStreamPlaylist>(p_object) == nullptr) {
 		return false;
 	}
 	add_property_editor(p_path, memnew(EditorPropertyVideoStreamList));

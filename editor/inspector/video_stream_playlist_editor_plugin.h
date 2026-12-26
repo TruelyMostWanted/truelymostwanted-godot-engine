@@ -30,18 +30,20 @@
 
 #pragma once
 
+#include "editor/inspector/audio_stream_transition_editor_plugin.h"
 #include "editor/inspector/editor_inspector.h"
-#include "editor/inspector/editor_resource_picker.h"
 #include "editor/plugins/editor_plugin.h"
+#include "scene/gui/margin_container.h"
 #include "scene/resources/video_stream.h"
 
 class Button;
 class StyleBoxFlat;
 class VBoxContainer;
+class VideoStreamPlayer;
 
 // Chooses one film of a `VideoStreamPlaylist` (#1564). A film whose file is missing gets a red dot.
-class VideoStreamPlaylistPicker : public EditorResourcePicker {
-	GDCLASS(VideoStreamPlaylistPicker, EditorResourcePicker);
+class VideoStreamPlaylistPicker : public AudioStreamTransitionPicker {
+	GDCLASS(VideoStreamPlaylistPicker, AudioStreamTransitionPicker);
 
 protected:
 	virtual void _update_resource() override;
@@ -83,11 +85,27 @@ public:
 	EditorPropertyVideoStreamList();
 };
 
+// The yellow line at the top of a `VideoStreamPlayer` whose `loop` is on although it has a playlist (#1564).
+class VideoStreamPlayerLoopWarning : public MarginContainer {
+	GDCLASS(VideoStreamPlayerLoopWarning, MarginContainer);
+
+	ObjectID player_id;
+
+	void _warnings_changed(Node *p_node);
+
+protected:
+	void _notification(int p_what);
+
+public:
+	VideoStreamPlayerLoopWarning(VideoStreamPlayer *p_player);
+};
+
 class EditorInspectorPluginVideoStreamPlaylist : public EditorInspectorPlugin {
 	GDCLASS(EditorInspectorPluginVideoStreamPlaylist, EditorInspectorPlugin);
 
 public:
 	virtual bool can_handle(Object *p_object) override;
+	virtual void parse_category(Object *p_object, const String &p_category) override;
 	virtual bool parse_property(Object *p_object, const Variant::Type p_type, const String &p_path, const PropertyHint p_hint, const String &p_hint_text, const BitField<PropertyUsageFlags> p_usage, const bool p_wide = false) override;
 };
 

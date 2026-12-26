@@ -314,6 +314,10 @@ public:
 	void set_output_mode(OutputMode p_mode);
 	OutputMode get_output_mode() const;
 
+	// Internal, for the inspector: `loop` is for a single film and does nothing with a playlist.
+	bool is_loop_ignored() const;
+	static String get_loop_warning_text();
+
 	// Internal: the picture that the player and its target texture show. During a change, it is not the one of the film.
 	Ref<Texture2D> get_shown_picture() const;
 	// Internal: where the whole video lies in a target texture. As large as possible, in the middle.
