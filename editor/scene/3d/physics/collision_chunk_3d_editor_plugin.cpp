@@ -180,8 +180,8 @@ void CollisionChunk3DInfo::_add_group(const CollisionChunk3D *p_chunk, int p_ind
 	if (wall_count > 0) {
 		text += ", " + _get_shape_text(p_chunk->get_group_shape_count(p_group));
 	}
-	// A listed name without walls is often a typing error.
-	const bool is_warning = wall_count == 0 && p_index >= 0;
+	// A listed name without walls is often a typing error. A chunk that is switched off has no walls at all.
+	const bool is_warning = wall_count == 0 && p_index >= 0 && p_chunk->is_enabled();
 	_add_row(groups_list, icon, label, text, is_warning ? get_theme_color(SNAME("warning_color"), EditorStringName(Editor)) : get_theme_color(SceneStringName(font_color), SNAME("Label")));
 }
 
@@ -342,7 +342,10 @@ void CollisionChunk3DEditorPlugin::forward_3d_draw_over_viewport(Control *p_over
 	const int font_size = p_overlay->get_theme_font_size(SceneStringName(font_size), SNAME("Label"));
 	const String text = _get_label(chunk);
 	const Vector2 box_size = font->get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size) + panel->get_minimum_size();
-	const Rect2 box(Vector2(16 * EDSCALE, p_overlay->get_size().y - box_size.y - 10 * EDSCALE).round(), box_size);
+	// The lowest line belongs to the messages of the viewport, for example the size while a handle is dragged
+	// (`Node3DEditorViewport::_draw()`).
+	const real_t message_top = p_overlay->get_size().y - 14 * EDSCALE - font->get_ascent(font_size);
+	const Rect2 box(Vector2(16 * EDSCALE, message_top - box_size.y - 4 * EDSCALE).round(), box_size);
 	p_overlay->draw_style_box(panel, box);
 	const Vector2 text_position = box.position + panel->get_offset() + Vector2(0, font->get_ascent(font_size));
 	p_overlay->draw_string(font, text_position, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, p_overlay->get_theme_color(SceneStringName(font_color), SNAME("TooltipLabel")));
