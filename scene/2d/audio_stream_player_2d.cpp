@@ -403,6 +403,26 @@ double AudioStreamPlayer2D::get_position_in_playlist() {
 	return internal->get_position_in_playlist();
 }
 
+void AudioStreamPlayer2D::restart_track() {
+	internal->move_track(AudioStreamPlayback::TRACK_MOVE_RESTART);
+}
+
+void AudioStreamPlayer2D::play_previous_track(int p_amount) {
+	internal->step_tracks(p_amount, false);
+}
+
+void AudioStreamPlayer2D::play_next_track(int p_amount) {
+	internal->step_tracks(p_amount, true);
+}
+
+void AudioStreamPlayer2D::finish_track() {
+	internal->move_track(AudioStreamPlayback::TRACK_MOVE_FINISH);
+}
+
+void AudioStreamPlayer2D::play_track(int p_index) {
+	internal->move_track(AudioStreamPlayback::TRACK_MOVE_TO, p_index);
+}
+
 void AudioStreamPlayer2D::set_position_signal_interval(float p_interval) {
 	internal->position_signal_interval = MAX(p_interval, 0.0f);
 }
@@ -477,6 +497,11 @@ void AudioStreamPlayer2D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_current_track_stream"), &AudioStreamPlayer2D::get_current_track_stream);
 	ClassDB::bind_method(D_METHOD("get_track_position"), &AudioStreamPlayer2D::get_track_position);
 	ClassDB::bind_method(D_METHOD("get_position_in_playlist"), &AudioStreamPlayer2D::get_position_in_playlist);
+	ClassDB::bind_method(D_METHOD("restart_track"), &AudioStreamPlayer2D::restart_track);
+	ClassDB::bind_method(D_METHOD("play_previous_track", "amount"), &AudioStreamPlayer2D::play_previous_track, DEFVAL(1));
+	ClassDB::bind_method(D_METHOD("play_next_track", "amount"), &AudioStreamPlayer2D::play_next_track, DEFVAL(1));
+	ClassDB::bind_method(D_METHOD("finish_track"), &AudioStreamPlayer2D::finish_track);
+	ClassDB::bind_method(D_METHOD("play_track", "index"), &AudioStreamPlayer2D::play_track);
 	ClassDB::bind_method(D_METHOD("set_position_signal_interval", "interval"), &AudioStreamPlayer2D::set_position_signal_interval);
 	ClassDB::bind_method(D_METHOD("get_position_signal_interval"), &AudioStreamPlayer2D::get_position_signal_interval);
 

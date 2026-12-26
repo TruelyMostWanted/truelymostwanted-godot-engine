@@ -36,7 +36,6 @@
 #include "scene/audio/audio_stream_player_server.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
-#include "scene/resources/audio/audio_stream.h"
 #include "scene/resources/audio/audio_stream_transition.h"
 #include "scene/resources/audio/audio_stream_transitions.h"
 #include "servers/audio/audio_server.h"
@@ -252,6 +251,10 @@ Ref<AudioStreamPlayback> AudioStreamPlayerInternal::play_basic() {
 		stream_playback->set_parameter(K.value.path, K.value.value);
 	}
 	_set_track_transitions(stream_playback);
+	if (start_track >= 0) {
+		stream_playback->set_start_track(start_track);
+		start_track = -1; // A handler of `playing_changed` may call play() again.
+	}
 
 	// Sample handling.
 	if (_is_sample()) {
@@ -871,6 +874,49 @@ double AudioStreamPlayerInternal::get_position_in_playlist() {
 	}
 	AudioStreamPlayback::TrackInfo info;
 	return stream_playbacks[stream_playbacks.size() - 1]->get_track_info(info) ? info.list_position : (double)get_playback_position();
+}
+
+bool AudioStreamPlayerInternal::is_playlist() const {
+	return stream.is_valid() && stream->get_playlist_size() >= 0;
+}
+
+bool AudioStreamPlayerInternal::step_tracks(int p_amount, bool p_forward) {
+	ERR_FAIL_COND_V_MSG(p_amount < 0, false, "The amount must not be negative.");
+	if (p_amount == 0) {
+		return false;
+	}
+	return move_track(AudioStreamPlayback::TRACK_MOVE_STEP, p_forward ? p_amount : -p_amount);
+}
+
+bool AudioStreamPlayerInternal::move_track(AudioStreamPlayback::TrackMove p_move, int p_value) {
+	ERR_FAIL_COND_V_MSG(!node->is_inside_tree(), false, "Cannot change the track outside the scene tree.");
+	ERR_FAIL_COND_V_MSG(!is_playlist(), false, "The stream is no AudioStreamPlaylist.");
+	const bool to_index = p_move == AudioStreamPlayback::TRACK_MOVE_TO;
+	const int size = stream->get_playlist_size();
+	ERR_FAIL_COND_V_MSG(to_index && (p_value < 0 || p_value >= size), false, vformat("Track %d is not in the playlist, it has %d tracks.", p_value, size));
+	bool can_play = false;
+	for (int i = 0; i < size && !can_play; i++) {
+		can_play = stream->can_play_track(i);
+	}
+	ERR_FAIL_COND_V_MSG(!can_play, false, "The playlist has no track that can play.");
+	if (to_index && !stream->can_play_track(p_value)) {
+		ERR_PRINT(vformat("Track %d of the playlist cannot play. The next one comes.", p_value));
+	}
+
+	if (!stream_playbacks.is_empty()) {
+		const Ref<AudioStreamPlayback> playback = stream_playbacks[stream_playbacks.size() - 1];
+		if (playback->move_track(p_move, p_value)) {
+			return true;
+		}
+	}
+	if (waiting.stream.is_valid()) {
+		return false; // The playlist has ended, and transition_to() goes on to the next stream.
+	}
+
+	start_track = to_index ? p_value : -1;
+	play_callable.call(0.0);
+	start_track = -1;
+	return !stream_playbacks.is_empty();
 }
 
 StringName AudioStreamPlayerInternal::get_bus() const {
