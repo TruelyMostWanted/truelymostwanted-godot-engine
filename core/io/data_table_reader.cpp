@@ -100,7 +100,17 @@ void DataTableReader::_sync_columns() {
 		// A declared type is the column's type from the start; else the cells decide.
 		running_types.push_back(types[column] != Variant::NIL ? types[column] : Variant::VARIANT_MAX);
 		applied_types.push_back(Variant::VARIANT_MAX);
+		if (names[column] == StringName() && !unnamed_column) {
+			unnamed_column = true;
+			if (warnings_enabled) {
+				warn_unnamed_column();
+			}
+		}
 	}
+}
+
+void DataTableReader::warn_unnamed_column() const {
+	WARN_PRINT(vformat("\"%s\" has values under an empty key or column name. They are left out: a column needs a name.", path));
 }
 
 Variant::Type DataTableReader::_get_column_type(int p_column) const {
@@ -162,6 +172,7 @@ void DataTableReader::close() {
 	capture.present.clear();
 	row_index = 0;
 	file_changed = false;
+	unnamed_column = false;
 }
 
 void DataTableReader::release_file() {
@@ -238,6 +249,11 @@ Error DataTableReader::_read_next(bool p_convert) {
 		return err;
 	}
 	capture.reserve_columns(names.size());
+	for (uint32_t i = 0; unnamed_column && i < names.size(); i++) {
+		if (_is_left_out(i)) {
+			capture.present[i] = 0;
+		}
+	}
 	if (!p_convert) {
 		return OK;
 	}
@@ -348,6 +364,10 @@ Error DataTableReader::read_chunk(DataTableChunk &r_chunk, int p_max_rows, uint6
 void DataTableReader::_prepare_columns(const Ref<DataTable> &p_table, uint32_t p_count, LocalVector<int> &r_columns) {
 	r_columns.resize(p_count);
 	for (uint32_t i = 0; i < p_count; i++) {
+		if (_is_left_out(i)) {
+			r_columns[i] = -1;
+			continue;
+		}
 		int column = p_table->find_column(names[i]);
 		const Variant::Type type = running_types[i] == Variant::VARIANT_MAX ? Variant::NIL : running_types[i];
 		if (column == -1) {
@@ -489,6 +509,9 @@ public:
 
 	virtual void set_cell(int p_column, const Variant &p_value) override {
 		ERR_FAIL_COND(!_has_column(p_column));
+		if (reader._is_left_out(p_column)) {
+			return;
+		}
 		DataTableRowBatch::Cells &cells = batch.columns[p_column];
 		Variant cell = p_value;
 		if (reader._convert_cell(p_column, cell)) {
@@ -500,6 +523,9 @@ public:
 
 	virtual void set_text(int p_column, const char *p_utf8, uint32_t p_length) override {
 		ERR_FAIL_COND(!_has_column(p_column));
+		if (reader._is_left_out(p_column)) {
+			return;
+		}
 		const Variant::Type type = reader.types[p_column];
 		bool plain = type == Variant::STRING || (type == Variant::NIL && !reader.text_cells);
 		for (uint32_t i = 0; i < p_length && plain; i++) {

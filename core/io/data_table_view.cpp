@@ -1039,6 +1039,9 @@ void DataTableView::_scan_finished(const Ref<DataTableViewScan> &p_scan) {
 			return;
 		}
 		// This reader has seen every column and the types of all cells.
+		if (done->reader->has_unnamed_column() && (reader.is_null() || !reader->has_unnamed_column())) {
+			done->reader->warn_unnamed_column(); // The page reader has not come to these rows, so it has not warned.
+		}
 		reader = done->reader;
 		reader->release_file();
 		_sync_reader_columns();
@@ -1141,7 +1144,7 @@ void DataTableView::_sync_reader_columns() {
 	const TypedArray<DataLayoutColumn> columns = reader->get_columns();
 	for (int i = 0; i < columns.size(); i++) {
 		const Ref<DataLayoutColumn> column = columns[i];
-		if (column.is_valid() && table->find_column(column->get_name()) == -1) {
+		if (column.is_valid() && column->get_name() != StringName() && table->find_column(column->get_name()) == -1) {
 			table->add_column(column->get_name(), column->get_value_type());
 		}
 	}

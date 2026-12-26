@@ -909,6 +909,9 @@ void DataTable::append_chunk(const DataTableChunk &p_chunk, const LocalVector<in
 	Variant typed;
 	for (uint32_t i = 0; i < p_columns.size(); i++) {
 		const int column = p_columns[i];
+		if (column == -1) {
+			continue; // A column without a name.
+		}
 		ERR_CONTINUE(column < 0 || column >= get_column_count());
 		const DataTableChunk::Cells &cells = p_chunk.columns[i];
 		const Variant::Type type = columns[column].type;
@@ -933,12 +936,15 @@ void DataTable::append_batch(const DataTableRowBatch &p_batch, const LocalVector
 	const int at = get_row_count();
 	const int count = p_batch.rows;
 	_insert_rows(at, count);
-	// Two columns of a file can be one column of the table (a name twice, an empty name): the cells of the later one go over
+	// Two columns of a file can be one column of the table (a name twice): the cells of the later one go over
 	// those of the first, cell by cell.
 	LocalVector<uint8_t> filled;
 	filled.resize_initialized(get_column_count());
 	Variant typed;
 	for (uint32_t i = 0; i < p_columns.size(); i++) {
+		if (p_columns[i] == -1) {
+			continue; // A column without a name.
+		}
 		ERR_CONTINUE(p_columns[i] < 0 || p_columns[i] >= get_column_count());
 		const bool first = !filled[p_columns[i]];
 		filled[p_columns[i]] = 1;
