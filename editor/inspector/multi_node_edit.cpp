@@ -102,6 +102,7 @@ bool MultiNodeEdit::_set_impl(const StringName &p_name, const Variant &p_value, 
 
 		if (p_undo_redo) {
 			ur->add_undo_property(n, name, n->get(name));
+			add_undo_linked_properties(ur, n, name); // truely-godot-engine (#3101).
 			EditorNode::get_editor_data().call_property_undo_callbacks(n, name, new_value); // truely-godot-engine (#786).
 			Variant old_value = n->get(p_name);
 			Variant::Type type = old_value.get_type();

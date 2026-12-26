@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/object/class_db.h"
 #include "core/object/ref_counted.h"
 
 class MultiNodeEdit : public RefCounted {
@@ -70,6 +71,21 @@ public:
 	StringName get_edited_class_name() const;
 
 	void set_property_field(const StringName &p_property, const Variant &p_value, const String &p_field);
+
+	// truely-godot-engine (#3101): as the Inspector of one object does. Undo sets the linked properties after the property,
+	// so what its setter cleared comes back. A template, because the unit test has no editor and uses a plain UndoRedo.
+	template <typename T>
+	static void add_undo_linked_properties(T *p_undo_redo, Object *p_object, const StringName &p_property) {
+		List<StringName> linked_properties;
+		ClassDB::get_linked_properties_info(p_object->get_class_name(), p_property, &linked_properties);
+		for (const StringName &linked_property : linked_properties) {
+			bool valid = false;
+			const Variant value = p_object->get(linked_property, &valid);
+			if (valid) {
+				p_undo_redo->add_undo_property(p_object, linked_property, value);
+			}
+		}
+	}
 
 	// If the nodes selected are the same independently of order then return true.
 	bool is_same_selection(const MultiNodeEdit *p_other) const {

@@ -44,6 +44,10 @@ TEST_FORCE_LINK(test_sprite_layer)
 #include "scene/resources/placeholder_textures.h"
 #include "tests/signal_watcher.h"
 
+#ifdef TOOLS_ENABLED
+#include "editor/inspector/multi_node_edit.h"
+#endif
+
 namespace TestSpriteLayer {
 
 static Ref<PlaceholderTexture2D> make_texture(const Size2 &p_size) {
@@ -898,5 +902,48 @@ TEST_CASE("[SceneTree][SpriteLayer] The game finds sprites under a point and in 
 	ERR_PRINT_ON;
 	memdelete(layer);
 }
+
+#ifdef TOOLS_ENABLED
+// What MultiNodeEdit saves for the undo of each selected node.
+TEST_CASE("[SceneTree][SpriteLayer] Undo with several layers selected brings back the quadrants that were off") {
+	const Pair<StringName, Variant> changes[] = {
+		{ "first_quadrant", Rect2(0, 0, 512, 512) },
+		{ "quadrant_swap_x_and_y_axis", true },
+		{ "quadrant_flip_x", true },
+		{ "quadrant_flip_y", true },
+	};
+	SpriteLayer *layers[] = { memnew(SpriteLayer), memnew(SpriteLayer) };
+	layers[0]->set_quadrant_enabled(Vector2i(1, 2), false);
+	layers[1]->set_quadrant_enabled(Vector2i(-3, 4), false);
+	const Array off[] = { layers[0]->get_disabled_quadrants(), layers[1]->get_disabled_quadrants() };
+
+	for (const Pair<StringName, Variant> &change : changes) {
+		const StringName &property = change.first;
+		CAPTURE(property);
+		const Variant before = layers[0]->get(property);
+		UndoRedo *undo_redo = memnew(UndoRedo);
+		undo_redo->create_action("Set on 2 nodes");
+		for (SpriteLayer *layer : layers) {
+			undo_redo->add_do_property(layer, property, change.second);
+			undo_redo->add_undo_property(layer, property, before);
+			MultiNodeEdit::add_undo_linked_properties(undo_redo, layer, property);
+		}
+		ERR_PRINT_OFF; // The warning that all quadrants are on again.
+		undo_redo->commit_action();
+		ERR_PRINT_ON;
+		CHECK(layers[0]->get_disabled_quadrants().is_empty());
+
+		undo_redo->undo();
+		for (int i = 0; i < 2; i++) {
+			CHECK(layers[i]->get(property) == before);
+			CHECK(layers[i]->get_disabled_quadrants() == off[i]);
+		}
+		memdelete(undo_redo);
+	}
+
+	memdelete(layers[0]);
+	memdelete(layers[1]);
+}
+#endif // TOOLS_ENABLED
 
 } // namespace TestSpriteLayer
