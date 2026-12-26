@@ -415,7 +415,8 @@ void DataRequests::_read_step(Run *p_run) {
 	DataJob &job = *p_run->job;
 	if (!p_run->opened) {
 		p_run->opened = true;
-		const int64_t size = job.files.is_empty() ? 0 : MAX(FileAccess::get_size(job.files[0].path), int64_t(0));
+		// Without the file `get_size()` prints an error; the format reports it to the game.
+		const int64_t size = job.files.is_empty() || !FileAccess::exists(job.files[0].path) ? 0 : MAX(FileAccess::get_size(job.files[0].path), int64_t(0));
 		MutexLock lock(mutex);
 		job.byte_size = size;
 	}
