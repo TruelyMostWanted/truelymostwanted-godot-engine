@@ -89,14 +89,13 @@ Ref<NamedCalls> CallableButton::get_calls() const {
 	return calls;
 }
 
-PackedStringArray CallableButton::get_configuration_warnings() const {
-	PackedStringArray warnings = Button::get_configuration_warnings();
-	if (calls.is_null() || calls->get_calls().is_empty()) {
-		warnings.push_back(RTR("No calls are set: pressing this button does nothing. Add a NamedCall to \"calls\"."));
+PackedStringArray CallableButton::get_call_warnings(const Ref<NamedCalls> &p_calls) {
+	PackedStringArray warnings;
+	if (p_calls.is_null()) {
 		return warnings;
 	}
 	const PackedStringArray declared = CallableServer::get_declared_names();
-	for (const Variant &item : calls->get_calls()) {
+	for (const Variant &item : p_calls->get_calls()) {
 		const Ref<NamedCall> call = item;
 		if (call.is_null() || call->get_call_name() == StringName()) {
 			warnings.push_back(RTR("A call has no name. Set \"call_name\" to a name registered in the CallableServer."));
@@ -107,6 +106,16 @@ PackedStringArray CallableButton::get_configuration_warnings() const {
 			warnings.push_back(vformat(RTR("The call name \"%s\" is not declared in the project setting \"%s\"."), call_name, CallableServer::SETTING_NAMES));
 		}
 	}
+	return warnings;
+}
+
+PackedStringArray CallableButton::get_configuration_warnings() const {
+	PackedStringArray warnings = Button::get_configuration_warnings();
+	if (calls.is_null() || calls->get_calls().is_empty()) {
+		warnings.push_back(RTR("No calls are set: pressing this button does nothing. Add a NamedCall to \"calls\"."));
+		return warnings;
+	}
+	warnings.append_array(get_call_warnings(calls));
 	return warnings;
 }
 

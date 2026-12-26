@@ -32,6 +32,7 @@
 
 #include "core/config/engine.h"
 #include "core/object/callable_mp.h"
+#include "core/os/os.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
 #include "scene/resources/audio/audio_stream.h"
@@ -65,7 +66,11 @@ void AudioStreamPlayerInternal::_update_stream_parameters() {
 }
 
 bool AudioStreamPlayerInternal::_is_sample() {
-	return (AudioServer::get_singleton()->get_default_playback_type() == AuSE::PlaybackType::PLAYBACK_TYPE_SAMPLE && get_playback_type() == AuSE::PlaybackType::PLAYBACK_TYPE_DEFAULT) || get_playback_type() == AuSE::PlaybackType::PLAYBACK_TYPE_SAMPLE;
+	if (get_playback_type() == AuSE::PlaybackType::PLAYBACK_TYPE_DEFAULT) {
+		// A sample would not reach the speakers of its bus.
+		return AudioServer::get_singleton()->get_default_playback_type() == AuSE::PlaybackType::PLAYBACK_TYPE_SAMPLE && !AudioServer::get_singleton()->is_bus_streamed(bus);
+	}
+	return get_playback_type() == AuSE::PlaybackType::PLAYBACK_TYPE_SAMPLE;
 }
 
 void AudioStreamPlayerInternal::process() {
@@ -106,6 +111,16 @@ void AudioStreamPlayerInternal::process() {
 			if (position_signal_elapsed >= position_signal_interval) {
 				position_signal_elapsed = 0.0;
 				node->emit_signal(SNAME("position_changed"), get_track_position());
+			}
+		}
+	}
+
+	if (!sample_warned && playback_type == AuSE::PlaybackType::PLAYBACK_TYPE_SAMPLE && AudioServer::get_singleton()->is_bus_streamed(bus) && OS::get_singleton()->has_feature("web")) {
+		for (const Ref<AudioStreamPlayback> &playback : stream_playbacks) {
+			if (playback.is_valid() && playback->get_sample_playback().is_valid()) {
+				sample_warned = true;
+				WARN_PRINT(vformat(R"(Speakers play the bus "%s", but the sound of "%s" is a sample and is heard directly. Set its "Playback Type" to "Default" or "Stream".)", get_bus(), node->get_path()));
+				break;
 			}
 		}
 	}
@@ -216,6 +231,9 @@ Ref<AudioStreamPlayback> AudioStreamPlayerInternal::play_basic() {
 				sample_playback->stream = stream;
 				sample_playback->pitch_scale = pitch_scale;
 				stream_playback->set_sample_playback(sample_playback);
+				if (playback_type == AuSE::PlaybackType::PLAYBACK_TYPE_DEFAULT) {
+					AudioServer::get_singleton()->set_sample_playback_default(sample_playback);
+				}
 			}
 		} else if (!stream->is_meta_stream()) {
 			WARN_PRINT(vformat(R"(%s is trying to play a sample from a stream that cannot be sampled.)", node->get_path()));
@@ -239,7 +257,7 @@ void AudioStreamPlayerInternal::set_stream_paused(bool p_pause) {
 	// TODO this does not have perfect recall, fix that maybe? If there are zero playbacks registered with the AudioServer, this bool isn't persisted.
 	for (Ref<AudioStreamPlayback> &playback : stream_playbacks) {
 		AudioServer::get_singleton()->set_playback_paused(playback, p_pause);
-		if (_is_sample() && playback->get_sample_playback().is_valid()) {
+		if (playback->get_sample_playback().is_valid()) {
 			AudioServer::get_singleton()->set_sample_playback_pause(playback->get_sample_playback(), p_pause);
 		}
 	}
