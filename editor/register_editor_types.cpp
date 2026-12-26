@@ -122,6 +122,7 @@
 #include "editor/scene/2d/particles_2d_editor_plugin.h"
 #include "editor/scene/2d/path_2d_editor_plugin.h"
 #include "editor/scene/2d/physics/cast_2d_editor_plugin.h"
+#include "editor/scene/2d/physics/collision_chunk_2d_editor_plugin.h"
 #include "editor/scene/2d/physics/collision_polygon_2d_editor_plugin.h"
 #include "editor/scene/2d/physics/collision_shape_2d_editor_plugin.h"
 #include "editor/scene/2d/polygon_2d_editor_plugin.h"
@@ -356,6 +357,7 @@ void register_editor_types() {
 	EditorPlugins::add_by_type<ScenePaint2DEditorPlugin>();
 	// 2D physics editor plugins.
 	EditorPlugins::add_by_type<Cast2DEditorPlugin>();
+	EditorPlugins::add_by_type<CollisionChunk2DEditorPlugin>();
 	EditorPlugins::add_by_type<CollisionPolygon2DEditorPlugin>();
 	EditorPlugins::add_by_type<CollisionShape2DEditorPlugin>();
 #ifndef DISABLE_DEPRECATED
