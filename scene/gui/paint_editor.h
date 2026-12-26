@@ -70,6 +70,7 @@ class PaintEditor : public PanelContainer {
 
 	void _update_theme();
 	void _update_undo_buttons();
+	void _history_changed();
 	void _undo_pressed();
 	void _redo_pressed();
 	void _canvas_changed();

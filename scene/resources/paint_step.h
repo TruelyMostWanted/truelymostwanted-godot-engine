@@ -71,6 +71,7 @@ public:
 
 	void apply();
 	void revert();
+	bool is_applied() const { return applied; } // For PaintEditor, not bound.
 	String get_action_name() const { return action_name; }
 	int64_t get_memory_usage() const;
 };

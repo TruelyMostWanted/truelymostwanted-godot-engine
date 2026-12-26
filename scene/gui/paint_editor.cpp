@@ -61,6 +61,17 @@ void PaintEditor::_update_undo_buttons() {
 	redo_button->set_disabled(!undo_redo->has_redo());
 }
 
+void PaintEditor::_history_changed() {
+	// An undone step at the place of a done action is gone: an action of the game has taken its place.
+	const int done_count = MIN(steps.size(), undo_redo->get_current_action() + 1);
+	for (int i = 0; i < done_count; i++) {
+		if (steps[i].is_valid() && !steps[i]->is_applied()) {
+			steps.write[i].unref();
+		}
+	}
+	_update_undo_buttons();
+}
+
 void PaintEditor::_undo_pressed() {
 	if (!canvas->is_painting()) { // The stroke would lie on pixels that are gone.
 		undo_redo->undo();
@@ -208,7 +219,7 @@ void PaintEditor::_bind_methods() {
 
 PaintEditor::PaintEditor() {
 	undo_redo = memnew(UndoRedo);
-	undo_redo->connect(SNAME("version_changed"), callable_mp(this, &PaintEditor::_update_undo_buttons));
+	undo_redo->connect(SNAME("version_changed"), callable_mp(this, &PaintEditor::_history_changed));
 
 	main_box = memnew(VBoxContainer);
 	add_child(main_box, false, INTERNAL_MODE_FRONT);
@@ -266,6 +277,6 @@ PaintEditor::PaintEditor() {
 }
 
 PaintEditor::~PaintEditor() {
-	undo_redo->disconnect(SNAME("version_changed"), callable_mp(this, &PaintEditor::_update_undo_buttons)); // The buttons are already gone.
+	undo_redo->disconnect(SNAME("version_changed"), callable_mp(this, &PaintEditor::_history_changed)); // The buttons are already gone.
 	memdelete(undo_redo);
 }

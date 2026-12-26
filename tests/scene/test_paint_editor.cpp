@@ -227,6 +227,34 @@ TEST_CASE("[SceneTree][PaintEditor] REQ-15: an undone step does not count for th
 	CHECK_FALSE(errors.has_error);
 }
 
+TEST_CASE("[SceneTree][PaintEditor] REQ-15: an undone step that an action of the game replaced does not count") {
+	TestEditor test(Vector2i(128, 64));
+	UndoRedo *undo_redo = test.editor->get_undo_redo();
+	test.paint(Rect2i(64, 0, 8, 8), Color(1, 0, 0));
+	test.paint(Rect2i(0, 0, 64, 64), Color(), true);
+	CHECK(undo_redo->undo());
+	undo_redo->create_action("Game");
+	undo_redo->commit_action();
+	const int64_t limit = 8 * 1024; // More than the small steps, less than the one with noise.
+
+	SUBCASE("A new step") {
+		test.editor->set_undo_memory_limit(limit);
+		test.paint(Rect2i(64, 0, 8, 8), Color(0, 1, 0));
+		CHECK(undo_redo->get_history_count() == 3);
+		CHECK(undo_redo->undo());
+		CHECK(undo_redo->undo());
+		CHECK(undo_redo->undo());
+		CHECK_FALSE(undo_redo->has_undo());
+		CHECK(test.picture->get_layer(0)->get_image()->get_pixel(66, 2) == Color(0, 0, 1));
+	}
+	SUBCASE("The action of the game is undone too") {
+		CHECK(undo_redo->undo());
+		test.editor->set_undo_memory_limit(limit);
+		CHECK(undo_redo->get_history_count() == 2);
+		CHECK_MESSAGE(undo_redo->has_redo(), "The action of the game can still be redone.");
+	}
+}
+
 TEST_CASE("[SceneTree][PaintEditor] REQ-14, REQ-18: without a history the steps still arrive") {
 	TestEditor test;
 	step_count = 0;
