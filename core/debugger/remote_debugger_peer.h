@@ -47,6 +47,7 @@ public:
 	virtual bool is_peer_connected() = 0;
 	virtual int get_max_message_size() const = 0;
 	virtual bool has_message() = 0;
+	virtual bool can_put_message() { return true; }
 	virtual Error put_message(const Array &p_arr) = 0;
 	virtual Array get_message() = 0;
 	virtual void close() = 0;
@@ -78,6 +79,7 @@ private:
 
 	void _poll();
 	void _write_out();
+	void _send_rest();
 	void _read_in();
 	void _disconnect_with_error(const String &p_reason);
 	static Error _try_connect(Ref<StreamPeerSocket> p_stream);
@@ -89,6 +91,7 @@ public:
 	bool is_peer_connected() override;
 	int get_max_message_size() const override;
 	bool has_message() override;
+	bool can_put_message() override;
 	Error put_message(const Array &p_arr) override;
 	Array get_message() override;
 	void poll() override;
