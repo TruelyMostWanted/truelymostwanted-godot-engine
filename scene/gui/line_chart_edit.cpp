@@ -403,7 +403,7 @@ bool LineChartEdit::_step(const Vector2i &p_direction) {
 static const struct {
 	const char *action;
 	Vector2i direction;
-} directions[] = {
+} key_directions[] = {
 	{ "ui_left", Vector2i(-1, 0) },
 	{ "ui_right", Vector2i(1, 0) },
 	{ "ui_up", Vector2i(0, 1) },
@@ -444,7 +444,7 @@ bool LineChartEdit::_input_action(const Ref<InputEvent> &p_event) {
 		return move.active;
 	}
 	const bool is_gamepad = Ref<InputEventJoypadMotion>(p_event).is_valid() || Ref<InputEventJoypadButton>(p_event).is_valid();
-	for (const auto &entry : directions) {
+	for (const auto &entry : key_directions) {
 		if (!p_event->is_action_pressed(entry.action, true, true)) {
 			continue;
 		}
@@ -609,7 +609,7 @@ void LineChartEdit::_notification(int p_what) {
 			const bool repeats = gamepad_delay <= 0.0;
 			gamepad_delay += repeats ? 0.05 : 0.0;
 			bool held = false;
-			for (const auto &entry : directions) {
+			for (const auto &entry : key_directions) {
 				if (has_focus() && _can_edit() && Input::get_singleton()->is_action_pressed(entry.action)) {
 					held = !repeats || _step(entry.direction) || held;
 				}
