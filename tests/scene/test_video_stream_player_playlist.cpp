@@ -44,6 +44,7 @@ TEST_FORCE_LINK(test_video_stream_player_playlist)
 #include "scene/resources/video_stream_playlist.h"
 #include "scene/resources/video_stream_transitions.h"
 #include "tests/audio_speaker_mixer.h"
+#include "tests/scene/freeable_video_player.h"
 #include "tests/test_utils.h"
 
 namespace TestVideoStreamPlayerPlaylist {
@@ -1464,16 +1465,15 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlaylist][VideoStreamPlayer] REQ-25 A s
 }
 
 static int freed_calls = 0;
+static FreeableVideoPlayer *freed_player = nullptr;
 
-static void free_player(bool p_playing, VideoStreamPlayer *p_player) {
+static void free_player(bool p_playing) {
 	freed_calls++;
-	if (freed_calls == 1) { // A second call would free it twice.
-		memdelete(p_player);
-	}
+	freed_player->free();
 }
 
-static void free_player_of_track(int p_index, const Ref<VideoStream> &p_stream, VideoStreamPlayer *p_player) {
-	free_player(true, p_player);
+static void free_player_of_track(int p_index, const Ref<VideoStream> &p_stream) {
+	free_player(true);
 }
 
 static void count_calls(bool p_playing) {
@@ -1498,12 +1498,14 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlaylist][VideoStreamPlayer] REQ-25 A h
 	for (const Ref<VideoStream> &stream : { Ref<VideoStream>(list), film }) {
 		for (int way = FREED_AT_START; way <= FREED_AFTER_LEAVE; way++) {
 			CAPTURE(way);
-			VideoStreamPlayer *player = memnew(VideoStreamPlayer);
+			FreeableVideoPlayer freeable;
+			freed_player = &freeable;
+			VideoStreamPlayer *player = freeable.node;
 			const ObjectID player_id = player->get_instance_id();
 			player->set_stream(stream);
-			SceneTree::get_singleton()->get_root()->add_child(player);
 			freed_calls = 0;
-			const Callable frees = callable_mp_static(&free_player).bind(player);
+			const Callable frees = callable_mp_static(&free_player);
+			ERR_PRINT_OFF;
 
 			switch (way) {
 				case FREED_AT_START: {
@@ -1527,13 +1529,13 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlaylist][VideoStreamPlayer] REQ-25 A h
 				} break;
 				case FREED_BY_FIRST_FILM: {
 					player->set_stream(list);
-					player->connect("track_changed", callable_mp_static(&free_player_of_track).bind(player));
+					player->connect("track_changed", callable_mp_static(&free_player_of_track));
 					player->play();
 				} break;
 				case FREED_BY_NEXT_FILM: {
 					player->set_stream(list);
 					player->play();
-					player->connect("track_changed", callable_mp_static(&free_player_of_track).bind(player));
+					player->connect("track_changed", callable_mp_static(&free_player_of_track));
 					player->play_next_track();
 				} break;
 				case FREED_AFTER_LEAVE: {
@@ -1545,11 +1547,13 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlaylist][VideoStreamPlayer] REQ-25 A h
 					player->play();
 					CHECK(freed_calls == 2);
 					freed_calls = 1;
-					memdelete(player);
+					freeable.free();
 				} break;
 			}
+			ERR_PRINT_ON;
 			CHECK(ObjectDB::get_instance(player_id) == nullptr);
 			CHECK(freed_calls == 1);
+			CHECK(freeable.signal_errors == (way == FREED_AFTER_LEAVE ? 0 : 1)); // The engine advises against it, by its own error.
 		}
 	}
 }
