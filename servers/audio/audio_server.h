@@ -450,8 +450,8 @@ public:
 	void set_tap_playbacks(AudioTap *p_tap, const Vector<Ref<AudioStreamPlayback>> &p_playbacks);
 	// True while a sound of this bus, or one of these playbacks, is played as a sample, by the driver itself: it never reaches a buffer.
 	// Main thread only.
-	bool is_source_sampled(const StringName &p_bus) const;
-	bool is_source_sampled(const LocalVector<ObjectID> &p_playbacks) const;
+	bool is_source_sampled(const StringName &p_bus);
+	bool is_source_sampled(const LocalVector<ObjectID> &p_playbacks);
 
 	void set_bus_layout(const Ref<AudioBusLayout> &p_bus_layout);
 	Ref<AudioBusLayout> generate_bus_layout() const;

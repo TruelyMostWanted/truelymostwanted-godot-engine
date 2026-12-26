@@ -2042,7 +2042,9 @@ void AudioServer::set_tap_playbacks(AudioTap *p_tap, const Vector<Ref<AudioStrea
 	ERR_FAIL_COND_MSG(!source, "The buffer for live samples was never added.");
 }
 
-bool AudioServer::is_source_sampled(const StringName &p_bus) const {
+bool AudioServer::is_source_sampled(const StringName &p_bus) {
+	bool sampled = false;
+	lock(); // Polyphonic streams remove their samples on the audio thread.
 	for (const Ref<AudioSamplePlayback> &sample_playback : sample_playback_list) {
 		// From bus to bus as in `_mix_step()`: an unknown bus is Master, a wrong send goes to Master.
 		int bus = MAX(0, get_bus_index(sample_playback->bus));
@@ -2051,19 +2053,25 @@ bool AudioServer::is_source_sampled(const StringName &p_bus) const {
 			bus = send < bus ? MAX(0, send) : 0;
 		}
 		if (buses[bus]->name == p_bus) {
-			return true;
+			sampled = true;
+			break;
 		}
 	}
-	return false;
+	unlock();
+	return sampled;
 }
 
-bool AudioServer::is_source_sampled(const LocalVector<ObjectID> &p_playbacks) const {
+bool AudioServer::is_source_sampled(const LocalVector<ObjectID> &p_playbacks) {
+	bool sampled = false;
+	lock(); // As above.
 	for (const Ref<AudioSamplePlayback> &sample_playback : sample_playback_list) {
 		if (sample_playback->stream_playback.is_valid() && p_playbacks.has(sample_playback->stream_playback->get_instance_id())) {
-			return true;
+			sampled = true;
+			break;
 		}
 	}
-	return false;
+	unlock();
+	return sampled;
 }
 
 void AudioServer::set_bus_layout(const Ref<AudioBusLayout> &p_bus_layout) {
