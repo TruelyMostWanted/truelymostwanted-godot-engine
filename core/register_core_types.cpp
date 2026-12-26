@@ -114,6 +114,7 @@
 #include "core/object/command_server.h"
 #include "core/object/event_server.h"
 #include "core/object/named_call.h"
+#include "core/object/named_event.h"
 #include "core/object/script_backtrace.h"
 #include "core/object/script_language_extension.h"
 #include "core/object/undo_redo.h"
@@ -377,6 +378,8 @@ void register_core_types() {
 	GDREGISTER_CLASS(CheatCode); // Fork (#647).
 	GDREGISTER_ABSTRACT_CLASS(CommandServer);
 	command_server = memnew(CommandServer);
+	GDREGISTER_CLASS(NamedEvent); // Fork: events of the EventServer in a file (#1239).
+	GDREGISTER_CLASS(NamedEvents);
 	GDREGISTER_ABSTRACT_CLASS(EventServer);
 	event_server = memnew(EventServer);
 	GDREGISTER_CLASS(ApplicationParameter);

@@ -888,52 +888,62 @@ String DisplayServerWindows::_get_app_name() const {
 	return appname;
 }
 
+static bool _write_app_id(IPropertyStore *p_store, const PROPVARIANT &p_app_id) {
+	return SUCCEEDED(p_store->SetValue(PKEY_AppUserModel_ID, p_app_id)) && SUCCEEDED(p_store->Commit());
+}
+
+// Windows shows messages only for a program with an entry in the start menu that has its app ID. An entry of another version
+// or program (after an update, or after a run from the editor) is corrected, a right one stays untouched.
 bool DisplayServerWindows::_try_create_shortcut() {
-	String path = vformat("%s\\Microsoft\\Windows\\Start Menu\\Programs\\%s.lnk", OS::get_singleton()->get_environment("APPDATA"), _get_app_name());
-	Char16String cs_path = path.utf16();
-	DWORD attributes = GetFileAttributesW((PCWSTR)cs_path.get_data());
+	const String path = vformat("%s\\Microsoft\\Windows\\Start Menu\\Programs\\%s.lnk", OS::get_singleton()->get_environment("APPDATA"), _get_app_name());
+	const Char16String cs_path = path.utf16();
+	const Char16String cs_app_id = _get_app_id().utf16();
+	const bool exists = GetFileAttributesW((PCWSTR)cs_path.get_data()) != INVALID_FILE_ATTRIBUTES;
 
-	if (attributes < 0xFFFFFFF) {
-		return true;
-	} else {
-		wchar_t exe_path[MAX_PATH];
-		DWORD sz = GetModuleFileNameExW(GetCurrentProcess(), nullptr, exe_path, ARRAYSIZE(exe_path));
-		if (sz == 0) {
-			return false;
+	wchar_t exe_path[MAX_PATH];
+	const DWORD sz = GetModuleFileNameExW(GetCurrentProcess(), nullptr, exe_path, ARRAYSIZE(exe_path));
+	if (sz == 0) {
+		return exists;
+	}
+
+	Microsoft::WRL::ComPtr<IShellLinkW> shell_link;
+	Microsoft::WRL::ComPtr<IPersistFile> persist_file;
+	Microsoft::WRL::ComPtr<IPropertyStore> prop_store;
+
+	bool same_program = false;
+	if (exists && SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&shell_link))) &&
+			SUCCEEDED(shell_link.As(&persist_file)) && SUCCEEDED(persist_file->Load((PCWSTR)cs_path.get_data(), STGM_READWRITE)) && SUCCEEDED(shell_link.As(&prop_store))) {
+		wchar_t link_path[MAX_PATH] = {};
+		same_program = SUCCEEDED(shell_link->GetPath(link_path, ARRAYSIZE(link_path), nullptr, 0)) && _wcsicmp(link_path, exe_path) == 0;
+
+		PROPVARIANT val;
+		PropVariantInit(&val);
+		const bool same_app_id = SUCCEEDED(prop_store->GetValue(PKEY_AppUserModel_ID, &val)) && val.vt == VT_LPWSTR && wcscmp(val.pwszVal, (PCWSTR)cs_app_id.get_data()) == 0;
+		PropVariantClear(&val);
+		if (same_program && same_app_id) {
+			return true;
 		}
+	}
 
-		bool done = false;
-		IShellLinkW *shell_link = nullptr;
-		HRESULT hr = CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&shell_link));
-		if (SUCCEEDED(hr)) {
+	PROPVARIANT app_id;
+	if (FAILED(InitPropVariantFromString((PCWSTR)cs_app_id.get_data(), &app_id))) {
+		return exists;
+	}
+	bool written = same_program && _write_app_id(prop_store.Get(), app_id);
+	if (!written) {
+		// Start anew: icon, folder and arguments of the old entry belong to the other program, or the old entry takes no new app ID.
+		prop_store.Reset();
+		persist_file.Reset();
+		shell_link.Reset();
+		if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&shell_link))) && SUCCEEDED(shell_link.As(&persist_file)) && SUCCEEDED(shell_link.As(&prop_store))) {
 			shell_link->SetPath(exe_path);
 			shell_link->SetArguments(L"");
-
-			IPropertyStore *prop_store = nullptr;
-			hr = shell_link->QueryInterface(IID_PPV_ARGS(&prop_store));
-			if (SUCCEEDED(hr)) {
-				PROPVARIANT val;
-				String appid = _get_app_id();
-				InitPropVariantFromString((PCWSTR)appid.utf16().get_data(), &val);
-				prop_store->SetValue(PKEY_AppUserModel_ID, val);
-				prop_store->Commit();
-
-				IPersistFile *persist_file = nullptr;
-				hr = shell_link->QueryInterface(IID_PPV_ARGS(&persist_file));
-				if (SUCCEEDED(hr)) {
-					hr = persist_file->Save((PCWSTR)cs_path.get_data(), true);
-					if (SUCCEEDED(hr)) {
-						done = true;
-					}
-					persist_file->Release();
-				}
-				PropVariantClear(&val);
-				prop_store->Release();
-			}
-			shell_link->Release();
+			written = _write_app_id(prop_store.Get(), app_id);
 		}
-		return done;
 	}
+	PropVariantClear(&app_id);
+
+	return (written && SUCCEEDED(persist_file->Save((PCWSTR)cs_path.get_data(), TRUE))) || exists;
 }
 
 DisplayServerEnums::NotificationID DisplayServerWindows::send_toast_notification(const String &p_title, const String &p_text, const Ref<Texture2D> &p_image, const Callable &p_callback) {
@@ -950,6 +960,15 @@ void DisplayServerWindows::hide_toast_notification(DisplayServerEnums::Notificat
 	if (has_winrt_queue) {
 		WinRTUtils::hide_toast_notification(p_id);
 	}
+}
+
+bool DisplayServerWindows::device_notification_is_supported() const {
+	return has_winrt_queue && WinRTUtils::is_toast_notification_supported();
+}
+
+DeviceNotificationServer::PermissionState DisplayServerWindows::device_notification_get_permission_state() const {
+	const bool enabled = has_winrt_queue && WinRTUtils::is_toast_notification_enabled();
+	return enabled ? DeviceNotificationServer::PERMISSION_STATE_GRANTED : DeviceNotificationServer::PERMISSION_STATE_DENIED;
 }
 
 Error DisplayServerWindows::_file_dialog_with_options_show(const String &p_title, const String &p_current_directory, const String &p_root, const String &p_filename, bool p_show_hidden, DisplayServerEnums::FileDialogMode p_mode, const Vector<String> &p_filters, const TypedArray<Dictionary> &p_options, const Callable &p_callback, bool p_options_in_cb, DisplayServerEnums::WindowID p_window_id) {

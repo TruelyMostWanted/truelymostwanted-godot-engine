@@ -756,6 +756,8 @@ public:
 
 	virtual DisplayServerEnums::NotificationID send_toast_notification(const String &p_title, const String &p_text, const Ref<Texture2D> &p_image, const Callable &p_callback) override;
 	virtual void hide_toast_notification(DisplayServerEnums::NotificationID p_id) override;
+	virtual bool device_notification_is_supported() const override;
+	virtual DeviceNotificationServer::PermissionState device_notification_get_permission_state() const override;
 
 	virtual bool get_swap_cancel_ok() override;
 

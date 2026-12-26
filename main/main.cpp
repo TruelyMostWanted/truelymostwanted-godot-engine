@@ -81,6 +81,7 @@
 #include "scene/main/achievements_server.h"
 #include "scene/main/application_server.h"
 #include "scene/main/scene_tree.h"
+#include "scene/main/screenshot_overlay_server.h"
 #include "scene/main/statistics_server.h"
 #include "scene/main/time_server.h"
 #include "scene/main/toast_server.h"
@@ -918,6 +919,9 @@ void Main::test_cleanup() {
 	}
 	if (EventServer::get_singleton()) {
 		EventServer::get_singleton()->finish(); // Truely (#921): listeners reference scripts.
+	}
+	if (ScreenshotOverlayServer::get_singleton()) {
+		ScreenshotOverlayServer::get_singleton()->finish(); // Truely (#959): methods of lines and the scene reference scripts.
 	}
 	if (CommandServer::get_singleton()) {
 		CommandServer::get_singleton()->finish(); // Truely (#646): registered commands may hold script resources.
@@ -5728,6 +5732,9 @@ void Main::cleanup(bool p_force) {
 	}
 	if (EventServer::get_singleton()) {
 		EventServer::get_singleton()->finish(); // Truely (#921): listeners reference scripts.
+	}
+	if (ScreenshotOverlayServer::get_singleton()) {
+		ScreenshotOverlayServer::get_singleton()->finish(); // Truely (#959): methods of lines and the scene reference scripts.
 	}
 	if (CommandServer::get_singleton()) {
 		CommandServer::get_singleton()->finish(); // Truely (#646): registered commands may hold script resources.

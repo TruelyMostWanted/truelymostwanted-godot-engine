@@ -60,7 +60,7 @@
 #include "modules/mono/mono_gd/gd_mono.h"
 #endif
 
-enum Column {
+enum TestsTreeColumn {
 	COLUMN_NAME,
 	COLUMN_PLACE,
 	COLUMN_TIME,
@@ -68,7 +68,7 @@ enum Column {
 };
 
 // Metadata of an item, one per column.
-enum ItemData {
+enum TestsTreeItemData {
 	DATA_TEST, // The index of the test. For a script: its path.
 	DATA_MESSAGE, // The index of the message, else -1.
 	DATA_KEY, // Finds the item again after the list was built anew.
