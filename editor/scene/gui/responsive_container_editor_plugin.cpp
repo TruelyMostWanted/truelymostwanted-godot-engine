@@ -213,6 +213,11 @@ String ResponsiveLayoutsPreview::describe_limits(const Ref<ResponsiveRule> &p_ru
 	return limits.is_empty() ? TTR("no limit") : String(", ").join(limits);
 }
 
+// The pictures take the width there is. Their wish for more would reach the dock: it grows to it, and a TabContainer does not put it back.
+Size2 ResponsiveLayoutsPreview::get_desired_size() const {
+	return Size2();
+}
+
 void ResponsiveLayoutsPreview::_queue_update() {
 	if (update_queued || !is_inside_tree()) {
 		return;

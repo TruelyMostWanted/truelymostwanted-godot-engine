@@ -81,6 +81,8 @@ public:
 	// "ratio from 1.0", "width from 600 px" or both.
 	static String describe_limits(const Ref<ResponsiveRule> &p_rule);
 
+	virtual Size2 get_desired_size() const override;
+
 	void edit(ResponsiveContainer *p_container);
 
 	ResponsiveLayoutsPreview();
