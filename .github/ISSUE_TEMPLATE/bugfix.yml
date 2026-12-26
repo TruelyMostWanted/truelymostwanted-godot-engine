@@ -1,0 +1,94 @@
+name: "Bugfix"
+description: "A mistake of its own: it does not do what was promised."
+title: "❌ Fix "
+labels: ["type: bugfix"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write short, simple and direct: bullet points, no filler, one thread from top to bottom.
+        Everything in `<...>` is a placeholder: replace it or delete the line.
+        The size is a label, never text.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: "Problem"
+      description: "What is missing, wrong or unknown today? One thought per bullet."
+      value: |
+        - <The problem in plain words.>
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: "Proposal"
+      description: "What this issue does about it, in scope and out of scope."
+      value: |
+        - <What is done.>
+    validations:
+      required: true
+
+  - type: textarea
+    id: proof
+    attributes:
+      label: "Proof: steps to reproduce"
+      description: "How anybody sees that it is done."
+      value: |
+        1. <step>
+
+        | Expected | Measured |
+        |---|---|
+        | <...> | <...> |
+    validations:
+      required: true
+
+  - type: textarea
+    id: plan
+    attributes:
+      label: "Plan"
+      description: "Leave it as it is: the links are filled in while the issue is planned. The first five are comments of this issue. A small issue: `Small: no plan issues.`"
+      value: |
+        | Step | Where |
+        |---|---|
+        | BRAINSTORM 🧠 | comment 1 |
+        | RESEARCH ✒️ | comment 2 |
+        | DATAMODEL 🔢 | comment 3 |
+        | DECISIONS ❓ | comment 4 |
+        | CONCEPT 💡 | comment 5 |
+        | REQUIREMENTS ✅ | <#N> |
+        | DOCS 📄 | <#N> |
+        | MOCKUP 🖼️ | <#N, or: no screen> |
+    validations:
+      required: true
+
+  - type: textarea
+    id: platforms
+    attributes:
+      label: "Platforms"
+      description: "Where it has to work, and what cannot work where."
+      value: |
+        - All platforms and web.
+    validations:
+      required: true
+
+  - type: textarea
+    id: tasks
+    attributes:
+      label: "Tasks"
+      description: "Stays empty until the plan is approved. Then the numbered list of tasks in working order. Small: no tasks, the issue is the work."
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: "Acceptance"
+      value: |
+        - [ ] Every requirement of the REQUIREMENTS is proven.
+        - [ ] The end report is written.
+        - [ ] Compiles: the common build is green (without tasks only, like the three below; with tasks their issues stand for them)
+        - [ ] Unit tests: every test is green
+        - [ ] Review: UI as in the Mockup, code as in the Documentation, no mistake or slow place
+        - [ ] Playtest: usability
+    validations:
+      required: true
