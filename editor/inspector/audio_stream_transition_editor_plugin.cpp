@@ -44,6 +44,7 @@
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/audio/audio_fade.h"
+#include "scene/gui/flow_container.h"
 #include "scene/gui/label.h"
 #include "scene/gui/panel_container.h"
 #include "scene/gui/popup_menu.h"
@@ -541,6 +542,23 @@ void EditorPropertyStreamTransitionRules::_add() {
 	_set_rules(TTR("Add Transition Rule"), rules);
 }
 
+HFlowContainer *EditorPropertyStreamTransitionRules::create_with_line(Control *p_label, Control *p_picker, Control *p_buttons) {
+	HFlowContainer *line = memnew(HFlowContainer);
+	line->set_alignment(FlowContainer::ALIGNMENT_END); // On a line of their own the buttons stay at the right.
+
+	HBoxContainer *transition = memnew(HBoxContainer); // The label never leaves its picker.
+	transition->set_h_size_flags(SIZE_EXPAND_FILL);
+	line->add_child(transition);
+	transition->add_child(p_label);
+	p_picker->set_h_size_flags(SIZE_EXPAND_FILL);
+	// A clipped name asks for no width of its own. This leaves room for one like "crossfade.tres".
+	p_picker->set_custom_minimum_size(Size2(190 * EDSCALE, 0));
+	transition->add_child(p_picker);
+
+	line->add_child(p_buttons);
+	return line;
+}
+
 void EditorPropertyStreamTransitionRules::_add_row(const Ref<Resource> &p_rule, int p_index, int p_count, const String &p_warning) {
 	const bool locked = is_read_only();
 	const Color faint_color = get_theme_color(SNAME("font_disabled_color"), EditorStringName(Editor));
@@ -566,20 +584,15 @@ void EditorPropertyStreamTransitionRules::_add_row(const Ref<Resource> &p_rule, 
 				callable_mp(this, &EditorPropertyStreamTransitionRules::_drop_stream).bind(p_index, is_to))));
 	}
 
-	HBoxContainer *with = memnew(HBoxContainer);
-	lines->add_child(with);
 	Label *with_label = memnew(Label(TTRC("with")));
 	with_label->add_theme_color_override(SceneStringName(font_color), faint_color);
-	with->add_child(with_label);
 
 	AudioStreamTransitionPicker *picker = memnew(AudioStreamTransitionPicker);
 	picker->set_base_type(transition_type);
 	picker->set_edited_resource(p_rule.is_valid() ? Ref<Resource>(p_rule->get(SNAME("transition"))) : Ref<Resource>());
 	picker->set_editable(!locked);
-	picker->set_h_size_flags(SIZE_EXPAND_FILL);
 	picker->connect(SNAME("resource_changed"), callable_mp(this, &EditorPropertyStreamTransitionRules::_transition_changed).bind(p_index));
 	picker->connect(SNAME("resource_selected"), callable_mp(this, &EditorPropertyStreamTransitionRules::_transition_selected));
-	with->add_child(picker);
 
 	struct RowButton {
 		const char *icon;
@@ -592,6 +605,7 @@ void EditorPropertyStreamTransitionRules::_add_row(const Ref<Resource> &p_rule, 
 		{ "MoveDown", TTR("Move down: the rules above that fit equally win."), callable_mp(this, &EditorPropertyStreamTransitionRules::_move).bind(p_index, 1), p_index == p_count - 1 },
 		{ "Remove", TTR("Remove."), callable_mp(this, &EditorPropertyStreamTransitionRules::_remove).bind(p_index), false },
 	};
+	HBoxContainer *actions = memnew(HBoxContainer);
 	for (const RowButton &info : buttons) {
 		Button *button = memnew(Button);
 		button->set_flat(true);
@@ -599,8 +613,9 @@ void EditorPropertyStreamTransitionRules::_add_row(const Ref<Resource> &p_rule, 
 		button->set_tooltip_text(info.tooltip);
 		button->set_disabled(locked || info.disabled);
 		button->connect(SceneStringName(pressed), info.callback);
-		with->add_child(button);
+		actions->add_child(button);
 	}
+	lines->add_child(create_with_line(with_label, picker, actions));
 
 	if (!p_warning.is_empty()) {
 		lines->add_child(memnew(AudioStreamTransitionWarning(p_warning)));

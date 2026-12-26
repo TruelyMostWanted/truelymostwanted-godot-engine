@@ -39,6 +39,7 @@
 #include "scene/resources/audio/audio_stream_transitions.h"
 
 class EditorFileDialog;
+class HFlowContainer;
 class Label;
 class PopupMenu;
 class StyleBoxFlat;
@@ -166,6 +167,9 @@ public:
 	static Vector<String> get_warnings(const Array &p_rules);
 	// Everything that the rows show, except the theme. Never empty. The same state needs no new rows.
 	static Array get_shown_state(const Array &p_rules, const Vector<String> &p_warnings, bool p_read_only);
+	// The line "with" of a rule: the transition and the buttons of the rule. Where the line is too narrow for both, the
+	// buttons go to a line of their own, so that the name of the transition stays readable (#3110).
+	static HFlowContainer *create_with_line(Control *p_label, Control *p_picker, Control *p_buttons);
 
 	virtual void update_property() override;
 

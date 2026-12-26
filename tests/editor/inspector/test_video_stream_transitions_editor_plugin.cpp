@@ -38,6 +38,12 @@ TEST_FORCE_LINK(test_video_stream_transitions_editor_plugin)
 #include "core/io/file_access.h"
 #include "core/io/resource_uid.h"
 #include "editor/inspector/video_stream_transitions_editor_plugin.h"
+#include "scene/gui/button.h"
+#include "scene/gui/flow_container.h"
+#include "scene/gui/label.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
+#include "scene/resources/image_texture.h"
 #include "scene/resources/video_stream_transitions.h"
 #include "tests/test_utils.h"
 
@@ -121,6 +127,48 @@ TEST_CASE("[VideoStreamTransitions] REQ-44: a rule that names a film by uid:// i
 	CHECK(get_warnings({ make_rule(uid, films.studio) })[0] == "Never used. The same stream goes on.");
 	CHECK(get_warnings({ make_rule(uid, films.engine), make_rule(films.studio, films.engine) })[1] == "Never used. Rule 1 has the same streams.");
 	uids->remove_id(id);
+}
+
+TEST_CASE("[SceneTree][VideoStreamTransitions] REQ-44: the name of the transition of a rule is readable in a narrow inspector") {
+	const Ref<Texture2D> icon = ImageTexture::create_from_image(Image::create_empty(16, 16, false, Image::FORMAT_RGBA8));
+	const auto make_button = [&icon](const String &p_text) {
+		Button *button = memnew(Button(p_text));
+		button->set_button_icon(icon);
+		return button;
+	};
+
+	// Built like the picker of a rule: the link button, the name that is cut where it lacks room, and the arrow.
+	HBoxContainer *picker = memnew(HBoxContainer);
+	picker->add_child(make_button(""));
+	Button *name = make_button("crossfade.tres");
+	name->set_clip_text(true);
+	name->set_h_size_flags(Control::SIZE_EXPAND_FILL);
+	picker->add_child(name);
+	picker->add_child(make_button(""));
+
+	HBoxContainer *actions = memnew(HBoxContainer); // Move up, move down, remove.
+	for (int i = 0; i < 3; i++) {
+		actions->add_child(make_button(""));
+	}
+
+	HFlowContainer *line = EditorPropertyStreamTransitionRules::create_with_line(memnew(Label("with")), picker, actions);
+	SceneTree::get_singleton()->get_root()->add_child(line);
+	Button *uncut = make_button("crossfade.tres"); // What the whole name needs.
+	SceneTree::get_singleton()->get_root()->add_child(uncut);
+
+	// The default width of the dock, the width of the MOCKUP and the default again.
+	for (const int width : { 250, 450, 250 }) {
+		CAPTURE(width);
+		line->set_size(Size2(width, 0));
+		SceneTree::get_singleton()->process(0);
+		SceneTree::get_singleton()->process(0);
+		CHECK(line->get_size().x == width);
+		CHECK(name->get_size().x >= uncut->get_combined_minimum_size().x);
+		CHECK(line->get_line_count() == (width == 450 ? 1 : 2));
+	}
+
+	memdelete(line);
+	memdelete(uncut);
 }
 
 } // namespace TestVideoStreamTransitionsEditorPlugin
