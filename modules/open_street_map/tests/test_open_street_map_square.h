@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "../open_street_map_2d.h"
 #include "../open_street_map_square.h"
 
 #include "core/math/geometry_2d.h"
@@ -152,7 +153,8 @@ TEST_CASE("[SceneTree][OpenStreetMap] REQ-5: a rule further down in the list lie
 	int next_vertex = 0;
 	for (const OpenStreetMapColorRun &run : street_on_top.color_runs) {
 		CHECK(run.first_vertex == next_vertex);
-		CHECK(run.category == -1);
+		// The edge of a street belongs to Road Outlines. The fills have none: their rules name no value.
+		CHECK(run.category == (run.outline ? int(OpenStreetMap2D::COLOR_CATEGORY_ROAD_OUTLINES) : -1));
 		next_vertex += run.vertex_count;
 	}
 	CHECK(next_vertex == street_on_top.mesh->surface_get_array_len(0));
