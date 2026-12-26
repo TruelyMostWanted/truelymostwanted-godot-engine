@@ -73,6 +73,8 @@ static const WCHAR *ROApiInformationName = L"Windows.Foundation.Metadata.ApiInfo
 static const WCHAR *ROToastNotificationManagerName = L"Windows.UI.Notifications.ToastNotificationManager";
 static const WCHAR *ROToastNotificationName = L"Windows.UI.Notifications.ToastNotification";
 
+static const WCHAR *TOAST_GROUP = L"godot";
+
 class WinRTWindowData {
 	friend class WinRTUtils;
 
@@ -91,6 +93,7 @@ class WinRTNotificationData : public RefCounted {
 	ComPtr<ROToastNotification> nt;
 
 	String temp_file;
+	String tag; // Finds the message in the notification center. Empty: Windows did not take it.
 	bool in_notification_center = false; // The time on the screen is over.
 
 	DisplayServerEnums::NotificationID nid = DisplayServerEnums::INVALID_NOTIFICATION_ID;
@@ -116,6 +119,7 @@ public:
 DisplayServerEnums::NotificationID notification_id = 0;
 HashMap<DisplayServerEnums::NotificationID, Ref<WinRTNotificationData>> notifications;
 ComPtr<ROToastNotifier> notifier;
+String notifier_app_id;
 Mutex noti_mutex;
 
 GODOT_GCC_WARNING_PUSH
@@ -344,6 +348,7 @@ bool WinRTUtils::create_queue(const String &p_appid) {
 	ComPtr<ROToastNotificationManagerStatics> toastman_fact;
 	if (SUCCEEDED(activation_factory(ROToastNotificationManagerName, IID_PPV_ARGS(&toastman_fact)))) {
 		res = toastman_fact->CreateToastNotifierWithId(appid->get_ptr(), (void **)notifier.GetAddressOf());
+		notifier_app_id = p_appid;
 		print_verbose(vformat("Windows.UI.Notifications.ToastNotificationManager initialized for AppID '%s'.", p_appid));
 	}
 
@@ -610,6 +615,20 @@ DisplayServerEnums::NotificationID WinRTUtils::send_toast_notification(const Str
 	nd->nid = nid;
 	nd->cb = p_callback;
 
+	// The process ID keeps messages of an earlier run apart: Windows replaces a message with the same tag and group.
+	// At most 16 characters, the limit of Windows before version 1703.
+	const String tag = vformat("%x-%x", OS::get_singleton()->get_process_id(), nid).left(16);
+	Ref<HStringWrapper> htag;
+	htag.instantiate();
+	htag->set_string(tag);
+	Ref<HStringWrapper> hgroup;
+	hgroup.instantiate();
+	hgroup->set_string(TOAST_GROUP);
+	ComPtr<ROToastNotification2> toast2;
+	if (SUCCEEDED(nd->nt.As(&toast2)) && SUCCEEDED(toast2->put_Tag(htag->get_ptr())) && SUCCEEDED(toast2->put_Group(hgroup->get_ptr()))) {
+		nd->tag = tag;
+	}
+
 	ComPtr<ROTypedEventHandler_ToastNotification_IInspectable> handler_a;
 	GodotToastActivatedEventHandler *handler_act = new GodotToastActivatedEventHandler(nid);
 	ERR_FAIL_COND_V(FAILED(handler_act->QueryInterface(IID_PPV_ARGS(&handler_a))), DisplayServerEnums::INVALID_NOTIFICATION_ID);
@@ -634,6 +653,33 @@ DisplayServerEnums::NotificationID WinRTUtils::send_toast_notification(const Str
 	return nid;
 }
 
+// `Hide()` only reaches a message on the screen, the notification center has its own list.
+static bool _remove_from_notification_center(const String &p_tag) {
+	if (p_tag.is_empty()) {
+		return false;
+	}
+
+	ComPtr<ROToastNotificationManagerStatics2> toastman_fact;
+	if (FAILED(WinRTUtils::activation_factory(ROToastNotificationManagerName, IID_PPV_ARGS(&toastman_fact)))) {
+		return false;
+	}
+	ComPtr<ROToastNotificationHistory> history;
+	if (FAILED(toastman_fact->get_History((void **)history.GetAddressOf()))) {
+		return false;
+	}
+
+	Ref<HStringWrapper> tag;
+	tag.instantiate();
+	tag->set_string(p_tag);
+	Ref<HStringWrapper> group;
+	group.instantiate();
+	group->set_string(TOAST_GROUP);
+	Ref<HStringWrapper> app_id;
+	app_id.instantiate();
+	app_id->set_string(notifier_app_id);
+	return SUCCEEDED(history->RemoveGroupedTagWithId(tag->get_ptr(), group->get_ptr(), app_id->get_ptr()));
+}
+
 void WinRTUtils::hide_toast_notification(DisplayServerEnums::NotificationID p_id) {
 	if (!notifier) {
 		return;
@@ -646,5 +692,7 @@ void WinRTUtils::hide_toast_notification(DisplayServerEnums::NotificationID p_id
 	Ref<WinRTNotificationData> nd = notifications[p_id];
 	notifications.erase(p_id);
 
-	notifier->Hide(nd->nt.Get());
+	if (!nd->in_notification_center || !_remove_from_notification_center(nd->tag)) {
+		notifier->Hide(nd->nt.Get());
+	}
 }
