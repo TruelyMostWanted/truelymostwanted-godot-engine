@@ -174,6 +174,11 @@ void CanvasItem::_redraw_callback() {
 		emit_signal(SceneStringName(draw));
 		GDVIRTUAL_CALL(_draw);
 		current_item_drawn = nullptr;
+		// A forgotten draw_batch_end() must not hide the shapes.
+		if (open_draw_batches > 0) {
+			RenderingServer::get_singleton()->canvas_item_batch_end_all(canvas_item);
+			open_draw_batches = 0;
+		}
 		TextServer::set_current_drawn_item_oversampling(0.0);
 		drawing = false;
 		draw_commands_dirty = true;
@@ -1057,6 +1062,23 @@ void CanvasItem::draw_end_animation() {
 	RenderingServer::get_singleton()->canvas_item_add_animation_slice(canvas_item, 1, 0, 2, 0);
 }
 
+void CanvasItem::draw_batch_start() {
+	ERR_THREAD_GUARD;
+	ERR_DRAW_GUARD;
+
+	open_draw_batches++;
+	RenderingServer::get_singleton()->canvas_item_batch_start(canvas_item);
+}
+
+void CanvasItem::draw_batch_end() {
+	ERR_THREAD_GUARD;
+	ERR_DRAW_GUARD;
+	ERR_FAIL_COND_MSG(open_draw_batches == 0, "There is no open batch. Call draw_batch_start() first.");
+
+	open_draw_batches--;
+	RenderingServer::get_singleton()->canvas_item_batch_end(canvas_item);
+}
+
 void CanvasItem::draw_polygon(const Vector<Point2> &p_points, const Vector<Color> &p_colors, const Vector<Point2> &p_uvs, Ref<Texture2D> p_texture) {
 	ERR_THREAD_GUARD;
 	ERR_DRAW_GUARD;
@@ -1514,6 +1536,8 @@ void CanvasItem::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("draw_set_transform_matrix", "xform"), &CanvasItem::draw_set_transform_matrix);
 	ClassDB::bind_method(D_METHOD("draw_animation_slice", "animation_length", "slice_begin", "slice_end", "offset"), &CanvasItem::draw_animation_slice, DEFVAL(0.0));
 	ClassDB::bind_method(D_METHOD("draw_end_animation"), &CanvasItem::draw_end_animation);
+	ClassDB::bind_method(D_METHOD("draw_batch_start"), &CanvasItem::draw_batch_start);
+	ClassDB::bind_method(D_METHOD("draw_batch_end"), &CanvasItem::draw_batch_end);
 	ClassDB::bind_method(D_METHOD("get_transform"), &CanvasItem::get_transform);
 	ClassDB::bind_method(D_METHOD("get_global_transform"), &CanvasItem::get_global_transform);
 	ClassDB::bind_method(D_METHOD("get_global_transform_with_canvas"), &CanvasItem::get_global_transform_with_canvas);
