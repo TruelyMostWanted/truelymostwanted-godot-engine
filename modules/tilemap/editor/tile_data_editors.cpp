@@ -32,7 +32,6 @@
 
 #include "../tile_map_path_graph.h"
 #include "tile_map_path_graph_editor.h"
-#include "tile_map_path_graph_style.h"
 #include "tile_set_editor.h"
 
 #include "core/math/geometry_2d.h"
@@ -46,6 +45,7 @@
 #include "editor/inspector/editor_properties.h"
 #include "editor/settings/editor_settings.h"
 #include "editor/themes/editor_scale.h"
+#include "scene/2d/path_graph_style.h"
 #include "scene/gui/control.h"
 #include "scene/gui/label.h"
 #include "scene/gui/menu_button.h"
