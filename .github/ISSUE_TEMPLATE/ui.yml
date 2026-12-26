@@ -1,7 +1,7 @@
 name: "Task: UI/UX"
-description: "Controls, inspectors, docks or windows, exactly as the pictures. One pull request."
-title: "UI/UX 🎨 Add "
-labels: ["type: ui"]
+description: "Controls, inspectors, docks or windows, exactly as the pictures. One commit."
+title: "UI/UX 🧱 Add "
+labels: ["task: ui"]
 body:
   - type: markdown
     attributes:
@@ -56,6 +56,6 @@ body:
       label: "Acceptance"
       description: "One box per requirement: a short sentence, only the part this task does, then the link."
       value: |
-        - [ ] <the part of it this task does> ([REQ-<n>](https://github.com/<owner>/<repo>/issues/<N>))
+        - [ ] <the part of it this task does> ([<requirement_name>](https://github.com/<owner>/<repo>/issues/<N>))
     validations:
       required: true
