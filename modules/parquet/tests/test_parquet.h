@@ -3807,6 +3807,7 @@ TEST_CASE("[Parquet][Serializer] Files, compression and the layout of the option
 	CHECK(ParquetSerializer::try_serialize_to_file("", make_drops())->get_error() == ERR_FILE_CANT_WRITE);
 }
 
+#ifdef THREADS_ENABLED
 // Runs the messages until no request works on the file. Cancels after the first piece if wanted.
 static bool run_request(const String &p_path, const Ref<LoadRequest> &p_request, bool p_cancel) {
 	bool partial = false;
@@ -3825,6 +3826,7 @@ static bool run_request(const String &p_path, const Ref<LoadRequest> &p_request,
 	MessageQueue::get_singleton()->flush();
 	return partial;
 }
+#endif // THREADS_ENABLED
 
 static Array make_many_drops(int p_count) {
 	Array records;
