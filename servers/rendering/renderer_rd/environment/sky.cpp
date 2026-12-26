@@ -891,7 +891,9 @@ void sky() {
 			RD::Uniform u;
 			u.binding = 0;
 			u.uniform_type = RD::UNIFORM_TYPE_TEXTURE;
-			RID vfog = texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_WHITE);
+			// No light, lets all of the sky through: also drawn in the frame in which the volumetric fog ends,
+			// where the fog is still on in the uniform buffer. White would add 1.0 to the sky.
+			RID vfog = texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_3D_BLACK);
 			u.append_id(vfog);
 			uniforms.push_back(u);
 		}
