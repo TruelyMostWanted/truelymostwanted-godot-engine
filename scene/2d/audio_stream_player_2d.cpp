@@ -34,7 +34,7 @@
 #include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
-#include "scene/2d/audio_listener_2d.h"
+#include "scene/audio/audio_speaker_internal.h"
 #include "scene/audio/audio_stream_player_internal.h"
 #include "scene/main/viewport.h"
 #include "scene/resources/audio/audio_stream.h"
@@ -135,7 +135,12 @@ void AudioStreamPlayer2D::_update_panning() {
 	Ref<World2D> world_2d = get_world_2d();
 	ERR_FAIL_COND(world_2d.is_null());
 
-	Vector2 global_pos = get_global_position();
+	AudioPlace2D place;
+	place.position = get_global_position();
+	place.volume_db = internal->volume_db;
+	place.max_distance = max_distance;
+	place.attenuation = attenuation;
+	place.panning_strength = panning_strength * cached_global_panning_strength;
 
 	HashSet<Viewport *> viewports(world_2d->get_viewports());
 
@@ -148,51 +153,7 @@ void AudioStreamPlayer2D::_update_panning() {
 	StringName actual_bus = _get_actual_bus();
 
 	for (Viewport *vp : viewports) {
-		if (!vp->is_audio_listener_2d()) {
-			continue;
-		}
-		//compute matrix to convert to screen
-		Vector2 screen_size = vp->get_visible_rect().size;
-		Vector2 listener_in_global;
-		Vector2 relative_to_listener;
-
-		//screen in global is used for attenuation
-		AudioListener2D *listener = vp->get_audio_listener_2d();
-		Transform2D full_canvas_transform = vp->get_global_canvas_transform() * vp->get_canvas_transform();
-		if (listener) {
-			listener_in_global = listener->get_global_position();
-			relative_to_listener = (global_pos - listener_in_global).rotated(-listener->get_global_rotation());
-			relative_to_listener *= full_canvas_transform.get_scale(); // Default listener scales with canvas size, do the same here.
-		} else {
-			listener_in_global = full_canvas_transform.affine_inverse().xform(screen_size * 0.5);
-			relative_to_listener = full_canvas_transform.xform(global_pos) - screen_size * 0.5;
-		}
-
-		float dist = global_pos.distance_to(listener_in_global); // Distance to listener, or screen if none.
-
-		if (dist > max_distance) {
-			continue; // Can't hear this sound in this viewport.
-		}
-
-		float multiplier = Math::pow(1.0f - dist / max_distance, attenuation);
-		multiplier *= Math::db_to_linear(internal->volume_db); // Also apply player volume!
-
-		float pan = relative_to_listener.x / screen_size.x;
-		// Don't let the panning effect extend (too far) beyond the screen.
-		pan = CLAMP(pan, -1, 1);
-
-		// Bake in a constant factor here to allow the project setting defaults for 2d and 3d to be normalized to 1.0.
-		pan *= panning_strength * cached_global_panning_strength * 0.5f;
-
-		pan = CLAMP(pan + 0.5, 0.0, 1.0);
-
-		float l = 1.0 - pan;
-		float r = pan;
-
-		const AudioFrame &prev_sample = volume_vector[0];
-		AudioFrame new_sample = AudioFrame(l, r) * multiplier;
-
-		volume_vector.write[0] = AudioFrame(MAX(prev_sample[0], new_sample[0]), MAX(prev_sample[1], new_sample[1]));
+		AudioSpeakerInternal::add_volume_2d(place, vp, volume_vector.write[0]);
 	}
 
 	HashMap<StringName, Vector<AudioFrame>> bus_volumes;
