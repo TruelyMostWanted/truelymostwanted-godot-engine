@@ -2385,7 +2385,13 @@ void DisplayServerWindows::window_set_current_screen(int p_screen, DisplayServer
 		Vector2i off = (wd.multiwindow_fs || (!wd.fullscreen && wd.borderless && wd.maximized)) ? _get_screen_expand_offset(p_screen) : Vector2i();
 
 		ShowWindow(wd.hWnd, SW_RESTORE);
+		if (!windows.has(p_window)) {
+			return; // Closed by a receiver of the changed rect.
+		}
 		MoveWindow(wd.hWnd, pos.x, pos.y, size.width + off.x, size.height + off.y, TRUE);
+		if (!windows.has(p_window)) {
+			return; // Closed by a receiver of the changed rect.
+		}
 		ShowWindow(wd.hWnd, SW_MAXIMIZE);
 	} else {
 		Rect2i srect = screen_get_usable_rect(p_screen);
@@ -2477,6 +2483,9 @@ void DisplayServerWindows::window_set_position(const Point2i &p_position, Displa
 
 	AdjustWindowRectEx(&rc, style, false, exStyle);
 	MoveWindow(wd.hWnd, rc.left, rc.top, rc.right - rc.left, rc.bottom - rc.top, TRUE);
+	if (!windows.has(p_window)) {
+		return; // Closed by a receiver of the changed rect.
+	}
 
 	wd.last_pos = p_position;
 	_update_real_mouse_position(p_window);
@@ -2819,6 +2828,12 @@ void DisplayServerWindows::window_set_mode(DisplayServerEnums::WindowMode p_mode
 	if (wd.fullscreen && p_mode != DisplayServerEnums::WINDOW_MODE_FULLSCREEN && p_mode != DisplayServerEnums::WINDOW_MODE_EXCLUSIVE_FULLSCREEN) {
 		RECT rect;
 
+		// Before the calls below, since they return early when a receiver closes the window.
+		if (restore_mouse_trails > 1) {
+			SystemParametersInfoA(SPI_SETMOUSETRAILS, restore_mouse_trails, nullptr, 0);
+			restore_mouse_trails = 0;
+		}
+
 		wd.fullscreen = false;
 		wd.multiwindow_fs = false;
 
@@ -2826,6 +2841,9 @@ void DisplayServerWindows::window_set_mode(DisplayServerEnums::WindowMode p_mode
 		wd.maximized = wd.was_maximized_pre_fs;
 
 		_update_window_style(p_window, false);
+		if (!windows.has(p_window)) {
+			return; // Closed by a receiver of the changed rect.
+		}
 
 		// Restore window rect after exiting fullscreen.
 		if (wd.pre_fs_valid) {
@@ -2848,11 +2866,12 @@ void DisplayServerWindows::window_set_mode(DisplayServerEnums::WindowMode p_mode
 		}
 
 		ShowWindow(wd.hWnd, SW_RESTORE);
+		if (!windows.has(p_window)) {
+			return; // Closed by a receiver of the changed rect.
+		}
 		MoveWindow(wd.hWnd, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, TRUE);
-
-		if (restore_mouse_trails > 1) {
-			SystemParametersInfoA(SPI_SETMOUSETRAILS, restore_mouse_trails, nullptr, 0);
-			restore_mouse_trails = 0;
+		if (!windows.has(p_window)) {
+			return; // Closed by a receiver of the changed rect.
 		}
 	}
 
@@ -2868,17 +2887,29 @@ void DisplayServerWindows::window_set_mode(DisplayServerEnums::WindowMode p_mode
 		}
 
 		ShowWindow(wd.hWnd, SW_RESTORE);
+		if (!windows.has(p_window)) {
+			return; // Closed by a receiver of the changed rect.
+		}
 		MoveWindow(wd.hWnd, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, TRUE);
+		if (!windows.has(p_window)) {
+			return; // Closed by a receiver of the changed rect.
+		}
 	}
 
 	if (p_mode == DisplayServerEnums::WINDOW_MODE_WINDOWED) {
 		ShowWindow(wd.hWnd, SW_NORMAL);
+		if (!windows.has(p_window)) {
+			return; // Closed by a receiver of the changed rect.
+		}
 		wd.maximized = false;
 		wd.minimized = false;
 	}
 
 	if (p_mode == DisplayServerEnums::WINDOW_MODE_MAXIMIZED && !wd.borderless) {
 		ShowWindow(wd.hWnd, SW_MAXIMIZE);
+		if (!windows.has(p_window)) {
+			return; // Closed by a receiver of the changed rect.
+		}
 		wd.maximized = true;
 		wd.minimized = false;
 	}
@@ -2890,6 +2921,9 @@ void DisplayServerWindows::window_set_mode(DisplayServerEnums::WindowMode p_mode
 			wd.pre_fs_valid = true;
 		}
 		ShowWindow(wd.hWnd, SW_NORMAL);
+		if (!windows.has(p_window)) {
+			return; // Closed by a receiver of the changed rect.
+		}
 		wd.maximized = true;
 		wd.minimized = false;
 
@@ -2898,10 +2932,16 @@ void DisplayServerWindows::window_set_mode(DisplayServerEnums::WindowMode p_mode
 		Point2 pos = usable.position + _get_screens_origin();
 		Size2 size = usable.size;
 		MoveWindow(wd.hWnd, pos.x, pos.y, size.width, size.height, TRUE);
+		if (!windows.has(p_window)) {
+			return; // Closed by a receiver of the changed rect.
+		}
 	}
 
 	if (p_mode == DisplayServerEnums::WINDOW_MODE_MINIMIZED) {
 		ShowWindow(wd.hWnd, SW_MINIMIZE);
+		if (!windows.has(p_window)) {
+			return; // Closed by a receiver of the changed rect.
+		}
 		wd.maximized = false;
 		wd.minimized = true;
 		wd.was_fullscreen_pre_min = was_fullscreen;
@@ -2913,10 +2953,16 @@ void DisplayServerWindows::window_set_mode(DisplayServerEnums::WindowMode p_mode
 		wd.multiwindow_fs = true;
 	}
 	_update_window_style(p_window, false);
+	if (!windows.has(p_window)) {
+		return; // Closed by a receiver of the changed rect.
+	}
 
 	if ((p_mode == DisplayServerEnums::WINDOW_MODE_FULLSCREEN || p_mode == DisplayServerEnums::WINDOW_MODE_EXCLUSIVE_FULLSCREEN) && !wd.fullscreen) {
 		if (wd.minimized || wd.maximized) {
 			ShowWindow(wd.hWnd, SW_RESTORE);
+			if (!windows.has(p_window)) {
+				return; // Closed by a receiver of the changed rect.
+			}
 		}
 
 		// Save previous maximized stare.
@@ -2937,9 +2983,15 @@ void DisplayServerWindows::window_set_mode(DisplayServerEnums::WindowMode p_mode
 		wd.minimized = false;
 
 		_update_window_style(p_window, false);
+		if (!windows.has(p_window)) {
+			return; // Closed by a receiver of the changed rect.
+		}
 
 		Vector2i off = (wd.multiwindow_fs || (!wd.fullscreen && wd.borderless && wd.maximized)) ? _get_screen_expand_offset(cs) : Vector2i();
 		MoveWindow(wd.hWnd, pos.x, pos.y, size.width + off.x, size.height + off.y, TRUE);
+		if (!windows.has(p_window)) {
+			return; // Closed by a receiver of the changed rect.
+		}
 
 		// If the user has mouse trails enabled in windows, then sometimes the cursor disappears in fullscreen mode.
 		// Save number of trails so we can restore when exiting, then turn off mouse trails
@@ -3010,7 +3062,13 @@ void DisplayServerWindows::window_set_flag(DisplayServerEnums::WindowFlags p_fla
 				return;
 			}
 			_update_window_mouse_passthrough(p_window);
+			if (!windows.has(p_window)) {
+				return; // Closed by a receiver of the changed rect.
+			}
 			_update_window_style(p_window);
+			if (!windows.has(p_window)) {
+				return; // Closed by a receiver of the changed rect.
+			}
 			ShowWindow(wd.hWnd, (wd.no_focus || wd.is_popup) ? SW_SHOWNOACTIVATE : SW_SHOW); // Show the window.
 		} break;
 		case DisplayServerEnums::WINDOW_FLAG_ALWAYS_ON_TOP: {

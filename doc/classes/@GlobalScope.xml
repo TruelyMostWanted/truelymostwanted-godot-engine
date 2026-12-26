@@ -1588,6 +1588,9 @@
 		<member name="AudioServer" type="AudioServer" setter="" getter="">
 			The [AudioServer] singleton.
 		</member>
+		<member name="AudioStreamPlayerServer" type="AudioStreamPlayerServer" setter="" getter="">
+			The [AudioStreamPlayerServer] singleton.
+		</member>
 		<member name="CallableServer" type="CallableServer" setter="" getter="">
 		</member>
 		<member name="Camera3DSettingsServer" type="Camera3DSettingsServer" setter="" getter="">
@@ -1598,6 +1601,9 @@
 		</member>
 		<member name="ClassDB" type="ClassDB" setter="" getter="">
 			The [ClassDB] singleton.
+		</member>
+		<member name="ColorTokenServer" type="ColorTokenServer" setter="" getter="">
+			The [ColorTokenServer] singleton.
 		</member>
 		<member name="CommandServer" type="CommandServer" setter="" getter="">
 			The [CommandServer] singleton.
@@ -1807,6 +1813,9 @@
 		</member>
 		<member name="TimeServer" type="TimeServer" setter="" getter="">
 			The [TimeServer] singleton.
+		</member>
+		<member name="ToastServer" type="ToastServer" setter="" getter="">
+			The [ToastServer] singleton.
 		</member>
 		<member name="TranslationServer" type="TranslationServer" setter="" getter="">
 			The [TranslationServer] singleton.

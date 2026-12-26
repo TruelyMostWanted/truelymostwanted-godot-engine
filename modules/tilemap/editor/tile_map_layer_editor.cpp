@@ -1839,7 +1839,8 @@ void TileMapLayerEditorTilesPlugin::_tile_atlas_control_draw() {
 	Color selection_color = Color::from_hsv(Math::fposmod(grid_color.get_h() + 0.5, 1.0), grid_color.get_s(), grid_color.get_v(), 1.0);
 	for (const TileMapCell &E : tile_set_selection) {
 		int16_t untransformed_alternative_id = E.alternative_tile & TileSetAtlasSource::UNTRANSFORM_MASK;
-		if (E.source_id == source_id && untransformed_alternative_id == 0) {
+		// Selected cells can have a tile that the source does not have any more.
+		if (E.source_id == source_id && untransformed_alternative_id == 0 && atlas->has_tile(E.get_atlas_coords())) {
 			for (int frame = 0; frame < atlas->get_tile_animation_frames_count(E.get_atlas_coords()); frame++) {
 				Color color = selection_color;
 				if (frame > 0) {
@@ -2023,7 +2024,7 @@ void TileMapLayerEditorTilesPlugin::_tile_alternatives_control_draw() {
 	// Draw the selection.
 	for (const TileMapCell &E : tile_set_selection) {
 		int16_t untransformed_alternative_id = E.alternative_tile & TileSetAtlasSource::UNTRANSFORM_MASK;
-		if (E.source_id == source_id && E.get_atlas_coords() != TileSetSource::INVALID_ATLAS_COORDS && untransformed_alternative_id > 0) {
+		if (E.source_id == source_id && untransformed_alternative_id > 0 && atlas->has_tile(E.get_atlas_coords()) && atlas->has_alternative_tile(E.get_atlas_coords(), untransformed_alternative_id)) {
 			Rect2i rect = tile_atlas_view->get_alternative_tile_rect(E.get_atlas_coords(), untransformed_alternative_id);
 			if (rect != Rect2i()) {
 				TilesEditorUtils::draw_selection_rect(alternative_tiles_control, rect);
@@ -2129,6 +2130,37 @@ TypedArray<Vector2i> TileMapLayerEditorTilesPlugin::_get_tile_map_selection() co
 		output.push_back(E);
 	}
 	return output;
+}
+
+void TileMapLayerEditorTilesPlugin::select_cells(const TypedArray<Vector2i> &p_cells) {
+	const TileMapLayer *edited_layer = _get_edited_layer();
+	if (!edited_layer || edited_layer->get_tile_set().is_null()) {
+		return;
+	}
+	select_tool_button->set_pressed(true);
+	_update_toolbar(); // Also ends a drag.
+
+	RBSet<Vector2i> cells;
+	for (const Variant &cell : p_cells) {
+		if (edited_layer->get_cell_source_id(cell) != TileSet::INVALID_SOURCE) {
+			cells.insert(cell);
+		}
+	}
+	TypedArray<Vector2i> new_selection;
+	for (const Vector2i &cell : cells) {
+		new_selection.push_back(cell);
+	}
+	const TypedArray<Vector2i> old_selection = _get_tile_map_selection();
+	if (new_selection == old_selection) {
+		return; // No undo step that changes nothing.
+	}
+
+	// The same undo step as for a selection by hand.
+	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
+	undo_redo->create_action_for_history(TTR("Change selection"), EditorNode::get_editor_data().get_current_edited_scene_history_id(), UndoRedo::MERGE_DISABLE, false, false);
+	undo_redo->add_do_method(this, "_set_tile_map_selection", new_selection);
+	undo_redo->add_undo_method(this, "_set_tile_map_selection", old_selection);
+	undo_redo->commit_action();
 }
 
 void TileMapLayerEditorTilesPlugin::_set_source_sort(int p_sort) {
@@ -4888,6 +4920,28 @@ void TileMapLayerEditor::_sync_coordinate_settings() {
 
 void TileMapLayerEditor::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("_sync_coordinate_settings"), &TileMapLayerEditor::_sync_coordinate_settings);
+}
+
+void TileMapLayerEditor::select_cells(const TypedArray<Vector2i> &p_cells) {
+	_update_shared_cells_note();
+	if (painting_blocked) {
+		return; // By hand nothing can be selected either.
+	}
+	for (uint32_t i = 0; i < tabs_plugins.size(); i++) {
+		TileMapLayerEditorTilesPlugin *tiles_plugin = Object::cast_to<TileMapLayerEditorTilesPlugin>(tabs_plugins[i]);
+		if (tiles_plugin) {
+			// First the tab: showing it clears the selection.
+			make_visible();
+			tabs_bar->set_current_tab(i);
+			tiles_plugin->select_cells(p_cells);
+			break; // Tiles, the tab Patterns behind it has the same plugin.
+		}
+	}
+	// So that Delete, copy and the other keys of a selection reach the map.
+	Control *viewport = CanvasItemEditor::get_singleton()->get_viewport_control();
+	if (viewport->is_visible_in_tree()) {
+		viewport->grab_focus();
+	}
 }
 
 TileMapLayerEditor::TileMapLayerEditor() {

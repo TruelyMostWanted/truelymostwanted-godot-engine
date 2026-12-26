@@ -186,6 +186,8 @@ GDScriptParser::GDScriptParser() {
 		// Networking.
 		// Keep in sync with `rpc_annotation()` and `SceneRPCInterface::_parse_rpc_config()`.
 		register_annotation(MethodInfo("@rpc", PropertyInfo(Variant::STRING, "mode"), PropertyInfo(Variant::STRING, "sync"), PropertyInfo(Variant::STRING, "transfer_mode"), PropertyInfo(Variant::INT, "transfer_channel")), AnnotationInfo::FUNCTION, &GDScriptParser::rpc_annotation, varray("authority", "call_remote", "reliable", 0));
+		// Unit tests.
+		register_annotation(MethodInfo("@test", PropertyInfo(Variant::STRING, "name")), AnnotationInfo::FUNCTION, &GDScriptParser::test_annotation, varray(""));
 	}
 
 #ifdef DEBUG_ENABLED
@@ -4527,6 +4529,51 @@ bool GDScriptParser::abstract_annotation(AnnotationNode *p_annotation, Node *p_t
 		return true;
 	}
 	ERR_FAIL_V_MSG(false, R"("@abstract" annotation can only be applied to classes and functions.)");
+}
+
+bool GDScriptParser::test_annotation(AnnotationNode *p_annotation, Node *p_target, ClassNode *p_class) {
+	ERR_FAIL_COND_V_MSG(p_target->type != Node::FUNCTION, false, R"("@test" annotation can only be applied to functions.)");
+
+	FunctionNode *function = static_cast<FunctionNode *>(p_target);
+
+	// Annotations are applied in file order, so `is_abstract` is not set yet if `@abstract` comes after `@test`.
+	const AnnotationNode *first_test = nullptr;
+	bool is_abstract = false;
+	for (const AnnotationNode *annotation : function->annotations) {
+		if (annotation->name == SNAME("@test") && first_test == nullptr) {
+			first_test = annotation;
+		} else if (annotation->name == SNAME("@abstract")) {
+			is_abstract = true;
+		}
+	}
+
+	if (first_test != p_annotation) {
+		push_error(R"("@test" can be used only once per function.)", p_annotation);
+		return false;
+	}
+	if (p_class->outer != nullptr) {
+		push_error(R"("@test" works only in the main class of a script.)", p_annotation);
+		return false;
+	}
+	const StringName &function_name = function->identifier->name;
+	if (is_abstract || function_name == GDScriptLanguage::get_singleton()->strings._init || function_name == GDScriptLanguage::get_singleton()->strings._static_init) {
+		push_error(R"("@test" cannot be used on this function.)", p_annotation);
+		return false;
+	}
+	if (!function->parameters.is_empty() || function->is_vararg()) {
+		push_error(R"(A function with "@test" cannot have parameters.)", p_annotation);
+		return false;
+	}
+
+	function->test_annotation = p_annotation;
+	// The arguments are empty if resolving them failed.
+	if (!p_annotation->resolved_arguments.is_empty()) {
+		function->test_name = p_annotation->resolved_arguments[0].operator String();
+	}
+	if (function->test_name.is_empty()) {
+		function->test_name = String(function_name);
+	}
+	return true;
 }
 
 bool GDScriptParser::onready_annotation(AnnotationNode *p_annotation, Node *p_target, ClassNode *p_class) {

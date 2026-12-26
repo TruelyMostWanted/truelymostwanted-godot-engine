@@ -4,6 +4,7 @@ from misc.utility.scons_hints import *
 Import("env")
 
 env.add_source_files(env.scene_sources, "tile_set.cpp")
+env.add_source_files(env.scene_sources, "waypoint_graph_2d.cpp")
 
 if not env["disable_physics_2d"]:
     env.add_source_files(env.scene_sources, "capsule_shape_2d.cpp")

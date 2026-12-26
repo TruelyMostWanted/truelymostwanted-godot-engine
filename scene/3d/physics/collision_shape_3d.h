@@ -47,9 +47,7 @@ class CollisionShape3D : public Node3D {
 
 	Color _get_default_debug_color() const;
 
-#ifdef DEBUG_ENABLED
 	void _shape_changed();
-#endif // DEBUG_ENABLED
 
 #ifndef DISABLE_DEPRECATED
 	void resource_changed(Ref<Resource> res);

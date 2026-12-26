@@ -63,6 +63,8 @@ void CollisionObject3D::_notification(int p_what) {
 		} break;
 
 		case NOTIFICATION_ENTER_WORLD: {
+			chunk_transform = get_global_transform();
+
 			if (area) {
 				PhysicsServer3D::get_singleton()->area_set_transform(rid, get_global_transform());
 			} else {
@@ -106,10 +108,16 @@ void CollisionObject3D::_notification(int p_what) {
 			}
 
 			_on_transform_changed();
+
+			if (has_chunk_hook() && chunk_transform != get_global_transform()) {
+				chunk_transform = get_global_transform();
+				notify_chunk(CHUNK_CHANGE_TRANSFORM);
+			}
 		} break;
 
 		case NOTIFICATION_VISIBILITY_CHANGED: {
 			_update_pickable();
+			notify_chunk(CHUNK_CHANGE_VISIBILITY);
 		} break;
 
 		case NOTIFICATION_EXIT_WORLD: {
@@ -131,6 +139,8 @@ void CollisionObject3D::_notification(int p_what) {
 			if (disabled && (disable_mode != DISABLE_MODE_REMOVE)) {
 				_apply_enabled();
 			}
+
+			notify_chunk();
 		} break;
 
 		case NOTIFICATION_DISABLED: {
@@ -144,11 +154,16 @@ void CollisionObject3D::_notification(int p_what) {
 }
 
 void CollisionObject3D::set_collision_layer(uint32_t p_layer) {
+	const bool changed = collision_layer != p_layer;
 	collision_layer = p_layer;
 	if (area) {
 		PhysicsServer3D::get_singleton()->area_set_collision_layer(get_rid(), p_layer);
 	} else {
 		PhysicsServer3D::get_singleton()->body_set_collision_layer(get_rid(), p_layer);
+	}
+
+	if (changed) {
+		notify_chunk();
 	}
 }
 
@@ -157,11 +172,16 @@ uint32_t CollisionObject3D::get_collision_layer() const {
 }
 
 void CollisionObject3D::set_collision_mask(uint32_t p_mask) {
+	const bool changed = collision_mask != p_mask;
 	collision_mask = p_mask;
 	if (area) {
 		PhysicsServer3D::get_singleton()->area_set_collision_mask(get_rid(), p_mask);
 	} else {
 		PhysicsServer3D::get_singleton()->body_set_collision_mask(get_rid(), p_mask);
+	}
+
+	if (changed) {
+		notify_chunk();
 	}
 }
 
@@ -206,9 +226,14 @@ bool CollisionObject3D::get_collision_mask_value(int p_layer_number) const {
 }
 
 void CollisionObject3D::set_collision_priority(real_t p_priority) {
+	const bool changed = collision_priority != p_priority;
 	collision_priority = p_priority;
 	if (!area) {
 		PhysicsServer3D::get_singleton()->body_set_collision_priority(get_rid(), p_priority);
+	}
+
+	if (changed) {
+		notify_chunk();
 	}
 }
 
@@ -253,6 +278,7 @@ void CollisionObject3D::_apply_disabled() {
 						PhysicsServer3D::get_singleton()->body_set_space(rid, RID());
 					}
 					_space_changed(RID());
+					notify_chunk();
 				}
 			}
 		} break;
@@ -391,7 +417,7 @@ void CollisionObject3D::_update_debug_shapes() {
 			ShapeData::ShapeBase *shape_bases = shapedata.shapes.ptrw();
 			for (int i = 0; i < shapedata.shapes.size(); i++) {
 				ShapeData::ShapeBase &s = shape_bases[i];
-				if (s.shape.is_null() || shapedata.disabled) {
+				if (s.shape.is_null() || shapedata.disabled || is_chunk_resting()) { // While they rest, the chunk draws them.
 					if (s.debug_shape.is_valid()) {
 						RS::get_singleton()->free_rid(s.debug_shape);
 						s.debug_shape = RID();
@@ -467,8 +493,13 @@ void CollisionObject3D::_on_transform_changed() {
 }
 
 void CollisionObject3D::set_ray_pickable(bool p_ray_pickable) {
+	const bool changed = ray_pickable != p_ray_pickable;
 	ray_pickable = p_ray_pickable;
 	_update_pickable();
+
+	if (changed) {
+		notify_chunk();
+	}
 }
 
 bool CollisionObject3D::is_ray_pickable() const {
@@ -567,14 +598,16 @@ void CollisionObject3D::shape_owner_set_disabled(uint32_t p_owner, bool p_disabl
 	}
 	sd.disabled = p_disabled;
 
+	const bool server_disabled = p_disabled || is_chunk_resting();
 	for (int i = 0; i < sd.shapes.size(); i++) {
 		if (area) {
-			PhysicsServer3D::get_singleton()->area_set_shape_disabled(rid, sd.shapes[i].index, p_disabled);
+			PhysicsServer3D::get_singleton()->area_set_shape_disabled(rid, sd.shapes[i].index, server_disabled);
 		} else {
-			PhysicsServer3D::get_singleton()->body_set_shape_disabled(rid, sd.shapes[i].index, p_disabled);
+			PhysicsServer3D::get_singleton()->body_set_shape_disabled(rid, sd.shapes[i].index, server_disabled);
 		}
 	}
 	_update_shape_data(p_owner);
+	notify_chunk();
 }
 
 bool CollisionObject3D::is_shape_owner_disabled(uint32_t p_owner) const {
@@ -602,6 +635,7 @@ void CollisionObject3D::shape_owner_set_transform(uint32_t p_owner, const Transf
 	ERR_FAIL_COND(!shapes.has(p_owner));
 
 	ShapeData &sd = shapes[p_owner];
+	const bool changed = sd.xform != p_transform;
 	sd.xform = p_transform;
 	for (int i = 0; i < sd.shapes.size(); i++) {
 		if (area) {
@@ -612,6 +646,10 @@ void CollisionObject3D::shape_owner_set_transform(uint32_t p_owner, const Transf
 	}
 
 	_update_shape_data(p_owner);
+
+	if (changed) {
+		notify_chunk();
+	}
 }
 Transform3D CollisionObject3D::shape_owner_get_transform(uint32_t p_owner) const {
 	ERR_FAIL_COND_V(!shapes.has(p_owner), Transform3D());
@@ -634,10 +672,11 @@ void CollisionObject3D::shape_owner_add_shape(uint32_t p_owner, RequiredParam<Sh
 	s.index = total_subshapes;
 	s.shape = shape;
 
+	const bool server_disabled = sd.disabled || is_chunk_resting();
 	if (area) {
-		PhysicsServer3D::get_singleton()->area_add_shape(rid, shape->get_rid(), sd.xform, sd.disabled);
+		PhysicsServer3D::get_singleton()->area_add_shape(rid, shape->get_rid(), sd.xform, server_disabled);
 	} else {
-		PhysicsServer3D::get_singleton()->body_add_shape(rid, shape->get_rid(), sd.xform, sd.disabled);
+		PhysicsServer3D::get_singleton()->body_add_shape(rid, shape->get_rid(), sd.xform, server_disabled);
 	}
 	sd.shapes.push_back(s);
 
@@ -645,6 +684,8 @@ void CollisionObject3D::shape_owner_add_shape(uint32_t p_owner, RequiredParam<Sh
 
 	_update_shape_data(p_owner);
 	update_gizmos();
+
+	notify_chunk();
 }
 
 int CollisionObject3D::shape_owner_get_shape_count(uint32_t p_owner) const {
@@ -700,6 +741,8 @@ void CollisionObject3D::shape_owner_remove_shape(uint32_t p_owner, int p_shape) 
 	}
 
 	total_subshapes--;
+
+	notify_chunk();
 }
 
 void CollisionObject3D::shape_owner_clear_shapes(uint32_t p_owner) {
@@ -725,6 +768,60 @@ uint32_t CollisionObject3D::shape_find_owner(int p_shape_index) const {
 
 	//in theory it should be unreachable
 	ERR_FAIL_V_MSG(UINT32_MAX, "Can't find owner for shape index " + itos(p_shape_index) + ".");
+}
+
+void CollisionObject3D::set_chunk_hook(const Callable &p_on_changed, bool p_rest) {
+	const bool was_resting = is_chunk_resting();
+	const bool had_hook = has_chunk_hook();
+	chunk_hook = p_on_changed.is_valid() ? p_on_changed : Callable();
+	chunk_rest = p_rest;
+	if (is_inside_tree()) {
+		chunk_transform = get_global_transform();
+	}
+
+	if (had_hook != has_chunk_hook()) {
+		for (const KeyValue<uint32_t, ShapeData> &E : shapes) {
+			Node3D *shape_node = ObjectDB::get_instance<Node3D>(E.value.owner_id);
+			if (shape_node) {
+				shape_node->update_gizmos(); // Now the chunk draws them, or no longer.
+			}
+		}
+	}
+
+	const bool resting = is_chunk_resting();
+	if (was_resting == resting) {
+		return;
+	}
+	for (const KeyValue<uint32_t, ShapeData> &E : shapes) {
+		const bool server_disabled = E.value.disabled || resting;
+		for (const ShapeData::ShapeBase &s : E.value.shapes) {
+			if (area) {
+				PhysicsServer3D::get_singleton()->area_set_shape_disabled(rid, s.index, server_disabled);
+			} else {
+				PhysicsServer3D::get_singleton()->body_set_shape_disabled(rid, s.index, server_disabled);
+			}
+		}
+		_update_shape_data(E.key);
+	}
+}
+
+bool CollisionObject3D::has_chunk_hook() const {
+	// Not `is_valid()`: the shapes also rest when the chunk was freed without giving them back.
+	return !chunk_hook.is_null();
+}
+
+bool CollisionObject3D::is_chunk_resting() const {
+	return chunk_rest && has_chunk_hook();
+}
+
+void CollisionObject3D::notify_chunk(ChunkChange p_change) {
+	if (!chunk_hook.is_valid()) {
+		return;
+	}
+
+	// The called function may replace the hook.
+	const Callable hook = chunk_hook;
+	hook.call(this, int(p_change));
 }
 
 CollisionObject3D::CollisionObject3D(RID p_rid, bool p_area) {

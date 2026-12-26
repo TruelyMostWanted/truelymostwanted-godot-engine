@@ -43,6 +43,7 @@ TEST_FORCE_LINK(test_application_server)
 #include "scene/main/application_server.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "tests/display_server_mock.h"
 
 namespace TestApplicationServer {
 
@@ -204,6 +205,31 @@ TEST_CASE("[SceneTree][ApplicationServer] Focus") {
 		send(MainLoop::NOTIFICATION_APPLICATION_FOCUS_OUT);
 		CHECK(game.take() == "focus_exited false");
 		send(MainLoop::NOTIFICATION_APPLICATION_FOCUS_IN);
+		CHECK(game.take() == "focus_entered false");
+	}
+
+	SUBCASE("REQ-18: On the web the canvas is asked after the focus event") {
+		DisplayServerMock *ds = (DisplayServerMock *)(DisplayServer::get_singleton());
+		SceneTree *tree = SceneTree::get_singleton();
+		MessageQueue::get_singleton()->flush();
+
+		// Text input takes the focus from the canvas: no answer in between counts.
+		ds->set_window_focused(false);
+		tree->check_canvas_focus();
+		ds->set_window_focused(true);
+		MessageQueue::get_singleton()->flush();
+		CHECK(game.take() == "");
+
+		// The canvas and the page both report the loss.
+		ds->set_window_focused(false);
+		tree->check_canvas_focus();
+		tree->check_canvas_focus();
+		MessageQueue::get_singleton()->flush();
+		CHECK(game.take() == "focus_exited false");
+
+		ds->set_window_focused(true);
+		tree->check_canvas_focus();
+		MessageQueue::get_singleton()->flush();
 		CHECK(game.take() == "focus_entered false");
 	}
 
