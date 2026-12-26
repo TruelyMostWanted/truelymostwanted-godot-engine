@@ -38,13 +38,16 @@
 
 #include "core/config/project_settings.h"
 #include "core/io/data_layout.h"
+#include "core/io/data_mapper.h"
 #include "core/io/data_table.h"
 #include "core/io/data_table_reader.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/io/text_file.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/variant/variant_internal.h"
 #include "tests/core/io/test_data_time_item.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
@@ -234,6 +237,88 @@ static void _check_empty_lists(const Ref<CsvLists> &p_record) {
 	}
 }
 
+// Holds its list as a Variant, as a script does: two records that got the same list change together.
+class CsvReward : public RefCounted {
+	GDCLASS(CsvReward, RefCounted);
+
+	int gold = 5;
+	Variant tags = PackedStringArray({ "default" });
+	DateTime start_at = DateTime::from_unix_microseconds(1);
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_gold", "value"), &CsvReward::set_gold);
+		ClassDB::bind_method(D_METHOD("get_gold"), &CsvReward::get_gold);
+		ClassDB::bind_method(D_METHOD("set_tags", "value"), &CsvReward::set_tags);
+		ClassDB::bind_method(D_METHOD("get_tags"), &CsvReward::get_tags);
+		ClassDB::bind_method(D_METHOD("set_start_at", "value"), &CsvReward::set_start_at);
+		ClassDB::bind_method(D_METHOD("get_start_at"), &CsvReward::get_start_at);
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "gold"), "set_gold", "get_gold");
+		ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "tags"), "set_tags", "get_tags");
+		ADD_PROPERTY(PropertyInfo(Variant::DATE_TIME, "start_at"), "set_start_at", "get_start_at");
+	}
+
+public:
+	void set_gold(int p_value) { gold = p_value; }
+	int get_gold() const { return gold; }
+	void set_tags(const Variant &p_value) { tags = p_value; }
+	Variant get_tags() const { return tags; }
+	void set_start_at(const DateTime &p_value) { start_at = p_value; }
+	DateTime get_start_at() const { return start_at; }
+
+	void append_tag(const String &p_tag) { VariantInternal::get_string_array(&tags)->push_back(p_tag); }
+};
+
+class CsvQuest : public RefCounted {
+	GDCLASS(CsvQuest, RefCounted);
+
+	Ref<CsvReward> reward;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_reward", "value"), &CsvQuest::set_reward);
+		ClassDB::bind_method(D_METHOD("get_reward"), &CsvQuest::get_reward);
+		ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "reward", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT, "CsvReward"), "set_reward", "get_reward");
+	}
+
+public:
+	void set_reward(const Ref<CsvReward> &p_value) { reward = p_value; }
+	Ref<CsvReward> get_reward() const { return reward; }
+};
+
+class CsvQuestLog : public RefCounted {
+	GDCLASS(CsvQuestLog, RefCounted);
+
+	TypedArray<CsvReward> rewards;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_rewards", "value"), &CsvQuestLog::set_rewards);
+		ClassDB::bind_method(D_METHOD("get_rewards"), &CsvQuestLog::get_rewards);
+		ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "rewards", PROPERTY_HINT_ARRAY_TYPE, "CsvReward"), "set_rewards", "get_rewards");
+	}
+
+public:
+	void set_rewards(const TypedArray<CsvReward> &p_value) { rewards = p_value; }
+	TypedArray<CsvReward> get_rewards() const { return rewards; }
+};
+
+// A converter of CsvReward that keeps what it was called with.
+class CsvRewardConverter : public Object {
+	GDCLASS(CsvRewardConverter, Object);
+
+public:
+	Array calls;
+
+	Variant to_values(const Variant &p_object) { return Dictionary(); }
+	Variant from_values(const Variant &p_values) {
+		calls.push_back(p_values);
+		Ref<CsvReward> reward;
+		reward.instantiate();
+		return reward;
+	}
+};
+
 static void _register_test_classes() {
 	static bool registered = false;
 	if (!registered) {
@@ -244,6 +329,9 @@ static void _register_test_classes() {
 		GDREGISTER_CLASS(CsvSchedule);
 		GDREGISTER_CLASS(CsvLists);
 		GDREGISTER_CLASS(CsvListHolder);
+		GDREGISTER_CLASS(CsvReward);
+		GDREGISTER_CLASS(CsvQuest);
+		GDREGISTER_CLASS(CsvQuestLog);
 	}
 }
 
@@ -896,6 +984,91 @@ TEST_CASE("[CSV] An empty typed list loads again, flat, in an object inside a re
 	_check_empty_lists(holder_back->get_inner());
 	REQUIRE(holder_back->get_items().size() == 1);
 	_check_empty_lists(holder_back->get_items()[0]);
+}
+
+TEST_CASE("[CSV] Each record with an empty list gets a list of its own (#3071)") {
+	_register_test_classes();
+	TypedArray<CsvReward> rewards;
+	REQUIRE(CSVDeserializer::deserialize_into("gold,tags\n1,\n2,\n", rewards) == OK);
+	REQUIRE(rewards.size() == 2);
+	Ref<CsvReward>(rewards[0])->append_tag("x");
+	CHECK(PackedStringArray(Ref<CsvReward>(rewards[0])->get_tags()) == PackedStringArray({ "x" }));
+	CHECK(PackedStringArray(Ref<CsvReward>(rewards[1])->get_tags()).is_empty());
+
+	TypedArray<CsvQuest> quests;
+	REQUIRE(CSVDeserializer::deserialize_into("reward.gold,reward.tags\n1,\n2,\n", quests) == OK);
+	REQUIRE(quests.size() == 2);
+	const Ref<CsvReward> first = Ref<CsvQuest>(quests[0])->get_reward();
+	const Ref<CsvReward> second = Ref<CsvQuest>(quests[1])->get_reward();
+	REQUIRE(first.is_valid());
+	REQUIRE(second.is_valid());
+	first->append_tag("x");
+	CHECK(PackedStringArray(first->get_tags()) == PackedStringArray({ "x" }));
+	CHECK(PackedStringArray(second->get_tags()).is_empty());
+}
+
+TEST_CASE("[CSV] An empty cell never calls the converter of an object inside a record (#3071)") {
+	_register_test_classes();
+	DataMapper *mapper = DataMapper::get_singleton();
+	CsvRewardConverter converter;
+	REQUIRE(mapper->register_converter("CsvReward", callable_mp(&converter, &CsvRewardConverter::to_values), callable_mp(&converter, &CsvRewardConverter::from_values)) == OK);
+	TypedArray<CsvQuest> quests;
+	const Error error = CSVDeserializer::deserialize_into("reward.gold,reward.tags\n1,\n2,\n", quests);
+	mapper->unregister_converter("CsvReward");
+	CHECK(error == OK);
+	REQUIRE(converter.calls.size() == 2); // Once per object, never with an empty Dictionary.
+	CHECK(Dictionary(converter.calls[0]).get("gold", Variant()) == Variant("1"));
+	CHECK(Dictionary(converter.calls[1]).get("gold", Variant()) == Variant("2"));
+}
+
+TEST_CASE("[CSV] Without a type, an empty cell of an object inside a record is left out (#3071)") {
+	_register_test_classes();
+	Ref<CSVOptions> options;
+	options.instantiate();
+	options->set_layout(DataLayout::create_from_class("CsvQuest"));
+	const Ref<DataResult> result = CSVDeserializer::try_deserialize("reward.gold,reward.tags\n1,x\n2,\n", Variant(), options);
+	REQUIRE(result->is_ok());
+	const Array records = result->get_value();
+	REQUIRE(records.size() == 2);
+	const Dictionary filled = Dictionary(records[0])["reward"];
+	const Dictionary empty = Dictionary(records[1])["reward"];
+	CHECK(filled.get("tags", Variant()) == Variant("x"));
+	CHECK(empty.get("gold", Variant()) == Variant("2"));
+	CHECK_FALSE(empty.has("tags"));
+}
+
+TEST_CASE("[CSV] An empty DateTime stays empty in another name style, in a record and in a list of objects (#3071)") {
+	_register_test_classes();
+	Ref<DataMapperOptions> mapping;
+	mapping.instantiate();
+	mapping->set_name_case(DataMapperOptions::NAME_CASE_CAMEL);
+	Ref<CSVOptions> options;
+	options.instantiate();
+	options->set_mapping(mapping);
+	Ref<CsvReward> dateless;
+	dateless.instantiate();
+	dateless->set_start_at(DateTime());
+	TypedArray<CsvReward> rewards;
+	rewards.push_back(dateless);
+
+	const String text = CSVSerializer::serialize(rewards, options);
+	REQUIRE(text.contains("startAt"));
+	TypedArray<CsvReward> flat;
+	CHECK(CSVDeserializer::deserialize_into(text, flat, options) == OK);
+	REQUIRE(flat.size() == 1);
+	CHECK(Ref<CsvReward>(flat[0])->get_start_at().is_empty());
+
+	Ref<CsvQuestLog> quest_log;
+	quest_log.instantiate();
+	quest_log->set_rewards(rewards);
+	TypedArray<CsvQuestLog> logs;
+	logs.push_back(quest_log);
+	TypedArray<CsvQuestLog> back;
+	CHECK(CSVDeserializer::deserialize_tables_into(CSVSerializer::serialize_tables(logs, options), back, options) == OK);
+	REQUIRE(back.size() == 1);
+	const TypedArray<CsvReward> rewards_back = Ref<CsvQuestLog>(back[0])->get_rewards();
+	REQUIRE(rewards_back.size() == 1);
+	CHECK(Ref<CsvReward>(rewards_back[0])->get_start_at().is_empty());
 }
 
 } // namespace TestCSV

@@ -508,6 +508,12 @@ TEST_CASE("[DataMapper] PackedByteArray is Base64 text and reads back") {
 	CHECK(PackedByteArray(mapper->from_values(Array({ 1, 2, 255 }), int(Variant::PACKED_BYTE_ARRAY))) == bytes);
 }
 
+TEST_CASE("[DataMapper] Bytes are no list: a PackedByteArray for an Array is an error (#3071)") {
+	const Ref<DataResult> bytes = DataMapper::get_singleton()->try_from_values(PackedByteArray({ 1, 2 }), Variant::ARRAY);
+	CHECK(bytes->get_error() == ERR_INVALID_DATA);
+	CHECK(bytes->get_value().get_type() == Variant::NIL);
+}
+
 TEST_CASE("[DataResult] An error result never carries a value") {
 	const Ref<DataResult> bad = DataResult::create(5, ERR_INVALID_DATA, "bad", 3, 4, "id");
 	CHECK_FALSE(bad->is_ok());
