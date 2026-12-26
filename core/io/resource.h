@@ -131,6 +131,7 @@ public:
 	void update_configuration_warning();
 	virtual bool editor_can_reload_from_file();
 	virtual void reset_state(); // For resources that store state in non-exposed properties, such as via _validate_property or _get_property_list, this function must be implemented to clear them.
+	virtual bool can_reuse_for_local_scene() const { return true; } // truely-godot-engine: false when a scene that inherits must not write its values into this copy of the base scene, because others use it too (#786).
 	virtual Error copy_from(const Ref<Resource> &p_resource);
 	virtual void reload_from_file();
 
