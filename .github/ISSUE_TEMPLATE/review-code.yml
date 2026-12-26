@@ -1,6 +1,6 @@
 name: Code review
 description: "Review in the testing phase: the UI against the mockup, the code against the documentation."
-title: "REVIEW CODE 🔍 Review "
+title: "🔍 Review "
 labels: ["task: review"]
 body:
   - type: markdown

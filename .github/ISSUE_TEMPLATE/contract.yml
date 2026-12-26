@@ -1,6 +1,6 @@
 name: Contract
 description: "Contracts and interfaces: one wiki class page per class, linked here. No code."
-title: "CONTRACT 🤝 Name "
+title: "🤝 Name "
 labels: ["plan: contract"]
 body:
   - type: markdown
