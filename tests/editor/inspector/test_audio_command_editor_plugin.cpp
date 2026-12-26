@@ -35,6 +35,10 @@ TEST_FORCE_LINK(test_audio_command_editor_plugin)
 #ifdef TOOLS_ENABLED
 
 #include "editor/inspector/audio_command_editor_plugin.h"
+#include "scene/gui/label.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
+#include "scene/resources/style_box.h"
 
 namespace TestAudioCommandEditorPlugin {
 
@@ -63,6 +67,33 @@ TEST_CASE("[Editor][AudioCommand] REQ-21: The tooltip of a command says where it
 		}
 		CHECK_MESSAGE(EditorInspectorPluginAudioCommand::get_places_text(command) == expected, AudioCommand::get_command_label(command));
 	}
+}
+
+TEST_CASE("[Editor][SceneTree][AudioCommand] The row of a list shows the name of its command with room for all its letters") {
+	Label *label = memnew(Label);
+	label->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+	Ref<StyleBoxEmpty> margins; // As the Label of the Modern theme.
+	margins.instantiate();
+	margins->set_content_margin_all(8);
+	label->add_theme_style_override("normal", margins);
+	SceneTree::get_singleton()->get_root()->add_child(label);
+	Ref<AudioCommand> command;
+	command.instantiate();
+	for (const char *name : { "boss_intro", "skip" }) {
+		CAPTURE(name);
+		command->set_command_name(name);
+		EditorPropertyCommand::show_name(label, EditorPropertyCommand::get_row_name(command));
+		CHECK(label->is_visible());
+		CHECK(label->get_text() == name);
+		label->set_size(label->get_combined_minimum_size()); // As the row does.
+		const float drawn = label->get_theme_font("font")->get_string_size(name, HORIZONTAL_ALIGNMENT_LEFT, -1, label->get_theme_font_size("font_size")).x;
+		CHECK(label->get_size().x - margins->get_minimum_size().x >= drawn);
+	}
+	command->set_command_name(StringName());
+	EditorPropertyCommand::show_name(label, EditorPropertyCommand::get_row_name(command));
+	CHECK_FALSE(label->is_visible());
+	CHECK(EditorPropertyCommand::get_row_name(Ref<Resource>()).is_empty());
+	memdelete(label);
 }
 
 } // namespace TestAudioCommandEditorPlugin

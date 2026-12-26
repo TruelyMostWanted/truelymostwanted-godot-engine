@@ -124,6 +124,7 @@ class DataTableReader : public RefCounted {
 	bool warnings_enabled = true;
 	int64_t row_index = 0;
 	bool file_changed = false; // Of the cursor a read error closed.
+	bool unnamed_column = false; // The file has an empty column name or key: no table can hold it, its cells are left out.
 	// The columns so far; a cursor may add columns while reading. Their names, as the keys of the row dictionaries, and
 	// the types the cells convert to (the layout, else what the file declares).
 	LocalVector<StringName> names;
@@ -148,12 +149,13 @@ class DataTableReader : public RefCounted {
 
 	DataTableRowCursor *_open_cursor();
 	void _sync_columns();
+	bool _is_left_out(int p_column) const { return unnamed_column && names[p_column] == StringName(); }
 	Variant::Type _get_column_type(int p_column) const;
 	// The next row of the cursor into `r_sink`. A read error closes the reader.
 	Error _read_cursor_row(DataTableRowSink &r_sink);
 	// The cell as a cell of its column; false if it does not convert.
 	bool _convert_cell(int p_column, Variant &r_cell) const;
-	// The table column of each of the first `p_count` reader columns, added or retyped to its running type.
+	// The table column of each of the first `p_count` reader columns, added or retyped to its running type; -1 without a name.
 	void _prepare_columns(const Ref<DataTable> &p_table, uint32_t p_count, LocalVector<int> &r_columns);
 	Error _read_batch(DataTableRowBatch &r_batch, int p_max_rows, uint64_t p_max_usec);
 	// The next row into `capture`, converted to the column types unless `p_convert` is false (skipped). A read error closes the
@@ -175,6 +177,9 @@ public:
 	Error open(const String &p_path, const Ref<DataLayout> &p_layout = Ref<DataLayout>());
 	// C++ only: false when the same file was opened before, so open() does not print the same warning again.
 	void set_warnings_enabled(bool p_enabled) { warnings_enabled = p_enabled; }
+	// C++ only: whether the rows so far have cells without a column name, and the warning about them (open() to close() prints one).
+	bool has_unnamed_column() const { return unnamed_column; }
+	void warn_unnamed_column() const;
 	void close();
 	bool is_open() const { return cursor != nullptr; }
 	bool is_eof() const;

@@ -487,6 +487,43 @@ TEST_CASE("[DataTableView] Pages a JSON file, also a dictionary of records") {
 	CHECK(int(view->get_table()->get_cell(3, view->get_table()->find_column("x"))) == 33);
 }
 
+TEST_CASE("[DataTableView] The values of an empty JSON key are left out with one warning, also after the first page") {
+	struct MessageCounter {
+		ErrorHandlerList handler;
+		SafeNumeric<int> warnings;
+		SafeNumeric<int> errors;
+		static void count_message(void *p_self, const char *p_function, const char *p_file, int p_line, const char *p_error, const char *p_message, bool p_editor_notify, ErrorHandlerType p_type) {
+			MessageCounter *self = static_cast<MessageCounter *>(p_self);
+			(p_type == ERR_HANDLER_WARNING ? self->warnings : self->errors).increment();
+		}
+	};
+	const String path = TestUtils::get_temp_path("view_empty_key.json");
+	for (const int unnamed_row : { 0, 250 }) {
+		CAPTURE(unnamed_row);
+		{
+			Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+			REQUIRE(file.is_valid());
+			for (int row = 0; row < 300; row++) {
+				file->store_string(vformat("%s{\"id\": %d%s}", row == 0 ? "[" : ",\n", row, row == unnamed_row ? ", \"\": 7" : ""));
+			}
+			file->store_string("]\n");
+		}
+		MessageCounter counter;
+		counter.handler.errfunc = &MessageCounter::count_message;
+		counter.handler.userdata = &counter;
+		add_error_handler(&counter.handler);
+		ERR_PRINT_OFF;
+		Ref<DataTableView> view = open_view(path, false, 40);
+		view->set_page(unnamed_row / 40);
+		ERR_PRINT_ON;
+		remove_error_handler(&counter.handler);
+		CHECK(counter.warnings.get() == 1);
+		CHECK(counter.errors.get() == 0);
+		CHECK(view->get_table()->get_column_count() == 1);
+		CHECK(int(view->get_table()->get_cell(unnamed_row % 40, 0)) == unnamed_row);
+	}
+}
+
 TEST_CASE("[DataTableView] A sort scan has its own layout while the page changes") {
 	constexpr int ROWS = 20000;
 	const String path = TestUtils::get_temp_path("view_scan_layout.json");
