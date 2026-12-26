@@ -104,20 +104,20 @@ float ResponsiveContainer::get_window_aspect_ratio() const {
 	if (is_part_of_edited_scene() && !viewport->is_part_of_edited_scene()) {
 		// The viewport of the 2D editor has the size of a dock, not the one of the game.
 		size = Size2(GLOBAL_GET("display/window/size/viewport_width"), GLOBAL_GET("display/window/size/viewport_height"));
-	} else if (const Window *window = Object::cast_to<Window>(viewport)) {
-		size = window->get_size();
-		const Size2 picture = window->get_content_scale_size();
-		bool scaled = window->get_content_scale_mode() != Window::CONTENT_SCALE_MODE_DISABLED && picture.width > 0 && picture.height > 0;
+	} else if (const Window *viewport_window = Object::cast_to<Window>(viewport)) {
+		size = viewport_window->get_size();
+		const Size2 picture = viewport_window->get_content_scale_size();
+		bool scaled = viewport_window->get_content_scale_mode() != Window::CONTENT_SCALE_MODE_DISABLED && picture.width > 0 && picture.height > 0;
 #ifndef XR_DISABLED
-		scaled = scaled && !window->is_using_xr();
+		scaled = scaled && !viewport_window->is_using_xr();
 #endif // XR_DISABLED
 		if (scaled) {
 			// Black bars do not count. With them the picture has the ratio of the project, not of its size in whole pixels.
 			const bool wider = size.width * picture.height > picture.width * size.height;
 			bool has_bars = false;
-			switch (window->get_content_scale_aspect()) {
+			switch (viewport_window->get_content_scale_aspect()) {
 				case Window::CONTENT_SCALE_ASPECT_IGNORE: {
-					has_bars = window->get_content_scale_stretch() == Window::CONTENT_SCALE_STRETCH_INTEGER;
+					has_bars = viewport_window->get_content_scale_stretch() == Window::CONTENT_SCALE_STRETCH_INTEGER;
 				} break;
 				case Window::CONTENT_SCALE_ASPECT_KEEP: {
 					has_bars = true;
@@ -146,7 +146,7 @@ void ResponsiveContainer::_choose_rule() {
 		return;
 	}
 
-	get_combined_minimum_size(); // Measures the children if one of them changed.
+	(void)get_combined_minimum_size(); // Measures the children if one of them changed.
 	const int width = int(Math::floor(get_size().width + CMP_EPSILON));
 	const float aspect_ratio = get_window_aspect_ratio();
 	const bool new_width = width != chosen_width;
@@ -334,8 +334,8 @@ void ResponsiveContainer::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
 			get_viewport()->connect(SNAME("size_changed"), callable_mp(this, &ResponsiveContainer::_window_changed));
-			if (const Window *window = Object::cast_to<Window>(get_viewport())) {
-				add_to_group(window->get_size_group());
+			if (const Window *viewport_window = Object::cast_to<Window>(get_viewport())) {
+				add_to_group(viewport_window->get_size_group());
 			}
 #ifdef TOOLS_ENABLED
 			if (is_part_of_edited_scene()) {
@@ -346,8 +346,8 @@ void ResponsiveContainer::_notification(int p_what) {
 
 		case NOTIFICATION_EXIT_TREE: {
 			get_viewport()->disconnect(SNAME("size_changed"), callable_mp(this, &ResponsiveContainer::_window_changed));
-			if (const Window *window = Object::cast_to<Window>(get_viewport())) {
-				remove_from_group(window->get_size_group());
+			if (const Window *viewport_window = Object::cast_to<Window>(get_viewport())) {
+				remove_from_group(viewport_window->get_size_group());
 			}
 #ifdef TOOLS_ENABLED
 			const Callable window_changed = callable_mp(this, &ResponsiveContainer::_window_changed);

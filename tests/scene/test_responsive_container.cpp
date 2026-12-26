@@ -737,7 +737,7 @@ TEST_CASE("[SceneTree][ResponsiveContainer] REQ-26: Inside a FlexContainer") {
 	memdelete(outer);
 }
 
-TEST_CASE("[ResponsiveContainer] Expand is offered for every direction in use") {
+TEST_CASE("[SceneTree][ResponsiveContainer] Expand is offered for every direction in use") {
 	ResponsiveContainer *container = memnew(ResponsiveContainer);
 	container->set_direction(FlexContainer::DIRECTION_COLUMN);
 	CHECK_FALSE(container->get_allowed_size_flags_horizontal().has(Control::SIZE_EXPAND));

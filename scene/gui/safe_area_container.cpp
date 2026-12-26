@@ -82,16 +82,16 @@ void SafeAreaContainer::_update_safe_margins() {
 			window_size = Size2(GLOBAL_GET("display/window/size/viewport_width"), GLOBAL_GET("display/window/size/viewport_height"));
 			to_window = get_global_transform();
 		}
-	} else if (const Window *window = Object::cast_to<Window>(viewport)) {
-		if (!window->is_embedded()) {
-			if (window == get_tree()->get_root() && !Engine::get_singleton()->is_editor_hint()) {
+	} else if (const Window *viewport_window = Object::cast_to<Window>(viewport)) {
+		if (!viewport_window->is_embedded()) {
+			if (viewport_window == get_tree()->get_root() && !Engine::get_singleton()->is_editor_hint()) {
 				covered = get_test_margins();
 			}
 			if (covered == Vector4i()) {
-				covered = get_covered_margins(window);
+				covered = get_covered_margins(viewport_window);
 			}
-			window_size = window->get_size();
-			to_window = window->get_final_transform() * get_global_transform_with_canvas();
+			window_size = viewport_window->get_size();
+			to_window = viewport_window->get_final_transform() * get_global_transform_with_canvas();
 		}
 	}
 
@@ -185,8 +185,8 @@ void SafeAreaContainer::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
 			get_viewport()->connect(SNAME("size_changed"), callable_mp(this, &SafeAreaContainer::_window_changed));
-			if (const Window *window = Object::cast_to<Window>(get_viewport())) {
-				add_to_group(window->get_size_group());
+			if (const Window *viewport_window = Object::cast_to<Window>(get_viewport())) {
+				add_to_group(viewport_window->get_size_group());
 			}
 			DisplayServer::get_singleton()->connect(SNAME("orientation_changed"), callable_mp(this, &SafeAreaContainer::_orientation_changed));
 #ifdef TOOLS_ENABLED
@@ -197,8 +197,8 @@ void SafeAreaContainer::_notification(int p_what) {
 
 		case NOTIFICATION_EXIT_TREE: {
 			get_viewport()->disconnect(SNAME("size_changed"), callable_mp(this, &SafeAreaContainer::_window_changed));
-			if (const Window *window = Object::cast_to<Window>(get_viewport())) {
-				remove_from_group(window->get_size_group());
+			if (const Window *viewport_window = Object::cast_to<Window>(get_viewport())) {
+				remove_from_group(viewport_window->get_size_group());
 			}
 			DisplayServer::get_singleton()->disconnect(SNAME("orientation_changed"), callable_mp(this, &SafeAreaContainer::_orientation_changed));
 #ifdef TOOLS_ENABLED
