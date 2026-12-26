@@ -44,6 +44,7 @@ TEST_FORCE_LINK(test_data_serialize_backend)
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/object/class_db.h"
+#include "core/object/message_queue.h"
 #include "core/object/method_bind.h"
 #include "core/variant/typed_array.h"
 #include "editor/data/data_deserialize_from_dialog.h"
@@ -54,7 +55,19 @@ TEST_FORCE_LINK(test_data_serialize_backend)
 #include "editor/docks/node_records_dialog.h"
 #include "editor/settings/editor_settings.h"
 #include "scene/2d/node_2d.h"
+#include "scene/gui/box_container.h"
+#include "scene/gui/button.h"
+#include "scene/gui/check_box.h"
+#include "scene/gui/label.h"
+#include "scene/gui/line_edit.h"
+#include "scene/gui/menu_button.h"
+#include "scene/gui/option_button.h"
+#include "scene/gui/popup_menu.h"
+#include "scene/gui/spin_box.h"
 #include "scene/main/node_records.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
+#include "scene/scene_string_names.h"
 #include "tests/test_utils.h"
 
 #include "modules/modules_enabled.gen.h" // For json.
@@ -1309,6 +1322,169 @@ TEST_CASE("[Editor][DataSerializeSettingsPopup] Save As next to the data with th
 	DirAccess::remove_absolute(path);
 }
 #endif // MODULE_JSON_ENABLED
+
+// `Settings...` opened for the options of a format, with Use Project Defaults not ticked.
+class SettingsPopupScope {
+	bool embedding = false;
+
+public:
+	DataSerializeSettingsPopup *popup = nullptr;
+	Ref<Resource> options;
+
+	explicit SettingsPopupScope(const DataSerializeBackend::Format &p_format) {
+		Window *root = SceneTree::get_singleton()->get_root();
+		embedding = root->is_embedding_subwindows();
+		root->set_embedding_subwindows(true);
+		popup = memnew(DataSerializeSettingsPopup);
+		root->add_child(popup);
+		options = DataSerializeBackend::create_options(p_format);
+		reopen(p_format);
+	}
+
+	~SettingsPopupScope() {
+		memdelete(popup);
+		MessageQueue::get_singleton()->flush();
+		SceneTree::get_singleton()->get_root()->set_embedding_subwindows(embedding);
+	}
+
+	void reopen(const DataSerializeBackend::Format &p_format) {
+		popup->popup_for(p_format, options, false, "this file", { "item_name", "hp" });
+		MessageQueue::get_singleton()->flush();
+	}
+
+	void press(Button *p_button) {
+		p_button->emit_signal(SceneStringName(pressed));
+		MessageQueue::get_singleton()->flush();
+	}
+
+	// The control beside the name of a property; null when it is not shown.
+	Control *find(const StringName &p_property, Node *p_parent = nullptr) const {
+		for (Node *child : (p_parent ? p_parent : popup->get_child(0, false))->iterate_children()) {
+			const Label *label = child->get_child_count() == 2 ? Object::cast_to<Label>(child->get_child(0)) : nullptr;
+			if (label && label->get_text() == String(p_property).capitalize()) {
+				return Object::cast_to<Control>(child->get_child(1));
+			}
+			if (Control *control = find(p_property, child)) {
+				return control;
+			}
+		}
+		return nullptr;
+	}
+
+	void type(const StringName &p_property, const String &p_text) const {
+		LineEdit *edit = Object::cast_to<LineEdit>(find(p_property));
+		REQUIRE(edit);
+		edit->set_text(p_text);
+		edit->emit_signal(SceneStringName(text_changed), p_text);
+	}
+};
+
+// Another value through the control, as the user gives it.
+static void change_control(Control *p_control) {
+	if (CheckBox *check = Object::cast_to<CheckBox>(p_control)) {
+		check->set_pressed(!check->is_pressed());
+	} else if (OptionButton *option = Object::cast_to<OptionButton>(p_control)) {
+		const int index = (option->get_selected() + 1) % option->get_item_count();
+		option->select(index);
+		option->emit_signal(SceneStringName(item_selected), index);
+	} else if (SpinBox *spin = Object::cast_to<SpinBox>(p_control)) {
+		spin->set_value(spin->get_value() < spin->get_max() ? spin->get_value() + 1 : spin->get_min());
+	} else if (LineEdit *edit = Object::cast_to<LineEdit>(p_control)) {
+		edit->set_text(edit->get_text() == ";" ? "|" : ";");
+		edit->emit_signal(SceneStringName(text_changed), edit->get_text());
+	}
+}
+
+TEST_CASE("[Editor][SceneTree][DataSerializeSettingsPopup] A typed separator reaches the options (#868)") {
+	const DataSerializeBackend::Format *csv = DataSerializeBackend::find_format("CSV");
+	if (!csv) {
+		return; // Without the csv module.
+	}
+	SettingsPopupScope scope(*csv);
+	scope.type("separator", ";");
+	scope.press(scope.popup->get_ok_button());
+	CHECK(scope.options->get("separator") == Variant(";"));
+	scope.reopen(*csv);
+	const LineEdit *edit = Object::cast_to<LineEdit>(scope.find("separator"));
+	REQUIRE(edit);
+	CHECK(edit->get_text() == ";");
+}
+
+TEST_CASE("[Editor][SceneTree][DataSerializeSettingsPopup] Every field changed through its control changes the options on OK (#2759)") {
+	for (const DataSerializeBackend::Format &format : DataSerializeBackend::get_formats()) {
+		if (DataSerializeBackend::create_options(format).is_null()) {
+			continue;
+		}
+		CAPTURE(format.name);
+		SettingsPopupScope scope(format);
+		int changed = 0;
+		for (const bool in_mapping : { false, true }) {
+			const Ref<Resource> before = in_mapping ? Ref<Resource>(scope.options->get("mapping")) : scope.options;
+			REQUIRE(before.is_valid());
+			List<PropertyInfo> properties;
+			before->get_property_list(&properties);
+			for (const PropertyInfo &info : properties) {
+				Control *control = info.name == "selection" ? nullptr : scope.find(info.name);
+				if (!control) {
+					continue;
+				}
+				CAPTURE(info.name);
+				const Variant old_value = before->get(info.name);
+				change_control(control);
+				scope.press(scope.popup->get_ok_button());
+				const Ref<Resource> after = in_mapping ? Ref<Resource>(scope.options->get("mapping")) : scope.options;
+				CHECK(after->get(info.name) != old_value);
+				scope.reopen(format);
+				changed++;
+			}
+		}
+		CHECK(changed >= 3); // The three of the mapping are in every format.
+	}
+}
+
+TEST_CASE("[Editor][SceneTree][DataSerializeSettingsPopup] Cancel leaves the options as they were (#2759)") {
+	const DataSerializeBackend::Format *csv = DataSerializeBackend::find_format("CSV");
+	if (!csv) {
+		return; // Without the csv module.
+	}
+	SettingsPopupScope scope(*csv);
+	const Dictionary before = DataTransferMemory::options_to_dict(scope.options);
+	CheckBox *header = Object::cast_to<CheckBox>(scope.find("header"));
+	MenuButton *selection = Object::cast_to<MenuButton>(scope.find("selection"));
+	REQUIRE(header);
+	REQUIRE(selection);
+	const bool was_pressed = header->is_pressed();
+	header->set_pressed(!was_pressed);
+	selection->get_popup()->emit_signal("id_pressed", 0);
+	scope.press(scope.popup->get_cancel_button());
+	CHECK(DataTransferMemory::options_to_dict(scope.options) == before);
+	scope.reopen(*csv);
+	header = Object::cast_to<CheckBox>(scope.find("header"));
+	REQUIRE(header);
+	CHECK(header->is_pressed() == was_pressed);
+}
+
+TEST_CASE("[Editor][SceneTree][DataSerializeSettingsPopup] A refused separator is named and OK waits for another one (#2759)") {
+	const DataSerializeBackend::Format *csv = DataSerializeBackend::find_format("CSV");
+	if (!csv) {
+		return; // Without the csv module.
+	}
+	SettingsPopupScope scope(*csv);
+	ERR_PRINT_OFF;
+	scope.type("separator", ";;");
+	ERR_PRINT_ON;
+	CHECK(scope.popup->get_ok_button()->is_disabled());
+	bool named = false;
+	for (const Variant &node : scope.popup->find_children("*", "Label", true, false)) {
+		const Label *label = Object::cast_to<Label>(node);
+		named = named || (label->is_visible() && label->get_text() == "Separator does not take this value.");
+	}
+	CHECK(named);
+	scope.type("separator", ";");
+	CHECK_FALSE(scope.popup->get_ok_button()->is_disabled());
+	scope.press(scope.popup->get_ok_button());
+	CHECK(scope.options->get("separator") == Variant(";"));
+}
 
 TEST_CASE("[Editor][DataSerializeAsDialog] A format without options has no Settings and passes null (#869 M12)") {
 	DataSerializeBackend::Format fake;

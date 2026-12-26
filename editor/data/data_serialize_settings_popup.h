@@ -51,11 +51,13 @@ class DataSerializeSettingsPopup : public ConfirmationDialog {
 		Object *owner = nullptr; // The options object or its `mapping`.
 		StringName property;
 		Control *control = nullptr;
+		bool refused = false; // The options do not take the value of the control.
 	};
 
 	DataSerializeBackend::Format format;
 	String scope_text;
-	Ref<Resource> custom; // The values of this export; `use_defaults` ticked keeps them but shows the defaults.
+	Ref<Resource> target; // The options of the dialog: they receive the values on OK.
+	Ref<Resource> custom; // A copy of them, which the fields edit; `use_defaults` ticked keeps it but shows the defaults.
 	Ref<Resource> defaults;
 	Ref<Resource> result;
 	String data_path; // The file of the export: Save As... starts next to it.
@@ -83,6 +85,7 @@ class DataSerializeSettingsPopup : public ConfirmationDialog {
 	void _selection_pressed(int p_index);
 	void _defaults_toggled(bool p_on);
 	void _field_changed(const Variant &p_signal_value, int p_index);
+	void _update_refused(); // The error line names a refused value, and OK waits until it is corrected.
 	void _custom_action(const String &p_action);
 	void _save_as_selected(const String &p_path);
 	void _load_selected(const String &p_path);
@@ -101,7 +104,7 @@ public:
 	// taken. A resource of another class changes nothing and gives the message.
 	static Error load_into(const Ref<Resource> &p_custom, const String &p_path, String &r_message);
 
-	// `p_custom` is the working copy of the dialog; it receives the values on OK. `p_use_defaults` is the tick.
+	// `p_custom` are the options of the dialog; they receive the values on OK, Cancel leaves them as they are. `p_use_defaults` is the tick.
 	void popup_for(const DataSerializeBackend::Format &p_format, const Ref<Resource> &p_custom, bool p_use_defaults, const String &p_scope_text, const Vector<String> &p_variables = Vector<String>(), const String &p_data_path = String(), const Ref<Resource> &p_resolved = Ref<Resource>());
 	bool get_use_defaults() const { return use_defaults; }
 

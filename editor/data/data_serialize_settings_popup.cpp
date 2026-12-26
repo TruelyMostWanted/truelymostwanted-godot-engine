@@ -133,6 +133,7 @@ void DataSerializeSettingsPopup::_add_group(const String &p_title, Object *p_obj
 			edit->set_text(String(value).c_escape());
 			DataTransferStyle::apply_input(edit);
 			edit->set_placeholder(info.hint == PROPERTY_HINT_PLACEHOLDER_TEXT ? info.hint_string : String());
+			edit->connect(SceneStringName(text_changed), callable_mp(this, &DataSerializeSettingsPopup::_field_changed).bind(index));
 			control = edit;
 		}
 		control->set_h_size_flags(Control::SIZE_EXPAND_FILL);
@@ -234,6 +235,7 @@ void DataSerializeSettingsPopup::_rebuild() {
 	note_label->set_text(use_defaults ? TTR("The fields show the current Project Settings (Data Files). Untick the box to edit them.") : TTR("The values are remembered for this file and this format. The Project Settings stay as they are."));
 	load_button->set_disabled(use_defaults);
 	save_button->set_disabled(false);
+	_update_refused();
 }
 
 void DataSerializeSettingsPopup::_field_changed(const Variant &, int p_index) {
@@ -242,7 +244,7 @@ void DataSerializeSettingsPopup::_field_changed(const Variant &, int p_index) {
 	if (use_defaults) {
 		return;
 	}
-	const Field &field = fields[p_index];
+	Field &field = fields.write[p_index];
 	Variant value;
 	if (CheckBox *check = Object::cast_to<CheckBox>(field.control)) {
 		value = check->is_pressed();
@@ -256,6 +258,21 @@ void DataSerializeSettingsPopup::_field_changed(const Variant &, int p_index) {
 		value = int64_t(spin->get_value());
 	}
 	field.owner->set(field.property, value);
+	field.refused = field.owner->get(field.property) != value; // The setter keeps the old value then.
+	_update_refused();
+}
+
+void DataSerializeSettingsPopup::_update_refused() {
+	String message;
+	for (const Field &field : fields) {
+		if (field.refused) {
+			message = vformat(TTR("%s does not take this value."), String(field.property).capitalize());
+			break;
+		}
+	}
+	error_label->set_text(message);
+	error_label->set_visible(!message.is_empty());
+	get_ok_button()->set_disabled(!message.is_empty());
 }
 
 void DataSerializeSettingsPopup::_defaults_toggled(bool p_on) {
@@ -287,6 +304,18 @@ Ref<Resource> DataSerializeSettingsPopup::make_saved(const Ref<Resource> &p_show
 	return saved;
 }
 
+// The values of `p_from` as a deep copy, without the fields of the dialog.
+static void _copy_values(const Ref<Resource> &p_from, const Ref<Resource> &p_to) {
+	const Ref<Resource> copy = p_from->duplicate(true);
+	List<PropertyInfo> properties;
+	copy->get_property_list(&properties);
+	for (const PropertyInfo &info : properties) {
+		if ((info.usage & PROPERTY_USAGE_STORAGE) && info.name != "resource_path" && !_is_dialog_field(info.name)) {
+			p_to->set(info.name, copy->get(info.name));
+		}
+	}
+}
+
 Error DataSerializeSettingsPopup::load_into(const Ref<Resource> &p_custom, const String &p_path, String &r_message) {
 	ERR_FAIL_COND_V(p_custom.is_null(), ERR_INVALID_PARAMETER);
 	const Ref<Resource> loaded = ResourceLoader::load(p_path);
@@ -294,14 +323,7 @@ Error DataSerializeSettingsPopup::load_into(const Ref<Resource> &p_custom, const
 		r_message = vformat(TTR("\"%s\" is not a %s resource."), p_path.get_file(), p_custom->get_class());
 		return ERR_INVALID_DATA;
 	}
-	const Ref<Resource> copy = loaded->duplicate(true);
-	List<PropertyInfo> properties;
-	copy->get_property_list(&properties);
-	for (const PropertyInfo &info : properties) {
-		if ((info.usage & PROPERTY_USAGE_STORAGE) && info.name != "resource_path" && !_is_dialog_field(info.name)) {
-			p_custom->set(info.name, copy->get(info.name));
-		}
-	}
+	_copy_values(loaded, p_custom);
 	r_message = String();
 	return OK;
 }
@@ -339,6 +361,9 @@ void DataSerializeSettingsPopup::_custom_action(const String &p_action) {
 }
 
 void DataSerializeSettingsPopup::_confirmed() {
+	if (target.is_valid()) {
+		_copy_values(custom, target);
+	}
 	emit_signal(SNAME("settings_confirmed"), use_defaults);
 }
 
@@ -347,14 +372,13 @@ void DataSerializeSettingsPopup::popup_for(const DataSerializeBackend::Format &p
 	data_path = p_data_path;
 	resolved = p_resolved;
 	variables = p_variables;
-	custom = p_custom;
+	target = p_custom;
+	custom = p_custom.is_valid() ? p_custom->duplicate(true) : Ref<Resource>();
 	defaults = DataSerializeBackend::create_options(p_format);
 	use_defaults = p_use_defaults;
 	scope_text = p_scope_text;
 	set_title(vformat(TTR(U"Settings · %s · %s"), p_format.name, p_scope_text));
 	defaults_check->set_pressed_no_signal(use_defaults);
-	error_label->set_text(String());
-	error_label->set_visible(!error_label->get_text().is_empty());
 	_rebuild();
 	DataTransferStyle::popup_in_editor(this, Size2(560, 0) * EDSCALE);
 }
