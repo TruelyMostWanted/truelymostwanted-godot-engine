@@ -52,16 +52,16 @@
 			The name that [method VideoCommands.find_command] looks for, such as [code]&amp;"skip"[/code]. If empty, the command is found only by its place in the list. Two commands can have the same name; the first one is found.
 		</member>
 		<member name="fade_time" type="float" setter="set_fade_time" getter="get_fade_time" default="-1.0">
-			Seconds for [constant COMMAND_SET_VOLUME] to reach [member volume_db]. [code]0[/code] or less sets it at once.
+			Seconds for [constant COMMAND_SET_VOLUME] to reach [member volume_db]. [code]0[/code] or less sets it at once. A value that is not finite gives [constant ERR_INVALID_PARAMETER].
 		</member>
 		<member name="position" type="float" setter="set_position" getter="get_position" default="0.0">
-			Seconds from the start of the film, for [constant COMMAND_PLAY] and [constant COMMAND_SEEK]. A negative value counts as [code]0[/code]. A value past the end ends the film, as at its end.
+			Seconds from the start of the film, for [constant COMMAND_PLAY] and [constant COMMAND_SEEK]. A negative value counts as [code]0[/code]. A value past the end ends the film, as at its end: the player emits [signal VideoStreamPlayer.finished] or repeats the film, and a playlist goes on. A value that is not finite gives [constant ERR_INVALID_PARAMETER].
 		</member>
 		<member name="speed_scale" type="float" setter="set_speed_scale" getter="get_speed_scale" default="1.0">
 			The speed for [constant COMMAND_SET_SPEED]: [code]1.0[/code] is normal, [code]0.5[/code] is half. [code]0[/code] or less gives [constant ERR_INVALID_PARAMETER]; use [constant COMMAND_PAUSE] for a pause.
 		</member>
 		<member name="stream_path" type="String" setter="set_stream_path" getter="get_stream_path" default="&quot;&quot;">
-			The path of a [VideoStream], for example a [code].webm[/code], an [code].ogv[/code] or the [code].tres[/code] of a [VideoStreamPlaylist], for [constant COMMAND_PLAY] and [constant COMMAND_TRANSITION_TO]. A path that cannot be loaded as a [VideoStream] gives [constant ERR_FILE_NOT_FOUND] and changes nothing.
+			The path of a [VideoStream], for example a [code].webm[/code], an [code].ogv[/code] or the [code].tres[/code] of a [VideoStreamPlaylist], for [constant COMMAND_PLAY] and [constant COMMAND_TRANSITION_TO]. A path that cannot be loaded as a [VideoStream], or a film that cannot be opened, gives [constant ERR_FILE_NOT_FOUND] and changes nothing.
 		</member>
 		<member name="track_index" type="int" setter="set_track_index" getter="get_track_index" default="0">
 			The place of a film in [member VideoStreamPlaylist.streams], from [code]0[/code], for [constant COMMAND_PLAY_TRACK]. An index outside the list gives [constant ERR_INVALID_PARAMETER] and changes nothing.
@@ -70,7 +70,7 @@
 			The path of a [VideoStreamTransition] for [constant COMMAND_TRANSITION_TO]. If empty, the player finds the transition in its lists, as [method VideoStreamPlayer.transition_to] with [code]null[/code]. A path that cannot be loaded gives [constant ERR_FILE_NOT_FOUND] and changes nothing.
 		</member>
 		<member name="volume_db" type="float" setter="set_volume_db" getter="get_volume_db" default="0.0">
-			The target volume of the film sound in dB, for [constant COMMAND_SET_VOLUME]. Values below [code]-80[/code] count as [code]-80[/code].
+			The target volume of the film sound in dB, for [constant COMMAND_SET_VOLUME]. Values below [code]-80[/code], also minus infinity, count as [code]-80[/code]. Plus infinity gives [constant ERR_INVALID_PARAMETER].
 		</member>
 	</members>
 	<constants>

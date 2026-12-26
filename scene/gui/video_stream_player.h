@@ -215,7 +215,8 @@ private:
 	Ref<VideoStreamTransition> _find_transition(const VideoFilm &p_from, const VideoFilm &p_to) const;
 	void _picture_arrived();
 	void _prepare_film(VideoTrack *p_track, double p_step);
-	VideoTrack *_open_film(const VideoFilm &p_film);
+	VideoTrack *_open_film(const VideoFilm &p_film, bool p_is_quiet = false);
+	bool _can_open(const Ref<VideoStream> &p_stream);
 	bool _open_next_film();
 	void _close_playback(VideoTrack *p_track);
 	void _close_track(VideoTrack *p_track);
@@ -252,6 +253,7 @@ private:
 
 	void _set_film_processing(bool p_enabled);
 	void _apply_volume_db(float p_db);
+	void _seek_or_finish(double p_position);
 	void _advance_volume_move(double p_delta);
 	void _end_volume_move();
 

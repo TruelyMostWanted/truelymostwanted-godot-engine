@@ -41,9 +41,9 @@
 			<description>
 				Runs [param command] on this player at once, with the same result as the call it stands for. Returns [constant OK], or an error; then nothing changes, and one message names the reason:
 				- [constant ERR_UNCONFIGURED]: the player is not in the scene tree, [constant VideoCommand.COMMAND_PLAY] or [constant VideoCommand.COMMAND_TOGGLE] has no film to play, or nothing plays for [constant VideoCommand.COMMAND_SEEK].
-				- [constant ERR_FILE_NOT_FOUND]: a path of the command cannot be loaded, or [constant VideoCommand.COMMAND_TRANSITION_TO] has no [member VideoCommand.stream_path], or gets a film that cannot be opened or an empty playlist.
-				- [constant ERR_UNAVAILABLE]: a command for a playlist, but [member stream] is no [VideoStreamPlaylist] or an empty one, or [constant VideoCommand.COMMAND_PLAY] or [constant VideoCommand.COMMAND_TOGGLE] would start an empty playlist.
-				- [constant ERR_INVALID_PARAMETER]: [param command] is [code]null[/code] or unknown, the speed is [code]0[/code] or less, the volume is no number, or the index is outside the playlist.
+				- [constant ERR_FILE_NOT_FOUND]: a path of the command cannot be loaded, or [constant VideoCommand.COMMAND_TRANSITION_TO] has no [member VideoCommand.stream_path], or [constant VideoCommand.COMMAND_PLAY], [constant VideoCommand.COMMAND_TOGGLE] or [constant VideoCommand.COMMAND_TRANSITION_TO] gets a film that cannot be opened, an empty playlist, or one of which no film can be opened.
+				- [constant ERR_UNAVAILABLE]: a command for a playlist, but [member stream] is no [VideoStreamPlaylist] or an empty one. Also [constant VideoCommand.COMMAND_PLAY] with a new film, if a handler of a signal frees the player or takes it out of the scene tree before the film starts; the old film is over then.
+				- [constant ERR_INVALID_PARAMETER]: [param command] is [code]null[/code] or unknown, the speed is [code]0[/code] or less, the volume is no number or [constant @GDScript.INF], the time or the position is not finite, or the index is outside the playlist.
 				[constant VideoCommand.COMMAND_SET_VOLUME] moves [member volume_db] to the new value in [member VideoCommand.fade_time] seconds, evenly in dB and without a click. A new move starts where the volume stands now. Setting [member volume_db] or [member volume], or leaving the scene tree, ends the move. Like a [Tween], it follows [member Node.process_mode]: it waits while the game is paused, unless the player runs in a pause.
 				[codeblocks]
 				[gdscript]
@@ -67,7 +67,7 @@
 			<return type="int" enum="Error" />
 			<param index="0" name="commands" type="VideoCommands" />
 			<description>
-				Runs every command of the list at once, in its order, with [method execute]. If one fails, the others still run. Returns the first error, or [constant OK]. Two playlist commands in a row go two films, as two calls. If a handler of a signal frees the player, the rest of the list does not run: prints an error and returns [constant ERR_UNCONFIGURED].
+				Runs every command of the list at once, in its order, with [method execute]. If one fails, the others still run. Returns the first error, or [constant OK]. Two playlist commands in a row go two films, as two calls. If a handler of a signal frees the player, the rest of the list does not run: prints an error and returns the first error before it, or [constant ERR_UNCONFIGURED] if there is none. In a handler, use [method Node.queue_free] instead of [method Object.free]: then the list runs to its end. A handler that changes the list does not change this run.
 				[code]null[/code] gives [constant ERR_INVALID_PARAMETER]. A [code]null[/code] entry gives an error and is passed over.
 			</description>
 		</method>

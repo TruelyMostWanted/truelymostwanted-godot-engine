@@ -656,7 +656,7 @@ void VideoStreamPlayer::_prepare_film(VideoTrack *p_track, double p_step) {
 }
 
 // Opens a film and decodes its first picture. Returns null and gives an error if that fails.
-VideoStreamPlayer::VideoTrack *VideoStreamPlayer::_open_film(const VideoFilm &p_film) {
+VideoStreamPlayer::VideoTrack *VideoStreamPlayer::_open_film(const VideoFilm &p_film, bool p_is_quiet) {
 	VideoTrack *new_track = memnew(VideoTrack);
 	const VideoFilm film = p_film; // A script of a format may free the original.
 	*static_cast<VideoFilm *>(new_track) = film;
@@ -676,6 +676,9 @@ VideoStreamPlayer::VideoTrack *VideoStreamPlayer::_open_film(const VideoFilm &p_
 	}
 	if (!is_open) {
 		_close_track(new_track);
+		if (p_is_quiet) {
+			return nullptr;
+		}
 		const bool in_list = film.playlist.is_valid();
 		String film_name = VideoStreamTransitions::get_film_path(film.stream);
 		if (film_name.is_empty()) {
@@ -1757,6 +1760,47 @@ static Ref<T> _load_for_command(const String &p_path) {
 	return loaded;
 }
 
+// Whether the film, or one film of the playlist, can play. It prints nothing: a playlist names its broken films when it starts.
+bool VideoStreamPlayer::_can_open(const Ref<VideoStream> &p_stream) {
+	const Ref<VideoStreamPlaylist> playlist = p_stream;
+	const Vector<Ref<VideoStream>> films = playlist.is_valid() ? playlist->get_films() : Vector<Ref<VideoStream>>({ p_stream });
+	for (const Ref<VideoStream> &stream : films) {
+		VideoFilm film;
+		film.stream = stream;
+		VideoTrack *opened_track = _open_film(film, true);
+		if (opened_track != nullptr) {
+			_close_track(opened_track);
+			return true;
+		}
+	}
+	return false;
+}
+
+// For the commands: a position past the end ends the film, as at its end. The formats ignore such a position.
+void VideoStreamPlayer::_seek_or_finish(double p_position) {
+	const ObjectID player_id = get_instance_id();
+	set_stream_position(p_position); // Ends a running change first, so the length is the one of the film that comes in.
+	if (_is_freed(player_id) || !is_playing()) {
+		return;
+	}
+	const double length = get_stream_length();
+	if (length <= 0.0 || p_position < length) {
+		return;
+	}
+	if (track->playlist.is_valid()) {
+		finish_track();
+		return;
+	}
+	if (loop) {
+		set_stream_position(0.0);
+		return;
+	}
+	stop();
+	if (!_is_freed(player_id)) {
+		emit_signal(SceneStringName(finished));
+	}
+}
+
 Error VideoStreamPlayer::execute(const Ref<VideoCommand> &p_command) {
 	ERR_FAIL_COND_V_MSG(p_command.is_null(), ERR_INVALID_PARAMETER, "The video command is null.");
 	const String player_name = get_name();
@@ -1781,17 +1825,24 @@ Error VideoStreamPlayer::execute(const Ref<VideoCommand> &p_command) {
 			ERR_FAIL_COND_V_MSG(new_stream.is_null() && !path.is_empty(), ERR_FILE_NOT_FOUND, vformat("'%s' cannot load '%s'. %s", label, path, unchanged));
 			ERR_FAIL_COND_V_MSG(new_stream.is_null() && get_stream().is_null() && !is_playing(), ERR_UNCONFIGURED, vformat("'%s' needs a stream on the player '%s'.", label, player_name));
 			const Ref<VideoStreamPlaylist> playlist = new_stream.is_valid() ? new_stream : get_stream();
-			const bool starts_list = playlist.is_valid() && (new_stream.is_valid() || !is_playing());
-			ERR_FAIL_COND_V_MSG(starts_list && playlist->get_films().is_empty(), ERR_UNAVAILABLE, vformat("'%s' needs a film in the playlist of the player '%s'.", label, player_name));
+			const bool starts_film = new_stream.is_valid() || !is_playing();
+			ERR_FAIL_COND_V_MSG(starts_film && playlist.is_valid() && playlist->get_films().is_empty(), ERR_FILE_NOT_FOUND, vformat("'%s' needs a film in the playlist of the player '%s'.", label, player_name));
+			const float position = is_play ? held->get_position() : 0.0f;
+			ERR_FAIL_COND_V_MSG(!Math::is_finite(position), ERR_INVALID_PARAMETER, vformat("'%s' needs a finite number as position.", label));
+			if (starts_film) {
+				const Ref<VideoStream> source = new_stream.is_valid() ? new_stream : get_stream();
+				const String film_name = path.is_empty() ? vformat("the stream of the player '%s'", player_name) : vformat("'%s'", path);
+				ERR_FAIL_COND_V_MSG(!_can_open(source), ERR_FILE_NOT_FOUND, vformat("'%s' cannot open %s. %s", label, film_name, unchanged));
+			}
 			const ObjectID player_id = get_instance_id();
 			if (new_stream.is_valid()) {
 				set_stream(new_stream);
 				ERR_FAIL_COND_V_MSG(_is_freed(player_id), ERR_UNAVAILABLE, vformat("'%s' ended early: the player '%s' was freed by a signal.", label, player_name));
+				ERR_FAIL_COND_V_MSG(!is_inside_tree(), ERR_UNAVAILABLE, vformat("'%s' ended early: a signal took the player '%s' out of the scene tree.", label, player_name));
 			}
 			play();
-			const double position = is_play ? MAX(held->get_position(), 0.0f) : 0.0;
-			if (!_is_freed(player_id) && get_stream_position() != position) {
-				set_stream_position(position);
+			if (!_is_freed(player_id) && is_playing() && get_stream_position() != MAX(position, 0.0f)) {
+				_seek_or_finish(MAX(position, 0.0f));
 			}
 			return OK;
 		}
@@ -1831,10 +1882,13 @@ Error VideoStreamPlayer::execute(const Ref<VideoCommand> &p_command) {
 			return OK;
 		}
 		case VideoCommand::COMMAND_SET_VOLUME: {
-			ERR_FAIL_COND_V_MSG(Math::is_nan(held->get_volume_db()), ERR_INVALID_PARAMETER, vformat("'%s' needs a number as volume.", label));
-			const float target_db = MAX(held->get_volume_db(), -80.0f);
+			const float volume_db = held->get_volume_db(); // Minus infinity is silence.
+			ERR_FAIL_COND_V_MSG(Math::is_nan(volume_db) || volume_db == Math::INF, ERR_INVALID_PARAMETER, vformat("'%s' needs a number as volume.", label));
+			ERR_FAIL_COND_V_MSG(!Math::is_finite(held->get_fade_time()), ERR_INVALID_PARAMETER, vformat("'%s' needs a finite number as time.", label));
+			const float target_db = MAX(volume_db, -80.0f);
 			if (held->get_fade_time() > 0.0f) {
-				volume_move.from_db = get_volume_db();
+				const float current_db = Math::linear_to_db(Math::abs(volume)); // A negative volume is as loud as a positive one.
+				volume_move.from_db = Math::is_finite(current_db) ? current_db : -80.0f;
 				volume_move.to_db = target_db;
 				volume_move.duration = held->get_fade_time();
 				volume_move.elapsed = 0.0f;
@@ -1853,7 +1907,8 @@ Error VideoStreamPlayer::execute(const Ref<VideoCommand> &p_command) {
 		}
 		case VideoCommand::COMMAND_SEEK: {
 			ERR_FAIL_COND_V_MSG(!is_playing(), ERR_UNCONFIGURED, vformat("'%s' needs a film that plays on the player '%s'.", label, player_name));
-			set_stream_position(MAX(held->get_position(), 0.0f));
+			ERR_FAIL_COND_V_MSG(!Math::is_finite(held->get_position()), ERR_INVALID_PARAMETER, vformat("'%s' needs a finite number as position.", label));
+			_seek_or_finish(MAX(held->get_position(), 0.0f));
 			return OK;
 		}
 		case VideoCommand::COMMAND_TRANSITION_TO: {
@@ -1872,7 +1927,7 @@ Error VideoStreamPlayer::execute(const Ref<VideoCommand> &p_command) {
 
 Error VideoStreamPlayer::execute_commands(const Ref<VideoCommands> &p_commands) {
 	ERR_FAIL_COND_V_MSG(p_commands.is_null(), ERR_INVALID_PARAMETER, "The VideoCommands resource is null.");
-	const TypedArray<VideoCommand> commands = p_commands->get_commands();
+	const TypedArray<VideoCommand> commands = p_commands->get_commands().duplicate(); // A signal handler may change the list.
 	const String player_name = get_name();
 	const ObjectID player_id = get_instance_id();
 	Error first_error = OK;

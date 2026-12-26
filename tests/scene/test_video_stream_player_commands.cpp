@@ -41,6 +41,8 @@ TEST_FORCE_LINK(test_video_stream_player_commands)
 #include "scene/resources/video_stream_playlist.h"
 #include "scene/resources/video_stream_transitions.h"
 #include "tests/audio_speaker_mixer.h"
+#include "tests/scene/freeable_video_player.h"
+#include "tests/signal_watcher.h"
 
 namespace TestVideoStreamPlayerCommands {
 
@@ -57,7 +59,7 @@ struct ErrorText {
 	Vector<String> texts;
 
 	static void _on_error(void *p_self, const char *p_func, const char *p_file, int p_line, const char *p_error, const char *p_message, bool p_editor_notify, ErrorHandlerType p_type) {
-		static_cast<ErrorText *>(p_self)->texts.push_back(String::utf8(p_message));
+		static_cast<ErrorText *>(p_self)->texts.push_back(String::utf8(p_message && p_message[0] ? p_message : p_error)); // `ERR_PRINT()` has only the first text.
 	}
 
 	// The errors since the last call, one per line.
@@ -89,6 +91,8 @@ class FilmPlayback : public VideoStreamPlayback {
 	double position = 0.0;
 
 public:
+	static constexpr double LENGTH = 100.0;
+
 	virtual void play() override { playing = true; }
 	virtual void stop() override {
 		playing = false;
@@ -97,9 +101,13 @@ public:
 	virtual bool is_playing() const override { return playing; }
 	virtual void set_paused(bool p_paused) override { paused = p_paused; }
 	virtual bool is_paused() const override { return paused; }
-	virtual double get_length() const override { return 100.0; }
+	virtual double get_length() const override { return LENGTH; }
 	virtual double get_playback_position() const override { return position; }
-	virtual void seek(double p_time) override { position = p_time; }
+	virtual void seek(double p_time) override {
+		if (p_time < LENGTH) { // As WebM and Theora, which ignore a time past the end.
+			position = p_time;
+		}
+	}
 	virtual Ref<Texture2D> get_texture() const override { return texture; }
 	virtual int get_channels() const override { return 2; }
 	virtual int get_mix_rate() const override { return AudioServer::get_singleton()->get_mix_rate(); }
@@ -115,16 +123,22 @@ public:
 		}
 	}
 
-	FilmPlayback() {
+	FilmPlayback(bool p_is_broken = false) {
 		tone.resize(2 * 4096);
 		tone.fill(LOUDNESS);
+		if (p_is_broken) {
+			texture.instantiate(); // As a file that is no film: a picture without a size.
+			return;
+		}
 		texture = ImageTexture::create_from_image(Image::create_empty(16, 16, false, Image::FORMAT_RGBA8));
 	}
 };
 
 class Film : public VideoStream {
 public:
-	virtual Ref<VideoStreamPlayback> instantiate_playback() override { return memnew(FilmPlayback); }
+	bool is_broken = false;
+
+	virtual Ref<VideoStreamPlayback> instantiate_playback() override { return memnew(FilmPlayback(is_broken)); }
 };
 
 static Ref<Film> make_film(const String &p_path = String()) {
@@ -325,44 +339,121 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoCommand] REQ-2: A list run
 	CHECK(errors.texts.size() == 1);
 }
 
-static void free_player(bool p_playing, Node *p_player) {
-	memdelete(p_player);
+static void clear_list(bool p_playing, const Ref<VideoCommands> &p_list) {
+	p_list->get_commands().clear();
 }
 
-static void free_player_with_new_film(const Ref<VideoStream> &p_stream, Node *p_player) {
-	memdelete(p_player);
+TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoCommand] REQ-2: A handler that changes the list does not change the run") {
+	Player player(make_film());
+	Ref<VideoCommands> list;
+	list.instantiate();
+	list->set_commands({ make_command(VideoCommand::COMMAND_STOP), make_volume(-6.0f) });
+	player.node->connect("playing_changed", callable_mp_static(&clear_list).bind(list), Object::CONNECT_ONE_SHOT);
+	CHECK(player.node->execute_commands(list) == OK);
+	CHECK(list->get_commands().is_empty());
+	CHECK(player.node->get_volume_db() == doctest::Approx(-6.0));
+}
+
+static FreeableVideoPlayer *freed_player = nullptr;
+
+static void free_player(bool p_playing) {
+	freed_player->free();
+}
+
+static void free_player_with_new_film(const Ref<VideoStream> &p_stream) {
+	freed_player->free();
+}
+
+static void remove_player_with_new_film(const Ref<VideoStream> &p_stream, Node *p_player) {
+	p_player->get_parent()->remove_child(p_player);
 }
 
 TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoCommand] REQ-2: A signal may free the player while its commands run") {
 	const Ref<Film> film = make_film(FILM_PATH);
-	VideoStreamPlayer *player = memnew(VideoStreamPlayer);
+	FreeableVideoPlayer freeable;
+	freed_player = &freeable;
+	VideoStreamPlayer *player = freeable.node;
 	player->set_name("TV");
-	SceneTree::get_singleton()->get_root()->add_child(player);
 	const ObjectID player_id = player->get_instance_id();
 	Ref<VideoCommands> list;
 	list.instantiate();
 	ErrorText errors;
+	// The engine advises against it, by an error of its own that comes first.
+	const auto take_engine_error = [&errors]() {
+		REQUIRE(errors.texts.size() >= 1);
+		CHECK(errors.texts[0].contains(FreeableVideoPlayer::SIGNAL_ERROR));
+		errors.texts.remove_at(0);
+	};
 
 	SUBCASE("The rest of the list does not run") {
 		player->set_stream(film);
 		player->play();
-		player->connect("playing_changed", callable_mp_static(&free_player).bind(player), Object::CONNECT_ONE_SHOT);
+		player->connect("playing_changed", callable_mp_static(&free_player), Object::CONNECT_ONE_SHOT);
 		list->set_commands({ make_command(VideoCommand::COMMAND_STOP), make_volume(-6.0f), make_volume(-3.0f) });
 		CHECK(player->execute_commands(list) == ERR_UNCONFIGURED);
+		take_engine_error();
 		CHECK(errors.take() == "The player 'TV' was freed by a signal of command 1. 2 more did not run.");
 	}
 	SUBCASE("The new film does not play") {
-		player->connect("stream_changed", callable_mp_static(&free_player_with_new_film).bind(player), Object::CONNECT_ONE_SHOT);
+		player->connect("stream_changed", callable_mp_static(&free_player_with_new_film), Object::CONNECT_ONE_SHOT);
 		CHECK(player->execute(make_play(FILM_PATH)) == ERR_UNAVAILABLE);
+		take_engine_error();
 		CHECK(errors.take() == "'Play' ended early: the player 'TV' was freed by a signal.");
 	}
 	SUBCASE("The command that freed it was done") {
 		player->set_stream(film);
-		player->connect("playing_changed", callable_mp_static(&free_player).bind(player), Object::CONNECT_ONE_SHOT);
+		player->connect("playing_changed", callable_mp_static(&free_player), Object::CONNECT_ONE_SHOT);
 		CHECK(player->execute(make_play("", 3.0f)) == OK);
+		take_engine_error();
 		CHECK(errors.texts.is_empty());
 	}
 	CHECK(ObjectDB::get_instance(player_id) == nullptr);
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoCommand] REQ-3: A signal takes the player out of the tree before the new film plays") {
+	const Ref<Film> film = make_film(FILM_PATH);
+	Player player;
+	player.node->connect("stream_changed", callable_mp_static(&remove_player_with_new_film).bind(player.node), Object::CONNECT_ONE_SHOT);
+	ErrorText errors;
+	CHECK(player.node->execute(make_play(FILM_PATH)) == ERR_UNAVAILABLE);
+	CHECK(errors.take() == "'Play' ended early: a signal took the player 'TV' out of the scene tree.");
+	CHECK_FALSE(player.node->is_playing());
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoCommand] REQ-3, REQ-9: A position past the end ends the film, as at its end") {
+	const Ref<Film> film = make_film(FILM_PATH);
+	const float end = FilmPlayback::LENGTH;
+	SUBCASE("A film alone") {
+		for (const Ref<VideoCommand> &command : { make_seek(end), make_seek(end + 50.0f), make_play("", end + 50.0f), make_play(FILM_PATH, end) }) {
+			Player player(film);
+			SIGNAL_WATCH(player.node, "finished");
+			CHECK(player.node->execute(command) == OK);
+			CHECK_FALSE(player.node->is_playing());
+			SIGNAL_CHECK("finished", { {} });
+			process(0.1);
+			SIGNAL_CHECK_FALSE("finished");
+			SIGNAL_UNWATCH(player.node, "finished");
+		}
+	}
+	SUBCASE("A film that repeats") {
+		Player player(film);
+		player.node->set_loop(true);
+		CHECK(player.node->execute(make_seek(end)) == OK);
+		CHECK(player.node->is_playing());
+		CHECK(player.node->get_stream_position() == 0.0);
+	}
+	SUBCASE("A playlist") {
+		Player player(make_playlist(2));
+		SIGNAL_WATCH(player.node, "finished");
+		CHECK(player.node->execute(make_seek(end + 50.0f)) == OK);
+		CHECK(player.node->is_playing());
+		CHECK(player.node->get_current_track_index() == 1);
+		SIGNAL_CHECK_FALSE("finished");
+		CHECK(player.node->execute(make_seek(end + 50.0f)) == OK);
+		CHECK_FALSE(player.node->is_playing());
+		SIGNAL_CHECK("finished", { {} });
+		SIGNAL_UNWATCH(player.node, "finished");
+	}
 }
 
 TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoCommand] REQ-3: Play takes a file or the film that is set, from a position") {
@@ -486,8 +577,8 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoCommand] REQ-8: A playlist
 		CHECK_FALSE(empty.node->is_playing());
 	}
 	for (const VideoCommand::Command command : { VideoCommand::COMMAND_PLAY, VideoCommand::COMMAND_TOGGLE }) {
-		CHECK(empty.run(command) == ERR_UNAVAILABLE);
-		CHECK(errors.take() == vformat("'%s' needs a film in the playlist of the player 'TV'.", VideoCommand::get_command_label(command)));
+		CHECK(empty.run(command) == ERR_FILE_NOT_FOUND);
+		CHECK(errors.take() == vformat("'%s' needs a film in the playlist of the player '%s'.", VideoCommand::get_command_label(command), empty.node->get_name()));
 	}
 }
 
@@ -536,6 +627,30 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoCommand] REQ-10: Set Volum
 	player.node->set_paused(true);
 	process(0.5);
 	CHECK(player.node->get_volume_db() == doctest::Approx(-40.0));
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoCommand] REQ-9, REQ-10: A volume, a time or a position that is not finite changes nothing") {
+	Player player(make_film(FILM_PATH));
+	const String before = player.get_state();
+	const float inf = Math::INF;
+	const float nan = Math::NaN;
+	ErrorText errors;
+	for (const Ref<VideoCommand> &command : { make_volume(inf), make_volume(nan), make_volume(-6.0f, inf), make_volume(-6.0f, nan), make_seek(inf), make_seek(nan), make_play(FILM_PATH, inf) }) {
+		CHECK(player.node->execute(command) == ERR_INVALID_PARAMETER);
+		CHECK(errors.texts.size() == 1);
+		errors.texts.clear();
+		CHECK(player.get_state() == before);
+	}
+
+	CHECK(player.node->execute(make_volume(-inf)) == OK); // Silence.
+	CHECK(player.node->get_volume_db() == doctest::Approx(-80.0));
+
+	// A negative volume turns the wave around and is as loud as the positive one.
+	player.node->set_volume(-1.0f);
+	CHECK(player.node->execute(make_volume(-20.0f, 1.0f)) == OK);
+	process(0.5);
+	CHECK(player.node->get_volume_db() == doctest::Approx(-10.0));
+	CHECK(errors.texts.is_empty());
 }
 
 TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoCommand] REQ-11: A new move starts where the old one stands") {
@@ -682,6 +797,23 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoCommand] REQ-15: A bad fil
 	}
 
 	// A file that loads but holds no film to show.
+	const Ref<Film> broken_film = make_film("res://video_commands/text.ogv");
+	broken_film->is_broken = true;
+	const Ref<VideoStreamPlaylist> broken_list = make_playlist(0);
+	broken_list->add_stream(broken_film);
+	broken_list->set_path("res://video_commands/broken_list.tres");
+	for (const String &path : { broken_film->get_path(), broken_list->get_path() }) {
+		CHECK(player.node->execute(make_play(path)) == ERR_FILE_NOT_FOUND);
+		CHECK(errors.take() == vformat("'Play' cannot open '%s'. The film goes on.", path));
+		CHECK(player.node->get_stream() == old_film);
+		CHECK(player.get_state() == before);
+	}
+	{
+		Player stopped;
+		stopped.node->set_stream(broken_film);
+		CHECK(stopped.run(VideoCommand::COMMAND_TOGGLE) == ERR_FILE_NOT_FOUND);
+		CHECK(errors.take() == vformat("'Toggle' cannot open the stream of the player '%s'. Nothing was changed.", stopped.node->get_name()));
+	}
 	const Ref<VideoStreamPlaylist> no_films = make_playlist(0);
 	no_films->set_path("res://video_commands/no_films.tres");
 	CHECK(player.node->execute(make_change(no_films->get_path())) == ERR_FILE_NOT_FOUND);
