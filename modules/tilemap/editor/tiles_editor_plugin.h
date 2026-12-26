@@ -167,6 +167,7 @@ class EditorInspectorPluginTileMapCells : public EditorInspectorPlugin {
 
 public:
 	virtual bool can_handle(Object *p_object) override;
+	virtual void parse_begin(Object *p_object) override;
 	virtual bool parse_property(Object *p_object, const Variant::Type p_type, const String &p_path, const PropertyHint p_hint, const String &p_hint_text, const BitField<PropertyUsageFlags> p_usage, const bool p_wide = false) override;
 
 	EditorInspectorPluginTileMapCells();
@@ -202,6 +203,7 @@ public:
 	virtual void forward_canvas_draw_over_viewport(Control *p_overlay) override;
 
 	bool is_editor_visible() const;
+	void select_cells(const TypedArray<Vector2i> &p_cells, ObjectID p_layer_id);
 
 	TileMapEditorPlugin();
 	~TileMapEditorPlugin();

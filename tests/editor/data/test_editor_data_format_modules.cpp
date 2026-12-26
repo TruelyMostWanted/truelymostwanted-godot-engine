@@ -44,6 +44,13 @@ TEST_FORCE_LINK(test_editor_data_format_modules)
 #ifdef MODULE_BINARY_LAYOUT_ENABLED
 #include "modules/binary_layout/binary_layout.h"
 #endif
+#ifdef MODULE_PARQUET_ENABLED
+#include "core/io/resource_loader.h"
+#include "editor/data/editor_data_document.h"
+
+#include "modules/parquet/editor/parquet_table_file.h"
+#include "modules/parquet/parquet_options.h"
+#endif
 
 namespace TestEditorDataFormatModules {
 
@@ -690,6 +697,7 @@ TEST_CASE("[EditorDataFormat][Binary] A binary file is written and read with its
 	REQUIRE(format.is_valid());
 	CHECK(format->handles_file("res://a.bin"));
 	CHECK(format->get_layout_class() == StringName("BinaryLayout"));
+	CHECK_FALSE(format->has_text());
 	CHECK(format->get_tree_from_text("a").get_type() == Variant::NIL);
 	ERR_PRINT_OFF;
 	CHECK(format->read_file("user://editor_format_modules_none.bin")->get_error() == ERR_UNCONFIGURED);
@@ -718,6 +726,92 @@ TEST_CASE("[EditorDataFormat][Binary] A binary file is written and read with its
 	DirAccess::remove_absolute(path);
 }
 #endif // MODULE_BINARY_LAYOUT_ENABLED
+
+#ifdef MODULE_PARQUET_ENABLED
+TEST_CASE("[EditorDataFormat][Parquet] A Parquet file is written and read without a layout and has no text") {
+	const Ref<EditorDataFormat> format = get_format("Parquet");
+	REQUIRE(format.is_valid());
+	CHECK(format->handles_file("res://a.parquet"));
+	CHECK(format->handles_file("res://a.PARQUET"));
+	CHECK_FALSE(format->nests());
+	CHECK_FALSE(format->has_text());
+	CHECK(format->get_layout_class() == StringName());
+	CHECK(format->get_tree_from_text("a").get_type() == Variant::NIL);
+	CHECK(format->edit_text("a", EditorDataFormat::make_edit(EditorDataFormat::ACTION_REMOVE, missing_path()))->get_error() == ERR_UNAVAILABLE);
+
+	const Ref<ParquetOptions> options = format->create_options();
+	REQUIRE(options.is_valid());
+	CHECK(options != format->create_options());
+
+	Array records;
+	Dictionary record;
+	record["hp"] = 12;
+	record["name"] = "knight";
+	records.push_back(record);
+	const String path = "user://editor_format_modules_test.parquet";
+	SUBCASE("With the Project Settings") {
+		const Ref<DataResult> write = format->write_file(path, records);
+		REQUIRE(write.is_valid());
+		CHECK(write->get_error() == OK);
+	}
+	SUBCASE("With options") {
+		options->set_compression(ParquetOptions::COMPRESSION_NONE);
+		const Ref<DataResult> write = format->write_file(path, records, options);
+		REQUIRE(write.is_valid());
+		CHECK(write->get_error() == OK);
+	}
+	const Ref<DataResult> read = format->read_file(path);
+	REQUIRE(read.is_valid());
+	REQUIRE(read->get_error() == OK);
+	const Array back = read->get_value();
+	REQUIRE(back.size() == 1);
+	CHECK(Dictionary(back[0])["hp"] == Variant(12));
+	CHECK(Dictionary(back[0])["name"] == Variant("knight"));
+	CHECK(Array(format->get_tree(path)).size() == 1);
+	DirAccess::remove_absolute(path);
+
+	const Ref<DataResult> missing = format->read_file(path);
+	REQUIRE(missing.is_valid());
+	CHECK(missing->get_error() != OK);
+	CHECK(format->get_tree(path).get_type() == Variant::NIL);
+}
+
+TEST_CASE("[EditorDataFormat][Parquet] Loading a Parquet file reads no records and gives no document") {
+	// Not a Parquet file inside: the loader must not look at the bytes.
+	const String path = "user://editor_format_modules_file.parquet";
+	{
+		const Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("12345");
+	}
+	Ref<ResourceFormatLoaderParquetTableFile> loader;
+	loader.instantiate();
+	CHECK(loader->recognize_path(path));
+	CHECK_FALSE(loader->recognize_path("user://editor_format_modules_file.bin"));
+	CHECK(loader->get_resource_type(path) == "ParquetTableFile");
+	CHECK(loader->get_resource_type("user://a.json") == "");
+	CHECK(loader->get_resource_uid(path) == ResourceUID::INVALID_ID);
+
+	Error error = FAILED;
+	const Ref<ParquetTableFile> table_file = loader->load(path, path, &error);
+	CHECK(error == OK);
+	REQUIRE(table_file.is_valid());
+	CHECK(table_file->get_path() == path);
+	CHECK(table_file->get_file_size() == 5);
+	CHECK(EditorDataDocument::get_format_of(table_file).is_null());
+	CHECK_FALSE(EditorDataDocument::is_data_file(table_file));
+	CHECK_FALSE(EditorDataDocument::is_supported(table_file));
+	CHECK(EditorDataDocument::get_for(table_file).is_null());
+
+	// The export takes every resource that is no `TextFile`: the type of the file decides (REQ-22).
+	CHECK(ResourceLoader::get_resource_type(path) == "ParquetTableFile");
+
+	DirAccess::remove_absolute(path);
+	CHECK(table_file->get_file_size() == 0);
+	CHECK(loader->load(path, path, &error).is_null());
+	CHECK(error == ERR_FILE_NOT_FOUND);
+}
+#endif // MODULE_PARQUET_ENABLED
 
 TEST_CASE("[EditorDataFormat][GDTable] A table file round trips as a list of records") {
 	const Ref<EditorDataFormat> format = get_format("GDTable");

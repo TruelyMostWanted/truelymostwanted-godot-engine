@@ -38,6 +38,7 @@
 #include "editor/scene/group_settings_editor.h"
 #include "editor/settings/action_map_editor.h"
 #include "editor/settings/cheat_codes_settings_editor.h"
+#include "editor/settings/color_tokens_editor.h"
 #include "editor/settings/editor_autoload_settings.h"
 #include "editor/settings/localization_settings_editor.h"
 #include "editor/settings/preloads_settings_editor.h"
@@ -74,6 +75,7 @@ class ProjectSettingsEditor : public AcceptDialog {
 	GroupSettingsEditor *group_settings = nullptr;
 	CheatCodesSettingsEditor *cheat_codes_editor = nullptr; // Truely (#647).
 	PreloadsSettingsEditor *preloads_editor = nullptr; // Truely (#757).
+	ColorTokensEditor *color_tokens_editor = nullptr; // Truely (#938).
 	TabContainer *addons_container = nullptr;
 	EditorPluginSettings *plugin_settings = nullptr;
 	ProjectSettingsGDExtension *gdextension_settings = nullptr;

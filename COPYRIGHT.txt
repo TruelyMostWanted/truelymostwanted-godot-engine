@@ -411,6 +411,17 @@ Comment: OggVorbis
 Copyright: 2002-2020, Xiph.org Foundation
 License: BSD-3-clause
 
+Files: thirdparty/libvpx/*
+Comment: WebM VP8 and VP9 codec
+Copyright: 2010, The WebM Project authors
+License: BSD-3-clause
+
+Files: thirdparty/libvpx/third_party/libwebm/*
+ thirdparty/libsimplewebm/libwebm/*
+Comment: WebM file writer and reader
+Copyright: 2010, Google Inc.
+License: BSD-3-clause
+
 Files: thirdparty/libwebp/*
 Comment: WebP codec
 Copyright: 2010, Google Inc.

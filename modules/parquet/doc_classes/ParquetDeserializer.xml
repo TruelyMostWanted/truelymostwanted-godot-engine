@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ParquetDeserializer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Reads a Parquet file into objects, records or a table.
+	</brief_description>
+	<description>
+		Reads a whole [url=https://parquet.apache.org/]Apache Parquet[/url] file, or the columns you name, into one value. To read record by record, or one column alone, take [ParquetReader].
+		All calls are static. You say what you want to get: a script class, the name of a class, a typed [Array] or [Dictionary], or a [DataTable]. Without a type you get a list of [Dictionary], one per record. The [code]_into[/code] calls fill a list, [Dictionary], table or object you already have.
+		- Columns find their variable in any name case: [code]item_name[/code], [code]itemName[/code] and [code]ItemName[/code] are the same.
+		- A missing value keeps the default of the class. In a [Dictionary] the name is not there, in a [DataTable] the cell is absent.
+		- A column without a variable is skipped. A variable without a column keeps its default.
+		- Columns such as [code]reward.gold[/code] become an object or a [Dictionary] inside the record. A [DataTable] keeps them as columns.
+		- A [Dictionary] takes its keys from the column of [member ParquetOptions.key], else from a column [code skip-lint]key[/code].
+		- A typed [Array] of simple values reads the column [code skip-lint]value[/code].
+		- A [DataTable] gets the columns of the file. A column it already has keeps its type, the values are converted.
+		It reads every file that [ParquetSerializer] and [ParquetWriter] write. Another file opens too if it uses only the same types, encodings and compressions.
+		When a file cannot be read, the target stays as it was and the message says why:
+		- [constant @GlobalScope.ERR_FILE_NOT_FOUND]: the file does not exist.
+		- [constant @GlobalScope.ERR_FILE_UNRECOGNIZED]: it is no Parquet file.
+		- [constant @GlobalScope.ERR_FILE_CORRUPT]: it is cut or broken.
+		- [constant @GlobalScope.ERR_UNAVAILABLE]: a column is nested, or uses a type, compression or encoding the engine does not read. The message names it. Read the others with [member ParquetOptions.columns].
+		- [constant @GlobalScope.ERR_INVALID_DATA]: a value does not fit its variable. The message names record and column.
+		- [constant @GlobalScope.ERR_OUT_OF_MEMORY]: the list of columns, a page or its list of different values takes more than 64 MiB, or the values do not fit into memory.
+		- [constant @GlobalScope.ERR_DOES_NOT_EXIST]: [member ParquetOptions.columns] names a column the file does not have.
+		[b]Threads:[/b] [method request_deserialize_from_file_into] can only be called on the main thread. It reads on a worker thread and builds the objects on the main thread, see [member ParquetOptions.build_on_worker]. On the web it reads in small steps.
+		[codeblocks]
+		[gdscript]
+		var drops: Array[DroppedItem] = []
+		ParquetDeserializer.deserialize_from_file_into("user://drops.parquet", drops)
+		[/gdscript]
+		[csharp]
+		var drops = new Godot.Collections.Array&lt;DroppedItem&gt;();
+		ParquetDeserializer.DeserializeFromFileInto(path: "user://drops.parquet", target: Variant.From(from: drops));
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="deserialize" qualifiers="static">
+			<return type="Variant" />
+			<param index="0" name="bytes" type="PackedByteArray" />
+			<param index="1" name="type" type="Variant" default="null" />
+			<param index="2" name="options" type="ParquetOptions" default="null" />
+			<description>
+				Returns the records in [param bytes] as [param type]. A class gives one object and wants exactly one record. On invalid input: prints the error and returns [code]null[/code].
+			</description>
+		</method>
+		<method name="deserialize_from_file" qualifiers="static">
+			<return type="Variant" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="type" type="Variant" default="null" />
+			<param index="2" name="options" type="ParquetOptions" default="null" />
+			<description>
+				Like [method deserialize], from a file. On invalid input: prints the error and returns [code]null[/code].
+			</description>
+		</method>
+		<method name="deserialize_from_file_into" qualifiers="static">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="ParquetOptions" default="null" />
+			<description>
+				Fills [param target] from a file: a list, a [Dictionary], a [DataTable] or one object. What was in a list, [Dictionary] or table before is replaced. A list without a type gets a [Dictionary] per record. Returns [constant @GlobalScope.OK]. On invalid input: prints and returns the error, [param target] stays as it was.
+			</description>
+		</method>
+		<method name="deserialize_into" qualifiers="static">
+			<return type="int" enum="Error" />
+			<param index="0" name="bytes" type="PackedByteArray" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="ParquetOptions" default="null" />
+			<description>
+				Like [method deserialize_from_file_into], from bytes. On invalid input: prints and returns the error, [param target] stays as it was.
+			</description>
+		</method>
+		<method name="request_deserialize_from_file_into" qualifiers="static">
+			<return type="LoadRequest" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="ParquetOptions" default="null" />
+			<description>
+				Like [method deserialize_from_file_into], in the background. Returns a running [LoadRequest] with progress and [method LoadRequest.cancel]. The target is filled in the last step. Two requests for the same file run one after the other. On invalid input: the request fails, [method LoadRequest.get_result] has the reason, [param target] stays as it was.
+			</description>
+		</method>
+		<method name="try_deserialize" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="bytes" type="PackedByteArray" />
+			<param index="1" name="type" type="Variant" default="null" />
+			<param index="2" name="options" type="ParquetOptions" default="null" />
+			<description>
+				Like [method deserialize], returns a [DataResult] with the value. On invalid input: prints nothing, the result has the error.
+			</description>
+		</method>
+		<method name="try_deserialize_from_file" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="type" type="Variant" default="null" />
+			<param index="2" name="options" type="ParquetOptions" default="null" />
+			<description>
+				Like [method deserialize_from_file], returns a [DataResult] with the value. On invalid input: prints nothing, the result has the error.
+			</description>
+		</method>
+		<method name="try_deserialize_from_file_into" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="ParquetOptions" default="null" />
+			<description>
+				Like [method deserialize_from_file_into], returns a [DataResult]. On invalid input: prints nothing, the result has the error.
+			</description>
+		</method>
+		<method name="try_deserialize_into" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="bytes" type="PackedByteArray" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="ParquetOptions" default="null" />
+			<description>
+				Like [method deserialize_into], returns a [DataResult]. On invalid input: prints nothing, the result has the error.
+			</description>
+		</method>
+	</methods>
+</class>

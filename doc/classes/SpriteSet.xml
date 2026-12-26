@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SpriteSet" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		The list of what a [SpriteLayer] can draw.
+	</brief_description>
+	<description>
+		A person, an elephant, a mouse: every figure is one [SpriteSetEntry]. It works like a [TileSet], but without a grid, so each entry keeps its own size.
+		Placed sprites remember the number of their entry. So an entry can get another image, name or size at any time, and all its sprites follow. Several layers can share one [SpriteSet].
+		[codeblocks]
+		[gdscript]
+		var tree := SpriteSetEntry.new()
+		tree.resource_name = "tree"
+		tree.texture = preload("res://tree.png")
+
+		var sprites := SpriteSet.new()
+		var tree_id := sprites.add_entry(tree)
+		print(sprites.find_entry("tree") == tree_id) # Prints true
+		[/gdscript]
+		[csharp]
+		var tree = new SpriteSetEntry();
+		tree.ResourceName = "tree";
+		tree.Texture = GD.Load&lt;Texture2D&gt;("res://tree.png");
+
+		var sprites = new SpriteSet();
+		int treeId = sprites.AddEntry(tree);
+		GD.Print(sprites.FindEntry("tree") == treeId); // Prints True
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] [signal Resource.changed] is emitted when an entry is added, removed or changed. While a layer shows the list, change it only on the main thread.
+	</description>
+	<tutorials>
+		<link title="Free Sprites">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Free-Sprites</link>
+	</tutorials>
+	<methods>
+		<method name="add_entry">
+			<return type="int" />
+			<param index="0" name="entry" type="SpriteSetEntry" />
+			<param index="1" name="id" type="int" default="-1" />
+			<description>
+				Adds an entry and returns its number. With [code]-1[/code] it gets a new number, above all that this list has ever used, also after saving and loading. To bring a removed entry back, pass its old number as [param id].
+				Returns [code]-1[/code] with an error if [param entry] is [code]null[/code] or the number is taken.
+			</description>
+		</method>
+		<method name="find_entry" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="name" type="String" />
+			<description>
+				Returns the number of the entry with this [member Resource.resource_name], or [code]-1[/code] if there is none. If two have the same name, it is the lower number.
+			</description>
+		</method>
+		<method name="get_entry" qualifiers="const">
+			<return type="SpriteSetEntry" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Returns an entry, or [code]null[/code] if there is none with this number.
+			</description>
+		</method>
+		<method name="get_entry_ids" qualifiers="const">
+			<return type="PackedInt32Array" />
+			<description>
+				Returns all numbers, the smallest first.
+			</description>
+		</method>
+		<method name="has_entry" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Returns [code]true[/code] if there is an entry with this number.
+			</description>
+		</method>
+		<method name="remove_entry">
+			<return type="void" />
+			<param index="0" name="id" type="int" />
+			<description>
+				Removes an entry. Sprites that use it stay in their list and are not drawn. An unknown number changes nothing, with an error.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="entries" type="Dictionary[int, SpriteSetEntry]" setter="set_entries" getter="get_entries" default="{}">
+			All entries by their number. The getter returns a copy, so assign the dictionary again after a change. A negative number or an empty entry is refused with an error, and nothing changes.
+		</member>
+	</members>
+</class>

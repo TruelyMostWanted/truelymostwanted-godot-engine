@@ -231,6 +231,27 @@ int64_t BinaryLayout::get_record_size() const {
 	return int64_t(record_size);
 }
 
+void BinaryLayout::set_order(StorageOrder p_order) {
+	ERR_FAIL_COND_MSG(p_order != ORDER_RECORDS && p_order != ORDER_FIELDS, vformat("BinaryLayout.order: %d is no order.", int(p_order)));
+	order = p_order;
+	emit_changed();
+	notify_property_list_changed(); // `records_per_block` is gray in record order.
+}
+
+BinaryLayout::StorageOrder BinaryLayout::get_order() const {
+	return StorageOrder(order);
+}
+
+void BinaryLayout::set_records_per_block(int p_count) {
+	ERR_FAIL_COND_MSG(p_count < 1 || p_count > MAX_RECORDS_PER_BLOCK, vformat("BinaryLayout.records_per_block: %d is not 1 to %d.", p_count, MAX_RECORDS_PER_BLOCK));
+	records_per_block = p_count;
+	emit_changed();
+}
+
+int BinaryLayout::get_records_per_block() const {
+	return records_per_block;
+}
+
 void BinaryLayout::set_truncate(bool p_truncate) {
 	truncate = p_truncate;
 	emit_changed();
@@ -306,6 +327,8 @@ Ref<BinaryLayout> BinaryLayout::duplicate_for_request() const {
 	copy->fields = fields;
 	copy->record_size = record_size;
 	copy->truncate = truncate;
+	copy->order = order;
+	copy->records_per_block = records_per_block;
 	for (const Variant &key : inner_layouts.get_key_list()) {
 		const Ref<BinaryLayout> inner = inner_layouts[key];
 		if (inner.is_valid()) {
@@ -394,6 +417,12 @@ void BinaryLayout::_get_property_list(List<PropertyInfo> *p_list) const {
 		p_list->push_back(PropertyInfo(Variant::STRING_NAME, vformat("field_%d/name", i)));
 		p_list->push_back(PropertyInfo(Variant::INT, vformat("field_%d/kind", i), PROPERTY_HINT_ENUM, "Int8,Int16,Int32,Int64,UInt8,UInt16,UInt32,UInt64,Float32,Float64,Bool,Text,Vector2,Vector3,Color,Object"));
 		p_list->push_back(PropertyInfo(Variant::INT, vformat("field_%d/size", i), PROPERTY_HINT_RANGE, vformat("1,%d,1,suffix:B", MAX_TEXT_SIZE), fields[i].kind == FIELD_TEXT ? PROPERTY_USAGE_DEFAULT : PROPERTY_USAGE_STORAGE | PROPERTY_USAGE_READ_ONLY));
+	}
+}
+
+void BinaryLayout::_validate_property(PropertyInfo &p_property) const {
+	if (order == ORDER_RECORDS && p_property.name == "records_per_block") {
+		p_property.usage |= PROPERTY_USAGE_READ_ONLY; // Gray, but still saved.
 	}
 }
 
@@ -649,6 +678,10 @@ void BinaryLayout::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("find_field", "name"), &BinaryLayout::find_field);
 	ClassDB::bind_method(D_METHOD("set_text_size", "name", "bytes"), &BinaryLayout::set_text_size);
 	ClassDB::bind_method(D_METHOD("get_record_size"), &BinaryLayout::get_record_size);
+	ClassDB::bind_method(D_METHOD("set_order", "order"), &BinaryLayout::set_order);
+	ClassDB::bind_method(D_METHOD("get_order"), &BinaryLayout::get_order);
+	ClassDB::bind_method(D_METHOD("set_records_per_block", "count"), &BinaryLayout::set_records_per_block);
+	ClassDB::bind_method(D_METHOD("get_records_per_block"), &BinaryLayout::get_records_per_block);
 	ClassDB::bind_method(D_METHOD("set_truncate", "truncate"), &BinaryLayout::set_truncate);
 	ClassDB::bind_method(D_METHOD("is_truncate"), &BinaryLayout::is_truncate);
 	ClassDB::bind_method(D_METHOD("set_inner_layouts", "inner_layouts"), &BinaryLayout::set_inner_layouts);
@@ -656,6 +689,8 @@ void BinaryLayout::_bind_methods() {
 	ClassDB::bind_static_method("BinaryLayout", D_METHOD("create_from_class", "type", "options"), &BinaryLayout::create_from_class, DEFVAL(Ref<DataMapperOptions>()));
 	ClassDB::bind_static_method("BinaryLayout", D_METHOD("create_from_data_layout", "layout"), &BinaryLayout::create_from_data_layout);
 
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "order", PROPERTY_HINT_ENUM, "Records,Fields"), "set_order", "get_order");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "records_per_block", PROPERTY_HINT_RANGE, vformat("1,%d,1", MAX_RECORDS_PER_BLOCK)), "set_records_per_block", "get_records_per_block");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "truncate"), "set_truncate", "is_truncate");
 	ADD_PROPERTY(PropertyInfo(Variant::DICTIONARY, "inner_layouts", PROPERTY_HINT_DICTIONARY_TYPE, "StringName;BinaryLayout"), "set_inner_layouts", "get_inner_layouts");
 	ADD_ARRAY_COUNT("Fields", "field_count", "set_field_count", "get_field_count", "field_");
@@ -676,6 +711,8 @@ void BinaryLayout::_bind_methods() {
 	BIND_ENUM_CONSTANT(FIELD_VECTOR3);
 	BIND_ENUM_CONSTANT(FIELD_COLOR);
 	BIND_ENUM_CONSTANT(FIELD_OBJECT);
+	BIND_ENUM_CONSTANT(ORDER_RECORDS);
+	BIND_ENUM_CONSTANT(ORDER_FIELDS);
 	BIND_CONSTANT(DEFAULT_TEXT_SIZE);
 }
 

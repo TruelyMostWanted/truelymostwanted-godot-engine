@@ -50,6 +50,13 @@
 #include "editor/data/editor_data_format.h"
 #include "editor/data/editor_data_formats.h"
 
+#include "modules/modules_enabled.gen.h" // For parquet.
+
+#ifdef MODULE_PARQUET_ENABLED
+#include "modules/parquet/parquet_reader.h"
+#include "modules/parquet/parquet_writer.h"
+#endif
+
 static int64_t _file_data_table_cell_key(int p_row, int p_column) {
 	return ((int64_t)p_row << 32) | (uint32_t)p_column;
 }
@@ -1438,6 +1445,401 @@ void FileDataTable::use_table(const Ref<DataTable> &p_table) {
 	origin.clear(); // A page of a view has no rows of a file: nothing follows its rows.
 }
 
+// The changes of a Parquet file (#2227): the view keeps them, a job writes them or counts values.
+
+struct FileDataTableJob {
+#ifdef MODULE_PARQUET_ENABLED
+	struct Column {
+		String name;
+		int32_t id = 0;
+		Variant::Type type = Variant::NIL;
+	};
+	Ref<ParquetReader> reader;
+	Ref<ParquetWriter> writer; // Null: the job only counts.
+	LocalVector<Column> columns;
+	LocalVector<Variant> cells;
+#endif
+	bool write = false;
+	LocalVector<int32_t> order;
+	uint32_t next = 0;
+	// Its own outcome: a call that is refused meanwhile sets only last_error.
+	Error error = OK;
+	String message;
+
+	void fail(Error p_error, const String &p_message) {
+		error = p_error;
+		message = p_message;
+	}
+};
+
+Error FileDataTable::_fail(Error p_error, const String &p_message) {
+	last_error = p_error;
+	last_error_message = p_message;
+	return p_error;
+}
+
+void FileDataTable::_note_view_file() {
+	view_time = FileAccess::get_modified_time(view->get_path());
+	view_size = FileAccess::get_size(view->get_path());
+}
+
+bool FileDataTable::_is_view_file_changed() const {
+	const String file = view->get_path();
+	return !FileAccess::exists(file) || FileAccess::get_modified_time(file) != view_time || uint64_t(FileAccess::get_size(file)) != view_size;
+}
+
+bool FileDataTable::is_view_column_type(Variant::Type p_type) {
+	return p_type == Variant::BOOL || p_type == Variant::INT || p_type == Variant::FLOAT || p_type == Variant::STRING || p_type == Variant::PACKED_BYTE_ARRAY;
+}
+
+String FileDataTable::get_view_file_error(const String &p_path, int64_t p_first, int p_count) {
+#ifdef MODULE_PARQUET_ENABLED
+	const Ref<ParquetReader> reader = ParquetReader::open(p_path);
+	if (reader->is_open()) {
+		reader->leave_out_unreadable_columns();
+		if (p_first > 0) {
+			reader->seek_record(p_first);
+		}
+		LocalVector<Variant> cells;
+		for (int i = 0; i < p_count && reader->read_cells(cells); i++) {
+		}
+	}
+	const Ref<DataResult> result = reader->get_result();
+	return result->is_ok() ? String() : result->get_error_message().trim_prefix(vformat("Reading \"%s\": ", p_path));
+#else
+	return TTR("this engine was built without Parquet.");
+#endif
+}
+
+Error FileDataTable::use_view(const Ref<DataTableView> &p_view) {
+	ERR_FAIL_COND_V(p_view.is_null() || p_view->get_table().is_null(), ERR_INVALID_PARAMETER);
+	cancel_job();
+	take_last_error();
+	if (table != p_view->get_table()) {
+		use_table(p_view->get_table());
+	}
+	view = p_view;
+#ifdef MODULE_PARQUET_ENABLED
+	const String file = view->get_path();
+	if (!file.has_extension("parquet")) {
+		return _fail(ERR_UNAVAILABLE, vformat(TTR("\"%s\" can only be looked at."), file.get_file()));
+	}
+	_note_view_file();
+	const Ref<ParquetReader> reader = ParquetReader::open(file);
+	if (!reader->is_open()) {
+		return _fail(reader->get_result()->get_error(), reader->get_result()->get_error_message());
+	}
+	const TypedArray<DataLayoutColumn> file_columns = reader->get_columns();
+	HashSet<StringName> names;
+	for (int i = 0; i < file_columns.size(); i++) {
+		const StringName name = Ref<DataLayoutColumn>(file_columns[i])->get_name();
+		const String issue = reader->get_column_issue(i);
+		if (!issue.is_empty()) {
+			return _fail(ERR_UNAVAILABLE, vformat(TTR("View only: the %s, which the engine cannot read. Saving would lose this column."), issue.trim_suffix(".")));
+		}
+		if (names.has(name)) {
+			return _fail(ERR_UNAVAILABLE, vformat(TTR("View only: two columns have the name \"%s\". Saving would lose one of them."), name));
+		}
+		names.insert(name);
+	}
+	const Error err = view->set_keep_changes(true);
+	return err == OK ? OK : _fail(err, vformat(TTR("\"%s\" can only be looked at."), file.get_file()));
+#else
+	return _fail(ERR_UNAVAILABLE, TTR("This engine was built without Parquet."));
+#endif
+}
+
+void FileDataTable::move_view_file(const String &p_path) {
+	ERR_FAIL_COND(view.is_null());
+	cancel_job();
+	view->move_file(p_path, view_time, int64_t(view_size));
+}
+
+Array FileDataTable::get_column_state() const {
+	Array state;
+	if (view.is_valid()) {
+		for (const ChangedColumn &column : view->get_changed_columns()) {
+			state.push_back(Array({ column.name, column.id, int(column.value_type) }));
+		}
+	}
+	return state;
+}
+
+Error FileDataTable::set_column_state(const Array &p_state) {
+	ERR_FAIL_COND_V(view.is_null(), ERR_UNCONFIGURED);
+	take_last_error();
+	if (p_state.is_empty()) {
+		return _fail(ERR_INVALID_PARAMETER, TTR("A table needs a column."));
+	}
+	LocalVector<ChangedColumn> columns;
+	for (const Variant &entry : p_state) {
+		const Array values = entry;
+		ERR_FAIL_COND_V(values.size() != 3, ERR_INVALID_PARAMETER);
+		const Variant::Type type = Variant::Type(int(values[2]));
+		if (!is_view_column_type(type)) {
+			return _fail(ERR_INVALID_PARAMETER, vformat(TTR("A Parquet column cannot have the type %s."), Variant::get_type_name(type)));
+		}
+		columns.push_back({ values[0], values[1], uint8_t(type) });
+	}
+	const Error err = view->set_changed_columns(columns);
+	switch (err) {
+		case OK:
+			return OK;
+		case ERR_ALREADY_EXISTS:
+			return _fail(err, TTR("The table has a column of this name."));
+		case ERR_INVALID_PARAMETER:
+			return _fail(err, TTR("A column needs a name."));
+		case ERR_BUSY:
+			return _fail(err, TTR("The table is still busy with the file."));
+		default:
+			return _fail(err, TTR("The columns of this file cannot be changed."));
+	}
+}
+
+Error FileDataTable::insert_column(int p_at, const StringName &p_name, Variant::Type p_type) {
+	ERR_FAIL_COND_V(view.is_null(), ERR_UNCONFIGURED);
+	Array state = get_column_state();
+	ERR_FAIL_INDEX_V(p_at, state.size() + 1, ERR_PARAMETER_RANGE_ERROR);
+	state.insert(p_at, Array({ p_name, view->make_column_id(), int(p_type) }));
+	return set_column_state(state);
+}
+
+Error FileDataTable::rename_column(int p_column, const StringName &p_name) {
+	Array state = get_column_state();
+	ERR_FAIL_INDEX_V(p_column, state.size(), ERR_PARAMETER_RANGE_ERROR);
+	Array column = state[p_column]; // A reference.
+	column[0] = p_name;
+	return set_column_state(state);
+}
+
+Error FileDataTable::move_column(int p_column, int p_to) {
+	Array state = get_column_state();
+	ERR_FAIL_INDEX_V(p_column, state.size(), ERR_PARAMETER_RANGE_ERROR);
+	ERR_FAIL_INDEX_V(p_to, state.size(), ERR_PARAMETER_RANGE_ERROR);
+	state.insert(p_to, state.pop_at(p_column));
+	return set_column_state(state);
+}
+
+Error FileDataTable::remove_column(int p_column) {
+	Array state = get_column_state();
+	ERR_FAIL_INDEX_V(p_column, state.size(), ERR_PARAMETER_RANGE_ERROR);
+	state.remove_at(p_column);
+	return set_column_state(state);
+}
+
+Error FileDataTable::change_column_type(int p_column, Variant::Type p_type) {
+	Array state = get_column_state();
+	ERR_FAIL_INDEX_V(p_column, state.size(), ERR_PARAMETER_RANGE_ERROR);
+	Array column = state[p_column];
+	column[2] = int(p_type);
+	return set_column_state(state);
+}
+
+Error FileDataTable::_begin_job(bool p_write) {
+	ERR_FAIL_COND_V(view.is_null(), ERR_UNCONFIGURED);
+	take_last_error();
+	if (job != nullptr) {
+		return _fail(ERR_BUSY, TTR("The table is still busy with the file."));
+	}
+#ifdef MODULE_PARQUET_ENABLED
+	if (_is_view_file_changed()) {
+		return _fail(ERR_FILE_CORRUPT, vformat(TTR("\"%s\" was changed by another program. Your changes are still here, the file was not written."), view->get_path().get_file()));
+	}
+	FileDataTableJob *started = memnew(FileDataTableJob);
+	started->write = p_write;
+	started->reader = ParquetReader::open(view->get_path());
+	if (!started->reader->is_open()) {
+		const Ref<DataResult> result = started->reader->get_result();
+		memdelete(started);
+		return _fail(result->get_error(), result->get_error_message());
+	}
+	const Error err = view->begin_save(started->order);
+	if (err != OK) {
+		memdelete(started);
+		return _fail(err, err == ERR_BUSY ? TTR("The table is still busy with the file.") : TTR("This file can only be looked at."));
+	}
+	for (const ChangedColumn &column : view->get_changed_columns()) {
+		started->columns.push_back({ column.name, column.id, Variant::Type(column.value_type) });
+	}
+	job = started;
+	return OK;
+#else
+	return _fail(ERR_UNAVAILABLE, TTR("This engine was built without Parquet."));
+#endif
+}
+
+Error FileDataTable::start_count(int p_column, Variant::Type p_type) {
+	ERR_FAIL_INDEX_V(p_column, get_column_count(), ERR_PARAMETER_RANGE_ERROR);
+	if (job == nullptr) {
+		misfit_count = 0; // Else the call is refused and the job counts on.
+	}
+	const Error err = _begin_job(false);
+#ifdef MODULE_PARQUET_ENABLED
+	if (err == OK) {
+		FileDataTableJob::Column column = job->columns[p_column];
+		column.type = p_type;
+		job->columns.clear();
+		job->columns.push_back(column);
+	}
+#endif
+	return err;
+}
+
+Error FileDataTable::start_save() {
+	const Error err = _begin_job(true);
+#ifdef MODULE_PARQUET_ENABLED
+	if (err == OK) {
+		TypedArray<DataLayoutColumn> fields;
+		for (const FileDataTableJob::Column &column : job->columns) {
+			Ref<DataLayoutColumn> field;
+			field.instantiate();
+			field->set_name(column.name);
+			field->set_value_type(column.type);
+			fields.push_back(field);
+		}
+		Ref<DataLayout> written;
+		written.instantiate();
+		written->set_columns(fields);
+		Ref<ParquetOptions> options;
+		options.instantiate();
+		options->set_layout(written);
+		options->set_compression(job->reader->get_compression());
+		options->set_records_per_group(job->reader->get_records_per_group());
+		job->writer = ParquetWriter::open_silent(view->get_path(), options);
+		if (!job->writer->is_open()) {
+			const Ref<DataResult> result = job->writer->get_result();
+			cancel_job();
+			return _fail(result->get_error(), result->get_error_message());
+		}
+	}
+#endif
+	return err;
+}
+
+// The next rows of the job; true at the end or after an error (job->error).
+bool FileDataTable::_work_job(uint64_t p_usec) {
+#ifdef MODULE_PARQUET_ENABLED
+	const uint64_t begin = OS::get_singleton()->get_ticks_usec();
+	const DataTableChanges &changes = view->get_changes();
+	const int32_t source_rows = view->get_source_row_count();
+	const int file_columns = job->reader->get_columns().size();
+	while (job->next < job->order.size()) {
+		const int32_t id = job->order[job->next];
+		const bool in_file = id < source_rows;
+		if (in_file) {
+			if (job->reader->get_record_index() != id) {
+				job->reader->seek_record(id);
+			}
+			if (!job->reader->read_cells(job->cells)) {
+				const Ref<DataResult> result = job->reader->get_result();
+				job->fail(result->is_ok() ? ERR_FILE_CORRUPT : result->get_error(), result->is_ok() ? TTR("The file ends too early.") : result->get_error_message());
+				return true;
+			}
+		}
+		const HashMap<int, DataTableChanges::Cell> *edits = changes.cells.getptr(id);
+		Dictionary record;
+		for (const FileDataTableJob::Column &column : job->columns) {
+			const DataTableChanges::Cell *edit = edits ? edits->getptr(column.id) : nullptr;
+			Variant raw;
+			if (edit) {
+				raw = edit->present ? edit->value : Variant();
+			} else if (in_file && column.id < file_columns) {
+				raw = job->cells[column.id];
+			}
+			if (raw.get_type() == Variant::NIL) {
+				continue;
+			}
+			Variant value;
+			if (raw.get_type() == column.type) {
+				value = raw;
+			} else if (!DataTable::convert_cell(column.type, raw, value)) {
+				misfit_count += job->write ? 0 : 1;
+				continue;
+			}
+			if (job->write) {
+				record[column.name] = value;
+			}
+		}
+		if (job->write && job->writer->write_record(record) != OK) {
+			job->fail(job->writer->get_result()->get_error(), job->writer->get_result()->get_error_message());
+			return true;
+		}
+		job->next++;
+		// The clock is read every 64 rows.
+		if (job->next % 64 == 0 && OS::get_singleton()->get_ticks_usec() - begin >= p_usec) {
+			return false;
+		}
+	}
+#endif
+	return true;
+}
+
+void FileDataTable::_finish_save() {
+#ifdef MODULE_PARQUET_ENABLED
+	if (_is_view_file_changed()) {
+		job->fail(ERR_FILE_CORRUPT, vformat(TTR("\"%s\" was changed by another program. Your changes are still here, the file was not written."), view->get_path().get_file()));
+		return;
+	}
+	// Windows does not replace a file that is open.
+	job->reader.unref();
+	view->release_file();
+	const Error err = job->writer->close();
+	if (err != OK) {
+		job->fail(err, job->writer->get_result()->get_error_message());
+	}
+	const Error reopened = view->end_save(err == OK, job->order);
+	if (err == OK) {
+		if (reopened != OK) {
+			job->fail(reopened, TTR("The file was saved, but it cannot be opened again."));
+			return;
+		}
+		_note_view_file();
+	}
+#endif
+}
+
+bool FileDataTable::work_job(uint64_t p_usec) {
+	if (job == nullptr) {
+		return true;
+	}
+	if (!view->is_saving()) { // Somebody closed the view.
+		cancel_job();
+		_fail(ERR_SKIP, TTR("The file was closed."));
+		return true;
+	}
+	if (!_work_job(p_usec)) {
+		return false;
+	}
+	if (job->error == OK && job->write) {
+		_finish_save();
+	}
+	const Error err = job->error;
+	const String message = job->message;
+	cancel_job();
+	_fail(err, message);
+	return true;
+}
+
+float FileDataTable::get_job_progress() const {
+	return job == nullptr || job->order.is_empty() ? 1.0f : float(double(job->next) / double(job->order.size()));
+}
+
+// Freeing the writer deletes `<path>.tmp`; after a finished save nothing is left to give back.
+void FileDataTable::cancel_job() {
+	if (job == nullptr) {
+		return;
+	}
+	memdelete(job);
+	job = nullptr;
+	if (view->is_saving()) {
+		view->end_save(false, LocalVector<int32_t>());
+	}
+}
+
+FileDataTable::~FileDataTable() {
+	cancel_job();
+}
+
 void FileDataTable::_table_changed() {
 	dirty = dirty || !loading;
 }
@@ -1493,6 +1895,9 @@ PackedStringArray FileDataTable::get_cell_path(int p_row, int p_column) const {
 }
 
 bool FileDataTable::is_cell_read_only(int p_row, int p_column) const {
+	if (view.is_valid() && table->get_column_type(p_column) == Variant::PACKED_BYTE_ARRAY) {
+		return true; // Bytes of a Parquet file: the cell shows their size (#2230).
+	}
 	return is_column_read_only(p_column) || (table->has_cell(p_row, p_column) && DataTableRecords::is_tree_node(table->get_cell(p_row, p_column)));
 }
 

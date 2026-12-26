@@ -602,6 +602,22 @@ ROToastNotificationManagerStatics : public IInspectable {
 	virtual HRESULT STDMETHODCALLTYPE GetTemplateContent(int32_t, void **) = 0;
 };
 
+MIDL_INTERFACE("7AB93C52-0E48-4750-BA9D-1A4113981847")
+ROToastNotificationManagerStatics2 : public IInspectable {
+	virtual HRESULT STDMETHODCALLTYPE get_History(void **) = 0;
+};
+
+MIDL_INTERFACE("5CADDC63-01D3-4C97-986F-0533483FEE14")
+ROToastNotificationHistory : public IInspectable {
+	virtual HRESULT STDMETHODCALLTYPE RemoveGroup(void *) = 0;
+	virtual HRESULT STDMETHODCALLTYPE RemoveGroupWithId(void *, void *) = 0;
+	virtual HRESULT STDMETHODCALLTYPE RemoveGroupedTagWithId(void *, void *, void *) = 0;
+	virtual HRESULT STDMETHODCALLTYPE RemoveGroupedTag(void *, void *) = 0;
+	virtual HRESULT STDMETHODCALLTYPE Remove(void *) = 0;
+	virtual HRESULT STDMETHODCALLTYPE Clear() = 0;
+	virtual HRESULT STDMETHODCALLTYPE ClearWithId(void *) = 0;
+};
+
 MIDL_INTERFACE("75927B93-03F3-41EC-91D3-6E5BAC1B38E7")
 ROToastNotifier : public IInspectable {
 	virtual HRESULT STDMETHODCALLTYPE Show(void *) = 0;
@@ -628,6 +644,16 @@ ROToastNotification : public IInspectable {
 	virtual HRESULT STDMETHODCALLTYPE remove_Activated(ROEventToken) = 0;
 	virtual HRESULT STDMETHODCALLTYPE add_Failed(void *, ROEventToken *) = 0;
 	virtual HRESULT STDMETHODCALLTYPE remove_Failed(ROEventToken) = 0;
+};
+
+MIDL_INTERFACE("9DFB9FD1-143A-490E-90BF-B9FBA7132DE7")
+ROToastNotification2 : public IInspectable {
+	virtual HRESULT STDMETHODCALLTYPE put_Tag(void *) = 0;
+	virtual HRESULT STDMETHODCALLTYPE get_Tag(void **) = 0;
+	virtual HRESULT STDMETHODCALLTYPE put_Group(void *) = 0;
+	virtual HRESULT STDMETHODCALLTYPE get_Group(void **) = 0;
+	virtual HRESULT STDMETHODCALLTYPE put_SuppressPopup(BOOLEAN) = 0;
+	virtual HRESULT STDMETHODCALLTYPE get_SuppressPopup(BOOLEAN *) = 0;
 };
 
 MIDL_INTERFACE("F7F3A506-1E87-42D6-BCFB-B8C809FA5494")
@@ -785,9 +811,12 @@ __CRT_UUID_DECL(ROSpeechCue, 0xAEE254DC, 0x1725, 0x4BAD, 0x80, 0x43, 0xA9, 0x84,
 __CRT_UUID_DECL(ROMediaPlayerFailedEventArgs, 0x2744E9B9, 0xA7E3, 0x4F16, 0xBA, 0xC4, 0x79, 0x14, 0xEB, 0xC0, 0x83, 0x01)
 __CRT_UUID_DECL(ROContentTypeProvider, 0x97D098A5, 0x3B99, 0x4DE9, 0x88, 0xA5, 0xE1, 0x1D, 0x2F, 0x50, 0xC7, 0x95)
 __CRT_UUID_DECL(ROToastNotificationManagerStatics, 0x50AC103F, 0xD235, 0x4598, 0xBB, 0xEF, 0x98, 0xFE, 0x4D, 0x1A, 0x3A, 0xD4)
+__CRT_UUID_DECL(ROToastNotificationManagerStatics2, 0x7AB93C52, 0x0E48, 0x4750, 0xBA, 0x9D, 0x1A, 0x41, 0x13, 0x98, 0x18, 0x47)
+__CRT_UUID_DECL(ROToastNotificationHistory, 0x5CADDC63, 0x01D3, 0x4C97, 0x98, 0x6F, 0x05, 0x33, 0x48, 0x3F, 0xEE, 0x14)
 __CRT_UUID_DECL(ROToastNotifier, 0x75927B93, 0x03F3, 0x41EC, 0x91, 0xD3, 0x6E, 0x5B, 0xAC, 0x1B, 0x38, 0xE7)
 __CRT_UUID_DECL(ROToastNotificationFactory, 0x04124B20, 0x82C6, 0x4229, 0xB1, 0x09, 0xFD, 0x9E, 0xD4, 0x66, 0x2B, 0x53)
 __CRT_UUID_DECL(ROToastNotification, 0x997E2675, 0x059E, 0x4E60, 0x8B, 0x06, 0x17, 0x60, 0x91, 0x7C, 0x8B, 0x80)
+__CRT_UUID_DECL(ROToastNotification2, 0x9DFB9FD1, 0x143A, 0x490E, 0x90, 0xBF, 0xB9, 0xFB, 0xA7, 0x13, 0x2D, 0xE7)
 __CRT_UUID_DECL(ROXmlDocument, 0xF7F3A506, 0x1E87, 0x42D6, 0xBC, 0xFB, 0xB8, 0xC8, 0x09, 0xFA, 0x54, 0x94)
 __CRT_UUID_DECL(ROXmlNodeSelector, 0x63DBBA8B, 0xD0DB, 0x4FE1, 0xB7, 0x45, 0xF9, 0x43, 0x3A, 0xFD, 0xC2, 0x5B)
 __CRT_UUID_DECL(ROXmlNode, 0x1C741D59, 0x2122, 0x47D5, 0xA8, 0x56, 0x83, 0xF3, 0xD4, 0x21, 0x48, 0x75)

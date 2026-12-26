@@ -603,6 +603,35 @@ TEST_CASE("[DataMapper] A resource with a file inside an object is its path") {
 	CHECK(empty->get_child().is_null());
 }
 
+TEST_CASE("[DataMapper] A table that knows its types: one text per value with parts, bytes stay bytes") {
+	register_test_classes();
+	const DataMapper *mapper = DataMapper::get_singleton();
+	DataMapper::Settings settings;
+	settings.text = true;
+	settings.table = true;
+	const Dictionary shape = mapper->get_shape("DmItem", settings);
+	CHECK(shape["item_name"] == Variant(int(Variant::STRING)));
+	CHECK(shape["price"] == Variant(int(Variant::INT)));
+	CHECK(shape["unit_price"] == Variant(int(Variant::FLOAT)));
+	CHECK(shape["rarity"] == Variant(int(Variant::STRING)));
+	CHECK(shape["tint"] == Variant(int(Variant::STRING)));
+	Ref<DmItem> item;
+	item.instantiate();
+	CHECK(mapper->get_object_shape(item.ptr(), settings) == Variant(shape));
+	settings.enum_form = DataMapperOptions::ENUM_FORM_NUMBER;
+	CHECK(Dictionary(mapper->get_shape("DmItem", settings))["rarity"] == Variant(int(Variant::INT)));
+
+	const PackedByteArray bytes = { 1, 2 };
+	CHECK(mapper->value_to_plain(bytes, PropertyInfo(), settings, "", nullptr) == Variant(bytes));
+	const Rect2i rect(1, 2, 3, 4);
+	CHECK(mapper->value_to_plain(rect, PropertyInfo(), settings, "", nullptr) == Variant("1 2 3 4"));
+	CHECK(mapper->from_values("1 2 3 4", Variant::RECT2I) == Variant(rect));
+	const Color bright(2, 0, 0.3, 1);
+	const Variant text = mapper->value_to_plain(bright, PropertyInfo(), settings, "", nullptr);
+	CHECK(text == Variant("2.0 0.0 0.3 1.0"));
+	CHECK(mapper->from_values(text, Variant::COLOR) == Variant(bright));
+}
+
 TEST_CASE("[DataMapper] Flat tables take their shape from the declared type") {
 	register_test_classes();
 	DataMapper *mapper = DataMapper::get_singleton();

@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		The data of the settings domain [code]"accessibility"[/code]. [AccessibilitySettingsServer] keeps three copies of it (defaults, applied and pending values, see [method SettingsServer.get_settings]) and stores it in [code]user://settings/accessibility.ini[/code]. Change the values through [AccessibilitySettingsServer] or [method SettingsServer.set_value], not on the resource, so that they are validated and applied.
-		[member ui_scale], [member font_size_factor], [member color_scheme], [member custom_color_scheme_path], [member focus_outline_width], [member speak_focused_controls] and [member speech_persona] reach the engine (root window, its theme, [TTSServer]). [member reduce_motion], [member reduce_transparency], [member colorblind_mode], [member subtitles_enabled], [member captions_enabled] and [member subtitle_scale] are game-side values: the engine stores them, and the game applies them.
+		[member ui_scale], [member font_size_factor], [member color_scheme], [member custom_color_scheme_path], [member focus_outline_width], [member speak_focused_controls], [member speak_toasts] and [member speech_persona] reach the engine (root window, its theme, [TTSServer]). [member reduce_motion], [member reduce_transparency], [member colorblind_mode], [member subtitles_enabled], [member captions_enabled] and [member subtitle_scale] are game-side values: the engine stores them, and the game applies them.
 		It can also be used as the project defaults of the domain: save an [AccessibilitySettings] as a [code].tres[/code] file and name it in the project setting [code]settings/accessibility/defaults[/code].
 	</description>
 	<tutorials>
@@ -38,8 +38,11 @@
 		<member name="speak_focused_controls" type="bool" setter="set_speak_focused_controls" getter="is_speaking_focused_controls" default="false">
 			If [code]true[/code], the control that gets the focus in the root window is spoken with [TTSServer] (see [method AccessibilitySettingsServer.get_control_speech_text]). Skipped while a screen reader is active.
 		</member>
+		<member name="speak_toasts" type="bool" setter="set_speak_toasts" getter="is_speaking_toasts" default="false">
+			If [code]true[/code], [ToastView] reads each new toast with [TTSServer] and the persona [member speech_persona]: first the title, then the text. It waits until other speech is over, also if the persona interrupts otherwise. A repeated toast is not read again. Nothing is read while a screen reader is active, because that one reads toasts itself. Without a voice on the device nothing happens. No input is invalid.
+		</member>
 		<member name="speech_persona" type="String" setter="set_speech_persona" getter="get_speech_persona" default="&quot;&quot;">
-			The name of the [TTSPersona] registered in [TTSServer] that speaks the focused controls. Empty or unknown: the default persona of [TTSServer].
+			The name of the [TTSPersona] registered in [TTSServer] that speaks the focused controls and the toasts. Empty or unknown: the default persona of [TTSServer].
 		</member>
 		<member name="subtitle_scale" type="float" setter="set_subtitle_scale" getter="get_subtitle_scale" default="1.0">
 			The size factor of subtitles. Game-side; see [method AccessibilitySettingsServer.scale_subtitle_font_size].

@@ -115,6 +115,42 @@ void blit() {
 				ERR_FAIL_V_MSG(Ref<Shader>(), "Invalid shader mode for text shader editor.");
 			} break;
 		}
+	} else if (p_template_index == 2 && p_shader_mode == Shader::MODE_CANVAS_ITEM) { // Audio Bars template.
+		code += R"(
+uniform sampler2D audio_texture : hint_default_black, filter_nearest, repeat_disable;
+uniform vec4 bar_color : source_color = vec4(0.3, 0.8, 1.0, 1.0);
+uniform float gap : hint_range(0.0, 0.9) = 0.2;
+
+void fragment() {
+	float bands = float(textureSize(audio_texture, 0).x);
+	float level = texture(audio_texture, vec2(UV.x, 0.5)).r;
+	float inside_bar = step(fract(UV.x * bands), 1.0 - gap);
+	float filled = step(1.0 - UV.y, level);
+	COLOR = vec4(bar_color.rgb, bar_color.a * inside_bar * filled);
+}
+)";
+	} else if (p_template_index == 3 && p_shader_mode == Shader::MODE_CANVAS_ITEM) { // Audio Line template.
+		code += R"(
+uniform sampler2D audio_texture : hint_default_black, filter_linear, repeat_disable;
+uniform vec4 line_color : source_color = vec4(0.28, 0.84, 1.0, 1.0);
+uniform float thickness : hint_range(0.001, 0.1) = 0.01;
+uniform float glow : hint_range(0.0, 1.0) = 0.5;
+uniform float crackle : hint_range(0.0, 1.0) = 0.2;
+
+float random(vec2 seed) {
+	return fract(sin(dot(seed, vec2(12.9898, 78.233))) * 43758.5453);
+}
+
+void fragment() {
+	float wave = texture(audio_texture, vec2(UV.x, 0.5)).r;
+	float noise = random(vec2(floor(UV.x * 200.0), floor(TIME * 30.0))) - 0.5;
+	wave += noise * crackle * abs(wave - 0.5);
+	float from_line = abs(1.0 - UV.y - wave);
+	float core = 1.0 - smoothstep(thickness * 0.5, thickness, from_line);
+	float halo = glow * thickness * 2.0 / (from_line + thickness * 2.0);
+	COLOR = vec4(mix(line_color.rgb, vec3(1.0), core), line_color.a * max(core, halo));
+}
+)";
 	}
 	shader->set_code(code.as_string());
 	return shader;

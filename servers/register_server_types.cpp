@@ -57,11 +57,16 @@
 #include "servers/audio/effects/audio_effect_stereo_enhance.h"
 #include "servers/camera/camera_feed.h"
 #include "servers/camera/camera_server.h"
+#include "servers/color_tokens/color_token_server.h"
+#include "servers/color_tokens/color_tokens.h"
 #include "servers/debugger/servers_debugger.h"
+#include "servers/device_notification/device_notification_server.h"
 #include "servers/display/accessibility_server.h"
 #include "servers/display/display_server.h"
 #include "servers/display/native_menu.h"
+#include "servers/movie_writer/clip_writer_gif.h"
 #include "servers/movie_writer/movie_writer.h"
+#include "servers/movie_writer/movie_writer_gif.h"
 #include "servers/movie_writer/movie_writer_pngwav.h"
 #ifdef RD_ENABLED
 #include "servers/rendering/renderer_rd/framebuffer_cache_rd.h"
@@ -198,10 +203,13 @@ static bool has_server_feature_callback(const String &p_feature) {
 	return false;
 }
 
+static MovieWriterGIF *writer_gif = nullptr;
 static MovieWriterPNGWAV *writer_pngwav = nullptr;
 static TTSServer *tts_server = nullptr;
+static DeviceNotificationServer *device_notification_server = nullptr;
 static SubtitleServer *subtitle_server = nullptr;
 static UserValuesServer *user_values_server = nullptr;
+static ColorTokenServer *color_token_server = nullptr;
 static Ref<ResourceFormatLoaderSubtitle> resource_loader_subtitle;
 static Ref<ResourceFormatSaverSubtitle> resource_saver_subtitle;
 static SettingsServerManager *settings_server_manager = nullptr;
@@ -248,6 +256,9 @@ void register_server_types() {
 	GDREGISTER_ABSTRACT_CLASS(TTSServer);
 	tts_server = memnew(TTSServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("TTSServer", TTSServer::get_singleton(), "TTSServer"));
+	GDREGISTER_ABSTRACT_CLASS(DeviceNotificationServer);
+	device_notification_server = memnew(DeviceNotificationServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("DeviceNotificationServer", DeviceNotificationServer::get_singleton(), "DeviceNotificationServer"));
 
 	GDREGISTER_CLASS(SubtitleSegment);
 	GDREGISTER_CLASS(SubtitleValidation);
@@ -269,6 +280,12 @@ void register_server_types() {
 	GDREGISTER_ABSTRACT_CLASS(UserValuesServer);
 	user_values_server = memnew(UserValuesServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("UserValuesServer", UserValuesServer::get_singleton(), "UserValuesServer"));
+
+	// Truely (#938): colors by name for light, dark and high contrast.
+	GDREGISTER_CLASS(ColorTokens);
+	GDREGISTER_ABSTRACT_CLASS(ColorTokenServer);
+	color_token_server = memnew(ColorTokenServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("ColorTokenServer", ColorTokenServer::get_singleton(), "ColorTokenServer"));
 
 	GDREGISTER_VIRTUAL_CLASS(SettingsServer);
 	GDREGISTER_VIRTUAL_CLASS(RecordSettingsServer);
@@ -608,6 +625,11 @@ void register_server_types() {
 		writer_pngwav = memnew(MovieWriterPNGWAV);
 		MovieWriter::add_writer(writer_pngwav);
 	}
+	if constexpr (GD_IS_CLASS_ENABLED(MovieWriterGIF)) {
+		writer_gif = memnew(MovieWriterGIF);
+		MovieWriter::add_writer(writer_gif);
+	}
+	ClipWriter::add_format(ClipWriter::FORMAT_GIF, ClipWriterGIF::create_gif);
 
 	OS::get_singleton()->benchmark_end_measure("Servers", "Register Extensions");
 }
@@ -624,8 +646,12 @@ void unregister_server_types() {
 	resource_saver_subtitle.unref();
 	memdelete(subtitle_server);
 	subtitle_server = nullptr;
+	memdelete(color_token_server);
+	color_token_server = nullptr;
 	memdelete(user_values_server);
 	user_values_server = nullptr;
+	memdelete(device_notification_server);
+	device_notification_server = nullptr;
 	memdelete(tts_server);
 	tts_server = nullptr;
 	// Settings domains unregister from the manager in their destructor, so they go first.
@@ -673,6 +699,9 @@ void unregister_server_types() {
 	settings_server_manager = nullptr;
 	if constexpr (GD_IS_CLASS_ENABLED(MovieWriterPNGWAV)) {
 		memdelete(writer_pngwav);
+	}
+	if constexpr (GD_IS_CLASS_ENABLED(MovieWriterGIF)) {
+		memdelete(writer_gif);
 	}
 
 	OS::get_singleton()->benchmark_end_measure("Servers", "Unregister Extensions");

@@ -75,6 +75,7 @@ void ProjectSettingsEditor::popup_project_settings(bool p_clear_filter) {
 	localization_editor->update_localization();
 	autoload_settings->update_autoload();
 	preloads_editor->update_preloads();
+	color_tokens_editor->update_tokens();
 	group_settings->update_groups();
 	cheat_codes_editor->update_cheat_codes();
 	plugin_settings->update_plugins();
@@ -108,6 +109,7 @@ void ProjectSettingsEditor::_save() {
 	if (ps) {
 		ps->save();
 	}
+	color_tokens_editor->save_tokens();
 	if (pending_override_notify) {
 		pending_override_notify = false;
 		EditorNode::get_singleton()->notify_settings_overrides_changed();
@@ -866,6 +868,12 @@ ProjectSettingsEditor::ProjectSettingsEditor(EditorData *p_data) {
 	preloads_editor->set_name(TTRC("Preloads"));
 	preloads_editor->connect("preloads_changed", callable_mp(this, &ProjectSettingsEditor::queue_save));
 	tab_container->add_child(preloads_editor);
+
+	// Truely (#938): the colors of the project by name.
+	color_tokens_editor = memnew(ColorTokensEditor);
+	color_tokens_editor->set_name(TTRC("Colors"));
+	color_tokens_editor->connect("colors_changed", callable_mp(this, &ProjectSettingsEditor::queue_save));
+	tab_container->add_child(color_tokens_editor);
 
 	// Truely (#647): cheat codes of `cheat_codes/<name>`, edited like the Input Map.
 	cheat_codes_editor = memnew(CheatCodesSettingsEditor);
