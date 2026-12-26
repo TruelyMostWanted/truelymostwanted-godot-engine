@@ -716,7 +716,7 @@ Error AudioCommandRegistry::execute(const Ref<AudioCommand> &p_command) {
 
 Error AudioCommandRegistry::execute_commands(const Ref<AudioCommands> &p_commands) {
 	ERR_FAIL_COND_V_MSG(p_commands.is_null(), ERR_INVALID_PARAMETER, "The AudioCommands resource is null.");
-	const TypedArray<AudioCommand> list_commands = p_commands->get_commands();
+	const TypedArray<AudioCommand> list_commands = p_commands->get_commands().duplicate(); // A signal handler may change the list.
 	Error first_error = OK;
 	for (int i = 0; i < list_commands.size(); i++) {
 		const Error err = execute(list_commands[i]);
