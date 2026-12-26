@@ -454,7 +454,7 @@ TEST_CASE("[SceneTree][Chart][BarChart] REQ-14: the whole height above and below
 		chart->get_x_axis()->set_label_callback(callable_mp_static(&item_text));
 		for (int corner = 0; corner < 4; corner++) {
 			chart->set_coordinate_anchor(Corner(corner));
-			for (const double value : { 1.0, 40.0, 99.0 }) {
+			for (const double value : { 1.0, 40.0, chart->get_y().max - 1.0 }) { // The larger chart ends at 90.
 				const real_t y = chart->chart_to_local(0, value).y;
 				const Point2 over_ben = Point2(chart->get_bar_rect(ben, 0).get_center().x, y);
 				CHECK(chart->get_tooltip(over_ben) == "Ben: 70 G (Iron)");

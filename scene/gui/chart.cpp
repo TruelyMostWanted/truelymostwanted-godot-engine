@@ -85,7 +85,8 @@ ChartSeries::Marker Chart::_get_marker(int p_series) const {
 }
 
 String Chart::_format_number(double p_value) {
-	return String::num(p_value + 0.0); // Never "-0".
+	const String text = String::num(p_value).trim_suffix(".0"); // 160, not 160.0.
+	return text == "-0" ? "0" : text;
 }
 
 String Chart::_format_point(const Hit &p_hit, const String &p_place) const {

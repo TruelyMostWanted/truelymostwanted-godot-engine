@@ -271,6 +271,7 @@ TEST_CASE("[SceneTree][Chart][AxisChart] REQ-6: unit, step and own text") {
 		axis->set_suffix(" G");
 		CHECK(chart->get_value_text(160) == "+160 G");
 		CHECK(chart->get_place_text(160) == "160");
+		CHECK(chart->get_place_text(-1e-20) == "0");
 		REQUIRE(!chart->get_y().labels.is_empty());
 		CHECK(chart->get_y().labels[0].begins_with("+"));
 

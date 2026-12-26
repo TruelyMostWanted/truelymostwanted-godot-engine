@@ -579,8 +579,11 @@ TEST_CASE("[SceneTree][Chart][LineChartEdit] REQ-18: keys") {
 
 TEST_CASE("[SceneTree][Chart][LineChartEdit] REQ-18: leaving with keys, and a gamepad") {
 	Kind *chart = create();
+	Control *menu = memnew(Control); // The focus only moves between controls of the same menu.
+	SceneTree::get_singleton()->get_root()->add_child(menu);
+	chart->reparent(menu);
 	Button *below = memnew(Button);
-	SceneTree::get_singleton()->get_root()->add_child(below);
+	menu->add_child(below);
 	below->set_position(Point2(0, 300));
 	below->set_size(Size2(360, 40));
 	chart->grab_focus();
@@ -603,11 +606,11 @@ TEST_CASE("[SceneTree][Chart][LineChartEdit] REQ-18: leaving with keys, and a ga
 		SEND_GUI_KEY_UP_EVENT(key);
 	}
 
-	// A game gives A and B to these actions in its input map.
-	const Ref<InputEventJoypadButton> accept = InputEventJoypadButton::create_reference(JoyButton::A);
-	const Ref<InputEventJoypadButton> cancel = InputEventJoypadButton::create_reference(JoyButton::B);
-	InputMap::get_singleton()->action_add_event("ui_accept", accept);
-	InputMap::get_singleton()->action_add_event("ui_cancel", cancel);
+	// A game gives A and B to these actions in its input map. The directions are there in every game, but the input map of a test has only keys.
+	InputMap::get_singleton()->action_add_event("ui_accept", InputEventJoypadButton::create_reference(JoyButton::A));
+	InputMap::get_singleton()->action_add_event("ui_cancel", InputEventJoypadButton::create_reference(JoyButton::B));
+	InputMap::get_singleton()->action_add_event("ui_right", InputEventJoypadButton::create_reference(JoyButton::DPAD_RIGHT));
+	InputMap::get_singleton()->action_add_event("ui_up", InputEventJoypadButton::create_reference(JoyButton::DPAD_UP));
 	const auto send = [&](JoyButton p_button) {
 		for (const bool pressed : { true, false }) {
 			const Ref<InputEventJoypadButton> event = InputEventJoypadButton::create_reference(p_button);
@@ -633,10 +636,8 @@ TEST_CASE("[SceneTree][Chart][LineChartEdit] REQ-18: leaving with keys, and a ga
 	send(JoyButton::DPAD_UP);
 	send(JoyButton::A);
 	check_heard({ "started", "edited", "ended true" });
-	InputMap::get_singleton()->action_erase_event("ui_accept", accept);
-	InputMap::get_singleton()->action_erase_event("ui_cancel", cancel);
-	memdelete(below);
 	remove(chart);
+	memdelete(menu);
 }
 
 TEST_CASE("[SceneTree][Chart][LineChartEdit] REQ-17, REQ-21: the methods for buttons") {
