@@ -135,6 +135,8 @@ class BitmaskEdit : public Control {
 
 	int _get_current_cell(const Grid &p_grid) const;
 	void _set_current_bit(int p_bit_number);
+	// Pages with follow_focus only follow the focus from control to control, not inside of one.
+	void _scroll_pages_to(const Rect2 &p_cell_rect);
 	// For the player: with signals.
 	void _switch_bit(int p_bit_number, bool p_on);
 	void _toggle_bit(int p_bit_number);

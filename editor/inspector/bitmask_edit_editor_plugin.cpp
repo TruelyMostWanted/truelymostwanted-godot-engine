@@ -32,6 +32,7 @@
 
 #include "core/object/callable_mp.h"
 #include "editor/editor_string_names.h"
+#include "editor/inspector/editor_properties.h"
 #include "editor/themes/editor_scale.h"
 #include "scene/gui/bitmask_edit.h"
 #include "scene/scene_string_names.h"
@@ -146,6 +147,14 @@ bool EditorInspectorPluginBitmaskEdit::can_handle(Object *p_object) {
 }
 
 bool EditorInspectorPluginBitmaskEdit::parse_property(Object *p_object, const Variant::Type p_type, const String &p_path, const PropertyHint p_hint, const String &p_hint_text, const BitField<PropertyUsageFlags> p_usage, const bool p_wide) {
+	if (p_path == "bit_count") {
+		// Every new count builds the inspector again, which would end a drag after its first step.
+		EditorProperty *editor = EditorInspectorDefaultPlugin::get_editor_for_property(p_object, p_type, p_path, p_hint, p_hint_text, p_usage, p_wide);
+		ERR_FAIL_NULL_V(editor, false);
+		editor->set_deferred_drag_mode_enabled(true);
+		add_property_editor(p_path, editor);
+		return true;
+	}
 	if (p_path != "value" && p_path != "high_value") {
 		return false;
 	}

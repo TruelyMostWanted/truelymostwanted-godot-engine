@@ -1134,6 +1134,23 @@ TEST_CASE("[SceneTree][BitmaskEdit] REQ-7: a click switches a bit, a drag gives 
 	memdelete(edit);
 }
 
+static void turn_off_again(int p_bit_number, bool p_toggled_on, BitmaskEdit *p_edit) {
+	p_edit->set_bit_value(p_bit_number, false);
+}
+
+TEST_CASE("[SceneTree][BitmaskEdit] REQ-7: a bit the game takes back is heard once while the mouse stays on its cell") {
+	BitmaskEdit *edit = add_edit(8);
+	edit->connect("bit_toggled", callable_mp_static(&turn_off_again).bind(edit));
+	const Point2 position = get_cell_center(edit, 2);
+
+	press_mouse(position);
+	SEND_GUI_MOUSE_MOTION_EVENT(position + Point2(2, 0), MouseButtonMask::LEFT, Key::NONE);
+	release_mouse(position + Point2(2, 0));
+	CHECK(edit->get_value() == 0);
+	CHECK(heard == PackedStringArray({ "bit 2 on, value is 2", "value 0" }));
+	memdelete(edit);
+}
+
 TEST_CASE("[SceneTree][BitmaskEdit] REQ-8: a tap switches a bit, a swipe scrolls the page") {
 	ScrollContainer *page = memnew(ScrollContainer);
 	SceneTree::get_singleton()->get_root()->add_child(page);
@@ -1400,6 +1417,36 @@ TEST_CASE("[SceneTree][BitmaskEdit] REQ-9: keyboard and gamepad reach every bit 
 		CHECK(heard.size() == 2); // Only the click.
 	}
 	memdelete(page);
+}
+
+TEST_CASE("[SceneTree][BitmaskEdit] REQ-9: a page with follow_focus follows the frame") {
+	ScrollContainer *outer_page = memnew(ScrollContainer);
+	outer_page->set_follow_focus(true);
+	outer_page->set_size(Size2(340, 60));
+	SceneTree::get_singleton()->get_root()->add_child(outer_page);
+	ScrollContainer *page = memnew(ScrollContainer);
+	page->set_follow_focus(true);
+	page->set_custom_minimum_size(Size2(300, 100));
+	outer_page->add_child(page);
+	BitmaskEdit *edit = add_edit(128, page);
+	edit->grab_focus();
+
+	for (int i = 0; i < 5; i++) {
+		SEND_GUI_KEY_EVENT(Key::DOWN);
+	}
+	CHECK(edit->get_current_bit() == 41);
+	Rect2 cell_rect = edit->get_global_transform().xform(edit->get_cell_rect(41));
+	CHECK(page->get_global_rect().encloses(cell_rect));
+	CHECK(outer_page->get_global_rect().encloses(cell_rect));
+
+	for (int i = 0; i < 5; i++) {
+		SEND_GUI_KEY_EVENT(Key::UP);
+	}
+	CHECK(edit->get_current_bit() == 1);
+	cell_rect = edit->get_global_transform().xform(edit->get_cell_rect(1));
+	CHECK(page->get_global_rect().encloses(cell_rect));
+	CHECK(outer_page->get_global_rect().encloses(cell_rect));
+	memdelete(outer_page);
 }
 
 // As in the guidelines for web content (WCAG): 1 is the same color, a frame needs 3.

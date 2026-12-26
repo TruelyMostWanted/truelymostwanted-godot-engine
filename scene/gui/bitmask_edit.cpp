@@ -35,6 +35,8 @@
 #include "core/input/input_event.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "scene/gui/scroll_bar.h"
+#include "scene/gui/scroll_container.h"
 #include "scene/resources/font.h"
 #include "scene/resources/style_box.h"
 #include "scene/resources/style_box_flat.h"
@@ -306,6 +308,36 @@ void BitmaskEdit::_set_current_bit(int p_bit_number) {
 	queue_redraw();
 }
 
+void BitmaskEdit::_scroll_pages_to(const Rect2 &p_cell_rect) {
+	Rect2 rect = p_cell_rect;
+	const CanvasItem *item = this;
+	for (CanvasItem *parent = get_parent_item(); parent; parent = parent->get_parent_item()) {
+		rect = item->get_transform().xform(rect);
+		item = parent;
+		ScrollContainer *page = Object::cast_to<ScrollContainer>(parent);
+		if (!page || !page->is_following_focus()) {
+			continue;
+		}
+
+		Rect2 view(Point2(), page->get_size());
+		if (page->get_v_scroll_bar()->is_visible()) {
+			const float bar_width = page->get_v_scroll_bar()->get_size().width;
+			view.size.width -= bar_width;
+			view.position.x = page->is_layout_rtl() ? bar_width : 0;
+		}
+		if (page->get_h_scroll_bar()->is_visible()) {
+			view.size.height -= page->get_h_scroll_bar()->get_size().height;
+		}
+		// No farther than needed. A cell that is larger than the view shows its start.
+		const Vector2 distance = (rect.get_end() - view.get_end()).maxf(0).min(rect.position - view.position);
+		const Vector2 old_scroll(page->get_h_scroll(), page->get_v_scroll());
+		page->set_h_scroll(old_scroll.x + distance.x);
+		page->set_v_scroll(old_scroll.y + distance.y);
+		// The page moves its content later, but the pages around it need the new place now.
+		rect.position -= Vector2(page->get_h_scroll(), page->get_v_scroll()) - old_scroll;
+	}
+}
+
 void BitmaskEdit::_switch_bit(int p_bit_number, bool p_on) {
 	// During a drag, the game may have changed the control in a signal.
 	if (!editable || p_bit_number > bit_count) {
@@ -551,6 +583,9 @@ void BitmaskEdit::_handle_mouse_motion(const Ref<InputEventMouseMotion> &p_motio
 	const LocalVector<int> bits = _get_bits_between(drag_position, p_motion->get_position(), grid);
 	drag_position = p_motion->get_position();
 	for (const int bit_number : bits) {
+		if (bit_number == current_bit) {
+			continue; // Still on the same cell. The game may have changed its bit back.
+		}
 		_set_current_bit(bit_number);
 		_switch_bit(bit_number, drag_state);
 	}
@@ -632,6 +667,7 @@ void BitmaskEdit::_handle_keys(const Ref<InputEvent> &p_event) {
 	accept_event();
 	grab_focus();
 	_set_current_bit(grid.bits[next_cell]);
+	_scroll_pages_to(_get_cell_rect(next_cell, grid));
 }
 
 void BitmaskEdit::_cancel_input() {
