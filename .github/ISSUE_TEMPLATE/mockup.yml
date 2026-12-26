@@ -1,7 +1,7 @@
 name: "Mockup"
 description: "How it looks: a finished picture of every screen in every state, and the scene tree. No code."
-title: "MOCKUP 📐 Sketch "
-labels: ["type: mockup"]
+title: "MOCKUP 🖼️ Sketch "
+labels: ["plan: mockup"]
 body:
   - type: markdown
     attributes:
@@ -50,6 +50,6 @@ body:
       value: |
         - [ ] Every screen and state has its picture
         - [ ] Every question stands answered in the table of the FEATURE
-        - [ ] Approved with APPROVE FEATURE
+        - [ ] Every changed picture has a new file name, the old one stays until the approval
     validations:
       required: true

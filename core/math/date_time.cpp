@@ -383,6 +383,25 @@ DateTime DateTime::from_text(const String &p_text, int64_t p_offset_minutes) {
 	return from_unix_microseconds(_date_time_from_clock(clock, offset_minutes));
 }
 
+bool DateTime::try_from_text(const String &p_text, DateTime &r_date) {
+	const String text = p_text.strip_edges();
+	if (text.is_empty()) {
+		r_date = DateTime();
+		return true;
+	}
+	int64_t clock = 0;
+	int64_t offset_minutes = LOCAL_TIME;
+	if (!_date_time_parse(text, clock, offset_minutes)) {
+		return false;
+	}
+	const int64_t microseconds = _date_time_from_clock(clock, offset_minutes);
+	if (!_date_time_is_in_range(microseconds)) {
+		return false;
+	}
+	r_date = from_unix_microseconds(microseconds);
+	return true;
+}
+
 DateTime DateTime::now() {
 	return from_unix_time(OS::get_singleton()->get_unix_time());
 }

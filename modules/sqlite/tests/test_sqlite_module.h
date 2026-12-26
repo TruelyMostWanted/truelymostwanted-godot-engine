@@ -46,6 +46,7 @@
 #include "scene/main/load_request_data.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
+#include "tests/core/io/test_data_time_item.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -1175,6 +1176,17 @@ TEST_CASE("[SceneTree][SQLiteDeserializer] Request: nodes are built on the main 
 		}
 		_close(db);
 	}
+}
+
+TEST_CASE("[SQLiteSerializer] A TimeSpan and a DateTime of an object round-trip as text") {
+	Ref<SQLiteDatabase> db = _open("sqlite_module_time.db");
+	REQUIRE(SQLiteSerializer::serialize_to_table(db, "timers", DataTimeItem::create_records()) == OK);
+	CHECK(_declared(db, "timers", "wait") == "TEXT time_span");
+	CHECK(_declared(db, "timers", "at") == "TEXT date_time");
+	TypedArray<DataTimeItem> back;
+	CHECK(SQLiteDeserializer::deserialize_table_into(db, "timers", back) == OK);
+	CHECK(DataTimeItem::are_records(back));
+	_close(db);
 }
 
 } // namespace TestSQLiteModule

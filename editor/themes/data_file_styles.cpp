@@ -265,6 +265,9 @@ void DataFileStyles::populate(const Ref<EditorTheme> &p_theme, const EditorTheme
 		p_theme->set_color("font_uneditable_color", "FileDataLineEdit", p.text_strong);
 		p_theme->set_color("font_placeholder_color", "FileDataLineEdit", p.text_faint);
 		p_theme->set_color("font_selected_color", "FileDataLineEdit", p.text_strong);
+		// A field that is locked for a while, not one that only shows a text.
+		p_theme->set_type_variation("FileDataLockableLineEdit", "FileDataLineEdit");
+		p_theme->set_color("font_uneditable_color", "FileDataLockableLineEdit", p.text_faint);
 
 		p_theme->set_type_variation("FileDataOptionButton", "OptionButton");
 		p_theme->set_stylebox("normal", "FileDataOptionButton", _box(p.input, radius, 8, 4));

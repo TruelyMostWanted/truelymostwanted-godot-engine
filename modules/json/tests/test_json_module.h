@@ -52,6 +52,7 @@
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "tests/core/io/test_data_time_item.h"
 #include "tests/core/io/test_failed_saves.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
@@ -1098,6 +1099,15 @@ TEST_CASE("[JSONWriter] A save that fails leaves the old file as it was") {
 	TestFailedSaves::check_failed_writer("failed_save.json", Dictionary{ { "id", 1 }, { "name", "sword" } }, [](const String &p_path) {
 		return JSONWriter::open(p_path);
 	});
+}
+
+TEST_CASE("[JSONSerializer] A TimeSpan and a DateTime of an object round-trip as text") {
+	const String text = JSONSerializer::serialize(DataTimeItem::create_records());
+	CHECK(text.contains("\"wait\": \"-02:00:00\""));
+	CHECK(text.contains("\"at\": \"2026-12-24T17:30:00Z\""));
+	TypedArray<DataTimeItem> back;
+	CHECK(JSONDeserializer::deserialize_into(text, back) == OK);
+	CHECK(DataTimeItem::are_records(back));
 }
 
 } // namespace TestJSONModule

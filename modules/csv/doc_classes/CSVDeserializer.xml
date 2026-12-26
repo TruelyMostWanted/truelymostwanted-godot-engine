@@ -4,7 +4,7 @@
 		Turns CSV text and files into typed values.
 	</brief_description>
 	<description>
-		[CSVDeserializer] reads CSV into the type the call names: a script class, a class name, a typed [Array] or [Dictionary], or a typed target that is filled in place. The file never holds the type. Text cells are converted by the type or by [member CSVOptions.layout]; an empty cell of a text or list variable reads as the empty value of its type (an empty [String], [Array] or packed array), any other empty cell leaves the class default. Without a type and a layout all cells stay [String].
+		[CSVDeserializer] reads CSV into the type the call names: a script class, a class name, a typed [Array] or [Dictionary], or a typed target that is filled in place. The file never holds the type. Text cells are converted by the type or by [member CSVOptions.layout]; an empty cell of a text, list or [DateTime] variable reads as the empty value of its type (an empty [String], [Array], packed array or date), any other empty cell leaves the class default. Without a type and a layout all cells stay [String].
 		A type with a list of objects inside a record has inner tables. File calls read [code]items.effects.csv[/code] next to [code]items.csv[/code]; a missing file is [constant @GlobalScope.ERR_FILE_NOT_FOUND]. Text calls refuse such a type: use [method deserialize_tables_into].
 		[codeblocks]
 		[gdscript]
