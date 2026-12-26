@@ -39,6 +39,10 @@ namespace Godot.Bridge
         public delegate* unmanaged<IntPtr, delegate* unmanaged<IntPtr, void*, int, void>, void> ScriptManagerBridge_GetPropertyDefaultValues;
         public delegate* unmanaged<IntPtr, godot_string_name*, godot_variant**, int, godot_variant_call_error*, godot_variant*, godot_bool> ScriptManagerBridge_CallStatic;
         public delegate* unmanaged<MethodTrampolineDelegate, godot_variant**, int, godot_variant_call_error*, godot_variant*, godot_bool> ScriptManagerBridge_CallStaticWithTrampoline;
+        public delegate* unmanaged<IntPtr, godot_array*, void> ScriptManagerBridge_GetTestList;
+        public delegate* unmanaged<IntPtr, IntPtr, godot_string*, ulong,
+            delegate* unmanaged<ulong, godot_variant*, godot_string*, godot_string*, godot_string*, godot_string*, int, void>,
+            godot_variant_call_error*, void> ScriptManagerBridge_CallTest;
         public delegate* unmanaged<IntPtr, godot_string_name*, godot_variant**, int, godot_variant_call_error*, godot_variant*, godot_bool> CSharpInstanceBridge_Call;
         public delegate* unmanaged<IntPtr, godot_string_name*, godot_variant*, godot_bool> CSharpInstanceBridge_Set;
         public delegate* unmanaged<IntPtr, godot_string_name*, godot_variant*, godot_bool> CSharpInstanceBridge_Get;
@@ -90,6 +94,8 @@ namespace Godot.Bridge
                 ScriptManagerBridge_GetPropertyDefaultValues = &ScriptManagerBridge.GetPropertyDefaultValues,
                 ScriptManagerBridge_CallStatic = &ScriptManagerBridge.CallStatic,
                 ScriptManagerBridge_CallStaticWithTrampoline = &ScriptManagerBridge.CallStaticWithTrampoline,
+                ScriptManagerBridge_GetTestList = &ScriptManagerBridge.GetTestList,
+                ScriptManagerBridge_CallTest = &ScriptManagerBridge.CallTest,
                 CSharpInstanceBridge_Call = &CSharpInstanceBridge.Call,
                 CSharpInstanceBridge_Set = &CSharpInstanceBridge.Set,
                 CSharpInstanceBridge_Get = &CSharpInstanceBridge.Get,

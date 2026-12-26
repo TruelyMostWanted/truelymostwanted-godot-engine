@@ -9,6 +9,7 @@ env.add_source_files(env.servers_sources, "register_server_types.cpp")
 
 SConscript("audio/SCsub")
 SConscript("camera/SCsub")
+SConscript("color_tokens/SCsub")
 SConscript("debugger/SCsub")
 SConscript("device_notification/SCsub")
 SConscript("display/SCsub")

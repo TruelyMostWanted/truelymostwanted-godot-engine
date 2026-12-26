@@ -853,7 +853,7 @@ InspectorDock::InspectorDock(EditorData &p_editor_data) {
 		PopupMenu *serialize_menu = memnew(PopupMenu);
 		const Vector<DataSerializeBackend::Format> &data_formats = DataSerializeBackend::get_formats();
 		for (int i = 0; i < data_formats.size(); i++) {
-			if (data_formats[i].binary) {
+			if (i > 0 && !data_formats[i].has_text() && data_formats[i - 1].has_text()) {
 				serialize_menu->add_separator();
 			}
 			serialize_menu->add_item(data_formats[i].name, i);

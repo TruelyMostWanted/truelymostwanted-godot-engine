@@ -108,7 +108,7 @@ struct DataTableRowBatch {
 	int rows = 0;
 };
 
-// Reads a table file row by row. BINARY, CSV and SQLite stream from the file (memory bounded by a row and the read
+// Reads a table file row by row. BINARY, CSV, SQLite and Parquet stream from the file (memory bounded by a row and the read
 // buffer); the other formats are parsed once and iterated. Not a Resource.
 class DataTableReader : public RefCounted {
 	GDCLASS(DataTableReader, RefCounted);
@@ -121,7 +121,9 @@ class DataTableReader : public RefCounted {
 	// The conversion of the read cells (the codec flags, like DataTable::load()).
 	bool text_cells = false;
 	bool float_numbers = false;
+	bool warnings_enabled = true;
 	int64_t row_index = 0;
+	bool file_changed = false; // Of the cursor a read error closed.
 	// The columns so far; a cursor may add columns while reading. Their names, as the keys of the row dictionaries, and
 	// the types the cells convert to (the layout, else what the file declares).
 	LocalVector<StringName> names;
@@ -171,9 +173,15 @@ protected:
 
 public:
 	Error open(const String &p_path, const Ref<DataLayout> &p_layout = Ref<DataLayout>());
+	// C++ only: false when the same file was opened before, so open() does not print the same warning again.
+	void set_warnings_enabled(bool p_enabled) { warnings_enabled = p_enabled; }
 	void close();
 	bool is_open() const { return cursor != nullptr; }
 	bool is_eof() const;
+	// C++ only: closes the file between two reads if the format can (Parquet), so others can replace or delete it.
+	void release_file();
+	// C++ only: the file was replaced or deleted after release_file(). Its rows are not read any more; open() reads the new file.
+	bool is_file_changed() const { return cursor ? cursor->is_file_changed() : file_changed; }
 
 	TypedArray<DataLayoutColumn> get_columns() const;
 	// The column of the row keys (DataTable.key_column) the file declares, or an empty name.

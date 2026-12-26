@@ -46,6 +46,8 @@ struct [[nodiscard]] TimeSpan {
 	static TimeSpan from_milliseconds(double p_milliseconds);
 	static TimeSpan from_microseconds(int64_t p_microseconds);
 	static TimeSpan from_text(const String &p_text);
+	// Reads the same text without printing. `false` for a text of another form or out of range, `r_span` is unchanged then.
+	static bool try_from_text(const String &p_text, TimeSpan &r_span);
 
 	// One part of the duration, negative for a negative duration.
 	int64_t get_days() const;

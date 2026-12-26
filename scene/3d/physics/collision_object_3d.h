@@ -88,6 +88,10 @@ private:
 	int debug_shapes_count = 0;
 	Transform3D debug_shape_old_transform;
 
+	Callable chunk_hook; // Set while a chunk replaces the shapes of this object.
+	bool chunk_rest = false; // Only with a hook.
+	Transform3D chunk_transform; // The last global transform the hook knows about.
+
 	void _update_pickable();
 
 	bool _are_collision_shapes_visible();
@@ -169,6 +173,20 @@ public:
 	void shape_owner_clear_shapes(uint32_t p_owner);
 
 	uint32_t shape_find_owner(int p_shape_index) const;
+
+	enum ChunkChange {
+		CHUNK_CHANGE_PROPERTY, // Also a new, moved or removed shape, or leaving the tree.
+		CHUNK_CHANGE_TRANSFORM, // Of this object or a parent.
+		CHUNK_CHANGE_SHAPE, // A shape resource reports a change, maybe only of its color.
+		CHUNK_CHANGE_VISIBILITY, // Of this object or a parent.
+	};
+
+	// Internal, not exposed to scripts. A valid callable is called with this object and the `ChunkChange` after every
+	// change. With `p_rest`, all shapes rest in the physics server until an empty one is set. No property changes.
+	void set_chunk_hook(const Callable &p_on_changed, bool p_rest = true);
+	bool has_chunk_hook() const;
+	bool is_chunk_resting() const;
+	void notify_chunk(ChunkChange p_change = CHUNK_CHANGE_PROPERTY);
 
 	void set_ray_pickable(bool p_ray_pickable);
 	bool is_ray_pickable() const;

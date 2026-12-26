@@ -116,6 +116,10 @@ public:
 	// Reads the next row into the sink: add_row(), then set_cell() with the cursor's column indices for its present cells.
 	virtual Error read_row(DataTableRowSink &r_sink, DataTableCodecContext &r_context) = 0;
 	virtual Error seek_row(int64_t p_row, DataTableCodecContext &r_context) = 0;
+	// Closes the file until the next read, for a cursor that can open it again fast; the others keep it open.
+	virtual void release_file() {}
+	// True if the released file is another one now: it is not read any more.
+	virtual bool is_file_changed() const { return false; }
 	// The cursors alive: every cursor must be freed (checked by the unit tests).
 	static inline SafeNumeric<int> live_count{ 0 };
 	DataTableRowCursor() { live_count.increment(); }

@@ -45,6 +45,7 @@ TEST_FORCE_LINK(test_audio_server_speakers)
 #include "scene/resources/audio/audio_mixer_channel.h"
 #include "scene/resources/audio/audio_stream.h"
 #include "scene/resources/audio/audio_stream_polyphonic.h"
+#include "scene/resources/audio/audio_stream_transition.h"
 #include "scene/resources/audio/audio_stream_wav.h"
 #include "servers/audio/audio_bus_layout.h"
 #include "servers/audio/audio_server.h"
@@ -669,6 +670,7 @@ class SampleDriver : public AudioDriver {
 public:
 	int started = 0;
 	int stopped = 0;
+	int paused = 0;
 
 	virtual const char *get_name() const override { return "Sample"; }
 	virtual Error init() override { return OK; }
@@ -682,6 +684,7 @@ public:
 	virtual bool is_stream_registered_as_sample(const Ref<AudioStream> &p_stream) const override { return true; }
 	virtual void start_sample_playback(const Ref<AudioSamplePlayback> &p_playback, bool p_paused) override { started++; }
 	virtual void stop_sample_playback(const Ref<AudioSamplePlayback> &p_playback) override { stopped++; }
+	virtual void set_sample_playback_pause(const Ref<AudioSamplePlayback> &p_playback, bool p_paused) override { paused += p_paused ? 1 : -1; }
 	virtual double get_sample_playback_position(const Ref<AudioSamplePlayback> &p_playback) override { return 1.0; }
 
 	void set_web(bool p_enabled) { OS::get_singleton()->set_has_server_feature_callback(p_enabled ? _has_web_feature : nullptr); }
@@ -954,6 +957,44 @@ TEST_CASE("[SceneTree][Audio][AudioServer] REQ-26: On the web a sample on a bus 
 	const String expected = R"(Speakers play the bus "DJ", but the sound of "/root/Song" is a sample and is heard directly. Set its "Playback Type" to "Default" or "Stream".)";
 	CHECK(recorder.warnings[0] == expected);
 	CHECK(player->get_stream_playback()->get_is_sample());
+	memdelete(player);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] transition_to: a pause also reaches a sample that fades out (#952 REQ-12)") {
+	SpeakerMixer mixer;
+	SampleDriver driver;
+	AudioStreamPlayer *player = add_player(get_rising_wav());
+	player->play();
+	REQUIRE(player->get_stream_playback()->get_is_sample());
+	player->set_playback_type(AuSE::PLAYBACK_TYPE_STREAM);
+	player->transition_to(get_rising_wav());
+	REQUIRE_FALSE(player->get_stream_playback()->get_is_sample()); // The old one still is a sample.
+	player->set_stream_paused(true);
+	CHECK(driver.paused == 1);
+	player->set_stream_paused(false);
+	CHECK(driver.paused == 0);
+	memdelete(player);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] transition_to: the message about samples also comes while a stream waits (#952, REQ-26)") {
+	SpeakerMixer mixer;
+	SampleDriver driver;
+	AudioStreamPlayer *player = add_player(get_rising_wav(), AuSE::PLAYBACK_TYPE_SAMPLE);
+	Ref<AudioStreamTransition> out_in;
+	out_in.instantiate();
+	out_in->set_mode(AudioStreamTransition::MODE_FADE_OUT_IN);
+	out_in->set_fade_out_duration(10.0f);
+	WarningRecorder recorder;
+	driver.set_web(true);
+	ERR_PRINT_OFF;
+	player->play();
+	player->transition_to(get_rising_wav(), out_in);
+	AudioServer::get_singleton()->add_bus_speaker("DJ", true, get_speaker_volumes(1, 1));
+	SceneTree::get_singleton()->process(0.1);
+	SceneTree::get_singleton()->process(0.1);
+	ERR_PRINT_ON;
+	CHECK(player->is_fading());
+	CHECK(recorder.warnings.size() == 1);
 	memdelete(player);
 }
 

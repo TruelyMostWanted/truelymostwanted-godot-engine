@@ -1608,14 +1608,14 @@
 			<return type="bool" />
 			<description>
 				Returns [code]true[/code] if OS is using dark mode.
-				[b]Note:[/b] This method is implemented on Android, iOS, macOS, Windows, and Linux (X11/Wayland).
+				[b]Note:[/b] This method is implemented on Android, iOS, macOS, Windows, Linux (X11/Wayland), and Web.
 			</description>
 		</method>
 		<method name="is_dark_mode_supported" qualifiers="const">
 			<return type="bool" />
 			<description>
 				Returns [code]true[/code] if OS supports dark mode.
-				[b]Note:[/b] This method is implemented on Android, iOS, macOS, Windows, and Linux (X11/Wayland).
+				[b]Note:[/b] This method is implemented on Android, iOS, macOS, Windows, Linux (X11/Wayland), and Web.
 			</description>
 		</method>
 		<method name="is_in_pip_mode">
@@ -1947,7 +1947,7 @@
 			<param index="0" name="callable" type="Callable" />
 			<description>
 				Sets the callback that should be called when the system's theme settings are changed. [param callable] should accept zero arguments.
-				[b]Note:[/b] This method is implemented on Android, iOS, macOS, Windows, and Linux (X11/Wayland).
+				[b]Note:[/b] This method is implemented on Android, iOS, macOS, Windows, Linux (X11/Wayland), and Web.
 			</description>
 		</method>
 		<method name="show_emoji_and_symbol_picker" qualifiers="const">

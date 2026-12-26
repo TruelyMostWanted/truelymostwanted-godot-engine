@@ -78,6 +78,8 @@ bool DisplayServerMock::has_feature(DisplayServerEnums::Feature p_feature) const
 		case DisplayServerEnums::FEATURE_CLIPBOARD:
 		case DisplayServerEnums::FEATURE_CLIPBOARD_PRIMARY:
 			return true;
+		case DisplayServerEnums::FEATURE_TEXT_TO_SPEECH:
+			return text_to_speech;
 		default: {
 		}
 	}

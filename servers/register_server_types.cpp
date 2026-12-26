@@ -57,6 +57,8 @@
 #include "servers/audio/effects/audio_effect_stereo_enhance.h"
 #include "servers/camera/camera_feed.h"
 #include "servers/camera/camera_server.h"
+#include "servers/color_tokens/color_token_server.h"
+#include "servers/color_tokens/color_tokens.h"
 #include "servers/debugger/servers_debugger.h"
 #include "servers/device_notification/device_notification_server.h"
 #include "servers/display/accessibility_server.h"
@@ -204,6 +206,7 @@ static TTSServer *tts_server = nullptr;
 static DeviceNotificationServer *device_notification_server = nullptr;
 static SubtitleServer *subtitle_server = nullptr;
 static UserValuesServer *user_values_server = nullptr;
+static ColorTokenServer *color_token_server = nullptr;
 static Ref<ResourceFormatLoaderSubtitle> resource_loader_subtitle;
 static Ref<ResourceFormatSaverSubtitle> resource_saver_subtitle;
 static SettingsServerManager *settings_server_manager = nullptr;
@@ -274,6 +277,12 @@ void register_server_types() {
 	GDREGISTER_ABSTRACT_CLASS(UserValuesServer);
 	user_values_server = memnew(UserValuesServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("UserValuesServer", UserValuesServer::get_singleton(), "UserValuesServer"));
+
+	// Truely (#938): colors by name for light, dark and high contrast.
+	GDREGISTER_CLASS(ColorTokens);
+	GDREGISTER_ABSTRACT_CLASS(ColorTokenServer);
+	color_token_server = memnew(ColorTokenServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("ColorTokenServer", ColorTokenServer::get_singleton(), "ColorTokenServer"));
 
 	GDREGISTER_VIRTUAL_CLASS(SettingsServer);
 	GDREGISTER_VIRTUAL_CLASS(RecordSettingsServer);
@@ -629,6 +638,8 @@ void unregister_server_types() {
 	resource_saver_subtitle.unref();
 	memdelete(subtitle_server);
 	subtitle_server = nullptr;
+	memdelete(color_token_server);
+	color_token_server = nullptr;
 	memdelete(user_values_server);
 	user_values_server = nullptr;
 	memdelete(device_notification_server);
