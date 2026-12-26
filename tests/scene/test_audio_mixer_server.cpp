@@ -639,4 +639,26 @@ TEST_CASE("[Audio][AudioMixerServer] REQ-8: Finish Track ends the entry of a cha
 	CHECK(mixer->get_voice_count("music") == 0);
 }
 
+TEST_CASE("[Audio][AudioMixerServer] The volume of a channel has a level at every step from and to silence") {
+	MixerReset reset;
+	AudioMixerServer *mixer = AudioMixerServer::get_singleton();
+	REQUIRE(mixer != nullptr);
+	mixer->add_channel(make_channel("music"));
+	mixer->play("music", make_wav(10.0));
+	mixer->set_channel_volume_db("music", -Math::INF);
+
+	mixer->set_channel_volume_db("music", 0.0f, 1.0f);
+	mixer->process(0.5);
+	CHECK(mixer->get_channel_volume_db("music") == doctest::Approx(-40.0));
+	mixer->process(0.6);
+	CHECK(mixer->get_channel_volume_db("music") == 0.0f);
+
+	mixer->set_channel_volume_db("music", -Math::INF, 1.0f);
+	mixer->process(0.5);
+	CHECK(mixer->get_channel_volume_db("music") == doctest::Approx(-40.0));
+	mixer->process(0.6);
+	CHECK(mixer->get_channel_volume_db("music") == -Math::INF);
+	CHECK_FALSE(mixer->is_fading("music"));
+}
+
 } // namespace TestAudioMixerServer

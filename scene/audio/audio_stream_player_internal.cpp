@@ -204,6 +204,7 @@ void AudioStreamPlayerInternal::notification(int p_what) {
 		} break;
 
 		case Node::NOTIFICATION_PREDELETE: {
+			being_freed = true; // Before the node leaves the tree.
 			_stop_playbacks();
 			_stop_fading_out();
 		} break;
@@ -502,7 +503,7 @@ void AudioStreamPlayerInternal::set_playing(bool p_enable) {
 }
 
 void AudioStreamPlayerInternal::update_playing_state() {
-	if (restarting) {
+	if (restarting || being_freed) {
 		return;
 	}
 	const bool now = (!stream_playbacks.is_empty() || waiting.stream.is_valid()) && !get_stream_paused();

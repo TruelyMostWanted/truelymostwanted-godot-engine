@@ -258,7 +258,7 @@
 			<param index="0" name="player" type="Node" />
 			<param index="1" name="playing" type="bool" />
 			<description>
-				Emitted when any player of the list starts or stops to sound, also by a pause, at its end and when it leaves the tree. It comes right after the signal [signal AudioStreamPlayer.playing_changed] of the player itself. A player that starts again while it plays does not emit it.
+				Emitted when any player of the list starts or stops to sound, also by a pause, at its end and when it leaves the tree. It comes right after the signal [signal AudioStreamPlayer.playing_changed] of the player itself. A player that starts again while it plays does not emit it. A player that is being freed does not emit it either: use its signal [signal Node.tree_exiting] for that. If only a node above it is freed, the player leaves the tree first and emits it. Use [method Node.queue_free] to free a player in a handler.
 			</description>
 		</signal>
 	</signals>

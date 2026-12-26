@@ -414,6 +414,66 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] REQ-2: A signal may fre
 }
 #endif // _3D_DISABLED
 
+static int freed_calls = 0;
+
+static void free_every_changed_player(Node *p_player, bool p_playing) {
+	freed_calls++;
+	if (freed_calls == 1) { // A second call would free it twice.
+		memdelete(p_player);
+	}
+}
+
+static void count_changed_player(Node *p_player, bool p_playing) {
+	freed_calls++;
+}
+
+template <typename T>
+static void check_no_signal_while_freed() {
+	SpeakerMixer mixer;
+	AudioStreamPlayerServer *server = AudioStreamPlayerServer::get_singleton();
+
+	// The handler stays connected and frees the player that starts.
+	freed_calls = 0;
+	T *player = add_player<T>(make_song());
+	const ObjectID player_id = player->get_instance_id();
+	server->connect("playing_changed", callable_mp_static(&free_every_changed_player));
+	CHECK(player->execute(make_command(AudioCommand::COMMAND_PLAY)) == OK);
+	server->disconnect("playing_changed", callable_mp_static(&free_every_changed_player));
+	CHECK(ObjectDB::get_instance(player_id) == nullptr);
+	CHECK(freed_calls == 1);
+
+	// One that only leaves the tree still emits it. Freed while it plays, it does not.
+	player = add_player<T>(make_song());
+	player->play();
+	run(mixer);
+	freed_calls = 0;
+	server->connect("playing_changed", callable_mp_static(&count_changed_player));
+	Node *root = player->get_parent();
+	root->remove_child(player);
+	CHECK(freed_calls == 1);
+	root->add_child(player);
+	CHECK(freed_calls == 2);
+	memdelete(player);
+	CHECK(freed_calls == 2);
+	server->disconnect("playing_changed", callable_mp_static(&count_changed_player));
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] A player that is being freed emits no playing_changed") {
+	check_no_signal_while_freed<AudioStreamPlayer>();
+}
+
+#ifndef _2D_DISABLED
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] A 2D player that is being freed emits no playing_changed") {
+	check_no_signal_while_freed<AudioStreamPlayer2D>();
+}
+#endif // _2D_DISABLED
+
+#ifndef _3D_DISABLED
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] A 3D player that is being freed emits no playing_changed") {
+	check_no_signal_while_freed<AudioStreamPlayer3D>();
+}
+#endif // _3D_DISABLED
+
 template <typename T>
 static void check_volume_from_silence() {
 	T *player = add_player<T>(make_song());
