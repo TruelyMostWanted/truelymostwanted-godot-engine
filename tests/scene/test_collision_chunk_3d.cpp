@@ -1502,6 +1502,65 @@ TEST_CASE("[SceneTree][CollisionChunk3D] REQ-11 A wall that a script takes away 
 	}
 }
 
+// Merged, broken, baked again, in a group and switched off.
+static void _check_walls(const String &p_space_class) {
+	if (!_has_physics()) {
+		return;
+	}
+	const PhysicsDirectSpaceState3D *space = SceneTree::get_singleton()->get_root()->get_world_3d()->get_direct_space_state();
+	REQUIRE(space != nullptr);
+	REQUIRE_MESSAGE(space->get_class() == p_space_class, "The test runs with the other physics engine.");
+
+	ChangeLevel test;
+	for (int i = 0; i < 5; i++) {
+		CHECK(test.hit(i) == test.chunk);
+	}
+	CHECK(test.hit(5) == nullptr);
+
+	test.walls[2]->set_position(Vector3(2, 5, 0));
+	_flush();
+	CHECK(_get_collider(Vector3(2.1, 5.1, 0.1)) == test.walls[2]);
+	CHECK_MESSAGE(test.hit(2) == nullptr, "No invisible wall is left.");
+	CHECK(test.hit(1) == test.chunk);
+	CHECK(test.hit(3) == test.chunk);
+	CHECK(test.chunk->get_shape_count() == 2);
+
+	test.walls[2]->set_position(Vector3(2, 0, 0));
+	test.chunk->bake();
+	_flush();
+	CHECK(test.hit(2) == test.chunk);
+	CHECK(test.chunk->get_shape_count() == 1);
+
+	TypedArray<StringName> groups;
+	groups.push_back(StringName("wood"));
+	test.chunk->set_collider_groups(groups);
+	test.walls[0]->add_to_group("wood");
+	test.walls[1]->add_to_group("wood");
+	test.chunk->bake();
+	_flush();
+	const Node *wood = Object::cast_to<Node>(test.hit(0));
+	REQUIRE(wood != nullptr);
+	CHECK(wood->get_parent() == test.chunk);
+	CHECK(wood->is_in_group("wood"));
+	CHECK(test.hit(1) == wood);
+	CHECK(test.hit(2) == test.chunk);
+	CHECK(test.chunk->get_shape_count() == 2);
+
+	test.chunk->set_enabled(false);
+	_flush();
+	for (int i = 0; i < 5; i++) {
+		CHECK(test.hit(i) == test.walls[i]);
+	}
+}
+
+TEST_CASE("[SceneTree][CollisionChunk3D] REQ-22 The walls are solid with Godot Physics") {
+	_check_walls("GodotPhysicsDirectSpaceState3D");
+}
+
+TEST_CASE("[SceneTree][CollisionChunk3D][Jolt] REQ-22 The walls are solid with Jolt Physics") {
+	_check_walls("JoltPhysicsDirectSpaceState3D");
+}
+
 } // namespace TestCollisionChunk3D
 
 #endif // PHYSICS_3D_DISABLED
