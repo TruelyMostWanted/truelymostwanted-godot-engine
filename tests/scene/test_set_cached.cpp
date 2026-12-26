@@ -68,6 +68,8 @@ static const char *const SHIELD = "res://icons/shield.png";
 static const char *const CLICK = "res://sounds/click.tres";
 static const char *const STEPS = "res://sounds/steps.tres";
 static const char *const RAIN = "res://sounds/rain.slow";
+static const char *const HELLO = "res://sounds/hello.slow";
+static const char *const HELLO_DE = "res://sounds/hello_de.slow";
 static const char *const MENU = "res://films/menu.film";
 static const char *const INTRO = "res://films/intro.film";
 
@@ -141,6 +143,9 @@ public:
 		Ref<AudioStreamWAV> rain;
 		rain.instantiate();
 		rain->set_path(p_path);
+		const Ref<AudioStreamWAV> built_in = make_sound(); // As a sound that is saved in a scene.
+		built_in->set_path(p_path + "::1");
+		rain->set_meta("built_in", built_in);
 		is_in_cache.post();
 		may_finish.wait();
 		rain->set_data(make_sound()->get_data());
@@ -178,7 +183,7 @@ struct CacheProject {
 		for (const char *path : { CLICK, STEPS }) {
 			REQUIRE(ResourceSaver::save(make_sound(), path) == OK);
 		}
-		for (const char *path : { RAIN, MENU, INTRO }) {
+		for (const char *path : { RAIN, HELLO, HELLO_DE, MENU, INTRO }) {
 			REQUIRE(FileAccess::open(path, FileAccess::WRITE).is_valid());
 		}
 		sword_uid = ResourceUID::get_singleton()->create_id();
@@ -307,27 +312,78 @@ TEST_CASE("[SceneTree][Audio][SetCached] every_path_form_matches") {
 }
 
 #ifdef THREADS_ENABLED
+static void start_slow_load(const CacheProject &p_project, const String &p_path) {
+	REQUIRE(ResourceLoader::load_threaded_request(p_path) == OK);
+	p_project.loader->is_in_cache.wait();
+}
+
+static void finish_slow_load(const CacheProject &p_project, const String &p_path) {
+	p_project.loader->may_finish.post();
+	for (int i = 0; i < 1000 && ResourceLoader::load_threaded_get_status(p_path) == ResourceLoader::THREAD_LOAD_IN_PROGRESS; i++) {
+		OS::get_singleton()->delay_usec(1000);
+	}
+	CHECK(ResourceLoader::load_threaded_get_status(p_path) == ResourceLoader::THREAD_LOAD_LOADED);
+}
+
 TEST_CASE("[SceneTree][Audio][SetCached] running_load_counts_uncached") {
 	const CacheProject project;
 	AudioStreamPlayer *player = memnew(AudioStreamPlayer);
-	REQUIRE(ResourceLoader::load_threaded_request(RAIN) == OK);
-	project.loader->is_in_cache.wait();
+	start_slow_load(project, RAIN);
 
 	CHECK(ResourceCache::has(RAIN)); // Without its data.
 	CHECK_FALSE(player->set_cached_audio_stream(RAIN));
 	CHECK(player->get_stream().is_null());
 
-	project.loader->may_finish.post();
-	for (int i = 0; i < 1000 && ResourceLoader::load_threaded_get_status(RAIN) == ResourceLoader::THREAD_LOAD_IN_PROGRESS; i++) {
-		OS::get_singleton()->delay_usec(1000);
-	}
-	CHECK(ResourceLoader::load_threaded_get_status(RAIN) == ResourceLoader::THREAD_LOAD_LOADED);
+	finish_slow_load(project, RAIN);
 	CHECK(player->set_cached_audio_stream(RAIN));
 	const Ref<AudioStreamWAV> rain = player->get_stream();
 	REQUIRE(rain.is_valid());
 	CHECK(rain->get_data().size() == 10 * 8000);
 
 	CHECK(ResourceLoader::load_threaded_get(RAIN) == rain);
+	memdelete(player);
+}
+
+static bool translate_hello(const String &p_path, String &r_path) {
+	if (p_path != HELLO) {
+		return false;
+	}
+	r_path = HELLO_DE;
+	return true;
+}
+
+TEST_CASE("[SceneTree][Audio][SetCached] running_load_of_translation_counts_uncached") {
+	const CacheProject project;
+	const ResourceLoader::PathLocalizer old_localizer = ResourceLoader::path_localizer;
+	ResourceLoader::path_localizer = &translate_hello;
+	AudioStreamPlayer *player = memnew(AudioStreamPlayer);
+	start_slow_load(project, HELLO);
+
+	CHECK(ResourceCache::has(HELLO_DE)); // Without its data.
+	CHECK_FALSE(player->set_cached_audio_stream(HELLO_DE));
+	CHECK_FALSE(player->set_cached_audio_stream(HELLO));
+	CHECK(player->get_stream().is_null());
+
+	finish_slow_load(project, HELLO);
+	CHECK(player->set_cached_audio_stream(HELLO));
+	CHECK(ResourceLoader::load_threaded_get(HELLO) == player->get_stream());
+	memdelete(player);
+	ResourceLoader::path_localizer = old_localizer;
+}
+
+TEST_CASE("[SceneTree][Audio][SetCached] running_load_of_scene_counts_uncached") {
+	const CacheProject project;
+	const String built_in = String(RAIN) + "::1";
+	AudioStreamPlayer *player = memnew(AudioStreamPlayer);
+	start_slow_load(project, RAIN);
+
+	CHECK(ResourceCache::has(built_in));
+	CHECK_FALSE(player->set_cached_audio_stream(built_in));
+	CHECK(player->get_stream().is_null());
+
+	finish_slow_load(project, RAIN);
+	CHECK(player->set_cached_audio_stream(built_in));
+	CHECK(ResourceLoader::load_threaded_get(RAIN).is_valid());
 	memdelete(player);
 }
 #endif // THREADS_ENABLED

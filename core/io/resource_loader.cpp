@@ -684,6 +684,10 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 
 	bool xl_remapped = false;
 	const String &remapped_path = _path_remap(load_task.local_path, &xl_remapped);
+	{
+		MutexLock thread_load_lock(thread_load_mutex);
+		load_task.remapped_path = remapped_path; // Truely: for `get_loaded_ref()` (#3123).
+	}
 
 	Error load_err = OK;
 	Ref<Resource> res;
@@ -1466,9 +1470,11 @@ Ref<Resource> ResourceLoader::get_loaded_ref(const String &p_path) {
 
 	// One lock for both questions, so no load can start in between.
 	MutexLock thread_load_lock(thread_load_mutex);
-	const ThreadLoadTask *load_task = thread_load_tasks.getptr(file_path);
-	if (load_task && load_task->status == THREAD_LOAD_IN_PROGRESS) {
-		return Ref<Resource>();
+	for (const KeyValue<String, ThreadLoadTask> &E : thread_load_tasks) {
+		// While a translated file loads, the cache may know it by its own path instead of the requested one.
+		if (E.value.status == THREAD_LOAD_IN_PROGRESS && (E.key == file_path || E.value.remapped_path == file_path)) {
+			return Ref<Resource>();
+		}
 	}
 	return ResourceCache::get_ref(local_path);
 }

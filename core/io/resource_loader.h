@@ -274,6 +274,7 @@ private:
 		uint32_t awaiters_count = 0;
 		LoadToken *load_token = nullptr;
 		String local_path;
+		String remapped_path; // Truely (#3123): what is read for it, empty until that is known.
 		String type_hint;
 		float progress = 0.0f;
 		float max_reported_progress = 0.0f;
