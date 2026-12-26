@@ -37,6 +37,7 @@ TEST_FORCE_LINK(test_audio_stream_wav)
 #include "core/math/math_defs.h"
 #include "core/math/math_funcs.h"
 #include "scene/resources/audio/audio_stream_wav.h"
+#include "servers/audio/audio_server.h"
 #include "tests/test_utils.h"
 
 namespace TestAudioStreamWAV {
@@ -220,6 +221,43 @@ TEST_CASE("[Audio][AudioStreamWAV] IMA ADPCM is saved as 16-bit PCM") {
 	Ref<AudioStreamWAV> loaded = AudioStreamWAV::load_from_file(save_path, Dictionary());
 	REQUIRE(loaded.is_valid());
 	CHECK(loaded->get_format() == AudioStreamWAV::FORMAT_16_BITS);
+}
+
+TEST_CASE("[Audio][AudioStreamWAV] Loop points outside the sound stay inside its samples") {
+	// All samples are the same, so any other value comes from outside.
+	constexpr int SAMPLES = 16;
+	Vector<uint8_t> data;
+	data.resize(SAMPLES * 2);
+	for (int i = 0; i < SAMPLES; i++) {
+		encode_uint16(16384, data.ptrw() + i * 2);
+	}
+	Ref<AudioStreamWAV> stream;
+	stream.instantiate();
+	stream->set_format(AudioStreamWAV::FORMAT_16_BITS);
+	stream->set_mix_rate(int(AudioServer::get_singleton()->get_mix_rate()));
+	stream->set_data(data);
+	stream->set_loop_end(SAMPLES * 4);
+
+	SUBCASE("Forward") {
+		stream->set_loop_mode(AudioStreamWAV::LOOP_FORWARD);
+	}
+	SUBCASE("Ping-pong") {
+		stream->set_loop_mode(AudioStreamWAV::LOOP_PINGPONG);
+	}
+	SUBCASE("Backward, begin before the sound") {
+		stream->set_loop_mode(AudioStreamWAV::LOOP_BACKWARD);
+		stream->set_loop_begin(-SAMPLES);
+	}
+
+	const Ref<AudioStreamPlayback> playback = stream->instantiate_playback();
+	playback->start();
+	AudioFrame frames[SAMPLES * 8];
+	CHECK(playback->mix(frames, 1.0f, SAMPLES * 8) == SAMPLES * 8);
+	int outside = 0;
+	for (int i = 4; i < SAMPLES * 8; i++) { // The first frames fade in from silence.
+		outside += Math::abs(frames[i].left - 0.5f) > 0.001f;
+	}
+	CHECK(outside == 0);
 }
 
 } // namespace TestAudioStreamWAV
