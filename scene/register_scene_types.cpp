@@ -238,6 +238,7 @@
 #include "scene/resources/data_syntax_highlighter.h"
 #include "scene/resources/drawable_texture_2d.h"
 #include "scene/resources/environment.h"
+#include "scene/resources/environment_transition.h"
 #include "scene/resources/external_texture.h"
 #include "scene/resources/font.h"
 #include "scene/resources/font_file_resource_format.h"
@@ -376,6 +377,7 @@
 #include "scene/3d/copy_transform_modifier_3d.h"
 #include "scene/3d/cpu_particles_3d.h"
 #include "scene/3d/decal.h"
+#include "scene/3d/environment_blend.h"
 #include "scene/3d/fabr_ik_3d.h"
 #include "scene/3d/fog_volume.h"
 #include "scene/3d/gpu_particles_3d.h"
@@ -455,6 +457,7 @@
 #include "scene/2d/physics/collision_chunk_2d.h"
 #include "scene/2d/physics/collision_polygon_2d.h"
 #include "scene/2d/physics/collision_shape_2d.h"
+#include "scene/2d/physics/environment_transition_area_2d.h"
 #include "scene/2d/physics/joints/damped_spring_joint_2d.h"
 #include "scene/2d/physics/joints/groove_joint_2d.h"
 #include "scene/2d/physics/joints/joint_2d.h"
@@ -487,6 +490,7 @@
 #include "scene/3d/physics/collision_chunk_3d.h"
 #include "scene/3d/physics/collision_polygon_3d.h"
 #include "scene/3d/physics/collision_shape_3d.h"
+#include "scene/3d/physics/environment_transition_area_3d.h"
 #include "scene/3d/physics/joints/cone_twist_joint_3d.h"
 #include "scene/3d/physics/joints/generic_6dof_joint_3d.h"
 #include "scene/3d/physics/joints/hinge_joint_3d.h"
@@ -1051,6 +1055,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(VehicleBody3D);
 	GDREGISTER_CLASS(VehicleWheel3D);
 	GDREGISTER_CLASS(Area3D);
+	GDREGISTER_CLASS(EnvironmentTransitionArea3D);
 	GDREGISTER_CLASS(CollisionShape3D);
 	GDREGISTER_CLASS(CollisionPolygon3D);
 	GDREGISTER_CLASS(CollisionChunk3D);
@@ -1136,6 +1141,9 @@ void register_scene_types() {
 	GDREGISTER_CLASS(CharacterBody2D);
 	GDREGISTER_CLASS(KinematicCollision2D);
 	GDREGISTER_CLASS(Area2D);
+#ifndef _3D_DISABLED
+	GDREGISTER_CLASS(EnvironmentTransitionArea2D);
+#endif // _3D_DISABLED
 	GDREGISTER_CLASS(CollisionShape2D);
 	GDREGISTER_CLASS(CollisionPolygon2D);
 	GDREGISTER_CLASS(CollisionChunk2D);
@@ -1259,6 +1267,7 @@ void register_scene_types() {
 #endif // !defined(PHYSICS_2D_DISABLED) || !defined(PHYSICS_3D_DISABLED)
 	GDREGISTER_CLASS(Compositor);
 	GDREGISTER_CLASS(Environment);
+	GDREGISTER_CLASS(EnvironmentTransition);
 	GDREGISTER_VIRTUAL_CLASS(CameraAttributes);
 	GDREGISTER_CLASS(CameraAttributesPhysical);
 	GDREGISTER_CLASS(CameraAttributesPractical);
@@ -1867,6 +1876,7 @@ void unregister_scene_types() {
 	ProceduralSkyMaterial::cleanup_shader();
 	FogMaterial::cleanup_shader();
 	Trail3D::finish_shaders();
+	EnvironmentBlend::clear_rules();
 	TexturePath3D::finish_shaders();
 #endif // _3D_DISABLED
 
