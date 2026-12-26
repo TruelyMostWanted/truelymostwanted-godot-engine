@@ -35,6 +35,7 @@
 #include "core/object/class_db.h"
 #include "core/os/thread.h"
 #include "scene/audio/audio_command.h"
+#include "scene/audio/audio_fade.h"
 #include "scene/audio/audio_stream_player.h"
 #include "scene/audio/audio_stream_player_internal.h"
 #include "scene/main/node.h"
@@ -302,11 +303,20 @@ void AudioStreamPlayerServer::set_player_volume(Node *p_player, float p_volume_d
 	}
 	volume_tween = p_player->create_tween(); // Bound to the player, so it waits while the player is paused by the tree.
 	ERR_FAIL_COND(volume_tween.is_null());
-	volume_tween->tween_property(p_player, NodePath("volume_db"), p_volume_db, p_fade_time);
-	volume_tween->connect(SceneStringName(finished), callable_mp(this, &AudioStreamPlayerServer::_on_volume_tween_finished).bind(p_player->get_instance_id()));
+	// Silence is no number to calculate with. The exact value comes at the end.
+	const float from_db = p_player->get(SNAME("volume_db"));
+	const Ref<PropertyTweener> tweener = volume_tween->tween_property(p_player, NodePath("volume_db"), Math::is_inf(p_volume_db) ? AudioFade::SILENT_DB : p_volume_db, p_fade_time);
+	if (tweener.is_valid() && Math::is_inf(from_db)) {
+		tweener->from(AudioFade::SILENT_DB);
+	}
+	volume_tween->connect(SceneStringName(finished), callable_mp(this, &AudioStreamPlayerServer::_on_volume_tween_finished).bind(p_player->get_instance_id(), p_volume_db));
 }
 
-void AudioStreamPlayerServer::_on_volume_tween_finished(ObjectID p_player_id) {
+void AudioStreamPlayerServer::_on_volume_tween_finished(ObjectID p_player_id, float p_volume_db) {
+	Object *player = Math::is_inf(p_volume_db) ? ObjectDB::get_instance(p_player_id) : nullptr;
+	if (player) {
+		player->set(SNAME("volume_db"), p_volume_db);
+	}
 	const int64_t index = _find_entry(p_player_id);
 	if (index >= 0) {
 		players[index].volume_tween.unref();

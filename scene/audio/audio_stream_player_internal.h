@@ -99,6 +99,8 @@ private:
 	double position_signal_elapsed = 0.0;
 	bool playing_state = false; // Last value of `playing_changed`.
 	bool restarting = false; // Stop and start of seek() and monophonic restarts: no `playing_changed`.
+	Ref<AudioStreamPlayback> starting; // Of a 2D or 3D player, from play() until AudioServer gets it in the next physics frame.
+	bool starting_paused = false;
 
 	bool _assign_stream(const Ref<AudioStream> &p_stream); // Returns whether the stream is a different one.
 	void _stop_playbacks();
@@ -145,6 +147,9 @@ public:
 	Ref<AudioStreamPlayback> play_basic();
 	void seek(float p_seconds);
 	void stop_basic();
+	// For players that start their playback in the next physics frame. Until then it counts as playing or paused.
+	void set_starting(const Ref<AudioStreamPlayback> &p_playback);
+	bool take_starting(); // At the start. Returns whether the playback starts paused.
 	bool is_playing() const;
 	float get_playback_position();
 
@@ -206,6 +211,7 @@ public:
 	static String get_command_need(const AudioCommand &p_command);
 	bool takes_command_stream(const AudioCommand &p_command);
 	// `p_stream` and `p_transition` are the loaded `stream_path` and `transition_path` or null. Returns whether the player could do it.
+	// The player may be freed afterwards, by a handler of a signal.
 	bool run_command(const AudioCommand &p_command, const Ref<AudioStream> &p_stream, const Ref<AudioStreamTransition> &p_transition);
 
 	AudioStreamPlayerInternal(Node *p_node, const Callable &p_play_callable, const Callable &p_stop_callable, bool p_physical);

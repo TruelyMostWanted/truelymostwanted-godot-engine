@@ -64,7 +64,7 @@ class AudioStreamPlayerServer : public Object {
 	static String _get_pattern_error(const String &p_pattern);
 	static bool _fits_pattern(const Node *p_player, const String &p_pattern);
 
-	void _on_volume_tween_finished(ObjectID p_player_id);
+	void _on_volume_tween_finished(ObjectID p_player_id, float p_volume_db);
 	// ERR_DOES_NOT_EXIST if no player fits; r_message explains every other failure.
 	Error _run_command(const AudioCommand &p_command, String &r_message);
 

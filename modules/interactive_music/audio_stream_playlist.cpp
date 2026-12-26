@@ -641,7 +641,7 @@ void AudioStreamPlaybackPlaylist::_run_move() {
 			if (gets_quiet) {
 				change.wait = 0.0f;
 				fading_to_next = false;
-				track_fade.start(change.new_gain, 1.0f, fade_time, AudioFade::CURVE_LINEAR);
+				track_fade.start(change.new_gain, 1.0f, MIN(fade_time, MAX(NO_CLICK_TIME, (float)stream_todo * 0.5f)), AudioFade::CURVE_LINEAR);
 			}
 			_update_track_start();
 			_find_next_transition();
@@ -682,9 +682,12 @@ void AudioStreamPlaybackPlaylist::_run_move() {
 	}
 	fade_out = CLAMP(fade_out, NO_CLICK_TIME, time_left);
 
-	if (target == change.old_index && old_todo > NO_CLICK_TIME && !restart_requested) {
+	// With less time left, it could not get loud and quiet again without a click. Then it starts from its beginning.
+	if (target == change.old_index && old_todo > NO_CLICK_TIME * 2.0 && !restart_requested) {
 		moved = false;
-		_swap_tracks(fade_out, MAX(NO_CLICK_TIME, has_transition ? fade_in : fade_time), curve);
+		// Both fades end in the first half of the time it has left, so its own change to the next track finds only this one.
+		const float half_left = (float)old_todo * 0.5f;
+		_swap_tracks(MIN(fade_out, half_left), MIN(MAX(NO_CLICK_TIME, has_transition ? fade_in : fade_time), half_left), curve);
 		return;
 	}
 
@@ -714,6 +717,13 @@ void AudioStreamPlaybackPlaylist::_run_move() {
 	old_todo = stream_todo;
 	old_track_fade.start(change.new_gain, 0.0f, fade_out, curve);
 	_start_track(target, fade_in, curve);
+}
+
+// Before the first sound, a move to another track runs at once, so that no track is published that is never heard.
+void AudioStreamPlaybackPlaylist::_run_silent_move() {
+	if (moved && nothing_heard && !list_ended && order.current_round[order.position] != change.new_index) {
+		_run_move();
+	}
 }
 
 void AudioStreamPlaybackPlaylist::_end_wait() {
@@ -765,6 +775,15 @@ void AudioStreamPlaybackPlaylist::_find_next_transition() {
 	if (transition > 0) {
 		next_transition = track_transitions.transitions[transition - 1];
 		has_next_transition = true;
+
+		// It waits for the fades that still run. After a move back, the track can be in its last seconds already.
+		double fade_left = track_fade.active ? track_fade.time - track_fade.elapsed : 0.0;
+		if (change.old_index != -1 && old_track_fade.active) {
+			fade_left = MAX(fade_left, old_track_fade.time - old_track_fade.elapsed);
+		}
+		if (fade_left > 0.0) {
+			next_transition.fade_out_duration = CLAMP((float)(stream_todo - fade_left), 0.0f, next_transition.fade_out_duration);
+		}
 	}
 }
 
@@ -776,8 +795,10 @@ void AudioStreamPlaybackPlaylist::start(double p_from_pos) {
 		for (const Move &move : early_moves) {
 			_apply_order_move(move);
 		}
+		_run_silent_move();
 	}
 	early_moves.clear();
+	_publish_track();
 }
 
 void AudioStreamPlaybackPlaylist::_start(double p_from_pos) {
@@ -862,7 +883,6 @@ void AudioStreamPlaybackPlaylist::_start(double p_from_pos) {
 	_update_track_start();
 	offset = start_track == -1 ? p_from_pos : track_start;
 	_find_next_transition();
-	_publish_track();
 }
 
 void AudioStreamPlaybackPlaylist::seek(double p_time) {
@@ -1179,6 +1199,10 @@ bool AudioStreamPlaybackPlaylist::move_track(TrackMove p_move, int p_value) {
 	const bool can_move = active || !started;
 	if (active) {
 		_apply_order_move(track_move);
+		if (nothing_heard && !AudioServer::get_singleton()->is_playback_paused(Ref<AudioStreamPlayback>(this))) {
+			_run_silent_move();
+			_publish_track();
+		}
 	} else if (!started) {
 		early_moves.push_back(track_move);
 	}

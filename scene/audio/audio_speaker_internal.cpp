@@ -33,6 +33,7 @@
 #include "core/config/engine.h"
 #include "core/object/callable_mp.h"
 #include "scene/audio/audio_command.h"
+#include "scene/audio/audio_fade.h"
 #include "scene/main/node.h"
 #include "scene/main/viewport.h"
 #include "scene/scene_string_names.h"
@@ -45,9 +46,6 @@
 #include "scene/3d/audio_listener_3d.h"
 #include "scene/3d/camera_3d.h"
 #endif // _3D_DISABLED
-
-// Below this level nothing is heard. A move from or to silence (`-INF` dB) goes over it.
-static constexpr float SILENT_DB = -80.0f;
 
 void AudioSpeakerInternal::_start() {
 	// In the editor speakers are silent, so previews sound as always.
@@ -192,8 +190,8 @@ void AudioSpeakerInternal::_advance_volume_move(float p_delta) {
 		_apply_volume_db(volume_move.to_db);
 		return;
 	}
-	const float from_db = Math::is_inf(volume_move.from_db) ? SILENT_DB : volume_move.from_db;
-	const float to_db = Math::is_inf(volume_move.to_db) ? SILENT_DB : volume_move.to_db;
+	const float from_db = Math::is_inf(volume_move.from_db) ? AudioFade::SILENT_DB : volume_move.from_db;
+	const float to_db = Math::is_inf(volume_move.to_db) ? AudioFade::SILENT_DB : volume_move.to_db;
 	_apply_volume_db(Math::lerp(from_db, to_db, volume_move.elapsed / volume_move.duration));
 }
 

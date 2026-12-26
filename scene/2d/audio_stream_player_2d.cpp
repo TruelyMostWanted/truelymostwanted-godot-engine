@@ -69,10 +69,11 @@ void AudioStreamPlayer2D::_notification(int p_what) {
 			}
 
 			if (setplayback.is_valid() && setplay.get() >= 0) {
+				const bool start_paused = internal->take_starting();
 				// A change that was turned around in the same frame has dropped it.
 				if (internal->stream_playbacks.has(setplayback)) {
 					internal->active.set();
-					AudioServer::get_singleton()->start_playback_stream(setplayback, _get_actual_bus(), internal->get_faded_volumes(volume_vector), setplay.get(), internal->pitch_scale, internal->fades_paused);
+					AudioServer::get_singleton()->start_playback_stream(setplayback, _get_actual_bus(), internal->get_faded_volumes(volume_vector), setplay.get(), internal->pitch_scale, start_paused);
 				}
 				setplayback.unref();
 				setplay.set(-1);
@@ -231,6 +232,9 @@ void AudioStreamPlayer2D::play(float p_from_pos) {
 	}
 	setplayback = stream_playback;
 	setplay.set(p_from_pos);
+	if (p_from_pos >= 0.0f) {
+		internal->set_starting(stream_playback);
+	}
 
 	// Sample handling.
 	if (stream_playback->get_is_sample() && stream_playback->get_sample_playback().is_valid()) {
@@ -253,10 +257,7 @@ void AudioStreamPlayer2D::stop() {
 }
 
 bool AudioStreamPlayer2D::is_playing() const {
-	if (setplay.get() >= 0) {
-		return true; // play() has been called this frame, but no playback exists just yet.
-	}
-	return internal->is_playing();
+	return internal->is_playing(); // Also if play() has been called this frame, but no playback exists just yet.
 }
 
 float AudioStreamPlayer2D::get_playback_position() {

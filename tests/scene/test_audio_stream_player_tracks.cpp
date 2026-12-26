@@ -40,6 +40,7 @@ TEST_FORCE_LINK(test_audio_stream_player_tracks)
 #include "scene/audio/audio_stream_player.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "scene/resources/audio/audio_stream_transition.h"
 #include "scene/resources/audio/audio_stream_wav.h"
 #include "tests/audio_speaker_mixer.h"
 #include "tests/signal_watcher.h"
@@ -238,11 +239,16 @@ static void check_start() {
 		CHECK(player->get_current_track_index() == 0);
 	}
 	SUBCASE("REQ-15: calls before the first sound count") {
+		const TrackRecorder recorder(player);
 		player->play();
 		player->play_next_track();
 		player->play_next_track();
+		// Frames before the first block of sound: the first track is not reported, because it is never heard.
+		SceneTree::get_singleton()->physics_process(0.01);
+		SceneTree::get_singleton()->process(0.01);
 		run(mixer);
 		CHECK(player->get_current_track_index() == 2);
+		CHECK(recorder.take({ 2 }));
 	}
 
 	CHECK(player->is_playing());
@@ -287,6 +293,31 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] REQ-15: a playlist that has jus
 	CHECK(player->is_playing());
 	run(mixer);
 	CHECK(player->get_current_track_index() == 0);
+	memdelete(player);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayer] REQ-15: a playlist that has just ended does not stop a waiting transition_to()") {
+	SpeakerMixer mixer;
+	AudioStreamPlayer *player = add_player<AudioStreamPlayer>(make_playlist(1, false));
+	player->play();
+	run(mixer);
+	Ref<AudioStreamTransition> transition;
+	transition.instantiate();
+	transition->set_mode(AudioStreamTransition::MODE_FADE_OUT_IN);
+	transition->set_fade_out_duration(1.0f);
+	const Ref<AudioStream> next = make_track();
+	player->transition_to(next, transition);
+	player->finish_track();
+	for (int i = 0; i < 30; i++) {
+		mixer.mix_block(); // Without a frame, as above.
+	}
+	REQUIRE(player->get_stream() != next);
+	REQUIRE_FALSE(player->get_stream_playback()->is_playing());
+
+	player->play_next_track();
+	run(mixer);
+	CHECK(player->get_stream() == next);
+	CHECK(player->is_playing());
 	memdelete(player);
 }
 
