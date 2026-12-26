@@ -501,7 +501,7 @@ public:
 	// Writes the binary files with edits (Ctrl+S, Save All); a file that cannot be written keeps its edits and says why.
 	void save_binary_files();
 	PackedStringArray get_unsaved_binary_paths() const;
-	// Signals of the FileSystem dock. A moved file comes here before its resource gets the new path.
+	// Signals of the FileSystem dock. A moved file comes here before or after its resource gets the new path.
 	void file_removed(const String &p_file);
 	void folder_removed(const String &p_folder);
 	void file_moved(const String &p_old_file, const String &p_new_file);

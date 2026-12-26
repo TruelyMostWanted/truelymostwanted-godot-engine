@@ -943,20 +943,33 @@ void FileDataTablesDock::folder_removed(const String &p_folder) {
 }
 
 void FileDataTablesDock::file_moved(const String &p_old_file, const String &p_new_file) {
-	for (OpenFile &file : open_files) {
-		if ((file.paged.is_null() && file.binary.is_null()) || _get_listed_path(file) != p_old_file) {
-			continue;
-		}
-		file.listed_path = p_new_file;
-		const Ref<FileDataTable> table = _get_paged_table(file);
-		if (table.is_valid()) {
-			if (table->is_job_running() && file.job_saves) {
-				file.paged_alert = vformat(TTR("%s was not saved: %s The old file is still there, and so are your changes."), p_new_file.get_file(), TTR("it was renamed or moved meanwhile."));
+	// Not by the path of the resource: the inspector may have changed it already (InspectorDock::_files_moved()).
+	const auto find_listed = [&](const String &p_path) {
+		for (uint32_t i = 0; i < open_files.size(); i++) {
+			if (open_files[i].listed_path == p_path) {
+				return int(i);
 			}
-			table->move_view_file(p_new_file);
 		}
-		_queue_update();
+		return -1;
+	};
+	if (p_old_file.is_empty() || find_listed(p_old_file) < 0) {
+		return;
 	}
+	const int replaced = find_listed(p_new_file);
+	if (replaced >= 0) {
+		_close_file(replaced); // Overwritten by the moved file.
+	}
+	OpenFile &file = open_files[find_listed(p_old_file)];
+	file.listed_path = p_new_file;
+	_get_resource(file)->set_path(p_new_file, true); // Also from the resource of an overwritten file.
+	const Ref<FileDataTable> table = _get_paged_table(file);
+	if (table.is_valid()) {
+		if (table->is_job_running() && file.job_saves) {
+			file.paged_alert = vformat(TTR("%s was not saved: %s The old file is still there, and so are your changes."), p_new_file.get_file(), TTR("it was renamed or moved meanwhile."));
+		}
+		table->move_view_file(p_new_file);
+	}
+	_queue_update();
 }
 
 void FileDataTablesDock::_open_table(OpenFile &p_file, const FileDataTable::Location &p_location, const Ref<FileDataTable> &p_prepared) {
@@ -1499,8 +1512,8 @@ void FileDataTablesDock::_close_file(int p_index) {
 	}
 	_release_paged(file);
 	open_files.remove_at(p_index);
-	if (current >= (int)open_files.size()) {
-		current = (int)open_files.size() - 1;
+	if (current > p_index || current >= (int)open_files.size()) {
+		current--; // The shown file stays shown.
 	}
 	_queue_update();
 }

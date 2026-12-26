@@ -2241,6 +2241,11 @@ TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] A file or folder del
 }
 
 TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] A renamed file keeps its edits and Save writes it (#3091)") {
+	bool inspected = false;
+	SUBCASE("The resource gets its path after the signal") {}
+	SUBCASE("The resource is in the inspector, which sets its path before the dock hears the signal") {
+		inspected = true;
+	}
 	const ParquetDock parquet(2500);
 	FileDataTablesDock *dock = parquet.dock;
 	const String old_path = TestUtils::get_temp_path("tables_dock_old_name.parquet");
@@ -2253,8 +2258,10 @@ TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] A renamed file keeps
 	dock->get_grid()->emit_signal(SNAME("cell_edited"), 1, 2, 20);
 	DockScope::flush();
 
-	// The order of the FileSystem dock: the resource gets its path last.
 	REQUIRE(DirAccess::rename_absolute(old_path, new_path) == OK);
+	if (inspected) {
+		file->set_path(new_path);
+	}
 	dock->file_moved(old_path, new_path);
 	file->set_path(new_path);
 	DockScope::flush();
@@ -2278,6 +2285,35 @@ TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] A renamed file keeps
 	REQUIRE(saved.size() == 2500);
 	CHECK(Dictionary(saved[1])["price"] == Variant(20));
 	DirAccess::remove_absolute(new_path);
+}
+
+TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] A file moved over a listed one takes its place (#3091)") {
+	const ParquetDock parquet(3);
+	FileDataTablesDock *dock = parquet.dock;
+	const int listed = dock->get_open_file_count();
+	const String moved_path = TestUtils::get_temp_path("tables_dock_moved.parquet");
+	const String target_path = TestUtils::get_temp_path("tables_dock_target.parquet");
+	REQUIRE(DirAccess::copy_absolute(parquet.path, moved_path) == OK);
+	REQUIRE(ParquetSerializer::serialize_to_file(target_path, Array{ Dictionary{ { "item_name", "Old" } } }) == OK);
+	const Ref<Resource> target = ResourceLoader::load(target_path); // Held elsewhere too, as by the inspector.
+	const Ref<Resource> moved = ResourceLoader::load(moved_path);
+	dock->edit_paged(target);
+	dock->edit_paged(moved);
+	DockScope::flush();
+	REQUIRE(dock->get_open_file_count() == listed + 2);
+
+	REQUIRE(DirAccess::remove_absolute(target_path) == OK);
+	REQUIRE(DirAccess::rename_absolute(moved_path, target_path) == OK);
+	dock->file_moved(moved_path, target_path);
+	moved->set_path(target_path);
+	DockScope::flush();
+	CHECK(dock->get_open_file_count() == listed + 1);
+	CHECK(moved->get_path() == target_path);
+	REQUIRE(dock->get_shown_table().is_valid());
+	CHECK(parquet.view()->get_path() == target_path);
+	CHECK(dock->get_page_text() == "Page 1 of 1 | 3 rows");
+	CHECK(dock->get_alert_text() == "");
+	DirAccess::remove_absolute(target_path);
 }
 
 TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] Duplicate Rows adds nothing when the file cannot be read (#3091)") {
