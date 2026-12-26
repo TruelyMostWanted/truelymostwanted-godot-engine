@@ -85,6 +85,7 @@
 #include "scene/gui/date_time_picker.h"
 #include "scene/gui/date_time_picker_button.h"
 #include "scene/gui/dialogs.h"
+#include "scene/gui/event_pad.h"
 #include "scene/gui/file_dialog.h"
 #include "scene/gui/flex_container.h"
 #include "scene/gui/flow_container.h"
@@ -671,6 +672,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(Button);
 	GDREGISTER_CLASS(CallableButton); // Fork: runs CallableServer names (#599).
 	GDREGISTER_CLASS(Pad); // Fork: colored button that reacts on press and MIDI (#929).
+	GDREGISTER_CLASS(EventPad); // Fork: pad that sends events of the EventServer (#1239).
 	GDREGISTER_CLASS(AudioStreamPad); // Fork: pad that plays the sounds of a SoundBank by name (#929).
 	GDREGISTER_CLASS(CallablePad); // Fork: pad that runs CallableServer names (#955).
 	GDREGISTER_CLASS(Label);
