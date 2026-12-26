@@ -89,7 +89,8 @@ AnimatedImagePreview::AnimatedImagePreview(const Ref<AnimatedImageTexture> &p_te
 /* EditorInspectorPluginAnimatedImage */
 
 bool EditorInspectorPluginAnimatedImage::can_handle(Object *p_object) {
-	return Object::cast_to<AnimatedImageTexture>(p_object) != nullptr || p_object->is_class("ImportDockParameters");
+	// Null for a value of type Variant (EditorPropertyVariant asks the plugins without an object).
+	return p_object != nullptr && (Object::cast_to<AnimatedImageTexture>(p_object) != nullptr || p_object->is_class("ImportDockParameters"));
 }
 
 void EditorInspectorPluginAnimatedImage::parse_begin(Object *p_object) {

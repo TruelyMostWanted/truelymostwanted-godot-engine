@@ -41,6 +41,10 @@
 #include "tests/signal_watcher.h"
 #include "tests/test_macros.h"
 
+#ifdef TOOLS_ENABLED
+#include "../editor/animated_image_editor_plugin.h"
+#endif
+
 namespace TestAnimatedImageTexture {
 
 using namespace TestAnimatedImage;
@@ -732,5 +736,22 @@ TEST_CASE("[SceneTree][AnimatedImageTexture] Mipmaps on and off while it plays")
 	empty->set_animated_image(make_still());
 	CHECK(empty->get_image()->has_mipmaps());
 }
+
+#ifdef TOOLS_ENABLED
+// The Inspector asks without an object for a value of type Variant, as the payload of a NamedEvent.
+TEST_CASE("[SceneTree][AnimatedImageTexture] The Inspector plugins answer no without an object") {
+	Ref<EditorInspectorPluginAnimatedImage> animated_image_plugin;
+	animated_image_plugin.instantiate();
+	Ref<EditorInspectorPluginTexture> texture_plugin;
+	texture_plugin.instantiate();
+	CHECK_FALSE(animated_image_plugin->can_handle(nullptr));
+	CHECK_FALSE(texture_plugin->can_handle(nullptr));
+
+	Ref<AnimatedImageTexture> texture;
+	texture.instantiate();
+	CHECK(animated_image_plugin->can_handle(texture.ptr()));
+	CHECK_FALSE(texture_plugin->can_handle(texture.ptr()));
+}
+#endif // TOOLS_ENABLED
 
 } // namespace TestAnimatedImageTexture

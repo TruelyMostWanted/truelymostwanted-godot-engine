@@ -376,7 +376,7 @@ bool EditorInspectorPluginTexture::can_handle(Object *p_object) {
 	if (Object::cast_to<GradientTexture1D>(p_object) || Object::cast_to<GradientTexture2D>(p_object)) {
 		return false;
 	}
-	if (p_object->is_class("AnimatedImageTexture")) {
+	if (p_object != nullptr && p_object->is_class("AnimatedImageTexture")) { // Null for a value of type Variant.
 		return false; // Truely: EditorInspectorPluginAnimatedImage shows its preview.
 	}
 
