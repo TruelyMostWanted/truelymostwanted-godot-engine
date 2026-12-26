@@ -1205,7 +1205,7 @@ Error AudioStreamPlayerInternal::execute(const Ref<AudioCommand> &p_command) {
 
 Error AudioStreamPlayerInternal::execute_commands(const Ref<AudioCommands> &p_commands) {
 	ERR_FAIL_COND_V_MSG(p_commands.is_null(), ERR_INVALID_PARAMETER, "The AudioCommands resource is null.");
-	const TypedArray<AudioCommand> commands = p_commands->get_commands();
+	const TypedArray<AudioCommand> commands = p_commands->get_commands().duplicate(); // A signal handler may change the list.
 	const String player_name = node->get_name();
 	const ObjectID player_id = node->get_instance_id();
 	Error first_error = OK;

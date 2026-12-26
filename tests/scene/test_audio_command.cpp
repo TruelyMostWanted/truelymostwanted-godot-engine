@@ -38,6 +38,7 @@ TEST_FORCE_LINK(test_audio_command)
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
 #include "core/io/resource_tree_mapper.h"
+#include "core/object/callable_mp.h"
 #include "core/os/os.h"
 #include "scene/audio/audio_command.h"
 #include "scene/audio/audio_mixer_server.h"
@@ -793,6 +794,29 @@ TEST_CASE("[Audio][AudioCommand] A group starts all ambience commands") {
 
 	DirAccess::remove_absolute(birds_path);
 	DirAccess::remove_absolute(wind_path);
+}
+
+static void clear_list_of_command(const StringName &p_name, const Ref<AudioCommand> &p_command, const Ref<AudioCommands> &p_list) {
+	p_list->get_commands().clear();
+}
+
+TEST_CASE("[Audio][AudioCommand] A handler that changes the list does not change the run") {
+	MixerReset reset;
+	AudioMixerServer *mixer = AudioMixerServer::get_singleton();
+	REQUIRE(mixer != nullptr);
+	mixer->add_channel(make_channel("music"));
+	mixer->add_channel(make_channel("sfx"));
+	Ref<AudioCommands> list;
+	list.instantiate();
+	for (const char *channel_name : { "music", "sfx" }) {
+		const Ref<AudioCommand> volume = make_command(StringName(), AudioCommand::COMMAND_SET_VOLUME, channel_name);
+		volume->set_volume_db(-6.0f);
+		list->add_command(volume);
+	}
+	mixer->connect("command_executed", callable_mp_static(&clear_list_of_command).bind(list), Object::CONNECT_ONE_SHOT);
+	CHECK(mixer->execute_commands(list) == OK);
+	CHECK(list->get_commands().is_empty());
+	CHECK(mixer->get_channel_volume_db("sfx") == doctest::Approx(-6.0));
 }
 
 TEST_CASE("[Audio][AudioCommand] An invalid command fails alone") {
