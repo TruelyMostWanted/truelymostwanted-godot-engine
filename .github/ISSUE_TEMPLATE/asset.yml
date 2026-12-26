@@ -1,7 +1,7 @@
 name: "Task: ART"
-description: "One kind of asset: 2D, 3D or audio. One pull request."
-title: "ART 🧱 Add "
-labels: ["type: asset"]
+description: "One kind of asset: 2D or 3D. One commit."
+title: "ART 🎨 Add "
+labels: ["task: art"]
 body:
   - type: markdown
     attributes:
@@ -56,7 +56,7 @@ body:
       label: "Acceptance"
       description: "One box per requirement: a short sentence, only the part this task does, then the link."
       value: |
-        - [ ] <the part of it this task does> ([REQ-<n>](https://github.com/<owner>/<repo>/issues/<N>))
+        - [ ] <the part of it this task does> ([<requirement_name>](https://github.com/<owner>/<repo>/issues/<N>))
         - [ ] The license of everything not made here is noted
     validations:
       required: true
