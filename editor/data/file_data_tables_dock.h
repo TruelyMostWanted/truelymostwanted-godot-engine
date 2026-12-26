@@ -194,14 +194,21 @@ private:
 		String layout_path;
 		bool layout_dirty = false; // Change Type changed a column of the layout: it is saved with this file (#823).
 		bool imported_translation = false; // A CSV whose import settings make it a translation.
-		// A Parquet file (ParquetTableFile of the parquet module, #2229) instead of `file`: no text, no document. A DataTableView
-		// reads it page by page, sorts and filters the whole file; the dock keeps the mode.
+		// A Parquet file (ParquetTableFile of the parquet module, #2229) or a CSV or JSON file above its limit (a plain Resource with
+		// its path, #919) instead of `file`: no text, no document. A DataTableView reads it page by page, sorts and filters the
+		// whole file; the dock keeps the mode.
 		Ref<Resource> paged;
 		Ref<DataTableView> view; // Null: the file is broken, `paged_error` says why.
 		String paged_error;
 		String view_only; // Why the file can only be looked at; empty: Edit Mode is possible.
 		bool paged_edit = false;
 		String paged_alert; // Why the last edit or Save of a Parquet file did nothing (red bar), until the next one.
+		// A sort or filter asked for while the rows are counted: applied as soon as they are.
+		bool sort_waits = false;
+		int waiting_sort_column = -1;
+		DataTable::SortOrder waiting_sort_order = DataTable::SORT_ORDER_ASCENDING;
+		bool filter_waits = false;
+		String waiting_filter;
 		bool job_saves = false; // What the running job of its table does: Save, or counting for a new column type.
 		int retype_column = -1;
 		Variant::Type retype_type = Variant::NIL;
@@ -312,6 +319,11 @@ private:
 	// Writes the records of the shown table with the layout of the file; the reason when it does not, else empty.
 	String _save_binary(OpenFile &p_file);
 	void _open_paged(OpenFile &p_file);
+	void _open_paged_text(const String &p_path);
+	static bool _is_paged_text(const OpenFile &p_file);
+	// Whether a CSV or JSON file is shown in pages: above its limit, JSON with a list at the top.
+	static bool _is_paged_text_path(const String &p_path);
+	void _apply_waiting(OpenFile &p_file);
 	void _release_paged(OpenFile &p_file);
 	Ref<DataTableView> _get_view() const;
 	void _view_state_changed(int p_state);
@@ -348,6 +360,7 @@ private:
 	void _save_paged(OpenFile &p_file);
 	void _paged_job_done(OpenFile &p_file);
 	void _cancel_paged_job();
+	void _view_progressed(float p_progress);
 	void _update_page_bar();
 	void _update_alert();
 	OpenFile *_get_file();

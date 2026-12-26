@@ -99,7 +99,8 @@ void LargeFileNotice::_update() {
 		return;
 	}
 	if (state != STATE_LOADING) {
-		if (EditorDataDocument::get_unsaved_paths().has(path)) {
+		const FileDataTablesDock *dock = FileDataTablesDock::get_singleton();
+		if (EditorDataDocument::get_unsaved_paths().has(path) || (dock && dock->get_unsaved_binary_paths().has(path))) { // The second: a file in pages.
 			state = STATE_CHANGED;
 		} else {
 			state = EditorDataDocument::is_above_document_limit(path) ? STATE_TABLE : STATE_TEXT_ONLY;

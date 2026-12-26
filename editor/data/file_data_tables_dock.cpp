@@ -51,6 +51,7 @@
 #include "editor/data/editor_data_formats.h"
 #include "editor/data/file_data_mode_switch.h"
 #include "editor/data/file_data_name_list.h"
+#include "editor/data/file_data_table_changes.h"
 #include "editor/data/file_data_tree_dock.h"
 #include "editor/data/localization_catalog_editor_plugin.h"
 #include "editor/docks/editor_dock_manager.h"
@@ -961,7 +962,15 @@ void FileDataTablesDock::file_moved(const String &p_old_file, const String &p_ne
 	}
 	OpenFile &file = open_files[find_listed(p_old_file)];
 	file.listed_path = p_new_file;
-	_get_resource(file)->set_path(p_new_file, true); // Also from the resource of an overwritten file.
+	if (_is_paged_text(file)) {
+		file.paged->set_path_cache(p_new_file); // It only holds the path.
+		if (file.view.is_null() || (file.view->get_state() != DataTableView::STATE_READY && file.view->get_state() != DataTableView::STATE_SCANNING)) {
+			_open_paged(file); // Nothing to keep: its rows were still being counted.
+			return;
+		}
+	} else {
+		_get_resource(file)->set_path(p_new_file, true); // Also from the resource of an overwritten file.
+	}
 	const Ref<FileDataTable> table = _get_paged_table(file);
 	if (table.is_valid()) {
 		if (table->is_job_running() && file.job_saves) {
@@ -1004,6 +1013,12 @@ void FileDataTablesDock::edit(const Ref<Resource> &p_file) {
 			current = idx;
 			_queue_update();
 			return;
+		}
+	}
+	for (uint32_t idx = 0; idx < open_files.size(); idx++) {
+		if (_is_paged_text(open_files[idx]) && _get_path(open_files[idx]) == p_file->get_path() && !_is_paged_modified(open_files[idx]) && !EditorDataDocument::is_above_document_limit(p_file->get_path())) {
+			_close_file(idx); // It is small now: opened as a whole.
+			break;
 		}
 	}
 	const Ref<EditorDataDocument> document = EditorDataDocument::get_for(p_file);
@@ -1055,7 +1070,7 @@ static bool _is_same_file(const Ref<Resource> &p_a, const Ref<Resource> &p_b) {
 	return p_a == p_b || (p_a.is_valid() && p_b.is_valid() && !p_a->get_path().is_empty() && p_a->get_path() == p_b->get_path());
 }
 
-// A Parquet file
+// A Parquet file, or a large CSV or JSON file
 
 bool FileDataTablesDock::is_paged_file(const Object *p_object) {
 	return p_object && p_object->is_class("ParquetTableFile");
@@ -1086,6 +1101,7 @@ void FileDataTablesDock::_release_paged(OpenFile &p_file) {
 		p_file.view->get_table()->disconnect_changed(changed);
 	}
 	p_file.view->disconnect(SNAME("state_changed"), callable_mp(this, &FileDataTablesDock::_view_state_changed));
+	p_file.view->disconnect(SNAME("progressed"), callable_mp(this, &FileDataTablesDock::_view_progressed));
 	if (grid->get_table() == p_file.view->get_table()) {
 		grid->set_source(Ref<FileDataTable>());
 		grid->set_view(Ref<DataTableView>());
@@ -1104,6 +1120,8 @@ void FileDataTablesDock::_open_paged(OpenFile &p_file) {
 	p_file.locations.clear();
 	p_file.paged_error = String();
 	p_file.view_only = String();
+	p_file.sort_waits = false;
+	p_file.filter_waits = false;
 	_stamp_binary(p_file);
 	p_file.binary_read = true;
 	message = String();
@@ -1112,9 +1130,10 @@ void FileDataTablesDock::_open_paged(OpenFile &p_file) {
 	Ref<DataTableView> view;
 	view.instantiate();
 	// The end of the file first: a broken one is no table, and the bar says why.
-	String reason = FileDataTable::get_view_file_error(path, 0, 0);
+	const bool text = _is_paged_text(p_file);
+	String reason = text ? String() : FileDataTable::get_view_file_error(path, 0, 0);
 	if (reason.is_empty() && view->open(path) != OK) {
-		reason = FileDataTable::get_view_file_error(path, 0, view->get_page_size());
+		reason = text ? view->get_error_message() : FileDataTable::get_view_file_error(path, 0, view->get_page_size());
 		if (reason.is_empty()) {
 			reason = TTR("its records cannot be read.");
 		}
@@ -1128,6 +1147,7 @@ void FileDataTablesDock::_open_paged(OpenFile &p_file) {
 	}
 	p_file.view = view;
 	view->connect(SNAME("state_changed"), callable_mp(this, &FileDataTablesDock::_view_state_changed));
+	view->connect(SNAME("progressed"), callable_mp(this, &FileDataTablesDock::_view_progressed));
 	Ref<FileDataTable> table;
 	table.instantiate();
 	if (table->use_view(view) != OK) {
@@ -1163,8 +1183,61 @@ void FileDataTablesDock::edit_paged(const Ref<Resource> &p_file) {
 	_queue_update();
 }
 
-void FileDataTablesDock::_view_state_changed(int p_state) {
+bool FileDataTablesDock::_is_paged_text(const OpenFile &p_file) {
+	return p_file.paged.is_valid() && !is_paged_file(p_file.paged.ptr());
+}
+
+bool FileDataTablesDock::_is_paged_text_path(const String &p_path) {
+	return EditorDataDocument::is_above_document_limit(p_path) && FileDataTableTextSave::can_page(p_path);
+}
+
+void FileDataTablesDock::_open_paged_text(const String &p_path) {
+	elsewhere_path = String();
+	oversize_paths.erase(p_path);
 	_queue_update();
+	for (uint32_t idx = 0; idx < open_files.size(); idx++) {
+		if (_is_paged_text(open_files[idx]) && _get_path(open_files[idx]) == p_path) {
+			current = idx;
+			return;
+		}
+	}
+	open_files.push_back(OpenFile());
+	OpenFile &file = open_files[open_files.size() - 1];
+	file.paged.instantiate();
+	file.paged->set_path_cache(p_path); // Not set_path(): the resource cache must not give this one for the file.
+	file.listed_path = p_path;
+	file.history_id = EditorDataDocument::create_history_id(); // No document: the dock owns the history.
+	_open_paged(file);
+	current = open_files.size() - 1;
+}
+
+void FileDataTablesDock::_view_state_changed(int p_state) {
+	const Ref<DataTableView> view = _get_view();
+	if (p_state == DataTableView::STATE_INDEXING && !update_queued && !update_hidden && view.is_valid() && view->get_state() == DataTableView::STATE_INDEXING && progress_panel->is_visible()) {
+		_update_page_bar(); // Only more rows, every frame.
+		return;
+	}
+	_queue_update();
+}
+
+void FileDataTablesDock::_view_progressed(float p_progress) {
+	if (!update_hidden) {
+		_update_progress();
+	}
+}
+
+void FileDataTablesDock::_apply_waiting(OpenFile &p_file) {
+	if (p_file.view.is_null() || p_file.view->get_state() != DataTableView::STATE_READY || _is_job_running(p_file)) {
+		return;
+	}
+	if (p_file.sort_waits && p_file.waiting_sort_column < p_file.view->get_table()->get_column_count()) {
+		p_file.view->sort(p_file.waiting_sort_column, p_file.waiting_sort_order);
+	}
+	if (p_file.filter_waits) {
+		p_file.view->filter(p_file.waiting_filter); // Takes the sort along.
+	}
+	p_file.sort_waits = false;
+	p_file.filter_waits = false;
 }
 
 void FileDataTablesDock::_paged_mode_changed(bool p_edit) {
@@ -1187,7 +1260,7 @@ bool FileDataTablesDock::_is_page_outdated() {
 
 void FileDataTablesDock::_go_to_page(int p_page) {
 	OpenFile *file = _get_file();
-	if (!file || file->view.is_null() || file->view->is_loading()) {
+	if (!file || file->view.is_null() || file->view->get_state() == DataTableView::STATE_SCANNING) {
 		return;
 	}
 	const Ref<DataTableView> view = file->view;
@@ -1204,7 +1277,7 @@ void FileDataTablesDock::_go_to_page(int p_page) {
 	if (view->get_table()->get_row_count() < expected) {
 		// The place in the file is known only while the rows are in its order.
 		const bool in_order = view->get_sort_column() < 0 && view->get_filter_text().is_empty();
-		const String reason = in_order ? FileDataTable::get_view_file_error(view->get_path(), first, expected) : String();
+		const String reason = _is_paged_text(*file) ? view->get_error_message() : (in_order ? FileDataTable::get_view_file_error(view->get_path(), first, expected) : String());
 		file->paged_error = vformat(TTR("%s is broken: %s"), view->get_path().get_file(), reason.is_empty() ? TTR("the records of this page cannot be read.") : reason);
 	}
 	_queue_update();
@@ -1219,7 +1292,7 @@ void FileDataTablesDock::_page_step(int p_direction) {
 
 void FileDataTablesDock::_page_last() {
 	const Ref<DataTableView> view = _get_view();
-	if (view.is_valid()) {
+	if (view.is_valid() && view->get_state() != DataTableView::STATE_INDEXING) { // Else the last page is not known.
 		_go_to_page(view->get_page_count() - 1);
 	}
 }
@@ -1235,6 +1308,11 @@ void FileDataTablesDock::_page_submitted(const String &p_text) {
 
 void FileDataTablesDock::_page_input(const Ref<InputEvent> &p_event) {
 	const Ref<InputEventKey> key = p_event;
+	if (key.is_valid() && key->is_pressed() && key->get_keycode_with_modifiers() == Key::ESCAPE && progress_panel->is_visible()) {
+		_cancel_paged_job();
+		get_viewport()->set_input_as_handled();
+		return;
+	}
 	if (_get_view().is_null() || key.is_null() || !key->is_pressed() || !key->is_alt_pressed() || key->is_shift_pressed() || key->is_command_or_control_pressed()) {
 		return;
 	}
@@ -1247,7 +1325,12 @@ void FileDataTablesDock::_page_input(const Ref<InputEvent> &p_event) {
 void FileDataTablesDock::_filter_whole_file() {
 	filter_timer->stop();
 	const Ref<DataTableView> view = _get_view();
-	if (view.is_valid() && view->get_filter_text() != rows_filter_edit->get_text() && !_is_page_outdated()) {
+	if (view.is_valid() && view->get_state() == DataTableView::STATE_INDEXING) {
+		_get_file()->filter_waits = true;
+		_get_file()->waiting_filter = rows_filter_edit->get_text();
+		return;
+	}
+	if (view.is_valid() && view->get_state() != DataTableView::STATE_ERROR && view->get_filter_text() != rows_filter_edit->get_text() && !_is_page_outdated()) {
 		view->filter(rows_filter_edit->get_text());
 		_queue_update();
 	}
@@ -1263,10 +1346,32 @@ void FileDataTablesDock::_sort_changed() {
 	if (updating || view.is_null() || grid->get_table() != view->get_table()) {
 		return;
 	}
+	if (view->get_state() == DataTableView::STATE_INDEXING || view->get_state() == DataTableView::STATE_ERROR) {
+		OpenFile *file = _get_file();
+		file->sort_waits = view->get_state() == DataTableView::STATE_INDEXING;
+		file->waiting_sort_column = grid->get_sort_column();
+		file->waiting_sort_order = grid->get_sort_order();
+		_queue_update(); // The order of the file stays.
+		return;
+	}
 	if ((grid->get_sort_column() != view->get_sort_column() || grid->get_sort_order() != view->get_sort_order()) && !_is_page_outdated()) {
 		view->sort(grid->get_sort_column(), grid->get_sort_order());
 		_queue_update();
 	}
+}
+
+// The error of a text file that ends the count of its rows, `Line 48213: ...`, with what is shown.
+static String _get_count_error(const Ref<DataTableView> &p_view) {
+	String text = p_view->get_error_message();
+	const int end = text.begins_with("Line ") ? text.find_char(':') : -1;
+	const String line = end > 5 ? text.substr(5, end - 5) : String();
+	if (line.is_valid_int()) {
+		text = vformat(TTR("Line %s: %s"), DataTableGrid::format_count(line.to_int()), text.substr(end + 1).strip_edges());
+	} else if (text.is_empty()) {
+		text = TTR("The rest of the file cannot be read.");
+	}
+	const int rows = p_view->get_source_row_count();
+	return text + "\n" + vformat(TTRN("The %s row before it is shown, read-only.", "The %s rows before it are shown, read-only.", rows), DataTableGrid::format_count(rows));
 }
 
 void FileDataTablesDock::_update_alert() {
@@ -1274,6 +1379,8 @@ void FileDataTablesDock::_update_alert() {
 	String error;
 	if (file && _is_paged_modified(*file) && _is_binary_changed_on_disk(*file)) {
 		error = vformat(TTR("%s changed on disk since it was read. Saving would overwrite that change. Undo the edits to read it again."), _get_path(*file).get_file());
+	} else if (file && file->view.is_valid() && file->view->get_state() == DataTableView::STATE_ERROR) {
+		error = _get_count_error(file->view);
 	} else if (file) {
 		error = file->paged_alert.is_empty() ? file->paged_error : file->paged_alert;
 	}
@@ -1292,25 +1399,28 @@ void FileDataTablesDock::_update_alert() {
 void FileDataTablesDock::_update_page_bar() {
 	const Ref<DataTableView> view = _get_view();
 	page_panel->set_visible(view.is_valid());
-	no_rows_label->set_visible(view.is_valid() && _get_paged_row_count(view) == 0);
+	const bool counting = view.is_valid() && view->get_state() == DataTableView::STATE_INDEXING;
+	no_rows_label->set_visible(view.is_valid() && !counting && _get_paged_row_count(view) == 0);
 	if (view.is_null()) {
 		return;
 	}
 	const int page = view->get_page();
 	const int pages = view->get_page_count();
-	const bool busy = view->is_loading(); // Sorting or filtering: the rows of the pages change at its end.
+	const bool busy = view->get_state() == DataTableView::STATE_SCANNING; // Sorting or filtering: the rows of the pages change at its end.
 	page_first_button->set_disabled(busy || page == 0);
 	page_previous_button->set_disabled(busy || page == 0);
 	page_next_button->set_disabled(busy || page >= pages - 1);
-	page_last_button->set_disabled(busy || page >= pages - 1);
+	page_last_button->set_disabled(busy || counting || page >= pages - 1);
 	page_edit->set_editable(!busy);
 	if (!page_edit->has_focus()) { // Not while a number is typed.
 		page_edit->set_text(itos(page + 1));
 	}
-	page_count_label->set_text(vformat(TTR("of %s"), DataTableGrid::format_count(pages)));
+	page_count_label->set_text(counting ? TTR("of ?") : vformat(TTR("of %s"), DataTableGrid::format_count(pages)));
 	const int rows = view->get_row_count();
 	const int all = _get_paged_row_count(view);
-	if (view->get_filter_text().is_empty()) {
+	if (counting) {
+		page_rows_label->set_text(vformat(TTRN("%s row so far", "%s rows so far", rows), DataTableGrid::format_count(rows)));
+	} else if ((busy ? view->get_shown_filter_text() : view->get_filter_text()).is_empty()) {
 		page_rows_label->set_text(vformat(TTRN("%s row", "%s rows", rows), DataTableGrid::format_count(rows)));
 	} else {
 		page_rows_label->set_text(vformat(TTRN("%s of %s row", "%s of %s rows", all), DataTableGrid::format_count(rows), DataTableGrid::format_count(all)));
@@ -1478,6 +1588,10 @@ void FileDataTablesDock::show_opened_elsewhere(const Ref<Resource> &p_resource) 
 }
 
 void FileDataTablesDock::_show_elsewhere(const String &p_path) {
+	if (_is_paged_text_path(p_path)) {
+		_open_paged_text(p_path);
+		return;
+	}
 	current = -1;
 	elsewhere_path = p_path;
 	message = String();
@@ -1533,7 +1647,7 @@ void FileDataTablesDock::_update_files() {
 		}
 		const bool unsaved = (file.document.is_valid() && file.document->is_unsaved()) || _is_binary_modified(file) || _is_paged_modified(file);
 		const String text = FileDataNameList::get_file_text(name, unsaved);
-		TreeItem *item = files_tree->add_row(file.too_large ? vformat(TTR("%s (too large)"), text) : text, file.paged.is_valid() ? String::humanize_size(int64_t(file.paged->call(SNAME("get_file_size")))) : path.get_base_dir());
+		TreeItem *item = files_tree->add_row(file.too_large ? vformat(TTR("%s (too large)"), text) : text, file.paged.is_valid() ? String::humanize_size(_is_paged_text(file) ? int64_t(FileAccess::get_size(path)) : int64_t(file.paged->call(SNAME("get_file_size")))) : path.get_base_dir());
 		const bool has_class_icon = EditorDataDocument::is_table_resource(file.file.ptr()) && EditorNode::get_singleton();
 		item->set_icon(0, has_class_icon ? EditorNode::get_singleton()->get_object_icon(file.file.ptr()) : _get_kind_icon(path.get_extension().to_lower()));
 		item->set_custom_color(1, small_color);
@@ -1587,7 +1701,8 @@ void FileDataTablesDock::_update_tables() {
 		const String id = _table_id(location);
 		const bool paged = file->view.is_valid(); // The table is one page: the rows of the whole file count.
 		const int rows = !paged && file->tables.has(id) && file->tables[id].is_valid() && !file->tables[id]->is_stale() ? file->tables[id]->get_row_count() : location.row_count;
-		TreeItem *item = tables_tree->add_row(name, paged ? DataTableGrid::format_count(rows) : vformat(TTRN("%s row", "%s rows", rows), DataTableGrid::format_count(rows)));
+		TreeItem *item = tables_tree->add_row(name, paged && file->view->get_state() == DataTableView::STATE_INDEXING ? String(U"\u2026") : paged ? DataTableGrid::format_count(rows)
+																																				  : vformat(TTRN("%s row", "%s rows", rows), DataTableGrid::format_count(rows)));
 		item->set_icon(0, _get_kind_icon("table"));
 		item->set_custom_color(1, small_color);
 		item->set_tooltip_text(0, name);
@@ -1892,15 +2007,17 @@ void FileDataTablesDock::_update_grid() {
 	if (grid->get_absent_text() != absent) {
 		grid->set_absent_text(absent);
 	}
-	if (view.is_valid() && !view->is_loading() && table.is_valid()) {
-		// A sort that was cancelled or failed leaves the rows as they were: the arrow shows what the view applies.
-		grid->set_sort_order(view->get_sort_order());
-		grid->set_sort_column(view->get_sort_column());
+	if (view.is_valid() && table.is_valid()) {
+		// The arrow and the rows of the grid are those of the view: while it sorts, or after a sort that was cancelled or failed,
+		// the old ones.
+		grid->set_sort_order(view->is_loading() ? view->get_shown_sort_order() : view->get_sort_order());
+		grid->set_sort_column(view->is_loading() ? view->get_shown_sort_column() : view->get_sort_column());
 	}
-	const bool edit = _is_edit_mode() && !(file && _is_job_running(*file)); // The view takes no edit while its file is written.
+	const bool edit = _is_edit_mode() && !(file && _is_job_running(*file)) && !(view.is_valid() && view->is_loading()); // The view takes no edit while its file is read or written.
+	const bool text_pages = table.is_valid() && table->is_text_view();
 	grid->set_editable(edit && table.is_valid());
 	const bool catalog = _get_catalog().is_valid(); // Its locales and notes are edited in the menu of the dock.
-	grid->set_column_edit(edit && !catalog && !(file && file->binary.is_valid()) ? (DataTableGrid::COLUMN_PERMISSION_RENAME | DataTableGrid::COLUMN_PERMISSION_RETYPE | DataTableGrid::COLUMN_PERMISSION_STRUCTURE | DataTableGrid::COLUMN_PERMISSION_RESIZE) : DataTableGrid::COLUMN_PERMISSION_RESIZE);
+	grid->set_column_edit(edit && !catalog && !text_pages && !(file && file->binary.is_valid()) ? (DataTableGrid::COLUMN_PERMISSION_RENAME | DataTableGrid::COLUMN_PERMISSION_RETYPE | DataTableGrid::COLUMN_PERMISSION_STRUCTURE | DataTableGrid::COLUMN_PERMISSION_RESIZE) : DataTableGrid::COLUMN_PERMISSION_RESIZE);
 	PackedStringArray suffixes;
 	for (int column = 0; table.is_valid() && column < table->get_column_count(); column++) {
 		grid->set_column_editable(column, !table->is_column_read_only(column));
@@ -1909,7 +2026,7 @@ void FileDataTablesDock::_update_grid() {
 			continue;
 		}
 		if (view.is_valid() && table->get_column_type(column) == Variant::NIL) {
-			suffixes.push_back(TTR("not readable"));
+			suffixes.push_back(text_pages ? String() : TTR("not readable")); // A column of a JSON list without a value or with several types.
 			continue;
 		}
 		const Ref<DataLayoutColumn> layout_column = file && file->layout.is_valid() ? file->layout->get_column(String(table->get_column_name(column))) : Ref<DataLayoutColumn>();
@@ -1987,8 +2104,9 @@ void FileDataTablesDock::_update_toolbar() {
 	}
 	const bool binary = file && file->binary.is_valid();
 	const bool paged = file && file->paged.is_valid();
-	const bool busy = paged && _is_job_running(*file);
-	mode_switch->set_unavailable(busy ? TTR("Wait for the end, or press Cancel.") : String());
+	const bool job_runs = paged && _is_job_running(*file);
+	const bool busy = job_runs || (paged && file->view.is_valid() && file->view->is_loading());
+	mode_switch->set_unavailable(job_runs ? TTR("Wait for the end, or press Cancel.") : String());
 	if (paged) {
 		const String &note = file->view.is_null() ? file->paged_error : file->view_only;
 		mode_switch->set_owner_mode(callable_mp(this, &FileDataTablesDock::_paged_mode_changed), edit, note);
@@ -2000,12 +2118,12 @@ void FileDataTablesDock::_update_toolbar() {
 	if (view_id != shown_view) {
 		shown_view = view_id;
 		filter_timer->stop();
-		rows_filter_edit->set_text(view_id.is_valid() ? file->view->get_filter_text() : grid->get_filter_text());
+		rows_filter_edit->set_text(view_id.is_valid() ? (file->filter_waits ? file->waiting_filter : file->view->get_filter_text()) : grid->get_filter_text());
 	}
 	rows_filter_edit->set_placeholder(paged ? TTR("Filter the whole file") : TTR("Filter rows"));
 	rows_filter_edit->set_right_icon(paged ? get_editor_theme_icon(SNAME("Search")) : Ref<Texture2D>());
 	rows_filter_edit->set_custom_minimum_size(Size2(paged ? 190 : 150, 0) * EDSCALE); // Room for the text and the magnifier.
-	rows_filter_edit->set_editable(!paged || (file->view.is_valid() && !busy));
+	rows_filter_edit->set_editable(!paged || (file->view.is_valid() && !job_runs && file->view->get_state() != DataTableView::STATE_ERROR));
 	const int selected_rows = grid->get_selected_row_count();
 	const bool sorted = grid->get_sort_column() != DataTableGrid::SORT_COLUMN_NONE;
 	const bool filtered = !grid->get_filter_text().is_empty();
@@ -2018,6 +2136,11 @@ void FileDataTablesDock::_update_toolbar() {
 	const bool catalog = _get_catalog().is_valid();
 	add_column_button->set_text(String(U"+ ") + (catalog ? TTR("Locale...") : TTR("Column")));
 	add_column_button->set_tooltip_text(catalog ? TTR("Pick a language and optionally a script and country; the locale becomes a column. Right-click a column title for the other column actions.") : TTR("Add a column after the selected one."));
+	const bool text_pages = has_table && table->is_text_view();
+	if (text_pages) {
+		const String format = EditorDataDocument::get_limit_format_of_path(_get_path(*file));
+		add_column_button->set_tooltip_text(vformat(TTR("Columns of a file above %s cannot be changed."), String::humanize_size(EditorDataDocument::get_max_file_size(format))));
+	}
 	column_left_button->set_disabled(!edit || binary || catalog || grid->get_selected_cell().x <= 0);
 	column_right_button->set_disabled(!edit || !has_table || binary || catalog || grid->get_selected_cell().x < 0 || grid->get_selected_cell().x >= table->get_column_count() - 1);
 	apply_sort_button->set_disabled(!edit || !sorted || filtered);
@@ -2054,7 +2177,7 @@ void FileDataTablesDock::_update_toolbar() {
 		// View Mode has the modes and the filter, Edit Mode adds the rows and the columns; no layout, the file knows its types.
 		for (Button *button : { add_row_button, duplicate_button, delete_button, add_column_button }) {
 			button->set_visible(edit);
-			button->set_disabled(!edit || !has_table || busy || (selected_rows == 0 && (button == duplicate_button || button == delete_button)));
+			button->set_disabled(!edit || !has_table || busy || (selected_rows == 0 && (button == duplicate_button || button == delete_button)) || (text_pages && button == add_column_button));
 		}
 		for (Button *button : { row_up_button, row_down_button, column_left_button, column_right_button, apply_sort_button, undo_button, redo_button }) {
 			button->set_visible(false);
@@ -2126,6 +2249,12 @@ void FileDataTablesDock::_update() {
 		return;
 	}
 	updating = true;
+	if (file && file->too_large && file->document.is_valid() && !file->document->is_unsaved() && _is_paged_text_path(_get_path(*file))) {
+		const String path = _get_path(*file);
+		_close_file(current);
+		_open_paged_text(path); // It grew above the limit: from now on in pages.
+		file = _get_file();
+	}
 	if (file && file->too_large) {
 		file = nullptr; // Listed with its notice only (_update_grid()).
 	}
@@ -2136,6 +2265,11 @@ void FileDataTablesDock::_update() {
 		_open_paged(*file); // Written again on disk (Serialize As, another program): its new records.
 	}
 	if (file && file->paged.is_valid()) {
+		if (file->view.is_valid() && file->view->get_state() == DataTableView::STATE_ERROR && file->view_only.is_empty()) {
+			file->view_only = TTR("Fix the line in the text first. The file can only be looked at until then.");
+			file->paged_edit = false;
+		}
+		_apply_waiting(*file);
 		for (FileDataTable::Location &location : file->locations) {
 			location.row_count = file->view.is_valid() ? _get_paged_row_count(file->view) : 0;
 		}
@@ -2580,7 +2714,7 @@ void FileDataTablesDock::_column_title_clicked(int p_column, const Vector2 &p_po
 				menu->remove_item(menu->get_item_index(id));
 			}
 		}
-		if (_get_view().is_valid() && _get_table().is_valid()) {
+		if (_get_view().is_valid() && _get_table().is_valid() && !_get_table()->is_text_view()) {
 			menu_column = p_column;
 			menu->add_item(TTR("Move Left"), PAGED_COLUMN_MOVE_LEFT);
 			menu->set_item_disabled(-1, p_column <= 0);
@@ -2701,6 +2835,9 @@ void FileDataTablesDock::_insert_column(const StringName &p_name, Variant::Type 
 		return;
 	}
 	const int at = p_at < 0 ? table->get_column_count() : MIN(p_at, table->get_column_count());
+	if (table->is_text_view()) {
+		return;
+	}
 	if (file->paged.is_valid()) {
 		const Array before = table->get_column_state();
 		_record_paged_columns(TTR("Add Column"), before, table->insert_column(at, p_name, FileDataTable::is_view_column_type(p_type) ? p_type : Variant::STRING));
@@ -3103,7 +3240,7 @@ void FileDataTablesDock::_paged_column_menu_id_pressed(int p_id) {
 	}
 }
 
-// Starts the Save of a changed Parquet file. A small one is written at once, a large one frame by frame.
+// Starts the Save of a changed file in pages. A small one is written at once, a large one frame by frame.
 void FileDataTablesDock::_save_paged(OpenFile &p_file) {
 	const Ref<FileDataTable> table = _get_paged_table(p_file);
 	if (table.is_null() || !_is_paged_modified(p_file) || (table->is_job_running() && p_file.job_saves)) {
@@ -3170,6 +3307,13 @@ void FileDataTablesDock::_cancel_paged_job() {
 	if (file && _is_job_running(*file)) {
 		_get_paged_table(*file)->cancel_job(); // The old file and the changes stay.
 		_queue_update();
+	} else if (file && file->view.is_valid() && file->view->get_state() == DataTableView::STATE_INDEXING) {
+		_close_file(current); // Without its rows counted there is no table.
+	} else if (file && file->view.is_valid() && file->view->get_state() == DataTableView::STATE_SCANNING) {
+		filter_timer->stop();
+		file->view->cancel(); // The rows stay as they were.
+		rows_filter_edit->set_text(file->view->get_filter_text());
+		_queue_update();
 	}
 }
 
@@ -3201,9 +3345,22 @@ void FileDataTablesDock::finish_saves() {
 
 void FileDataTablesDock::_update_progress() {
 	const OpenFile *file = _get_file();
-	const bool busy = file && _is_job_running(*file);
-	progress_panel->set_visible(busy);
-	if (!busy) {
+	const bool job = file && _is_job_running(*file);
+	const bool loading = !job && file && file->view.is_valid() && file->view->is_loading();
+	progress_panel->set_visible(job || loading);
+	if (loading) {
+		const Ref<DataTableView> view = file->view;
+		const int rows = _get_paged_row_count(view);
+		if (view->get_state() == DataTableView::STATE_INDEXING) {
+			progress_label->set_text(TTR("Counting rows"));
+		} else if (view->get_filter_text() != view->get_shown_filter_text()) {
+			progress_label->set_text(vformat(TTRN("Filtering %s row", "Filtering %s rows", rows), DataTableGrid::format_count(rows)));
+		} else {
+			progress_label->set_text(vformat(TTRN("Sorting %s row", "Sorting %s rows", rows), DataTableGrid::format_count(rows)));
+		}
+		progress_bar->set_value(view->get_progress() * 100.0);
+	}
+	if (!job) {
 		return;
 	}
 	const Ref<FileDataTable> table = _get_paged_table(*file);

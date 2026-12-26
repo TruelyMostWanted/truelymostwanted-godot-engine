@@ -66,6 +66,7 @@ TEST_FORCE_LINK(test_file_data_tables_dock)
 #include "scene/main/window.h"
 #include "scene/resources/font.h"
 #include "scene/scene_string_names.h"
+#include "tests/editor/data/large_text_dock.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
 
@@ -1250,24 +1251,24 @@ TEST_CASE("[FileDataTablesDock] Catalogs and CSVs opened as TextFile open in the
 }
 
 TEST_CASE("[FileDataTablesDock][SceneTree][Editor] The Files list names a file above the document limit, never \"No data file open\" (#879)") {
-	const String path = TestUtils::get_temp_path("tables_list_above_limit.csv");
+	const String path = TestUtils::get_temp_path("tables_list_above_limit.json");
 	{
 		const Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
 		REQUIRE(file.is_valid());
-		file->store_string("a,b\n" + String("1,2\n").repeat(300000)); // 1.1 MiB
+		file->store_string("{\"a\": \"" + String("1,2 ").repeat(300000) + "\"}"); // 1.1 MiB, and no list: it has no pages (#919).
 	}
 	EditorSettings *editor_settings = EditorSettings::get_singleton();
-	const Variant csv_limit = editor_settings->get_setting("data_files/csv/max_file_size_mb");
-	editor_settings->set_setting("data_files/csv/max_file_size_mb", 1);
-	if (EditorDataDocument::is_above_document_limit(path)) { // Only with the csv module.
+	const Variant json_limit = editor_settings->get_setting("data_files/json/max_file_size_mb");
+	editor_settings->set_setting("data_files/json/max_file_size_mb", 1);
+	if (EditorDataDocument::is_above_document_limit(path)) { // Only with the json module.
 		FileDataTablesDock *dock = memnew(FileDataTablesDock); // No file listed, as in the editor before the large file.
 		SceneTree::get_singleton()->get_root()->add_child(dock);
 		DockScope::flush();
 		CHECK(dock->get_files_empty_text().contains("No data file open"));
-		Ref<TextFile> csv;
-		csv.instantiate();
-		csv->set_path_cache(path);
-		dock->show_opened_elsewhere(csv);
+		Ref<TextFile> text_file;
+		text_file.instantiate();
+		text_file->set_path_cache(path);
+		dock->show_opened_elsewhere(text_file);
 		DockScope::flush();
 		CHECK_FALSE(dock->get_files_empty_text().contains("No data file open"));
 		// Listed and marked, also behind an open file.
@@ -1275,7 +1276,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] The Files list names a file a
 		REQUIRE(list);
 		CHECK(list->is_visible());
 		REQUIRE(list->get_root()->get_first_child());
-		CHECK(String(list->get_root()->get_first_child()->get_metadata(1)) == "tables_list_above_limit.csv (too large)");
+		CHECK(String(list->get_root()->get_first_child()->get_metadata(1)) == "tables_list_above_limit.json (too large)");
 		CHECK(list->get_selected() == list->get_root()->get_first_child());
 		const Ref<Resource> small = make_format("JSON", ITEMS);
 		dock->edit(small);
@@ -1292,7 +1293,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] The Files list names a file a
 			memdelete(EditorCommandPalette::get_singleton());
 		}
 	}
-	editor_settings->set_setting("data_files/csv/max_file_size_mb", csv_limit);
+	editor_settings->set_setting("data_files/json/max_file_size_mb", json_limit);
 	DirAccess::remove_absolute(path);
 }
 
@@ -2516,6 +2517,78 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A binary file: + Row is saved
 }
 
 #endif // MODULE_BINARY_LAYOUT_ENABLED
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] REQ-1: A large CSV opens in pages while its rows are counted") {
+	const LargeTextDock large("tables_dock_large.csv", String("\n").join(LargeTextDock::make_lines(false)) + "\n");
+	FileDataTablesDock *dock = large.dock;
+	REQUIRE(large.view().is_valid());
+	CHECK(dock->get_page_text().begins_with("Page 1 of ? | "));
+	CHECK(dock->get_page_text().ends_with(" so far"));
+	CHECK(dock->get_progress_text() == "Counting rows");
+	CHECK(large.button("Last page")->is_disabled());
+
+	large.press("Stop.");
+	CHECK(large.view().is_null()); // Cancel closes the file in the dock.
+	CHECK(dock->get_progress_text() == "");
+
+	large.open();
+	large.finish();
+	CHECK(dock->get_progress_text() == "");
+	CHECK(dock->get_page_text() == "Page 1 of 25 | 25,000 rows");
+	large.press("Last page");
+	CHECK(large.table()->get_cell(999, 1) == Variant("Item 24999 of the large table in the shop"));
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] REQ-2, REQ-3, REQ-4: The pages, the sort and the filter of a large JSON list cover the whole file") {
+	const LargeTextDock large("tables_dock_large.json", String("\n").join(LargeTextDock::make_lines(true)) + "\n");
+	FileDataTablesDock *dock = large.dock;
+	dock->get_grid()->set_sort_column(2); // Asked for while the rows are counted: it waits.
+	LargeTextDock::flush();
+	large.finish();
+	large.finish();
+	CHECK(large.table()->get_cell(0, 2) == Variant(1)); // The last row of the file.
+
+	dock->get_grid()->set_sort_column(-1);
+	LargeTextDock::flush();
+	large.finish();
+	bool same = true;
+	for (int page = 0; page < 25; page++) {
+		for (int row = 0; row < 1000; row++) {
+			const int i = page * 1000 + row;
+			const int price = LargeTextDock::ROWS - i;
+			same = same && large.table()->get_cell(row, 0) == Variant(i) && large.table()->get_cell(row, 2) == Variant(price);
+		}
+		if (page < 24) {
+			large.press("Next page");
+		}
+	}
+	CHECK(same);
+
+	large.filter_rows("Item 2499");
+	CHECK(dock->get_progress_text() == "Filtering 25,000 rows");
+	large.finish();
+	CHECK(dock->get_page_text() == "Page 1 of 1 | 11 of 25,000 rows"); // 2499 and 24990 to 24999.
+	dock->get_grid()->set_sort_column(2);
+	LargeTextDock::flush();
+	CHECK(dock->get_progress_text() == "Sorting 25,000 rows");
+	CHECK(large.table()->get_cell(0, 0) == Variant(2499)); // The old order until it is done.
+	large.press("Stop.");
+	CHECK(dock->get_progress_text() == "");
+	CHECK(dock->get_page_text() == "Page 1 of 1 | 11 of 25,000 rows");
+	CHECK(large.table()->get_cell(0, 0) == Variant(2499));
+}
+
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] REQ-28: A broken line of a large CSV is named, the rows before it are shown") {
+	const LargeTextDock large("tables_dock_broken.csv", String("\n").join(LargeTextDock::make_lines(false)) + "\n1,2,3,4,5\n");
+	large.finish();
+	const String alert = large.dock->get_alert_text();
+	CHECK(alert.begins_with("Line 25,002: "));
+	CHECK(alert.ends_with("The 25,000 rows before it are shown, read-only."));
+	CHECK(large.button("Edit Mode") == nullptr); // Its tooltip says why it is off.
+	large.press("Last page");
+	CHECK(large.table()->get_cell(999, 0) == Variant(24999));
+	CHECK(large.dock->get_alert_text() == alert);
+}
 
 } // namespace TestFileDataTablesDock
 
