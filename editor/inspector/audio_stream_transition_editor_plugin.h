@@ -39,6 +39,7 @@
 #include "scene/resources/audio/audio_stream_transitions.h"
 
 class EditorFileDialog;
+class HFlowContainer;
 class Label;
 class PopupMenu;
 class StyleBoxFlat;
@@ -65,8 +66,10 @@ public:
 };
 
 // One side of a rule (#1875): the file of a stream or "Any stream", drawn like a resource row. It never loads the stream.
-class AudioStreamTransitionSide : public HBoxContainer {
-	GDCLASS(AudioStreamTransitionSide, HBoxContainer);
+class StreamTransitionSide : public HBoxContainer {
+	GDCLASS(StreamTransitionSide, HBoxContainer);
+
+	StringName stream_type; // Class of the streams.
 
 	Button *file_button = nullptr;
 	Button *arrow_button = nullptr;
@@ -76,7 +79,7 @@ protected:
 	void _notification(int p_what);
 
 public:
-	AudioStreamTransitionSide(const String &p_path, bool p_read_only, const Callable &p_pressed, const Callable &p_can_drop, const Callable &p_drop);
+	StreamTransitionSide(const String &p_path, const StringName &p_stream_type, const String &p_any_tooltip, bool p_read_only, const Callable &p_pressed, const Callable &p_can_drop, const Callable &p_drop);
 };
 
 // The transition of a rule: with the dark box that the inspector draws only behind its own rows (#2990).
@@ -112,15 +115,21 @@ public:
 	AudioStreamTransitionWarning(const String &p_text);
 };
 
-// Edits `rules` of an `AudioStreamTransitions` (#1875): one box per rule with both streams, the transition and what is wrong
-// with it, built like the list of a playlist. Every change is one undo step.
-class EditorPropertyAudioStreamTransitionRules : public EditorProperty {
-	GDCLASS(EditorPropertyAudioStreamTransitionRules, EditorProperty);
+// Edits the `rules` of a list of transitions (#1875), for sounds and for films (#2578): one box per rule with both streams,
+// the transition and what is wrong with it, built like the list of a playlist. Every change is one undo step.
+class EditorPropertyStreamTransitionRules : public EditorProperty {
+	GDCLASS(EditorPropertyStreamTransitionRules, EditorProperty);
 
 	enum {
 		MENU_ANY_STREAM,
 		MENU_LOAD,
 	};
+
+	// Classes of the streams, the transitions and the rules. A rule has `from_path`, `to_path` and `transition`.
+	StringName stream_type;
+	StringName transition_type;
+	StringName rule_type;
+	String any_tooltip; // For an empty side.
 
 	VBoxContainer *rows = nullptr;
 	Button *add_button = nullptr;
@@ -133,6 +142,7 @@ class EditorPropertyAudioStreamTransitionRules : public EditorProperty {
 	int menu_index = -1;
 	bool menu_is_to = false;
 
+	Ref<Resource> _create_rule() const;
 	void _set_rules(const String &p_action, const Array &p_rules);
 	void _set_rule_property(int p_index, const StringName &p_property, const Variant &p_value, const String &p_action);
 	void _set_stream(int p_index, bool p_is_to, const String &p_file);
@@ -146,7 +156,7 @@ class EditorPropertyAudioStreamTransitionRules : public EditorProperty {
 	void _move(int p_index, int p_offset);
 	void _remove(int p_index);
 	void _add();
-	void _add_row(const Ref<AudioStreamTransitionRule> &p_rule, int p_index, int p_count, const String &p_warning);
+	void _add_row(const Ref<Resource> &p_rule, int p_index, int p_count, const String &p_warning);
 
 protected:
 	void _notification(int p_what);
@@ -154,12 +164,22 @@ protected:
 
 public:
 	// One text per rule: why it is never used, or empty. Of several mistakes the first one counts.
-	static Vector<String> get_warnings(const TypedArray<AudioStreamTransitionRule> &p_rules);
+	static Vector<String> get_warnings(const Array &p_rules);
 	// Everything that the rows show, except the theme. Never empty. The same state needs no new rows.
-	static Array get_shown_state(const TypedArray<AudioStreamTransitionRule> &p_rules, const Vector<String> &p_warnings, bool p_read_only);
+	static Array get_shown_state(const Array &p_rules, const Vector<String> &p_warnings, bool p_read_only);
+	// The line "with" of a rule: the transition and the buttons of the rule. Where the line is too narrow for both, the
+	// buttons go to a line of their own, so that the name of the transition stays readable (#3110).
+	static HFlowContainer *create_with_line(Control *p_label, Control *p_picker, Control *p_buttons);
 
 	virtual void update_property() override;
 
+	EditorPropertyStreamTransitionRules(const StringName &p_stream_type, const StringName &p_transition_type, const StringName &p_rule_type, const String &p_any_tooltip);
+};
+
+class EditorPropertyAudioStreamTransitionRules : public EditorPropertyStreamTransitionRules {
+	GDCLASS(EditorPropertyAudioStreamTransitionRules, EditorPropertyStreamTransitionRules);
+
+public:
 	EditorPropertyAudioStreamTransitionRules();
 };
 
