@@ -936,6 +936,7 @@ void RendererCanvasCull::canvas_item_add_line(RID p_item, const Point2 &p_from, 
 	}
 
 	if (p_antialiased) {
+		const Vector2 dir2 = diff.normalized(); // Before the return: a wrong line warns the same with and without a batch.
 		const Vector2 corners[4] = { begin_left, begin_right, end_left, end_right };
 		if (canvas_item->batch && !_are_points_finite(canvas_item->batch->transform, corners, 4)) {
 			return; // The line was left out of the batch. Its smooth edge has finite parts at the other end, they go too.
@@ -946,7 +947,6 @@ void RendererCanvasCull::canvas_item_add_line(RID p_item, const Point2 &p_from, 
 		if (0.0f <= p_width && p_width < 1.0f) {
 			border_size *= p_width;
 		}
-		Vector2 dir2 = diff.normalized();
 
 		Vector2 border = dir * border_size;
 		Vector2 border2 = dir2 * border_size;
