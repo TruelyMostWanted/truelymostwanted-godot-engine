@@ -1192,6 +1192,7 @@ public:
 	PASS2(sky_set_radiance_size, RID, int)
 	PASS2(sky_set_mode, RID, RSE::SkyMode)
 	PASS2(sky_set_material, RID, RID)
+	PASS3(sky_set_blend, RID, RID, float)
 	PASS4R(Ref<Image>, sky_bake_panorama, RID, float, bool, const Size2i &)
 
 	// Compositor effect

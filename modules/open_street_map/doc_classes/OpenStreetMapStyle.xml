@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="OpenStreetMapStyle" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		The look of a map: one background and a list of rules.
+	</brief_description>
+	<description>
+		A map node without a style uses a built-in look. [method create_default] gives a copy of it with all its rules.
+		[b]Order:[/b] Rules further down in the list are drawn on top.
+		[b]One feature, one rule:[/b] If several rules fit, the last one counts. So a general rule stands first, and an exception after it.
+		[b]No rule:[/b] A feature without a rule is not drawn.
+		[b]Shared:[/b] Several maps can use one style. A change is seen at once, also while the game runs.
+		[codeblocks]
+		[gdscript]
+		var water := OpenStreetMapStyleRule.new()
+		water.tag_key = "natural"
+		water.tag_values = ["water"]
+		water.color = Color.STEEL_BLUE
+		var blueprint := OpenStreetMapStyle.new()
+		blueprint.background_color = Color.MIDNIGHT_BLUE
+		blueprint.rules = [water]
+		$City.style = blueprint
+		[/gdscript]
+		[csharp]
+		var water = new OpenStreetMapStyleRule
+		{
+		    TagKey = "natural",
+		    TagValues = ["water"],
+		    Color = Colors.SteelBlue,
+		};
+		var blueprint = new OpenStreetMapStyle
+		{
+		    BackgroundColor = Colors.MidnightBlue,
+		    Rules = [water],
+		};
+		GetNode&lt;OpenStreetMap2D&gt;("City").Style = blueprint;
+		[/csharp]
+		[/codeblocks]
+		Change it from the main thread only.
+	</description>
+	<tutorials>
+		<link title="City maps">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/City-Maps</link>
+	</tutorials>
+	<methods>
+		<method name="create_default" qualifiers="static">
+			<return type="OpenStreetMapStyle" />
+			<description>
+				Returns a new style with the 18 rules of the built-in look.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="background_color" type="Color" setter="set_background_color" getter="get_background_color" default="Color(0.94, 0.93, 0.89, 1)">
+			Fills the bounds of the map below everything else. Take a color without alpha to see what lies behind the map. Every color is allowed.
+		</member>
+		<member name="rules" type="OpenStreetMapStyleRule[]" setter="set_rules" getter="get_rules" default="[]">
+			The rules, from bottom to top. With an empty list, only the background is drawn. An empty entry is skipped. Reading gives a copy: change it and assign it again.
+		</member>
+	</members>
+</class>

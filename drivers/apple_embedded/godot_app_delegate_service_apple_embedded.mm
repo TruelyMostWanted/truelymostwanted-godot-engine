@@ -33,6 +33,7 @@
 #include "core/config/project_settings.h"
 #include "core/os/main_loop.h"
 #include "core/os/os.h"
+#import "drivers/apple_embedded/device_notifications_apple_embedded.h"
 #import "drivers/apple_embedded/godot_view_apple_embedded.h"
 #import "drivers/apple_embedded/godot_view_controller.h"
 #import "drivers/apple_embedded/os_apple_embedded.h"
@@ -90,6 +91,8 @@ static __weak GDTViewController *_viewController = nil;
 		exit(0);
 		return NO;
 	}
+
+	[GDTDeviceNotifications sharedInstance]; // Listens for the tap that started the game.
 
 	[[NSNotificationCenter defaultCenter]
 			addObserver:self

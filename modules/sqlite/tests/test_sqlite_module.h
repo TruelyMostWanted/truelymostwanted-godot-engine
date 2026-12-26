@@ -42,6 +42,7 @@
 #include "core/object/message_queue.h"
 #include "core/os/os.h"
 #include "core/variant/typed_dictionary.h"
+#include "tests/core/io/test_data_time_item.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -770,6 +771,17 @@ TEST_CASE("[SQLiteSerializer] request_ works in blocks: progress by rows, cancel
 	const TypedArray<Dictionary> first = db->query("SELECT substr(label, 1, 1) AS mark FROM big LIMIT 1;");
 	REQUIRE(first.size() == 1);
 	CHECK(String(Dictionary(first[0])["mark"]) == "a");
+	_close(db);
+}
+
+TEST_CASE("[SQLiteSerializer] A TimeSpan and a DateTime of an object round-trip as text") {
+	Ref<SQLiteDatabase> db = _open("sqlite_module_time.db");
+	REQUIRE(SQLiteSerializer::serialize_to_table(db, "timers", DataTimeItem::create_records()) == OK);
+	CHECK(_declared(db, "timers", "wait") == "TEXT time_span");
+	CHECK(_declared(db, "timers", "at") == "TEXT date_time");
+	TypedArray<DataTimeItem> back;
+	CHECK(SQLiteDeserializer::deserialize_table_into(db, "timers", back) == OK);
+	CHECK(DataTimeItem::are_records(back));
 	_close(db);
 }
 

@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="CollisionChunk3D" inherits="Node3D" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Joins the boxes of static bodies inside its area into larger boxes, apart for each group in a list.
+	</brief_description>
+	<description>
+		Put the node next to the walls and set its [member size]. It looks at every [StaticBody3D] below its parent. A body belongs to the chunk if the center of the box around all its shapes is in the area. It is never cut. An [AnimatableBody3D] is never taken, because it moves. If two areas overlap, the chunk that comes first in the scene tree takes the body.
+		Only [BoxShape3D] is joined. Two boxes are joined if they form exactly one larger box: they lie side by side, have the same size at the seam and the same rotation. A turn by 90° counts as the same rotation. Gaps up to 1 mm are closed, larger ones stay open. A box inside another one disappears. Other shapes stay single, because merging does not make them faster.
+		The game plays as before. So a body keeps its own collider if it cannot be merged safely, see [enum SkipReason]. Bodies with other layers, masks, priority, friction, bounce, shape margin, solver bias or [member CollisionObject3D.input_ray_pickable] are merged separately.
+		Walls in a group stay single, because a script may ask for the group at a hit. Write the group into [member collider_groups], and its walls become a collider of their own. A hit on it returns a [StaticBody3D] in that group, so [code]collider.is_in_group(&amp;"wood")[/code] works the same for merged and single walls. Only groups of the body itself count, not groups of its parent. Groups that start with [code]_[/code] belong to the engine and do not count.
+		Merging happens before the first physics step, and nothing is saved in the scene. The single nodes stay in the tree with their meshes, joints and navigation. Their properties do not change, only their shapes rest. In Jolt, resting bodies still count for [member ProjectSettings.physics/jolt_physics_3d/limits/max_bodies].
+		A body that changes, is freed, or moves against the parent of the chunk leaves the chunk. Then the chunk is built again once, before the next physics step. Bodies that are added later keep their own collider until [method bake] is called. The colliders follow the parent of the chunk, so a whole level can move.
+		If nothing is merged, the Scene dock warns: "No wall is merged. Move the area over static bodies with box shapes that are below the parent of this node." A second warning says: "Collider Groups has an empty, double or reserved name. It is ignored."
+		With [member SceneTree.debug_collisions_hint], the merged boxes are shown instead of the walls.
+		For walls without a group, a hit returns the chunk as the collider. An [Area3D] reports it too. A collision exception or a ray that leaves out a single wall does not work on a merged one. Layer and mask of the hit body come from [PhysicsServer3D], as with [GridMap].
+		For a listed group, a hit returns a hidden child of the chunk:
+		- It has the layer, mask, priority and physics material of its walls. If they differ inside a group, there is one child per kind, all in the group.
+		- [method SceneTree.get_nodes_in_group] returns it too. Its parent is the chunk.
+		- It exists only in the running game. It is not saved, not duplicated, and [method Node.get_children] leaves it out.
+		- If a script frees it, its walls get their own colliders back before the next physics step.
+		[codeblocks]
+		[gdscript]
+		@onready var chunk: CollisionChunk3D = $CollisionChunk3D
+
+		func _ready() -&gt; void:
+			await chunk.baked
+			print(chunk.get_merged_bodies().size(), " walls, ", chunk.get_shape_count(), " shapes")
+			for body in chunk.get_skipped_bodies():
+				print(body.name, " stays single: ", chunk.get_skip_reason(body))
+		[/gdscript]
+		[csharp]
+		public override async void _Ready()
+		{
+			var chunk = GetNode&lt;CollisionChunk3D&gt;(path: "CollisionChunk3D");
+			await ToSignal(source: chunk, signal: CollisionChunk3D.SignalName.Baked);
+			GD.Print($"{chunk.GetMergedBodies().Count} walls, {chunk.GetShapeCount()} shapes");
+			foreach (StaticBody3D body in chunk.GetSkippedBodies())
+			{
+				GD.Print($"{body.Name} stays single: {chunk.GetSkipReason(body: body)}");
+			}
+		}
+		[/csharp]
+		[/codeblocks]
+		It works the same in Godot Physics and in Jolt, on all platforms and on the web. Use it from the main thread only.
+	</description>
+	<tutorials>
+		<link title="Collision Chunks 3D">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Collision-Chunks-3D</link>
+	</tutorials>
+	<methods>
+		<method name="bake">
+			<return type="void" />
+			<description>
+				Looks at all bodies again and builds the chunk before the next physics step. Takes in new bodies and bodies with [constant SKIP_REASON_CHANGED]. Also call it after a merged wall got a joint, or after groups changed. Several calls in one frame build once.
+				Outside the tree it does nothing, the chunk is built when it enters.
+			</description>
+		</method>
+		<method name="get_merged_bodies" qualifiers="const">
+			<return type="StaticBody3D[]" />
+			<description>
+				Returns the bodies whose shapes are merged, of all groups. Not the hidden colliders of the groups. Empty before the first [signal baked] and while [member enabled] is [code]false[/code].
+			</description>
+		</method>
+		<method name="get_shape_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of merged boxes in the physics engine, of all groups together. 0 if nothing is merged.
+			</description>
+		</method>
+		<method name="get_skip_reason" qualifiers="const">
+			<return type="int" enum="CollisionChunk3D.SkipReason" />
+			<param index="0" name="body" type="StaticBody3D" />
+			<description>
+				Returns why [param body] keeps its own collider. The first reason that fits counts, in the order of [enum SkipReason]. If [param body] is [code]null[/code], it gives an error and returns [constant SKIP_REASON_OUTSIDE].
+			</description>
+		</method>
+		<method name="get_skipped_bodies" qualifiers="const">
+			<return type="StaticBody3D[]" />
+			<description>
+				Returns the bodies in the area that keep their own collider. Freed bodies are not in it.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="collider_groups" type="StringName[]" setter="set_collider_groups" getter="get_collider_groups" default="[]">
+			The groups whose walls are merged, each into a collider of its own. The order does not matter. If the list is empty, every wall in a group stays single. A wall in two listed groups, or in a listed and another one, stays single too.
+			Assign a new list to change it in the game. [method Array.append] on the returned one changes nothing. It takes effect with the next [method bake]. An empty name, a double one, or one that starts with [code]_[/code] is ignored, the others work. A group without walls is no error.
+		</member>
+		<member name="enabled" type="bool" setter="set_enabled" getter="is_enabled" default="true">
+			If [code]false[/code], every body has its own collider. Switch it to compare, or to find out if a problem comes from merging. Changed in the game, it takes effect before the next physics step.
+		</member>
+		<member name="size" type="Vector3" setter="set_size" getter="get_size" default="Vector3(20, 20, 20)">
+			Width, height and depth of the area in meters, around the position of the node. The area turns and scales with the node. Changed in the game, it takes effect with the next [method bake]. A negative number gives an error and the old value stays. With a zero in one direction, nothing is merged.
+		</member>
+	</members>
+	<signals>
+		<signal name="baked">
+			<description>
+				Emitted after the chunk was built: at the start, after [method bake], and after a body left it. Also emitted when nothing was merged.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="SKIP_REASON_NONE" value="0" enum="SkipReason">
+			The body is merged.
+		</constant>
+		<constant name="SKIP_REASON_OUTSIDE" value="1" enum="SkipReason">
+			The body is not in the area, not below the parent, new since the last build, or an [AnimatableBody3D].
+		</constant>
+		<constant name="SKIP_REASON_OTHER_CHUNK" value="2" enum="SkipReason">
+			Another chunk has the body.
+		</constant>
+		<constant name="SKIP_REASON_TAGGED" value="3" enum="SkipReason">
+			The body or one of its shapes has a script, metadata, a node tag or a connected signal, one of its shapes is in a group, or the body has a collision exception. A joint makes one, unless [member Joint3D.exclude_nodes_from_collision] is off. Metadata that starts with [code]_[/code] does not count, so walls that are locked or grouped in the editor are merged.
+		</constant>
+		<constant name="SKIP_REASON_SHAPE" value="4" enum="SkipReason">
+			A shape is not a box, the box is skewed or flat, or there is no shape.
+		</constant>
+		<constant name="SKIP_REASON_DISABLED" value="6" enum="SkipReason">
+			A shape is switched off, so the game may want to switch it on.
+		</constant>
+		<constant name="SKIP_REASON_SURFACE_VELOCITY" value="7" enum="SkipReason">
+			The body is a conveyor belt: it has a constant velocity.
+		</constant>
+		<constant name="SKIP_REASON_CHANGED" value="8" enum="SkipReason">
+			The body moved or changed in the game, or a script freed the collider of its group.
+		</constant>
+		<constant name="SKIP_REASON_NO_GAIN" value="9" enum="SkipReason">
+			No box of the body can be joined with another one.
+		</constant>
+		<constant name="SKIP_REASON_GROUP" value="10" enum="SkipReason">
+			The body is in a group that is not in [member collider_groups], or in two that are.
+		</constant>
+	</constants>
+</class>

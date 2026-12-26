@@ -42,6 +42,7 @@
 #include "scene/gui/menu_button.h"
 #include "scene/gui/option_button.h"
 #include "scene/gui/separator.h"
+#include "scene/gui/spin_box.h"
 
 static bool _is_shown_property(const PropertyInfo &p_info, bool p_mapping) {
 	if (!(p_info.usage & PROPERTY_USAGE_EDITOR) || p_info.type == Variant::OBJECT) {
@@ -116,6 +117,17 @@ void DataSerializeSettingsPopup::_add_group(const String &p_title, Object *p_obj
 			option->select(selected);
 			option->connect(SceneStringName(item_selected), callable_mp(this, &DataSerializeSettingsPopup::_field_changed).bind(index));
 			control = option;
+		} else if (info.type == Variant::INT && info.hint == PROPERTY_HINT_RANGE) {
+			SpinBox *spin = memnew(SpinBox);
+			const Vector<String> range = info.hint_string.split(",");
+			spin->set_min(range[0].to_float());
+			spin->set_max(range.size() > 1 ? range[1].to_float() : double(INT32_MAX));
+			spin->set_step(1);
+			spin->set_update_on_text_changed(true); // OK takes a number that is typed and not confirmed yet.
+			DataTransferStyle::apply_input(spin->get_line_edit());
+			spin->set_value_no_signal(value);
+			spin->connect(SceneStringName(value_changed), callable_mp(this, &DataSerializeSettingsPopup::_field_changed).bind(index));
+			control = spin;
 		} else {
 			LineEdit *edit = memnew(LineEdit);
 			edit->set_text(String(value).c_escape());
@@ -136,6 +148,9 @@ void DataSerializeSettingsPopup::_add_group(const String &p_title, Object *p_obj
 				button->set_disabled(true);
 			} else if (LineEdit *edit = Object::cast_to<LineEdit>(control)) {
 				edit->set_editable(false);
+			} else if (SpinBox *spin = Object::cast_to<SpinBox>(control)) {
+				spin->set_editable(false);
+				spin->get_line_edit()->set_theme_type_variation(SNAME("FileDataLockableLineEdit")); // Gray, as the other fields.
 			}
 		}
 	}
@@ -237,6 +252,8 @@ void DataSerializeSettingsPopup::_field_changed(const Variant &, int p_index) {
 		value = text.get_type() == Variant::STRING ? text : Variant(option->get_selected_id());
 	} else if (LineEdit *edit = Object::cast_to<LineEdit>(field.control)) {
 		value = edit->get_text().c_unescape();
+	} else if (const SpinBox *spin = Object::cast_to<SpinBox>(field.control)) {
+		value = int64_t(spin->get_value());
 	}
 	field.owner->set(field.property, value);
 }

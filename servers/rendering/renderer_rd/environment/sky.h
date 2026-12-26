@@ -38,6 +38,7 @@
 #include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server_types.h"
 #include "servers/rendering/shader_compiler.h"
+#include "servers/rendering/sky_blend.h"
 
 // Forward declare RendererSceneRenderRD so we can pass it into some of our methods, these classes are pretty tightly bound
 class RendererSceneRenderRD;
@@ -111,6 +112,7 @@ private:
 		RID version;
 
 		PipelineCacheRD pipelines[SKY_VERSION_MAX];
+		PipelineCacheRD blend_pipelines[SKY_VERSION_MAX]; // For the second material, see SkyBlend.
 		Vector<ShaderCompiler::GeneratedCode::Texture> texture_uniforms;
 
 		Vector<uint32_t> ubo_offsets;
@@ -270,6 +272,7 @@ public:
 		RID uniform_set;
 
 		RID material;
+		SkyBlend blend;
 		RID uniform_buffer;
 
 		int radiance_size = REAL_TIME_SIZE;
@@ -334,6 +337,14 @@ public:
 	void invalidate_sky(Sky *p_sky);
 	void update_dirty_skys();
 
+	// The mix of two sky materials, in sky_blend.cpp.
+	Sky *blend_sky = nullptr; // Only set while the second material of this sky is drawn.
+	static RD::PipelineColorBlendState _get_blend_state();
+	const SkyShaderData *_setup_blend(Sky *p_sky);
+	bool _begin_blend(RID p_env, bool p_background);
+	void _end_blend();
+	bool _use_blend_pipeline(PipelineCacheRD *&r_pipeline) const;
+
 	RID sky_get_material(RID p_sky) const;
 	RID sky_get_radiance_texture_rd(RID p_sky) const;
 	float sky_get_baked_exposure(RID p_sky) const;
@@ -346,6 +357,7 @@ public:
 	int sky_get_radiance_size(RID p_sky) const;
 	void sky_set_mode(RID p_sky, RSE::SkyMode p_mode);
 	void sky_set_material(RID p_sky, RID p_material);
+	void sky_set_blend(RID p_sky, RID p_material, float p_weight);
 	Ref<Image> sky_bake_panorama(RID p_sky, float p_energy, bool p_bake_irradiance, const Size2i &p_size);
 	float sky_get_uv_border_size(RID p_sky);
 };

@@ -32,6 +32,7 @@
 
 #include "editor/editor_string_names.h"
 #include "editor/settings/editor_settings.h"
+#include "editor/themes/bitmask_edit_styles.h"
 #include "editor/themes/data_file_styles.h"
 #include "editor/themes/editor_scale.h"
 #include "editor/themes/editor_theme_manager.h"
@@ -1332,6 +1333,9 @@ void ThemeClassic::populate_standard_styles(const Ref<EditorTheme> &p_theme, Edi
 		today_style->set_border_color(p_config.accent_color * Color(1, 1, 1, 0.8));
 		p_theme->set_stylebox("day_today", "DateTimePicker", today_style);
 	}
+
+	// BitmaskEdit (fork, #946).
+	BitmaskEditStyles::populate(p_theme, p_config, p_config.button_style_focus);
 
 	// ProgressBar.
 	p_theme->set_stylebox("background", "ProgressBar", EditorThemeManager::make_stylebox(p_theme->get_icon(SNAME("GuiProgressBar"), EditorStringName(EditorIcons)), 4, 4, 4, 4, 0, 0, 0, 0));

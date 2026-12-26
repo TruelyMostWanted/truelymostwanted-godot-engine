@@ -38,6 +38,7 @@
 #include "editor/debugger/editor_file_server.h"
 #include "editor/debugger/events_debugger_plugin.h"
 #include "editor/debugger/scene_notifications_debugger_plugin.h"
+#include "editor/debugger/tests_debugger_plugin.h"
 #include "editor/debugger/time_debugger_plugin.h"
 #include "editor/debugger/user_values_debugger_plugin.h"
 #include "editor/docks/editor_dock_manager.h"
@@ -82,6 +83,10 @@ DebuggerEditorPlugin::DebuggerEditorPlugin(PopupMenu *p_debug_menu) {
 	Ref<SceneNotificationsDebuggerPlugin> scene_notifications_debugger;
 	scene_notifications_debugger.instantiate();
 	debugger->add_debugger_plugin(scene_notifications_debugger);
+	// Truely (#924): "Tests" tab that lists, runs and opens the tests of the project.
+	Ref<TestsDebuggerPlugin> tests_debugger;
+	tests_debugger.instantiate();
+	debugger->add_debugger_plugin(tests_debugger);
 
 	// Main editor debug menu.
 	debug_menu = p_debug_menu;

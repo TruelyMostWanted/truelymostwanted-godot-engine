@@ -77,11 +77,37 @@ private:
 		int line_gap = 0;
 	} theme_cache;
 
-	bool _is_vertical() const;
 	void _resort();
-	Size2 _get_minimum_size(bool p_use_desired_sizes) const;
 
 protected:
+	// The values one layout needs. A derived class can hand in others than its own properties, see _get_used_layout().
+	struct FlexLayout {
+		DirectionMode direction = DIRECTION_ROW;
+		WrapMode wrap = WRAP_NONE;
+		JustifyMode justify = JUSTIFY_START;
+		AlignMode align_items = ALIGN_STRETCH;
+		int gap = 0;
+		int line_gap = 0;
+
+		bool is_vertical() const { return direction == DIRECTION_COLUMN || direction == DIRECTION_COLUMN_REVERSE; }
+	};
+
+	// The sizes of the visible children, measured once and good for every layout. x counts for a row, y for a column.
+	struct FlexContent {
+		int count = 0;
+		Size2 main_sum; // All children behind each other, without gaps.
+		Size2 main_max; // The longest child along the direction.
+		Size2 cross_max; // The largest child across the direction.
+	};
+
+	FlexLayout _get_own_layout() const;
+	virtual FlexLayout _get_used_layout() const; // Places and measures the children.
+
+	FlexContent _measure_content(bool p_use_desired_sizes) const;
+	// p_lines_size: the size of all lines across the direction, only used with line breaks.
+	static Size2 _get_layout_size(const FlexLayout &p_layout, const FlexContent &p_content, real_t p_lines_size);
+	real_t _get_lines_size() const { return cached_cross_size; }
+
 	void _notification(int p_what);
 	bool _property_can_revert(const StringName &p_name) const;
 	bool _property_get_revert(const StringName &p_name, Variant &r_property) const;

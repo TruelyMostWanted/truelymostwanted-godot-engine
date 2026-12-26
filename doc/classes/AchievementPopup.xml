@@ -37,6 +37,10 @@
 			The seconds each achievement is shown.
 		</member>
 		<member name="mouse_filter" type="int" setter="set_mouse_filter" getter="get_mouse_filter" overrides="Control" enum="Control.MouseFilter" default="2" />
+		<member name="show_as_toast" type="bool" setter="set_show_as_toast" getter="is_showing_as_toast" default="false">
+			If [code]true[/code], the popup stays hidden and sends each achievement as a [ToastMessage]: its name as title, its description as text, its icon, [constant ToastMessage.KIND_SUCCESS] and the [member duration] of the popup. A [ToastView] has to be in the scene tree. [member corner] and [theme_item margin] are not used, and [method get_current_achievement] and [method get_queued_count] return an empty id and 0.
+			If you switch it on while achievements are in the queue of the popup, they move to [ToastServer]. If you switch it off, toasts that are already sent stay there. No input is invalid.
+		</member>
 		<member name="show_synced" type="bool" setter="set_show_synced" getter="is_showing_synced" default="false">
 			If [code]true[/code], unlocks from [method AchievementsServer.sync_unlock] are shown too.
 		</member>

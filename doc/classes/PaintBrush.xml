@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PaintBrush" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		The settings of a brush: size, hardness, opacity and shape.
+	</brief_description>
+	<description>
+		A brush is only data. Create it once and use it for many strokes, or save it as a [code].tres[/code] file and offer several brushes in a game. The color is not part of the brush.
+		Without a [member tip], the brush is a circle, and [member hardness] makes its edge soft. With a [member tip], the transparency of that picture is the shape. A [member size] of 1 and a [member hardness] of 1 change exactly one pixel per dab.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="hardness" type="float" setter="set_hardness" getter="get_hardness" default="1.0">
+			The edge of the round brush: 1 is a sharp edge, 0 fades from the middle. Ignored with a [member tip]. A number outside 0 to 1, or [constant @GDScript.NAN], gives an error in the console and changes nothing.
+		</member>
+		<member name="opacity" type="float" setter="set_opacity" getter="get_opacity" default="1.0">
+			How much a whole stroke covers: 1 covers all, 0.5 half. Where a stroke crosses itself, it does not get darker. For the eraser: how much it takes away. A number outside 0 to 1, or [constant @GDScript.NAN], gives an error in the console and changes nothing.
+		</member>
+		<member name="size" type="int" setter="set_size" getter="get_size" default="8">
+			The width of the brush in pixels of the picture, from 1 to 512. A number outside gives an error in the console and changes nothing.
+		</member>
+		<member name="spacing" type="float" setter="set_spacing" getter="get_spacing" default="0.25">
+			The distance between two dabs as a part of [member size], from 0.05 to 10. More than 1 gives a dotted line. A number outside, or [constant @GDScript.NAN], gives an error in the console and changes nothing.
+		</member>
+		<member name="tip" type="Texture2D" setter="set_tip" getter="get_tip">
+			The picture whose transparency is the shape of the brush. It is scaled to [member size] and keeps its proportions. Its colors are ignored. A texture without readable pixels gives an error in the console and changes nothing.
+		</member>
+	</members>
+</class>

@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="NamedEvent" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		One event with its name and value, saved in a scene or a file.
+	</brief_description>
+	<description>
+		Use a [NamedEvent] if a designer should pick an event in the inspector, such as what a quest sends at its end. Several events that go out together are in [NamedEvents]. In a script that knows its event, call [method EventServer.emit] directly.
+		[codeblocks]
+		[gdscript]
+		extends Node2D
+
+		@export var when_opened: NamedEvent
+
+		func open():
+			if when_opened:
+				when_opened.emit(self)
+		[/gdscript]
+		[csharp]
+		using Godot;
+
+		public partial class Chest : Node2D
+		{
+			[Export] public NamedEvent WhenOpened { get; set; }
+
+			public void Open()
+			{
+				WhenOpened?.Emit(sender: this);
+			}
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="emit" qualifiers="const">
+			<return type="void" />
+			<param index="0" name="sender" type="Object" default="null" />
+			<description>
+				Sends the event with [method EventServer.emit] and returns after all listeners ran. [param sender] is what the listeners get as the sender, [code]null[/code] if there is none.
+				An array or a [Dictionary] is sent as a copy, with everything inside. So a listener that changes it does not change the file, and the next time the same value goes out. A resource is not copied.
+				If [member event_name] is empty, there is an error and nothing is sent. On another thread, the listeners run on the main thread at the end of the frame.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="event_name" type="StringName" setter="set_event_name" getter="get_event_name" default="&amp;&quot;&quot;">
+			Name of the event, such as [code]dragon/appears[/code]. The inspector offers the names of [member ProjectSettings.application/events/declared_names]. Any other text can be typed.
+		</member>
+		<member name="payload" type="Variant" setter="set_payload" getter="get_payload" default="null">
+			The value that every listener gets. [code]null[/code] means that the event has no value. For several values, take a [Dictionary]. A file cannot hold a node, so send its name or path.
+		</member>
+	</members>
+</class>

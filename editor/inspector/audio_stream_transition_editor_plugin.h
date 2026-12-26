@@ -31,15 +31,18 @@
 #pragma once
 
 #include "editor/inspector/editor_inspector.h"
+#include "editor/inspector/editor_resource_picker.h"
 #include "editor/plugins/editor_plugin.h"
 #include "scene/gui/box_container.h"
+#include "scene/gui/button.h"
 #include "scene/resources/audio/audio_stream_transition.h"
 #include "scene/resources/audio/audio_stream_transitions.h"
 
-class Button;
 class EditorFileDialog;
+class Label;
 class PopupMenu;
 class StyleBoxFlat;
+class TextureRect;
 class VBoxContainer;
 
 // The picture of an `AudioStreamTransition` in the Inspector (#1871): the volume of the old stream (dashed) and of the
@@ -56,6 +59,8 @@ protected:
 	void _notification(int p_what);
 
 public:
+	static String get_time_text(float p_seconds); // Full seconds without a point: "2 s", but "1.5 s".
+
 	AudioStreamTransitionPreview(const Ref<AudioStreamTransition> &p_transition);
 };
 
@@ -74,6 +79,39 @@ public:
 	AudioStreamTransitionSide(const String &p_path, bool p_read_only, const Callable &p_pressed, const Callable &p_can_drop, const Callable &p_drop);
 };
 
+// The transition of a rule: with the dark box that the inspector draws only behind its own rows (#2990).
+class AudioStreamTransitionPicker : public EditorResourcePicker {
+	GDCLASS(AudioStreamTransitionPicker, EditorResourcePicker);
+
+protected:
+	void _notification(int p_what);
+
+public:
+	AudioStreamTransitionPicker();
+};
+
+// As wide as the rules, with the icon beside the text. A plain button puts the icon at its edge.
+class AudioStreamTransitionAddButton : public Button {
+	GDCLASS(AudioStreamTransitionAddButton, Button);
+
+protected:
+	void _notification(int p_what);
+};
+
+// The yellow line of a rule: what is wrong with it. The sign stands in the middle of the first line of the text (#2992).
+class AudioStreamTransitionWarning : public HBoxContainer {
+	GDCLASS(AudioStreamTransitionWarning, HBoxContainer);
+
+	TextureRect *icon = nullptr;
+	Label *text = nullptr;
+
+protected:
+	void _notification(int p_what);
+
+public:
+	AudioStreamTransitionWarning(const String &p_text);
+};
+
 // Edits `rules` of an `AudioStreamTransitions` (#1875): one box per rule with both streams, the transition and what is wrong
 // with it, built like the list of a playlist. Every change is one undo step.
 class EditorPropertyAudioStreamTransitionRules : public EditorProperty {
@@ -87,6 +125,7 @@ class EditorPropertyAudioStreamTransitionRules : public EditorProperty {
 	VBoxContainer *rows = nullptr;
 	Button *add_button = nullptr;
 	Ref<StyleBoxFlat> row_style;
+	Array shown_state; // Of the rows that stand there now. Empty: build them in any case.
 
 	// Created when they are needed first. They change one side of the rule at `menu_index`.
 	PopupMenu *side_menu = nullptr;
@@ -116,6 +155,8 @@ protected:
 public:
 	// One text per rule: why it is never used, or empty. Of several mistakes the first one counts.
 	static Vector<String> get_warnings(const TypedArray<AudioStreamTransitionRule> &p_rules);
+	// Everything that the rows show, except the theme. Never empty. The same state needs no new rows.
+	static Array get_shown_state(const TypedArray<AudioStreamTransitionRule> &p_rules, const Vector<String> &p_warnings, bool p_read_only);
 
 	virtual void update_property() override;
 
