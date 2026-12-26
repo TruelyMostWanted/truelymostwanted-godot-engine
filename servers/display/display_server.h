@@ -227,6 +227,7 @@ public:
 
 	virtual bool is_dark_mode_supported() const { return false; }
 	virtual bool is_dark_mode() const { return false; }
+	virtual bool has_dark_mode_preference() const { return is_dark_mode_supported(); } // False on a desktop that can tell light or dark, but has no choice set.
 	virtual Color get_accent_color() const { return Color(0, 0, 0, 0); }
 	virtual Color get_base_color() const { return Color(0, 0, 0, 0); }
 	virtual void set_system_theme_change_callback(const Callable &p_callable) {}

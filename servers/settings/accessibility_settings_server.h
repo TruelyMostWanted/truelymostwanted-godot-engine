@@ -36,6 +36,7 @@
 #include "servers/settings/settings_server.h"
 
 class Control;
+class StyleBoxFlat;
 class TTSPersona;
 class Window;
 
@@ -46,6 +47,7 @@ class Window;
 //   its own factor and multiplies with get_root_ui_scale() when it pushes).
 // - `font_size_factor`, `color_scheme` and `focus_outline_width` go into an overlay theme on the root window:
 //   a copy of the root window's previous theme plus the changed items. The project theme stays untouched.
+//   The built-in high contrast schemes take the high contrast colors of ColorTokenServer.tokens (#938).
 // - `speak_focused_controls` speaks the focused Control of the root window with TTSServer (#12), unless a
 //   screen reader is active (it would speak the same control). `speak_toasts` does the same for the toasts of ToastView.
 // - The game-side values are stored and signaled only; helpers like get_animation_duration() apply them.
@@ -87,11 +89,16 @@ private:
 
 	Ref<AccessibilityColorScheme> custom_color_scheme; // Loaded from pushed_custom_color_scheme_path.
 	Ref<AccessibilityColorScheme> active_color_scheme; // The scheme of the overlay theme, or null.
+	bool overlay_outdated = false; // The project changed a color of the scheme, the overlay follows at the end of the frame.
 
 	// The overlay theme on the root window, and the theme the root window had before.
 	Ref<Theme> overlay_theme;
 	Ref<Theme> previous_root_theme;
 	bool overlay_active = false;
+	// The themes below the overlay while it is active. A change of them, for example from light to dark, builds it again.
+	// Not references: this server lives longer than the fonts of a theme may.
+	ObjectID watched_root_theme;
+	ObjectID watched_project_theme;
 	// The overlay as first theme of the default theme context: Controls without a Control or Window parent chain
 	// (for example under a Node or Node2D) do not inherit the root window's theme.
 	Ref<Theme> context_overlay;
@@ -119,7 +126,11 @@ private:
 	String _pull_speech_persona();
 
 	Ref<AccessibilityColorScheme> _resolve_color_scheme() const;
+	static bool _has_same_colors(const Ref<AccessibilityColorScheme> &p_a, const Ref<AccessibilityColorScheme> &p_b);
 	void _update_color_scheme();
+	void _on_tokens_changed();
+	void _watch_theme(ObjectID &r_watched, const Ref<Theme> &p_theme);
+	Ref<StyleBoxFlat> _get_base_focus(const StringName &p_type) const;
 	void _update_theme();
 	void _fill_overlay_theme(const Ref<Theme> &p_theme) const;
 	void _update_focus_connection();
@@ -138,6 +149,10 @@ public:
 	static AccessibilitySettingsServer *get_singleton();
 	// The UI scale pushed to the root window, or 1 without the domain. WindowSettingsServer multiplies with it.
 	static float get_root_ui_scale();
+	// C++ only. The scheme the engine uses now, get_color_scheme() can be a pending value.
+	ColorScheme get_applied_color_scheme() const { return ColorScheme(pushed_color_scheme); }
+	// C++ only. ColorTokenServer: the high contrast colors of the project may be different now (#938).
+	void update_project_colors();
 
 	virtual StringName get_domain() const override;
 	virtual ApplyPhase get_apply_phase() const override;

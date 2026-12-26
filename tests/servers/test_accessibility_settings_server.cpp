@@ -36,12 +36,15 @@ TEST_FORCE_LINK(test_accessibility_settings_server)
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/resource_saver.h"
+#include "core/object/callable_mp.h"
 #include "scene/gui/button.h"
 #include "scene/gui/line_edit.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/resources/style_box_flat.h"
 #include "scene/theme/theme_db.h"
+#include "servers/color_tokens/color_token_server.h"
 #include "servers/settings/accessibility_color_scheme.h"
 #include "servers/settings/accessibility_settings.h"
 #include "servers/settings/accessibility_settings_server.h"
@@ -395,6 +398,225 @@ TEST_CASE("[AccessibilitySettingsServer] Typed signals fire once per applied cha
 
 	SIGNAL_UNWATCH(server, "ui_scale_changed");
 	memdelete(server);
+}
+
+// The two servers of the engine with colors of a project, as in a game (#938). Puts everything back at the end.
+struct ProjectColorsScope {
+	TestSetup setup;
+	AccessibilitySettingsServer *server = AccessibilitySettingsServer::get_singleton();
+	ColorTokenServer *token_server = ColorTokenServer::get_singleton();
+	String file_path_before = server->get_file_path();
+	Ref<ColorTokens> tokens_before = token_server->get_tokens();
+	Ref<ColorTokens> tokens = ColorTokens::create_default();
+
+	static inline int signal_count = 0;
+	static inline Color signal_surface;
+	static void on_color_scheme_changed(const Ref<AccessibilityColorScheme> &p_scheme) {
+		signal_count++;
+		// What the game reads in the signal is new already.
+		signal_surface = ColorTokenServer::get_singleton()->get_color("surface");
+	}
+
+	ProjectColorsScope() {
+		server->set_file_path(temp_file("accessibility_project_colors.ini"));
+		token_server->set_tokens(tokens);
+		token_server->flush();
+		signal_count = 0;
+		server->connect("color_scheme_changed", callable_mp_static(&ProjectColorsScope::on_color_scheme_changed));
+	}
+	~ProjectColorsScope() {
+		server->disconnect("color_scheme_changed", callable_mp_static(&ProjectColorsScope::on_color_scheme_changed));
+		server->reset_to_defaults();
+		server->apply();
+		server->set_file_path(file_path_before);
+		token_server->set_tokens(tokens_before);
+		token_server->flush();
+	}
+};
+
+static Ref<StyleBoxFlat> create_focus_box(const Color &p_color) {
+	Ref<StyleBoxFlat> box;
+	box.instantiate();
+	box->set_border_color(p_color);
+	box->set_border_width_all(1);
+	return box;
+}
+
+TEST_CASE("[AccessibilitySettingsServer] The project gives its colors to the built-in schemes (#938, REQ-7)") {
+	ProjectColorsScope scope;
+	const Color own_surface = Color::html("101010");
+	const Color own_focus = Color(0, 0.25, 0);
+	scope.tokens->set_color("surface", ColorTokens::APPEARANCE_HIGH_CONTRAST_DARK, own_surface);
+	scope.tokens->set_color("focus", ColorTokens::APPEARANCE_HIGH_CONTRAST_LIGHT, own_focus);
+
+	scope.server->set_color_scheme(AccessibilitySettingsServer::COLOR_SCHEME_HIGH_CONTRAST_DARK);
+	const Ref<AccessibilityColorScheme> built_in_dark = AccessibilityColorScheme::create_high_contrast_dark();
+	Ref<AccessibilityColorScheme> scheme = scope.server->get_active_color_scheme();
+	REQUIRE(scheme.is_valid());
+	CHECK(scheme->get_surface_color() == own_surface);
+	CHECK(scheme->get_focus_color() == built_in_dark->get_focus_color());
+	CHECK(scheme->get_border_width() == built_in_dark->get_border_width());
+	// The example of the class page.
+	CHECK(scope.server->get_scheme_color("surface") == own_surface);
+	CHECK(scope.server->get_scheme_color("surface") == scope.token_server->get_color("surface"));
+
+	scope.server->set_color_scheme(AccessibilitySettingsServer::COLOR_SCHEME_HIGH_CONTRAST_LIGHT);
+	scheme = scope.server->get_active_color_scheme();
+	REQUIRE(scheme.is_valid());
+	CHECK(scheme->get_surface_color() == Color(1, 1, 1));
+	CHECK(scheme->get_focus_color() == own_focus);
+}
+
+TEST_CASE("[AccessibilitySettingsServer] Without colors of the project the built-in schemes are as before (#938, REQ-18)") {
+	ProjectColorsScope scope;
+	scope.token_server->set_tokens(Ref<ColorTokens>());
+	static const char *roles[] = { "text", "field_text", "ok", "problem", "caution", "selection", "focus", "surface", "accent", "border", "accent_border" };
+	const Ref<AccessibilityColorScheme> dark = AccessibilityColorScheme::create_high_contrast_dark();
+	const Ref<AccessibilityColorScheme> light = AccessibilityColorScheme::create_high_contrast_light();
+	for (const char *role : roles) {
+		scope.server->set_color_scheme(AccessibilitySettingsServer::COLOR_SCHEME_HIGH_CONTRAST_DARK);
+		CHECK(scope.server->get_scheme_color(role) == dark->get_role_color(role));
+		scope.server->set_color_scheme(AccessibilitySettingsServer::COLOR_SCHEME_HIGH_CONTRAST_LIGHT);
+		CHECK(scope.server->get_scheme_color(role) == light->get_role_color(role));
+	}
+}
+
+TEST_CASE("[AccessibilitySettingsServer] A custom scheme does not take the colors of the project (#938, REQ-7)") {
+	ProjectColorsScope scope;
+	const String path = temp_file("custom_scheme.tres");
+	const Ref<AccessibilityColorScheme> custom = AccessibilityColorScheme::create_high_contrast_dark();
+	custom->set_surface_color(Color(0, 0, 0.25));
+	REQUIRE(ResourceSaver::save(custom, path) == OK);
+	scope.tokens->set_color("surface", ColorTokens::APPEARANCE_HIGH_CONTRAST_DARK, Color(0.25, 0, 0));
+
+	scope.server->set_custom_color_scheme_path(path);
+	scope.server->set_color_scheme(AccessibilitySettingsServer::COLOR_SCHEME_CUSTOM);
+	CHECK(scope.server->get_scheme_color("surface") == Color(0, 0, 0.25));
+	const int count_before = ProjectColorsScope::signal_count;
+	scope.tokens->set_color("surface", ColorTokens::APPEARANCE_HIGH_CONTRAST_DARK, Color(0.5, 0, 0));
+	CHECK(ProjectColorsScope::signal_count == count_before);
+	CHECK(scope.server->get_scheme_color("surface") == Color(0, 0, 0.25));
+}
+
+TEST_CASE("[AccessibilitySettingsServer] color_scheme_changed comes when a color of the scheme in use changes (#938, REQ-7)") {
+	ProjectColorsScope scope;
+	// No scheme is on.
+	scope.tokens->set_color("surface", ColorTokens::APPEARANCE_HIGH_CONTRAST_DARK, Color(0.125, 0, 0));
+	CHECK(ProjectColorsScope::signal_count == 0);
+
+	scope.server->set_color_scheme(AccessibilitySettingsServer::COLOR_SCHEME_HIGH_CONTRAST_DARK);
+	CHECK(ProjectColorsScope::signal_count == 1);
+	CHECK(ProjectColorsScope::signal_surface == Color(0.125, 0, 0));
+
+	scope.tokens->set_color("surface", ColorTokens::APPEARANCE_HIGH_CONTRAST_DARK, Color(0.25, 0, 0));
+	CHECK(ProjectColorsScope::signal_count == 2);
+	CHECK(ProjectColorsScope::signal_surface == Color(0.25, 0, 0));
+	CHECK(scope.server->get_scheme_color("surface") == Color(0.25, 0, 0));
+
+	// The same color, another look, and a name that the scheme does not have.
+	scope.tokens->set_color("surface", ColorTokens::APPEARANCE_HIGH_CONTRAST_DARK, Color(0.25, 0, 0));
+	scope.tokens->set_color("surface", ColorTokens::APPEARANCE_HIGH_CONTRAST_LIGHT, Color(1, 1, 0.5));
+	scope.tokens->set_color("ink", ColorTokens::APPEARANCE_HIGH_CONTRAST_DARK, Color(1, 1, 0.5));
+	CHECK(ProjectColorsScope::signal_count == 2);
+
+	// Another resource without that color.
+	scope.token_server->set_tokens(ColorTokens::create_default());
+	CHECK(ProjectColorsScope::signal_count == 3);
+	CHECK(scope.server->get_scheme_color("surface") == Color(0, 0, 0));
+}
+
+TEST_CASE("[SceneTree][AccessibilitySettingsServer] The overlay theme takes a new color of the project at the end of the frame (#938, REQ-7)") {
+	ProjectColorsScope scope;
+	const Ref<Theme> default_theme = ThemeDB::get_singleton()->get_default_theme();
+	REQUIRE(default_theme.is_valid());
+	REQUIRE(default_theme->has_color("font_color", "Button"));
+	Window *root = SceneTree::get_singleton()->get_root().ptr();
+
+	scope.server->set_color_scheme(AccessibilitySettingsServer::COLOR_SCHEME_HIGH_CONTRAST_DARK);
+	scope.token_server->flush();
+	const Ref<Theme> before = scope.server->get_overlay_theme();
+	scope.tokens->set_color("text", ColorTokens::APPEARANCE_HIGH_CONTRAST_DARK, Color(1, 1, 0.5));
+	scope.tokens->set_color("border", ColorTokens::APPEARANCE_HIGH_CONTRAST_DARK, Color(1, 0.5, 0.5));
+	CHECK(scope.server->get_overlay_theme() == before); // Many changes, one new theme.
+
+	scope.token_server->flush();
+	const Ref<Theme> overlay = scope.server->get_overlay_theme();
+	REQUIRE(overlay.is_valid());
+	CHECK(overlay != before);
+	CHECK(root->get_theme() == overlay);
+	CHECK(overlay->get_color("font_color", "Button") == Color(1, 1, 0.5));
+	const Ref<StyleBoxFlat> normal = overlay->get_stylebox("normal", "Button");
+	REQUIRE(normal.is_valid());
+	CHECK(normal->get_border_color() == Color(1, 0.5, 0.5));
+}
+
+TEST_CASE("[SceneTree][AccessibilitySettingsServer] The overlay theme is built again when the theme below it changes (#938)") {
+	ProjectColorsScope scope;
+	Window *root = SceneTree::get_singleton()->get_root().ptr();
+	const Ref<Theme> theme_before = root->get_theme();
+	Ref<Theme> game_theme;
+	game_theme.instantiate();
+	game_theme->set_color("font_color", "MapLabel", Color(0.25, 0.25, 0.25));
+	root->set_theme(game_theme);
+
+	scope.server->set_font_size_factor(2.0);
+	REQUIRE(scope.server->get_overlay_theme().is_valid());
+	CHECK(scope.server->get_overlay_theme()->get_color("font_color", "MapLabel") == Color(0.25, 0.25, 0.25));
+
+	game_theme->set_color("font_color", "MapLabel", Color(0.75, 0.75, 0.75));
+	const Ref<Theme> overlay = scope.server->get_overlay_theme();
+	CHECK(overlay->get_color("font_color", "MapLabel") == Color(0.75, 0.75, 0.75));
+	CHECK(overlay->get_default_font_size() == ThemeDB::get_singleton()->get_fallback_font_size() * 2); // The font of the player stays.
+	CHECK(root->get_theme() == overlay);
+
+	// Without the overlay nobody listens any more.
+	scope.server->set_font_size_factor(1.0);
+	CHECK(root->get_theme() == game_theme);
+	game_theme->set_color("font_color", "MapLabel", Color(0.5, 0.5, 0.5));
+	CHECK(root->get_theme() == game_theme);
+	CHECK(scope.server->get_overlay_theme().is_null());
+	root->set_theme(theme_before);
+}
+
+TEST_CASE("[SceneTree][AccessibilitySettingsServer] A wider focus outline keeps the color of the project theme (#938)") {
+	ProjectColorsScope scope;
+	const Ref<Theme> project_theme_before = ThemeDB::get_singleton()->get_project_theme();
+	const Color line = Color(0.125, 0.25, 0.5);
+	Ref<Theme> project_theme;
+	project_theme.instantiate();
+	project_theme->set_stylebox("focus", "Button", create_focus_box(line));
+	project_theme->set_stylebox("focus", "DangerButton", create_focus_box(Color(1, 0, 0)));
+	ThemeDB::get_singleton()->set_project_theme(project_theme);
+
+	scope.server->set_focus_outline_width(5);
+	REQUIRE(scope.server->get_overlay_theme().is_valid());
+	Ref<StyleBoxFlat> focus = scope.server->get_overlay_theme()->get_stylebox("focus", "Button");
+	REQUIRE(focus.is_valid());
+	CHECK(focus->get_border_color() == line);
+	CHECK(focus->get_border_width_min() == 5);
+	focus = scope.server->get_overlay_theme()->get_stylebox("focus", "DangerButton");
+	REQUIRE(focus.is_valid());
+	CHECK(focus->get_border_color() == Color(1, 0, 0));
+	CHECK(focus->get_border_width_min() == 5);
+	// They take the box of Button from the project theme, before their own one of the default theme.
+	for (const char *type : { "OptionButton", "CheckBox", "MenuButton" }) {
+		focus = scope.server->get_overlay_theme()->get_stylebox("focus", type);
+		REQUIRE_MESSAGE(focus.is_valid(), type);
+		CHECK_MESSAGE(focus->get_border_color() == line, type);
+	}
+	focus = scope.server->get_overlay_theme()->get_stylebox("focus", "LineEdit");
+	REQUIRE(focus.is_valid());
+	CHECK(focus->get_border_color() != line);
+
+	// The project theme changes from light to dark: the outline follows.
+	project_theme->set_stylebox("focus", "Button", create_focus_box(Color(0.5, 0.75, 1)));
+	focus = scope.server->get_overlay_theme()->get_stylebox("focus", "Button");
+	REQUIRE(focus.is_valid());
+	CHECK(focus->get_border_color() == Color(0.5, 0.75, 1));
+	CHECK(focus->get_border_width_min() == 5);
+
+	scope.server->set_focus_outline_width(0);
+	ThemeDB::get_singleton()->set_project_theme(project_theme_before);
 }
 
 } // namespace TestAccessibilitySettingsServer
