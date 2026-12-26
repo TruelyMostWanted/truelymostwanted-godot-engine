@@ -113,6 +113,42 @@ TEST_CASE("[ScreenshotServer] Saving in every format, never overwriting") {
 	ProjectSettings::get_singleton()->set_setting("display/screenshots/file_name", "Screenshot {year}-{month}-{day} {hour}-{minute}-{second}");
 }
 
+// Headless there is no picture of a viewport: the check with a window is in the test project (screenshots, scenes/hdr_*.tscn).
+TEST_CASE("[ScreenshotServer] A picture with HDR 2D is saved with the colors of the screen") {
+	const Color screen_color(0.5, 0.25, 0.75);
+	const String folder = TestUtils::get_temp_path("screenshots_hdr_test");
+	for (const Image::Format format : { Image::FORMAT_RGBAH, Image::FORMAT_RGBH }) {
+		const Ref<Image> image = Image::create_empty(16, 8, false, format);
+		image->fill(screen_color.srgb_to_linear());
+		ScreenshotServer::convert_to_screen_colors(image, true);
+		for (const char *extension : { "png", "jpg", "webp" }) {
+			const bool available = (String(extension) == "png" && Image::save_png_func) ||
+					(String(extension) == "jpg" && Image::save_jpg_func) ||
+					(String(extension) == "webp" && Image::save_webp_func);
+			if (!available) {
+				continue;
+			}
+			const String path = folder.path_join(String("hdr.") + extension);
+			REQUIRE(ScreenshotServer::get_singleton()->save_screenshot(image, path) == path);
+			const Ref<Image> loaded = Image::load_from_file(path);
+			DirAccess::remove_absolute(path);
+			REQUIRE(loaded.is_valid());
+			const Color color = loaded->get_pixel(8, 4);
+			CHECK_MESSAGE(color.r == doctest::Approx(screen_color.r).epsilon(0.03), extension);
+			CHECK_MESSAGE(color.g == doctest::Approx(screen_color.g).epsilon(0.03), extension);
+			CHECK_MESSAGE(color.b == doctest::Approx(screen_color.b).epsilon(0.03), extension);
+		}
+	}
+}
+
+TEST_CASE("[ScreenshotServer] A picture without HDR 2D keeps its colors") {
+	const Ref<Image> image = Image::create_empty(16, 8, false, Image::FORMAT_RGBA8);
+	image->fill(Color(0.5, 0.25, 0.75));
+	const Vector<uint8_t> data = image->get_data();
+	ScreenshotServer::convert_to_screen_colors(image, false);
+	CHECK(image->get_data() == data);
+}
+
 // Saves into a folder of its own, and sets the settings and the overlay back.
 class ScopedOverlay {
 	Variant old_folder = GLOBAL_GET("display/screenshots/folder");

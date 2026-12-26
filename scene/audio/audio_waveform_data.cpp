@@ -36,6 +36,17 @@
 #include "scene/main/scene_tree.h"
 #include "servers/audio/audio_server.h"
 
+void AudioWaveformData::Link::set_data(AudioWaveformData *p_data) {
+	MutexLock lock(mutex);
+	data = p_data;
+}
+
+Ref<AudioWaveformData> AudioWaveformData::Link::get_data() {
+	// The destructor waits for this lock, so the memory is valid here. Without a reference left, the result is null.
+	MutexLock lock(mutex);
+	return Ref<AudioWaveformData>(data);
+}
+
 Ref<AudioWaveformData> AudioWaveformData::create(const Ref<AudioStream> &p_stream, int p_frames_per_peak) {
 	ERR_FAIL_COND_V_MSG(p_stream.is_null(), Ref<AudioWaveformData>(), "AudioWaveformData needs an AudioStream.");
 	ERR_FAIL_COND_V_MSG(p_frames_per_peak < 1, Ref<AudioWaveformData>(), "frames_per_peak must be 1 or more.");
@@ -174,10 +185,18 @@ void AudioWaveformData::_finish() {
 	if (playback.is_valid()) {
 		playback->stop();
 	}
-	// Main thread: the message queue skips the call if this object is gone by then.
-	callable_mp(this, &AudioWaveformData::_emit_generated).call_deferred();
+	// Main thread: nothing happens there if this object is gone by then.
+	callable_mp_static(&AudioWaveformData::_emit_generated_if_alive).call_deferred(link);
 	// Last: whoever sees `is_ready()` can rely on `generated` being queued (#2751).
 	ready.set();
+}
+
+void AudioWaveformData::_emit_generated_if_alive(const Ref<RefCounted> &p_link) {
+	// Held until the signal is emitted: another thread can drop the last other reference meanwhile.
+	const Ref<AudioWaveformData> data = static_cast<Link *>(p_link.ptr())->get_data();
+	if (data.is_valid()) {
+		data->_emit_generated();
+	}
 }
 
 void AudioWaveformData::_emit_generated() {
@@ -305,7 +324,13 @@ void AudioWaveformData::_bind_methods() {
 	ADD_SIGNAL(MethodInfo("generated"));
 }
 
+AudioWaveformData::AudioWaveformData() {
+	link.instantiate();
+	link->set_data(this);
+}
+
 AudioWaveformData::~AudioWaveformData() {
+	link->set_data(nullptr); // First: from here on, the main thread cannot take a reference.
 	cancel.set();
 	if (task_id != WorkerThreadPool::INVALID_TASK_ID) {
 		WorkerThreadPool::get_singleton()->wait_for_task_completion(task_id);

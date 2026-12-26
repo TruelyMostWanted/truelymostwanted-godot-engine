@@ -41,6 +41,11 @@
 #include "scene/main/viewport.h"
 #include "scene/main/window.h"
 #include "servers/display/display_server.h"
+#include "servers/rendering/rendering_server.h"
+
+#ifdef RD_ENABLED
+#include "servers/rendering/rendering_device.h"
+#endif
 
 ScreenshotServer *ScreenshotServer::singleton = nullptr;
 
@@ -51,6 +56,16 @@ static const char *SETTING_QUALITY = "display/screenshots/quality";
 
 ScreenshotServer *ScreenshotServer::get_singleton() {
 	return singleton;
+}
+
+static bool has_linear_colors(const Viewport *p_viewport) {
+#ifdef RD_ENABLED
+	// Asks the server, because a window with HDR output uses HDR 2D without its property `use_hdr_2d`.
+	// The Compatibility renderer has no rendering device: its colors are those of the screen, also with HDR 2D.
+	return RenderingDevice::get_singleton() && RenderingServer::get_singleton()->viewport_is_using_hdr_2d(p_viewport->get_viewport_rid());
+#else
+	return false;
+#endif // RD_ENABLED
 }
 
 Ref<Image> ScreenshotServer::capture_viewport(Viewport *p_viewport) const {
@@ -65,7 +80,14 @@ Ref<Image> ScreenshotServer::capture_viewport(Viewport *p_viewport) const {
 	ERR_FAIL_COND_V(texture.is_null(), Ref<Image>());
 	Ref<Image> image = texture->get_image();
 	ERR_FAIL_COND_V_MSG(image.is_null() || image->is_empty(), Ref<Image>(), "The viewport has no rendered image (the headless display server renders nothing).");
+	convert_to_screen_colors(image, has_linear_colors(viewport));
 	return image;
+}
+
+void ScreenshotServer::convert_to_screen_colors(const Ref<Image> &p_image, bool p_is_linear) {
+	if (p_is_linear) {
+		p_image->linear_to_srgb();
+	}
 }
 
 Ref<Image> ScreenshotServer::capture_screen(int p_screen) const {

@@ -59,6 +59,9 @@ public:
 	String take_screen_screenshot(int p_screen);
 	String make_screenshot_path() const;
 
+	// Turns the linear colors of HDR 2D, much too dark in a file, into the sRGB colors of the screen. Any other picture stays as it is.
+	static void convert_to_screen_colors(const Ref<Image> &p_image, bool p_is_linear);
+
 	// Saves a picture that was taken at `p_unix_time`, with the lines of `ScreenshotOverlayServer` if they are switched on.
 	String save_taken_image(const Ref<Image> &p_image, double p_unix_time);
 
