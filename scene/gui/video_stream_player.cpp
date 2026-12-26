@@ -976,18 +976,23 @@ void VideoStreamPlayer::_process_change(double p_step) {
 		_update_mixing(change->old_track);
 	}
 	if (!change->is_frozen && track->playback.is_valid() && track->playback->is_playing()) {
+		const double previous_position = track->playback->get_playback_position();
 		_update_film(track, p_step);
 		if (id != change_id) {
 			return;
 		}
 		_update_mixing(track);
 		_write_unreported_picture();
-		// The film that goes away keeps its last picture. The other one may start again.
-		if (!track->playback->is_playing() && loop && track->playlist.is_null() && (change->is_started || change->backwards)) {
-			_flush_sound(track);
-			_play(false);
-			if (id != change_id) {
-				return;
+		if (!track->playback->is_playing()) {
+			_flush_sound(track); // Else a later play() starts with the rest of it.
+			// The film that goes away keeps its last picture. The other one may start again.
+			if (loop && track->playlist.is_null() && (change->is_started || change->backwards)) {
+				_play(false);
+				if (id != change_id) {
+					return;
+				}
+			} else {
+				track->end_position = previous_position; // The playback itself goes back to 0.
 			}
 		}
 	}
@@ -1036,7 +1041,11 @@ void VideoStreamPlayer::_process_change(double p_step) {
 
 // To be called after each picture of the old film, also while the new one is not there yet.
 void VideoStreamPlayer::_copy_old_picture() {
-	if (change->is_frozen || change->from_nothing || change->old_texture.is_null()) {
+	if (change->is_frozen || change->old_texture.is_null()) {
+		return;
+	}
+	// A film that ended before the change is still visible. Only these two modes start from its picture.
+	if (change->from_nothing && change->mode != VideoStreamTransition::MODE_CROSSFADE && change->mode != VideoStreamTransition::MODE_SHADER) {
 		return;
 	}
 	const VideoTrack *old_film = change->is_started && !change->backwards ? change->old_track : track;
@@ -1111,6 +1120,7 @@ void VideoStreamPlayer::_drop_change() {
 	VideoChange *ended_change = change;
 	change = nullptr;
 	change_id++;
+	track->end_position = -1.0;
 	AudioServer::get_singleton()->lock();
 	track->gain = 1.0f;
 	AudioServer::get_singleton()->unlock();
@@ -1610,6 +1620,9 @@ double VideoStreamPlayer::get_stream_length() const {
 double VideoStreamPlayer::get_stream_position() const {
 	if (track->playback.is_null()) {
 		return 0;
+	}
+	if (change != nullptr && track->end_position >= 0.0) {
+		return track->end_position;
 	}
 	return track->playback->get_playback_position();
 }

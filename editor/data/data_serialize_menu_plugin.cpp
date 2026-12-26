@@ -113,8 +113,8 @@ PopupMenu *DataSerializeMenuPlugin::create_format_menu(const Dictionary &p_targe
 	PopupMenu *menu = memnew(PopupMenu);
 	const Vector<DataSerializeBackend::Format> &formats = DataSerializeBackend::get_formats();
 	for (int i = 0; i < formats.size(); i++) {
-		if (formats[i].binary) {
-			menu->add_separator();
+		if (i > 0 && !formats[i].has_text() && formats[i - 1].has_text()) {
+			menu->add_separator(); // The formats of bytes stand below the text formats.
 		}
 		menu->add_item(formats[i].name, i);
 	}

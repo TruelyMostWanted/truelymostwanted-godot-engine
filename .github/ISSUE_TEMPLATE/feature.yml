@@ -1,6 +1,6 @@
 name: "Feature"
-description: "One idea: one goal in plain words, its plan, its decisions and its tasks."
-title: "FEATURE 📦 Add "
+description: "Something new: one goal, its plan, its decisions and its tasks."
+title: "✨ Add "
 labels: ["type: feature"]
 body:
   - type: markdown
@@ -8,14 +8,35 @@ body:
       value: |
         Write short, simple and direct: bullet points, no filler, one thread from top to bottom.
         Everything in `<...>` is a placeholder: replace it or delete the line.
+        The size is a label, never text.
 
   - type: textarea
-    id: goal
+    id: problem
     attributes:
-      label: "Goal"
-      description: "One goal in plain words, in scope and out of scope. `- Needs: #N` when another feature must be finished first."
+      label: "Problem"
+      description: "What is missing, wrong or unknown today? One thought per bullet."
       value: |
-        - <One goal in plain words: what the user can do afterwards.>
+        - <The problem in plain words.>
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: "Proposal"
+      description: "What this issue does about it, in scope and out of scope."
+      value: |
+        - <What is done.>
+    validations:
+      required: true
+
+  - type: textarea
+    id: proof
+    attributes:
+      label: "Proof: what is possible afterwards"
+      description: "How anybody sees that it is done."
+      value: |
+        - <What somebody can do afterwards, with an example.>
     validations:
       required: true
 
@@ -23,28 +44,28 @@ body:
     id: plan
     attributes:
       label: "Plan"
-      description: "Leave it as it is: the links are filled in while the feature is planned. The first four are comments of this issue."
+      description: "Leave it as it is: the links are filled in while the issue is planned. The first five are comments of this issue. A small issue: `Small: no plan issues.`"
       value: |
         | Step | Where |
         |---|---|
         | BRAINSTORM 🧠 | comment 1 |
         | RESEARCH ✒️ | comment 2 |
-        | REQUIREMENTS ✅ | comment 3 |
-        | CONCEPT 💡 | comment 4 |
-        | MOCKUP 📐 | <#N, or: no screen> |
-        | DOCS 📚 | <#N> |
-        | APPROVE FEATURE 📝 | <#N> |
+        | DATAMODEL 🔢 | comment 3 |
+        | DECISIONS ❓ | comment 4 |
+        | CONCEPT 💡 | comment 5 |
+        | REQUIREMENTS ✅ | <#N> |
+        | DOCS 📄 | <#N> |
+        | MOCKUP 🖼️ | <#N, or: no screen> |
     validations:
       required: true
 
   - type: textarea
-    id: decisions
+    id: platforms
     attributes:
-      label: "Questions and decisions"
-      description: "Every question and its answer, one row each. An unanswered one says `open` with a recommendation."
+      label: "Platforms"
+      description: "Where it has to work, and what cannot work where."
       value: |
-        | Question | Decision | Decided by |
-        |---|---|---|
+        - All platforms and web.
     validations:
       required: true
 
@@ -52,14 +73,18 @@ body:
     id: tasks
     attributes:
       label: "Tasks"
-      description: "Stays empty until the plan is approved. Then the numbered list of tasks in working order."
+      description: "Stays empty until the plan is approved. Then the numbered list of tasks in working order. Small: no tasks, the issue is the work."
 
   - type: textarea
     id: acceptance
     attributes:
       label: "Acceptance"
       value: |
-        - [ ] Every `REQ-n` of the REQUIREMENTS is proven.
+        - [ ] Every requirement of the REQUIREMENTS is proven.
         - [ ] The end report is written.
+        - [ ] Compiles: the common build is green (without tasks only, like the three below; with tasks their issues stand for them)
+        - [ ] Unit tests: every test is green
+        - [ ] Review: UI as in the Mockup, code as in the Documentation, no mistake or slow place
+        - [ ] Playtest: usability
     validations:
       required: true

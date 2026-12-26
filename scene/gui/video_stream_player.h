@@ -86,6 +86,7 @@ private:
 		float mixed_gain = 1.0f; // At the end of the last mix block.
 		uint64_t end_msec = 0; // Not 0: the film is closed, and its sound is over at this time at the latest.
 		double wait_time = 0.0; // Seconds without a first picture.
+		double end_position = -1.0; // Not negative: the film ended during the change, and its last picture stays.
 		bool has_picture = false;
 		bool first_frame = false;
 	};
@@ -106,7 +107,7 @@ private:
 		float progress = 0.0f; // From 0 to 1. Through a color, the new film starts at 0.5.
 		bool backwards = false;
 		bool is_started = false; // The new film is the current one.
-		bool from_nothing = false; // No film played before.
+		bool from_nothing = false; // No film plays at its start. The last picture of an earlier one may still be there.
 		bool is_frozen = false; // The current film stands still and is silent until the next one starts.
 
 		bool has_mixed_picture() const { return mode != VideoStreamTransition::MODE_CUT && (is_started || (progress > 0.0f && !from_nothing)); }

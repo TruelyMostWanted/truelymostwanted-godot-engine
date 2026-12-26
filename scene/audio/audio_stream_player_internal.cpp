@@ -33,6 +33,7 @@
 #include "core/config/engine.h"
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
+#include "scene/audio/audio_stream_player_server.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
 #include "scene/resources/audio/audio_stream.h"
@@ -90,7 +91,8 @@ void AudioStreamPlayerInternal::process() {
 	if (!fades_paused) {
 		for (uint32_t i = 0; i < fading_out.size();) {
 			FadingPlayback &fading = fading_out[i];
-			const bool ended = _has_ended(fading.playback);
+			// `_has_ended()` searches all playbacks of the server, so it is only asked when the playback itself has stopped.
+			const bool ended = !fading.playback->is_playing() && _has_ended(fading.playback);
 			if (!ended && waiting.stream.is_valid() && fading.stream == waiting.stream) {
 				i++; // Comes back where it is, so it keeps its gain until the others are silent.
 				continue;
@@ -180,6 +182,7 @@ void AudioStreamPlayerInternal::ensure_playback_limit() {
 void AudioStreamPlayerInternal::notification(int p_what) {
 	switch (p_what) {
 		case Node::NOTIFICATION_ENTER_TREE: {
+			AudioStreamPlayerServer::get_singleton()->add_player(node); // Before autoplay, for its `playing_changed`.
 			if (autoplay && !node->is_part_of_edited_scene()) {
 				play_callable.call(0.0);
 			}
@@ -188,6 +191,7 @@ void AudioStreamPlayerInternal::notification(int p_what) {
 
 		case Node::NOTIFICATION_EXIT_TREE: {
 			set_stream_paused(true);
+			AudioStreamPlayerServer::get_singleton()->remove_player(node);
 		} break;
 
 		case Node::NOTIFICATION_INTERNAL_PROCESS: {
@@ -474,6 +478,7 @@ void AudioStreamPlayerInternal::update_playing_state() {
 	if (now != playing_state) {
 		playing_state = now;
 		node->emit_signal(SNAME("playing_changed"), now);
+		AudioStreamPlayerServer::get_singleton()->notify_playing_changed(node, now);
 	}
 }
 

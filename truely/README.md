@@ -13,7 +13,7 @@ upstream/master
       ├─► <pr-branch>                      contribution to Godot  ──► PR to godotengine/godot
       └──(merge)──► truely-godot-engine    our own engine: development, no CI, no releases
                       ├─► <nn>-feature-…   feature branches (merge commit, are kept)
-                      │    └─► <nn>-code-…  task branches (squash into the feature branch, then deleted)
+                      │                    a task is one commit on it, no branch of its own
                       └──(fast-forward, release.ps1)──► truely-godot-engine-releases
                                                          approved states: CI → builds → release
 ```
@@ -24,7 +24,6 @@ upstream/master
 | `truely-godot-engine` | `master`              | – (receives `master`, PR branches and feature branches) |
 | PR branch             | `master`              | PR to Godot **and** `truely-godot-engine`         |
 | Feature branch        | `truely-godot-engine` | `truely-godot-engine`                             |
-| Task branch           | Feature branch        | Feature branch                                    |
 | `truely-godot-engine-releases` | `truely-godot-engine` | – (only fast-forward by `release.ps1`; a green CI run publishes) |
 
 - Feature branches start with the number of their issue, at least two digits, e.g. `01-feature-resource-paths-retrieval` (see `CONVENTIONS.md`).
@@ -79,6 +78,7 @@ git merge --ff-only 4.8-stable     # fast-forward master to the tag, no own comm
 
 - Set `truely/godot-status.txt` to the new state (`stable`). Never edit `version.py` by hand; it comes with the tag.
 - A `stable` build produces the C# packages `4.8.0` (no suffix), so the `.csproj` uses `Godot.NET.Sdk/4.8.0`.
+- After every sync, play the change between two skies again in Forward+, Mobile and Compatibility: grey becomes blue over 3 seconds, with no black, doubled or cut sky and no error line. Our `RenderingServer.sky_set_blend()` draws a sky twice with Godot's own sky code. If Godot changes that code, the mix can look wrong with no error, and the unit tests have no renderer.
 
 ## Carried Godot PRs
 

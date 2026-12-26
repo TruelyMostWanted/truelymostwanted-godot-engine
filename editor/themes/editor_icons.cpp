@@ -148,6 +148,8 @@ void editor_register_icons(const Ref<Theme> &p_theme, bool p_dark_theme, float p
 	saturation_exceptions.insert("GodotFile");
 	saturation_exceptions.insert("Logo");
 	saturation_exceptions.insert("TitleBarLogo");
+	saturation_exceptions.insert("VideoTransitionPreviewNew"); // Truely (#1417): drawn example films, not icons.
+	saturation_exceptions.insert("VideoTransitionPreviewOld");
 
 	// Accent color conversion map.
 	// It is used on some icons (checkbox, radio, toggle, etc.), regardless of the dark

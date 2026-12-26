@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ChartAxis" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		The settings of one axis of a chart: range, grid and labels.
+	</brief_description>
+	<description>
+		Every [AxisChart] has two of them, [code]x_axis[/code] and [code]y_axis[/code]. A [RadarChart] has one, [code]value_axis[/code], for the range of all its axes. You only change what you need.
+		[b]Range:[/b] both ends follow the data until you turn [member auto_min] or [member auto_max] off. For money, a fixed lower end of 0 and an automatic upper end fit well.
+		[b]Wrong range:[/b] if [member min_value] is not below [member max_value], the chart uses the automatic range and the scene dock shows a warning.
+		[b]Unit:[/b] [member prefix] and [member suffix] stand at every label, as in [SpinBox].
+		[b]Own text:[/b] [member label_callback] writes a time, a date or a name under a bar. Set it in a script, a scene cannot save it.
+		[b]Direction:[/b] an axis does not know it. Where it starts is the corner of the chart.
+		[b]Shared:[/b] two charts may use the same axis. Each calculates its own range.
+		You can fill a resource on another thread as long as no chart shows it yet. After that, use the main thread. It works the same on all platforms and on the web.
+		[codeblocks]
+		[gdscript]
+		var axis := chart.y_axis
+		axis.title = "Money"
+		axis.suffix = " G"
+		axis.auto_min = false # starts at min_value, which is 0
+
+		chart.x_axis.label_callback = func(x: float) -&gt; String: return "Day %d" % x
+		[/gdscript]
+		[csharp]
+		ChartAxis axis = chart.YAxis;
+		axis.Title = "Money";
+		axis.Suffix = " G";
+		axis.AutoMin = false; // starts at MinValue, which is 0
+
+		chart.XAxis.LabelCallback = Callable.From&lt;double, string&gt;((x) =&gt; $"Day {x}");
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+		<link title="Charts">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Charts</link>
+	</tutorials>
+	<members>
+		<member name="auto_max" type="bool" setter="set_auto_max" getter="is_auto_max" default="true">
+			If [code]true[/code], the upper end follows the data, and the inspector hides [member max_value]. No input is invalid.
+		</member>
+		<member name="auto_min" type="bool" setter="set_auto_min" getter="is_auto_min" default="true">
+			If [code]true[/code], the lower end follows the data, and the inspector hides [member min_value]. In a [BarChart], a filled [LineChart] and a [RadarChart], 0 is always part of an automatic range. No input is invalid.
+		</member>
+		<member name="grid_visible" type="bool" setter="set_grid_visible" getter="is_grid_visible" default="true">
+			Shows the grid lines of this axis. No input is invalid.
+		</member>
+		<member name="label_callback" type="Callable" setter="set_label_callback" getter="get_label_callback">
+			A function that gets the number of a label and returns its text. It also writes this number in the tooltip. [member prefix] and [member suffix] are not added then. Not saved, and not in the inspector. On invalid input: if it returns no text, the result is turned into text. If it cannot be called, the label shows the number, with one error in the console.
+		</member>
+		<member name="labels_visible" type="bool" setter="set_labels_visible" getter="are_labels_visible" default="true">
+			Shows the labels of this axis. Without them, the grid uses the room. No input is invalid.
+		</member>
+		<member name="max_value" type="float" setter="set_max_value" getter="get_max_value" default="1.0">
+			Upper end of the range if [member auto_max] is off. On invalid input: [constant @GDScript.NAN] or [constant @GDScript.INF] gives an error in the console and changes nothing. A number that is not above the lower end gives a warning in the scene dock, and the chart uses the automatic range.
+		</member>
+		<member name="min_value" type="float" setter="set_min_value" getter="get_min_value" default="0.0">
+			Lower end of the range if [member auto_min] is off. On invalid input: as for [member max_value].
+		</member>
+		<member name="prefix" type="String" setter="set_prefix" getter="get_prefix" default="&quot;&quot;">
+			Text before every number, such as [code]"$"[/code]. No input is invalid.
+		</member>
+		<member name="suffix" type="String" setter="set_suffix" getter="get_suffix" default="&quot;&quot;">
+			Text after every number, such as [code]" G"[/code]. Write the space yourself. No input is invalid.
+		</member>
+		<member name="tick_step" type="float" setter="set_tick_step" getter="get_tick_step" default="0.0">
+			Distance between two labels, such as [code]30[/code] for half minutes. [code]0[/code] finds a round step, or takes the places of the bars in a [BarChart]. If the labels do not fit, only every second, fifth or tenth one is shown. On invalid input: a negative number, [constant @GDScript.NAN] or [constant @GDScript.INF] gives an error in the console and changes nothing.
+		</member>
+		<member name="title" type="String" setter="set_title" getter="get_title" default="&quot;&quot;">
+			Name of the axis, such as [code]Money[/code]. Empty shows none and needs no room. A [RadarChart] does not show it. No input is invalid.
+		</member>
+	</members>
+</class>

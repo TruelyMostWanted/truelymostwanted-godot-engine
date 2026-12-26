@@ -451,6 +451,33 @@
 				Attaches a skeleton to the [CanvasItem]. Removes the previous skeleton.
 			</description>
 		</method>
+		<method name="canvas_item_batch_end">
+			<return type="void" />
+			<param index="0" name="item" type="RID" />
+			<description>
+				Closes the batch that was opened with [method canvas_item_batch_start] and sends the collected shapes. If batches are open inside each other, only the last end sends them.
+				If the batch is never closed, the collected shapes stay invisible. [method canvas_item_clear] and [method free_rid] throw an open batch away.
+				Prints an error if [param item] has no open batch.
+			</description>
+		</method>
+		<method name="canvas_item_batch_start">
+			<return type="void" />
+			<param index="0" name="item" type="RID" />
+			<description>
+				Opens a batch for the canvas item [param item]. Shapes that are added to it are collected until [method canvas_item_batch_end] and then drawn together, with fewer draw calls. The picture stays the same, and what is added later lies on top.
+				Rectangles, circles, ellipses, polygons, triangle arrays, primitives with 3 or 4 points, and lines, multilines and polylines with a width join if they have no texture and no bones, also with antialiasing. Thin lines (a negative width, or primitives with 2 points) join each other, but not the other shapes. Everything else is drawn on its own, in order, and the shapes after it start a new draw call. [method canvas_item_add_set_transform] works for each shape, without a new draw call.
+				Each canvas item has its own batch. A batch can be opened inside an open one, each start needs its own end.
+				[codeblock]
+				var item = RenderingServer.canvas_item_create()
+				RenderingServer.canvas_item_set_parent(item, get_canvas_item())
+				RenderingServer.canvas_item_batch_start(item)
+				for x in 500:
+					RenderingServer.canvas_item_add_circle(item, Vector2(x * 24.0, 0.0), 6.0, Color.GOLD)
+				RenderingServer.canvas_item_batch_end(item)
+				[/codeblock]
+				[b]Note:[/b] In a shader, [code]VERTEX_ID[/code] counts through the whole batch, and [code]VERTEX[/code] already contains the transform of [method canvas_item_add_set_transform].
+			</description>
+		</method>
 		<method name="canvas_item_clear">
 			<return type="void" />
 			<param index="0" name="item" type="RID" />
@@ -3837,6 +3864,16 @@
 			<description>
 				Creates an empty sky and adds it to the RenderingServer. It can be accessed with the RID that is returned. This RID will be used in all [code]sky_*[/code] RenderingServer functions.
 				Once finished with your RID, you will want to free the RID using the RenderingServer's [method free_rid] method.
+			</description>
+		</method>
+		<method name="sky_set_blend">
+			<return type="void" />
+			<param index="0" name="sky" type="RID" />
+			<param index="1" name="material" type="RID" />
+			<param index="2" name="weight" type="float" />
+			<description>
+				Shows the sky [param sky] as a mix of two sky materials: its own, set with [method sky_set_material], and [param material] drawn over it. With a [param weight] of [code]0.0[/code] only its own material is seen, with [code]1.0[/code] only [param material]. The background and the light that comes from the sky both follow the mix. An empty [RID] as [param material] ends it.
+				A new [param material] at a [param weight] of [code]0.0[/code] does not rebuild the light of the sky, so no longer frame comes. A [param weight] outside of [code]0.0[/code] to [code]1.0[/code] is held at the nearer end.
 			</description>
 		</method>
 		<method name="sky_set_material">

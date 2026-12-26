@@ -144,10 +144,11 @@ void BaseButton::_notification(int p_what) {
 					AccessibilityServer::get_singleton()->update_add_related_radio_group(ae, btn->get_accessibility_element());
 				}
 			}
-			if (shortcut_in_tooltip && shortcut.is_valid() && shortcut->has_valid_event()) {
-				String text = atr(shortcut->get_name()) + " (" + shortcut->get_as_text() + ")";
+			const Ref<Shortcut> used_shortcut = _get_used_shortcut();
+			if (shortcut_in_tooltip && used_shortcut.is_valid() && used_shortcut->has_valid_event()) {
+				String text = atr(used_shortcut->get_name()) + " (" + used_shortcut->get_as_text() + ")";
 				String tooltip = get_tooltip_text();
-				if (!tooltip.is_empty() && shortcut->get_name().nocasecmp_to(tooltip) != 0) {
+				if (!tooltip.is_empty() && used_shortcut->get_name().nocasecmp_to(tooltip) != 0) {
 					text += "\n" + atr(tooltip);
 				}
 				AccessibilityServer::get_singleton()->update_set_tooltip(ae, text);
@@ -215,25 +216,32 @@ void BaseButton::_notification(int p_what) {
 
 void BaseButton::_pressed() {
 	if (status.disabled) {
-		play_theme_sound(theme_cache.pressed_disabled_sound);
+		if (_has_press_sound()) {
+			play_theme_sound(theme_cache.pressed_disabled_sound);
+		}
 		return;
 	}
 
-	play_theme_sound(theme_cache.pressed_sound);
+	if (_has_press_sound()) {
+		play_theme_sound(theme_cache.pressed_sound);
+	}
 
 	GDVIRTUAL_CALL(_pressed);
 	pressed();
 	emit_signal(SceneStringName(pressed));
 }
 
-void BaseButton::_toggled(bool p_pressed) {
+void BaseButton::_toggled(bool p_pressed, bool p_repeated) {
 	if (status.disabled) {
 		return;
 	}
 
+	const bool prev_repeated = press_repeated; // A handler may press the button again.
+	press_repeated = p_repeated;
 	GDVIRTUAL_CALL(_toggled, p_pressed);
 	toggled(p_pressed);
 	emit_signal(SceneStringName(toggled), p_pressed);
+	press_repeated = prev_repeated;
 }
 
 void BaseButton::on_action_event(Ref<InputEvent> p_event) {
@@ -263,20 +271,28 @@ void BaseButton::on_action_event(Ref<InputEvent> p_event) {
 					status.touch_index = -1; // Action completed, release matching touch so later taps aren't dropped if a modal consumes the release.
 				}
 
+				const bool was_pressed = status.pressed;
 				if (!status.disabled) {
+					_press_begins();
 					status.pressed = !status.pressed;
 
 					_unpress_group();
+					if (!status.pressed) {
+						_pressed_cleared();
+					}
 					if (button_group.is_valid()) {
 						button_group->emit_signal(SceneStringName(pressed), this);
 					}
 				}
 
-				_toggled(status.pressed);
+				_toggled(status.pressed, was_pressed && status.pressed);
 				_pressed();
 			}
 		} else {
 			if ((p_event->is_pressed() && action_mode == ACTION_MODE_BUTTON_PRESS) || (p_event->is_released() && action_mode == ACTION_MODE_BUTTON_RELEASE)) {
+				if (!status.disabled) {
+					_press_begins();
+				}
 				_pressed();
 			}
 		}
@@ -334,15 +350,20 @@ void BaseButton::press() {
 		return;
 	}
 
+	_press_begins();
 	if (toggle_mode) {
+		const bool was_pressed = status.pressed;
 		status.pressed = !status.pressed;
 
 		_unpress_group();
+		if (!status.pressed) {
+			_pressed_cleared();
+		}
 		if (button_group.is_valid()) {
 			button_group->emit_signal(SceneStringName(pressed), this);
 		}
 
-		_toggled(status.pressed);
+		_toggled(status.pressed, was_pressed && status.pressed);
 		_pressed();
 	} else {
 		_pressed();
@@ -377,6 +398,9 @@ void BaseButton::set_pressed_no_signal(bool p_pressed) {
 		return;
 	}
 	status.pressed = p_pressed;
+	if (!p_pressed) {
+		_pressed_cleared();
+	}
 	queue_accessibility_update();
 	queue_redraw();
 }
@@ -445,7 +469,11 @@ void BaseButton::set_toggle_mode(bool p_on) {
 	}
 	queue_accessibility_update();
 
+	const bool changed = toggle_mode != p_on;
 	toggle_mode = p_on;
+	if (changed) {
+		_toggle_mode_changed();
+	}
 	update_configuration_warnings();
 }
 
@@ -499,7 +527,7 @@ bool BaseButton::is_shortcut_feedback() const {
 void BaseButton::set_shortcut(const Ref<Shortcut> &p_shortcut) {
 	if (shortcut != p_shortcut) {
 		shortcut = p_shortcut;
-		set_process_shortcut_input(shortcut.is_valid());
+		set_process_shortcut_input(_get_used_shortcut().is_valid());
 		queue_accessibility_update();
 	}
 }
@@ -513,33 +541,41 @@ void BaseButton::_shortcut_feedback_timeout() {
 	queue_redraw();
 }
 
+void BaseButton::_start_press_feedback() {
+	if (shortcut_feedback && is_inside_tree()) {
+		if (shortcut_feedback_timer == nullptr) {
+			shortcut_feedback_timer = memnew(Timer);
+			shortcut_feedback_timer->set_one_shot(true);
+			shortcut_feedback_timer->set_ignore_time_scale(true);
+			add_child(shortcut_feedback_timer, false, INTERNAL_MODE_BACK);
+			shortcut_feedback_timer->set_wait_time(GLOBAL_GET_CACHED(double, "gui/timers/button_shortcut_feedback_highlight_time"));
+			shortcut_feedback_timer->connect("timeout", callable_mp(this, &BaseButton::_shortcut_feedback_timeout));
+		}
+
+		in_shortcut_feedback = true;
+		shortcut_feedback_timer->start();
+	}
+}
+
 void BaseButton::shortcut_input(const Ref<InputEvent> &p_event) {
 	ERR_FAIL_COND(p_event.is_null());
 
-	if (p_event->is_pressed() && is_visible_in_tree() && !p_event->is_echo() && shortcut.is_valid() && shortcut->matches_event(p_event)) {
-		if (is_disabled()) {
+	const Ref<Shortcut> used_shortcut = _get_used_shortcut();
+	if (p_event->is_pressed() && is_visible_in_tree() && !p_event->is_echo() && used_shortcut.is_valid() && used_shortcut->matches_event(p_event)) {
+		if (is_disabled() && _has_press_sound()) {
 			// Play the disabled sound here, as `press()` early returns if the button is disabled
 			// (which causes the `play_theme_sound()` call in `_pressed()` to not be called).
 			// This is not needed for the non-disabled press sound.
 			play_theme_sound(theme_cache.pressed_disabled_sound);
 		}
+		if (is_disabled() && !_takes_shortcut_if_disabled()) {
+			return;
+		}
 
 		press();
 		accept_event();
 
-		if (shortcut_feedback && is_inside_tree()) {
-			if (shortcut_feedback_timer == nullptr) {
-				shortcut_feedback_timer = memnew(Timer);
-				shortcut_feedback_timer->set_one_shot(true);
-				shortcut_feedback_timer->set_ignore_time_scale(true);
-				add_child(shortcut_feedback_timer, false, INTERNAL_MODE_BACK);
-				shortcut_feedback_timer->set_wait_time(GLOBAL_GET_CACHED(double, "gui/timers/button_shortcut_feedback_highlight_time"));
-				shortcut_feedback_timer->connect("timeout", callable_mp(this, &BaseButton::_shortcut_feedback_timeout));
-			}
-
-			in_shortcut_feedback = true;
-			shortcut_feedback_timer->start();
-		}
+		_start_press_feedback();
 	}
 }
 
@@ -549,21 +585,22 @@ Control *BaseButton::make_custom_tooltip(const String &p_text) const {
 		return control;
 	}
 
-	if (!shortcut_in_tooltip || shortcut.is_null()) {
+	const Ref<Shortcut> used_shortcut = _get_used_shortcut();
+	if (!shortcut_in_tooltip || used_shortcut.is_null()) {
 		return nullptr; // Use the default tooltip label.
 	}
 
-	bool shortcut_has_events = shortcut->has_valid_event();
-	if (!shortcut_has_events && shortcut->get_name().is_empty()) {
+	bool shortcut_has_events = used_shortcut->has_valid_event();
+	if (!shortcut_has_events && used_shortcut->get_name().is_empty()) {
 		return nullptr;
 	}
 
-	String text = atr(shortcut->get_name());
+	String text = atr(used_shortcut->get_name());
 	if (shortcut_has_events) {
-		text += " (" + shortcut->get_as_text() + ")";
+		text += " (" + used_shortcut->get_as_text() + ")";
 	}
 
-	if (!p_text.is_empty() && shortcut->get_name().nocasecmp_to(p_text) != 0) {
+	if (!p_text.is_empty() && used_shortcut->get_name().nocasecmp_to(p_text) != 0) {
 		text += "\n" + atr(p_text);
 	}
 

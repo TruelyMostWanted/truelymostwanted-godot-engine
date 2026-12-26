@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="DeviceNotificationServer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Shows messages of the phone or the desktop, now or later, also while the game is closed.
+	</brief_description>
+	<description>
+		An engine singleton, ready in every script. A message has a name that you choose, such as [code]farm/carrots[/code], a title and a text. The name finds the message again, also after the game was closed.
+		[codeblocks]
+		[gdscript]
+		func plant_carrots():
+			DeviceNotificationServer.request_permission()
+			if await DeviceNotificationServer.permission_answered:
+				DeviceNotificationServer.schedule_notification("farm/carrots", "Your carrots are ripe", "12 plants are waiting.", TimeSpan.from_hours(4))
+		[/gdscript]
+		[csharp]
+		public async void PlantCarrots()
+		{
+			DeviceNotificationServer.RequestPermission();
+			Variant[] answer = await ToSignal(source: DeviceNotificationServer.Singleton, signal: DeviceNotificationServerInstance.SignalName.PermissionAnswered);
+			if (answer[0].AsBool())
+			{
+				DeviceNotificationServer.ScheduleNotification(id: "farm/carrots", title: "Your carrots are ripe", text: "12 plants are waiting.", delay: Godot.TimeSpan.FromHours(hours: 4));
+			}
+		}
+		[/csharp]
+		[/codeblocks]
+		- [b]Android[/b], [b]iOS[/b] and [b]visionOS[/b] show and plan messages. Android asks the player since Android 13, iOS asks once.
+		- [b]Windows[/b] shows messages while the game runs, but cannot plan them. Nobody is asked, but the player can switch them off in the system.
+		- [b]macOS[/b], [b]Linux[/b] and [b]Web[/b] are not supported.
+		- A game started from the editor plays a phone: ask first, the answer is yes. A planned message shows at once on Windows, and on every system one line in the Output says when it would come.
+		- The editor itself, [code]@tool[/code] scripts and a game without a window send nothing.
+		While the game is open, a message shows as always. Android may be up to an hour late, in battery saver more, but never early. If the phone was off at that time, the message shows after the start.
+		[b]Note:[/b] For Android, tick [b]Post Notifications[/b] in the permissions of the export preset, otherwise the player is never asked and the answer is "no". Without [b]Receive Boot Completed[/b], a restart of the phone holds planned messages back until the game is opened. The small icon of a message is [b]Adaptive Monochrome 432 X 432[/b] of the launcher icons.
+		[b]Note:[/b] Call it on the main thread. Another thread gives an error, and nothing happens. Signals are emitted on the main thread.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="cancel_all_notifications">
+			<return type="void" />
+			<description>
+				Takes back all planned messages and removes the ones that are still shown. Where messages are not supported, nothing happens.
+			</description>
+		</method>
+		<method name="cancel_notification">
+			<return type="bool" />
+			<param index="0" name="id" type="String" />
+			<description>
+				Takes back the planned message [param id] and removes it if it is still shown. Returns [code]true[/code] if it was planned and not shown yet, also when Android is late with it. Works also after the game was closed and opened again. Returns [code]false[/code] for an empty or unknown name, without an error.
+			</description>
+		</method>
+		<method name="get_last_opened_id" qualifiers="const">
+			<return type="String" />
+			<description>
+				Returns the name of the message that was tapped last since the game started, also when that tap started it. Empty if there was none.
+			</description>
+		</method>
+		<method name="get_permission_state" qualifiers="const">
+			<return type="int" enum="DeviceNotificationServer.PermissionState" />
+			<description>
+				Returns whether messages may show. Asks nobody. It can change while the game is in the background, so ask again before you plan.
+			</description>
+		</method>
+		<method name="get_scheduled_ids" qualifiers="const">
+			<return type="PackedStringArray" />
+			<description>
+				Returns the names of the planned messages, the next one first. A message leaves the list when its time is over. If Android shows it a little later, [method cancel_notification] can still stop it.
+			</description>
+		</method>
+		<method name="is_scheduling_supported" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if messages can be planned here.
+			</description>
+		</method>
+		<method name="is_supported" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if messages can be shown here. It says nothing about the permission.
+			</description>
+		</method>
+		<method name="request_permission">
+			<return type="void" />
+			<description>
+				Asks the player, if the system allows the question. The answer comes with [signal permission_answered], never in the same call. If the player has already answered, or nobody has to be asked, it comes without a dialog. While the dialog is open, another call waits for the same answer, and the signal still comes once. Where messages are not supported, the answer is [code]false[/code].
+			</description>
+		</method>
+		<method name="schedule_notification">
+			<return type="int" enum="Error" />
+			<param index="0" name="id" type="String" />
+			<param index="1" name="title" type="String" />
+			<param index="2" name="text" type="String" />
+			<param index="3" name="delay" type="TimeSpan" />
+			<description>
+				Plans a message that shows after [param delay], also while the game is closed. A planned message with the same [param id] is replaced. The clock of the system counts, not [member Engine.time_scale] or a paused game. The texts are stored as they are, so translate them before. [param text] may be empty.
+				Returns [constant OK] if the message is planned. After an error nothing has changed:
+				- [constant ERR_INVALID_PARAMETER]: [param id] or [param title] is empty, or [param delay] is zero or negative. Also prints an error.
+				- [constant ERR_UNAVAILABLE]: planning does not work here, see [method is_scheduling_supported].
+				- [constant ERR_UNAUTHORIZED]: the player was not asked yet or said no, see [method get_permission_state].
+				- [constant ERR_LIMIT_REACHED]: [constant MAX_SCHEDULED_NOTIFICATIONS] others are planned. Also prints an error.
+			</description>
+		</method>
+		<method name="show_notification">
+			<return type="int" enum="Error" />
+			<param index="0" name="id" type="String" />
+			<param index="1" name="title" type="String" />
+			<param index="2" name="text" type="String" />
+			<description>
+				Shows a message now. One that is shown or planned with the same [param id] is replaced. The return values are the ones of [method schedule_notification], without the limit. [constant OK] means that the system has taken it. A focus mode of the system can still hold it back.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="notification_opened">
+			<param index="0" name="id" type="String" />
+			<description>
+				Emitted when the player tapped the message [param id]. A phone brings the game to the front, or starts it. On Windows the signal comes only while the game runs, and the window stays where it is: call [method Window.grab_focus].
+				If the tap started the game, the signal comes at the end of the first frame. A function connected in [method Node._ready] of an autoload or the main scene hears it. Later than that, ask [method get_last_opened_id].
+			</description>
+		</signal>
+		<signal name="permission_answered">
+			<param index="0" name="granted" type="bool" />
+			<description>
+				Emitted once after each [method request_permission], never in the same call. If the player was asked, it comes after the answer.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="PERMISSION_STATE_NOT_ASKED" value="0" enum="PermissionState">
+			The player was not asked yet.
+		</constant>
+		<constant name="PERMISSION_STATE_GRANTED" value="1" enum="PermissionState">
+			Messages may show.
+		</constant>
+		<constant name="PERMISSION_STATE_DENIED" value="2" enum="PermissionState">
+			The player said no or switched them off in the system. Also where [method is_supported] is [code]false[/code].
+		</constant>
+		<constant name="MAX_SCHEDULED_NOTIFICATIONS" value="64">
+			So many messages can be planned at the same time.
+		</constant>
+	</constants>
+</class>

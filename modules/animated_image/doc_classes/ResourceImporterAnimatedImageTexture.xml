@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="ResourceImporterAnimatedImageTexture" inherits="ResourceImporter" api_type="editor" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Imports a GIF or an animated PNG as an [AnimatedImageTexture].
+	</brief_description>
+	<description>
+		The default importer of [code].gif[/code] and [code].apng[/code] files, and of a [code].png[/code] file that holds an animation. All other PNG files use [ResourceImporterTexture]. The importer of a file can be changed in the Import dock.
+		If only the end of a file is missing, the good frames are imported and a warning is printed. A file without a good frame prints an error and is not imported.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="clock" type="StringName" setter="" getter="" default="&amp;&quot;game&quot;">
+			The name of the [TimeServer] clock that gives the time, see [member AnimatedImageTexture.clock].
+		</member>
+		<member name="loop_mode" type="int" setter="" getter="" default="0">
+			How often it plays: as often as the file says, forever, or once. See [member AnimatedImageTexture.loop_mode].
+		</member>
+		<member name="mipmaps" type="bool" setter="" getter="" default="false">
+			Makes smaller versions of every frame, see [member AnimatedImageTexture.mipmaps].
+		</member>
+		<member name="speed_scale" type="float" setter="" getter="" default="1.0">
+			How fast it plays, see [member AnimatedImageTexture.speed_scale].
+		</member>
+	</members>
+</class>

@@ -34,6 +34,9 @@
 #include "scene/resources/camera_attributes.h"
 #include "scene/resources/compositor.h"
 #include "scene/resources/environment.h"
+#include "scene/resources/environment_transition.h"
+
+class EnvironmentBlend;
 
 class WorldEnvironment : public Node {
 	GDCLASS(WorldEnvironment, Node);
@@ -41,7 +44,10 @@ class WorldEnvironment : public Node {
 	Ref<Environment> environment;
 	Ref<CameraAttributes> camera_attributes;
 	Ref<Compositor> compositor;
+	EnvironmentBlend *blend = nullptr; // Made by the first change.
 
+	void _replace_environment(const Ref<Environment> &p_environment);
+	void _update_camera_view();
 	void _update_current_environment();
 	void _update_current_camera_attributes();
 	void _update_current_compositor();
@@ -54,6 +60,10 @@ public:
 	void set_environment(const Ref<Environment> &p_environment);
 	Ref<Environment> get_environment() const;
 
+	void transition_to(const Ref<Environment> &p_environment, const Ref<EnvironmentTransition> &p_transition = Ref<EnvironmentTransition>());
+	bool is_transitioning() const;
+	Ref<Environment> get_displayed_environment() const;
+
 	void set_camera_attributes(const Ref<CameraAttributes> &p_camera_attributes);
 	Ref<CameraAttributes> get_camera_attributes() const;
 
@@ -63,4 +73,5 @@ public:
 	PackedStringArray get_configuration_warnings() const override;
 
 	WorldEnvironment();
+	~WorldEnvironment();
 };

@@ -40,6 +40,16 @@ TEST_FORCE_LINK(test_video_stream_transition)
 #include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
 
+#ifdef TOOLS_ENABLED
+#include "editor/editor_string_names.h"
+#include "editor/inspector/video_stream_transition_editor_plugin.h"
+#include "editor/themes/editor_icons.h"
+#include "editor/themes/editor_scale.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
+#include "scene/resources/dpi_texture.h"
+#endif // TOOLS_ENABLED
+
 namespace TestVideoStreamTransition {
 
 // Counts the errors and warnings while it lives and keeps the text of the last one. The console stays quiet.
@@ -262,5 +272,50 @@ TEST_CASE("[VideoStreamTransition] Each change emits changed") {
 	SIGNAL_CHECK("changed", emissions);
 	SIGNAL_UNWATCH(*transition, "changed");
 }
+
+#ifdef TOOLS_ENABLED
+TEST_CASE("[VideoStreamTransition][Editor] The Inspector says why a crossfade is used") {
+	Ref<VideoStreamTransition> transition;
+	transition.instantiate();
+	// Without a material, but this mode uses none.
+	CHECK(VideoStreamTransitionWarning::get_warning(transition).is_empty());
+
+	transition->set_mode(VideoStreamTransition::MODE_SHADER);
+	CHECK(VideoStreamTransitionWarning::get_warning(transition) == "Choose a material. A crossfade is used.");
+	transition->set_material(make_material("shader_type canvas_item;"));
+	CHECK(VideoStreamTransitionWarning::get_warning(transition) == "This shader is no texture_blit shader. A crossfade is used.");
+	transition->get_material()->get_shader()->set_code("shader_type texture_blit;");
+	CHECK(VideoStreamTransitionWarning::get_warning(transition).is_empty());
+
+	transition->set_material(make_material("shader_type canvas_item;"));
+	transition->set_mode(VideoStreamTransition::MODE_CROSSFADE);
+	CHECK(VideoStreamTransitionWarning::get_warning(transition).is_empty());
+}
+
+TEST_CASE("[VideoStreamTransition][Editor] The warning row can be shown in the Inspector") {
+	Ref<VideoStreamTransition> transition;
+	transition.instantiate();
+	transition->set_mode(VideoStreamTransition::MODE_SHADER);
+	VideoStreamTransitionWarning *row = memnew(VideoStreamTransitionWarning(transition));
+	// The row gets its theme here. An override of its own at that moment asks for the theme again, without an end (#3093).
+	SceneTree::get_singleton()->get_root()->add_child(row);
+	CHECK(row->is_visible_in_tree());
+	CHECK(row->get_theme_constant("margin_left") == int(8 * EDSCALE));
+	CHECK(row->get_theme_constant("margin_right") == int(8 * EDSCALE));
+	memdelete(row);
+}
+
+TEST_CASE("[VideoStreamTransition][Editor] REQ-41: a saturated editor theme keeps the drawn colors of the preview pictures") {
+	Ref<Theme> theme;
+	theme.instantiate();
+	editor_register_icons(theme, true, 2.0f, 64, 1.0f);
+	for (const char *icon_name : { "VideoTransitionPreviewOld", "VideoTransitionPreviewNew" }) {
+		CAPTURE(icon_name);
+		const Ref<DPITexture> picture = theme->get_icon(icon_name, EditorStringName(EditorIcons));
+		REQUIRE(picture.is_valid());
+		CHECK(picture->get_saturation() == 1.0f);
+	}
+}
+#endif // TOOLS_ENABLED
 
 } // namespace TestVideoStreamTransition

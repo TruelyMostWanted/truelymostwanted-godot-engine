@@ -67,9 +67,9 @@ thirdparty_sources = [
     "vpx_util/vpx_thread.c",
 ]
 
-if env["webm_vp8"]:
+# The VP8 decoder and the VP8 encoder share these files.
+if env["webm_vp8"] or env["webm_encoder"]:
     thirdparty_sources += [
-        "vp8/vp8_dx_iface.c",
         "vp8/common/generic/systemdependent.c",
         "vp8/common/alloccommon.c",
         "vp8/common/blockd.c",
@@ -96,6 +96,11 @@ if env["webm_vp8"]:
         "vp8/common/swapyv12buffer.c",
         "vp8/common/treecoder.c",
         "vp8/common/vp8_loopfilter.c",
+    ]
+
+if env["webm_vp8"]:
+    thirdparty_sources += [
+        "vp8/vp8_dx_iface.c",
         "vp8/decoder/dboolhuff.c",
         "vp8/decoder/decodeframe.c",
         "vp8/decoder/decodemv.c",
@@ -105,6 +110,42 @@ if env["webm_vp8"]:
     # vpx_config.h disables CONFIG_MULTITHREAD for Emscripten, so threading.c only builds elsewhere.
     if env["platform"] != "web":
         thirdparty_sources += ["vp8/decoder/threading.c"]
+
+if env["webm_encoder"]:
+    thirdparty_sources += [
+        "vp8/vp8_cx_iface.c",
+        "vp8/common/vp8_skin_detection.c",
+        "vp8/encoder/bitstream.c",
+        "vp8/encoder/boolhuff.c",
+        "vp8/encoder/copy_c.c",
+        "vp8/encoder/dct.c",
+        "vp8/encoder/encodeframe.c",
+        "vp8/encoder/encodeintra.c",
+        "vp8/encoder/encodemb.c",
+        "vp8/encoder/encodemv.c",
+        "vp8/encoder/lookahead.c",
+        "vp8/encoder/mcomp.c",
+        "vp8/encoder/modecosts.c",
+        "vp8/encoder/onyx_if.c",
+        "vp8/encoder/pickinter.c",
+        "vp8/encoder/picklpf.c",
+        "vp8/encoder/ratectrl.c",
+        "vp8/encoder/rdopt.c",
+        "vp8/encoder/segmentation.c",
+        "vp8/encoder/tokenize.c",
+        "vp8/encoder/treewriter.c",
+        "vp8/encoder/vp8_quantize.c",
+        "vpx/src/vpx_encoder.c",
+        "vpx_dsp/psnr.c",
+        "vpx_dsp/sad.c",
+        "vpx_dsp/skin_detection.c",
+        "vpx_dsp/sse.c",
+        "vpx_dsp/subtract.c",
+        "vpx_dsp/variance.c",
+    ]
+    # Same reason as for threading.c above.
+    if env["platform"] != "web":
+        thirdparty_sources += ["vp8/encoder/ethreading.c"]
 
 thirdparty_sources = [thirdparty_dir + file for file in thirdparty_sources]
 for source in thirdparty_sources:
