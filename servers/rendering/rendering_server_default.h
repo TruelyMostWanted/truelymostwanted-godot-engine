@@ -1062,6 +1062,10 @@ public:
 	FUNC2(canvas_item_add_clip_ignore, RID, bool)
 	FUNC5(canvas_item_add_animation_slice, RID, double, double, double, double)
 
+	FUNC1(canvas_item_batch_start, RID)
+	FUNC1(canvas_item_batch_end, RID)
+	FUNC1(canvas_item_batch_end_all, RID)
+
 	FUNC2(canvas_item_set_sort_children_by_y, RID, bool)
 	FUNC2(canvas_item_set_z_index, RID, int)
 	FUNC2(canvas_item_set_z_as_relative_to_parent, RID, bool)

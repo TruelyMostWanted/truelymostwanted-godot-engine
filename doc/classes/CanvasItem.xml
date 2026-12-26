@@ -49,6 +49,47 @@
 				The arc is drawn from [param start_angle] towards the value of [param end_angle] so in clockwise direction if [code]start_angle &lt; end_angle[/code] and counter-clockwise otherwise. Passing the same angles but in reversed order will produce the same arc. If absolute difference of [param start_angle] and [param end_angle] is greater than [constant @GDScript.TAU] radians, then a full circle arc is drawn (i.e. arc will not overlap itself).
 			</description>
 		</method>
+		<method name="draw_batch_end">
+			<return type="void" />
+			<description>
+				Closes the batch that was opened with [method draw_batch_start] and sends the collected shapes. If batches are open inside each other, only the last end sends them.
+				If this call is forgotten, the batch is closed when the node has finished drawing.
+				Prints an error if no batch is open.
+			</description>
+		</method>
+		<method name="draw_batch_start">
+			<return type="void" />
+			<description>
+				Opens a batch. Shapes that follow are collected until [method draw_batch_end] and then drawn together, with fewer draw calls. The picture stays the same, and what is drawn later lies on top.
+				Filled shapes, lines and outlines with a width, [StyleBoxFlat] and [StyleBoxLine] join. Thin lines (a negative width) join each other, but not the other shapes. Textures, text, meshes and [method draw_animation_slice] are drawn on their own, in order, and the shapes after them start a new draw call. [method draw_set_transform] and [method draw_set_transform_matrix] work for each shape, without a new draw call.
+				One batch holds the shapes of one node. A batch can be opened inside an open one: the shapes join the outer batch, and each start needs its own end.
+				[codeblocks]
+				[gdscript]
+				func _draw():
+					draw_batch_start()
+					for x in 500:
+						var center = Vector2(x * 24.0, 0.0)
+						draw_circle(center, 6.0, Color.GOLD)
+						draw_circle(center, 9.0, Color.WHITE, false, 2.0)
+					draw_batch_end()
+				[/gdscript]
+				[csharp]
+				public override void _Draw()
+				{
+					DrawBatchStart();
+					for (int x = 0; x &lt; 500; x++)
+					{
+						var center = new Vector2(x: x * 24.0f, y: 0.0f);
+						DrawCircle(position: center, radius: 6.0f, color: Colors.Gold);
+						DrawCircle(position: center, radius: 9.0f, color: Colors.White, filled: false, width: 2.0f);
+					}
+					DrawBatchEnd();
+				}
+				[/csharp]
+				[/codeblocks]
+				[b]Note:[/b] In a shader, [code]VERTEX_ID[/code] counts through the whole batch, and [code]VERTEX[/code] already contains the transform of [method draw_set_transform].
+			</description>
+		</method>
 		<method name="draw_char" qualifiers="const">
 			<return type="void" />
 			<param index="0" name="font" type="Font" />

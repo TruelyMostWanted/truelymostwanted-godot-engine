@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VideoStreamTransition" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		Describes how a video player changes from one film to the next.
+	</brief_description>
+	<description>
+		Holds the kind of the change, its times, its color or its shader. Use it if one film follows another, such as the channels of a TV or the films behind a menu. Save it as a file, and give it to [method VideoStreamPlayer.transition_to] or to a rule of a [VideoStreamTransitions].
+		The sounds change in the same time as the pictures. In a crossfade, both together stay equally loud.
+		It does not know the films, nor how far a change is. Many players can use the same file at the same time. The player reads the values when a change starts, so later edits count from the next change on.
+		In the Inspector, values that the [member mode] does not use are hidden. They stay saved.
+		[constant MODE_CROSSFADE] and [constant MODE_SHADER] decode two films at once. [constant MODE_CUT] and [constant MODE_FADE_OUT_IN] play one at a time, so take them for phones and the web.
+		[codeblocks]
+		[gdscript]
+		var through_black := VideoStreamTransition.new()
+		through_black.mode = VideoStreamTransition.MODE_FADE_OUT_IN
+		through_black.fade_out_duration = 0.5
+		through_black.fade_in_duration = 0.5
+		$Player.transition_to(preload("res://films/story.ogv"), through_black)
+		[/gdscript]
+		[csharp]
+		var throughBlack = new VideoStreamTransition
+		{
+			Mode = VideoStreamTransition.ModeEnum.FadeOutIn,
+			FadeOutDuration = 0.5f,
+			FadeInDuration = 0.5f,
+		};
+		var story = GD.Load&lt;VideoStream&gt;(path: "res://films/story.ogv");
+		GetNode&lt;VideoStreamPlayer&gt;(path: "Player").TransitionTo(stream: story, transition: throughBlack);
+		[/csharp]
+		[/codeblocks]
+		An own shader has the type [code]texture_blit[/code]. It gets the picture of the old film, the picture of the new film and [code]progress[/code], which goes from [code]0.0[/code] to [code]1.0[/code], or back if the change is turned around. The names of the pictures are free, their hints and the name [code]progress[/code] are fixed. This one is a wipe from left to right:
+		[codeblock lang=text]
+		shader_type texture_blit;
+		render_mode blend_disabled;
+
+		uniform sampler2D old_picture : hint_blit_source0;
+		uniform sampler2D new_picture : hint_blit_source1;
+		uniform float progress;
+
+		void blit() {
+			COLOR0 = UV.x &lt; progress ? texture(new_picture, UV) : texture(old_picture, UV);
+		}
+		[/codeblock]
+		[b]Note:[/b] Use [code]progress[/code] and not [code]TIME[/code], which goes on in a paused game.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="color" type="Color" setter="set_color" getter="get_color" default="Color(0, 0, 0, 1)">
+			The color between both films. Only used by [constant MODE_FADE_OUT_IN]. White with a short fade out is a flash. A transparent color shows what is behind the player.
+		</member>
+		<member name="duration" type="float" setter="set_duration" getter="get_duration" default="1.0">
+			Seconds in which the old film turns into the new one. Only used by [constant MODE_CROSSFADE] and [constant MODE_SHADER]. With [code]0.0[/code] it is a cut. A negative time or [constant @GDScript.NAN] gives an error and changes nothing.
+		</member>
+		<member name="fade_in_duration" type="float" setter="set_fade_in_duration" getter="get_fade_in_duration" default="1.0">
+			Seconds until the new film has come out of the [member color] and is at full volume. Only used by [constant MODE_FADE_OUT_IN]. With [code]0.0[/code] it is there at once. A negative time or [constant @GDScript.NAN] gives an error and changes nothing.
+		</member>
+		<member name="fade_out_duration" type="float" setter="set_fade_out_duration" getter="get_fade_out_duration" default="1.0">
+			Seconds until only the [member color] is visible and the old film is silent. Only used by [constant MODE_FADE_OUT_IN]. With [code]0.0[/code] the color is there at once. A negative time or [constant @GDScript.NAN] gives an error and changes nothing.
+		</member>
+		<member name="material" type="ShaderMaterial" setter="set_material" getter="get_material">
+			The material with the own shader. Only used by [constant MODE_SHADER]. Each player makes its own copy when a change starts, so many players can share it. With [code]null[/code], or with a shader that is not of the type [code]texture_blit[/code], the player gives an error when the change starts and uses a crossfade.
+		</member>
+		<member name="mode" type="int" setter="set_mode" getter="get_mode" enum="VideoStreamTransition.Mode" default="1">
+			How one film turns into the next. An unknown number gives an error and changes nothing.
+		</member>
+	</members>
+	<constants>
+		<constant name="MODE_CUT" value="0" enum="Mode">
+			The first picture of the new film follows the last one of the old film.
+		</constant>
+		<constant name="MODE_CROSSFADE" value="1" enum="Mode">
+			The old picture turns into the new one while both films play.
+		</constant>
+		<constant name="MODE_FADE_OUT_IN" value="2" enum="Mode">
+			The old picture turns into [member color]. Then the new film starts and comes out of it.
+		</constant>
+		<constant name="MODE_SHADER" value="3" enum="Mode">
+			[member material] mixes both pictures while both films play.
+		</constant>
+		<constant name="MODE_MAX" value="4" enum="Mode">
+			Represents the size of the [enum Mode] enum.
+		</constant>
+	</constants>
+</class>
