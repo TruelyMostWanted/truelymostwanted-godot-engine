@@ -35,6 +35,7 @@
 #include "core/object/class_db.h"
 #include "core/os/thread.h"
 #include "scene/audio/audio_command.h"
+#include "scene/audio/audio_fade.h"
 #include "scene/audio/audio_stream_player.h"
 #include "scene/audio/audio_stream_player_internal.h"
 #include "scene/main/node.h"
@@ -77,6 +78,15 @@ static bool _with_player(Node *p_player, F p_function) {
 	return false;
 }
 
+static AudioStreamPlayerInternal *_get_internal(Node *p_player) {
+	AudioStreamPlayerInternal *internal = nullptr;
+	_with_player(p_player, [&internal](auto *p_typed) {
+		internal = p_typed->get_internal();
+		return true;
+	});
+	return internal;
+}
+
 // Returns for how many players `p_function` returned true. A handler of `playing_changed` may free or remove
 // players that are still to come, these are skipped.
 template <typename F>
@@ -84,48 +94,18 @@ static int _change_players(const TypedArray<Node> &p_players, F p_function) {
 	int changed = 0;
 	for (int i = 0; i < p_players.size(); i++) {
 		Node *player = Object::cast_to<Node>(p_players[i].get_validated_object());
-		if (player && player->is_inside_tree() && _with_player(player, p_function)) {
+		AudioStreamPlayerInternal *internal = player && player->is_inside_tree() ? _get_internal(player) : nullptr;
+		if (internal && p_function(internal)) {
 			changed++;
 		}
 	}
 	return changed;
 }
 
-// Calls `p_function` with the shared code of every player whose stream is a playlist. The others are passed over.
+// Calls `p_function` with every player whose stream is a playlist. The others are passed over.
 template <typename F>
 static int _change_playlists(const TypedArray<Node> &p_players, F p_function) {
-	return _change_players(p_players, [p_function](auto *p_player) {
-		AudioStreamPlayerInternal *internal = p_player->get_internal();
-		return internal->is_playlist() && p_function(internal);
-	});
-}
-
-template <typename T>
-static bool _play_player(T *p_player, float p_from_position) {
-	if (p_player->get_stream().is_null()) {
-		return false;
-	}
-	p_player->play(p_from_position);
-	return p_player->has_stream_playback();
-}
-
-// Something sounds, is paused, or waits for the old stream to get silent (`transition_to()`). The same rule as `playing_changed`.
-template <typename T>
-static bool _has_sound(T *p_player) {
-	return p_player->has_stream_playback() || p_player->is_playing() || p_player->get_stream_paused();
-}
-
-template <typename T>
-static bool _stop_player(T *p_player, float p_fade_time) {
-	if (!_has_sound(p_player)) {
-		return false;
-	}
-	if (p_fade_time > 0.0f && !p_player->get_stream_paused()) {
-		p_player->fade_out(p_fade_time);
-	} else {
-		p_player->stop(); // A fade does not run on a paused player.
-	}
-	return true;
+	return _change_players(p_players, [p_function](AudioStreamPlayerInternal *p_internal) { return p_internal->is_playlist() && p_function(p_internal); });
 }
 
 int64_t AudioStreamPlayerServer::_find_entry(ObjectID p_player_id) const {
@@ -139,11 +119,8 @@ int64_t AudioStreamPlayerServer::_find_entry(ObjectID p_player_id) const {
 }
 
 bool AudioStreamPlayerServer::_is_playing(Node *p_player) {
-	return _with_player(p_player, [](auto *p_typed) { return _has_sound(p_typed) && !p_typed->get_stream_paused(); });
-}
-
-bool AudioStreamPlayerServer::_is_paused(Node *p_player) {
-	return _with_player(p_player, [](auto *p_typed) { return p_typed->get_stream_paused(); });
+	AudioStreamPlayerInternal *internal = _get_internal(p_player);
+	return internal && internal->has_sound() && !internal->get_stream_paused();
 }
 
 String AudioStreamPlayerServer::_get_pattern_error(const String &p_pattern) {
@@ -216,40 +193,28 @@ int AudioStreamPlayerServer::play(const String &p_pattern, float p_from_position
 	const String error = _get_pattern_error(p_pattern);
 	ERR_FAIL_COND_V_MSG(!error.is_empty(), 0, error);
 	ERR_FAIL_COND_V_MSG(p_from_position < 0.0f, 0, "The position to play from cannot be negative.");
-	return _change_players(find_players(p_pattern), [p_from_position](auto *p_player) { return _play_player(p_player, p_from_position); });
+	return _change_players(find_players(p_pattern), [p_from_position](AudioStreamPlayerInternal *p_internal) { return p_internal->try_play(p_from_position); });
 }
 
 int AudioStreamPlayerServer::stop(const String &p_pattern, float p_fade_time) {
 	AUDIO_PLAYERS_MAIN_THREAD_V(0);
 	const String error = _get_pattern_error(p_pattern);
 	ERR_FAIL_COND_V_MSG(!error.is_empty(), 0, error);
-	return _change_players(find_players(p_pattern), [p_fade_time](auto *p_player) { return _stop_player(p_player, p_fade_time); });
+	return _change_players(find_players(p_pattern), [p_fade_time](AudioStreamPlayerInternal *p_internal) { return p_internal->try_stop(p_fade_time); });
 }
 
 int AudioStreamPlayerServer::pause(const String &p_pattern) {
 	AUDIO_PLAYERS_MAIN_THREAD_V(0);
 	const String error = _get_pattern_error(p_pattern);
 	ERR_FAIL_COND_V_MSG(!error.is_empty(), 0, error);
-	return _change_players(find_players(p_pattern), [](auto *p_player) {
-		if (!_is_playing(p_player)) {
-			return false;
-		}
-		p_player->set_stream_paused(true);
-		return p_player->get_stream_paused();
-	});
+	return _change_players(find_players(p_pattern), [](AudioStreamPlayerInternal *p_internal) { return p_internal->try_pause(); });
 }
 
 int AudioStreamPlayerServer::resume(const String &p_pattern) {
 	AUDIO_PLAYERS_MAIN_THREAD_V(0);
 	const String error = _get_pattern_error(p_pattern);
 	ERR_FAIL_COND_V_MSG(!error.is_empty(), 0, error);
-	return _change_players(find_players(p_pattern), [](auto *p_player) {
-		if (!_is_paused(p_player)) {
-			return false;
-		}
-		p_player->set_stream_paused(false);
-		return true;
-	});
+	return _change_players(find_players(p_pattern), [](AudioStreamPlayerInternal *p_internal) { return p_internal->try_resume(); });
 }
 
 int AudioStreamPlayerServer::restart_track(const String &p_pattern) {
@@ -321,9 +286,12 @@ AudioStreamPlayer *AudioStreamPlayerServer::get_or_add_global_player(const Strin
 	return player;
 }
 
-void AudioStreamPlayerServer::_set_player_volume(Node *p_player, float p_volume_db, float p_fade_time) {
+void AudioStreamPlayerServer::set_player_volume(Node *p_player, float p_volume_db, float p_fade_time) {
 	const int64_t index = _find_entry(p_player->get_instance_id());
-	ERR_FAIL_COND(index < 0);
+	if (index < 0) {
+		p_player->set(SNAME("volume_db"), p_volume_db); // Not in the list, as in the editor: nothing could end a fade.
+		return;
+	}
 	Ref<Tween> &volume_tween = players[index].volume_tween;
 	if (volume_tween.is_valid()) {
 		volume_tween->kill();
@@ -335,11 +303,20 @@ void AudioStreamPlayerServer::_set_player_volume(Node *p_player, float p_volume_
 	}
 	volume_tween = p_player->create_tween(); // Bound to the player, so it waits while the player is paused by the tree.
 	ERR_FAIL_COND(volume_tween.is_null());
-	volume_tween->tween_property(p_player, NodePath("volume_db"), p_volume_db, p_fade_time);
-	volume_tween->connect(SceneStringName(finished), callable_mp(this, &AudioStreamPlayerServer::_on_volume_tween_finished).bind(p_player->get_instance_id()));
+	// Silence is no number to calculate with. The exact value comes at the end.
+	const float from_db = p_player->get(SNAME("volume_db"));
+	const Ref<PropertyTweener> tweener = volume_tween->tween_property(p_player, NodePath("volume_db"), Math::is_inf(p_volume_db) ? AudioFade::SILENT_DB : p_volume_db, p_fade_time);
+	if (tweener.is_valid() && Math::is_inf(from_db)) {
+		tweener->from(AudioFade::SILENT_DB);
+	}
+	volume_tween->connect(SceneStringName(finished), callable_mp(this, &AudioStreamPlayerServer::_on_volume_tween_finished).bind(p_player->get_instance_id(), p_volume_db));
 }
 
-void AudioStreamPlayerServer::_on_volume_tween_finished(ObjectID p_player_id) {
+void AudioStreamPlayerServer::_on_volume_tween_finished(ObjectID p_player_id, float p_volume_db) {
+	Object *player = Math::is_inf(p_volume_db) ? ObjectDB::get_instance(p_player_id) : nullptr;
+	if (player) {
+		player->set(SNAME("volume_db"), p_volume_db);
+	}
 	const int64_t index = _find_entry(p_player_id);
 	if (index >= 0) {
 		players[index].volume_tween.unref();
@@ -348,20 +325,14 @@ void AudioStreamPlayerServer::_on_volume_tween_finished(ObjectID p_player_id) {
 
 Error AudioStreamPlayerServer::_run_command(const AudioCommand &p_command, String &r_message) {
 	const AudioCommand::Command type = p_command.get_command();
-	const float fade = MAX(0.0f, p_command.get_fade_time());
-	const String path = p_command.get_stream_path();
-
 	switch (type) {
 		case AudioCommand::COMMAND_STOP_ALL: {
-			stop("*", fade);
+			stop("*", MAX(0.0f, p_command.get_fade_time()));
 			return OK;
 		}
 		case AudioCommand::COMMAND_ENQUEUE:
 		case AudioCommand::COMMAND_DEQUEUE:
-		case AudioCommand::COMMAND_CLEAR:
-		case AudioCommand::COMMAND_SET_QUEUE_INDEX:
-		case AudioCommand::COMMAND_PLAY_NEXT:
-		case AudioCommand::COMMAND_PLAY_PREVIOUS: {
+		case AudioCommand::COMMAND_CLEAR: {
 			r_message = "players have no queue. Run it with AudioMixerServer.";
 			return ERR_UNAVAILABLE;
 		}
@@ -369,28 +340,10 @@ Error AudioStreamPlayerServer::_run_command(const AudioCommand &p_command, Strin
 			r_message = "players have no one-shots. Run it with AudioMixerServer.";
 			return ERR_UNAVAILABLE;
 		}
-		case AudioCommand::COMMAND_CROSS_FADE: {
-			if (path.is_empty()) {
-				r_message = "the command needs a stream_path.";
-				return ERR_INVALID_PARAMETER;
-			}
-		} break;
-		case AudioCommand::COMMAND_SET_PITCH: {
-			if (p_command.get_pitch_scale() <= 0.0f) {
-				r_message = "pitch_scale must be greater than 0.";
-				return ERR_INVALID_PARAMETER;
-			}
-		} break;
-		case AudioCommand::COMMAND_SWITCH_TO_CLIP: {
-			if (p_command.get_clip_name() == StringName()) {
-				r_message = "the command needs a clip_name.";
-				return ERR_INVALID_PARAMETER;
-			}
-		} break;
 		default: {
-			if ((int)type < 0 || (int)type > (int)AudioCommand::COMMAND_STOP_ALL) {
-				r_message = vformat("%d is not a valid command.", (int)type);
-				return ERR_INVALID_PARAMETER;
+			const Error err = AudioStreamPlayerInternal::check_command(p_command, r_message);
+			if (err != OK) {
+				return err;
 			}
 		} break;
 	}
@@ -408,113 +361,28 @@ Error AudioStreamPlayerServer::_run_command(const AudioCommand &p_command, Strin
 	if (found.is_empty()) {
 		return ERR_DOES_NOT_EXIST;
 	}
-
-	bool takes_stream = type == AudioCommand::COMMAND_PLAY || type == AudioCommand::COMMAND_FADE_IN || type == AudioCommand::COMMAND_CROSS_FADE;
-	if (type == AudioCommand::COMMAND_TOGGLE) {
-		// Only if a player starts.
-		takes_stream = _change_players(found, [](auto *p_player) { return !_has_sound(p_player); }) > 0;
+	if (AudioStreamPlayerInternal::is_playlist_command(p_command) && _change_playlists(found, [](AudioStreamPlayerInternal *p_internal) { return true; }) == 0) {
+		r_message = vformat("it needs a playlist, and no player that fits \"%s\" has one.", pattern);
+		return ERR_UNAVAILABLE;
 	}
+
+	const String path = p_command.get_stream_path();
 	Ref<AudioStream> stream;
-	if (takes_stream && !path.is_empty()) {
+	if (!path.is_empty() && _change_players(found, [&](AudioStreamPlayerInternal *p_internal) { return p_internal->takes_command_stream(p_command); }) > 0) {
 		const Error err = AudioCommandRegistry::load_stream(path, stream, r_message);
 		if (err != OK) {
 			return err;
 		}
 	}
-
-	const AudioMixerServer::FadeCurve curve = p_command.get_fade_curve();
-	const float position = p_command.get_position();
-	int changed = 0;
-	String reason = "is playing"; // Completes "no player that fits ...".
-	switch (type) {
-		case AudioCommand::COMMAND_PLAY:
-		case AudioCommand::COMMAND_TOGGLE: {
-			reason = "has a stream";
-			changed = _change_players(found, [&](auto *p_player) {
-				if (type == AudioCommand::COMMAND_TOGGLE && _has_sound(p_player)) {
-					return _stop_player(p_player, fade);
-				}
-				if (stream.is_valid()) {
-					p_player->set_stream(stream);
-				}
-				return _play_player(p_player, position);
-			});
-		} break;
-		case AudioCommand::COMMAND_STOP: {
-			changed = stop(pattern, fade);
-		} break;
-		case AudioCommand::COMMAND_PAUSE: {
-			changed = pause(pattern);
-		} break;
-		case AudioCommand::COMMAND_RESUME: {
-			reason = "is paused";
-			changed = resume(pattern);
-		} break;
-		case AudioCommand::COMMAND_FADE_IN:
-		case AudioCommand::COMMAND_CROSS_FADE: {
-			reason = "has a stream";
-			changed = _change_players(found, [&](auto *p_player) {
-				if (stream.is_valid()) {
-					p_player->crossfade_to(stream, fade, curve);
-				} else {
-					p_player->fade_in(fade, curve);
-				}
-				return p_player->has_stream_playback();
-			});
-		} break;
-		case AudioCommand::COMMAND_FADE_OUT: {
-			changed = _change_players(found, [&](auto *p_player) {
-				if (!_has_sound(p_player)) {
-					return false;
-				}
-				p_player->fade_out(fade, curve);
-				return true;
-			});
-		} break;
-		case AudioCommand::COMMAND_SET_VOLUME: {
-			changed = _change_players(found, [&](auto *p_player) {
-				_set_player_volume(p_player, p_command.get_volume_db(), fade);
-				return true;
-			});
-		} break;
-		case AudioCommand::COMMAND_SET_PITCH: {
-			changed = _change_players(found, [&](auto *p_player) {
-				p_player->set_pitch_scale(p_command.get_pitch_scale());
-				return true;
-			});
-		} break;
-		case AudioCommand::COMMAND_SEEK: {
-			changed = _change_players(found, [&](auto *p_player) {
-				if (!p_player->has_stream_playback()) {
-					return false;
-				}
-				// A seek starts a new playback. It does nothing on a paused player.
-				const Ref<AudioStreamPlayback> before = p_player->get_stream_playback();
-				p_player->seek(position);
-				return p_player->has_stream_playback() && p_player->get_stream_playback() != before;
-			});
-		} break;
-		case AudioCommand::COMMAND_SWITCH_TO_CLIP: {
-			reason = "plays an AudioStreamInteractive";
-			changed = _change_players(found, [&](auto *p_player) {
-				if (!p_player->has_stream_playback()) {
-					return false;
-				}
-				// AudioStreamPlaybackInteractive lives in the optional interactive_music module, so it is called by name.
-				const Ref<AudioStreamPlayback> playback = p_player->get_stream_playback();
-				if (!playback->has_method(SNAME("switch_to_clip_by_name"))) {
-					return false;
-				}
-				playback->call(SNAME("switch_to_clip_by_name"), p_command.get_clip_name());
-				return true;
-			});
-		} break;
-		default: {
-			// Handled above.
-		} break;
+	Ref<AudioStreamTransition> transition;
+	if (type == AudioCommand::COMMAND_USE_TRANSITION && !p_command.get_transition_path().is_empty()) {
+		const Error err = AudioCommandRegistry::load_transition(p_command.get_transition_path(), transition, r_message);
+		if (err != OK) {
+			return err;
+		}
 	}
-	if (changed == 0) {
-		r_message = vformat("no player that fits \"%s\" %s.", pattern, reason);
+	if (_change_players(found, [&](AudioStreamPlayerInternal *p_internal) { return p_internal->run_command(p_command, stream, transition); }) == 0) {
+		r_message = vformat("no player that fits \"%s\" %s.", pattern, AudioStreamPlayerInternal::get_command_need(p_command));
 		return ERR_UNAVAILABLE;
 	}
 	return OK;
@@ -546,7 +414,7 @@ Error AudioStreamPlayerServer::execute(const Ref<AudioCommand> &p_command) {
 Error AudioStreamPlayerServer::execute_commands(const Ref<AudioCommands> &p_commands) {
 	AUDIO_PLAYERS_MAIN_THREAD_V(ERR_UNAVAILABLE);
 	ERR_FAIL_COND_V_MSG(p_commands.is_null(), ERR_INVALID_PARAMETER, "The AudioCommands resource is null.");
-	const TypedArray<AudioCommand> commands = p_commands->get_commands();
+	const TypedArray<AudioCommand> commands = p_commands->get_commands().duplicate(); // A signal handler may change the list.
 	Error first_error = OK;
 	for (int i = 0; i < commands.size(); i++) {
 		const Error err = execute(commands[i]);
@@ -566,7 +434,7 @@ static AudioStreamPlayerServer::PlayerRow _make_row(Node *p_player) {
 		row.bus = p_typed->get_bus();
 		row.volume_db = p_typed->get_volume_db();
 		row.position = p_typed->get_playback_position();
-		if (_has_sound(p_typed)) {
+		if (p_typed->get_internal()->has_sound()) {
 			row.state = p_typed->get_stream_paused() ? AudioStreamPlayerServer::ROW_PAUSED : AudioStreamPlayerServer::ROW_PLAYING;
 		}
 		const Ref<AudioStream> stream = p_typed->get_stream();
@@ -604,7 +472,7 @@ int AudioStreamPlayerServer::get_player_rows(LocalVector<PlayerRow> &r_rows) con
 			continue;
 		}
 		total++;
-		if (!_with_player(player, [](auto *p_typed) { return _has_sound(p_typed); })) {
+		if (!_get_internal(player)->has_sound()) {
 			stopped.push_back(player);
 		} else if (r_rows.size() < MAX_DEBUGGER_ROWS) {
 			r_rows.push_back(_make_row(player));

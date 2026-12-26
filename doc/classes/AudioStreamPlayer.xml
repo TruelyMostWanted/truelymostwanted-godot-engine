@@ -39,6 +39,46 @@
 				[/codeblocks]
 			</description>
 		</method>
+		<method name="execute">
+			<return type="int" enum="Error" />
+			<param index="0" name="command" type="AudioCommand" />
+			<description>
+				Runs [param command] on this player, as [method AudioStreamPlayerServer.execute] does on every player that fits. [member AudioCommand.channel] is not read, so the same list works here and there. Returns [constant OK] if the player could do it.
+				With an [AudioStreamPlaylist] as [member stream], these commands move through the playlist. [member AudioCommand.fade_time] is not read, the playlist decides:
+				- [constant AudioCommand.COMMAND_PLAY_NEXT] and [constant AudioCommand.COMMAND_PLAY_PREVIOUS] call [method play_next_track] and [method play_previous_track].
+				- [constant AudioCommand.COMMAND_SET_QUEUE_INDEX] calls [method play_track] with [member AudioCommand.queue_index].
+				- [constant AudioCommand.COMMAND_RESTART_TRACK] and [constant AudioCommand.COMMAND_FINISH_TRACK] call [method restart_track] and [method finish_track].
+				[constant AudioCommand.COMMAND_USE_TRANSITION] calls [method transition_to] with the files at [member AudioCommand.stream_path] and [member AudioCommand.transition_path]. If this stream already plays, it goes on.
+				On invalid input, it prints an error and nothing changes:
+				- [constant ERR_INVALID_PARAMETER] if [param command] is [code]null[/code], if a needed [member AudioCommand.stream_path] or [member AudioCommand.clip_name] is missing, or if [member AudioCommand.pitch_scale] is not above 0.
+				- [constant ERR_UNCONFIGURED] if the player is not in the scene tree.
+				- [constant ERR_FILE_NOT_FOUND] or [constant ERR_FILE_UNRECOGNIZED] if the stream file is missing or is no audio, or if the transition file is missing or is no [AudioStreamTransition].
+				- [constant ERR_UNAVAILABLE] if the player cannot do it: a playlist move without a playlist or to a track that is not in it, or [constant AudioCommand.COMMAND_SEEK] while nothing plays. The same for [constant AudioCommand.COMMAND_ENQUEUE], [constant AudioCommand.COMMAND_DEQUEUE], [constant AudioCommand.COMMAND_CLEAR] and [constant AudioCommand.COMMAND_PLAY_ONE_SHOT], which work only with [method AudioMixerServer.execute], and for [constant AudioCommand.COMMAND_STOP_ALL], which works only with the two servers.
+				[codeblocks]
+				[gdscript]
+				@export var commands: AudioCommands
+
+				func _on_next_pressed():
+					$Jukebox.execute(commands.find_command(&amp;"next"))
+				[/gdscript]
+				[csharp]
+				[Export] public AudioCommands Commands { get; set; }
+
+				private void OnNextPressed()
+				{
+					GetNode&lt;AudioStreamPlayer&gt;("Jukebox").Execute(Commands.FindCommand("next"));
+				}
+				[/csharp]
+				[/codeblocks]
+			</description>
+		</method>
+		<method name="execute_commands">
+			<return type="int" enum="Error" />
+			<param index="0" name="commands" type="AudioCommands" />
+			<description>
+				Runs all commands in order on this player, each like [method execute]. If one fails, the others still run. Returns [constant OK] or the first error. If a handler of a signal frees the player, the rest of the list does not run: prints an error and returns [constant ERR_UNCONFIGURED]. If [param commands] is [code]null[/code], prints an error and returns [constant ERR_INVALID_PARAMETER].
+			</description>
+		</method>
 		<method name="fade_in">
 			<return type="void" />
 			<param index="0" name="duration" type="float" />
@@ -268,7 +308,7 @@
 		<signal name="playing_changed">
 			<param index="0" name="playing" type="bool" />
 			<description>
-				Emitted when the player starts playing ([method play], also when [method crossfade_to] or [method fade_in] start it), stops ([method stop], [method fade_out] with stop at the end, or setting a new stream), finishes (before [signal finished]), or is paused or resumed ([member stream_paused], also when the scene tree pauses it). [param playing] is the new state. It is not emitted for the internal restart of [method seek] or of a monophonic stream. It is emitted after playback started, so [member playing] is already [code]true[/code] in a handler.
+				Emitted when the player starts playing ([method play], also when [method crossfade_to] or [method fade_in] start it), stops ([method stop], [method fade_out] with stop at the end, or setting a new stream), finishes (before [signal finished]), or is paused or resumed ([member stream_paused], also when the scene tree pauses it). [param playing] is the new state. It is not emitted for the internal restart of [method seek] or of a monophonic stream. It is emitted after playback started, so [member playing] is already [code]true[/code] in a handler. A player that is being freed does not emit it: use [signal Node.tree_exiting] for that.
 			</description>
 		</signal>
 		<signal name="position_changed">

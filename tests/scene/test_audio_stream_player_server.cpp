@@ -1198,7 +1198,7 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayerServer] REQ-14: Queue commands an
 	level.radio->play();
 	ErrorCollector errors;
 	ERR_PRINT_OFF;
-	for (const AudioCommand::Command type : { AudioCommand::COMMAND_ENQUEUE, AudioCommand::COMMAND_DEQUEUE, AudioCommand::COMMAND_CLEAR, AudioCommand::COMMAND_SET_QUEUE_INDEX, AudioCommand::COMMAND_PLAY_NEXT, AudioCommand::COMMAND_PLAY_PREVIOUS }) {
+	for (const AudioCommand::Command type : { AudioCommand::COMMAND_ENQUEUE, AudioCommand::COMMAND_DEQUEUE, AudioCommand::COMMAND_CLEAR }) {
 		const Ref<AudioCommand> command = make_command(type, "Radio");
 		command->set_command_name("next_song");
 		CHECK(server->execute(command) == ERR_UNAVAILABLE);

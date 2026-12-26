@@ -515,7 +515,11 @@ void AudioMixerServer::_process_channel(const StringName &p_name, Channel &p_cha
 	bool volume_changed = duck_changed;
 	if (p_channel.volume_fade.active) {
 		p_channel.volume_fade.elapsed += p_delta;
-		p_channel.volume_db = _apply_curve(p_channel.volume_fade);
+		Fade step = p_channel.volume_fade;
+		if (Math::is_inf(step.to)) {
+			step.to = Fade::SILENT_DB; // The exact value comes at the end.
+		}
+		p_channel.volume_db = _apply_curve(step);
 		volume_changed = true;
 		if (p_channel.volume_fade.elapsed >= p_channel.volume_fade.time) {
 			p_channel.volume_fade.active = false;
@@ -963,6 +967,48 @@ void AudioMixerServer::play_previous(const StringName &p_channel, float p_fade_t
 	_switch_to(p_channel, *channel, _previous_index(*channel), p_fade_time);
 }
 
+void AudioMixerServer::finish_entry(const StringName &p_channel, bool p_repeat, float p_fade_time) {
+	MIXER_THREAD_GUARD();
+	Channel *channel = _get_channel(p_channel);
+	if (channel == nullptr) {
+		return;
+	}
+	const int current = _current_voice_index(*channel);
+	if (current < 0) {
+		// Nothing to end: like play_next().
+		_switch_to(p_channel, *channel, _next_index(*channel), p_fade_time);
+		return;
+	}
+	const float fade_time = p_fade_time < 0.0f ? channel->config->get_default_fade_time() : p_fade_time;
+	const Voice ended = channel->voices[current]; // A copy: the list changes below.
+	_queue_signal(SIGNAL_CHANNEL_FINISHED, p_channel, ended.index);
+	bool started = false;
+	bool queue_finished = false;
+	if (p_repeat) {
+		started = _play_stream(p_channel, *channel, ended.stream, ended.stream_path, ended.index, 0.0f, fade_time, FADE_CURVE_EQUAL_POWER);
+	} else if (ended.from_queue) { // A stream of its own has no next one.
+		const int next_index = _next_index(*channel);
+		queue_finished = next_index < 0;
+		started = !queue_finished && _play_entry(p_channel, *channel, next_index, 0.0f, fade_time, FADE_CURVE_EQUAL_POWER);
+	}
+	const int left = started ? -1 : _current_voice_index(*channel);
+	if (left >= 0) {
+		// Nothing follows, also if the next entry cannot be loaded. One-shots play on, as at the end of a stream.
+		Voice &voice = channel->voices[left];
+		if (fade_time > 0.0f) {
+			voice.stopping = true;
+			_start_fade(voice, 0.0f, fade_time, FADE_CURVE_LINEAR);
+		} else {
+			_stop_voice(voice);
+			channel->voices.remove_at(left);
+		}
+	}
+	if (queue_finished) {
+		_queue_signal(SIGNAL_QUEUE_FINISHED, p_channel);
+	}
+	_flush_signals();
+}
+
 int AudioMixerServer::get_queue_index(const StringName &p_channel) const {
 	MIXER_THREAD_GUARD_V(-1);
 	const Channel *channel = _get_channel(p_channel);
@@ -1064,7 +1110,7 @@ void AudioMixerServer::set_channel_volume_db(const StringName &p_channel, float 
 	}
 	if (p_fade_time > 0.0f) {
 		channel->volume_fade.active = true;
-		channel->volume_fade.from = channel->volume_db;
+		channel->volume_fade.from = Math::is_inf(channel->volume_db) ? Fade::SILENT_DB : channel->volume_db;
 		channel->volume_fade.to = p_volume_db;
 		channel->volume_fade.time = p_fade_time;
 		channel->volume_fade.elapsed = 0.0;

@@ -33,12 +33,18 @@
 #include "core/config/engine.h"
 #include "core/object/callable_mp.h"
 #include "core/os/os.h"
+#include "scene/audio/audio_command.h"
 #include "scene/audio/audio_stream_player_server.h"
 #include "scene/main/node.h"
 #include "scene/main/scene_tree.h"
 #include "scene/resources/audio/audio_stream_transition.h"
 #include "scene/resources/audio/audio_stream_transitions.h"
 #include "servers/audio/audio_server.h"
+
+// A handler of a signal may free the player and this object with it. Ask after every call that can emit one.
+static bool _is_freed(ObjectID p_player_id) {
+	return ObjectDB::get_instance(p_player_id) == nullptr;
+}
 
 void AudioStreamPlayerInternal::_set_process(bool p_enabled) {
 	if (physical) {
@@ -198,6 +204,7 @@ void AudioStreamPlayerInternal::notification(int p_what) {
 		} break;
 
 		case Node::NOTIFICATION_PREDELETE: {
+			being_freed = true; // Before the node leaves the tree.
 			_stop_playbacks();
 			_stop_fading_out();
 		} break;
@@ -309,6 +316,7 @@ void AudioStreamPlayerInternal::set_stream_paused(bool p_pause) {
 	for (const FadingPlayback &fading : fading_out) {
 		_set_playback_paused(fading.playback, p_pause);
 	}
+	starting_paused = p_pause && starting.is_valid();
 	update_playing_state();
 }
 
@@ -318,6 +326,9 @@ bool AudioStreamPlayerInternal::get_stream_paused() const {
 	}
 	// There's currently no way to pause some playback streams but not others. Check the first and don't bother looking at the rest.
 	if (!stream_playbacks.is_empty()) {
+		if (stream_playbacks[0] == starting) {
+			return starting_paused;
+		}
 		return AudioServer::get_singleton()->is_playback_paused(stream_playbacks[0]);
 	}
 	return false;
@@ -364,8 +375,9 @@ void AudioStreamPlayerInternal::get_property_list(List<PropertyInfo> *p_list) co
 }
 
 void AudioStreamPlayerInternal::set_stream(Ref<AudioStream> p_stream) {
+	const ObjectID player_id = node->get_instance_id();
 	stop_callable.call();
-	if (_assign_stream(p_stream)) {
+	if (!_is_freed(player_id) && _assign_stream(p_stream) && !_is_freed(player_id)) {
 		node->emit_signal(SNAME("stream_changed"), stream);
 	}
 }
@@ -413,7 +425,24 @@ void AudioStreamPlayerInternal::stop_basic() {
 	update_playing_state();
 }
 
+void AudioStreamPlayerInternal::set_starting(const Ref<AudioStreamPlayback> &p_playback) {
+	if (starting.is_valid() && !starting->get_is_sample()) {
+		stream_playbacks.erase(starting); // play() again in the same frame: the first one never sounds.
+	}
+	starting = p_playback;
+	starting_paused = false;
+}
+
+bool AudioStreamPlayerInternal::take_starting() {
+	const bool paused = fades_paused || starting_paused;
+	starting.unref();
+	starting_paused = false;
+	return paused;
+}
+
 void AudioStreamPlayerInternal::_stop_playbacks() {
+	starting.unref();
+	starting_paused = false;
 	for (const Ref<AudioStreamPlayback> &playback : stream_playbacks) {
 		AudioServer::get_singleton()->stop_playback_stream(playback);
 	}
@@ -450,7 +479,7 @@ bool AudioStreamPlayerInternal::is_playing() const {
 		return true; // Also in the short silence between both streams.
 	}
 	for (const Ref<AudioStreamPlayback> &playback : stream_playbacks) {
-		if (AudioServer::get_singleton()->is_playback_active(playback)) {
+		if (playback == starting ? !starting_paused : AudioServer::get_singleton()->is_playback_active(playback)) {
 			return true;
 		}
 	}
@@ -474,13 +503,17 @@ void AudioStreamPlayerInternal::set_playing(bool p_enable) {
 }
 
 void AudioStreamPlayerInternal::update_playing_state() {
-	if (restarting) {
+	if (restarting || being_freed) {
 		return;
 	}
 	const bool now = (!stream_playbacks.is_empty() || waiting.stream.is_valid()) && !get_stream_paused();
 	if (now != playing_state) {
 		playing_state = now;
+		const ObjectID player_id = node->get_instance_id();
 		node->emit_signal(SNAME("playing_changed"), now);
+		if (_is_freed(player_id)) {
+			return;
+		}
 		AudioStreamPlayerServer::get_singleton()->notify_playing_changed(node, now);
 	}
 }
@@ -527,7 +560,11 @@ void AudioStreamPlayerInternal::fade_in(float p_duration, int p_curve) {
 		// Start silent; the node applies the gain to the first mix block.
 		fade_gain = 0.0f;
 		keep_fade_on_play = true;
+		const ObjectID player_id = node->get_instance_id();
 		play_callable.call(0.0);
+		if (_is_freed(player_id)) {
+			return;
+		}
 		keep_fade_on_play = false;
 		if (stream_playbacks.is_empty()) {
 			fade_gain = 1.0f; // Nothing to play.
@@ -555,10 +592,13 @@ void AudioStreamPlayerInternal::crossfade_to(const Ref<AudioStream> &p_stream, f
 	transitioning = false;
 	fades_paused = false;
 	_move_to_fading_out(p_duration, p_curve);
-	if (_assign_stream(p_stream)) {
+	const ObjectID player_id = node->get_instance_id();
+	if (_assign_stream(p_stream) && !_is_freed(player_id)) {
 		node->emit_signal(SNAME("stream_changed"), stream);
 	}
-	fade_in(p_duration, p_curve);
+	if (!_is_freed(player_id)) {
+		fade_in(p_duration, p_curve);
+	}
 }
 
 void AudioStreamPlayerInternal::transition_to(const Ref<AudioStream> &p_stream, const Ref<AudioStreamTransition> &p_transition) {
@@ -781,10 +821,17 @@ void AudioStreamPlayerInternal::_start_waiting() {
 		return;
 	}
 
+	const ObjectID player_id = node->get_instance_id();
 	_assign_stream(next.stream);
+	if (_is_freed(player_id)) {
+		return;
+	}
 	if (!comes_back) {
 		keep_fade_on_play = true;
 		play_callable.call(0.0);
+		if (_is_freed(player_id)) {
+			return;
+		}
 		keep_fade_on_play = false;
 		if (stream_playbacks.is_empty()) {
 			fade.active = false; // Nothing to play.
@@ -914,9 +961,269 @@ bool AudioStreamPlayerInternal::move_track(AudioStreamPlayback::TrackMove p_move
 	}
 
 	start_track = to_index ? p_value : -1;
+	const ObjectID player_id = node->get_instance_id();
 	play_callable.call(0.0);
+	if (_is_freed(player_id)) {
+		return true; // It played.
+	}
 	start_track = -1;
 	return !stream_playbacks.is_empty();
+}
+
+bool AudioStreamPlayerInternal::has_sound() {
+	return has_stream_playback() || is_playing() || get_stream_paused();
+}
+
+bool AudioStreamPlayerInternal::try_play(float p_from_position) {
+	if (stream.is_null()) {
+		return false;
+	}
+	const ObjectID player_id = node->get_instance_id();
+	play_callable.call(p_from_position);
+	return _is_freed(player_id) || has_stream_playback(); // A handler that freed it heard it play.
+}
+
+bool AudioStreamPlayerInternal::try_stop(float p_fade_time) {
+	if (!has_sound()) {
+		return false;
+	}
+	if (p_fade_time > 0.0f && !get_stream_paused()) {
+		fade_out(p_fade_time, AudioMixerServer::FADE_CURVE_LINEAR, true);
+	} else {
+		stop_callable.call(); // A fade does not run on a paused player.
+	}
+	return true;
+}
+
+bool AudioStreamPlayerInternal::try_pause() {
+	if (!has_sound() || get_stream_paused()) {
+		return false;
+	}
+	const ObjectID player_id = node->get_instance_id();
+	set_stream_paused(true);
+	return _is_freed(player_id) || get_stream_paused();
+}
+
+bool AudioStreamPlayerInternal::try_resume() {
+	if (!get_stream_paused()) {
+		return false;
+	}
+	set_stream_paused(false);
+	return true;
+}
+
+Error AudioStreamPlayerInternal::check_command(const AudioCommand &p_command, String &r_message) {
+	const AudioCommand::Command type = p_command.get_command();
+	if ((int)type < 0 || (int)type > (int)AudioCommand::COMMAND_USE_TRANSITION) {
+		r_message = vformat("%d is not a valid command.", (int)type);
+	} else if ((type == AudioCommand::COMMAND_CROSS_FADE || type == AudioCommand::COMMAND_USE_TRANSITION) && p_command.get_stream_path().is_empty()) {
+		r_message = "the command needs a stream_path.";
+	} else if (type == AudioCommand::COMMAND_SET_PITCH && p_command.get_pitch_scale() <= 0.0f) {
+		r_message = "pitch_scale must be greater than 0.";
+	} else if (type == AudioCommand::COMMAND_SWITCH_TO_CLIP && p_command.get_clip_name() == StringName()) {
+		r_message = "the command needs a clip_name.";
+	} else {
+		r_message = p_command.get_volume_error();
+		if (r_message.is_empty()) {
+			return OK;
+		}
+	}
+	return ERR_INVALID_PARAMETER;
+}
+
+bool AudioStreamPlayerInternal::is_playlist_command(const AudioCommand &p_command) {
+	switch (p_command.get_command()) {
+		case AudioCommand::COMMAND_SET_QUEUE_INDEX:
+		case AudioCommand::COMMAND_PLAY_NEXT:
+		case AudioCommand::COMMAND_PLAY_PREVIOUS:
+		case AudioCommand::COMMAND_RESTART_TRACK:
+		case AudioCommand::COMMAND_FINISH_TRACK:
+			return true;
+		default:
+			return false;
+	}
+}
+
+String AudioStreamPlayerInternal::get_command_need(const AudioCommand &p_command) {
+	if (is_playlist_command(p_command)) {
+		return "can change its track";
+	}
+	switch (p_command.get_command()) {
+		case AudioCommand::COMMAND_PLAY:
+		case AudioCommand::COMMAND_TOGGLE:
+		case AudioCommand::COMMAND_FADE_IN:
+		case AudioCommand::COMMAND_CROSS_FADE:
+		case AudioCommand::COMMAND_USE_TRANSITION:
+			return "has a stream";
+		case AudioCommand::COMMAND_RESUME:
+			return "is paused";
+		case AudioCommand::COMMAND_SWITCH_TO_CLIP:
+			return "plays an AudioStreamInteractive";
+		default:
+			return "is playing";
+	}
+}
+
+bool AudioStreamPlayerInternal::takes_command_stream(const AudioCommand &p_command) {
+	switch (p_command.get_command()) {
+		case AudioCommand::COMMAND_PLAY:
+		case AudioCommand::COMMAND_FADE_IN:
+		case AudioCommand::COMMAND_CROSS_FADE:
+		case AudioCommand::COMMAND_USE_TRANSITION:
+			return true;
+		case AudioCommand::COMMAND_TOGGLE:
+			return !has_sound(); // Else it stops.
+		default:
+			return false;
+	}
+}
+
+bool AudioStreamPlayerInternal::run_command(const AudioCommand &p_command, const Ref<AudioStream> &p_stream, const Ref<AudioStreamTransition> &p_transition) {
+	const AudioCommand::Command type = p_command.get_command();
+	const float fade_time = MAX(0.0f, p_command.get_fade_time());
+	const AudioMixerServer::FadeCurve curve = p_command.get_fade_curve();
+	const ObjectID player_id = node->get_instance_id();
+	if (is_playlist_command(p_command) && !is_playlist()) {
+		return false;
+	}
+
+	switch (type) {
+		case AudioCommand::COMMAND_PLAY:
+		case AudioCommand::COMMAND_TOGGLE: {
+			if (type == AudioCommand::COMMAND_TOGGLE && has_sound()) {
+				return try_stop(fade_time);
+			}
+			if (p_stream.is_valid()) {
+				set_stream(p_stream);
+				if (_is_freed(player_id)) {
+					return false; // By the end of the old stream. The new one never played.
+				}
+			}
+			return try_play(p_command.get_position());
+		}
+		case AudioCommand::COMMAND_STOP:
+			return try_stop(fade_time);
+		case AudioCommand::COMMAND_PAUSE:
+			return try_pause();
+		case AudioCommand::COMMAND_RESUME:
+			return try_resume();
+		case AudioCommand::COMMAND_FADE_IN:
+		case AudioCommand::COMMAND_CROSS_FADE: {
+			if (p_stream.is_valid()) {
+				crossfade_to(p_stream, fade_time, curve);
+			} else {
+				fade_in(fade_time, curve);
+			}
+			return _is_freed(player_id) || has_stream_playback();
+		}
+		case AudioCommand::COMMAND_FADE_OUT: {
+			if (!has_sound()) {
+				return false;
+			}
+			fade_out(fade_time, curve, true);
+			return true;
+		}
+		case AudioCommand::COMMAND_SET_VOLUME: {
+			AudioStreamPlayerServer::get_singleton()->set_player_volume(node, p_command.get_volume_db(), fade_time);
+			return true;
+		}
+		case AudioCommand::COMMAND_SET_PITCH: {
+			set_pitch_scale(p_command.get_pitch_scale());
+			return true;
+		}
+		case AudioCommand::COMMAND_SEEK: {
+			if (!has_stream_playback()) {
+				return false;
+			}
+			// A seek starts a new playback. It does nothing on a paused player.
+			const Ref<AudioStreamPlayback> before = get_stream_playback();
+			seek(p_command.get_position());
+			return has_stream_playback() && get_stream_playback() != before;
+		}
+		case AudioCommand::COMMAND_SWITCH_TO_CLIP: {
+			if (!has_stream_playback()) {
+				return false;
+			}
+			// AudioStreamPlaybackInteractive lives in the optional interactive_music module, so it is called by name.
+			const Ref<AudioStreamPlayback> playback = get_stream_playback();
+			if (!playback->has_method(SNAME("switch_to_clip_by_name"))) {
+				return false;
+			}
+			playback->call(SNAME("switch_to_clip_by_name"), p_command.get_clip_name());
+			return true;
+		}
+		case AudioCommand::COMMAND_SET_QUEUE_INDEX:
+			return move_track(AudioStreamPlayback::TRACK_MOVE_TO, p_command.get_queue_index());
+		case AudioCommand::COMMAND_PLAY_NEXT:
+			return step_tracks(1, true);
+		case AudioCommand::COMMAND_PLAY_PREVIOUS:
+			return step_tracks(1, false);
+		case AudioCommand::COMMAND_RESTART_TRACK:
+			return move_track(AudioStreamPlayback::TRACK_MOVE_RESTART);
+		case AudioCommand::COMMAND_FINISH_TRACK:
+			return move_track(AudioStreamPlayback::TRACK_MOVE_FINISH);
+		case AudioCommand::COMMAND_USE_TRANSITION: {
+			transition_to(p_stream, p_transition); // The stream that plays already goes on.
+			return _is_freed(player_id) || has_sound();
+		}
+		default:
+			return false; // Works at other places only.
+	}
+}
+
+Error AudioStreamPlayerInternal::execute(const Ref<AudioCommand> &p_command) {
+	ERR_FAIL_COND_V_MSG(p_command.is_null(), ERR_INVALID_PARAMETER, "The audio command is null.");
+	const String player_name = node->get_name();
+	ERR_FAIL_COND_V_MSG(!node->is_inside_tree(), ERR_UNCONFIGURED, vformat("The player '%s' is not in the scene tree. Nothing was changed.", player_name));
+	const Ref<AudioCommand> held = p_command; // A signal handler may drop the last reference while it runs.
+	const AudioCommand::Command type = held->get_command();
+	const String label = AudioCommand::get_command_label(type);
+
+	String message;
+	Error err = check_command(**held, message);
+	ERR_FAIL_COND_V_MSG(err != OK, err, vformat("'%s' failed on the player '%s': %s", label, player_name, message));
+	ERR_FAIL_COND_V_MSG(type == AudioCommand::COMMAND_STOP_ALL, ERR_UNAVAILABLE, "'Stop All' works on AudioStreamPlayerServer.");
+	ERR_FAIL_COND_V_MSG(!(AudioCommand::get_command_places(type) & AudioCommand::PLACE_PLAYER), ERR_UNAVAILABLE, vformat("'%s' works on AudioMixerServer channels, not on a player.", label));
+	ERR_FAIL_COND_V_MSG(is_playlist_command(**held) && !is_playlist(), ERR_UNAVAILABLE, vformat("'%s' needs a playlist on the player '%s'.", label, player_name));
+
+	Ref<AudioStream> command_stream;
+	if (!held->get_stream_path().is_empty() && takes_command_stream(**held)) {
+		err = AudioCommandRegistry::load_stream(held->get_stream_path(), command_stream, message);
+		ERR_FAIL_COND_V_MSG(err != OK, err, vformat("'%s' failed on the player '%s': %s", label, player_name, message));
+	}
+	Ref<AudioStreamTransition> transition;
+	if (type == AudioCommand::COMMAND_USE_TRANSITION && !held->get_transition_path().is_empty()) {
+		err = AudioCommandRegistry::load_transition(held->get_transition_path(), transition, message);
+		ERR_FAIL_COND_V_MSG(err != OK, err, vformat("'%s' failed on the player '%s': %s", label, player_name, message));
+	}
+	const ObjectID player_id = node->get_instance_id();
+	const bool done = run_command(**held, command_stream, transition);
+	ERR_FAIL_COND_V_MSG(!done && _is_freed(player_id), ERR_UNAVAILABLE, vformat("'%s' ended early: the player '%s' was freed by a signal.", label, player_name));
+	ERR_FAIL_COND_V_MSG(!done, ERR_UNAVAILABLE, vformat("'%s' needs a player that %s. Nothing was changed on '%s'.", label, get_command_need(**held), player_name));
+	if (held->get_loop_mode() != AudioCommand::LOOP_MODE_CHANNEL) {
+		WARN_PRINT(vformat("'%s' on the player '%s': loop_mode is not used, the stream of the player decides.", label, player_name));
+	}
+	return OK;
+}
+
+Error AudioStreamPlayerInternal::execute_commands(const Ref<AudioCommands> &p_commands) {
+	ERR_FAIL_COND_V_MSG(p_commands.is_null(), ERR_INVALID_PARAMETER, "The AudioCommands resource is null.");
+	const TypedArray<AudioCommand> commands = p_commands->get_commands().duplicate(); // A signal handler may change the list.
+	const String player_name = node->get_name();
+	const ObjectID player_id = node->get_instance_id();
+	Error first_error = OK;
+	for (int i = 0; i < commands.size(); i++) {
+		const Error err = execute(commands[i]);
+		if (first_error == OK) {
+			first_error = err;
+		}
+		const int left = commands.size() - 1 - i;
+		if (left > 0 && _is_freed(player_id)) {
+			ERR_PRINT(vformat("The player '%s' was freed by a signal of command %d. %d more did not run.", player_name, i + 1, left));
+			return first_error == OK ? ERR_UNCONFIGURED : first_error;
+		}
+	}
+	return first_error;
 }
 
 StringName AudioStreamPlayerInternal::get_bus() const {

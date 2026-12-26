@@ -32,6 +32,8 @@
 
 #include "core/config/engine.h"
 #include "core/object/callable_mp.h"
+#include "scene/audio/audio_command.h"
+#include "scene/audio/audio_fade.h"
 #include "scene/main/node.h"
 #include "scene/main/viewport.h"
 #include "scene/scene_string_names.h"
@@ -98,7 +100,12 @@ void AudioSpeakerInternal::notification(int p_what) {
 		} break;
 
 		case Node::NOTIFICATION_EXIT_TREE: {
+			_end_volume_move();
 			_stop();
+		} break;
+
+		case Node::NOTIFICATION_INTERNAL_PROCESS: {
+			_advance_volume_move(node->get_process_delta_time());
 		} break;
 
 		case Node::NOTIFICATION_INTERNAL_PHYSICS_PROCESS: {
@@ -157,10 +164,71 @@ void AudioSpeakerInternal::set_enabled(bool p_enabled) {
 
 void AudioSpeakerInternal::set_volume_db(float p_volume_db) {
 	ERR_FAIL_COND_MSG(Math::is_nan(p_volume_db), "\"Volume dB\" must be a number. Nothing was changed.");
+	_end_volume_move(); // The last call wins.
+	_apply_volume_db(p_volume_db);
+}
+
+void AudioSpeakerInternal::_apply_volume_db(float p_volume_db) {
 	volume_db = p_volume_db;
 	if (!positioned) { // With a place, the next physics frame does it.
 		update_volumes();
 	}
+}
+
+void AudioSpeakerInternal::_start_volume_move(float p_volume_db, float p_duration) {
+	volume_move.from_db = volume_db;
+	volume_move.to_db = p_volume_db;
+	volume_move.duration = p_duration;
+	volume_move.elapsed = 0.0f;
+	node->set_process_internal(true);
+}
+
+void AudioSpeakerInternal::_advance_volume_move(float p_delta) {
+	volume_move.elapsed += p_delta;
+	if (volume_move.elapsed >= volume_move.duration) {
+		_end_volume_move();
+		_apply_volume_db(volume_move.to_db);
+		return;
+	}
+	const float from_db = Math::is_inf(volume_move.from_db) ? AudioFade::SILENT_DB : volume_move.from_db;
+	const float to_db = Math::is_inf(volume_move.to_db) ? AudioFade::SILENT_DB : volume_move.to_db;
+	_apply_volume_db(Math::lerp(from_db, to_db, volume_move.elapsed / volume_move.duration));
+}
+
+void AudioSpeakerInternal::_end_volume_move() {
+	if (node->is_processing_internal()) {
+		node->set_process_internal(false);
+	}
+}
+
+Error AudioSpeakerInternal::execute(const Ref<AudioCommand> &p_command) {
+	ERR_FAIL_COND_V_MSG(p_command.is_null(), ERR_INVALID_PARAMETER, "The audio command is null.");
+	ERR_FAIL_COND_V_MSG(!node->is_inside_tree(), ERR_UNCONFIGURED, vformat("The speaker '%s' is not in the scene tree. Nothing was changed.", node->get_name()));
+	ERR_FAIL_COND_V_MSG(p_command->get_command() != AudioCommand::COMMAND_SET_VOLUME, ERR_UNAVAILABLE, vformat("'%s' does not work on a speaker. Play the player of the bus '%s'.", AudioCommand::get_command_label(p_command->get_command()), bus));
+	const String volume_error = p_command->get_volume_error();
+	ERR_FAIL_COND_V_MSG(!volume_error.is_empty(), ERR_INVALID_PARAMETER, vformat("'Set Volume' failed on the speaker '%s': %s Nothing was changed.", node->get_name(), volume_error));
+	const float target_db = p_command->get_volume_db();
+
+	const float duration = p_command->get_fade_time();
+	if (duration > 0.0f) {
+		_start_volume_move(target_db, duration);
+	} else {
+		set_volume_db(target_db);
+	}
+	return OK;
+}
+
+Error AudioSpeakerInternal::execute_commands(const Ref<AudioCommands> &p_commands) {
+	ERR_FAIL_COND_V_MSG(p_commands.is_null(), ERR_INVALID_PARAMETER, "The AudioCommands resource is null.");
+	const TypedArray<AudioCommand> commands = p_commands->get_commands();
+	Error first_error = OK;
+	for (int i = 0; i < commands.size(); i++) {
+		const Error err = execute(commands[i]);
+		if (first_error == OK) {
+			first_error = err;
+		}
+	}
+	return first_error;
 }
 
 void AudioSpeakerInternal::set_volume_linear(float p_volume_linear) {
