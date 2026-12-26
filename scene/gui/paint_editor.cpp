@@ -62,12 +62,21 @@ void PaintEditor::_update_undo_buttons() {
 }
 
 void PaintEditor::_history_changed() {
+	const int history_count = undo_redo->get_history_count();
+	if (steps.size() > history_count) {
+		steps.resize(history_count); // The game has cleared the history, or its new action has removed what could be redone.
+	}
 	// An undone step at the place of a done action is gone: an action of the game has taken its place.
 	const int done_count = MIN(steps.size(), undo_redo->get_current_action() + 1);
 	for (int i = 0; i < done_count; i++) {
 		if (steps[i].is_valid() && !steps[i]->is_applied()) {
 			steps.write[i].unref();
 		}
+	}
+	// A new action pushes the oldest ones out right after this signal, and their steps have to go with them.
+	const int max_steps = undo_redo->get_max_steps();
+	if (undo_redo->is_committing_action() && max_steps > 0 && history_count > max_steps) {
+		steps = steps.slice(MIN(steps.size(), history_count - max_steps));
 	}
 	_update_undo_buttons();
 }
@@ -107,9 +116,6 @@ void PaintEditor::_add_to_history(const Ref<PaintStep> &p_step) {
 	undo_redo->add_undo_method(callable_mp(p_step.ptr(), &PaintStep::revert));
 	undo_redo->commit_action(false); // The change is already done.
 	steps.push_back(p_step);
-	while (steps.size() > undo_redo->get_history_count()) {
-		steps.remove_at(0); // The game has set `max_steps`.
-	}
 	_limit_history();
 }
 
@@ -140,11 +146,10 @@ void PaintEditor::_limit_history() {
 		const int max_steps = undo_redo->get_max_steps();
 		undo_redo->set_max_steps(last + 2 - removed_count);
 		undo_redo->create_action();
-		undo_redo->commit_action(false);
+		undo_redo->commit_action(false); // `_history_changed()` removes the steps.
 		undo_redo->set_max_steps(max_steps);
 		undo_redo->undo();
 		undo_redo->discard_redo();
-		steps = steps.slice(removed_count);
 	}
 	steps.resize(undo_redo->get_history_count());
 	_update_undo_buttons();

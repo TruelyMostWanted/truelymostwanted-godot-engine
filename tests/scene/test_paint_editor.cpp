@@ -255,6 +255,38 @@ TEST_CASE("[SceneTree][PaintEditor] REQ-15: an undone step that an action of the
 	}
 }
 
+TEST_CASE("[SceneTree][PaintEditor] REQ-15: a step that has left the history does not count") {
+	TestEditor test(Vector2i(128, 64));
+	UndoRedo *undo_redo = test.editor->get_undo_redo();
+	undo_redo->set_max_steps(3);
+	const int64_t limit = 8 * 1024; // More than the small steps, less than the one with noise.
+	test.paint(Rect2i(64, 0, 8, 8), Color(1, 0, 0));
+	test.paint(Rect2i(0, 0, 64, 64), Color(), true);
+
+	SUBCASE("Pushed out by actions of the game") {
+		test.paint(Rect2i(64, 0, 8, 8), Color(0, 1, 0));
+		for (int i = 0; i < 2; i++) {
+			undo_redo->create_action("Game");
+			undo_redo->commit_action();
+		}
+		test.editor->set_undo_memory_limit(limit);
+		CHECK(undo_redo->get_history_count() == 3);
+		CHECK(undo_redo->undo());
+		CHECK(undo_redo->undo());
+		CHECK(undo_redo->undo());
+		CHECK_MESSAGE(test.picture->get_layer(0)->get_image()->get_pixel(66, 2) == Color(1, 0, 0), "The last small step can still be undone.");
+	}
+	SUBCASE("Cleared by the game") {
+		undo_redo->clear_history();
+		for (int i = 0; i < 2; i++) {
+			undo_redo->create_action("Game");
+			undo_redo->commit_action();
+		}
+		test.editor->set_undo_memory_limit(limit);
+		CHECK(undo_redo->get_history_count() == 2);
+	}
+}
+
 TEST_CASE("[SceneTree][PaintEditor] REQ-14, REQ-18: without a history the steps still arrive") {
 	TestEditor test;
 	step_count = 0;
