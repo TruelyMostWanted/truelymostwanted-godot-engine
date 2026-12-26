@@ -72,8 +72,8 @@ void Line2DEditor::_action_set_polygon(int p_idx, const Variant &p_previous, con
 }
 
 bool Line2DEditorPlugin::handles(Object *p_object) const {
-	// Trail2D points are runtime data, so the point editor stays off for it.
-	return AbstractPolygon2DEditorPlugin::handles(p_object) && !p_object->is_class("Trail2D");
+	// The points of Trail2D and TexturePath2D are runtime data, so the point editor stays off for them.
+	return AbstractPolygon2DEditorPlugin::handles(p_object) && !p_object->is_class("Trail2D") && !p_object->is_class("TexturePath2D");
 }
 
 Line2DEditorPlugin::Line2DEditorPlugin() :
