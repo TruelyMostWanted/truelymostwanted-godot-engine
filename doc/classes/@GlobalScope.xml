@@ -1611,6 +1611,9 @@
 		<member name="DataMapper" type="DataMapper" setter="" getter="">
 			The [DataMapper] singleton.
 		</member>
+		<member name="DeviceNotificationServer" type="DeviceNotificationServer" setter="" getter="">
+			The [DeviceNotificationServer] singleton.
+		</member>
 		<member name="DisplayServer" type="DisplayServer" setter="" getter="">
 			The [DisplayServer] singleton.
 		</member>

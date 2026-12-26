@@ -38,6 +38,7 @@
 #include "core/os/process_id.h"
 #include "core/variant/callable.h"
 #include "core/variant/typed_array.h"
+#include "servers/device_notification/device_notification_server.h"
 #include "servers/display/display_server_enums.h"
 
 class NativeMenu;
@@ -503,6 +504,19 @@ public:
 
 	virtual DisplayServerEnums::NotificationID send_toast_notification(const String &p_title, const String &p_text, const Ref<Texture2D> &p_image, const Callable &p_callback);
 	virtual void hide_toast_notification(DisplayServerEnums::NotificationID p_id);
+
+	// The inner ways of DeviceNotificationServer, which has checked the input and the permission before. Not bound.
+	// Without scheduling, the messages go through send_toast_notification(). A platform reports a tap and the answer of the
+	// player with post_notification_opened() and post_permission_answer() of the server.
+	virtual bool device_notification_is_supported() const;
+	virtual bool device_notification_is_scheduling_supported() const;
+	virtual Error device_notification_show(const DeviceNotification &p_notification); // Replaces a shown or planned one of the same id.
+	virtual Error device_notification_schedule(const DeviceNotification &p_notification); // Replaces a planned one of the same id.
+	virtual bool device_notification_cancel(const String &p_id); // Also removes a shown one. Returns true if it was planned.
+	virtual void device_notification_cancel_all();
+	virtual LocalVector<DeviceNotification> device_notification_get_scheduled() const;
+	virtual DeviceNotificationServer::PermissionState device_notification_get_permission_state() const;
+	virtual void device_notification_request_permission(); // Always answers, also without a dialog.
 
 	/* DIALOGS */
 

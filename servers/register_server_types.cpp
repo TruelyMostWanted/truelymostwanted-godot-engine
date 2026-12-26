@@ -60,6 +60,7 @@
 #include "servers/color_tokens/color_token_server.h"
 #include "servers/color_tokens/color_tokens.h"
 #include "servers/debugger/servers_debugger.h"
+#include "servers/device_notification/device_notification_server.h"
 #include "servers/display/accessibility_server.h"
 #include "servers/display/display_server.h"
 #include "servers/display/native_menu.h"
@@ -202,6 +203,7 @@ static bool has_server_feature_callback(const String &p_feature) {
 
 static MovieWriterPNGWAV *writer_pngwav = nullptr;
 static TTSServer *tts_server = nullptr;
+static DeviceNotificationServer *device_notification_server = nullptr;
 static SubtitleServer *subtitle_server = nullptr;
 static UserValuesServer *user_values_server = nullptr;
 static ColorTokenServer *color_token_server = nullptr;
@@ -251,6 +253,9 @@ void register_server_types() {
 	GDREGISTER_ABSTRACT_CLASS(TTSServer);
 	tts_server = memnew(TTSServer);
 	Engine::get_singleton()->add_singleton(Engine::Singleton("TTSServer", TTSServer::get_singleton(), "TTSServer"));
+	GDREGISTER_ABSTRACT_CLASS(DeviceNotificationServer);
+	device_notification_server = memnew(DeviceNotificationServer);
+	Engine::get_singleton()->add_singleton(Engine::Singleton("DeviceNotificationServer", DeviceNotificationServer::get_singleton(), "DeviceNotificationServer"));
 
 	GDREGISTER_CLASS(SubtitleSegment);
 	GDREGISTER_CLASS(SubtitleValidation);
@@ -637,6 +642,8 @@ void unregister_server_types() {
 	color_token_server = nullptr;
 	memdelete(user_values_server);
 	user_values_server = nullptr;
+	memdelete(device_notification_server);
+	device_notification_server = nullptr;
 	memdelete(tts_server);
 	tts_server = nullptr;
 	// Settings domains unregister from the manager in their destructor, so they go first.
