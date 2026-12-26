@@ -69,7 +69,7 @@
 		<method name="get_dropped_frame_count" qualifiers="const">
 			<return type="int" />
 			<description>
-				Returns how many pictures of the running clip, or of the last one, were left out because writing was too slow. A warning is printed after the clip if it is more than 0. On the web it is always 0 for a WebM.
+				Returns how many pictures of the running clip, or of the last one, were left out because writing was too slow or because they arrived after a newer one was written. A warning is printed after the clip if it is more than 0. On the web it is always 0 for a WebM.
 			</description>
 		</method>
 		<method name="get_recording_length" qualifiers="const">

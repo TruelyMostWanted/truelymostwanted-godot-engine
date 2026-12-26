@@ -699,7 +699,7 @@ void ClipRecorderServer::_finish_clip() {
 	} else if (error != OK) {
 		ERR_PRINT(vformat("ClipRecorderServer: Cannot write \"%s\" (%s). The clip was removed.", path, error_names[error]));
 	} else if (clip.dropped_picture_count > 0) {
-		WARN_PRINT(vformat("ClipRecorderServer: %d of %d pictures were left out, because writing was too slow. Use a smaller max_height.", clip.dropped_picture_count, clip.picture_count));
+		WARN_PRINT(vformat("ClipRecorderServer: %d of %d pictures were left out, because writing was too slow or because they arrived after a newer one was written. If it happens often, use a smaller max_height.", clip.dropped_picture_count, clip.picture_count));
 	}
 	_set_state(STATE_IDLE);
 	if (error != OK) {
