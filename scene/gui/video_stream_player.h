@@ -71,7 +71,8 @@ private:
 	struct VideoFilm {
 		Ref<VideoStream> stream;
 		Ref<VideoStreamPlaylist> playlist;
-		int index = -1; // In the playlist. -1 if the list does not play.
+		int index = -1; // In `films`. -1 if the list does not play.
+		Vector<Ref<VideoStream>> films; // The playlist as it was when the film was opened.
 
 		Ref<VideoStream> get_source() const { return playlist.is_valid() ? Ref<VideoStream>(playlist) : stream; }
 	};
@@ -128,6 +129,7 @@ private:
 
 	VideoListRun *run = nullptr; // Only while a playlist plays. Already at the film that comes in.
 	VideoPlan *plan = nullptr;
+	bool is_start_failing = false; // While `finished` tells that no film of the list can be opened.
 	VideoTrack *track = nullptr; // The current film: `stream` and all that belongs to it. Never null.
 	VideoChange *change = nullptr;
 	uint32_t change_id = 0; // Another value: the films are not the same any more.

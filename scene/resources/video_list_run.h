@@ -47,9 +47,13 @@ class VideoListRun {
 	bool is_removed = false; // The current film is not in the list any more. `position` is the film before it.
 
 	Vector<int> _make_round(int p_first_not, int p_last_not) const;
+	static Vector<int> _find_new_indices(const Vector<Ref<VideoStream>> &p_old, const Vector<Ref<VideoStream>> &p_new);
 	void _move_indices(Vector<int> &r_round, const Vector<int> &p_new_indices) const;
 
 public:
+	// Where a film of a list is after an edit, or -1 if it is not in the list any more. The same film can be in a list several times.
+	static int find_new_index(int p_index, const Vector<Ref<VideoStream>> &p_old, const Vector<Ref<VideoStream>> &p_new);
+
 	// A negative index starts with the first film of the order.
 	void start(const Ref<VideoStreamPlaylist> &p_playlist, int p_index = -1);
 	// Returns false, and changes nothing, if there is no film in this direction. Back stops at the first film if the list does not repeat.
@@ -60,6 +64,7 @@ public:
 
 	int get_index() const; // -1 if the film is not in the list any more.
 	Ref<VideoStream> get_film() const;
+	const Vector<Ref<VideoStream>> &get_films() const { return films; }
 	int get_film_count() const { return films.size(); }
 	Ref<VideoStreamPlaylist> get_playlist() const { return playlist; }
 	bool is_up_to_date() const;

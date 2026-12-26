@@ -147,10 +147,14 @@ public:
 	int late_updates = 0;
 	bool broken = false;
 	int times_opened = 0;
+	VideoStreamPlayer *stopped_player = nullptr; // As a script of a format that stops the player while the film is opened.
 	Ref<FilmPlayback> playback; // The last one.
 
 	virtual Ref<VideoStreamPlayback> instantiate_playback() override {
 		times_opened++;
+		if (stopped_player != nullptr) {
+			stopped_player->stop();
+		}
 		playback.instantiate();
 		playback->texture.instantiate();
 		playback->broken = broken;
@@ -174,6 +178,9 @@ public:
 	VideoStreamPlayer *player = nullptr;
 	Vector<String> names;
 	Vector<int> tracks; // Every film that started.
+	bool plays_again = false; // At the end.
+	bool stops_at_start = false;
+	bool leaves_at_start = false;
 
 	void on_track_changed(int p_index, const Ref<VideoStream> &p_stream) {
 		CHECK(player->get_current_track_index() == p_index);
@@ -183,8 +190,21 @@ public:
 	}
 	void on_stream_changed(const Ref<VideoStream> &p_stream) { names.push_back("stream_changed"); }
 	void on_transition_finished() { names.push_back("transition_finished"); }
-	void on_playing_changed(bool p_playing) { names.push_back(p_playing ? "playing" : "not playing"); }
-	void on_finished() { names.push_back("finished"); }
+	void on_playing_changed(bool p_playing) {
+		names.push_back(p_playing ? "playing" : "not playing");
+		if (p_playing && stops_at_start) {
+			player->stop();
+		}
+		if (p_playing && leaves_at_start) {
+			SceneTree::get_singleton()->get_root()->remove_child(player);
+		}
+	}
+	void on_finished() {
+		names.push_back("finished");
+		if (plays_again && names.size() < 20) { // The limit: a fault here is no crash of all tests.
+			player->play();
+		}
+	}
 
 	String take() {
 		const String taken = String(", ").join(names);
@@ -1272,6 +1292,175 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlaylist][VideoStreamPlayer] REQ-42 The
 
 	player.node->set_loop(false);
 	CHECK(player.node->get_configuration_warnings().is_empty());
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlaylist][VideoStreamPlayer] REQ-5 REQ-22 A list without a usable film ends once, also if a script plays it again at the end") {
+	const Ref<Film> broken_film = make_film();
+	broken_film->broken = true;
+	Vector<Ref<Film>> films;
+	SUBCASE("An empty list, and it says why") {
+	}
+	SUBCASE("Only films that cannot be opened") {
+		films = { broken_film, broken_film };
+	}
+	ListPlayer player(films);
+	player.log->plays_again = true;
+	ErrorText errors;
+	player.node->play();
+	CHECK(player.log->take() == "finished");
+	CHECK_FALSE(player.node->is_playing());
+	if (films.is_empty()) {
+		CHECK(errors.texts.size() == 1);
+	}
+	next_frames(5);
+	CHECK(player.log->take().is_empty());
+
+	player.log->plays_again = false;
+	player.list->add_stream(make_film());
+	player.node->play();
+	CHECK(player.log->take() == vformat("playing, track %d", films.size()));
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlaylist][VideoStreamPlayer] REQ-25 A script stops the player while a list starts") {
+	const Vector<Ref<Film>> films = make_films(2);
+	ListPlayer player(films);
+	SUBCASE("stop()") {
+		player.log->stops_at_start = true;
+	}
+	SUBCASE("Leaving the scene") {
+		player.log->leaves_at_start = true;
+	}
+	player.node->play();
+	CHECK(player.log->take() == "playing, not playing");
+	CHECK_FALSE(player.node->is_playing());
+	CHECK_FALSE(films[0]->is_open());
+	CHECK(player.get_index() == -1);
+
+	if (player.log->leaves_at_start) {
+		SceneTree::get_singleton()->get_root()->add_child(player.node);
+	}
+	player.log->stops_at_start = false;
+	player.log->leaves_at_start = false;
+	player.play();
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlaylist][VideoStreamPlayer] REQ-25 A film stops the player while it is opened") {
+	const Vector<Ref<Film>> films = make_films(3, 1.0);
+	ListPlayer player(films);
+	player.play();
+	films[1]->stopped_player = player.node;
+	SUBCASE("By a call") {
+		player.node->play_next_track();
+	}
+	SUBCASE("At the end of the film before") {
+		next_frames(30);
+	}
+	CHECK(films[1]->times_opened == 1);
+	CHECK(player.log->take() == "not playing");
+	CHECK_FALSE(player.node->is_playing());
+	CHECK_FALSE(films[1]->is_open());
+	CHECK(player.get_index() == -1);
+	next_frames(5);
+	CHECK(player.log->take().is_empty());
+	player.play();
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlaylist][VideoStreamPlayer] REQ-1 REQ-32 A film that is over at its first picture does not hold up the list") {
+	const Vector<Ref<Film>> films = make_films(3, 1.0);
+	ListPlayer player(films);
+	SUBCASE("The first one") {
+		films[0]->length = 0.0;
+		player.play();
+		CHECK(player.node->is_playing());
+		player.wait_for_end();
+		CHECK(player.log->tracks == Vector<int>({ 0, 1, 2 }));
+	}
+	SUBCASE("In the middle") {
+		films[1]->length = 0.0;
+		player.play();
+		player.wait_for_end();
+		CHECK(player.log->tracks == Vector<int>({ 0, 1, 2 }));
+	}
+	SUBCASE("Started again") {
+		player.play();
+		films[0]->length = 0.0;
+		player.node->restart_track();
+		player.wait_for_end();
+		CHECK(player.log->tracks == Vector<int>({ 0, 0, 1, 2 }));
+	}
+	player.log->names.clear();
+	player.play();
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlaylist][VideoStreamPlayer] REQ-3 REQ-22 In a random order that repeats, one good film is enough") {
+	const Ref<Film> broken_film = make_film();
+	const Ref<Film> other_broken_film = make_film();
+	broken_film->broken = true;
+	other_broken_film->broken = true;
+	ListPlayer player({ make_film(0.1), broken_film, other_broken_film }, true);
+	player.list->set_shuffle(true);
+	ErrorText errors;
+	player.node->play();
+	for (int i = 1; i <= 200; i++) {
+		errors.texts.clear();
+		player.wait_for_tracks(i + 1, 50);
+		CHECK(errors.texts.size() <= 2); // One for each film.
+	}
+	CHECK_FALSE(player.log->names.has("finished"));
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlaylist][VideoStreamPlayer] REQ-23 REQ-32 The place of the film that plays after an edit") {
+	const Ref<Film> film = make_film();
+	ListPlayer player({ film, make_film(), film });
+	player.play();
+	SUBCASE("A removed film starts again") {
+		player.list->remove_stream(0);
+		player.node->restart_track();
+		CHECK(player.log->take() == "track -1, transition_finished");
+		CHECK(player.get_index() == -1);
+		CHECK(player.node->get_current_track_stream() == film);
+	}
+	SUBCASE("The same film is in the list twice") {
+		player.node->play_track(2);
+		player.log->names.clear();
+		player.list->insert_stream(0, make_film());
+		CHECK(player.get_index() == 3);
+		player.node->restart_track();
+		CHECK(player.log->take() == "track 3, transition_finished");
+		player.list->remove_stream(0);
+		CHECK(player.get_index() == 2);
+	}
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlaylist][VideoStreamPlayer] REQ-25 A stop while the old film fades to the color starts no other film") {
+	const Vector<Ref<Film>> films = make_films(2);
+	const Vector<Ref<Film>> other_films = make_films(1);
+	ListPlayer player(films);
+	ListPlayer other_player(other_films);
+	const Ref<VideoStreamTransition> fade = make_transition(VideoStreamTransition::MODE_FADE_OUT_IN, 0.5f);
+	player.node->set_transitions(make_transitions(fade));
+	player.play();
+	SUBCASE("The next film of the list") {
+		player.node->play_next_track();
+		next_frames(3);
+		CHECK(player.node->is_transitioning());
+		const int times_opened = films[1]->times_opened;
+		player.node->stop();
+		CHECK(player.log->take() == "not playing");
+		CHECK(films[1]->times_opened == times_opened);
+		CHECK(player.node->get_shown_picture() == films[0]->playback->texture);
+	}
+	SUBCASE("The first film of another list") {
+		player.node->transition_to(other_player.list, fade);
+		next_frames(3);
+		const int times_opened = other_films[0]->times_opened;
+		player.node->stop();
+		CHECK(player.log->take() == "not playing, stream_changed");
+		CHECK(other_films[0]->times_opened == times_opened);
+		CHECK(player.node->get_stream() == other_player.list);
+	}
+	CHECK_FALSE(player.node->is_playing());
+	CHECK(player.get_index() == -1);
 }
 
 } // namespace TestVideoStreamPlayerPlaylist
