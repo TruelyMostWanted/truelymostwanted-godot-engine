@@ -42,6 +42,9 @@
 
 void CollisionShape2D::_shape_changed() {
 	queue_redraw();
+	if (collision_object) {
+		collision_object->notify_chunk();
+	}
 }
 
 void CollisionShape2D::_update_in_shape_owner(bool p_xform_only) {
@@ -97,6 +100,10 @@ void CollisionShape2D::_notification(int p_what) {
 
 			if (shape.is_null()) {
 				break;
+			}
+
+			if (collision_object && collision_object->is_chunk_resting()) {
+				break; // The chunk draws the merged outline.
 			}
 
 			rect = Rect2();

@@ -52,8 +52,43 @@ class AudioServer : public Object {
 public:
 	typedef void (*AudioCallback)(void *p_userdata);
 
+	struct SpeakerVolumes {
+		AudioFrame volume[AuSC::MAX_CHANNELS_PER_BUS];
+		float highshelf_gain = 0.0f;
+		float attenuation_filter_cutoff_hz = 0.0f; // This isn't used unless highshelf_gain is nonzero.
+	};
+
+	// Plays the finished mix of a bus into the next bus of that bus, in the same mix step.
+	struct BusSpeaker {
+		enum State {
+			PLAYING,
+			FADE_OUT_TO_DELETION, // Set by the main thread.
+			AWAITING_DELETION, // Set by the audio thread after the fade-out. The main thread frees the speaker.
+		};
+
+		// Never changes, another bus needs another speaker.
+		StringName bus;
+		// This data should only ever be modified by an atomic replacement of the pointer.
+		std::atomic<SpeakerVolumes *> volumes = nullptr;
+		// Only accessed on the audio thread. Silent at first, so a new speaker fades in.
+		SpeakerVolumes previous_volumes;
+		AudioFilterSW::Processor filter_process[AuSC::MAX_CHANNELS_PER_BUS * 2];
+		std::atomic<State> state = PLAYING;
+		// Only accessed on the audio thread: the state at the start of the mix step, so that the bus and its speakers change in the same step.
+		// A speaker that arrives during a step waits for the next one.
+		State mix_state = AWAITING_DELETION;
+		uint64_t removed_msec = 0; // Only accessed on the main thread.
+		std::atomic<AuSE::StereoSide> stereo_side = AuSE::STEREO_SIDE_BOTH;
+		// With a place, the bus is played as one signal. Without, its channels stay as they are.
+		bool positioned = false;
+		// Only accessed on the audio thread.
+		AuSE::StereoSide previous_stereo_side = AuSE::STEREO_SIDE_BOTH;
+	};
+
 private:
 	static constexpr uint64_t AUDIO_DRIVER_SLEEP_DELAY_MSEC = 3000;
+	// Much longer than the time between two mix steps. After it nothing is mixed, so a removed speaker needs no fade-out.
+	static constexpr uint64_t SPEAKER_FADE_OUT_LIMIT_MSEC = 500;
 
 	uint64_t mix_time = 0;
 	int mix_size = 0;
@@ -115,6 +150,14 @@ private:
 		float volume_db = 0.0f;
 		StringName send;
 		int index_cache = 0;
+
+		struct BusOutput {
+			AuSE::BusOutputMode output_mode = AuSE::BUS_OUTPUT_MODE_AUTO;
+			// 1 if the bus is heard directly, else 0. A change is spread over one mix step.
+			float direct_gain = 1.0f;
+		};
+
+		BusOutput output;
 	};
 
 	struct AudioStreamPlaybackBusDetails {
@@ -173,12 +216,25 @@ private:
 	// TODO document if this is necessary.
 	SafeList<AudioStreamPlaybackBusDetails *> bus_details_graveyard_frame_old;
 
+	SafeList<BusSpeaker *> bus_speaker_list;
+	SafeList<SpeakerVolumes *> speaker_volumes_graveyard;
+	SafeList<SpeakerVolumes *> speaker_volumes_graveyard_frame_old;
+	// What the device gets instead of the master bus while speakers play that bus. Empty until the first of them.
+	Vector<Vector<AudioFrame>> master_output;
+	bool master_output_used = false;
+	void _resize_master_output();
+	bool _is_mixing_bus_speaker(const StringName &p_bus, bool p_include_fading_out);
+	void _mix_bus_speakers(Bus *p_bus, const Bus *p_send);
+	void _mix_down_bus(Bus *p_bus, AuSE::StereoSide p_side_start, AuSE::StereoSide p_side_final, AudioFrame *r_buffer) const;
+	void _silence_speakers_without_bus();
+
 	Vector<Vector<AudioFrame>> temp_buffer; //temp_buffer for each level
 	Vector<AudioFrame> mix_buffer;
 	Vector<Bus *> buses;
 	HashMap<StringName, Bus *> bus_map;
 
 	void _update_bus_effects(int p_bus);
+	float _get_target_direct_gain(const Bus *p_bus);
 
 	static AudioServer *singleton;
 
@@ -204,6 +260,14 @@ private:
 	void _driver_process(int p_frames, int32_t *p_buffer);
 
 	LocalVector<Ref<AudioSamplePlayback>> sample_playback_list;
+	// Samples of the type "Default". They go on as streams when a speaker or an output mode arrives on their way.
+	struct DefaultSample {
+		Ref<AudioSamplePlayback> sample;
+		ObjectID polyphonic_playback; // What plays the sample, if that is a polyphonic stream.
+	};
+	LocalVector<DefaultSample> default_sample_list;
+	bool _is_sample_streamed(const DefaultSample &p_sample);
+	void _continue_samples_as_streams();
 
 protected:
 	static void _bind_methods();
@@ -265,6 +329,22 @@ public:
 
 	void set_bus_bypass_effects(int p_bus, bool p_enable);
 	bool is_bus_bypassing_effects(int p_bus) const;
+
+	void set_bus_output_mode(int p_bus, AuSE::BusOutputMode p_mode);
+	AuSE::BusOutputMode get_bus_output_mode(int p_bus) const;
+
+	// Speakers of a bus. Not bound, and should only be called on the main thread.
+	// The speaker belongs to the server and must not be used after `remove_bus_speaker()`.
+	BusSpeaker *add_bus_speaker(const StringName &p_bus, bool p_positioned, const SpeakerVolumes &p_volumes, AuSE::StereoSide p_stereo_side = AuSE::STEREO_SIDE_BOTH);
+	void set_bus_speaker_volumes(BusSpeaker *p_speaker, const SpeakerVolumes &p_volumes);
+	void set_bus_speaker_stereo_side(BusSpeaker *p_speaker, AuSE::StereoSide p_stereo_side);
+	void remove_bus_speaker(BusSpeaker *p_speaker);
+	// Removed speakers count until they are freed.
+	int get_bus_speaker_count();
+	// If the way from the bus to `Master` meets a speaker or a bus that is not automatic. Samples skip the mixer, so they never reach these.
+	bool is_bus_streamed(const StringName &p_bus);
+	// The same for any of the buses on which a started playback plays.
+	bool is_playback_streamed(const Ref<AudioStreamPlayback> &p_playback);
 
 	void add_bus_effect(int p_bus, const Ref<AudioEffect> &p_effect, int p_at_pos = -1);
 	void remove_bus_effect(int p_bus, int p_effect);
@@ -372,6 +452,8 @@ public:
 	void unregister_sample(const Ref<AudioSample> &p_sample);
 	void start_sample_playback(const Ref<AudioSamplePlayback> &p_playback, bool p_paused = false);
 	void stop_sample_playback(const Ref<AudioSamplePlayback> &p_playback);
+	// Not bound. Call it before the start of a sample whose playback type is "Default".
+	void set_sample_playback_default(const Ref<AudioSamplePlayback> &p_playback, ObjectID p_polyphonic_playback = ObjectID());
 	void set_sample_playback_pause(const Ref<AudioSamplePlayback> &p_playback, bool p_paused);
 	bool is_sample_playback_active(const Ref<AudioSamplePlayback> &p_playback);
 	double get_sample_playback_position(const Ref<AudioSamplePlayback> &p_playback);
@@ -383,3 +465,5 @@ public:
 
 VARIANT_ENUM_CAST_EXT(AuSE::SpeakerMode, AudioServer::SpeakerMode);
 VARIANT_ENUM_CAST_EXT(AuSE::PlaybackType, AudioServer::PlaybackType);
+VARIANT_ENUM_CAST_EXT(AuSE::BusOutputMode, AudioServer::BusOutputMode);
+VARIANT_ENUM_CAST_EXT(AuSE::StereoSide, AudioServer::StereoSide);

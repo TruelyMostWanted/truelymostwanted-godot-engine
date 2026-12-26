@@ -1,0 +1,57 @@
+name: Contract
+description: "Contracts and interfaces: one wiki class page per class, linked here. No code."
+title: "CONTRACT 🤝 Name "
+labels: ["plan: contract"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Write short, simple and direct: bullet points, no filler, one thread from top to bottom.
+        Link files and lines (`<link of the repository>/blob/<commit>/path#L10-L20`).
+        A reader who knows Godot should understand the issue without reading the code.
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: "Goal"
+      description: "Which classes this contract fixes. Link concept and data model."
+    validations:
+      required: true
+
+  - type: textarea
+    id: signatures
+    attributes:
+      label: "Classes and their responsibility"
+      description: "One job per class. The signatures (variables, static variables, methods, static methods, signals, enums) live on the linked wiki page."
+      value: |
+        | Class (wiki page) | Responsibility | Not its job | new / changed |
+        |---|---|---|---|
+    validations:
+      required: true
+
+  - type: textarea
+    id: usage
+    attributes:
+      label: "Usage"
+      description: "The main case as a user writes it, in GDScript and C#."
+
+  - type: textarea
+    id: names
+    attributes:
+      label: "Names to confirm"
+      description: "Every name not yet confirmed: proposal, one alternative. Empty when all are confirmed."
+      value: |
+        -
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: "Acceptance criteria"
+      description: "When is the contract done?"
+      value: |
+        - [ ] Every class has one responsibility, no job sits in two classes
+        - [ ] Every name on the wiki pages confirmed by me
+        - [ ] Every call says what happens on invalid input
+        - [ ] Frozen by me
+    validations:
+      required: true

@@ -1,7 +1,7 @@
 name: "Playtest"
 description: "The whole feature is played on the common build, one box per point."
 title: "PLAYTEST 🎮 Test the whole feature: "
-labels: ["type: playtest"]
+labels: ["task: playtest"]
 body:
   - type: markdown
     attributes:
@@ -36,9 +36,9 @@ body:
       description: "One box per point. A mistake becomes a BUGFIX task of the feature."
       value: |
         - [ ] Full build, no errors or warnings
-        - [ ] All unit tests green, no console errors of the feature
+        - [ ] The unit tests of the feature green, no console errors of the feature
         - [ ] Examples of the guide in GDScript and C#
-        - [ ] REQ-<n>: <what is played, what must be seen>
+        - [ ] <requirement_name>: <what is played, what must be seen>
         - [ ] Every screenshot next to its picture of the MOCKUP
     validations:
       required: true
