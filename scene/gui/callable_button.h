@@ -50,5 +50,7 @@ public:
 	void set_calls(const Ref<NamedCalls> &p_calls);
 	Ref<NamedCalls> get_calls() const;
 
+	// One warning for each call without a name or with a name that the project does not declare. Shared with `CallablePad`.
+	static PackedStringArray get_call_warnings(const Ref<NamedCalls> &p_calls);
 	PackedStringArray get_configuration_warnings() const override;
 };

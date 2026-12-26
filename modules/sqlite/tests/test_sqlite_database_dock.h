@@ -47,17 +47,22 @@
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
+#include "core/object/message_queue.h"
 #include "core/object/script_language.h"
 #include "core/os/os.h"
 #include "scene/gui/data_table_grid.h"
 #include "scene/gui/label.h"
 #include "scene/gui/option_button.h"
 #include "scene/gui/panel_container.h"
+#include "scene/gui/popup.h"
+#include "scene/gui/popup_menu.h"
+#include "scene/gui/scroll_bar.h"
 #include "scene/gui/scroll_container.h"
 #include "scene/gui/tree.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/resources/theme.h"
+#include "tests/display_server_mock.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
@@ -2390,6 +2395,143 @@ TEST_CASE("[SceneTree][Editor][SQLiteDatabaseDock] New Table: the texts of Data 
 		CHECK(tree->get_column_minimum_width(column) >= text + tree->get_theme_icon(SNAME("select_arrow"))->get_width());
 	}
 	memdelete(editor);
+}
+
+TEST_CASE("[SceneTree][Editor][SQLiteDatabaseDock] New Table: the row for a new column shows its whole text beside a rule (#3021)") {
+	Ref<Theme> theme;
+	theme.instantiate();
+	theme->set_default_font_size(14); // The font size and the margins of the list in the editor.
+	theme->set_type_variation("FileDataColumnTree", "Tree"); // Without it the list does not read the margins below.
+	theme->set_constant("h_separation", "FileDataColumnTree", 7);
+	theme->set_constant("inner_item_margin_left", "FileDataColumnTree", 10);
+	theme->set_constant("inner_item_margin_right", "FileDataColumnTree", 10);
+	SQLiteTableEditor *editor = memnew(SQLiteTableEditor);
+	editor->set_theme(theme);
+	SceneTree::get_singleton()->get_root()->add_child(editor);
+	editor->set_size(Size2(600, 300)); // Narrower than the columns: Column Name has its smallest width.
+	editor->set_table(_read_table("CREATE TABLE swords (id INTEGER PRIMARY KEY, price DECIMAL(10, 2) CHECK (price >= 0));"));
+	SceneTree::get_singleton()->process(0);
+	const Tree *tree = Object::cast_to<Tree>(editor->find_children("*", "Tree", true, false)[0]);
+	REQUIRE(tree);
+	REQUIRE(tree->get_root()->get_child_count() == 3);
+	CHECK(tree->get_root()->get_child(1)->get_button_count(1) == 1); // The mark of the rule.
+	TreeItem *item = tree->get_root()->get_child(2);
+	REQUIRE(item->get_text(1) == "new column...");
+
+	int needed = Math::ceil(tree->get_theme_font(SNAME("font"))->get_string_size(item->get_text(1), HORIZONTAL_ALIGNMENT_LEFT, -1, tree->get_theme_font_size(SNAME("font_size"))).width);
+	for (const char *margin : { "h_separation", "inner_item_margin_left", "inner_item_margin_right" }) {
+		needed += tree->get_theme_constant(margin);
+	}
+	int room = tree->get_column_width(1);
+	CHECK_MESSAGE(room < needed, "The columns keep their width, the text needs more than Column Name has.");
+	// The cell goes on over the free cells behind it, as the tree draws it.
+	for (int i = 2; item->get_expand_right(1) && i < tree->get_columns() && !item->is_editable(i) && item->get_cell_mode(i) == TreeItem::CELL_MODE_STRING && item->get_text(i).is_empty(); i++) {
+		room += tree->get_column_width(i);
+	}
+	CHECK(room >= needed);
+	memdelete(editor);
+}
+
+TEST_CASE("[SceneTree][Editor][SQLiteDatabaseDock] New Table: a menu opens directly below its cell and inside the list, with the mouse and with the keys (REQ-3, #3026)") {
+	Window *root = SceneTree::get_singleton()->get_root();
+	const Size2i old_root_size = root->get_size();
+	root->set_size(Size2i(1000, 600));
+	SQLiteTableEditor *editor = memnew(SQLiteTableEditor);
+	root->add_child(editor);
+	editor->set_size(Size2(800, 300));
+	editor->set_table(_read_table("CREATE TABLE swords (id INTEGER PRIMARY KEY, shop_id INTEGER REFERENCES shops(id), price REAL);"));
+	SceneTree::get_singleton()->process(0);
+	Tree *tree = Object::cast_to<Tree>(editor->find_children("*", "Tree", true, false)[0]);
+	REQUIRE(tree);
+	TreeItem *item = tree->get_root()->get_child(1);
+	REQUIRE(item->get_text(1) == "shop_id");
+	Window *menu = nullptr;
+	Window *references = nullptr;
+	for (int i = 0; i < editor->get_child_count(); i++) {
+		menu = menu ? menu : Object::cast_to<PopupMenu>(editor->get_child(i));
+		references = references ? references : Object::cast_to<PopupPanel>(editor->get_child(i));
+	}
+	REQUIRE(menu);
+	REQUIRE(references);
+	for (const int column : { 2, 5, 6 }) { // Data Type, Key, References.
+		Window *popup = column == 6 ? references : menu;
+		// The upper left corner of the same cell in the next row.
+		const Rect2 next_cell = tree->get_item_rect(item->get_next(), column);
+		const Vector2i below = tree->get_screen_position() + next_cell.position;
+		for (const bool mouse : { true, false }) {
+			CAPTURE(column);
+			CAPTURE(mouse);
+			if (mouse) {
+				const Point2 center = tree->get_global_position() + tree->get_item_rect(item, column).get_center();
+				SEND_GUI_MOUSE_BUTTON_EVENT(center, MouseButton::LEFT, MouseButtonMask::LEFT, Key::NONE);
+				SEND_GUI_MOUSE_BUTTON_RELEASED_EVENT(center, MouseButton::LEFT, MouseButtonMask::NONE, Key::NONE);
+			} else {
+				item->select(column);
+				tree->edit_selected();
+			}
+			REQUIRE(popup->is_visible());
+			if (column == 6) {
+				// Wider than its cell: the right edges are the same, the list does not leave the column list.
+				const int right = popup->get_position().x + popup->get_size().width;
+				CHECK(popup->get_size().width > next_cell.size.width);
+				CHECK(right <= int(tree->get_screen_position().x + tree->get_size().width));
+				CHECK(popup->get_position() == Vector2i(below.x + int(next_cell.size.width) - popup->get_size().width, below.y));
+			} else {
+				CHECK(popup->get_position() == below);
+			}
+			popup->hide();
+			SceneTree::get_singleton()->process(0);
+		}
+	}
+	memdelete(editor);
+	root->set_size(old_root_size);
+}
+
+TEST_CASE("[SceneTree][Editor][SQLiteDatabaseDock] New Table: the list of References keeps no space for a scroll bar, a long name keeps its width (REQ-5, #3026)") {
+	Window *root = SceneTree::get_singleton()->get_root();
+	const Size2i old_root_size = root->get_size();
+	root->set_size(Size2i(1000, 600));
+	SQLiteTableEditor *editor = memnew(SQLiteTableEditor);
+	root->add_child(editor);
+	editor->set_size(Size2(800, 300));
+	Tree *tree = Object::cast_to<Tree>(editor->find_children("*", "Tree", true, false)[0]);
+	REQUIRE(tree);
+	Window *popup = nullptr;
+	for (int i = 0; i < editor->get_child_count(); i++) {
+		popup = popup ? popup : Object::cast_to<PopupPanel>(editor->get_child(i));
+	}
+	REQUIRE(popup);
+	Tree *list = Object::cast_to<Tree>(popup->get_child(0, false));
+	REQUIRE(list);
+	int bar_height = 0;
+	for (int i = 0; i < list->get_child_count(true); i++) {
+		const HScrollBar *bar = Object::cast_to<HScrollBar>(list->get_child(i, true));
+		bar_height = bar ? int(bar->get_combined_minimum_size().height) : bar_height;
+	}
+	REQUIRE(bar_height > 0);
+
+	int width = 0;
+	for (const String &name : { String("swords"), String("a_long_name_").repeat(40) }) {
+		editor->set_table(_read_table(vformat("CREATE TABLE %s (id INTEGER PRIMARY KEY, shop_id INTEGER REFERENCES shops(id));", name)));
+		SceneTree::get_singleton()->process(0);
+		tree->get_root()->get_child(1)->select(6);
+		tree->edit_selected();
+		REQUIRE(popup->is_visible());
+		REQUIRE(list->get_root()->get_child_count() == 1);
+		TreeItem *target = list->get_root()->get_child(0);
+		CHECK(target->get_text(0) == name + ".id"); // Whole, also in its tooltip: only the drawn text is cut.
+		const Rect2 row = list->get_item_rect(target);
+		const int above = list->get_position().y + row.position.y;
+		const int below = popup->get_size().height - list->get_position().y - row.get_end().y;
+		CHECK_MESSAGE(below - above < bar_height, "Above the first target: ", above, ", below the last: ", below);
+		width = width == 0 ? popup->get_size().width : width;
+		CHECK(popup->get_size().width == width);
+		CHECK(popup->get_position().x + popup->get_size().width <= int(tree->get_screen_position().x + tree->get_size().width));
+		popup->hide();
+		SceneTree::get_singleton()->process(0);
+	}
+	memdelete(editor);
+	root->set_size(old_root_size);
 }
 
 } // namespace TestSQLiteDatabaseDock

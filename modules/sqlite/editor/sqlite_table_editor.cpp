@@ -525,6 +525,7 @@ void SQLiteTableEditor::_rebuild_tree() {
 		placeholder->set_metadata(TREE_COLUMN_REMOVE, table.columns.size());
 		placeholder->set_text(TREE_COLUMN_NAME, TTR("new column..."));
 		placeholder->set_editable(TREE_COLUMN_NAME, true);
+		placeholder->set_expand_right(TREE_COLUMN_NAME, true); // Its text runs on over the empty cells: a wider column makes the list scroll.
 		placeholder->set_custom_color(TREE_COLUMN_NAME, style.text_faint);
 		placeholder->set_tooltip_text(TREE_COLUMN_NAME, TTR("Type a name to add a column."));
 		for (int i = 0; i < TREE_COLUMN_MAX; i++) {
@@ -689,13 +690,14 @@ void SQLiteTableEditor::_add_pressed() {
 // ---- The menus ----
 
 void SQLiteTableEditor::_popup_choice(bool p_arrow_clicked) {
-	const TreeItem *item = column_tree->get_edited();
+	TreeItem *item = column_tree->get_edited();
 	ERR_FAIL_NULL(item);
 	choice_index = item->get_metadata(TREE_COLUMN_REMOVE);
 	choice_column = column_tree->get_edited_column();
 	ERR_FAIL_INDEX(choice_index, table.columns.size());
-	const Rect2 cell = column_tree->get_custom_popup_rect();
-	const Vector2i position = column_tree->get_screen_position() + cell.position - column_tree->get_global_position() + Vector2(0, cell.size.height);
+	// Not `get_custom_popup_rect()`: after a click with the mouse it lies one row lower than after a key.
+	const Rect2 cell = column_tree->get_item_rect(item, choice_column);
+	const Vector2i position = column_tree->get_screen_position() + cell.position + Vector2(0, cell.size.height);
 	if (choice_column == TREE_COLUMN_REFERENCES) {
 		_popup_references(position, cell.size.width);
 		return;
@@ -762,7 +764,12 @@ void SQLiteTableEditor::_popup_references(const Vector2i &p_position, int p_widt
 	reference_list->set_v_scroll_enabled(is_long);
 	reference_list->set_custom_minimum_size(Size2(MAX(p_width, int(222 * EDSCALE)), is_long ? 320 * EDSCALE : 0));
 	reference_popup->reset_size();
-	reference_popup->set_position(p_position);
+	Vector2i position = p_position;
+	if (!is_layout_rtl()) {
+		// Wider than its cell, the last one of the row: it grows to the left and stays inside the window.
+		position.x -= MAX(0, reference_popup->get_size().width - p_width);
+	}
+	reference_popup->set_position(position);
 	reference_popup->popup();
 	reference_list->grab_focus();
 }
@@ -894,6 +901,7 @@ SQLiteTableEditor::SQLiteTableEditor() {
 	reference_list->set_columns(2);
 	reference_list->set_hide_root(true);
 	reference_list->set_select_mode(Tree::SELECT_ROW);
+	reference_list->set_h_scroll_enabled(false); // Its bar would keep an empty space below the last target. A long name ends with "…".
 	reference_list->connect("item_activated", callable_mp(this, &SQLiteTableEditor::_reference_picked));
 	reference_list->connect("item_mouse_selected", callable_mp(this, &SQLiteTableEditor::_reference_clicked));
 	reference_popup->add_child(reference_list);
