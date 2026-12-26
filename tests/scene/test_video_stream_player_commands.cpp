@@ -485,6 +485,10 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoCommand] REQ-8: A playlist
 		errors.texts.clear();
 		CHECK_FALSE(empty.node->is_playing());
 	}
+	for (const VideoCommand::Command command : { VideoCommand::COMMAND_PLAY, VideoCommand::COMMAND_TOGGLE }) {
+		CHECK(empty.run(command) == ERR_UNAVAILABLE);
+		CHECK(errors.take() == vformat("'%s' needs a film in the playlist of the player 'TV'.", VideoCommand::get_command_label(command)));
+	}
 }
 
 TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoCommand] REQ-9: Seek jumps in the film that plays") {

@@ -1757,11 +1757,6 @@ static Ref<T> _load_for_command(const String &p_path) {
 	return loaded;
 }
 
-// A handler of a signal may free the player. Ask after every call that can emit one.
-static bool _is_freed(ObjectID p_player_id) {
-	return ObjectDB::get_instance(p_player_id) == nullptr;
-}
-
 Error VideoStreamPlayer::execute(const Ref<VideoCommand> &p_command) {
 	ERR_FAIL_COND_V_MSG(p_command.is_null(), ERR_INVALID_PARAMETER, "The video command is null.");
 	const String player_name = get_name();
@@ -1785,6 +1780,9 @@ Error VideoStreamPlayer::execute(const Ref<VideoCommand> &p_command) {
 			const Ref<VideoStream> new_stream = _load_for_command<VideoStream>(path);
 			ERR_FAIL_COND_V_MSG(new_stream.is_null() && !path.is_empty(), ERR_FILE_NOT_FOUND, vformat("'%s' cannot load '%s'. %s", label, path, unchanged));
 			ERR_FAIL_COND_V_MSG(new_stream.is_null() && get_stream().is_null() && !is_playing(), ERR_UNCONFIGURED, vformat("'%s' needs a stream on the player '%s'.", label, player_name));
+			const Ref<VideoStreamPlaylist> playlist = new_stream.is_valid() ? new_stream : get_stream();
+			const bool starts_list = playlist.is_valid() && (new_stream.is_valid() || !is_playing());
+			ERR_FAIL_COND_V_MSG(starts_list && playlist->get_films().is_empty(), ERR_UNAVAILABLE, vformat("'%s' needs a film in the playlist of the player '%s'.", label, player_name));
 			const ObjectID player_id = get_instance_id();
 			if (new_stream.is_valid()) {
 				set_stream(new_stream);
