@@ -72,6 +72,7 @@ public:
 	// Not exposed to users.
 	static bool is_tile_map_data_valid(const Vector<uint8_t> &p_data); // Prints an error if not.
 	const HashMap<Vector2i, TileMapCell> &get_cells() const { return cells; }
+	const LocalVector<ObjectID> &get_layers() const { return layers; }
 	void add_layer(ObjectID p_layer_id);
 	void remove_layer(ObjectID p_layer_id);
 

@@ -37,6 +37,7 @@
 #include "editor/scene/3d/gizmos/gizmo_3d_helper.h"
 #include "editor/scene/3d/node_3d_editor_plugin.h"
 #include "editor/settings/editor_settings.h"
+#include "scene/3d/physics/collision_object_3d.h"
 #include "scene/3d/physics/collision_shape_3d.h"
 #include "scene/resources/3d/box_shape_3d.h"
 #include "scene/resources/3d/capsule_shape_3d.h"
@@ -312,6 +313,12 @@ void CollisionShape3DGizmoPlugin::redraw(EditorNode3DGizmo *p_gizmo) {
 	}
 
 	if (show_only_when_selected && !p_gizmo->is_selected()) {
+		return;
+	}
+
+	// The chunk that merged it draws the larger box. Selected, the shape still needs its handles.
+	const CollisionObject3D *body = Object::cast_to<CollisionObject3D>(cs->get_parent());
+	if (body && body->has_chunk_hook() && !p_gizmo->is_selected()) {
 		return;
 	}
 

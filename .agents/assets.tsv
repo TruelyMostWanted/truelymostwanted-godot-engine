@@ -1,0 +1,17 @@
+path	kind	made by	source	license
+editor/icons/ColorTokenTheme.svg	picture	ui-ux-designer	made here, after MOCKUP #1268	own (MIT, as the engine)
+editor/icons/ColorTokens.svg	picture	ui-ux-designer	made here, after MOCKUP #1268	own (MIT, as the engine)
+modules/open_street_map/icons/OpenStreetMap.svg	picture	2d-artist	made here	own work, MIT as the engine
+modules/open_street_map/icons/OpenStreetMap2D.svg	picture	2d-artist	made here	own work, MIT as the engine
+scene/theme/icons/toast_info.svg	picture	2d-artist	made here, after MOCKUP #1244	own work, MIT as the engine
+scene/theme/icons/toast_success.svg	picture	2d-artist	made here, after MOCKUP #1244	own work, MIT as the engine
+scene/theme/icons/toast_warning.svg	picture	2d-artist	made here, after MOCKUP #1244	own work, MIT as the engine
+scene/theme/icons/toast_error.svg	picture	2d-artist	made here, after MOCKUP #1244	own work, MIT as the engine
+editor/icons/TexturePath2D.svg	picture	2d-artist	made here, after MOCKUP #1484	own (MIT, as the engine)
+editor/icons/TexturePath3D.svg	picture	2d-artist	made here, after MOCKUP #1484	own (MIT, as the engine)
+editor/icons/AudioSpectrumTexture.svg	picture	ui-ux-designer	made here, in #1993	own (MIT, as the engine)
+editor/icons/CollisionChunk3D.svg	picture	2d-artist	made here: the cube of CollisionShape3D.svg with filled faces (decision row of #961)	own (MIT, as the engine)
+editor/icons/SimulateBackground.svg	picture	ui-ux-designer	made here (#1802)	own (MIT, as the engine)
+editor/icons/AudioStreamTransition.svg	picture	2d-artist	made here (#1863)	own work, MIT as the engine
+editor/icons/AudioStreamTransitionRule.svg	picture	2d-artist	made here (#1863)	own work, MIT as the engine
+editor/icons/AudioStreamTransitions.svg	picture	2d-artist	made here (#1863)	own work, MIT as the engine
