@@ -61,6 +61,8 @@
 		<member name="stacked" type="bool" setter="set_stacked" getter="is_stacked" default="false">
 			If [code]true[/code], the bars at the same x stand on top of each other, the first series next to 0. Values above and below 0 are stacked separately. The automatic range then fits the sums. The tooltip still shows the single value. No input is invalid.
 		</member>
+		<member name="x_axis" type="ChartAxis" setter="set_x_axis" getter="get_x_axis" overrides="AxisChart" />
+		<member name="y_axis" type="ChartAxis" setter="set_y_axis" getter="get_y_axis" overrides="AxisChart" />
 	</members>
 	<theme_items>
 		<theme_item name="marker_color" data_type="color" type="Color" default="Color(0.16862746, 0.16862746, 0.16862746, 1)">

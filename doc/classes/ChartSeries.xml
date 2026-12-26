@@ -93,16 +93,16 @@
 		<member name="automatic_color" type="bool" setter="set_automatic_color" getter="is_automatic_color" default="true">
 			If [code]true[/code], the chart gives the series a color of the theme. If you set [member color], it becomes [code]false[/code] by itself. Setting it back to [code]true[/code] makes [member color] white again. No input is invalid.
 		</member>
-		<member name="color" type="Color" setter="set_color" getter="get_color" default="Color(1, 1, 1, 1)">
+		<member name="color" type="Color" setter="set_color" getter="get_color">
 			Own color of the series. Setting it turns [member automatic_color] off. The inspector shows it only then. No input is invalid.
 		</member>
-		<member name="curve" type="Curve" setter="set_curve" getter="get_curve" default="null">
+		<member name="curve" type="Curve" setter="set_curve" getter="get_curve">
 			A [Curve] that a [LineChart] shows instead of the points, with its own shape. The chart follows its changes. An automatic axis takes the range of the curve: [code]min_domain[/code] to [code]max_domain[/code] and [code]min_value[/code] to [code]max_value[/code]. The points stay in the series, but are not shown. No input is invalid: [code]null[/code] shows the points again.
 		</member>
-		<member name="line_shape" type="int" enum="ChartSeries.LineShape" setter="set_line_shape" getter="get_line_shape" default="0">
+		<member name="line_shape" type="int" setter="set_line_shape" getter="get_line_shape" enum="ChartSeries.LineShape" default="0">
 			How the line of a [LineChart] goes from one point to the next. Not used for a [member curve] and by other kinds. On invalid input: an unknown number gives an error in the console and changes nothing.
 		</member>
-		<member name="marker" type="int" enum="ChartSeries.Marker" setter="set_marker" getter="get_marker" default="0">
+		<member name="marker" type="int" setter="set_marker" getter="get_marker" enum="ChartSeries.Marker" default="0">
 			The sign at each point, inside each bar near its end, or inside a slice. Where points of a line are closer than a marker, only some of them get one. A bar or slice that is too small has none. A [ScatterChart] draws every point. On invalid input: an unknown number gives an error in the console and changes nothing.
 		</member>
 		<member name="max_point_count" type="int" setter="set_max_point_count" getter="get_max_point_count" default="0">

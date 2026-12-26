@@ -97,9 +97,11 @@
 		<member name="values_only" type="bool" setter="set_values_only" getter="is_values_only" default="false">
 			If [code]true[/code], the player moves points only up and down. No adding, no deleting, no moving sideways. Good for one value per day or wave. No input is invalid.
 		</member>
+		<member name="x_axis" type="ChartAxis" setter="set_x_axis" getter="get_x_axis" overrides="AxisChart" />
 		<member name="x_snap" type="float" setter="set_x_snap" getter="get_x_snap" default="0.0">
 			Step of x while the player moves or adds a point. [code]0[/code] means no steps. If the next step is behind a neighbor, the point stops at the neighbor. On invalid input: as for [member value_snap].
 		</member>
+		<member name="y_axis" type="ChartAxis" setter="set_y_axis" getter="get_y_axis" overrides="AxisChart" />
 	</members>
 	<signals>
 		<signal name="edit_ended">

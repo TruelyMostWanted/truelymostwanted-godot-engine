@@ -47,7 +47,7 @@
 		</method>
 	</methods>
 	<members>
-		<member name="coordinate_anchor" type="int" enum="Corner" setter="set_coordinate_anchor" getter="get_coordinate_anchor" default="3">
+		<member name="coordinate_anchor" type="int" setter="set_coordinate_anchor" getter="get_coordinate_anchor" enum="Corner" default="3">
 			The corner in which both axes start, one of the four values of [enum @GlobalScope.Corner]. With a corner on the right, x runs to the left. With a corner at the top, values grow downwards, and so do bars. The default [code]3[/code] is [constant @GlobalScope.CORNER_BOTTOM_LEFT]. On invalid input: an unknown number gives an error in the console and changes nothing.
 		</member>
 		<member name="x_axis" type="ChartAxis" setter="set_x_axis" getter="get_x_axis">

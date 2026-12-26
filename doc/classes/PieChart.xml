@@ -73,7 +73,7 @@
 		<member name="prefix" type="String" setter="set_prefix" getter="get_prefix" default="&quot;&quot;">
 			Text before every value, such as [code]"$"[/code]. No input is invalid.
 		</member>
-		<member name="slice_label" type="int" enum="PieChart.SliceLabel" setter="set_slice_label" getter="get_slice_label" default="1">
+		<member name="slice_label" type="int" setter="set_slice_label" getter="get_slice_label" enum="PieChart.SliceLabel" default="1">
 			What stands beside each slice. On invalid input: an unknown number gives an error in the console and changes nothing.
 		</member>
 		<member name="start_angle_degrees" type="float" setter="set_start_angle_degrees" getter="get_start_angle_degrees" default="0.0">

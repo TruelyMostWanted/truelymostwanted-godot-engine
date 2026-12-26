@@ -44,7 +44,7 @@
 		<member name="grid_visible" type="bool" setter="set_grid_visible" getter="is_grid_visible" default="true">
 			Shows the grid lines of this axis. No input is invalid.
 		</member>
-		<member name="label_callback" type="Callable" setter="set_label_callback" getter="get_label_callback" default="Callable()">
+		<member name="label_callback" type="Callable" setter="set_label_callback" getter="get_label_callback">
 			A function that gets the number of a label and returns its text. It also writes this number in the tooltip. [member prefix] and [member suffix] are not added then. Not saved, and not in the inspector. On invalid input: if it returns no text, the result is turned into text. If it cannot be called, the label shows the number, with one error in the console.
 		</member>
 		<member name="labels_visible" type="bool" setter="set_labels_visible" getter="are_labels_visible" default="true">
