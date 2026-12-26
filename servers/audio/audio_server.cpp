@@ -893,6 +893,7 @@ void AudioServer::add_bus(int p_at_pos) {
 		}
 	}
 
+	lock(); // Also for `channel_count`, which the audio thread changes with the output device.
 	Bus *bus = memnew(Bus);
 	bus->channels.resize(channel_count);
 	for (int j = 0; j < channel_count; j++) {
@@ -912,6 +913,7 @@ void AudioServer::add_bus(int p_at_pos) {
 	} else {
 		buses.insert(p_at_pos, bus);
 	}
+	unlock();
 
 	AudioDriver::get_singleton()->add_sample_bus(p_at_pos);
 
@@ -928,6 +930,7 @@ void AudioServer::move_bus(int p_bus, int p_to_pos) {
 		return;
 	}
 
+	lock();
 	Bus *bus = buses[p_bus];
 	buses.remove_at(p_bus);
 
@@ -938,6 +941,7 @@ void AudioServer::move_bus(int p_bus, int p_to_pos) {
 	} else {
 		buses.insert(p_to_pos - 1, bus);
 	}
+	unlock();
 
 	AudioDriver::get_singleton()->move_sample_bus(p_bus, p_to_pos);
 
@@ -1039,7 +1043,9 @@ void AudioServer::set_bus_send(int p_bus, const StringName &p_send) {
 
 	MARK_EDITED
 
+	lock();
 	buses[p_bus]->send = p_send;
+	unlock();
 
 	AudioDriver::get_singleton()->set_sample_bus_send(p_bus, p_send);
 }
@@ -1120,7 +1126,7 @@ float AudioServer::_get_target_direct_gain(const Bus *p_bus) {
 	if (Engine::get_singleton()->is_editor_hint()) {
 		return 1.0f;
 	}
-	switch (p_bus->output.output_mode) {
+	switch (p_bus->output.output_mode.load()) {
 		case AuSE::BUS_OUTPUT_MODE_AUTO:
 			// Volume and distance do not count: out of range of all speakers it is silent.
 			return _is_mixing_bus_speaker(p_bus->name, false) ? 0.0f : 1.0f;
@@ -1135,9 +1141,11 @@ float AudioServer::_get_target_direct_gain(const Bus *p_bus) {
 AudioServer::BusSpeaker *AudioServer::add_bus_speaker(const StringName &p_bus, bool p_positioned, const SpeakerVolumes &p_volumes, AuSE::StereoSide p_stereo_side) {
 	ERR_FAIL_INDEX_V(int(p_stereo_side), AuSE::STEREO_SIDE_RIGHT + 1, nullptr);
 
-	if (p_bus == SceneStringName(Master) && master_output.is_empty()) {
-		lock();
-		_resize_master_output();
+	if (p_bus == SceneStringName(Master)) {
+		lock(); // Also for the question: the audio thread resizes it with the output device.
+		if (master_output.is_empty()) {
+			_resize_master_output();
+		}
 		unlock();
 	}
 
@@ -1313,7 +1321,9 @@ void AudioServer::set_bus_effect_enabled(int p_bus, int p_effect, bool p_enabled
 
 	MARK_EDITED
 
+	lock();
 	buses.write[p_bus]->effects.write[p_effect].enabled = p_enabled;
+	unlock();
 }
 
 bool AudioServer::is_bus_effect_enabled(int p_bus, int p_effect) const {

@@ -94,8 +94,9 @@ private:
 	int mix_size = 0;
 
 	uint32_t buffer_size = 0;
-	uint64_t mix_count = 0;
-	uint64_t mix_frames = 0;
+	// Written by the audio thread, read by the main thread.
+	std::atomic<uint64_t> mix_count = 0;
+	std::atomic<uint64_t> mix_frames = 0;
 #ifdef DEBUG_ENABLED
 	SafeNumeric<uint64_t> prof_time;
 #endif
@@ -119,9 +120,10 @@ private:
 
 	struct Bus {
 		StringName name;
-		bool solo = false;
-		bool mute = false;
-		bool bypass = false;
+		// Atomic, so that the main thread can set them at any time without `lock()`.
+		std::atomic<bool> solo = false;
+		std::atomic<bool> mute = false;
+		std::atomic<bool> bypass = false;
 
 		bool soloed = false;
 
@@ -147,12 +149,12 @@ private:
 		};
 
 		Vector<Effect> effects;
-		float volume_db = 0.0f;
+		std::atomic<float> volume_db = 0.0f; // Atomic for the same reason as `mute`.
 		StringName send;
 		int index_cache = 0;
 
 		struct BusOutput {
-			AuSE::BusOutputMode output_mode = AuSE::BUS_OUTPUT_MODE_AUTO;
+			std::atomic<AuSE::BusOutputMode> output_mode = AuSE::BUS_OUTPUT_MODE_AUTO; // Atomic for the same reason as `mute`.
 			// 1 if the bus is heard directly, else 0. A change is spread over one mix step.
 			float direct_gain = 1.0f;
 		};
