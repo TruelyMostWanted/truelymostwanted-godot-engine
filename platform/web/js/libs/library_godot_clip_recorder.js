@@ -36,7 +36,8 @@ const GodotClipRecorder = {
 	$GodotClipRecorder__deps: ['$GodotAudio', '$GodotConfig', '$GodotRuntime'],
 	$GodotClipRecorder: {
 		PART_MSEC: 250, // At most this much is lost when the game quits during a clip.
-		FIRST_PART_MSEC: 3000, // A stopped clip waits at most this long for its first part.
+		MIN_PARTS: 2, // The first part alone may hold only one or two pictures.
+		MIN_PARTS_MSEC: 3000, // A stopped clip waits at most this long for them.
 
 		// The clip that is recorded or saved. Parts of any other clip are thrown away.
 		session: null,
@@ -85,8 +86,8 @@ const GodotClipRecorder = {
 				output: null,
 				sound: null,
 				timer: 0,
-				stop_timer: 0, // Set while a stopped clip waits for its first part.
-				has_part: false,
+				stop_timer: 0, // Set while a stopped clip waits for its first parts.
+				part_count: 0,
 				failed: false,
 				queue: Promise.resolve(), // Keeps the parts in their order.
 			};
@@ -136,8 +137,8 @@ const GodotClipRecorder = {
 			if (!blob || blob['size'] === 0) {
 				return;
 			}
-			session.has_part = true;
-			if (session.stop_timer) {
+			session.part_count++;
+			if (session.stop_timer && session.part_count >= GodotClipRecorder.MIN_PARTS) {
 				GodotClipRecorder.stop_recorder(session);
 			}
 			session.queue = session.queue.then(() => blob['arrayBuffer']()).then(function (buffer) {
@@ -155,12 +156,13 @@ const GodotClipRecorder = {
 			});
 		},
 
-		// The first clip of a page needs about a second until its first part comes. Stopped before that, it would be empty.
+		// The first clip of a page needs about a second until its first part comes. Stopped before that, it would
+		// be empty. So a clip that is stopped early runs on for a moment.
 		stop: function (session) {
-			if (session.has_part) {
+			if (session.part_count >= GodotClipRecorder.MIN_PARTS) {
 				GodotClipRecorder.stop_recorder(session);
 			} else if (!session.stop_timer) {
-				session.stop_timer = setTimeout(() => GodotClipRecorder.stop_recorder(session), GodotClipRecorder.FIRST_PART_MSEC);
+				session.stop_timer = setTimeout(() => GodotClipRecorder.stop_recorder(session), GodotClipRecorder.MIN_PARTS_MSEC);
 			}
 		},
 
