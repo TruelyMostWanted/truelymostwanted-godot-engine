@@ -78,10 +78,10 @@ TEST_CASE("[TruelyVersion] The label of this build has its stage, its configurat
 	const String godot = vformat(" (Godot %d.%d.%d-%s", GODOT_VERSION_MAJOR, GODOT_VERSION_MINOR, GODOT_VERSION_PATCH, GODOT_VERSION_STATUS);
 	CHECK_MESSAGE(label.contains(godot), label);
 
-	// The pipeline keeps the variable of the build for its tests. A local build has no stage.
+	// The pipeline keeps the variable of the build for its tests. After a local build it is not set any more.
 	const String stage = OS::get_singleton()->get_environment("TRUELY_STAGE");
-	const String start = String("Truely") + TRUELY_VERSION_NUMBER + (stage.is_empty() ? String() : "-" + stage) + " (Godot ";
-	if (!stage.is_empty() || OS::get_singleton()->get_environment("GITHUB_ACTIONS").is_empty()) {
+	if (!stage.is_empty()) {
+		const String start = String("Truely") + TRUELY_VERSION_NUMBER + "-" + stage + " (Godot ";
 		CHECK_MESSAGE(label.begins_with(start), label);
 	}
 }

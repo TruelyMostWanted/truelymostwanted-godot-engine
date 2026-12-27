@@ -171,9 +171,10 @@ The engine shows its version like Godot does, with the stage and the commit: `Tr
 | Beta | `Truely0.4.0-Beta1` | input `stage` of `truely_release.yml`, only with `dry_run` |
 | Release candidate | `Truely0.4.0-RC1` | input `stage` of `truely_release.yml`, only with `dry_run` |
 | Stable (release) | `Truely0.4.0-Stable` | `truely_release.yml` |
-| None: local build, any other run | `Truely0.4.0` | |
+| Local build | `Truely0.4.0-Dev11` | `build.ps1`: the newest development, beta or RC run of the version, or `-Stage` |
+| None: any other run, no answer of GitHub | `Truely0.4.0` | |
 
-The stage reaches the build as `TRUELY_STAGE`. SCons takes it only on GitHub Actions and stops on an unknown value.
+The stage reaches the build as `TRUELY_STAGE`. SCons stops on an unknown value. The commit in the name tells a local build from the one of the pipeline.
 
 - **File:** [`version.txt`](version.txt), SemVer `MAJOR.MINOR.PATCH`, start `0.1.0`. Raise it with `python truely/pipeline_lint.py --set-version <x.y.z>`, which also writes the names of the CI runs.
 - **MINOR** for new features. **PATCH** only for bug fixes. **MAJOR** when the Godot base moves to a new major/minor (4.8 → 4.9) or for incompatible API changes.
