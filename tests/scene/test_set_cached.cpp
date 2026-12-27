@@ -345,7 +345,7 @@ TEST_CASE("[SceneTree][Audio][SetCached] running_load_counts_uncached") {
 	memdelete(player);
 }
 
-TEST_CASE("[SceneTree][ResourceLoader] running_load_is_not_cached_for_scripts") {
+TEST_CASE("[SceneTree][Audio][ResourceLoader] running_load_is_not_cached_for_scripts") {
 	const CacheProject project;
 	CoreBind::ResourceLoader *loader = CoreBind::ResourceLoader::get_singleton();
 	start_slow_load(project, RAIN);
