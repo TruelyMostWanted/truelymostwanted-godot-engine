@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/templates/safe_refcount.h"
 #include "scene/resources/audio/audio_stream.h"
 
 #include <thirdparty/misc/qoa.h>
@@ -58,6 +59,8 @@ class AudioStreamPlaybackWAV : public AudioStreamPlaybackResampled {
 	} qoa;
 
 	int64_t offset = 0;
+	// Truely (#895): `offset` after the last block, for the other threads. The audio thread moves `offset` itself.
+	SafeNumeric<int64_t> reported_offset;
 	int8_t sign = 1;
 	bool active = false;
 	friend class AudioStreamWAV;

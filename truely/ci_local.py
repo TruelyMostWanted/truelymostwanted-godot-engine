@@ -473,6 +473,7 @@ def main() -> int:
     if a.full:
         return full(root, prefix, scons, a.builds.split(","), a.jobs, path_env)
     failed = 0
+    not_compiled = 0  # Changed units without generated headers, or above MAX_UNITS.
     ran = 0  # Configurations with a compile database; none: nothing was checked.
     with tempfile.TemporaryDirectory(prefix="ci-local-") as tmp:
         for config in [c.strip() for c in a.configs.split(",") if c.strip()]:
@@ -497,6 +498,7 @@ def main() -> int:
                     f"{config}: {len(units)} units include the changed headers, compiling the first {MAX_UNITS};"
                     f" {len(units) - MAX_UNITS} not compiled"
                 )
+                not_compiled += len(units) - MAX_UNITS
                 units = units[:MAX_UNITS]
             if not units:
                 note(f"{config}: no changed unit is part of this configuration")
@@ -511,6 +513,7 @@ def main() -> int:
                     continue
                 if re.search(r"\.gen\.(h|inc)'?:? No such file|\.gen\.(h|inc)' file not found", output):
                     note(f"{config}: {unit}: generated headers missing, build the engine once (any compiler)")
+                    not_compiled += 1
                     continue
                 failed += 1
                 print(f"\n=== {config}: {unit} FAILED ===\n" + "\n".join(output.splitlines()[:60]), flush=True)
@@ -521,6 +524,8 @@ def main() -> int:
         return 1
     if not ran:
         return skip("no configuration ran (no compile database)", a.strict)
+    if not_compiled:
+        return skip(f"{not_compiled} unit(s) not compiled, the others passed", a.strict)
     note("passed")
     return 0
 

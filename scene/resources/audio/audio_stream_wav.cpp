@@ -53,6 +53,7 @@ void AudioStreamPlaybackWAV::start(double p_from_pos) {
 		}
 
 		offset = 0;
+		reported_offset.set(offset);
 	} else {
 		seek(p_from_pos);
 	}
@@ -75,7 +76,7 @@ int AudioStreamPlaybackWAV::get_loop_count() const {
 }
 
 double AudioStreamPlaybackWAV::get_playback_position() const {
-	return double(offset) / base->mix_rate;
+	return double(reported_offset.get()) / base->mix_rate;
 }
 
 void AudioStreamPlaybackWAV::seek(double p_time) {
@@ -91,6 +92,7 @@ void AudioStreamPlaybackWAV::seek(double p_time) {
 	}
 
 	offset = int64_t(p_time * base->mix_rate);
+	reported_offset.set(offset);
 }
 
 template <typename Depth, bool is_stereo, bool is_ima_adpcm, bool is_qoa>
@@ -391,6 +393,7 @@ int AudioStreamPlaybackWAV::_mix_internal(AudioFrame *p_buffer, int p_frames) {
 
 		dst_buff += target;
 	}
+	reported_offset.set(offset);
 
 	if (todo) {
 		int mixed_frames = p_frames - todo;

@@ -401,7 +401,9 @@ TEST_CASE("[ScreenshotOverlayServer] REQ-13: Nothing names the player, the compu
 	server->set_text("{project} {version} {engine} {os} {gpu} {cpu} {ram} {renderer} {fps} {physics_frame} {unix}");
 	const String text = server->make_overlay_text();
 	CHECK_FALSE(text.contains_char('{'));
-	CHECK_FALSE(text.contains_char('@'));
+	// The name of a processor may hold one: "Intel(R) Xeon(R) CPU @ 2.30GHz".
+	const String processor = OS::get_singleton()->get_processor_name();
+	CHECK_FALSE((processor.is_empty() ? text : text.replace(processor, String())).contains_char('@'));
 	for (const char *variable : { "USERNAME", "USER", "COMPUTERNAME", "HOSTNAME", "USERPROFILE", "HOME" }) {
 		const String value = OS::get_singleton()->get_environment(variable);
 		if (value.length() >= 4) { // A shorter name can be a part of any word.
