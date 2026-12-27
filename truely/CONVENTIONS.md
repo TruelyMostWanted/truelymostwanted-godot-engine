@@ -185,7 +185,7 @@ Every piece of work has an issue. The plan of a feature stands in its FEATURE is
   - **The symbol alone**, for every type, never the word: `✨ Support large data tables in the editor`, `❌ Fix duplicate keys not shown in the row header`, `📄 Document data tables in the wiki`, `💻 Load tables in the background in the Data Table dock`.
   - The type is the label, the parent is the sub-issue relation.
 - **Children are real sub-issues** of their parent, in working order.
-- **No header line:** the body starts with the first heading of the form. It names neither its type nor its parent. The order of the tasks stands in `## Tasks` of the FEATURE, a wait in Blocked by.
+- **No header line:** the body starts with the first heading of the form. It names neither its type nor its parent. The tasks of a FEATURE are its sub-issues, their order stands in its table "How do we plan it?", a wait is Blocked by.
 - **Release posts** group by label, not by title: ✨ `type: feature` · 📈 `type: enhancement` · 🛠️ `area: editor` · ⚡ `topic: performance` · ⚠️ `flag: breaks-compat`.
 
 ### 3.1 Writing

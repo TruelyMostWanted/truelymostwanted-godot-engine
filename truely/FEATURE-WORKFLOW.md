@@ -24,7 +24,7 @@ The rules for code and issues are in [`CONVENTIONS.md`](CONVENTIONS.md). In shor
 ```
 FEATURE (problem, proposal, acceptance) with RESEARCH, DECISIONS, DOCS, MOCKUP
   └─► DOCS and MOCKUP on Done  (the person, the only approval of the plan)
-        └─► Tasks (CODE, ART, UI/UX, FILES; a small feature has only one), listed in "## Tasks" of the FEATURE
+        └─► Tasks (CODE, ART, UI/UX, FILES; a small feature has only one), the sub-issues of the FEATURE, in the order of its table "How do we plan it?"
               ├─► Feature branch from truely-godot-engine
               ├─► Per task: code, trial compile, one commit on the feature branch
               ├─► After the last task: build of the feature, its few unit tests, its example
@@ -98,7 +98,7 @@ Pushes and merges into other branches start nothing.
 - **Pull requests start no CI.** The run "Feature tests" can be switched on for pull requests into `truely-godot-engine` (`pull_request` in `runner.yml`, commented out). It costs about 75 job minutes and 35 minutes of waiting per run without a cache.
 - **Before a batch is merged,** run `--doctool --headless`. There must be no diff, otherwise "Check for class reference updates" fails (for example because of a `>` in code examples, which must be written as `&gt;`).
 - **Bugs of a feature are fixed on its feature branch,** not in a separate bug branch:
-  - a BUGFIX task at the end of its task list describes it, its fix is one commit on `<nn>-feature-…`,
+  - a BUGFIX task, a sub-issue of the FEATURE, describes it, its fix is one commit on `<nn>-feature-…`,
   - prove it in the common build,
   - merge the same branch into `truely-godot-engine` again.
 - **Fewer fixes:** to make this rare, the common build also checks **before** the merge of a feature what the CI checks and what works locally: `--doctool --headless` without diff, pre-commit hooks, the unit tests of the features.
