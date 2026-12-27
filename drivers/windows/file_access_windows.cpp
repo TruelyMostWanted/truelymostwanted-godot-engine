@@ -425,7 +425,7 @@ void FileAccessWindows::flush() {
 	ERR_FAIL_NULL(f);
 
 	clear_system_error();
-	if (fflush(f) != 0 && ferror(f) && is_specific_errors_enabled()) {
+	if (fflush(f) != 0 && ferror(f)) {
 		check_errors(true);
 	}
 	if (prev_op == WRITE) {

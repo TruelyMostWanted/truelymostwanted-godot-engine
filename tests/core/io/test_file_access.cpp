@@ -32,6 +32,7 @@
 
 TEST_FORCE_LINK(test_file_access)
 
+#include "core/io/config_file.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_saver.h"
@@ -466,6 +467,29 @@ TEST_CASE("[FileAccess] A full disk names the cause") {
 			}
 			DirAccess::remove_absolute(resource_path);
 		}
+	}
+
+	SUBCASE("Save a small ConfigFile that stays in the buffer") {
+		{
+			SpecificErrors specific_errors(true);
+			Ref<FileAccess> f = FileAccess::open(path, FileAccess::WRITE);
+			REQUIRE(f.is_valid());
+			for (int i = 0; i < 8192 && f->get_error() == OK; i++) {
+				f->store_buffer(data.ptr(), 1024);
+				f->flush();
+			}
+			REQUIRE(f->get_error() == ERR_FILE_DISK_FULL);
+		}
+		ConfigFile config;
+		config.set_value("player", "name", String("a").repeat(2000));
+		const String config_path = folder.path_join("full_disk.cfg");
+		for (const bool enabled : { true, false }) {
+			SpecificErrors specific_errors(enabled);
+			const Error expected = enabled ? ERR_FILE_DISK_FULL : ERR_FILE_CANT_WRITE;
+			CHECK(config.save(config_path) == expected);
+			CHECK(config.save_encrypted_pass(config_path, "password") == expected);
+		}
+		DirAccess::remove_absolute(config_path);
 	}
 
 	if (FileAccess::exists(path)) {

@@ -258,12 +258,12 @@ bool FileAccessFilesystemJAndroid::store_buffer(const uint8_t *p_src, uint64_t p
 }
 
 Error FileAccessFilesystemJAndroid::get_error() const {
-	if (_file_get_error && is_open() && is_specific_errors_enabled()) {
+	if (_file_get_error && is_open()) {
 		JNIEnv *env = get_jni_env();
 		ERR_FAIL_NULL_V(env, FAILED);
 		const Error write_error = static_cast<Error>(env->CallIntMethod(file_access_handler, _file_get_error, id));
 		if (write_error != OK) {
-			return write_error;
+			return pick_specific_error(write_error, ERR_FILE_CANT_WRITE);
 		}
 	}
 	if (eof_reached()) {

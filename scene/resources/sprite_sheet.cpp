@@ -1350,7 +1350,7 @@ Error SpriteSheet::save_to_file(const String &p_path) const {
 	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE, &err);
 	ERR_FAIL_COND_V_MSG(file.is_null(), err != OK ? err : ERR_CANT_OPEN, vformat("SpriteSheet: cannot write \"%s\".", p_path));
 	file->store_string(text);
-	return OK;
+	return file->get_write_error(ERR_FILE_CANT_WRITE);
 }
 
 /////////////////////////////////////////////////////////////////////////////
