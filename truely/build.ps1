@@ -43,7 +43,7 @@ try {
     # Without a run, `gh` or a connection it has no stage. The commit in the name tells the builds apart.
     if (-not $Stage -and (Get-Command gh -ErrorAction SilentlyContinue)) {
         $version = (Get-Content (Join-Path $PSScriptRoot 'version.txt') -TotalCount 1).Trim()
-        $pattern = "^Truely$([regex]::Escape($version))-(?:(Dev[1-9]\d*)\b|ReleaseDryRun \(((?:Beta|RC)[1-9]\d*)\b)"
+        $pattern = "^Truely$([regex]::Escape($version))-(?:(Dev[1-9]\d*)\b|Release(?:DryRun)? \(((?:Beta|RC)[1-9]\d*)\b)"
         try {
             $names = gh api 'repos/TruelyMostWanted/truelymostwanted-godot-engine/actions/runs?event=workflow_dispatch&per_page=100' --jq '.workflow_runs[].display_title' 2>$null
             foreach ($name in $names) {

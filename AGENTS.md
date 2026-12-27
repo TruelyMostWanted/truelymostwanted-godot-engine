@@ -54,13 +54,14 @@ From-to per build, counted in merged pull requests since the build before it:
 
 | Stage | Features | Enhancements | Bugfixes | Not before | Builds per version |
 |---|---|---|---|---|---|
-| Dev | 0-15 | 0-30 | 0-100 | 8 features or 40 changes are merged | 3-6 |
+| Dev | 0-15 | 0-30 | 0-100 | 8 features or 40 changes are merged | up to 9 |
 | Beta 1 | 0-3, only leftovers | 0-15 | 0-100 | all features of the version are merged | 1 |
-| Beta 2 and later | 0 | 0-5, only small ones | 0-50 | 10 bugfixes or one serious fault repaired | 1-4 |
-| RC | 0 | 0 | 0-15 | no serious fault is open | 1-3 |
+| Beta 2 and later | 0 | 0-5, only small ones | 0-50 | 10 bugfixes or one serious fault repaired | up to 5, so 6 betas at most |
+| RC | 0 | 0 | 0-15 | no serious fault is open | up to 3 |
 | Stable | 0 | 0 | 0-3 | the last RC has no serious fault | 1 |
 
 - **Least:** below "Not before" there is no new build, only on the word of the person.
 - **Most:** one limit is reached: the build is due, the rest goes into the next one.
+- **Highest number:** Dev9, Beta6, RC3, then stable. Only the person can say otherwise.
 - **Repair of a red run:** no new number, only the red jobs run again; where that is not possible for a new commit, the whole run.
 - **Feature stop:** a feature that is not merged at Beta 1 goes into the next version, only the person can say otherwise.

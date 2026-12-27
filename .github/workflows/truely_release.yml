@@ -12,12 +12,13 @@ name: 📦 Truely Release
 # (fast-forwarded from truely-godot-engine by truely/release.ps1), built from the exact commit that
 # run tested, but only if files other than Markdown and .agents/ changed since the last release tag
 # (truely-<truely>-*, truely-v* or the older truely-godot*). By hand (workflow_dispatch) it always releases the selected
-# commit (or `ref`). `dry_run` builds and packs only: it uploads the release files as the artifact
+# commit (or `ref`), with `stage` = Beta<N> or RC<N> as a pre-release. `dry_run` builds and packs only: it uploads the release files as the artifact
 # "truely-release-files" and publishes nothing, also on feature branches; truely_release_update.yml
 # can publish such a run later (e.g. new files for an existing post, without a new tag).
 # Names: Truely<truely>-Godot<godot>-<Status>_<hash>_<platform>-<arch>[_dotnet] (Status as Godot writes it, none for stable),
 # tag truely-<truely>-godot<godot>-<status>, e.g. Truely0.3.1-Godot4.8-RC3_f031fd0_windows-x86_64.zip and
-# tag truely-0.3.1-godot4.8-rc3. Older tags truely-v* and truely-godot* are still found.
+# tag truely-0.3.1-godot4.8-rc3. A beta or RC of ours stands behind our version: Truely0.4.0-Beta1-Godot4.8_...,
+# tag truely-0.4.0-beta1-godot4.8. Older tags truely-v* and truely-godot* are still found.
 # The Truely version (SemVer) comes from truely/version.txt, the status of the Godot base (e.g. beta5)
 # from truely/godot-status.txt. A tag that already exists on another commit stops the release: raise
 # truely/version.txt first. Releases before #265 keep their names (Truely_Godot..., truely-godot...).
@@ -50,7 +51,7 @@ on:
         type: string
         default: ""
       stage:
-        description: Stage that the engine shows - Stable, Beta<N> or RC<N>. Beta and RC only with `dry_run`
+        description: Stage of our version - Stable, Beta<N> or RC<N>. Beta and RC become a pre-release with a tag of their own
         type: string
         default: Stable
 
@@ -106,17 +107,10 @@ jobs:
       tag: ${{ steps.names.outputs.tag }}
       title: ${{ steps.names.outputs.title }}
     steps:
-      # Tag and title of a release have no stage, so a published beta would take the tag of the stable release.
       - name: Check the stage
-        env:
-          DRY_RUN: ${{ inputs.dry_run || false }}
         run: |
           if ! [[ "$TRUELY_STAGE" =~ ^(Stable|(Beta|RC)[1-9][0-9]*)$ ]]; then
             echo "::error::The stage must be Stable, Beta<N> or RC<N>."
-            exit 1
-          fi
-          if [ "$TRUELY_STAGE" != "Stable" ] && [ "$DRY_RUN" != "true" ]; then
-            echo "::error::Beta and RC have no tag of their own yet. Use them only with dry_run."
             exit 1
           fi
 
@@ -140,13 +134,15 @@ jobs:
       - name: Check for changes since the last release
         id: check
         run: |
+          # A stable release does not count its own betas and release candidates: they may be on the same commit.
+          stages='^truely-[0-9.]+-(beta|rc)[0-9]+-godot'
           prev=""
-          for t in $(git tag --merged "$SHA" --sort=-committerdate --list 'truely-[0-9]*' 'truely-v*' 'truely-godot*'); do
+          for t in $(git tag --merged "$SHA" --sort=-committerdate --list 'truely-[0-9]*' 'truely-v*' 'truely-godot*' | grep -vE "$stages"); do
             if [ "$(git rev-parse "$t^{commit}")" != "$SHA" ]; then prev="$t"; break; fi
           done
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             release=true
-          elif [ -n "$(git tag --points-at "$SHA" --list 'truely-[0-9]*' 'truely-v*' 'truely-godot*')" ]; then
+          elif git tag --points-at "$SHA" --list 'truely-[0-9]*' 'truely-v*' 'truely-godot*' | grep -qvE "$stages"; then
             echo "$SHA is already released."
             release=false
           elif [ -z "$prev" ]; then
@@ -189,13 +185,16 @@ jobs:
               shown = status
           dash = f"-{shown}" if shown else ""
           lower = f"-{status}" if shown else ""
+          # Our own stage: Beta1 -> truely-0.4.0-beta1-godot4.8, stable has none.
+          stage = os.environ["TRUELY_STAGE"]
+          ours = "" if stage == "Stable" else f"-{stage}"
           out = {
               "status": status,
               "truely": truely,
               "config": f"{number}.{status}",
-              "name": f"Truely{truely}-Godot{number}{dash}_{sha}",
-              "tag": f"truely-{truely}-godot{number}{lower}",
-              "title": f"Truely {truely} (Godot {number}{' ' + shown if shown else ''}, {sha})",
+              "name": f"Truely{truely}{ours}-Godot{number}{dash}_{sha}",
+              "tag": f"truely-{truely}{ours.lower()}-godot{number}{lower}",
+              "title": f"Truely {truely}{ours.replace('-', ' ')} (Godot {number}{' ' + shown if shown else ''}, {sha})",
           }
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
               for key, value in out.items():
@@ -817,7 +816,7 @@ jobs:
         run: |
           # Only stable releases become "Latest"; everything else is a pre-release.
           flags=(--prerelease --latest=false)
-          if [ "$(tr -d '[:space:]' < truely/godot-status.txt)" = "stable" ]; then flags=(--latest); fi
+          if [ "$TRUELY_STAGE" = "Stable" ] && [ "$(tr -d '[:space:]' < truely/godot-status.txt)" = "stable" ]; then flags=(--latest); fi
           if [ "${{ inputs.draft }}" = "true" ]; then flags+=(--draft); fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             # The release post already exists (e.g. an older post moved to this tag with
