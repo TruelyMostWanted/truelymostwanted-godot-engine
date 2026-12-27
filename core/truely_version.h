@@ -56,5 +56,5 @@
 String truely_version_format(const String &p_stage, const String &p_module_config, const String &p_hash);
 
 // The version of this build, for every place that shows it. The stage (Dev<N>, Beta<N>, RC<N> or Stable) comes from
-// the environment variable TRUELY_STAGE at build time; a local build has none.
+// the environment variable TRUELY_STAGE at build time. For a local build truely/build.ps1 sets it.
 String truely_version_label();
