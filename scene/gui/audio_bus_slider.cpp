@@ -115,6 +115,7 @@ void AudioBusSliderImpl::enter_tree() {
 	connected = true;
 	update_range();
 	refresh();
+	_find_zero_mute();
 }
 
 void AudioBusSliderImpl::exit_tree() {
@@ -129,6 +130,18 @@ void AudioBusSliderImpl::exit_tree() {
 	AudioBusSettingsServer *server = AudioBusSettingsServer::get_singleton();
 	if (server != nullptr && server->is_connected(SNAME("bus_volume_changed"), refresh_callable.unbind(2))) {
 		server->disconnect(SNAME("bus_volume_changed"), refresh_callable.unbind(2));
+	}
+}
+
+void AudioBusSliderImpl::_find_zero_mute() {
+	// After a restart, or in a menu opened again, nobody remembers who muted the bus. Muted at zero counts as muted by the slider.
+	AudioServer *audio_server = AudioServer::get_singleton();
+	if (!mute_on_zero || !connected || audio_server == nullptr || Engine::get_singleton()->is_editor_hint()) {
+		return;
+	}
+	const int bus = audio_server->get_bus_index(bus_name);
+	if (bus >= 0 && slider->get_value() <= slider->get_min() && read_bus_mute(bus_name, bus, store)) {
+		zero_muted = true;
 	}
 }
 
@@ -187,6 +200,7 @@ void AudioBusSliderImpl::set_bus_name(const StringName &p_name) {
 	bus_name = p_name;
 	zero_muted = false;
 	refresh();
+	_find_zero_mute();
 	slider->update_configuration_warnings();
 }
 
@@ -204,10 +218,12 @@ void AudioBusSliderImpl::set_store(bool p_store) {
 }
 
 void AudioBusSliderImpl::set_mute_on_zero(bool p_enabled) {
-	mute_on_zero = p_enabled;
-	if (!p_enabled) {
-		zero_muted = false;
+	if (mute_on_zero == p_enabled) {
+		return;
 	}
+	mute_on_zero = p_enabled;
+	zero_muted = false;
+	_find_zero_mute();
 }
 
 void AudioBusSliderImpl::toggle_mute() {

@@ -51,10 +51,11 @@ private:
 	DisplayMode display_mode = DISPLAY_LINEAR;
 	bool store = true;
 	bool mute_on_zero = false;
-	bool zero_muted = false; // The bus was muted by this slider reaching zero.
+	bool zero_muted = false; // The bus was muted by a slider reaching zero: this one, or one before a restart.
 	bool applying = false;
 	bool connected = false;
 
+	void _find_zero_mute();
 	static bool _use_store(const StringName &p_bus_name, bool p_store, bool p_mute);
 
 public:
