@@ -39,9 +39,13 @@ TEST_FORCE_LINK(test_screenshot_server)
 #include "core/object/callable_mp.h"
 #include "scene/main/screenshot_overlay_server.h"
 #include "scene/main/screenshot_server.h"
+#include "tests/scene/test_screenshot_overlay_tools.h"
 #include "tests/test_utils.h"
 
 namespace TestScreenshotServer {
+
+using TestScreenshotOverlay::has_text_server;
+using TestScreenshotOverlay::MessageRecorder;
 
 TEST_CASE("[ScreenshotServer] Singleton and settings") {
 	CHECK(ScreenshotServer::get_singleton() != nullptr);
@@ -171,6 +175,18 @@ public:
 		}
 		return path;
 	}
+	// For a picture that gets lines. Without a text server, there is one message instead, and the picture is saved anyway.
+	String save_with_lines(const Ref<Image> &p_image, double p_unix_time) {
+		if (has_text_server()) {
+			return save(p_image, p_unix_time);
+		}
+		MessageRecorder recorder;
+		ERR_PRINT_OFF;
+		const String path = save(p_image, p_unix_time);
+		ERR_PRINT_ON;
+		CHECK_MESSAGE(recorder.has_only_text_server_message(), recorder.messages);
+		return path;
+	}
 	~ScopedOverlay() {
 		for (const String &path : paths) {
 			DirAccess::remove_absolute(path);
@@ -206,12 +222,16 @@ TEST_CASE("[ScreenshotServer] REQ-1 and REQ-8: Only a picture that is taken gets
 	const Callable keep = callable_mp_static(&_keep_saved_image);
 	server->connect("screenshot_saved", keep);
 	const Ref<Image> image = clean->duplicate();
-	const String path = overlay.save(image, 1793862189.0425);
+	const String path = overlay.save_with_lines(image, 1793862189.0425);
 	server->disconnect("screenshot_saved", keep);
 	REQUIRE(!path.is_empty());
 	const Ref<Image> loaded = Image::load_from_file(path);
 	REQUIRE(loaded.is_valid());
-	CHECK(loaded->get_data() != clean->get_data());
+	if (has_text_server()) {
+		CHECK(loaded->get_data() != clean->get_data());
+	} else {
+		CHECK_MESSAGE(loaded->get_data() == clean->get_data(), "The picture stays as it was.");
+	}
 	CHECK_MESSAGE(saved_image == image, "The signal has the picture with the lines.");
 	CHECK(saved_image->get_data() == loaded->get_data());
 	saved_image.unref();
@@ -234,13 +254,15 @@ TEST_CASE("[ScreenshotServer] REQ-15: Picture and file name show the same time")
 	}
 	ScopedOverlay overlay("{unix} {second} {millisecond}");
 	const double unix_time = 1793862189.0425;
-	const String path = overlay.save(_make_picture(320, 180), unix_time);
+	const String path = overlay.save_with_lines(_make_picture(320, 180), unix_time);
 	CHECK(path.get_file() == "1793862189 09 042.png");
-	CHECK_MESSAGE(overlay.save(_make_picture(320, 180), unix_time).get_file() == "1793862189 09 042 (2).png", "Nothing is overwritten.");
+	CHECK_MESSAGE(overlay.save_with_lines(_make_picture(320, 180), unix_time).get_file() == "1793862189 09 042 (2).png", "Nothing is overwritten.");
 
 	const Ref<Image> expected = _make_picture(320, 180);
 	ScreenshotOverlayServer::get_singleton()->set_text("1793862189 09 042");
-	REQUIRE(ScreenshotOverlayServer::get_singleton()->draw_overlay(expected) == OK);
+	if (has_text_server()) { // Otherwise the saved picture has no lines.
+		REQUIRE(ScreenshotOverlayServer::get_singleton()->draw_overlay(expected) == OK);
+	}
 	CHECK(Image::load_from_file(path)->get_data() == expected->get_data());
 }
 
@@ -254,13 +276,17 @@ TEST_CASE("[ScreenshotServer] REQ-19 and REQ-20: Lines in every format, a pictur
 			continue;
 		}
 		ProjectSettings::get_singleton()->set_setting("display/screenshots/format", format);
-		const String path = overlay.save(_make_picture(320, 180), 1793862189.0);
+		const String path = overlay.save_with_lines(_make_picture(320, 180), 1793862189.0);
 		REQUIRE_MESSAGE(!path.is_empty(), format);
 		CHECK(path.get_extension() == format);
 		const Ref<Image> loaded = Image::load_from_file(path);
 		REQUIRE(loaded.is_valid());
 		CHECK(loaded->get_size() == Size2i(320, 180));
-		CHECK_MESSAGE(loaded->get_pixel(6, 180 - 6).b < 0.5f, "The box is dark.");
+		if (has_text_server()) {
+			CHECK_MESSAGE(loaded->get_pixel(6, 180 - 6).b < 0.5f, "The box is dark.");
+		} else {
+			CHECK_MESSAGE(loaded->get_pixel(6, 180 - 6).b > 0.9f, "The picture stays as it was.");
+		}
 		CHECK(loaded->get_pixel(300, 10).b > 0.9f);
 
 		ERR_PRINT_OFF; // 64 x 64 is too small for text.
