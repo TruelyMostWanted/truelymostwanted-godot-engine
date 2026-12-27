@@ -113,7 +113,7 @@ python truely/dev-pipeline.py --dry-run                      # name of the next 
 python truely/dev-pipeline.py --out ../../truely-dev-builds  # start, wait, download (folder outside of every repository)
 ```
 
-- One run of `runner.yml` per batch of merged features, with the input `development` (#895). It never starts a release and makes no tag.
+- One run of `runner.yml` when a build of the stage is due ([`AGENTS.md`](../AGENTS.md), Stages of a version), with the input `development` (#895). It never starts a release and makes no tag.
 - **Name:** `Truely0.4.0-Dev1 (#123 #193)`. The artifacts and the folder of the download start with `Truely0.4.0-Dev1`.
 - **To download, kept for 5 days:** editor with .NET for Windows, Linux and macOS, .NET templates for Windows (debug and release), Web template with and without threads. The Android and iOS builds are on the page of the run.
 - **Without a runner:** GitHub cancels a macOS or iOS job that waits 15 minutes. The script says `NOT TESTED`, the run can still be green, and the next run tries it again.

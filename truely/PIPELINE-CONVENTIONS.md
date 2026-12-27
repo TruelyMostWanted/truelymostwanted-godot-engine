@@ -2,7 +2,7 @@
 
 Rules that come from CI (GitHub Actions). Read this before you push C++ code, tests or release changes.
 
-- Locally we build only on Windows with MSVC and .NET. The development pipeline (`truely/dev-pipeline.py`, after every batch) and the full CI also build with GCC, Clang, clang-cl, MinGW, Emscripten (web), the Android NDK and Apple Clang.
+- Locally we build only on Windows with MSVC and .NET. The development pipeline (`truely/dev-pipeline.py`, when a build of the stage is due) and the full CI also build with GCC, Clang, clang-cl, MinGW, Emscripten (web), the Android NDK and Apple Clang.
 - CI uses `dev_mode=yes` (`warnings=extra werror=yes`), SCU, sanitizers and a minimal template. What MSVC accepts can fail there.
 - Every rule below stands for a real CI failure of this fork (issue or commit in brackets).
 
@@ -27,7 +27,7 @@ A task needs the pre-commit hooks, a batch the Windows .NET build. The rest of t
 | **doctool** | `bin/<exe> --headless --doctool .` -> `git status` must be empty | same as the CI step "Check for class reference updates" |
 | **C# glue + assemblies** | `--generate-mono-glue modules/mono/glue`, then `build_assemblies.py` | C# warnings (CS0108, CS1570, ...) |
 | **Pre-release subset** | `gh workflow run runner.yml --ref <branch> -f pre-release=true` | static checks, syntax check and six builds: Linux minimal template, ThreadSanitizer (tests in two parts), clang ASAN+UBSAN, GCC doubles with sanitizers, Windows Template w/ GCC. It never starts a release. Jobs marked `pre-release: true` in `.github/matrix/*.yml`. | |
-| **Development pipeline** | `python truely/dev-pipeline.py --out <folder>` | after every batch: all compilers and platforms, the complete unit suite, the released godot-cpp with a probe extension (`truely/godot-cpp-probe/`), builds to download. Jobs: every entry of `.github/matrix/*.yml` without `development: false`. | |
+| **Development pipeline** | `python truely/dev-pipeline.py --out <folder>` | when a build of the stage is due ([`AGENTS.md`](../AGENTS.md), Stages of a version): all compilers and platforms, the complete unit suite, the released godot-cpp with a probe extension (`truely/godot-cpp-probe/`), builds to download. Jobs: every entry of `.github/matrix/*.yml` without `development: false`. | |
 | **Feature tests** | `python truely/dev-pipeline.py --ref <branch> --features <N> --feature-tests "*[Tag]*"` | Linux editor with .NET, minimal template, Windows Template w/ GCC (`feature: true`), only the unit tests of the filter. 0 matching test cases are red in the editor (`truely/ci_feature_tests.py`), a warning in the templates. | |
 | **Full CI on the branch** | `gh workflow run runner.yml --ref <branch>` | the jobs of a release, without the release | |
 

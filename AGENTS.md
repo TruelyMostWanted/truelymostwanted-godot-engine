@@ -41,7 +41,26 @@
 - **Task:** no engine build. The commit on the feature branch needs the pre-commit hook and the trial compile only.
 - **Feature:** after its last task it is built once and runs its own few unit tests and its example.
 - **Batch:** eight features (`FEATURE_BATCH_SIZE`) share one local build (Windows, .NET). It runs **only the unit tests and examples of these features**, in C++, GDScript and C#, and plays their edge cases. Green: each feature branch goes into `truely-godot-engine` with a merge commit.
-- **Development pipeline:** after every batch `python truely/dev-pipeline.py --out <folder>` builds and tests all platforms on GitHub Actions and downloads the builds. Only there runs the complete unit suite, always the whole one. Meanwhile the next features go on. A red job is repaired with a small pull request before the next batch, noted as an observation on the pull request of the feature.
+- **Development pipeline:** when a build of the stage is due (section Stages of a version) `python truely/dev-pipeline.py --out <folder>` builds and tests all platforms on GitHub Actions and downloads the builds. Only there runs the complete unit suite, always the whole one. Meanwhile the next features go on. A red job is repaired with a small pull request before the next batch, noted as an observation on the pull request of the feature.
 - **Release:** the full CI runs on pushes to `truely-godot-engine-releases`.
 - **Commits** by an agent end with its `Co-Authored-By:` line. The pre-commit hook (with `truely-pipeline-lint`) must pass. clang-format and lint check each commit, only what it changes, never the whole repository.
 - **Comments** in issues and PRs: first person, no prefixes like "(Owner, date)".
+
+## Stages of a version
+
+**Dev** (development): features still come in, everything may go in. **Beta:** feature stop, only repairs and polish. **RC** (release candidate): "this could be the stable one", only fixes for faults that prevent the release. **Stable:** the last RC when nothing serious turns up.
+
+From-to per build, counted in merged pull requests since the build before it:
+
+| Stage | Features | Enhancements | Bugfixes | Not before | Builds per version |
+|---|---|---|---|---|---|
+| Dev | 0-15 | 0-30 | 0-100 | 8 features or 40 changes are merged | 3-6 |
+| Beta 1 | 0-3, only leftovers | 0-15 | 0-100 | all features of the version are merged | 1 |
+| Beta 2 and later | 0 | 0-5, only small ones | 0-50 | 10 bugfixes or one serious fault repaired | 1-4 |
+| RC | 0 | 0 | 0-15 | no serious fault is open | 1-3 |
+| Stable | 0 | 0 | 0-3 | the last RC has no serious fault | 1 |
+
+- **Least:** below "Not before" there is no new build, only on the word of the person.
+- **Most:** one limit is reached: the build is due, the rest goes into the next one.
+- **Repair of a red run:** no new number, only the red jobs run again; where that is not possible for a new commit, the whole run.
+- **Feature stop:** a feature that is not merged at Beta 1 goes into the next version, only the person can say otherwise.

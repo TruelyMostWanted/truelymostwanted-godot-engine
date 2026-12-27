@@ -75,7 +75,7 @@ git switch -c 03-feature-path-prefix-server
 
 | Run | When | What | Start |
 |---|---|---|---|
-| **Development pipeline** (#895) | after every batch, on `truely-godot-engine` | all compilers and platforms, the complete unit suite, the released godot-cpp, builds to download | `python truely/dev-pipeline.py --out <folder>` |
+| **Development pipeline** (#895) | when a build of the stage is due ([`AGENTS.md`](../AGENTS.md), Stages of a version), on `truely-godot-engine` | all compilers and platforms, the complete unit suite, the released godot-cpp, builds to download | `python truely/dev-pipeline.py --out <folder>` |
 | **Full CI** | release, on `truely-godot-engine-releases` | all jobs, a green run starts the release | `release.ps1` |
 | **Feature tests** (#895) | a platform is in doubt before the merge | Linux editor with .NET, minimal template, MinGW template, only the unit tests of the filter | `python truely/dev-pipeline.py --ref <branch> --features <N> --feature-tests "*[Tag]*"` |
 | **Pre-release subset** (#805) | by hand | the five builds that failed the release CI most often | `gh workflow run runner.yml --ref <branch> -f pre-release=true` |
@@ -85,9 +85,9 @@ Pushes and merges into other branches start nothing.
 **The loop of a batch**
 
 1. `FEATURE_BATCH_SIZE` features are merged into `truely-godot-engine` (8 in this repository).
-2. The development pipeline starts at once. `dev-pipeline.py` waits, prints one line per red job and downloads the builds.
+2. Is a build of the stage due ([`AGENTS.md`](../AGENTS.md), Stages of a version)? Then the development pipeline starts at once. `dev-pipeline.py` waits, prints one line per red job and downloads the builds.
 3. Meanwhile the next features are built locally. Nobody waits for the pipeline.
-4. **A red job is a mistake** of the feature that caused it: an observation on its pull request, no issue. A small pull request from `<nn>-bugfix-<name>` repairs it before the next batch, and the next run gets a new Dev number. A macOS or iOS job without a runner is `NOT TESTED`, not red.
+4. **A red job is a mistake** of the feature that caused it: an observation on its pull request, no issue. A small pull request from `<nn>-bugfix-<name>` repairs it before the next batch. The repair keeps the Dev number; `dev-pipeline.py` still counts it up. A macOS or iOS job without a runner is `NOT TESTED`, not red.
 
 - **Why eight:** a run without a cache takes about as long as the slowest job (99 min on 2026-12-18) plus the wait for macOS runners. Eight features take longer to build than that, so runs do not pile up, and a red job has at most eight suspects. More than 10 make the search long, fewer than 3 let the runs wait for each other.
 - **One run shows all errors:** a red job or check stops no other. Fix all of them together.
@@ -106,7 +106,7 @@ Pushes and merges into other branches start nothing.
 
 ### 2.5 Merging
 
-A task is **one commit** on its feature branch. When the common build is green, the feature branch goes into `truely-godot-engine` with a **merge commit**, so the task commits stay. The development pipeline runs after the batch (2.4).
+A task is **one commit** on its feature branch. When the common build is green, the feature branch goes into `truely-godot-engine` with a **merge commit**, so the task commits stay. The development pipeline runs when a build is due (2.4).
 
 - **An issue without tasks,** for example a BUGFIX, is squashed directly into `truely-godot-engine`.
 - **`Closes #N`** works only for merges into `truely-godot-engine`: task issues are closed by hand or by script.
@@ -288,4 +288,4 @@ Every feature ends with these five checks:
 - [ ] Test build on the current platform done (no errors or warnings)
 - [ ] Every edge case of the Acceptance of the FEATURE played, and the example (`res://<guide>/`) runs with a Mono build, in GDScript and in C#
 
-After that: green common build → merge commit → report → feature branch stays. The development pipeline follows after the batch (2.4).
+After that: green common build → merge commit → report → feature branch stays. The development pipeline follows when a build is due (2.4).
