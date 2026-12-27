@@ -171,11 +171,13 @@ bool ClipRecorderServer::is_drawn_with_hdr_2d(const Viewport *p_viewport) {
 	return RenderingServer::get_singleton()->viewport_is_using_hdr_2d(p_viewport->get_viewport_rid());
 }
 
-// For every picture, because a game can switch HDR while it records.
-void ClipRecorderServer::_update_view_colors(const Viewport *p_viewport) {
+// Right before every picture is drawn, because a game can switch HDR while it records, also in the same frame.
+void ClipRecorderServer::_update_view_colors() {
+	const Viewport *viewport = ObjectDB::get_instance<Viewport>(clip.viewport);
+	ERR_FAIL_NULL(viewport);
 	RenderingServer *rs = RenderingServer::get_singleton();
 	// In Compatibility the colors are those of the screen, also with HDR 2D.
-	const bool is_linear = has_rendering_device() && is_drawn_with_hdr_2d(p_viewport);
+	const bool is_linear = has_rendering_device() && is_drawn_with_hdr_2d(viewport);
 	if (is_linear && !view_material.is_valid()) {
 		view_shader = rs->shader_create_from_code(CLIP_VIEW_SHADER);
 		view_material = rs->material_create();
@@ -196,7 +198,6 @@ void ClipRecorderServer::_create_view(Viewport *p_viewport) {
 	view_item = rs->canvas_item_create();
 	rs->canvas_item_set_parent(view_item, view_canvas);
 	rs->canvas_item_set_default_texture_filter(view_item, RSE::CANVAS_ITEM_TEXTURE_FILTER_LINEAR);
-	_update_view_colors(p_viewport);
 
 	clip.viewport = p_viewport->get_instance_id();
 	p_viewport->connect(SceneStringName(tree_exiting), callable_mp(this, &ClipRecorderServer::_viewport_exiting));
@@ -231,7 +232,6 @@ bool ClipRecorderServer::_update_view() {
 	}
 	const Size2 clip_size = clip.size;
 	const Size2 cut_size = clip_size * MIN(source_size.width / clip_size.width, source_size.height / clip_size.height);
-	_update_view_colors(viewport);
 	RenderingServer *rs = RenderingServer::get_singleton();
 	rs->canvas_item_clear(view_item);
 	rs->canvas_item_add_texture_rect_region(view_item, Rect2(Point2(), clip_size), rs->viewport_get_texture(viewport->get_viewport_rid()), Rect2((source_size - cut_size) / 2, cut_size));
@@ -275,6 +275,7 @@ void ClipRecorderServer::_await_view(bool p_read) {
 
 void ClipRecorderServer::_view_frame_starting() {
 	if (is_view_busy) {
+		_update_view_colors();
 		RenderingServer::get_singleton()->request_frame_drawn_callback(callable_mp(this, &ClipRecorderServer::_view_drawn).bind(clip.id, is_view_read));
 	}
 }
@@ -417,6 +418,7 @@ void ClipRecorderServer::_fetch_last_pictures() {
 				rs->texture_2d_get(rs->viewport_get_texture(view)); // Waits for the graphics card, so those asked for before arrive too.
 			}
 		} else if (!has_picture && _update_view()) {
+			_update_view_colors();
 			rs->draw(false, 0.0);
 			ClipPicture picture;
 			picture.image = rs->texture_2d_get(rs->viewport_get_texture(view));

@@ -166,7 +166,7 @@ private:
 
 	void _create_view(Viewport *p_viewport);
 	void _free_view();
-	void _update_view_colors(const Viewport *p_viewport);
+	void _update_view_colors();
 	bool _update_view();
 	void _request_picture(uint64_t p_time_usec);
 	void _await_view(bool p_read);
