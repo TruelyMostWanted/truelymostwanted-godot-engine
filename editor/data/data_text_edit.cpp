@@ -256,7 +256,7 @@ void DataTextEdit::find_key_value_spans(const String &p_text, const String &p_ke
 				while (from < end && (p_text[from] == ' ' || p_text[from] == '\t')) {
 					from++;
 				}
-				// The value ends before a comment (`#` after a space, outside quotes and brackets) or the line end.
+				// The value ends before a comment (`#` outside quotes and brackets, in YAML after a space) or the line end.
 				int to = from;
 				quote = 0;
 				int depth = 0;
@@ -274,7 +274,7 @@ void DataTextEdit::find_key_value_spans(const String &p_text, const String &p_ke
 						depth++;
 					} else if (c == ']' || c == '}') {
 						depth--;
-					} else if (c == '#' && depth <= 0 && i > from && (p_text[i - 1] == ' ' || p_text[i - 1] == '\t')) {
+					} else if (c == '#' && depth <= 0 && i > from && (p_toml || p_text[i - 1] == ' ' || p_text[i - 1] == '\t')) {
 						break;
 					}
 					if (c != ' ' && c != '\t' && c != '\r') {

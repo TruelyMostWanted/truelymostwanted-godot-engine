@@ -384,6 +384,9 @@ TEST_CASE("[EditorDataDocument] A step on a text changed outside the history is 
 
 TEST_CASE("[EditorDataDocument] Comments a dock edit would drop are counted, quoted # are not") {
 	CHECK(EditorDataDocument::count_comments("# head\nhp = 100 # health\nname = \"a # b\"\n", "TOML") == 2);
+	CHECK(EditorDataDocument::count_comments("path = \"C:\\\\\" # folder\nhp = 100# health\n", "TOML") == 2);
+	CHECK(EditorDataDocument::count_comments("text = \"\"\"\na # b\n\"\"\"\" # note\n", "TOML") == 1);
+	CHECK(EditorDataDocument::count_comments("path: \"C:\\\\\" # folder\n", "YAML") == 1);
 	CHECK(EditorDataDocument::count_comments("# head\nlist:\n  - a # one\nurl: x#y\n", "YML") == 2);
 	CHECK(EditorDataDocument::count_comments("<a><!-- one --><b/><!-- two --></a>", "XML") == 2);
 	CHECK(EditorDataDocument::count_comments("{\"a\": \"#\"}", "json") == 0);

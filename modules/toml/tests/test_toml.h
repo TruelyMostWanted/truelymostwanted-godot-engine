@@ -685,7 +685,7 @@ TEST_CASE("[TOML][EditorDataFormat] A value edit replaces only the value; tables
 TEST_CASE("[TOML][FileDataTable] An edit of the file root that loses the comments sets the notice") {
 	Ref<TOML> toml;
 	toml.instantiate();
-	toml->set_text("# Sample file\ntitle = \"Sample\" # the title\n\n[stats.knight]\nhp = 100\n");
+	toml->set_text("# Sample file\ntitle = \"\"\"\nSample\"\"\" # the title\n\n[stats.knight]\nhp = 100\n");
 	REQUIRE(toml->get_error_message().is_empty());
 	FileDataTable::Location location;
 	location.key = String(); // The file root, as the Tree dock opens it.
@@ -699,9 +699,28 @@ TEST_CASE("[TOML][FileDataTable] An edit of the file root that loses the comment
 	root->get_table()->set_cell(title, value, "PT");
 	root->flush();
 	CHECK(Dictionary(toml->get_data())["title"] == Variant("PT"));
-	// The line of the changed key is written again: its comment is gone, and the dock tells it (finding 5 of #729).
+	// A text over several lines is written again: the comment behind it is gone, and the dock tells it (finding 5 of #729).
 	CHECK_FALSE(toml->get_text().contains("# the title"));
 	CHECK_FALSE(root->get_text_notice().is_empty());
+}
+
+TEST_CASE("[TOML][FileDataTable] An edit of the file root that keeps the comments sets no notice") {
+	Ref<TOML> toml;
+	toml.instantiate();
+	toml->set_text("# Sample file\ntitle = \"Sample\" # the title\n\n[stats.knight]\nhp = 100\n");
+	REQUIRE(toml->get_error_message().is_empty());
+	FileDataTable::Location location;
+	location.key = String(); // The file root, as the Tree dock opens it.
+	Ref<FileDataTable> root = FileDataTable::create(toml, location);
+	REQUIRE(root.is_valid());
+	const int title = root->get_table()->find_row("title");
+	const int value = root->find_column("value");
+	REQUIRE(title >= 0);
+	REQUIRE(value >= 0);
+	root->get_table()->set_cell(title, value, "PT");
+	root->flush();
+	CHECK(toml->get_text() == "# Sample file\ntitle = \"PT\" # the title\n\n[stats.knight]\nhp = 100\n");
+	CHECK(root->get_text_notice().is_empty());
 }
 #endif // TOOLS_ENABLED
 
