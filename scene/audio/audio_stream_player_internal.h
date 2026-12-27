@@ -122,6 +122,7 @@ public:
 
 	float pitch_scale = 1.0;
 	float volume_db = 0.0;
+	bool volume_moving = false; // AudioStreamPlayerServer moves `volume_db`, and the next set_volume_db() ends that.
 	bool autoplay = false;
 	StringName bus;
 	int max_polyphony = 1;
@@ -141,6 +142,7 @@ public:
 
 	void set_stream(Ref<AudioStream> p_stream);
 	bool set_cached_stream(const String &p_path);
+	void set_volume_db(float p_volume_db); // Ends a move of "Set Volume": the last call wins.
 	void set_pitch_scale(float p_pitch_scale);
 	void set_max_polyphony(int p_max_polyphony);
 

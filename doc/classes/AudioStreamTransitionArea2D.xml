@@ -123,7 +123,7 @@
 			The stream that the player changes to. If it plays already, it goes on. Only used by [constant ACTION_CHANGE_STREAM].
 		</member>
 		<member name="enter_changes/{index}/transition" type="AudioStreamTransition" setter="" getter="">
-			How the change sounds. A fade out only uses its [member AudioStreamTransition.fade_out_duration] and its curve. If [code]null[/code], the lists of transitions decide, else the change takes 1 second. Not used by [constant ACTION_RUN_COMMAND].
+			How the change sounds. A fade out only uses its [member AudioStreamTransition.fade_out_duration] and its curve. If [code]null[/code], a change of the stream asks the lists of transitions, else it is a crossfade of 1 second. A fade out never asks the lists, it takes 1 second. Not used by [constant ACTION_RUN_COMMAND].
 		</member>
 		<member name="exit_change_count" type="int" setter="set_exit_change_count" getter="get_exit_change_count" default="0">
 			The number of changes of On Exit. A larger number adds changes with [constant ACTION_FADE_OUT] at the end, a smaller number removes changes from the end. A negative number gives an error and changes nothing.
@@ -141,7 +141,7 @@
 			The stream that the player changes to. If it plays already, it goes on. Only used by [constant ACTION_CHANGE_STREAM].
 		</member>
 		<member name="exit_changes/{index}/transition" type="AudioStreamTransition" setter="" getter="">
-			How the change sounds. A fade out only uses its [member AudioStreamTransition.fade_out_duration] and its curve. If [code]null[/code], the lists of transitions decide, else the change takes 1 second. Not used by [constant ACTION_RUN_COMMAND].
+			How the change sounds. A fade out only uses its [member AudioStreamTransition.fade_out_duration] and its curve. If [code]null[/code], a change of the stream asks the lists of transitions, else it is a crossfade of 1 second. A fade out never asks the lists, it takes 1 second. Not used by [constant ACTION_RUN_COMMAND].
 		</member>
 		<member name="required_bodies" type="int" setter="set_required_bodies" getter="get_required_bodies" default="1">
 			How many bodies must be inside. On Enter starts when the count reaches this number, On Exit when it falls below it again. A value below 1 is stored as 1. Set by a script, it is compared at once.

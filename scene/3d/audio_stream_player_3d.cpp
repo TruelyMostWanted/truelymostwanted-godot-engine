@@ -449,7 +449,7 @@ String AudioStreamPlayer3D::get_subtitle_path() const {
 
 void AudioStreamPlayer3D::set_volume_db(float p_volume) {
 	ERR_FAIL_COND_MSG(Math::is_nan(p_volume), "Volume can't be set to NaN.");
-	internal->volume_db = p_volume;
+	internal->set_volume_db(p_volume);
 }
 
 float AudioStreamPlayer3D::get_volume_db() const {

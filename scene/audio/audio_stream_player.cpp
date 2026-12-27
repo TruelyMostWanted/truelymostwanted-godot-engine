@@ -49,7 +49,7 @@ void AudioStreamPlayer::_notification(int p_what) {
 	} else {
 		internal->notification(p_what);
 		if (internal->volumes_dirty) {
-			set_volume_db(internal->volume_db); // Applies the new fade gains.
+			_apply_volume(); // With the new fade gains.
 		}
 	}
 }
@@ -96,8 +96,11 @@ String AudioStreamPlayer::get_subtitle_path() const {
 
 void AudioStreamPlayer::set_volume_db(float p_volume) {
 	ERR_FAIL_COND_MSG(Math::is_nan(p_volume), "Volume can't be set to NaN.");
-	internal->volume_db = p_volume;
+	internal->set_volume_db(p_volume);
+	_apply_volume();
+}
 
+void AudioStreamPlayer::_apply_volume() {
 	HashMap<StringName, Vector<AudioFrame>> bus_volumes;
 	bus_volumes[internal->bus] = _get_volume_vector();
 	internal->apply_bus_volumes(bus_volumes);

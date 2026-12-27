@@ -64,6 +64,7 @@ private:
 	bool _is_active() const;
 
 	Vector<AudioFrame> _get_volume_vector();
+	void _apply_volume();
 
 protected:
 	void _notification(int p_what);

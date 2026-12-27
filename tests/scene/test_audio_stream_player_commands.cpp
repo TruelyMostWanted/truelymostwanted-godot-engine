@@ -576,6 +576,47 @@ TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] REQ-1: Set Volume from 
 }
 #endif // _3D_DISABLED
 
+template <typename T>
+static void check_volume_by_hand() {
+	SpeakerMixer mixer;
+	T *player = add_player<T>(make_song());
+	SceneTree *tree = SceneTree::get_singleton();
+	const Ref<AudioCommand> volume = make_command(AudioCommand::COMMAND_SET_VOLUME, 1.0f);
+	volume->set_volume_db(-12.0f);
+
+	// The steps of a fade in are not set by hand: the move goes on.
+	player->fade_in(0.5f);
+	CHECK(player->execute(volume) == OK);
+	tree->process(0.25);
+	tree->process(0.25);
+	CHECK(player->get_volume_db() == doctest::Approx(-6.0));
+
+	player->set_volume_db(-3.0f);
+	tree->process(0.25);
+	CHECK(player->get_volume_db() == doctest::Approx(-3.0));
+	tree->process(1.0);
+	CHECK(player->get_volume_db() == doctest::Approx(-3.0));
+
+	// A new move starts from there, and `volume_linear` ends it as well.
+	CHECK(player->execute(volume) == OK);
+	tree->process(0.5);
+	CHECK(player->get_volume_db() == doctest::Approx(-7.5));
+	player->set_volume_linear(1.0f);
+	tree->process(1.0);
+	CHECK(player->get_volume_db() == doctest::Approx(0.0));
+	memdelete(player);
+}
+
+TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] A volume set by hand ends the move of Set Volume") {
+	check_volume_by_hand<AudioStreamPlayer>();
+#ifndef _2D_DISABLED
+	check_volume_by_hand<AudioStreamPlayer2D>();
+#endif // _2D_DISABLED
+#ifndef _3D_DISABLED
+	check_volume_by_hand<AudioStreamPlayer3D>();
+#endif // _3D_DISABLED
+}
+
 TEST_CASE("[SceneTree][Audio][AudioStreamPlayerCommands] REQ-11: A command that works elsewhere names the place and changes nothing") {
 	SpeakerMixer mixer;
 	AudioStreamPlayer *player = add_player<AudioStreamPlayer>(make_song());
