@@ -331,7 +331,8 @@ TEST_CASE("[DataTable][Formats] Columns that differ in case or after a dot keep 
 
 	Ref<DataTableReader> reader;
 	reader.instantiate();
-	REQUIRE(reader->open(path, layout) == OK);
+	// A layout of its own: the table above added its other columns to the first one.
+	REQUIRE(reader->open(path, TestDataTableFiles::layout_from_types(types)) == OK);
 	CHECK_FALSE(reader->read_row().is_empty()); // JSON has the columns of the rows that were read.
 	const TypedArray<DataLayoutColumn> columns = reader->get_columns();
 	REQUIRE(columns.size() == 4);
