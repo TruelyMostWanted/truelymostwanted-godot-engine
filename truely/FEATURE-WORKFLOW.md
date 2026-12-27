@@ -53,7 +53,7 @@ git switch -c 03-feature-path-prefix-server
 ```
 
 - **One branch per feature,** branched off `truely-godot-engine`, never off another feature branch. **A task has no branch of its own:** it is one commit on the feature branch, and the feature has one pull request.
-- **Name:** `<issue-number>-feature-<short-name>`, the number at least two digits: issue #3 → `03-feature-path-prefix-server`, issue #1 → `01-feature-resource-paths-retrieval`, issue #123 → `123-feature-…`. For a bug that belongs to no feature use `…-bug-…`.
+- **Name:** `<issue-number>-feature-<short-name>`, the number at least two digits: issue #3 → `03-feature-path-prefix-server`, issue #1 → `01-feature-resource-paths-retrieval`, issue #123 → `123-feature-…`. For a BUGFIX issue use `…-bugfix-…`.
 - Contributions to Godot itself (upstream PRs) branch off `master` instead. See [`README.md`](README.md).
 
 ### 2.2 Committing
@@ -87,28 +87,28 @@ Pushes and merges into other branches start nothing.
 1. `FEATURE_BATCH_SIZE` features are merged into `truely-godot-engine` (8 in this repository).
 2. The development pipeline starts at once. `dev-pipeline.py` waits, prints one line per red job and downloads the builds.
 3. Meanwhile the next features are built locally. Nobody waits for the pipeline.
-4. **A red job is a BUGFIX task** of the feature that caused it. A macOS or iOS job without a runner is `NOT TESTED`, not red. It is merged before the next batch, and the next run gets a new Dev number.
+4. **A red job is a mistake** of the feature that caused it: an observation on its pull request, no issue. A small pull request from `<nn>-bugfix-<name>` repairs it before the next batch, and the next run gets a new Dev number. A macOS or iOS job without a runner is `NOT TESTED`, not red.
 
 - **Why eight:** a run without a cache takes about as long as the slowest job (99 min on 2026-12-18) plus the wait for macOS runners. Eight features take longer to build than that, so runs do not pile up, and a red job has at most eight suspects. More than 10 make the search long, fewer than 3 let the runs wait for each other.
 - **One run shows all errors:** a red job or check stops no other. Fix all of them together.
 - **Second run while one is active:** it waits. A third one replaces the waiting one.
 - **Names:** every run is named `Truely<version>-<kind> (<what>)`, for example `Truely0.4.0-Dev1 (#123 #193)`. See [`PIPELINE-CONVENTIONS.md`](PIPELINE-CONVENTIONS.md), section 6. The version comes from `truely/version.txt`, so raise it after a release before the first development run (2.5).
 - **Stages of a run:** static checks (hooks, `actionlint` for the workflows, `gitleaks`) -> syntax check (`truely/ci_syntax_check.py`: `-fsyntax-only` on the changed C++ files, GCC and Clang, editor and minimal template, 1-3 min, about 5 for all changes since a release) -> the builds. In the development pipeline the builds start even if the first two are red.
-- **Red on `truely-godot-engine-releases`:** fix it on the feature branch (or a bug branch), merge into `truely-godot-engine`, release again.
+- **Red on `truely-godot-engine-releases`:** fix it on a `<nn>-bugfix-<name>` branch with a small pull request into `truely-godot-engine`, release again.
 - **Pull requests start no CI.** The run "Feature tests" can be switched on for pull requests into `truely-godot-engine` (`pull_request` in `runner.yml`, commented out). It costs about 75 job minutes and 35 minutes of waiting per run without a cache.
 - **Before a batch is merged,** run `--doctool --headless`. There must be no diff, otherwise "Check for class reference updates" fails (for example because of a `>` in code examples, which must be written as `&gt;`).
-- **Bugs of a feature are fixed on its feature branch,** not in a separate bug branch:
-  - a BUGFIX task, a sub-issue of the FEATURE, describes it, its fix is one commit on `<nn>-feature-…`,
-  - prove it in the common build,
-  - merge the same branch into `truely-godot-engine` again.
+- **A mistake of a feature before its release** gets no issue, but an observation on its pull request ([`CONVENTIONS.md`](CONVENTIONS.md) 3.3):
+  - while the feature is open, the fix is a commit on its branch,
+  - after the merge, `<nn>-bugfix-<name>` from `truely-godot-engine` with a small pull request, one per cause,
+  - prove it in the common build.
 - **Fewer fixes:** to make this rare, the common build also checks **before** the merge of a feature what the CI checks and what works locally: `--doctool --headless` without diff, pre-commit hooks, the unit tests of the features.
-- **Own bug issue with own branch** only for bugs that belong to no feature (e.g. CI, tools). `truely-godot-engine` is never reset.
+- **A BUGFIX issue with its own branch** is only for a mistake in a released version. `truely-godot-engine` is never reset.
 
 ### 2.5 Merging
 
 A task is **one commit** on its feature branch. When the common build is green, the feature branch goes into `truely-godot-engine` with a **merge commit**, so the task commits stay. The development pipeline runs after the batch (2.4).
 
-- **An issue without tasks,** for example a bug that belongs to no feature, is squashed directly into `truely-godot-engine`.
+- **An issue without tasks,** for example a BUGFIX, is squashed directly into `truely-godot-engine`.
 - **`Closes #N`** works only for merges into `truely-godot-engine`: task issues are closed by hand or by script.
 
 **Direction:** feature branches contain only their own changes, like a PR. A feature branch merges `truely-godot-engine` in once, before the common build, a long one more often.

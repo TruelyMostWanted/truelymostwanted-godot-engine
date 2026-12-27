@@ -1,5 +1,5 @@
 name: "Bugfix"
-description: "A mistake of its own: it does not do what was promised."
+description: "A mistake in a released version: it does not do what was promised."
 title: "❌ Fix "
 labels: ["type: bugfix"]
 body:
@@ -77,7 +77,7 @@ body:
       value: |
         - [ ] What stands under Proof is proven.
         - [ ] The end report is written.
-        - [ ] Compiles: the common build is green (with one task only, like the three below; with more their issues stand for them)
+        - [ ] Compiles: the common build is green (with one task only, like the three below; with more the comments PLAYTEST and REVIEW of the pull request stand for the last two)
         - [ ] Unit tests: the few it has are green
         - [ ] Review: UI as in the Mockup, code as in the Documentation, no mistake or slow place
         - [ ] Playtest: every edge case played, usability

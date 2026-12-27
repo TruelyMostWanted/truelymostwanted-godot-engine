@@ -1,11 +1,12 @@
 <!--
-PR of a BUGFIX whose feature is already merged, into the branch the issue names. While the feature is open a BUGFIX is one commit on its branch, without a PR.
-Title: the symbol of the BUGFIX, what is right again, then its number: `❌ Keep the selection after an undo (#123)`.
+PR of a mistake whose feature is already merged, into the base branch. Before the release: an observation, without an issue. In a released version: a BUGFIX issue. While the feature is open the fix is a commit on its branch, without a PR.
+Title: the symbol of the BUGFIX, what is right again, then the number of the BUGFIX, without one that of the feature: `❌ Keep the selection after an undo (#123)`.
 -->
 
 <!-- One or two sentences: what went wrong for the user. -->
 
-Task #<bugfix> of #<feature>
+Closes #<bugfix>
+<!-- Without an issue instead: Observation <n> of <link of the pull request of the feature> -->
 
 ## Cause
 
@@ -21,9 +22,10 @@ Task #<bugfix> of #<feature>
 
 ## Tests
 
-<!-- The test that is red without this fix. A box only for what is proven now, ticked. -->
+<!-- The steps that show it without this fix; a crash also has one unit test, red before it. A box only for what is proven now, ticked. -->
 
-- New test, red before the fix:
+- Played, wrong before the fix:
+- Unit test, only for a crash:
 - Not compiled, not run.
 
 ## Not in this PR

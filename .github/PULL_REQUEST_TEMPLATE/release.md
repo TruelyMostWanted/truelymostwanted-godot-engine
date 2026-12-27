@@ -1,15 +1,15 @@
 <!--
 PR that brings the base branch into the branch releases are built from. Only on the word of the person; publishing stays with the person.
-Title: `Release <Project> <x.y.z>-<stage> (#<tracker>)`; names of versions: wiki page Release-Policy.
+Title: `Release <Project> <x.y.z>-<stage>`; names of versions: wiki page Release-Policy.
 -->
 
 <!-- One sentence: which version this is and what it stands for. -->
 
-Tracker #<tracker>
+Milestone <link of the milestone>
 
 ## Changes
 
-<!-- One bullet per feature with its issue, in the order of the tracker; then the fixes. In words of a user. -->
+<!-- One bullet per feature with its issue, in the order they were merged; then the fixes. In words of a user. -->
 
 -
 
