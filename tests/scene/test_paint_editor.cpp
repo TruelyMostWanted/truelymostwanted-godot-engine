@@ -124,9 +124,9 @@ TEST_CASE("[SceneTree][PaintEditor] REQ-14: undo and redo with the buttons and t
 	CHECK(test.get_pixel() == Color(1, 0, 0));
 
 	test.editor->get_paint_canvas()->grab_focus();
-	SEND_GUI_KEY_EVENT(Key::Z | KeyModifierMask::CTRL);
+	SEND_GUI_KEY_EVENT(Key::Z | KeyModifierMask::CMD_OR_CTRL);
 	CHECK(test.get_pixel() == Color(0, 0, 1));
-	SEND_GUI_KEY_EVENT(Key::Z | KeyModifierMask::CTRL | KeyModifierMask::SHIFT);
+	SEND_GUI_KEY_EVENT(Key::Z | KeyModifierMask::CMD_OR_CTRL | KeyModifierMask::SHIFT);
 	CHECK(test.get_pixel() == Color(1, 0, 0));
 	CHECK_MESSAGE(step_count == 1, "Undo and redo are no steps.");
 }
@@ -299,7 +299,7 @@ TEST_CASE("[SceneTree][PaintEditor] REQ-14, REQ-18: without a history the steps 
 	CHECK(step_count == 2);
 	CHECK_FALSE(test.editor->get_undo_redo()->has_undo());
 	test.editor->get_paint_canvas()->grab_focus();
-	SEND_GUI_KEY_EVENT(Key::Z | KeyModifierMask::CTRL);
+	SEND_GUI_KEY_EVENT(Key::Z | KeyModifierMask::CMD_OR_CTRL);
 	CHECK(test.get_pixel() == Color(0, 1, 0));
 }
 
