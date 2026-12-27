@@ -41,6 +41,8 @@
 #include "core/string/print_string.h"
 #include "editor/export/editor_export.h"
 #include "editor/export/editor_export_platform.h"
+#include "editor/export/streaming_assets_export_plugin.h"
+#include "editor/export/streaming_assets_pack_builder.h"
 #include "editor/file_system/editor_file_system.h"
 
 int PCKPackageExporter::running_exports = 0;
@@ -236,6 +238,16 @@ PackedStringArray PCKPackageExporter::get_export_target_paths() {
 			if (!paths.has(pack)) {
 				paths.push_back(pack);
 			}
+		}
+		// The streaming pack of an earlier export, also when the preset builds none any more (#3171).
+		String pack_file = StreamingAssetsExportPlugin::DEFAULT_PACK_FILE;
+		if (ProjectSettings::get_singleton()->has_setting(StreamingAssetsExportPlugin::SETTING_PACK_FILE)) {
+			pack_file = preset->get_project_setting(StreamingAssetsExportPlugin::SETTING_PACK_FILE);
+		}
+		pack_file = StreamingAssetsExportPlugin::expand_template(pack_file.strip_edges(), target.get_file().get_basename());
+		const String streaming_pack = StreamingAssetsPackBuilder::get_pack_path(target, pack_file);
+		if (!streaming_pack.is_empty() && !paths.has(streaming_pack)) {
+			paths.push_back(streaming_pack);
 		}
 	}
 	return paths;
