@@ -147,6 +147,7 @@ python truely/dev-pipeline.py --out ../../truely-dev-builds  # start, wait, down
 
 - If the status is not `stable`, the release is created as a pre-release and is not "Latest".
 - Only `stable` becomes "Latest".
+- **Beta and RC of our version:** `gh workflow run truely_release.yml --ref truely-godot-engine -f stage=Beta1 -f name=Beta1`. Always a pre-release, never "Latest", tag `truely-0.4.0-beta1-godot4.8`, files `Truely0.4.0-Beta1-Godot4.8_a1b2c3d_...`. Its notes start at the tag before it, those of the stable release at the last stable one. Without a macOS runner publish it with `truely_release_update.yml` and the ID of the run.
 
 ### Contents and names
 
@@ -168,8 +169,8 @@ The engine shows its version like Godot does, with the stage and the commit: `Tr
 | Stage | Shown | Set by |
 |---|---|---|
 | Development | `Truely0.4.0-Dev4` | the name of the development run |
-| Beta | `Truely0.4.0-Beta1` | input `stage` of `truely_release.yml`, only with `dry_run` |
-| Release candidate | `Truely0.4.0-RC1` | input `stage` of `truely_release.yml`, only with `dry_run` |
+| Beta | `Truely0.4.0-Beta1` | input `stage` of `truely_release.yml` |
+| Release candidate | `Truely0.4.0-RC1` | input `stage` of `truely_release.yml` |
 | Stable (release) | `Truely0.4.0-Stable` | `truely_release.yml` |
 | Local build | `Truely0.4.0-Dev11` | `build.ps1`: the newest development, beta or RC run of the version, or `-Stage` |
 | None: any other run, no answer of GitHub | `Truely0.4.0` | |

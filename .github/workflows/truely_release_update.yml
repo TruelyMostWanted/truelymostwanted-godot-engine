@@ -100,6 +100,22 @@ jobs:
           echo "ARTIFACTS=$RUNNER_TEMP/artifacts" >> "$GITHUB_ENV"
           if [ "${{ inputs.partial }}" = "true" ]; then echo "PARTIAL=1" >> "$GITHUB_ENV"; fi
 
+      # The engine says which stage it was built with. An older commit shows none: it is a stable release.
+      - name: Stage of the build
+        run: |
+          chmod +x "$ARTIFACTS"/godot.linuxbsd.*
+          stage=Stable
+          if [ -f core/truely_version.cpp ]; then
+            actual="$("$ARTIFACTS/godot.linuxbsd.editor.x86_64" --headless --quit 2>&1 || true)"
+            if [[ "$actual" =~ Truely[0-9.]+-(Stable|(Beta|RC)[1-9][0-9]*)\ \(Godot ]]; then
+              stage="${BASH_REMATCH[1]}"
+            else
+              echo "::error::Not a stable, beta or RC build: $actual"
+              exit 1
+            fi
+          fi
+          echo "TRUELY_STAGE=$stage" >> "$GITHUB_ENV"
+
       - name: Compute names
         env:
           RUN_VERSION: ${{ inputs.version || '0.4.0' }}
@@ -123,20 +139,20 @@ jobs:
               shown = status
           dash = f"-{shown}" if shown else ""
           lower = f"-{status}" if shown else ""
+          stage = os.environ["TRUELY_STAGE"]
+          ours = "" if stage == "Stable" else f"-{stage}"
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as f:
-              f.write(f"TRUELY={truely}\nCONFIG={number}.{status}\nNAME=Truely{truely}-Godot{number}{dash}_{sha}\n")
-              f.write(f"TAG=truely-{truely}-godot{number}{lower}\nTITLE=Truely {truely} (Godot {number}{' ' + shown if shown else ''}, {sha})\n")
+              f.write(f"TRUELY={truely}\nCONFIG={number}.{status}\nNAME=Truely{truely}{ours}-Godot{number}{dash}_{sha}\n")
+              f.write(f"TAG=truely-{truely}{ours.lower()}-godot{number}{lower}\nTITLE=Truely {truely}{ours.replace('-', ' ')} (Godot {number}{' ' + shown if shown else ''}, {sha})\n")
           PY
 
       - name: Check the version string
         run: |
-          chmod +x "$ARTIFACTS"/godot.linuxbsd.*
           [ "$("$ARTIFACTS/godot.linuxbsd.editor.x86_64" --version | tail -n 1)" = "$CONFIG.truely.${SHA:0:9}" ]
           [ "$("$ARTIFACTS/godot.linuxbsd.editor.x86_64" --truely-version | tail -n 1)" = "$TRUELY" ]
-          # A dry run may be a beta (#2719): it has no tag of its own, so it must not become the release.
           if [ -f core/truely_version.cpp ]; then
             actual="$("$ARTIFACTS/godot.linuxbsd.editor.x86_64" --headless --quit 2>&1 || true)"
-            [[ "$actual" == *"Truely$TRUELY-Stable (Godot "*") [${SHA:0:9}]"* ]] || { echo "::error::Not a stable build: $actual"; exit 1; }
+            [[ "$actual" == *"Truely$TRUELY-$TRUELY_STAGE (Godot "*") [${SHA:0:9}]"* ]] || { echo "::error::Not this build: $actual"; exit 1; }
           fi
 
       - name: Package
@@ -162,7 +178,7 @@ jobs:
       - name: Publish
         run: |
           flags="--prerelease"
-          if [ "$(tr -d '[:space:]' < truely/godot-status.txt)" = "stable" ]; then flags="--latest"; fi
+          if [ "$TRUELY_STAGE" = "Stable" ] && [ "$(tr -d '[:space:]' < truely/godot-status.txt)" = "stable" ]; then flags="--latest"; fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Updating release $TAG"
             gh release upload "$TAG" release/* --clobber

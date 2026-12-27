@@ -34,9 +34,12 @@ URL="https://github.com/$REPO"
 
 # Previous release: the newest release tag (truely-[0-9]*, truely-v*, before #265 truely-godot*) reachable from SHA
 # that does not point at SHA itself.
+STAGE_TAG='^truely-[0-9.]+-(beta|rc)[0-9]+-godot'
 PREV="${4:-}"
 [ -n "$PREV" ] || while read -r t; do
 	[ -n "$t" ] || continue
+	# The notes of a stable release tell everything since the last stable one, not since its own betas.
+	if [[ "$t" =~ $STAGE_TAG && ! "$TAG" =~ $STAGE_TAG ]]; then continue; fi
 	if [ "$(git rev-parse "$t^{commit}")" != "$SHA" ]; then
 		PREV="$t"
 		break
