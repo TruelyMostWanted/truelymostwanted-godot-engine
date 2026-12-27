@@ -177,35 +177,41 @@ static String _drop_new_empty_headers(const String &p_old, const String &p_new) 
 	return String("\n").join(kept);
 }
 
+// A new value of a key put into its place in the text.
+static bool _toml_patch_value(const String &p_text, const DataTextEdit::Edit &p_edit, const Ref<Resource> &p_options, String &r_text) {
+	const Variant tree = DataTextEdit::get_shared_tree("TOML", p_text, p_options);
+	Variant expected = tree.get_type() == Variant::NIL ? tree : tree.duplicate(true);
+	if (expected.get_type() == Variant::NIL || DataTextEdit::apply(expected, p_edit) != OK) {
+		return false;
+	}
+	Dictionary single;
+	single["v"] = p_edit.value;
+	const Ref<DataResult> encoded = DataTextEdit::write_text("TOML", single, p_options);
+	PackedStringArray parent = p_edit.path;
+	parent.resize(parent.size() - 1);
+	Vector<Vector2i> spans;
+	int from = 0;
+	int to = -1;
+	if (!TOMLEditorFormat::find_table_lines(p_text, parent, from, to)) {
+		from = 0;
+		to = -1;
+	}
+	DataTextEdit::find_key_value_spans(p_text, p_edit.path[p_edit.path.size() - 1], true, from, to, spans);
+	String value_text;
+	if (encoded.is_valid() && encoded->is_ok()) {
+		value_text = String(encoded->get_value()).strip_edges().trim_prefix("v").strip_edges().trim_prefix("=").strip_edges();
+	}
+	return !value_text.is_empty() && DataTextEdit::patch_value("TOML", p_text, spans, value_text, expected, p_options, r_text);
+}
+
 Ref<DataResult> TOMLEditorFormat::patch_text(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, TextPatch &r_patch) const {
 	DataTextEdit::Edit edit;
 	// A new value of a key is put into its place in the text; the other edits write the text again from the edited tree.
 	if (DataTextEdit::parse(p_edit, edit) && edit.action == ACTION_SET_VALUE && !edit.path.is_empty() && edit.value.get_type() != Variant::NIL) {
-		const Variant tree = get_shared_tree(p_text, p_options);
-		Variant expected = tree.get_type() == Variant::NIL ? tree : tree.duplicate(true);
-		if (expected.get_type() != Variant::NIL && DataTextEdit::apply(expected, edit) == OK) {
-			Dictionary single;
-			single["v"] = edit.value;
-			const Ref<DataResult> encoded = DataTextEdit::write_text(get_format_name(), single, p_options);
-			PackedStringArray parent = edit.path;
-			parent.resize(parent.size() - 1);
-			Vector<Vector2i> spans;
-			int from = 0;
-			int to = -1;
-			if (!find_table_lines(p_text, parent, from, to)) {
-				from = 0;
-				to = -1;
-			}
-			DataTextEdit::find_key_value_spans(p_text, edit.path[edit.path.size() - 1], true, from, to, spans);
-			String value_text;
-			String text;
-			if (encoded.is_valid() && encoded->is_ok()) {
-				value_text = String(encoded->get_value()).strip_edges().trim_prefix("v").strip_edges().trim_prefix("=").strip_edges();
-			}
-			if (!value_text.is_empty() && DataTextEdit::patch_value(get_format_name(), p_text, spans, value_text, expected, p_options, text)) {
-				r_patch.text = text;
-				return DataResult::create(text, OK);
-			}
+		String text;
+		if (_toml_patch_value(p_text, edit, p_options, text)) {
+			r_patch.text = text;
+			return DataResult::create(text, OK);
 		}
 	}
 	const Ref<DataResult> result = DataTextEdit::rewrite_keeping(get_format_name(), p_text, { p_edit }, p_options, DataTextEdit::COMMENTS_HASH, false);
@@ -220,4 +226,68 @@ Ref<DataResult> TOMLEditorFormat::patch_text(const String &p_text, const Diction
 	}
 	r_patch.text = text;
 	return result;
+}
+
+// New values only: each record (`[[items]]`, `[items.sword]`) is a text of its own, so not every value reads the whole file.
+bool TOMLEditorFormat::patch_records(const String &p_text, const PackedStringArray &p_container, const Vector<Dictionary> &p_edits, const Ref<Resource> &p_options, String &r_text, PackedStringArray &r_warnings) const {
+	const Variant tree = get_shared_tree(p_text, p_options);
+	LocalVector<Vector2i> groups;
+	if (tree.get_type() == Variant::NIL || p_text.length() > DataTextEdit::MAX_PATCH_SIZE || !DataTextEdit::group_by_record(p_container, p_edits, groups)) {
+		return false;
+	}
+	const int depth = p_container.size();
+	Vector<String> lines = p_text.split("\n");
+	HashMap<String, Vector2i> records; // Index or key -> its lines, with the header.
+	String open;
+	int count = 0;
+	for (int i = 0; i < lines.size(); i++) {
+		PackedStringArray header;
+		bool array = false;
+		if (!_toml_tree_header(lines[i], header, array)) {
+			continue;
+		}
+		if (Vector2i *range = records.getptr(open)) {
+			range->y = MIN(range->y, i - 1); // The next header ends the record.
+		}
+		open = String();
+		if (array && header == p_container) {
+			open = itos(count++);
+		} else if (!array && header.size() == depth + 1 && header.slice(0, depth) == p_container) {
+			open = header[depth];
+		}
+		if (!open.is_empty()) {
+			records[open] = Vector2i(i, lines.size() - 1);
+		}
+	}
+	Variant expected = tree.duplicate(true);
+	for (const Vector2i &group : groups) {
+		const Vector2i *range = records.getptr(PackedStringArray(p_edits[group.x]["path"])[depth]);
+		if (!range) {
+			return false;
+		}
+		String record = String("\n").join(lines.slice(range->x, range->y + 1));
+		for (int e = group.x; e <= group.y; e++) {
+			DataTextEdit::Edit edit;
+			if (!DataTextEdit::parse(p_edits[e], edit) || edit.action != ACTION_SET_VALUE || edit.value.get_type() == Variant::NIL || DataTextEdit::apply(expected, edit) != OK) {
+				return false;
+			}
+			if (count > 0) {
+				edit.path.set(depth, "0"); // The only item of the list that the record is now.
+			}
+			String text;
+			if (!_toml_patch_value(record, edit, p_options, text)) {
+				return false;
+			}
+			record = text;
+		}
+		const Vector<String> changed = record.split("\n");
+		if (changed.size() != range->y - range->x + 1) {
+			return false;
+		}
+		for (int i = 0; i < changed.size(); i++) {
+			lines.write[range->x + i] = changed[i];
+		}
+	}
+	r_text = String("\n").join(lines);
+	return get_shared_tree(r_text, p_options) == expected;
 }

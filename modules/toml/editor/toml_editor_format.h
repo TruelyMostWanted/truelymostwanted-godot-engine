@@ -33,7 +33,8 @@
 #include "editor/data/editor_data_format.h"
 
 // The TOML file in the editor (#879, #830): the tree of a text, the plain values of a file and the text edits, through the
-// TOMLDeserializer, TOMLSerializer and TOMLOptions of this module. The text is written again from the edited tree.
+// TOMLDeserializer, TOMLSerializer and TOMLOptions of this module. A new value is put into its place in the text; any other edit
+// writes the text again from the edited tree.
 class TOMLEditorFormat : public EditorDataFormat {
 	GDCLASS(TOMLEditorFormat, EditorDataFormat);
 
@@ -54,4 +55,5 @@ public:
 	virtual Ref<DataResult> check_text(const String &p_text, const Ref<Resource> &p_options = Ref<Resource>()) const override;
 	virtual Ref<Resource> create_options() const override;
 	virtual Ref<DataResult> patch_text(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, TextPatch &r_patch) const override;
+	virtual bool patch_records(const String &p_text, const PackedStringArray &p_container, const Vector<Dictionary> &p_edits, const Ref<Resource> &p_options, String &r_text, PackedStringArray &r_warnings) const override;
 };

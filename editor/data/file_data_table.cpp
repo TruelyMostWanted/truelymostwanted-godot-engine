@@ -866,6 +866,61 @@ static bool _same_cell(const Variant &p_before, const Variant &p_after, bool p_t
 	return DataTable::coerce(p_after.get_type(), p_before, converted) && converted == p_after;
 }
 
+void FileDataTable::_note_columns() {
+	noted_names.clear();
+	noted_types.clear();
+	for (int column = 0; column < table->get_column_count(); column++) {
+		noted_names.push_back(table->get_column_name(column));
+		noted_types.push_back(table->get_column_type(column));
+	}
+}
+
+// A float column holds the `1` of the file as 1.0 (an int column its `1.0` as 1): a number that is still what the column made of
+// it was not edited and goes back as the file has it (#3169). A column with a new type is an edit of all its numbers.
+void FileDataTable::_keep_spelling(Variant &r_data) const {
+	if (text_cells || xml || format->get_format_name() == "JSON") {
+		return; // Their cells are texts; JSON has one kind of number.
+	}
+	struct Column {
+		String name;
+		String old_name;
+		Variant::Type type = Variant::NIL;
+	};
+	LocalVector<Column> columns;
+	for (int i = 0; i < table->get_column_count(); i++) {
+		const StringName name = table->get_column_name(i);
+		const Variant::Type type = table->get_column_type(i);
+		int64_t noted = noted_names.find(name);
+		if (noted == -1 && (int)noted_names.size() == table->get_column_count() && table->find_column(noted_names[i]) == -1) {
+			noted = i; // A renamed column.
+		}
+		if ((type == Variant::INT || type == Variant::FLOAT) && noted != -1 && noted_types[noted] == type) {
+			columns.push_back({ String(name), String(noted_names[noted]), type });
+		}
+	}
+	const Variant old_records = DataTableRecords::as_records(_container_of(tree, path), single);
+	const Array old_rows = old_records.get_type() == Variant::DICTIONARY ? Dictionary(old_records).values() : Array(old_records);
+	const Array rows = r_data.get_type() == Variant::DICTIONARY ? Dictionary(r_data).values() : Array(r_data);
+	for (int row = 0; row < rows.size() && row < (int)origin.size() && !columns.is_empty(); row++) {
+		if (origin[row] < 0 || origin[row] >= old_rows.size()) {
+			continue;
+		}
+		const Dictionary old_record = old_rows[origin[row]];
+		Dictionary record = rows[row]; // Shared with r_data.
+		for (const Column &column : columns) {
+			const Variant *before = old_record.getptr(column.old_name);
+			const Variant *after = record.getptr(column.name);
+			if (!before || !after || before->get_type() == after->get_type() || (before->get_type() != Variant::INT && before->get_type() != Variant::FLOAT)) {
+				continue;
+			}
+			Variant converted;
+			if (DataTable::coerce(column.type, *before, converted) && converted == *after) {
+				record[column.name] = *before;
+			}
+		}
+	}
+}
+
 // One edit of the text under construction. False when the format refuses it (the edit is undone, the file is read again).
 bool FileDataTable::_apply(const String &p_action, const PackedStringArray &p_virtual_path, const String &p_virtual_key, const Variant &p_value, int p_index) {
 	PackedStringArray p_path = p_virtual_path;
@@ -900,6 +955,12 @@ bool FileDataTable::_apply_collected() {
 	const Vector<Dictionary> edits = collected;
 	collected.clear();
 	collecting = false;
+	const bool toml = format->get_format_name() == "TOML";
+	for (int i = 0; i < edits.size() && toml; i++) {
+		if (edits[i]["action"] != Variant(EditorDataFormat::ACTION_SET_VALUE)) {
+			return false; // TOML puts only new values into their place: the container is written at once.
+		}
+	}
 	if (edits.size() > 1) {
 		String text;
 		PackedStringArray warnings;
@@ -909,6 +970,9 @@ bool FileDataTable::_apply_collected() {
 				text_notice = warnings[0];
 			}
 			return true;
+		}
+		if (toml) {
+			return false;
 		}
 	}
 	for (const Dictionary &edit : edits) {
@@ -972,6 +1036,7 @@ void FileDataTable::_commit() {
 		reload_after_commit = true;
 		return;
 	}
+	_keep_spelling(data);
 	pending_text = _get_text();
 	Error err = OK;
 	if (single) {
@@ -1216,12 +1281,12 @@ bool FileDataTable::_write_elements(const Array &p_records, const PackedInt32Arr
 	return _apply(EditorDataFormat::ACTION_SET_VALUE, _child_path(path, TextValues::XML_KEY_CHILDREN), String(), children);
 }
 
-// JSON and YAML patch their text per value: when the rows are the rows of the file (same count, same keys, same order),
+// JSON, YAML and TOML patch their text per value: when the rows are the rows of the file (same count, same keys, same order),
 // only the cells that differ are written, so the spelling of the other cells (1.50, escapes), comments and blank lines stay
 // (#581). False: not applicable.
 bool FileDataTable::_patch_cells(const Variant &p_data, const PackedInt32Array &p_origin) {
 	const String class_name = format.is_valid() ? format->get_format_name() : String();
-	if (class_name != "JSON" && class_name != "YAML" && !text_cells) {
+	if (class_name != "JSON" && class_name != "YAML" && class_name != "TOML" && !text_cells) {
 		return false;
 	}
 	const Variant old_data = _container_of(tree, path);
@@ -1310,8 +1375,8 @@ bool FileDataTable::_patch_record(const PackedStringArray &p_path, const Diction
 	return true;
 }
 
-// A single node shown as one row: its record is the container. JSON and YAML patch the values that differ, the other
-// formats take the record as one value (XML attributes, TOML keys keep their text).
+// A single node shown as one row: its record is the container. JSON, YAML and TOML patch the values that differ, the other
+// formats take the record as one value (XML attributes).
 Error FileDataTable::_commit_single(const Variant &p_data) {
 	const Array rows = p_data;
 	const Variant old_data = _container_of(tree, path);
@@ -1322,9 +1387,13 @@ Error FileDataTable::_commit_single(const Variant &p_data) {
 	const Dictionary record = rows[0];
 	const String class_name = format.is_valid() ? format->get_format_name() : String();
 	bool done = false;
-	if (class_name == "JSON" || class_name == "YAML" || text_cells) {
+	if (class_name == "JSON" || class_name == "YAML" || class_name == "TOML" || text_cells) {
 		const String text_before = pending_text;
+		collecting = class_name == "TOML";
 		done = _patch_record(path, old_data, record);
+		if (collecting) {
+			done = _apply_collected();
+		}
 		if (!done) {
 			pending_text = text_before;
 		}
@@ -1967,6 +2036,7 @@ void FileDataTable::reload() {
 	// Again with the rows: listeners of the signals inside _fill() saw no rows.
 	table->emit_signal(SNAME("columns_changed"));
 	table->emit_changed();
+	_note_columns();
 	loading = false;
 }
 
@@ -2033,6 +2103,7 @@ void FileDataTable::flush() {
 	for (uint32_t i = 0; i < origin.size(); i++) {
 		origin[i] = i;
 	}
+	_note_columns();
 	if (reload_after_commit) {
 		reload_after_commit = false;
 		reload();
