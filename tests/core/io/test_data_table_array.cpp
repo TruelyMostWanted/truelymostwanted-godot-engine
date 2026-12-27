@@ -38,13 +38,14 @@ TEST_FORCE_LINK(test_data_table_array)
 #include "core/io/data_table_reader.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/io/json.h"
 #include "core/io/resource.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/templates/local_vector.h"
 #include "tests/test_utils.h"
 
-#include "modules/modules_enabled.gen.h" // For yaml, toml.
+#include "modules/modules_enabled.gen.h" // For json, yaml, toml.
 
 namespace TestDataTableArray {
 
@@ -762,15 +763,20 @@ TEST_CASE("[DataTable][Array] The options give the name case and the selection o
 	CHECK(table->get_cell(0, 0) == Variant("Sword"));
 }
 
-static bool stop_at_shield(Object *p_target) {
+[[maybe_unused]] static bool stop_at_shield(Object *p_target) {
 	return String(p_target->get("ItemName")) == "Shield";
 }
 
+#ifdef MODULE_JSON_ENABLED
 TEST_CASE("[DataTable][Array] A file fills objects with properties in PascalCase") {
 	const Ref<DataTable> table = DataTable::create_from_array(make_pascal_items());
 	REQUIRE(table.is_valid());
-	const String path = TestUtils::get_temp_path("pascal.gdtable");
-	REQUIRE(table->save(path) == OK);
+	const String path = TestUtils::get_temp_path("pascal.json");
+	{
+		const Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(JSON::stringify(table->get_rows()));
+	}
 	Ref<DataTableReader> reader;
 	reader.instantiate();
 	REQUIRE(reader->open(path) == OK);
@@ -790,6 +796,7 @@ TEST_CASE("[DataTable][Array] A file fills objects with properties in PascalCase
 	reader->close();
 	DirAccess::remove_absolute(path);
 }
+#endif // MODULE_JSON_ENABLED
 
 static bool keep_reading(Object *p_target) {
 	return false;

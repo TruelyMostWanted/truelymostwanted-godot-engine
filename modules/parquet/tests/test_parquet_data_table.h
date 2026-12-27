@@ -184,7 +184,9 @@ TEST_CASE("[Parquet][FileDataTable] A column that cannot be read makes the file 
 	CHECK(table->use_view(view) == ERR_UNAVAILABLE);
 	CHECK(table->get_last_error_message() == "View only: the column \"tags\" holds nested values, which the engine cannot read. Saving would lose this column.");
 	CHECK(table->get_row_count() == 2);
-	CHECK(view->set_cell(0, 0, 5) == ERR_UNAVAILABLE);
+	Array changes;
+	changes.push_back(Array({ 5 }));
+	CHECK(view->set_cell_changes(PackedInt32Array({ 0 }), PackedInt32Array({ 0 }), changes) == ERR_UNAVAILABLE);
 	CHECK(table->remove_column(1) == ERR_UNAVAILABLE);
 	CHECK(table->start_save() != OK);
 	CHECK_FALSE(table->is_job_running());

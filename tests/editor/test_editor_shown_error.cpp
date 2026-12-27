@@ -131,7 +131,6 @@ TEST_CASE("[Editor][ShownError] The safe save of Windows names a protected folde
 #endif
 	CHECK(get_shown_file_error(ERR_FILE_NO_PERMISSION) == protected_folder);
 	CHECK(get_shown_resource_error(ERR_FILE_NO_PERMISSION, "res://a.res") == protected_folder);
-	CHECK(get_shown_resource_error(ERR_FILE_NO_PERMISSION, "res://a.gdtable") == protected_folder);
 
 	// Only this cause, only a write, and no saver that always gave the same error.
 	CHECK(get_shown_file_error(ERR_FILE_IS_DIRECTORY) == ERR_FILE_CANT_OPEN);
@@ -155,7 +154,7 @@ TEST_CASE("[Editor][ShownError] A read-only path prefix still shows that the per
 
 	for (const bool safe_save : { false, true }) {
 		const BackupSave backup_save(safe_save);
-		for (const char *path : { "unittestshown://a.res", "unittestshown://a.json", "unittestshown://a.gdtable", "unittestshown://a.db" }) {
+		for (const char *path : { "unittestshown://a.res", "unittestshown://a.json", "unittestshown://a.db" }) {
 			INFO(path);
 			CHECK(get_shown_resource_error(ERR_FILE_NO_PERMISSION, path) == ERR_FILE_NO_PERMISSION);
 		}
@@ -182,7 +181,6 @@ TEST_CASE("[Editor][ShownError] Every saver has its own errors from before") {
 		{ "res://a.tscn", ERR_CANT_OPEN, ERR_CANT_CREATE },
 		{ "res://a.scn", ERR_FILE_CANT_OPEN, ERR_CANT_CREATE },
 		{ "res://a.json", ERR_FILE_CANT_OPEN, ERR_CANT_CREATE },
-		{ "res://a.gdtable", ERR_FILE_CANT_WRITE, ERR_FILE_CANT_WRITE },
 		{ "res://a.srt", ERR_FILE_CANT_OPEN, ERR_FILE_CANT_WRITE },
 		{ "res://a.db", ERR_FILE_CANT_OPEN, ERR_FILE_CANT_WRITE },
 		{ "res://a.jpg", ERR_FILE_CANT_OPEN, FAILED },

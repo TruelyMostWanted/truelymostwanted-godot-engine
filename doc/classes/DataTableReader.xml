@@ -4,7 +4,7 @@
 		Reads a table file row by row.
 	</brief_description>
 	<description>
-		[DataTableReader] reads a table file in the formats that register a row cursor one row at a time, as a [Dictionary] of the present cells keyed by column name. [constant DataTable.FORMAT_BINARY] (both layouts), [constant DataTable.FORMAT_CSV], [constant DataTable.FORMAT_JSON], [constant DataTable.FORMAT_SQLITE] and Parquet files ([code].parquet[/code]) stream from the file: memory use is one row (one record for a text format) and a read buffer (a buffer per column for the column layout, a page per column for Parquet), not the size of the file. A JSON file whose top value is an object is read whole once, up to 16 MiB.
+		[DataTableReader] reads a table file in the formats that register a row cursor one row at a time, as a [Dictionary] of the present cells keyed by column name. [constant DataTable.FORMAT_CSV], [constant DataTable.FORMAT_JSON], [constant DataTable.FORMAT_SQLITE] and Parquet files ([code].parquet[/code]) stream from the file: memory use is one row (one record for a text format) and a read buffer (a page per column for Parquet), not the size of the file. A JSON file whose top value is an object is read whole once, up to 16 MiB.
 		Other formats are read by the reader of their module: [INIReader], [XMLReader], [YAMLReader] and [TOMLReader].
 		The cells have the types of their columns, the types the file declares, or the types of the [DataLayout] passed to [method open]. Text cells of untyped columns (CSV) become numbers or bools, cell by cell. A cell that does not convert to its column type is absent from the row. Values under an empty key or column name, such as [code]{"": 1}[/code] in JSON, are left out with one warning per file: a column needs a name.
 		[b]Parquet:[/b] the columns have the types of the file, and [method get_row_count] knows the rows right after [method open]. A column that the engine cannot read stays in [method get_columns] with the type [constant TYPE_NIL], all its cells are absent, and [method open] prints a warning that names it. [method seek_row] jumps to the group of the row. To read one column alone, use [method ParquetReader.read_column_values].
@@ -12,14 +12,14 @@
 		[codeblocks]
 		[gdscript]
 		var reader := DataTableReader.new()
-		if reader.open("user://items.gdtable") == OK:
+		if reader.open("user://items.csv") == OK:
 		    while not reader.is_eof():
 		        var row := reader.read_row()
 		        print(row["Name"])
 		[/gdscript]
 		[csharp]
 		var reader = new DataTableReader();
-		if (reader.Open("user://items.gdtable") == Error.Ok)
+		if (reader.Open("user://items.csv") == Error.Ok)
 		{
 		    while (!reader.IsEof())
 		    {
@@ -55,13 +55,13 @@
 		<method name="get_key_column" qualifiers="const">
 			<return type="StringName" />
 			<description>
-				Returns the column that holds the row keys of the file (the key column of [member DataTable.key_column]), or an empty name if the file has none. Keyed JSON files, SQLite tables [code]WITHOUT ROWID[/code] and [code].gdtable[/code]/binary files with a key column declare one. Valid after [method open].
+				Returns the column that holds the row keys of the file (the key column of [member DataTable.key_column]), or an empty name if the file has none. Keyed JSON files and SQLite tables [code]WITHOUT ROWID[/code] declare one. Valid after [method open].
 			</description>
 		</method>
 		<method name="get_row_count" qualifiers="const">
 			<return type="int" />
 			<description>
-				Returns the number of rows, or [code]-1[/code] if the file does not tell before its end (the text formats, a streamed [code].gdtable[/code]). Returns [code]0[/code] when the reader is closed.
+				Returns the number of rows, or [code]-1[/code] if the file does not tell before its end (CSV and JSON). Returns [code]0[/code] when the reader is closed.
 			</description>
 		</method>
 		<method name="get_row_index" qualifiers="const">
@@ -132,7 +132,7 @@
 			<return type="int" enum="Error" />
 			<param index="0" name="row" type="int" />
 			<description>
-				Moves to [param row], so the next [method read_row] returns it. Binary rows jump to the nearest known 1024th row and read forward from there, Parquet jumps to the group of the row; formats that cannot seek are opened again and read forward. Returns [constant ERR_PARAMETER_RANGE_ERROR] if [param row] is after the end; the reader then stays at its row. If the file cannot be read up to [param row], prints the error and closes the reader.
+				Moves to [param row], so the next [method read_row] returns it. Parquet jumps to the group of the row; formats that cannot seek are opened again and read forward. Returns [constant ERR_PARAMETER_RANGE_ERROR] if [param row] is after the end; the reader then stays at its row. If the file cannot be read up to [param row], prints the error and closes the reader.
 			</description>
 		</method>
 	</methods>

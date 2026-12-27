@@ -31,45 +31,25 @@
 #include "resource_format_data_table.h"
 
 #include "core/io/data_table.h"
-#include "core/object/class_db.h"
+#include "core/io/file_access.h"
 
-Ref<Resource> ResourceFormatLoaderDataTable::load(const String &p_path, const String &p_original_path, Error *r_error, bool p_use_sub_threads, float *r_progress, CacheMode p_cache_mode) {
-	Ref<DataTable> table;
-	table.instantiate();
-	const Error err = table->load(p_path);
+Ref<Resource> ResourceFormatLoaderRemovedDataTable::load(const String &p_path, const String &p_original_path, Error *r_error, bool p_use_sub_threads, float *r_progress, CacheMode p_cache_mode) {
+	const bool found = FileAccess::exists(p_path);
 	if (r_error) {
-		*r_error = err;
+		*r_error = found ? ERR_FILE_UNRECOGNIZED : ERR_FILE_NOT_FOUND;
 	}
-	if (err != OK) {
-		return Ref<Resource>();
-	}
-	return table;
+	ERR_FAIL_COND_V_MSG(!found, Ref<Resource>(), vformat("Cannot open \"%s\": the file does not exist.", p_path));
+	ERR_FAIL_V_MSG(Ref<Resource>(), vformat("Cannot open \"%s\" as a table: %s", p_path, DataTable::get_removed_format_error(p_path)));
 }
 
-void ResourceFormatLoaderDataTable::get_recognized_extensions(List<String> *p_extensions) const {
+void ResourceFormatLoaderRemovedDataTable::get_recognized_extensions(List<String> *p_extensions) const {
 	p_extensions->push_back("gdtable");
 }
 
-bool ResourceFormatLoaderDataTable::handles_type(const String &p_type) const {
-	return ClassDB::is_parent_class("DataTable", p_type);
+bool ResourceFormatLoaderRemovedDataTable::recognize_path(const String &p_path, const String &p_for_type) const {
+	return p_path.get_extension().to_lower() == "gdtable";
 }
 
-String ResourceFormatLoaderDataTable::get_resource_type(const String &p_path) const {
-	return p_path.get_extension().to_lower() == "gdtable" ? "DataTable" : "";
-}
-
-Error ResourceFormatSaverDataTable::save(const Ref<Resource> &p_resource, const String &p_path, uint32_t p_flags) {
-	const Ref<DataTable> table = p_resource;
-	ERR_FAIL_COND_V(table.is_null(), ERR_INVALID_PARAMETER);
-	return table->save(p_path);
-}
-
-void ResourceFormatSaverDataTable::get_recognized_extensions(const Ref<Resource> &p_resource, List<String> *p_extensions) const {
-	if (Object::cast_to<DataTable>(*p_resource) != nullptr) {
-		p_extensions->push_back("gdtable");
-	}
-}
-
-bool ResourceFormatSaverDataTable::recognize(const Ref<Resource> &p_resource) const {
-	return Object::cast_to<DataTable>(*p_resource) != nullptr;
+String ResourceFormatLoaderRemovedDataTable::get_resource_type(const String &p_path) const {
+	return recognize_path(p_path) ? "Resource" : "";
 }

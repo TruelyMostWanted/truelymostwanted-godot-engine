@@ -813,28 +813,6 @@ TEST_CASE("[EditorDataFormat][Parquet] Loading a Parquet file reads no records a
 }
 #endif // MODULE_PARQUET_ENABLED
 
-TEST_CASE("[EditorDataFormat][GDTable] A table file round trips as a list of records") {
-	const Ref<EditorDataFormat> format = get_format("GDTable");
-	REQUIRE(format.is_valid());
-	CHECK(format->handles_file("res://items.gdtable"));
-	const String path = "user://editor_format_modules_test.gdtable";
-	Array records;
-	Dictionary record;
-	record["name"] = "knight";
-	record["hp"] = 12;
-	records.push_back(record);
-	const Ref<DataResult> written = format->write_file(path, records);
-	REQUIRE(written.is_valid());
-	CHECK(written->get_error() == OK);
-	const Ref<DataResult> read = format->read_file(path);
-	REQUIRE(read.is_valid());
-	REQUIRE(read->get_error() == OK);
-	const Array back = read->get_value();
-	REQUIRE(back.size() == 1);
-	CHECK(String(Dictionary(back[0])["name"]) == "knight");
-	DirAccess::remove_absolute(path);
-}
-
 } // namespace TestEditorDataFormatModules
 
 #endif // TOOLS_ENABLED

@@ -419,10 +419,7 @@ void DataTableContainer::_remove_pressed() {
 void DataTableContainer::_cell_edited(int p_row, int p_column, const Variant &p_value) {
 	_clear_refusal();
 	if (view.is_valid()) {
-		if (_applies_edits()) {
-			view->set_cell(p_row, p_column, p_value); // Else the owner of the view answers the signal (the dock: undo steps).
-		}
-		return;
+		return; // A view is read-only; its owner may answer the signal (the Tables dock: undo steps).
 	}
 	const bool synced = _sync_commit();
 	UndoRedo *undo_redo = _get_undo_redo();
@@ -460,9 +457,6 @@ void DataTableContainer::_clear_refusal() {
 void DataTableContainer::_cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values) {
 	_clear_refusal(); // A paste with refused cells says so again right after (cells_refused follows cells_pasted).
 	if (view.is_valid()) {
-		for (int i = 0; _applies_edits() && i < p_rows.size() && i < p_columns.size() && i < p_values.size(); i++) {
-			view->set_cell(p_rows[i], p_columns[i], p_values[i]);
-		}
 		return;
 	}
 	const bool synced = _sync_commit();
@@ -493,9 +487,6 @@ void DataTableContainer::_cells_pasted(const PackedInt32Array &p_rows, const Pac
 
 void DataTableContainer::_row_add_requested(int p_row) {
 	if (view.is_valid()) {
-		if (_applies_edits()) {
-			view->insert_row(p_row);
-		}
 		return;
 	}
 	_sync_commit();
@@ -516,9 +507,6 @@ void DataTableContainer::_row_add_requested(int p_row) {
 
 void DataTableContainer::_rows_removal_requested(const PackedInt32Array &p_rows) {
 	if (view.is_valid()) {
-		if (_applies_edits()) {
-			view->remove_rows(p_rows);
-		}
 		return;
 	}
 	_sync_commit();
@@ -822,6 +810,8 @@ Error DataTableContainer::load_table(const String &p_path, const Ref<DataLayout>
 	// A missing file or an unknown extension fails before the running load is touched.
 	const Error err = DataTableLoadTask::check_path(p_path);
 	if (err != OK) {
+		const String removed_format = err == ERR_FILE_UNRECOGNIZED ? DataTable::get_removed_format_error(p_path) : String();
+		ERR_FAIL_COND_V_MSG(!removed_format.is_empty(), err, vformat("Cannot open \"%s\" as a table: %s", p_path, removed_format));
 		return err;
 	}
 	cancel_load();
@@ -946,7 +936,7 @@ void DataTableContainer::_close_view() {
 
 void DataTableContainer::_view_state_changed(int p_state) {
 	const bool ready = p_state == DataTableView::STATE_READY;
-	grid->set_editable(ready && editable_before_view && !view->is_read_only());
+	grid->set_editable(false); // A view is read-only; the Tables dock turns its own editing on.
 	if (ready) {
 		// A cancelled or failed scan leaves the view as it was: the sort arrow and the search text show what the view applies.
 		if (grid->get_sort_column() != view->get_sort_column()) {
@@ -1004,8 +994,8 @@ void DataTableContainer::_load_end(Error p_error) {
 
 void DataTableContainer::set_editable(bool p_editable) {
 	if (view.is_valid()) {
-		editable_before_view = p_editable; // Applied while the view is ready.
-		grid->set_editable(p_editable && view->get_state() == DataTableView::STATE_READY && !view->is_read_only());
+		editable_before_view = p_editable; // Applied when the view is closed.
+		grid->set_editable(false);
 		return;
 	}
 	if (is_loading()) {

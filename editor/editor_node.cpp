@@ -1798,10 +1798,9 @@ Error EditorNode::load_resource(const String &p_resource, bool p_ignore_broken_d
 		OS::get_singleton()->shell_open(ProjectSettings::get_singleton()->globalize_path(p_resource));
 		return OK;
 	}
-	if (res.is_null() && p_resource.get_extension().to_lower() == "gdtable") {
-		// Truely (#528): the console has the error; the editor says why the table did not open.
-		const String reason = DataTable::take_last_load_error();
-		EditorToaster::get_singleton()->popup_str(vformat(TTR("Can't load \"%s\": %s"), p_resource.get_file(), reason.is_empty() ? TTR("The file is not a valid table.") : reason), EditorToaster::SEVERITY_ERROR);
+	if (const String removed_format = DataTable::get_removed_format_error(p_resource); res.is_null() && !removed_format.is_empty()) {
+		// Truely (#915): the toast shows what the console says: where the conversion is described.
+		EditorToaster::get_singleton()->popup_str(vformat(TTR("Can't load \"%s\": %s"), p_resource.get_file(), removed_format), EditorToaster::SEVERITY_ERROR);
 	}
 	ERR_FAIL_COND_V(res.is_null(), ERR_CANT_OPEN);
 

@@ -231,7 +231,7 @@ TextValues::register_format(TextValues::FORMAT_TOML, &_write_toml_values, &_read
 EditorDataFormats::get_singleton()->register_format(Ref<TOMLEditorFormat>(memnew(TOMLEditorFormat)));
 ```
 
-**Truely** · `core/io/data_table_codec.h` (#526, #879): `DataTable` is the hub of table data and knows no text format. A `DataTableCodec` (function pointers for bytes and files) reads into a `DataTableRowSink` and writes from a `DataTableRowSource`; the core registers the binary `.gdtable`. A format that streams rows registers a cursor with `DataTable::register_row_cursor()` for `DataTableReader` (`modules/csv`, `modules/json`, `modules/sqlite`). Other text files go through the serializers of their module into an array or a table. A table keeps its own cells (no storage virtuals).
+**Truely** · `core/io/data_table_codec.h` (#526, #879): `DataTable` is the hub of table data and knows no text format. The readers and writers of the modules pass rows through `DataTableRowSink` and `DataTableRowSource`; the core has no table file format of its own (#915). A format that streams rows registers a cursor with `DataTable::register_row_cursor()` for `DataTableReader` (`modules/csv`, `modules/json`, `modules/sqlite`, `modules/parquet`). Other text files go through the serializers of their module into an array or a table. A table keeps its own cells (no storage virtuals).
 
 ### 2.6 Editor plugin: operation only
 

@@ -69,9 +69,6 @@ static Error get_saver_open_error(Error p_error, const String &p_path, const Str
 	if (p_extension == "crt" || p_extension == "key" || p_extension == "pub") {
 		return ERR_FILE_CANT_OPEN;
 	}
-	if (p_extension == "gdtable" && p_error != ERR_FILE_NO_PERMISSION) {
-		return ERR_FILE_CANT_WRITE; // Writes a temporary file, then the rename fails.
-	}
 	if (p_error == ERR_FILE_NO_PERMISSION && has_read_only_prefix(p_path)) {
 		return p_error;
 	}
@@ -79,7 +76,7 @@ static Error get_saver_open_error(Error p_error, const String &p_path, const Str
 }
 
 static Error get_saver_write_error(const String &p_extension) {
-	static const char *cant_write[] = { "db", "db3", "sqlite", "sqlite3", "gdtable", "srt", "vtt", "ttml", "dfxp", "ass", "ssa", "sbv" };
+	static const char *cant_write[] = { "db", "db3", "sqlite", "sqlite3", "srt", "vtt", "ttml", "dfxp", "ass", "ssa", "sbv" };
 	for (const char *extension : cant_write) {
 		if (p_extension == extension) {
 			return ERR_FILE_CANT_WRITE;

@@ -509,7 +509,7 @@ bool EditorDataDocument::is_above_document_limit(const String &p_path) {
 	}
 	const String type = ResourceLoader::get_resource_type(p_path);
 	if (type != JSON::get_class_static() && !ClassDB::is_parent_class(type, TextFile::get_class_static())) {
-		return false; // .gdtable, SQLite, translation CSVs and catalogs load as they are.
+		return false; // SQLite, translation CSVs and catalogs load as they are.
 	}
 	const Ref<EditorDataFormat> format = EditorDataFormats::get_singleton() ? EditorDataFormats::get_singleton()->get_format_for_file(p_path) : Ref<EditorDataFormat>();
 	if (format.is_null() || format->get_format_name() == "Markdown") {

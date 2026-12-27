@@ -8,7 +8,7 @@
 		Cells are stored per column (Structure of Arrays): an [int], [float] or [bool] column is one packed array, a [String] or [StringName] column is one block of UTF-8 text plus a 4-byte offset per row (the storage of [LocalizationCatalog]), any other type (and a column without a fixed type, [constant TYPE_NIL]) is an [Array]. [method get_column_values] returns a numeric column without copying it, for fast reads in games.
 		[b]Performance:[/b] a text cell costs its UTF-8 bytes plus 4 bytes instead of a [String] of 4 bytes per character with its own allocation (about a quarter of the memory for 40 characters of Latin text). Reading a text cell decodes it into a new [String]; reading a [StringName] cell also interns it, so read a [StringName] column once and keep the values when you look them up often.
 		A row does not need to have every cell. A cell that is not set is absent: [method has_cell] returns [code]false[/code], [method get_cell] returns [code]null[/code], and [method get_row] and [member rows] leave its key out. So records with optional keys keep their shape in a round trip, and [code]null[/code] stays a value of its own in a column without a fixed type.
-		A [code].gdtable[/code] file (the binary table format) is a [DataTable] resource: [method @GDScript.load] and [method ResourceLoader.load] return the table, [method ResourceSaver.save] writes it, and the FileSystem dock lists it and opens it as a table.
+		A [DataTable] is a resource: [method ResourceSaver.save] writes it as [code].tres[/code] or [code].res[/code], and [method @GDScript.load] returns the table. The [code].gdtable[/code] files of older versions do not open any more: loading one prints an error that names the [url=https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Migrate-From-0.3.3-To-0.4.0]page with the conversion[/url].
 		[codeblocks]
 		[gdscript]
 		var table = DataTable.new()
@@ -406,7 +406,7 @@
 		<member name="layout" type="DataLayout" setter="set_layout" getter="get_layout">
 		</member>
 		<member name="row_name" type="StringName" setter="set_row_name" getter="get_row_name" default="&amp;&quot;&quot;">
-			The name of one row, such as [code]Item[/code]. [method create_from_array] sets it to the name of the class. A [code].gdtable[/code] file does not keep it: it is empty after loading.
+			The name of one row, such as [code]Item[/code]. [method create_from_array] sets it to the name of the class.
 		</member>
 		<member name="rows" type="Dictionary[]" setter="set_rows" getter="get_rows">
 			Every row as a [Dictionary] of column name and value, in row order; absent cells are left out. Setting it replaces all rows, like [method clear_rows] and then [method add_rows]; it is not atomic: if a row has a value that does not convert, an error is printed and that cell stays absent, and a row key that is not a column is ignored. For scripts: the cells are stored per column, so reading this property builds every record.
@@ -469,9 +469,6 @@
 		</constant>
 		<constant name="FORMAT_TOML" value="5" enum="Format">
 			TOML: an array of tables (module [code]toml[/code]).
-		</constant>
-		<constant name="FORMAT_BINARY" value="6" enum="Format">
-			Binary table file [code].gdtable[/code]: a header with the columns and their types, then the cells row by row or column by column. Read it row by row with [DataTableReader].
 		</constant>
 		<constant name="FORMAT_SQLITE" value="7" enum="Format">
 			SQLite: a table of a database ([code].db[/code], [code].sqlite[/code]); as text an SQL script (module [code]sqlite[/code]).

@@ -992,15 +992,6 @@ class ArrayFiller : public DataTableRowSink {
 	}
 
 public:
-	// The stored properties of the class in order: the columns of layouts without a header (binary RAW).
-	Dictionary get_expected_columns() const {
-		Dictionary expected;
-		for (const KeyValue<StringName, PropertyInfo> &entry : properties) {
-			expected[String(entry.key)] = int(entry.value.type);
-		}
-		return expected;
-	}
-
 	Error init(const Array &p_target) {
 		ERR_FAIL_COND_V_MSG(!_array_get_kind(p_target, kind) || kind.records, ERR_INVALID_PARAMETER, "The target must be an array typed with a class.");
 		ERR_FAIL_COND_V_MSG(p_target.is_read_only(), ERR_LOCKED, "The target array is read-only.");

@@ -45,7 +45,6 @@
 #include "editor/data/data_serialize_layout_dialog.h"
 #include "editor/data/data_serialize_menu_plugin.h"
 #include "editor/data/data_serialize_settings_popup.h"
-#include "editor/data/data_table_editor_format.h"
 #include "editor/data/editor_data_document.h"
 #include "editor/data/editor_data_format.h"
 #include "editor/data/editor_data_formats.h"
@@ -445,9 +444,7 @@ void register_editor_types() {
 	formats_singleton.editor_only = true;
 	Engine::get_singleton()->add_singleton(formats_singleton);
 	GDREGISTER_INTERNAL_CLASS(CFGEditorFormat);
-	GDREGISTER_INTERNAL_CLASS(DataTableEditorFormat);
 	_editor_data_formats->register_format(Ref<CFGEditorFormat>(memnew(CFGEditorFormat)));
-	_editor_data_formats->register_format(Ref<DataTableEditorFormat>(memnew(DataTableEditorFormat)));
 
 	if (RenderingServer::get_singleton()) {
 		// RenderingServer needs to exist for this to succeed.

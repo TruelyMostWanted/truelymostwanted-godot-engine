@@ -1432,7 +1432,7 @@
 		<member name="editor/version_control/plugin_name" type="String" setter="" getter="" default="&quot;&quot;">
 		</member>
 		<member name="filesystem/data_tables/memory_budget_mb" type="int" setter="" getter="" default="256">
-			The memory in MiB that a table file may take as a [DataTable]. A CSV, JSON or binary table file whose estimated size is above it opens as a [DataTableView] (one page in memory, sort and filter by scanning the file) in [method DataTableContainer.load_table] and in the Tables dock. [code]0[/code] never pages. The value for the Web and mobile platforms is [code]64[/code] (feature overrides [code].web[/code] and [code].mobile[/code]).
+			The memory in MiB that a table file may take as a [DataTable]. A CSV, JSON or Parquet file whose estimated size is above it opens as a [DataTableView] (one page in memory, sort and filter by scanning the file) in [method DataTableContainer.load_table] and in the Tables dock. [code]0[/code] never pages. The value for the Web and mobile platforms is [code]64[/code] (feature overrides [code].web[/code] and [code].mobile[/code]).
 		</member>
 		<member name="filesystem/data_tables/memory_budget_mb.mobile" type="int" setter="" getter="" default="64">
 			Default value of [member filesystem/data_tables/memory_budget_mb] for mobile platforms.
