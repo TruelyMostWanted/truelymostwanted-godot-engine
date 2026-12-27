@@ -1471,6 +1471,9 @@ Ref<Resource> ResourceLoader::get_loaded_ref(const String &p_path) {
 	// One lock for both questions, so no load can start in between.
 	MutexLock thread_load_lock(thread_load_mutex);
 	for (const KeyValue<String, ThreadLoadTask> &E : thread_load_tasks) {
+		if (E.value.cache_mode == CACHE_MODE_IGNORE || E.value.cache_mode == CACHE_MODE_IGNORE_DEEP) {
+			continue; // It loads a copy of its own; the one in the cache is complete.
+		}
 		// While a translated file loads, the cache may know it by its own path instead of the requested one.
 		if (E.value.status == THREAD_LOAD_IN_PROGRESS && (E.key == file_path || E.value.remapped_path == file_path)) {
 			return Ref<Resource>();

@@ -129,13 +129,11 @@ PackedStringArray ResourceLoader::get_dependencies(const String &p_path) {
 }
 
 bool ResourceLoader::has_cached(const String &p_path) {
-	String local_path = ::ResourceLoader::_validate_local_path(p_path);
-	return ResourceCache::has(local_path);
+	return ::ResourceLoader::get_loaded_ref(p_path).is_valid();
 }
 
 Ref<Resource> ResourceLoader::get_cached_ref(const String &p_path) {
-	String local_path = ::ResourceLoader::_validate_local_path(p_path);
-	return ResourceCache::get_ref(local_path);
+	return ::ResourceLoader::get_loaded_ref(p_path);
 }
 
 static PackedStringArray _cached_paths_to_packed(const List<String> &p_paths) {

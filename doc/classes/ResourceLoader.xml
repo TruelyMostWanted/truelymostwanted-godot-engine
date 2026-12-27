@@ -160,7 +160,7 @@
 			<param index="0" name="path" type="String" />
 			<description>
 				Returns the cached resource reference for the given [param path].
-				[b]Note:[/b] If the resource is not cached, the returned [Resource] will be invalid.
+				[b]Note:[/b] If the resource is not cached, or is still being loaded, the returned [Resource] will be invalid.
 			</description>
 		</method>
 		<method name="get_cached_resources_for_type">
@@ -242,7 +242,7 @@
 			<return type="bool" />
 			<param index="0" name="path" type="String" />
 			<description>
-				Returns whether a cached resource is available for the given [param path].
+				Returns whether a cached resource is available for the given [param path]. A resource that is still being loaded does not count.
 				Once a resource has been loaded by the engine, it is cached in memory for faster access, and future calls to the [method load] method will use the cached version. The cached resource can be overridden by using [method Resource.take_over_path] on a new resource for that same path.
 			</description>
 		</method>
