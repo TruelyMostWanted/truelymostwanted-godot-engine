@@ -389,6 +389,54 @@ TEST_CASE("[FileDataTablesDock] TOML: the only list of a file keeps its name (#8
 	CHECK(Dictionary(Array(after["items"])[0])["name"] == Variant("buckler"));
 }
 
+TEST_CASE("[FileDataTablesDock] YAML and TOML: a number nobody edited keeps its spelling (#3169)") {
+	struct Case {
+		const char *format;
+		const char *text;
+		const char *whole; // One column of whole numbers.
+	};
+	const Case cases[] = {
+		{ "YAML", "- price: 12.5\n  size: 0x10\n- price: 1\n  size: 2\n- price: 1.50\n  size: 3\n", "- price: 1\n- price: 2\n" },
+		{ "TOML", "[[items]]\nprice = 12.5\nsize = 0x10\n\n[[items]]\nprice = 1\nsize = 2\n\n[[items]]\nprice = 1.50\nsize = 3\n", "[[items]]\nprice = 1\n\n[[items]]\nprice = 2\n" },
+	};
+	for (const Case &c : cases) {
+		INFO(c.format);
+		const String text = c.text;
+		const Ref<Resource> file = make_format(c.format, text);
+		if (file.is_null()) {
+			continue; // The module is not in this build.
+		}
+		const Vector<FileDataTable::Location> locations = FileDataTable::find(file);
+		REQUIRE(locations.size() == 1);
+		const Ref<FileDataTable> table = FileDataTable::create(file, locations[0]);
+		REQUIRE(table->get_column_type(0) == Variant::FLOAT);
+		table->get_table()->set_cell(0, 0, 13.5);
+		table->flush();
+		CHECK(text_of(file) == text.replace("12.5", "13.5"));
+		// Two cells at once.
+		table->get_table()->set_cell(0, 0, 14.5);
+		table->get_table()->set_cell(2, 1, 4);
+		table->flush();
+		CHECK(text_of(file) == text.replace("12.5", "14.5").replace("3\n", "4\n"));
+		// The list is written again: the `1` stays a whole number.
+		table->get_table()->remove_rows(0);
+		table->flush();
+		CHECK(table->take_last_error() == OK);
+		CHECK_FALSE(text_of(file).contains("1.0"));
+
+		// Another type of the column is an edit of its numbers, there and back.
+		const String whole = c.whole;
+		const Ref<Resource> typed = make_format(c.format, whole);
+		const Ref<FileDataTable> typed_table = FileDataTable::create(typed, FileDataTable::find(typed)[0]);
+		typed_table->get_table()->set_column_type(0, Variant::FLOAT);
+		typed_table->flush();
+		CHECK(text_of(typed) == whole.replace("1\n", "1.0\n").replace("2\n", "2.0\n"));
+		typed_table->get_table()->set_column_type(0, Variant::INT);
+		typed_table->flush();
+		CHECK(text_of(typed) == whole);
+	}
+}
+
 TEST_CASE("[FileDataTablesDock] A file without a table brings the Tree dock to the front; shown here, it says why (#874 T9)") {
 	struct Case {
 		const char *format;

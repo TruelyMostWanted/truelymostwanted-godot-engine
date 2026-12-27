@@ -68,6 +68,7 @@ class SQLiteDatabaseDockGrid : public DataTableGrid {
 protected:
 	virtual String _get_column_title(int p_column) const override;
 	virtual String _get_column_title_suffix(int p_column) const override;
+	virtual String _get_cell_text(int p_row, int p_column) const override;
 	virtual bool _is_cell_italic(int p_row, int p_column) const override;
 	virtual bool _is_cell_editable(int p_row, int p_column) const override;
 	virtual Color _get_cell_background_color(int p_row, int p_column) const override;

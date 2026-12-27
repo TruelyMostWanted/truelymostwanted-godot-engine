@@ -94,6 +94,8 @@ private:
 	String text_notice;
 	// The row of the text (at the last load or write-back) that each table row is, -1 for a new row.
 	LocalVector<int> origin;
+	LocalVector<StringName> noted_names; // The columns at the last load or write-back, see _keep_spelling().
+	LocalVector<Variant::Type> noted_types;
 	Array baseline; // The records the rows had at the last load or write-back, by origin: only cells that differ are written.
 	LocalVector<bool> plain; // Per row of the last load or write: the element was no record.
 	// Per key of a Dictionary, kept over reloads: a removed row that undo puts back has a stale origin, its key still says
@@ -161,6 +163,8 @@ private:
 	bool _apply(const String &p_action, const PackedStringArray &p_virtual_path, const String &p_virtual_key, const Variant &p_value, int p_index = -1);
 	bool _apply_edit(const Dictionary &p_edit);
 	bool _apply_collected();
+	void _note_columns();
+	void _keep_spelling(Variant &r_data) const;
 	// The layout column of `p_name`: type, hint and required of a table column (null: no such column).
 	Ref<DataLayoutColumn> _layout_column(const StringName &p_name) const;
 	Ref<DataLayoutColumn> _make_field(const StringName &p_name, Variant::Type p_type) const;
