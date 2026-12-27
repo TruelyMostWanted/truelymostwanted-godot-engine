@@ -588,14 +588,44 @@ int EditorDataDocument::count_comments(const String &p_text, const String &p_ext
 		return 0;
 	}
 	int count = 0;
+	if (extension == "toml") {
+		// Outside a string a `#` always starts a comment, also right behind a value; a string can go over several lines.
+		for (int i = 0; i < p_text.length(); i++) {
+			const char32_t c = p_text[i];
+			if (c == '#') {
+				count++;
+				i = p_text.find_char('\n', i);
+				if (i < 0) {
+					break;
+				}
+			} else if (c == '"' || c == '\'') {
+				const String fence = String::chr(c).repeat(3);
+				const bool lines = p_text.substr(i, 3) == fence;
+				for (i += lines ? 3 : 1; i < p_text.length(); i++) {
+					if (c == '"' && p_text[i] == '\\') {
+						i++;
+					} else if (lines ? p_text.substr(i, 3) == fence : (p_text[i] == c || p_text[i] == '\n')) {
+						i += lines ? 2 : 0;
+						while (lines && i + 1 < p_text.length() && p_text[i + 1] == c) {
+							i++; // Quotes of the text right before its end.
+						}
+						break;
+					}
+				}
+			}
+		}
+		return count;
+	}
 	char32_t quote = 0;
 	char32_t previous = '\n';
 	for (int i = 0; i < p_text.length(); i++) {
 		const char32_t c = p_text[i];
 		if (c == '\n') {
-			quote = 0; // A quoted value of these formats ends on its line; multi-line strings are rare in data files.
+			quote = 0; // A quoted value of this format ends on its line; multi-line strings are rare in data files.
 		} else if (quote) {
-			if (c == quote && !(quote == '"' && previous == '\\')) {
+			if (c == '\\' && quote == '"' && i + 1 < p_text.length() && p_text[i + 1] != '\n') {
+				i++; // An escaped character; the quote behind `C:\\` is a real one.
+			} else if (c == quote) {
 				quote = 0;
 			}
 		} else if ((c == '"' || c == '\'') && String(" \t\n:=[{,-").contains_char(previous)) {

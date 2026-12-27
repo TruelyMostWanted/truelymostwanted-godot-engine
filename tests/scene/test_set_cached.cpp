@@ -32,6 +32,7 @@
 
 TEST_FORCE_LINK(test_set_cached)
 
+#include "core/core_bind.h"
 #include "core/error/error_macros.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
@@ -342,6 +343,20 @@ TEST_CASE("[SceneTree][Audio][SetCached] running_load_counts_uncached") {
 
 	CHECK(ResourceLoader::load_threaded_get(RAIN) == rain);
 	memdelete(player);
+}
+
+TEST_CASE("[SceneTree][Audio][ResourceLoader] running_load_is_not_cached_for_scripts") {
+	const CacheProject project;
+	CoreBind::ResourceLoader *loader = CoreBind::ResourceLoader::get_singleton();
+	start_slow_load(project, RAIN);
+
+	CHECK(ResourceCache::has(RAIN)); // Without its data.
+	CHECK_FALSE(loader->has_cached(RAIN));
+	CHECK(loader->get_cached_ref(RAIN).is_null());
+
+	finish_slow_load(project, RAIN);
+	CHECK(loader->has_cached(RAIN));
+	CHECK(loader->get_cached_ref(RAIN) == ResourceLoader::load_threaded_get(RAIN));
 }
 
 static bool translate_hello(const String &p_path, String &r_path) {

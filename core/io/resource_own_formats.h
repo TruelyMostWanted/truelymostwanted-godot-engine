@@ -62,7 +62,8 @@ public:
 	static void remove_class(const StringName &p_class);
 	// True if the generic .tres/.res savers refuse the resource and list nothing for it (SCOPE_EVERYWHERE).
 	static bool is_refused_by_generic_savers(const Ref<Resource> &p_resource);
-	// Removes .tres, .res and the base extension of the class from a save dialog list of a registered resource.
+	// Lists each extension once in a save dialog and never .fontdata. Of a registered resource it also removes .tres, .res and
+	// the base extension of the class.
 	static void filter_dialog_extensions(const Ref<Resource> &p_resource, List<String> *r_extensions);
 	// Classes that "New Resource" hides: registered with `p_creatable = false`.
 	static void get_uncreatable_classes(HashSet<StringName> *r_classes);

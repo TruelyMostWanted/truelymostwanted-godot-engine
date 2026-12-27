@@ -156,11 +156,11 @@ void TransitionTemplateEditorPlugin::_file_selected(const String &p_path) {
 }
 
 void TransitionTemplateEditorPlugin::_use_as_boot_splash() {
+	// Emits `settings_changed` at the end of the frame: the Scene field of the Project Settings shows it.
 	ProjectSettings::get_singleton()->set_setting(BOOT_SPLASH_SCENE_SETTING, created_path);
 	if (ProjectSettings::get_singleton()->save() != OK) {
 		EditorToaster::get_singleton()->popup_str(TTR("Could not save the project settings."), EditorToaster::SEVERITY_ERROR);
 	}
-	ProjectSettings::get_singleton()->emit_signal(SNAME("settings_changed")); // The Scene field of the Project Settings shows it.
 }
 
 void TransitionTemplateEditorPlugin::_notification(int p_what) {

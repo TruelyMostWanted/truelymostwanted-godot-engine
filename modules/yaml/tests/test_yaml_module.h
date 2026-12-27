@@ -357,6 +357,28 @@ TEST_CASE("[YAMLReader] Aliases that expand over 16 MiB fail with ERR_OUT_OF_MEM
 	CHECK(reader->get_result()->get_error_line() > 1);
 }
 
+TEST_CASE("[YAMLReader] An alias of a value too deep to copy fails with its line, never a shorter value") {
+	const auto read = [](int p_levels, Variant &r_document) {
+		Ref<YAMLReader> reader = YAMLReader::open_text("a: &a " + String("[").repeat(p_levels) + "7" + String("]").repeat(p_levels) + "\nb: *a\n");
+		reader->read_document(r_document);
+		return reader->get_result();
+	};
+	Variant document;
+	CHECK(read(101, document)->is_ok());
+	Variant inner = Dictionary(document).get("b", Variant());
+	for (int i = 0; i < 101; i++) {
+		REQUIRE(inner.get_type() == Variant::ARRAY);
+		REQUIRE(Array(inner).size() == 1);
+		inner = Array(inner)[0];
+	}
+	CHECK(inner == Variant(7));
+
+	const Ref<DataResult> deep = read(102, document);
+	CHECK(deep->get_error() == ERR_PARSE_ERROR);
+	CHECK(deep->get_error_line() == 2);
+	CHECK(deep->get_error_message().contains("deeper than 101 levels"));
+}
+
 TEST_CASE("[YAMLWriter] Block style, two spaces, [] and {} for empty, null leaves the name out") {
 	Dictionary first;
 	first["id"] = "kills";

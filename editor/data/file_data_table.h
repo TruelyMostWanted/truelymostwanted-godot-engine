@@ -158,6 +158,7 @@ private:
 	Error _commit_single(const Variant &p_data);
 	Error _commit_group(const Variant &p_data);
 	bool _write_elements(const Array &p_records, const PackedInt32Array &p_origin);
+	bool _append_row(const Variant &p_data, const PackedInt32Array &p_origin);
 	bool _patch_cells(const Variant &p_data, const PackedInt32Array &p_origin);
 	bool _patch_record(const PackedStringArray &p_path, const Dictionary &p_before, const Dictionary &p_after);
 	bool _apply(const String &p_action, const PackedStringArray &p_virtual_path, const String &p_virtual_key, const Variant &p_value, int p_index = -1);
