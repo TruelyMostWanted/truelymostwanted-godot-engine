@@ -32,6 +32,7 @@
 			<description>
 				Stops the save before the file is written, between two written chunks, or before the target is replaced. The temporary file is deleted and [member state] becomes [constant STATE_CANCELED] once the worker has stopped, in a later frame; no signal is emitted. A request that is still waiting for another save to the same path ends [constant STATE_CANCELED] at once.
 				Once the replace has begun, this method does nothing: the request ends with [signal finished] or [signal failed]. Call it on the main thread only.
+				On the Web without threads, the save is over when [method ResourceSaver.save_threaded_request] returns, so this method does nothing there: the request ends with [signal finished] or [signal failed], and a successful one has replaced the file.
 			</description>
 		</method>
 	</methods>
