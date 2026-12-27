@@ -516,7 +516,7 @@ void FileDataTreeDock::_attribute_edited() {
 	path.push_back(String(item->get_metadata(0)));
 	const Variant old_value = file->model.get_value(path);
 	Variant value;
-	// A value that does not fit the type (of the DataLayout of the node, #876 L3a) is refused; nothing is written.
+	// A value that does not fit the type (of the DataLayout of the node, #810 L3a) is refused; nothing is written.
 	const String refusal = FileDataTreeModel::read_typed_value(_get_layout(*file, file->node), item->get_text(0), old_value, item->get_text(2), value);
 	if (!refusal.is_empty()) {
 		_show_message(refusal);
@@ -806,7 +806,7 @@ void FileDataTreeDock::_layout_file_selected(const String &p_path) {
 }
 
 void FileDataTreeDock::_commit_cell_edit() {
-	// Ctrl+S and Save All take what is typed in a Value cell (#870): its line editor submits it, as Enter does.
+	// Ctrl+S and Save All take what is typed in a Value cell (#810): its line editor submits it, as Enter does.
 	if (!attribute_tree->is_editing()) {
 		return;
 	}
@@ -880,7 +880,7 @@ bool FileDataTreeDock::_run_edits(const String &p_name, const Vector<Dictionary>
 		_queue_update();
 		return false;
 	}
-	// The format could not keep the comments and the spelling of the text: ask once per file before they are lost (#824).
+	// The format could not keep the comments and the spelling of the text: ask once per file before they are lost (#810).
 	if (rewritten && _ask_comment_loss(p_value_edit)) {
 		_queue_update();
 		return false;
@@ -963,7 +963,7 @@ void FileDataTreeDock::_node_action(int p_action) {
 			}
 			const String question = file->model.get_delete_question(file->node);
 			if (!question.is_empty()) {
-				delete_dialog->set_text(question); // A node with children: ask first (#876 E5).
+				delete_dialog->set_text(question); // A node with children: ask first (#810 E5).
 				DataTransferStyle::popup_in_editor(delete_dialog, Size2());
 				return;
 			}
@@ -1175,7 +1175,7 @@ void FileDataTreeDock::_name_confirmed() {
 	switch (name_action) {
 		case NAME_ADD_NODE: {
 			const int kind = name_type->get_selected_id();
-			// A new entry of a list with a DataLayout starts with all its variables (#876 L2).
+			// A new entry of a list with a DataLayout starts with all its variables (#810 L2).
 			const FileDataTreeModel::NodeKind target_kind = file->model.get_kind(target);
 			const Ref<DataLayout> layout = target_kind == FileDataTreeModel::NODE_KIND_INDEXED ? _get_layout(*file, target) : Ref<DataLayout>();
 			const String added = file->model.get_new_segment(target, text);
@@ -1394,7 +1394,7 @@ void FileDataTreeDock::edit(const Ref<Resource> &p_resource, const String &p_nod
 		file.document = document;
 		_sync(file);
 		file.node = _get_default_node(file);
-		// The layouts chosen for this file before, also in an earlier session (#824).
+		// The layouts chosen for this file before, also in an earlier session (#810).
 		const Dictionary remembered = DataTransferMemory::load_tree_layouts(_file_path_of(p_resource));
 		for (const Variant &node : remembered.get_key_list()) {
 			const String layout_path = remembered[node];
@@ -1406,7 +1406,7 @@ void FileDataTreeDock::edit(const Ref<Resource> &p_resource, const String &p_nod
 		p_resource->connect_changed(callable_mp(this, &FileDataTreeDock::_resource_changed));
 		document->connect(SNAME("mode_changed"), callable_mp(this, &FileDataTreeDock::_document_changed).unbind(1));
 		document->connect(SNAME("text_changed"), callable_mp(this, &FileDataTreeDock::_document_changed));
-		document->connect(SNAME("unsaved_changed"), callable_mp(this, &FileDataTreeDock::_document_changed)); // "(*)" comes and goes (#870).
+		document->connect(SNAME("unsaved_changed"), callable_mp(this, &FileDataTreeDock::_document_changed)); // "(*)" comes and goes (#810).
 		document->connect(SNAME("flush_requested"), callable_mp(this, &FileDataTreeDock::_commit_cell_edit)); // Save takes an open cell edit.
 		index = open_files.size() - 1;
 	}

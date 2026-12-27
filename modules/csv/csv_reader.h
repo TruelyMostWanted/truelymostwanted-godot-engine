@@ -36,7 +36,7 @@
 #include "core/io/record_window.h"
 #include "core/object/ref_counted.h"
 
-// Reads a CSV file (RFC 4180, UTF-8) line by line: one 64 KiB chunk and one record in memory (#843). One record is one
+// Reads a CSV file (RFC 4180, UTF-8) line by line: one 64 KiB chunk and one record in memory (#810). One record is one
 // line: a Dictionary of column name to text. Not thread safe: one reader belongs to one thread at a time.
 class CSVReader : public RefCounted {
 	GDCLASS(CSVReader, RefCounted);

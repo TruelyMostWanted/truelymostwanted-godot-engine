@@ -128,7 +128,7 @@ public:
 	int get_kind() const { return kind; }
 };
 
-// The fields of the #471 Item with every typed cell kind: int, float, bool, text and two enums.
+// The fields of the #478 Item with every typed cell kind: int, float, bool, text and two enums.
 class RowTestItem : public Resource {
 	GDCLASS(RowTestItem, Resource);
 

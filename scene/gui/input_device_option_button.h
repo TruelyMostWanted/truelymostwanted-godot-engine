@@ -32,7 +32,7 @@
 
 #include "scene/gui/option_button.h"
 
-// An input device menu (#750): "Any device", "Keyboard", "Mouse" and the connected gamepads. Keyboard and mouse are
+// An input device menu (#500): "Any device", "Keyboard", "Mouse" and the connected gamepads. Keyboard and mouse are
 // one entry each with device 0, as InputEvent reports them. The list is rebuilt when the button enters the tree, on
 // Input.joy_connection_changed and when the popup opens. With `apply_to_settings` a selection sets
 // InputSettingsServer.first_player_device_id and the button follows it. In the editor the list stays empty.

@@ -1204,7 +1204,7 @@ String SQLiteDatabaseDockSchema::copy_object_sql(const String &p_sql, const Stri
 	}
 	const int table_at = table_hit & 0xFFFFF;
 	const int table_end = table_at + (table_hit >> 20);
-	// A trigger body that names the original table acts on the copy (#825): `UPDATE items` becomes `UPDATE "items_copy"`.
+	// A trigger body that names the original table acts on the copy (#810): `UPDATE items` becomes `UPDATE "items_copy"`.
 	const bool trigger = upper.substr(0, name_at).contains("TRIGGER");
 	const String rest = trigger ? _dock_schema_rename_table_in_body(p_sql.substr(table_end), p_table, p_new_table) : p_sql.substr(table_end);
 	return p_sql.substr(0, name_at) + quote(p_new_table + "_" + p_name) + p_sql.substr(name_end, table_at - name_end) + quote(p_new_table) + rest;
@@ -2390,7 +2390,7 @@ SQLiteDatabaseDockSchema::ScriptResult SQLiteDatabaseDockSchema::run_script(cons
 	ScriptResult result;
 	ERR_FAIL_COND_V(p_connection.is_null(), result);
 	// SQLite refuses VACUUM inside a transaction: a script of only VACUUM runs without one, VACUUM among other statements
-	// is refused before anything runs (#825).
+	// is refused before anything runs (#810).
 	int vacuums = 0;
 	for (const Statement &statement : p_statements) {
 		vacuums += _dock_schema_first_word(statement.sql) == "VACUUM" ? 1 : 0;

@@ -37,7 +37,7 @@
 #include "core/io/resource.h"
 #include "core/os/mutex.h"
 
-// How a YAML file is written and read: indent width, quotes, the entry name, the layout, the mapping (#852, #853). `new()`
+// How a YAML file is written and read: indent width, quotes, the entry name, the layout, the mapping (#810, #853). `new()`
 // has the engine defaults; `create_from_project_settings()` fills an object with `data_files/yaml/*` and
 // `data_files/mapping/*`.
 class YAMLOptions : public Resource {

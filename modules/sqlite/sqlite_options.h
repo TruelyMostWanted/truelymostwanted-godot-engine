@@ -35,7 +35,7 @@
 #include "core/io/resource.h"
 #include "core/os/mutex.h"
 
-// How typed values are written to and read from a table of an SQLiteDatabase (#861, #862): the key variable, where a request
+// How typed values are written to and read from a table of an SQLiteDatabase (#810, #862): the key variable, where a request
 // builds the objects and the mapping of objects to values. No `name` (the table is the argument of the call) and no own Project
 // Setting: `create_from_project_settings()` and calls without options take `mapping` from `data_files/mapping/...`.
 class SQLiteOptions : public Resource {

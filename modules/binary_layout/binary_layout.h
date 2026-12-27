@@ -37,7 +37,7 @@
 #include "core/variant/binder_common.h"
 #include "core/variant/typed_dictionary.h"
 
-// The bytes of one record of a binary layout file (#859, model #858): an ordered list of fields with name, kind and size.
+// The bytes of one record of a binary layout file (#859, model #810): an ordered list of fields with name, kind and size.
 // The file holds only the records; this resource is the second file or is built in code. Little-endian always, fixed record size.
 class BinaryLayout : public Resource {
 	GDCLASS(BinaryLayout, Resource);

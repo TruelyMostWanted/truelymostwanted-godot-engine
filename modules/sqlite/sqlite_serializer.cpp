@@ -43,7 +43,7 @@
 
 #include <sqlite3.h>
 
-// The key of a Dictionary of records without `options.key` is the generated column `key` (#828). The rows carry it under
+// The key of a Dictionary of records without `options.key` is the generated column `key` (#810). The rows carry it under
 // this name first, so a variable named `key` still collides.
 static const char *const GENERATED_KEY = "__key";
 
@@ -195,7 +195,7 @@ static bool _find_table(const HashMap<String, bool> &p_tables, const String &p_n
 	return false;
 }
 
-// The arguments every call checks first (#861).
+// The arguments every call checks first (#810).
 static Ref<DataResult> _check_arguments(const Ref<SQLiteDatabase> &p_db, const String &p_table, bool p_write) {
 	if (p_db.is_null() || !p_db->is_open()) {
 		return _fail(ERR_UNCONFIGURED, "The database is not open.");
@@ -247,7 +247,7 @@ String SQLiteSerializer::get_declared_type(Variant::Type p_type, DataLayoutColum
 		default:
 			break;
 	}
-	// Text forms (#826). `TEXT packed_int32_array` would get INTEGER affinity ("INT"): such a list is `TEXT array` (#861 Q3).
+	// Text forms (#810). `TEXT packed_int32_array` would get INTEGER affinity ("INT"): such a list is `TEXT array` (#810 Q3).
 	const String declared = "TEXT " + word;
 	return SQLiteColumn::get_affinity_for_type(declared) == SQLiteColumn::AFFINITY_TEXT ? declared : String("TEXT array");
 }
@@ -413,7 +413,7 @@ static bool _is_record_class(const StringName &p_class) {
 
 // The shape of the mapper, completed from the class layout where the mapper leaves a variable open: an engine class below the
 // top (a record or a list of records) and a color written as parts. Columns and inner tables come from the class, never from
-// the data, so an empty list or a null object gives the same tables as a full one (#861).
+// the data, so an empty list or a null object gives the same tables as a full one (#810).
 static Variant _complete_shape(const Variant &p_shape, const Ref<DataLayout> &p_layout, const DataMapper::Settings &p_settings, const Ref<DataMapperOptions> &p_mapping, int p_depth) {
 	if (p_shape.get_type() != Variant::DICTIONARY || p_layout.is_null() || p_depth > 16) {
 		return p_shape;
@@ -591,7 +591,7 @@ static Ref<DataResult> _make_plan(const Variant &p_value, const String &p_table,
 				column.declared = _declared_of_column(table_layout, column_name, table.rows, settings, mapping);
 			}
 			if (column.key && (column.declared == "INTEGER" || column.declared.is_empty())) {
-				column.declared = "INTEGER int"; // Never a rowid alias (#861 N1).
+				column.declared = "INTEGER int"; // Never a rowid alias (#810 N1).
 			}
 			table.columns.push_back(column);
 		}
@@ -657,7 +657,7 @@ static void _insert_close(WritePlan &r_plan) {
 	}
 }
 
-// One block of inserts (#864): every table in turn, until the sum of the cell bytes reaches `p_budget`.
+// One block of inserts (#919): every table in turn, until the sum of the cell bytes reaches `p_budget`.
 static Error _insert_block(sqlite3 *p_db, WritePlan &r_plan, int64_t p_budget, int64_t &r_rows, String &r_message) {
 	int64_t bytes = 0;
 	while (r_plan.next_table < r_plan.tables.size()) {
@@ -959,7 +959,7 @@ static bool _is_bool_type(const String &p_declared) {
 	return declared.ends_with(" bool") || declared.to_upper().begins_with("BOOL");
 }
 
-// One block of rows (#864): every table in turn, until the sum of the cell bytes reaches `p_budget`. A number counts 8
+// One block of rows (#919): every table in turn, until the sum of the cell bytes reaches `p_budget`. A number counts 8
 // bytes: sqlite3_column_bytes() would turn it into text first.
 static Error _read_block(sqlite3 *p_db, ReadTables &r_read, int64_t p_budget, int64_t &r_rows, String &r_message) {
 	int64_t bytes = 0;

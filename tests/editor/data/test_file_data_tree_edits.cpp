@@ -216,7 +216,7 @@ TEST_CASE("[EditorDataFormat][YAML] A file of several documents patches a value 
 }
 
 // The comments and blank lines the edit does not replace stay in the text; what the format cannot keep, it says in a warning
-// (the Tree dock asks before it writes such a text, #824).
+// (the Tree dock asks before it writes such a text, #810).
 static void check_kept(const String &p_what, const String &p_old, const Ref<DataResult> &p_result, const PackedStringArray &p_kept) {
 	REQUIRE_MESSAGE(p_result->get_error() == OK, p_what);
 	const String text = p_result->get_value();

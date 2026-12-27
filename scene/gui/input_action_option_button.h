@@ -33,7 +33,7 @@
 #include "core/input/input_actions.h"
 #include "scene/gui/option_button.h"
 
-// An input action menu (#750): the actions of the InputMap, Godot's built-in `ui_*` actions only with
+// An input action menu (#500): the actions of the InputMap, Godot's built-in `ui_*` actions only with
 // `show_builtin_actions`. Each entry shows the InputIconServer icon of the first event of its action when a set has
 // one. The list follows the `changed` signal of both action layers and InputMap.project_settings_loaded.
 // Selecting an entry emits `action_selected`. In the editor the list stays empty.

@@ -39,7 +39,7 @@
 #include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
 
-// One threaded save of a resource (#690, #692). Only ResourceSaver::save_threaded_request() creates it, already
+// One threaded save of a resource (#668, #692). Only ResourceSaver::save_threaded_request() creates it, already
 // started. Serializing runs at the call; a worker of the WorkerThreadPool writes `<path>.tmp` and replaces the target.
 // `state`, `progress`, `result` and the signals belong to the main thread; everything else is guarded by `mutex`.
 class SaveRequest : public RefCounted {

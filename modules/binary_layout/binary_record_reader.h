@@ -37,7 +37,7 @@
 #include "core/io/file_access.h"
 #include "core/object/ref_counted.h"
 
-// Reads a binary layout file record by record (#859, model #858): one chunk of 64 KiB (or one record, in field order (#2216)
+// Reads a binary layout file record by record (#859, model #810): one chunk of 64 KiB (or one record, in field order (#2216)
 // one block, if larger) in memory. The count is the file size divided by the record size; `seek_record()` is one seek of the
 // file. A record is a flat Dictionary of the fields in layout order. `read_field_values()` reads one field alone (#2217) and has
 // its own buffer. Not thread safe: one reader belongs to one thread at a time.

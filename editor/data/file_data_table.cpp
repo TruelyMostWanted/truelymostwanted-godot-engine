@@ -478,7 +478,7 @@ static bool _xml_is_list(const Variant &p_element) {
 		tag = name;
 		attributes = attributes || !Dictionary(child.get(TextValues::XML_KEY_ATTRIBUTES, Dictionary())).is_empty();
 		for (const Variant &grand : Array(child.get(TextValues::XML_KEY_CHILDREN, Array()))) {
-			// An element with text is no record of attributes: the Tree dock shows it (#874 T10).
+			// An element with text is no record of attributes: the Tree dock shows it (#810 T10).
 			list = list && (grand.get_type() != Variant::STRING || String(grand).strip_edges().is_empty());
 			String text;
 			attributes = attributes || (grand.get_type() == Variant::DICTIONARY && _xml_text_only(grand, text)); // A field `<hp>100</hp>`.
@@ -787,7 +787,7 @@ void FileDataTable::_load() {
 		_infer_text_columns(sink);
 	}
 	if (csv) {
-		// The header names the columns and their order: a record has no cell for an empty one (#874 A8, #879).
+		// The header names the columns and their order: a record has no cell for an empty one (#810 A8, #879).
 		const PackedStringArray titles = _csv_header(_get_text(), format_options, nullptr);
 		csv_header = true; // CSVOptions.header can be off: the names come from the options.
 		for (const StringName &name : sink.names) {
@@ -1262,7 +1262,7 @@ bool FileDataTable::_patch_cells(const Variant &p_data, const PackedInt32Array &
 
 // The values of the record at p_path that differ, are new or are gone, each as an edit (JSON, YAML).
 bool FileDataTable::_patch_record(const PackedStringArray &p_path, const Dictionary &p_before_record, const Dictionary &p_after) {
-	// A renamed column: the key is renamed where it is, so it keeps its place in the record (#874 A3).
+	// A renamed column: the key is renamed where it is, so it keeps its place in the record (#810 A3).
 	const Array before_keys = p_before_record.keys();
 	const Array after_keys = p_after.keys();
 	Dictionary p_before = before_keys == after_keys ? p_before_record : p_before_record.duplicate(); // The tree itself is shared.
@@ -1297,7 +1297,7 @@ bool FileDataTable::_patch_record(const PackedStringArray &p_path, const Diction
 			now.erase(key);
 		}
 	}
-	// A moved column: the keys take the order of the columns (#874 A3). A key that is at its place already is not moved.
+	// A moved column: the keys take the order of the columns (#810 A3). A key that is at its place already is not moved.
 	for (int i = 0; i < after_keys.size() && now != after_keys; i++) {
 		if (now[i] != after_keys[i]) {
 			if (!_apply(EditorDataFormat::ACTION_MOVE, _child_path(p_path, String(after_keys[i])), String(), Variant(), i)) {
@@ -1355,8 +1355,8 @@ Vector<FileDataTable::Location> FileDataTable::find(const Ref<Resource> &p_resou
 	const String format_name = found_format->get_format_name();
 	const Variant root = found_format->get_shared_tree(text, found_format->create_file_options(EditorDataDocument::get_path_of(res)));
 	if (format_name == "CSV") {
-		// A CSV is a table whatever it holds: an empty or broken one says so (#874 A8). Every CSV is a table, also one with a
-		// path column (#824 decision of 2026-12-15).
+		// A CSV is a table whatever it holds: an empty or broken one says so (#810 A8). Every CSV is a table, also one with a
+		// path column (#810 decision of 2026-12-15).
 		Location found;
 		found.row_count = root.get_type() == Variant::ARRAY ? Array(root).size() : 0;
 		locations.push_back(found);
@@ -1407,7 +1407,7 @@ Vector<FileDataTable::Location> FileDataTable::find(const Ref<Resource> &p_resou
 	}
 	// A dictionary of records is a table too.
 	_find_in(root, PackedStringArray(), true, locations);
-	// A file that is one record with plain values is a table of one row (#823 decision of 2026-12-15).
+	// A file that is one record with plain values is a table of one row (#810 decision of 2026-12-15).
 	if (locations.is_empty() && DataTableRecords::is_single_record(root)) {
 		Location location;
 		location.row_count = 1;

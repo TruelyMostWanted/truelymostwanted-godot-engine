@@ -74,7 +74,7 @@ class ProjectSettingsEditor : public AcceptDialog {
 	ShaderGlobalsEditor *shaders_global_shader_uniforms_editor = nullptr;
 	GroupSettingsEditor *group_settings = nullptr;
 	CheatCodesSettingsEditor *cheat_codes_editor = nullptr; // Truely (#647).
-	PreloadsSettingsEditor *preloads_editor = nullptr; // Truely (#757).
+	PreloadsSettingsEditor *preloads_editor = nullptr; // Truely (#9).
 	ColorTokensEditor *color_tokens_editor = nullptr; // Truely (#938).
 	TabContainer *addons_container = nullptr;
 	EditorPluginSettings *plugin_settings = nullptr;

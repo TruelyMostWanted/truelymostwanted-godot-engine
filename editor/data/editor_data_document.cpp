@@ -458,11 +458,11 @@ bool EditorDataDocument::can_open_automatically(const Ref<Resource> &p_resource)
 		return false;
 	}
 	if (name == "CSV") {
-		return true; // Every CSV is a table, also one with a path column (#824 decision of 2026-12-15): the Tree dock never opens CSV.
+		return true; // Every CSV is a table, also one with a path column (#810 decision of 2026-12-15): the Tree dock never opens CSV.
 	}
 	const Variant data = format->get_shared_tree(get_text_of(p_resource.ptr()), format->create_file_options(get_path_of(p_resource.ptr())));
 	if (name == "INI") {
-		// Numbered sections are a table (#823 decision of 2026-12-15); named sections are a tree.
+		// Numbered sections are a table (#810 decision of 2026-12-15); named sections are a tree.
 		if (data.get_type() != Variant::DICTIONARY) {
 			return false;
 		}
@@ -487,7 +487,7 @@ bool EditorDataDocument::can_open_automatically(const Ref<Resource> &p_resource)
 	if (name == "XML") {
 		return data.get_type() == Variant::DICTIONARY && _has_element_list(data, 0);
 	}
-	// A single record with plain values is a table of one row (#823 decision of 2026-12-15).
+	// A single record with plain values is a table of one row (#810 decision of 2026-12-15).
 	return (data.get_type() == Variant::DICTIONARY && DataTableRecords::is_single_record(data)) || _has_record_list(data, 0);
 }
 

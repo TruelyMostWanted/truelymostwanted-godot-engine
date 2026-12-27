@@ -96,7 +96,7 @@ protected:
 	static void _bind_methods();
 
 public:
-	// Save As... starts with `<data file name>_options.tres` next to the data (#869 M11).
+	// Save As... starts with `<data file name>_options.tres` next to the data (#810 M11).
 	static String get_default_save_path(const String &p_data_path);
 	// What Save As... writes: a deep copy of the shown options with the dialog fields (`name`, `record_name`, `key`, `layout`)
 	// of the write; an unsaved layout is embedded.

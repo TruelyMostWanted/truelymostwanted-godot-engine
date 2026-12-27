@@ -196,7 +196,7 @@ static void _collect_inner(const String &p_prefix, const Ref<DataLayout> &p_layo
 	}
 }
 
-// The empty value of a column the layout types as a text, a list or a date: CSV writes that value as an empty cell (#814).
+// The empty value of a column the layout types as a text, a list or a date: CSV writes that value as an empty cell (#810).
 // The names are in snake case: the file may use another name style.
 static HashMap<String, Variant> _empty_cell_values(const Ref<DataLayout> &p_layout) {
 	HashMap<String, Variant> values;
@@ -437,7 +437,7 @@ static Ref<DataResult> _values_of(const Dictionary &p_tables, const Request &p_r
 			table_options = p_options->duplicate();
 			table_options->set_layout(p_layout.is_valid() ? p_layout : p_request.element_layout);
 		}
-		// The layout that types the empty cells: the given one, else the one of the type (#814).
+		// The layout that types the empty cells: the given one, else the one of the type (#810).
 		Ref<DataLayout> typing;
 		Ref<DataLayout> type_layout = p_request.element_layout;
 		if (name == main_name) {

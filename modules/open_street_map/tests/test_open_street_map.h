@@ -42,7 +42,7 @@
 
 namespace TestOpenStreetMap {
 
-// The shop of the DATAMODEL (#1512), a street, a bus stop and a house with a courtyard in its middle.
+// The shop of the DATAMODEL (#936), a street, a bus stop and a house with a courtyard in its middle.
 static Dictionary _make_data() {
 	Dictionary data;
 	data["version"] = 1;

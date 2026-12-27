@@ -32,7 +32,7 @@
 
 #include "scene/gui/option_button.h"
 
-// A text-to-speech voice menu (#750): "Default" (an empty voice id), then DisplayServer.tts_get_voices() whose language
+// A text-to-speech voice menu (#500): "Default" (an empty voice id), then DisplayServer.tts_get_voices() whose language
 // starts with `voice_language` (empty: all), as "name (language)". With text-to-speech off
 // (ProjectSettings audio/general/text_to_speech) or a display server without it, only "Default" is listed and the
 // button is disabled. The list is rebuilt when the button enters the tree and when the popup opens.

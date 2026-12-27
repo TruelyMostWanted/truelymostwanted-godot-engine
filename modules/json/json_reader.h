@@ -49,7 +49,7 @@ public:
 	virtual ~JSONByteSink() = default;
 };
 
-// Reads a JSON file record by record: one 64 KiB chunk and one record in memory, not the file (#840). A record is an element
+// Reads a JSON file record by record: one 64 KiB chunk and one record in memory, not the file (#810). A record is an element
 // of the top list, or of the list under `options.name`; a top object is one record.
 class JSONReader : public RefCounted {
 	GDCLASS(JSONReader, RefCounted);

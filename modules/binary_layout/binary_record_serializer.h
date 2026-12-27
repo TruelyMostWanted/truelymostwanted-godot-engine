@@ -37,7 +37,7 @@
 #include "core/object/object.h"
 #include "scene/main/load_request.h"
 
-// Values to binary layout bytes and files (#859, model #858). Static calls only; the layout is an argument. A value with a
+// Values to binary layout bytes and files (#859, model #810). Static calls only; the layout is an argument. A value with a
 // list of objects becomes several tables: `data` and `data.effects`; the file calls write one file per table (`items.bin`,
 // `items.effects.bin`). No type marker is written.
 class BinaryRecordSerializer : public Object {

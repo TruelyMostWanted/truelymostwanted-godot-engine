@@ -209,7 +209,7 @@ public:
 		String result_sql; // The statement of the result, read again by read_page().
 		int64_t changed_rows = 0;
 	};
-	// Runs a script as one transaction (#825 decision 8): an error anywhere rolls every statement back and names the
+	// Runs a script as one transaction (#810 decision 8): an error anywhere rolls every statement back and names the
 	// statement. BEGIN, COMMIT and END of the script are skipped, so they cannot split it; ROLLBACK rolls the whole script
 	// back; SAVEPOINT, RELEASE and ROLLBACK TO run inside it. A script of only VACUUM runs without a transaction; VACUUM
 	// among other statements is refused and nothing runs.

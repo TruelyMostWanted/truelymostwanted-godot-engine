@@ -72,7 +72,7 @@ static Dictionary _row(const Dictionary &p_values) {
 	return p_values;
 }
 
-// A registered Resource and Node with stored properties, as a game declares them (#869 Q6).
+// A registered Resource and Node with stored properties, as a game declares them (#810 Q6).
 class SQLiteTransferTestItem : public Resource {
 	GDCLASS(SQLiteTransferTestItem, Resource);
 	String item_name;
@@ -148,7 +148,7 @@ static Ref<SQLiteDatabase> _create_from(const String &p_path, const String &p_ta
 	return db;
 }
 
-TEST_CASE("[Editor][DataCreateTableDialog] Create and Insert into an existing table writes nothing (#869 Q2)") {
+TEST_CASE("[Editor][DataCreateTableDialog] Create and Insert into an existing table writes nothing (#810 Q2)") {
 	const String path = _fresh_path("transfer_q2.db");
 	Ref<SQLiteDatabase> db = _open(path, SQLiteDatabase::OPEN_MODE_CREATE);
 	REQUIRE(db->execute("CREATE TABLE t (id INTEGER);") == OK);
@@ -217,7 +217,7 @@ TEST_CASE("[Editor][DataCreateTableDialog] Entries fill the columns SQLite means
 	DirAccess::remove_absolute(path);
 }
 
-TEST_CASE("[Editor][DataInsertIntoTableDialog] Tables without all entry columns give the missing ones (#869 Q3)") {
+TEST_CASE("[Editor][DataInsertIntoTableDialog] Tables without all entry columns give the missing ones (#810 Q3)") {
 	const PackedStringArray entries = { "id", "name", "mail" };
 	const PackedStringArray lacking = { "id", "name" };
 	const PackedStringArray complete = { "id", "name", "mail", "note" };
@@ -228,7 +228,7 @@ TEST_CASE("[Editor][DataInsertIntoTableDialog] Tables without all entry columns 
 	CHECK(DataInsertIntoTableDialog::get_missing_columns(PackedStringArray(), entries).size() == 3);
 }
 
-TEST_CASE("[Editor][DataInsertIntoTableDialog] An existing key is skipped and reported, or replaced (#869 Q4)") {
+TEST_CASE("[Editor][DataInsertIntoTableDialog] An existing key is skipped and reported, or replaced (#810 Q4)") {
 	const String path = _fresh_path("transfer_q4.db");
 	Ref<SQLiteDatabase> db = _open(path, SQLiteDatabase::OPEN_MODE_CREATE);
 	REQUIRE(db->execute("CREATE TABLE k (id INTEGER PRIMARY KEY, v TEXT);") == OK);
@@ -260,7 +260,7 @@ TEST_CASE("[Editor][DataInsertIntoTableDialog] An existing key is skipped and re
 	DirAccess::remove_absolute(path);
 }
 
-TEST_CASE("[Editor][DataCreateTableDialog] A Dictionary becomes columns and rows of the new table (#869 Q6)") {
+TEST_CASE("[Editor][DataCreateTableDialog] A Dictionary becomes columns and rows of the new table (#810 Q6)") {
 	Dictionary dictionary;
 	dictionary["a"] = 1;
 	dictionary["b"] = "x";
@@ -284,7 +284,7 @@ TEST_CASE("[Editor][DataCreateTableDialog] A Dictionary becomes columns and rows
 	db.unref();
 	DirAccess::remove_absolute(path);
 }
-TEST_CASE("[Editor][DataCreateTableDialog] A registered Resource and Node become a table with their variables as columns (#869 Q6)") {
+TEST_CASE("[Editor][DataCreateTableDialog] A registered Resource and Node become a table with their variables as columns (#810 Q6)") {
 	_register_transfer_classes();
 	Ref<SQLiteTransferTestItem> item;
 	item.instantiate();
@@ -318,7 +318,7 @@ TEST_CASE("[Editor][DataCreateTableDialog] A registered Resource and Node become
 }
 
 // A plain Resource and Node map to one row; the mapper keeps no property of them here, so no column is asserted (see the report).
-TEST_CASE("[Editor][DataSaveInSQLiteDatabaseDialog] A Resource and a Node collect to one row (#869 Q6)") {
+TEST_CASE("[Editor][DataSaveInSQLiteDatabaseDialog] A Resource and a Node collect to one row (#810 Q6)") {
 	Ref<Resource> resource;
 	resource.instantiate();
 	String key;
@@ -335,7 +335,7 @@ TEST_CASE("[Editor][DataSaveInSQLiteDatabaseDialog] A Resource and a Node collec
 	CHECK(rows.size() == 1);
 }
 
-TEST_CASE("[Editor][DataInsertIntoTableDialog] A read-only database gives an error and no rows (#869 Q7)") {
+TEST_CASE("[Editor][DataInsertIntoTableDialog] A read-only database gives an error and no rows (#810 Q7)") {
 	const String path = _fresh_path("transfer_q7_ro.db");
 	Ref<SQLiteDatabase> db = _open(path, SQLiteDatabase::OPEN_MODE_CREATE);
 	REQUIRE(db->execute("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT);") == OK);
@@ -363,7 +363,7 @@ TEST_CASE("[Editor][DataInsertIntoTableDialog] A read-only database gives an err
 	DirAccess::remove_absolute(path);
 }
 
-TEST_CASE("[Editor][DataInsertIntoTableDialog] A database held by a data request gives an error and no rows (#869 Q7)") {
+TEST_CASE("[Editor][DataInsertIntoTableDialog] A database held by a data request gives an error and no rows (#810 Q7)") {
 	// The VFS has no file locks (one connection per file and process): the lock a user can meet is a running data request.
 	const String path = _fresh_path("transfer_q7_held.db");
 	Ref<SQLiteDatabase> db = _open(path, SQLiteDatabase::OPEN_MODE_CREATE);
@@ -394,7 +394,7 @@ TEST_CASE("[Editor][DataInsertIntoTableDialog] A database held by a data request
 	DirAccess::remove_absolute(path);
 }
 
-TEST_CASE("[Editor][DataInsertIntoTableDialog] A failing row rolls back the rows before it (#869 Q7)") {
+TEST_CASE("[Editor][DataInsertIntoTableDialog] A failing row rolls back the rows before it (#810 Q7)") {
 	const String path = _fresh_path("transfer_q7_partial.db");
 	Ref<SQLiteDatabase> db = _open(path, SQLiteDatabase::OPEN_MODE_CREATE);
 	REQUIRE(db->execute("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT NOT NULL);") == OK);

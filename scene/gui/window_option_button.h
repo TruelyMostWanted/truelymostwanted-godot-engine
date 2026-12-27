@@ -34,7 +34,7 @@
 
 class Window;
 
-// A window menu (#750): the root window, then every Window node of the running scene tree (popups excluded), by
+// A window menu (#500): the root window, then every Window node of the running scene tree (popups excluded), by
 // title or name. The list follows SceneTree.node_added and node_removed for windows (rebuilt once per frame).
 // Selecting an entry emits `window_selected`. In the editor the list stays empty.
 class WindowOptionButton : public OptionButton {

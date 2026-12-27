@@ -58,7 +58,7 @@ public:
 	static Error apply(Variant &r_tree, const Edit &p_edit);
 
 	static constexpr int64_t MAX_PATCH_SIZE = 4 * 1024 * 1024; // Above this size a value is not patched in the text.
-	static constexpr int MAX_VALUE_SPANS = 64; // Places a value edit tries at least in a text (#824).
+	static constexpr int MAX_VALUE_SPANS = 64; // Places a value edit tries at least in a text (#810).
 
 	// The places of the value of `key` (`key: value` in YAML, `key = value` in TOML) in the lines `p_from_line` to `p_to_line` (-1: the end).
 	static void find_key_value_spans(const String &p_text, const String &p_key, bool p_toml, int p_from_line, int p_to_line, Vector<Vector2i> &r_spans);

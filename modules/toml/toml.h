@@ -34,7 +34,7 @@
 #include "core/io/text_file.h"
 #include "core/variant/dictionary.h"
 
-// A TOML file as a resource (#855): the text with its comments, and the whole file as a read-only tree in `data`. Typed objects and
+// A TOML file as a resource (#810): the text with its comments, and the whole file as a read-only tree in `data`. Typed objects and
 // writing are in TOMLDeserializer and TOMLSerializer.
 class TOML : public TextFile {
 	GDCLASS(TOML, TextFile);

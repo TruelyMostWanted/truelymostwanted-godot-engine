@@ -37,7 +37,7 @@
 #include "core/templates/pair.h"
 #include "scene/main/load_request.h"
 
-// Values to CSV text and files (#843). Static calls only. A value with a list of objects becomes several tables: `data`
+// Values to CSV text and files (#810). Static calls only. A value with a list of objects becomes several tables: `data`
 // and `data.effects`; the file calls write one file per table (`items.csv`, `items.effects.csv`).
 class CSVSerializer : public Object {
 	GDCLASS(CSVSerializer, Object);

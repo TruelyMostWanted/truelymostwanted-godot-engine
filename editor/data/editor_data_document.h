@@ -38,7 +38,7 @@
 class TextEditorBase;
 class UndoRedo;
 
-// One data file of the editor (#870, #871): the text of a TextFile (JSON, CSV, INI, XML, YAML, TOML) with a mode, shared
+// One data file of the editor (#810, #871): the text of a TextFile (JSON, CSV, INI, XML, YAML, TOML) with a mode, shared
 // by the Script tab and the data docks. Editor only, main thread, not bound to scripts.
 //
 // - The unsaved text lives in the TextFile (`file.text`): the Script tab commits what is typed after each typing pause
@@ -184,7 +184,7 @@ public:
 	static String get_too_large_hint(const String &p_format, int64_t p_file_size);
 	// A data file that has no document because of its size. The docks and the Script tab say so (LargeFileNotice).
 	static bool is_above_document_limit(const String &p_path);
-	// Opened with the file on double-click in the Tables dock (#420, #823): every CSV (also a path CSV), INI files with numbered
+	// Opened with the file on double-click in the Tables dock (#436, #810): every CSV (also a path CSV), INI files with numbered
 	// sections, a record with plain values (a table of one row), a list of records with a shared key, at least two XML elements
 	// of one tag; not .cfg and not too large.
 	static bool can_open_automatically(const Ref<Resource> &p_resource);

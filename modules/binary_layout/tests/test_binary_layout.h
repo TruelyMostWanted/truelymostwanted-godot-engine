@@ -1153,7 +1153,7 @@ TEST_CASE("[SceneTree][BinaryRecord] Request: a direct save of the same files is
 
 // ---- Field order (#2216) ----
 
-// The example of the data model (#1105): 16 bytes per record, three records.
+// The example of the data model (#916): 16 bytes per record, three records.
 static Ref<BinaryLayout> _drops_layout(BinaryLayout::StorageOrder p_order, int p_records_per_block) {
 	Ref<BinaryLayout> layout;
 	layout.instantiate();

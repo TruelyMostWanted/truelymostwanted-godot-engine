@@ -400,7 +400,7 @@ static int64_t _layout_text_size(const String &p_serializer, const Ref<DataLayou
 
 // The size of the file `try_serialize_to_file` writes at p_path, `p_fallback` if it fails. The same call writes to a scratch folder
 // under the same file name: the module names the top after the file there too (TOML `[[items]]`, XML `<items>`, a text has
-// `records`), and a named entry merges into a copy of the file that exists (#869 S12, playtest bugs 34, 35). A write the module
+// `records`), and a named entry merges into a copy of the file that exists (#810 S12, playtest bugs 34, 35). A write the module
 // refuses there (a named entry into a file whose top is a list) is refused by the plan with the same message.
 static Error _written_size(const String &p_serializer, const String &p_path, const Variant &p_value, const Ref<Resource> &p_options, int64_t p_fallback, int64_t &r_size, String &r_message) {
 	r_size = p_fallback;

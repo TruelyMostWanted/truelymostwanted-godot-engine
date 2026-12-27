@@ -33,7 +33,7 @@
 #include "scene/gui/option_button.h"
 #include "servers/display/display_server_enums.h"
 
-// A screen menu (#750): "Primary" (DisplayServer.SCREEN_PRIMARY), then one entry per screen with its size and refresh
+// A screen menu (#500): "Primary" (DisplayServer.SCREEN_PRIMARY), then one entry per screen with its size and refresh
 // rate. DisplayServer has no screen-change signal: the list is rebuilt when the button enters the tree and when the
 // popup opens. With `apply_to_settings` a selection sets WindowSettingsServer.screen and the button follows it.
 // In the editor the list stays empty.

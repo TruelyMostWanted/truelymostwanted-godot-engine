@@ -40,7 +40,7 @@ class Label;
 class Tree;
 class TreeItem;
 
-// Truely (#757): the "Preloads" tab of the Project Settings, next to "Globals". It edits the two lists that load
+// Truely (#9): the "Preloads" tab of the Project Settings, next to "Globals". It edits the two lists that load
 // resources at game start, like the Autoload tab edits `autoload/*`: the `Preloads` files of
 // `filesystem/resources/preloads` (loaded by ResourceDatabase before the autoloads) and the named manifests of
 // `filesystem/manifests/autoload` (registered in FilesManifestServer). A read-only preview shows what they load.

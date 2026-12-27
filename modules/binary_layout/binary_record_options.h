@@ -33,7 +33,7 @@
 #include "core/io/data_mapper_options.h"
 #include "core/io/resource.h"
 
-// How the binary layout classes read and write (#859, model #858): the key and the parts every format holds
+// How the binary layout classes read and write (#859, model #810): the key and the parts every format holds
 // (build_on_worker, mapping). The layout is an argument of every call, not an option. `new()` has the engine defaults; there
 // is no Project Setting group of its own, only `data_files/mapping/...` for create_from_project_settings().
 class BinaryRecordOptions : public Resource {

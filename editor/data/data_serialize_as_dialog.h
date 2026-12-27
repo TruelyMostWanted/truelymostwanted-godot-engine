@@ -88,7 +88,7 @@ class DataSerializeAsDialog : public ConfirmationDialog {
 	Label *settings_label = nullptr;
 	Label *message_label = nullptr;
 	Label *ending_label = nullptr; // The ending is not one of the format: a hint, the write stays possible.
-	Label *layout_note_label = nullptr; // A note that does not block the write (#869 M6).
+	Label *layout_note_label = nullptr; // A note that does not block the write (#810 M6).
 	Button *settings_button = nullptr;
 	EditorFileDialog *path_dialog = nullptr;
 	EditorFileDialog *layout_dialog = nullptr;
@@ -153,7 +153,7 @@ protected:
 	void _notification(int p_what);
 
 public:
-	// What the dialog starts with for a file (#869 S11, M1-M3): Data and DataLayout from the format memory (both ticked at
+	// What the dialog starts with for a file (#810 S11, M1-M3): Data and DataLayout from the format memory (both ticked at
 	// first); Use Project Defaults ticked unless the file remembers it unticked; r_custom gets the own values remembered for
 	// the file (else for the format), also while the tick is set, so unticking brings them back. Null for a format without options.
 	static void load_start(const DataSerializeBackend::Format &p_format, const String &p_path, DataTransferRequest &r_request, Ref<Resource> &r_custom, Dictionary &r_file_memory);
@@ -162,7 +162,7 @@ public:
 	static Ref<Resource> resolve_options(const DataSerializeBackend::Format &p_format, bool p_use_defaults, const Ref<Resource> &p_custom, const Dictionary &p_fields);
 	// The FileMemory a write leaves: the dialog fields, the tick, the own values (kept while ticked) and the path of the layout.
 	// A layout that is not saved and not written next to the data (`p_saved_as` empty) gives `layout = ""`, without a console
-	// warning: the dialog shows get_layout_note() instead (#869 M6, decision of 2026-12-15 in #821).
+	// warning: the dialog shows get_layout_note() instead (#810 M6, decision of 2026-12-15 in #810).
 	static Dictionary make_file_memory(bool p_use_defaults, const Ref<Resource> &p_custom, const Dictionary &p_fields, const Ref<Resource> &p_layout, const String &p_saved_as);
 	// The note of the dialog for such a layout; empty when the layout is saved, written next to the data or absent.
 	static String get_layout_note(const Ref<Resource> &p_layout, const String &p_saved_as);
@@ -172,7 +172,7 @@ public:
 	static String get_ending_note(const DataSerializeBackend::Format &p_format, const String &p_path);
 	// The text of a refused write: a list of objects in Parquet names the ways out of the dialog, else the message of the call.
 	static String get_refusal(const DataSerializeBackend::Format &p_format, const String &p_message);
-	// The fields the dialog shows for a format (#869 S15, S16, M12).
+	// The fields the dialog shows for a format (#810 S15, S16, M12).
 	static bool shows_name(const DataSerializeBackend::Format &p_format);
 	static bool shows_entry_name(const DataSerializeBackend::Format &p_format, DataTransferRequest::TargetKind p_kind);
 	static bool shows_key(const DataSerializeBackend::Format &p_format);

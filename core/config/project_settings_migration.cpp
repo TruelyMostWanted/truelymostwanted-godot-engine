@@ -35,7 +35,7 @@
 
 // Old name -> new name, in the order of the issues. Add new renames at the end; remove an entry only with its setting.
 static const ProjectSettingsMigration::Rename project_settings_renames[] = {
-	// #599: the declared names of CallableServer.
+	// #598: the declared names of CallableServer.
 	{ "application/callable_server/names", "application/callables/declared_names", 599 },
 	// #638: statistics and achievements moved under analytics/.
 	{ "statistics/values", "analytics/statistics/values", 638 },

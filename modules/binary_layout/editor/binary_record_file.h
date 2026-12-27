@@ -34,7 +34,7 @@
 
 #include "core/io/resource_loader.h"
 
-// A binary layout file (`.bin`) in the editor (#873, T7 of #874): the file and its BinaryLayout, nothing more. Loading it reads
+// A binary layout file (`.bin`) in the editor (#873, T7 of #810): the file and its BinaryLayout, nothing more. Loading it reads
 // nothing. The layout is the one next to the file (`<name>_binary_layout.tres`, what Serialize As writes) or one set with
 // set_layout(). The Tables dock reads and writes the records through BinaryEditorFormat. Editor only, internal.
 class BinaryRecordFile : public Resource {

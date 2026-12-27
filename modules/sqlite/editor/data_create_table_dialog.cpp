@@ -236,7 +236,7 @@ Error DataCreateTableDialog::create_and_insert(const Ref<SQLiteDatabase> &p_db, 
 			used_entries.push_back(p_entry_columns[entry]);
 		}
 	}
-	// A database held by a data request, or in a transaction of its own, writes nothing (#869 Q7).
+	// A database held by a data request, or in a transaction of its own, writes nothing (#810 Q7).
 	Error err = p_db->begin_transaction();
 	if (err != OK) {
 		r_message = p_db->get_last_error_message();

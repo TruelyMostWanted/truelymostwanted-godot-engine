@@ -428,7 +428,7 @@ TEST_CASE("[Editor][DataTransferMemory] At most 256 files are remembered, the ol
 	CHECK(files.has("res://data/file_2.json"));
 }
 
-TEST_CASE("[Editor][DataTransferMemory] The Tree dock layouts of a file are remembered and move with it (#824)") {
+TEST_CASE("[Editor][DataTransferMemory] The Tree dock layouts of a file are remembered and move with it (#810)") {
 	MemoryScope scope;
 	if (!scope.settings) {
 		return;
@@ -537,7 +537,7 @@ TEST_CASE("[Editor][DataSerializeBackend] Nested lists: CSV writes a file per li
 		const String text = FileAccess::get_file_as_string(folder.path_join("weapons.ini"));
 		CHECK_MESSAGE(text.contains("[weapons/0]"), text);
 		CHECK(text.contains("[weapons/1]"));
-		// Deserialize From into a Dictionary property passes the Dictionary as the target: one Dictionary (#815 decision).
+		// Deserialize From into a Dictionary property passes the Dictionary as the target: one Dictionary (#810 decision).
 		// Unnamed, as the dialog reads a file into a Dictionary property.
 		const Ref<DataResult> read = DataSerializeBackend::read_file(*ini, folder.path_join("weapons.ini"), Dictionary(), DataSerializeBackend::create_options(*ini), Ref<Resource>());
 		REQUIRE(read.is_valid());
@@ -595,7 +595,7 @@ TEST_CASE("[Editor][DataTransferMemory] Unknown keys are skipped") {
 	CHECK(String(options->get("indent")) == "  ");
 }
 
-TEST_CASE("[Editor][DataSerializeBackend] The planned size is the size of the written file in every format (#869 S12)") {
+TEST_CASE("[Editor][DataSerializeBackend] The planned size is the size of the written file in every format (#810 S12)") {
 	const Array items = _make_items(3);
 	const String folder = "user://serialize_planned_size";
 	DirAccess::make_dir_recursive_absolute(folder);
@@ -630,7 +630,7 @@ TEST_CASE("[Editor][DataSerializeBackend] The planned size is the size of the wr
 	DirAccess::remove_absolute(folder);
 }
 
-TEST_CASE("[Editor][DataSerializeBackend] A list name the file cannot take is refused by the plan, not first by the write (#869 S12)") {
+TEST_CASE("[Editor][DataSerializeBackend] A list name the file cannot take is refused by the plan, not first by the write (#810 S12)") {
 	const Array items = _make_items(2);
 	const String folder = "user://serialize_planned_refusal";
 	DirAccess::make_dir_recursive_absolute(folder);
@@ -676,7 +676,7 @@ static PackedStringArray _item_names(const Array &p_values) {
 	return names;
 }
 
-TEST_CASE("[Editor][DataSerializeBackend] Deserialize From previews the records of a file in every format (#869 D1)") {
+TEST_CASE("[Editor][DataSerializeBackend] Deserialize From previews the records of a file in every format (#810 D1)") {
 	const Array items = _make_items(3);
 	for (const DataSerializeBackend::Format &format : DataSerializeBackend::get_formats()) {
 		if (format.binary) {
@@ -712,7 +712,7 @@ TEST_CASE("[Editor][DataSerializeBackend] Deserialize From previews the records 
 	}
 }
 
-TEST_CASE("[Editor][DataSerializeBackend] The menu offers the formats whose module is registered (#869 S2)") {
+TEST_CASE("[Editor][DataSerializeBackend] The menu offers the formats whose module is registered (#810 S2)") {
 	// The menu asks ClassDB (decision of 2026-12-11): a format shows when its `<Prefix>Serializer` is registered, in the fixed order.
 	const char *names[] = { "JSON", "YAML", "TOML", "XML", "INI", "CSV", "Binary Layout", "Parquet" };
 	const char *prefixes[] = { "JSON", "YAML", "TOML", "XML", "INI", "CSV", "BinaryRecord", "Parquet" };
@@ -848,7 +848,7 @@ static Variant _plain_of(const Variant &p_value) {
 	return DataMapper::get_singleton()->to_values(p_value);
 }
 
-TEST_CASE("[Editor][DataSerializeBackend] Serialize As writes the bytes of the call in code and reads every kind of value back equal (#869 S3)") {
+TEST_CASE("[Editor][DataSerializeBackend] Serialize As writes the bytes of the call in code and reads every kind of value back equal (#810 S3)") {
 	Dictionary sword;
 	sword["name"] = "Sword";
 	sword["damage"] = 12;
@@ -999,7 +999,7 @@ TEST_CASE("[Editor][DataDeserializeFrom] A single resource comes back from every
 	DirAccess::remove_absolute(folder);
 }
 
-TEST_CASE("[Editor][DataSerializeBackend] A node tree gives the records of its scope and filter; CSV names one layout file per table (#869 S7)") {
+TEST_CASE("[Editor][DataSerializeBackend] A node tree gives the records of its scope and filter; CSV names one layout file per table (#810 S7)") {
 	Node2D *root = memnew(Node2D);
 	root->set_name("Level");
 	Node2D *player = memnew(Node2D);
@@ -1049,7 +1049,7 @@ TEST_CASE("[Editor][DataSerializeBackend] A node tree gives the records of its s
 }
 
 #ifdef MODULE_JSON_ENABLED
-TEST_CASE("[Editor][DataSerializeAsDialog] First open: Data and DataLayout ticked, Use Project Defaults ticked (#869 S11, M1)") {
+TEST_CASE("[Editor][DataSerializeAsDialog] First open: Data and DataLayout ticked, Use Project Defaults ticked (#810 S11, M1)") {
 	MemoryScope scope;
 	REQUIRE(scope.settings);
 	const DataSerializeBackend::Format *json = DataSerializeBackend::find_format("JSON");
@@ -1082,7 +1082,7 @@ TEST_CASE("[Editor][DataSerializeAsDialog] First open: Data and DataLayout ticke
 	}
 }
 
-TEST_CASE("[Editor][DataSerializeAsDialog] Own values stay while ticked, come back when unticked and after a reopen (#869 M2, M3)") {
+TEST_CASE("[Editor][DataSerializeAsDialog] Own values stay while ticked, come back when unticked and after a reopen (#810 M2, M3)") {
 	MemoryScope scope;
 	REQUIRE(scope.settings);
 	const DataSerializeBackend::Format *json = DataSerializeBackend::find_format("JSON");
@@ -1131,8 +1131,8 @@ struct ConsoleCollector {
 	~ConsoleCollector() { remove_error_handler(&handler); }
 };
 
-TEST_CASE("[Editor][DataSerializeAsDialog] An unsaved layout is remembered as an empty path; the dialog notes it, the console stays quiet (#869 M6)") {
-	// Decision of 2026-12-15 in #821: a normal Binary Layout write with the layout box unticked prints no console warning.
+TEST_CASE("[Editor][DataSerializeAsDialog] An unsaved layout is remembered as an empty path; the dialog notes it, the console stays quiet (#810 M6)") {
+	// Decision of 2026-12-15 in #810: a normal Binary Layout write with the layout box unticked prints no console warning.
 	const Ref<Resource> unsaved = memnew(Resource);
 	Dictionary file;
 	{
@@ -1170,7 +1170,7 @@ TEST_CASE("[Editor][DataSerializeAsDialog] An unsaved layout is remembered as an
 	}
 }
 
-TEST_CASE("[Editor][DataSerializeAsDialog] Name for JSON, YAML, TOML, XML, INI; entry name for an XML list; key where the options have it (#869 S15, S16)") {
+TEST_CASE("[Editor][DataSerializeAsDialog] Name for JSON, YAML, TOML, XML, INI; entry name for an XML list; key where the options have it (#810 S15, S16)") {
 	for (const DataSerializeBackend::Format &format : DataSerializeBackend::get_formats()) {
 		const bool named = format.name == "JSON" || format.name == "YAML" || format.name == "TOML" || format.name == "XML" || format.name == "INI";
 		CHECK_MESSAGE(DataSerializeAsDialog::shows_name(format) == named, format.name);
@@ -1281,7 +1281,7 @@ TEST_CASE("[Editor][DataSerializeBackend] The layout file keeps the type of ever
 	DirAccess::remove_absolute(layout_path);
 }
 
-TEST_CASE("[Editor][DataSerializeSettingsPopup] Save As next to the data with the dialog fields; Load takes a copy or refuses another class (#869 M11)") {
+TEST_CASE("[Editor][DataSerializeSettingsPopup] Save As next to the data with the dialog fields; Load takes a copy or refuses another class (#810 M11)") {
 	CHECK(DataSerializeSettingsPopup::get_default_save_path("res://data/items.json") == "res://data/items_options.tres");
 	const DataSerializeBackend::Format *json = DataSerializeBackend::find_format("JSON");
 	REQUIRE(json);
@@ -1519,7 +1519,7 @@ TEST_CASE("[Editor][SceneTree][DataSerializeSettingsPopup] A refused separator s
 	CHECK(scope.popup->get_ok_button()->is_disabled());
 }
 
-TEST_CASE("[Editor][DataSerializeAsDialog] A format without options has no Settings and passes null (#869 M12)") {
+TEST_CASE("[Editor][DataSerializeAsDialog] A format without options has no Settings and passes null (#810 M12)") {
 	DataSerializeBackend::Format fake;
 	fake.name = "No Options";
 	fake.prefix = "NoSuchFormat";
@@ -1532,7 +1532,7 @@ TEST_CASE("[Editor][DataSerializeAsDialog] A format without options has no Setti
 	}
 }
 
-TEST_CASE("[Editor][DataTransferMemory] The 0.3.2 NodeTableDialog memory is ignored, not migrated (#869 M13)") {
+TEST_CASE("[Editor][DataTransferMemory] The 0.3.2 NodeTableDialog memory is ignored, not migrated (#810 M13)") {
 	MemoryScope scope;
 	REQUIRE(scope.settings);
 	Dictionary old_entry;
