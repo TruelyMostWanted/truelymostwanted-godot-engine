@@ -48,7 +48,7 @@ body:
     attributes:
       label: "Acceptance"
       value: |
-        - [ ] A test shows the mistake: red before the fix, green after it
+        - [ ] The steps show the mistake before the fix and no longer after it; a crash got one unit test
         - [ ] No test is skipped or loosened
         - [ ] Common build: compiles, the tests of the feature green, no console errors
     validations:

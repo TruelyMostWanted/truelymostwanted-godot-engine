@@ -1,90 +1,87 @@
 name: "Feature"
-description: "Something new: one goal, its plan, its decisions and its tasks."
+description: "Something new: the problem, the proposal and when it is accepted, in one text."
 title: "✨ Add "
 labels: ["type: feature"]
 body:
   - type: markdown
     attributes:
       value: |
-        Write short, simple and direct: bullet points, no filler, one thread from top to bottom.
-        Everything in `<...>` is a placeholder: replace it or delete the line.
-        The size is a label, never text.
+        The whole picture in one text that everybody understands: no code, no class name. First person, short sentences.
+        Everything in `<...>` is a placeholder: replace it or delete the line. The size is a label too.
 
   - type: textarea
     id: problem
     attributes:
-      label: "Problem"
-      description: "What is missing, wrong or unknown today? One thought per bullet."
+      label: "❗ Problem"
       value: |
-        - <The problem in plain words.>
+        ### What does not work?
+
+        <Two sentences: what is not possible today, and what everybody has to do instead.>
+
+        ### Where do I want it?
+
+        <The places in a game or in the editor.>
+
+        ### When do I want it?
+
+        - <A moment, as I live it: I run through the gate of the city, and its music rises around me. Nothing the feature cannot do.>
     validations:
       required: true
 
   - type: textarea
     id: proposal
     attributes:
-      label: "Proposal"
-      description: "What this issue does about it, in scope and out of scope."
+      label: "🧠 Proposal"
+      description: "The rows Building and Testing of the last table are added when the tasks are planned."
       value: |
-        - <What is done.>
+        ### What solution is proposed?
+
+        <What it is and what it does, in two or three sentences.>
+
+        ### How would it be used?
+
+        1. <A step of the user, with a real value.>
+
+        ### Which needs are there?
+
+        🟢 Must-Have · 🟡 Nice-To-Have, great to have in, too · 🔴 Not-Wanted
+
+        - 🟢 <It is worth nothing without this.>
+        - 🟡 <Planned and built along, dropped only after asking the person.>
+        - 🔴 <What it deliberately does not do, and what does it instead.>
+
+        ### Examples and references
+
+        - <Optional: a known game and what happens there, or a link. Never material of others uploaded. Without one delete the section.>
+
+        ### 📝 How much work is it?
+
+        - <symbol and size>: about <number> changed lines
+
+        ### 🔢 How do we plan it?
+
+        | Step | Phase | Where |
+        |---|---|---|
+        | 1 | Planning | RESEARCH ✒️ <link of the comment> |
+        | 2 | Planning | DOCS 📄 #<N> |
+        | 3 | Planning | MOCKUP 🖼️ <#N, or: no screen> |
+
+        Asked and answered: <link of the comment DECISIONS ❓; without a question delete the line>
     validations:
       required: true
-
-  - type: textarea
-    id: proof
-    attributes:
-      label: "Proof: what is possible afterwards"
-      description: "How anybody sees that it is done."
-      value: |
-        - <What somebody can do afterwards, with an example.>
-    validations:
-      required: true
-
-  - type: textarea
-    id: plan
-    attributes:
-      label: "Plan"
-      description: "Leave it as it is: the links are filled in while the issue is planned. The first five are comments of this issue. A small issue: `Small: no plan issues.`"
-      value: |
-        | Step | Where |
-        |---|---|
-        | BRAINSTORM 🧠 | comment 1 |
-        | RESEARCH ✒️ | comment 2 |
-        | DATAMODEL 🔢 | comment 3 |
-        | DECISIONS ❓ | comment 4 |
-        | CONCEPT 💡 | comment 5 |
-        | REQUIREMENTS ✅ | <#N> |
-        | DOCS 📄 | <#N> |
-        | MOCKUP 🖼️ | <#N, or: no screen> |
-    validations:
-      required: true
-
-  - type: textarea
-    id: platforms
-    attributes:
-      label: "Platforms"
-      description: "Where it has to work, and what cannot work where."
-      value: |
-        - All platforms and web.
-    validations:
-      required: true
-
-  - type: textarea
-    id: tasks
-    attributes:
-      label: "Tasks"
-      description: "Stays empty until the plan is approved. Then the numbered list of tasks in working order. Small: no tasks, the issue is the work."
 
   - type: textarea
     id: acceptance
     attributes:
-      label: "Acceptance"
+      label: "✅ Acceptance"
+      description: "The box on the MOCKUP only with a user interface. More boxes where something has to be seen, heard or run on a platform."
       value: |
-        - [ ] Every requirement of the REQUIREMENTS is proven.
-        - [ ] The end report is written.
-        - [ ] Compiles: the common build is green (without tasks only, like the three below; with tasks their issues stand for them)
-        - [ ] Unit tests: every test is green
-        - [ ] Review: UI as in the Mockup, code as in the Documentation, no mistake or slow place
-        - [ ] Playtest: usability
+        **It holds when something goes wrong**
+        - [ ] <An edge case as a sentence: what I do, then what happens. The most critical first, at most 15, a small feature 5 to 8, nothing obvious. Each is played; the tick says what proved it: (played), or the name of the test.>
+
+        **It is finished**
+        - [ ] The example runs in GDScript and in C#.
+        - [ ] It looks like the MOCKUP.
+        - [ ] The code is compared with the class pages.
     validations:
       required: true

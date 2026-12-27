@@ -1,5 +1,5 @@
 name: "Performance"
-description: "A measured requirement is missed: optimize the inside, measure again."
+description: "A measured goal is missed: optimize the inside, measure again."
 title: "⚡ Measure "
 labels: ["type: performance"]
 body:
@@ -13,9 +13,9 @@ body:
     id: goal
     attributes:
       label: "Goal"
-      description: "Which requirement is missed, and by how much."
+      description: "Which goal is missed, and by how much."
       value: |
-        - <requirement_name>: <what is too slow or too big>
+        - <what is measured>: <what is too slow or too big>
     validations:
       required: true
 
@@ -34,7 +34,7 @@ body:
     attributes:
       label: "Checklist"
       value: |
-        - [ ] Expected values taken from the requirement
+        - [ ] Expected values written before the first run
         - [ ] MEASURE: table filled
         - [ ] OPTIMIZE: only the inside, never the signatures, own pull request
         - [ ] MEASURE again: goal reached, the tests of the feature green
@@ -47,7 +47,8 @@ body:
       label: "Measurements"
       description: "Machine and build type in one line. Same actions for every row."
       value: |
-        | What | Expected | Measured |
-        |---|---|---|
+        | Test/Function ID | 📝 Expected (ms) | ⚠️ Maximum +15% (ms) | 🔍 Measured | ⚡ Optimized (ms) |
+        |---|---|---|---|---|
+        | <what is measured> | <number> | <number + 15 %> | <measured> | not measured yet |
     validations:
       required: true

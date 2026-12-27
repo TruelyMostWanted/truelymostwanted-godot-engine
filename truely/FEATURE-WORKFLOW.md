@@ -3,8 +3,8 @@
 How a feature gets into this engine fork: from the approved plan through branch, build and test to the merge.
 Read it before you start any feature or task. Branches and remotes are described in [`README.md`](README.md).
 
-> The workflow is **Full Agentic**: the person approves the plan of a feature (its REQUIREMENTS, DOCS and, with a user interface, MOCKUP on `Done`), the AI does the rest and reports at the end.
-> Long form: wiki page [Full-Agentic-Development](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Full-Agentic-Development). There are no `APPROVE TASKS`, `REVIEW TASK`, `REVIEW FEATURE` or `PATHS` issues.
+> The workflow is **Full Agentic**: the person approves the plan of a feature by setting its DOCS and, with a user interface, MOCKUP to `Done` (`Done` on DOCS approves the text of the FEATURE too), the AI does the rest and reports at the end.
+> Long form: wiki page [Full-Agentic-Development](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Full-Agentic-Development). There are no approval issues and no `PATHS` issues.
 
 ---
 
@@ -14,7 +14,7 @@ The rules for code and issues are in [`CONVENTIONS.md`](CONVENTIONS.md). In shor
 
 - Each part of a feature has the right class kind (Resource, Playback, Node, Server, Registry, Editor), bound in `_bind_methods()`. See [`ARCHITECTURE.md`](ARCHITECTURE.md).
 - C# gets the API through the generated glue: `TTSServer` (static) and `TTSServerInstance`.
-- Each feature has a class reference, a wiki page and checks in GDScript and C# (Mono build).
+- Each feature has a class reference, a wiki page and an example in GDScript and C# (Mono build). Tests: play first (`CONVENTIONS.md` 1.6).
 - Issues are in English, from the form of their type (`CONVENTIONS.md` 3).
 
 ---
@@ -22,13 +22,13 @@ The rules for code and issues are in [`CONVENTIONS.md`](CONVENTIONS.md). In shor
 ## 2. Steps per feature
 
 ```
-FEATURE with its plan (requirements, concept, mockup, docs)
-  └─► REQUIREMENTS, DOCS, MOCKUP on Done  (the person, the only approval)
+FEATURE (problem, proposal, acceptance) with RESEARCH, DECISIONS, DOCS, MOCKUP
+  └─► DOCS and MOCKUP on Done  (the person, the only approval of the plan)
         └─► Tasks (CODE, ART, UI/UX, FILES; a small feature has only one), listed in "## Tasks" of the FEATURE
               ├─► Feature branch from truely-godot-engine
-              ├─► Per task: code + tests, trial compile, one commit on the feature branch
-              ├─► After the last task: build of the feature, its own unit tests
-              ├─► Common build of eight features (Windows, .NET): glue, only the tests of these features, playtest
+              ├─► Per task: code, trial compile, one commit on the feature branch
+              ├─► After the last task: build of the feature, its few unit tests, its example
+              ├─► Common build of eight features (Windows, .NET): glue, only the tests and examples of these features, playtest
               ├─► green? ──► merge commit into truely-godot-engine, report  (the feature branch stays!)
               └─► Development pipeline on GitHub Actions: all platforms, the complete unit suite  (the next features go on)
 ```
@@ -66,9 +66,9 @@ git switch -c 03-feature-path-prefix-server
 
 - **Windows with .NET is the only local build.** Linux, macOS, Web, Android, iOS, MinGW, the sanitizers and the minimal template are built on GitHub Actions only.
 - A task makes no engine build: trial compile, hooks and lint only.
-- **After its last task a feature is built once** and runs its own unit tests. Mistakes show up before the common build.
-- Before a feature is merged, the common build must be green: Windows/.NET build without errors and warnings, the unit tests of the features in the batch, their checks in GDScript and C# in the test project.
-- **Locally only the tests that belong to a feature of the batch run,** those that name a requirement (`REQ-n`) of it: `<exe> --headless --test --test-case="*[EventServer]*"` and `run-checks.ps1 -Feature <folder>`. A filter that matches 0 test cases counts as red. The complete unit suite runs in the development pipeline (2.4).
+- **After its last task a feature is built once** and runs its own few unit tests and its example. Mistakes show up before the common build.
+- Before a feature is merged, the common build must be green: Windows/.NET build without errors and warnings, the unit tests of the features in the batch, their examples in GDScript and C#, and the playtest of every edge case.
+- **Locally only the tests that belong to a feature of the batch run,** those of its test tag: `<exe> --headless --test --test-case="*[EventServer]*"` and `run-checks.ps1 -Feature <folder>`. A feature without a unit test runs none. A filter that matches 0 test cases counts as red. The complete unit suite runs in the development pipeline (2.4).
 - Pushing to the feature branch is allowed at any time (backup). **A push to a feature branch does not start CI** (`.github/workflows/runner.yml`).
 
 ### 2.4 CI in batches
@@ -174,7 +174,7 @@ gh repo clone TruelyMostWanted/truelymostwanted-godot-engine-testing P:/Projects
 
 It looks like our usual Godot projects, but has **one folder per wiki guide** directly under `res://`. The folder is named like the guide in lowercase with hyphens (`Audio-Bus-Settings` → `audio-bus-settings/`), without issue number.
 
-Each folder separates the **example** (hands-on, the snippets of the guide) from the **test** (the whole API). Model: `seeds/`.
+Each folder holds the **example** (hands-on, the snippets of the guide). Older features also have a **test** project, which stays. Model: `seeds/`.
 
 ```
 truelymostwanted-godot-engine-testing/
@@ -189,7 +189,7 @@ truelymostwanted-godot-engine-testing/
     └── templates/                       template for new feature folders
 ```
 
-Create a new feature (guide sample and unit-test project):
+Create a new feature folder:
 
 ```powershell
 ./tools/new-feature.ps1 -Name path-prefixes -Issues 3
@@ -203,23 +203,24 @@ If an issue changes an existing feature, example and test go into the existing g
 - The `.csproj` uses `Godot.NET.Sdk/4.8.0`. The version follows `version.py` of the engine. With `-Status truely` in `build.ps1` it becomes `4.8.0-truely`; then adapt the `.csproj`. A `stable` base gives `4.8.0`.
 - `build_assemblies.py --push-nupkgs-local` clears the NuGet cache for these packages itself (`ClearNuGetLocalCache=true`). A new engine build with the same version is therefore picked up.
 
-### 4.4 Test code first, merge to `main` only with a finished engine build
+### 4.4 Example first, merge to `main` only with a finished engine build
 
-- **Write first:** for each feature, write the test code **first** in the test project, on a feature branch with the same name as in the engine, even if the engine is not built yet. The checks call the API as the class pages in the wiki define it (GDScript and C#). This way engine work and test code run in parallel.
-- **Push:** push the test project branch as soon as the test code is done. It contains only the guide folder `res://<guide>/`.
-- **Merge to `main`:** the test code goes to `main` of the test project only when the feature is merged into `truely-godot-engine` and the engine is built (glue and NuGet packages). Otherwise the C# project on `main` does not build.
-- **Then** run the checks on `main`. The result goes into the report of the feature.
+- **Write first:** for each feature, write the example **first** in the test project, on a feature branch with the same name as in the engine, even if the engine is not built yet. It calls the API as the contract in DOCS defines it (GDScript and C#). This way engine work and example run in parallel.
+- **Push:** push the test project branch as soon as the example is done. It contains only the guide folder `res://<guide>/`.
+- **Merge to `main`:** the example goes to `main` of the test project only when the feature is merged into `truely-godot-engine` and the engine is built (glue and NuGet packages). Otherwise the C# project on `main` does not build.
+- **Then** run it on `main`. The result goes into the report of the feature.
 
 ### 4.5 Tests
 
-- **Every feature has an example and a test, each in GDScript and in C#.** Both languages show or check the same.
+The rule: play first (`CONVENTIONS.md` 1.6).
+
+- **Every feature has one small example scene, in GDScript and in C#.** Both languages show the same, made to be played.
 - **Example** (`Example.gd`/`Example.cs`):
-  - exactly the snippets of the wiki guide, in its order, with `print()`;
-  - no asserts;
+  - the snippets of the wiki guide, in its order, with `print()`;
+  - every edge case of the Acceptance of the FEATURE can be tried in it, in the editor and in the game;
   - runs headless without `ERROR` in the output.
-- **Test** (`Test.gd`/`Test.cs`):
-  - the whole API of the feature (every method, property, signal and enum), plus edge cases;
-  - inherits from `FeatureTest`, overrides `_run_tests()`/`RunTests()`, one function per area, calls `expect()`.
+- **No new collection of tests** in GDScript or C#. A unit test is written in C++, only for what nobody sees or hears, and for a crash that was found.
+- **Tests that exist** (`Test.gd`/`Test.cs`, C++) stay and are never loosened.
 - **Style:** less code is more, every line has a reason, KISS, **one statement per line**. Whoever reads follows line by line what happens.
 - Every scene runs headless and ends with **exit code 0 (passed) or 1 (failed)**.
 
@@ -265,11 +266,11 @@ Model: [Custom resource format loaders](https://docs.godotengine.org/en/4.4/cont
 |---|---|
 | Title + Introduction | what the feature does and which problem it solves |
 | References | links to the class reference pages, to the issue and to the feature folder in truelymostwanted-godot-engine-testing |
-| What is not covered | what the feature deliberately cannot do (out of scope in the FEATURE) |
+| What is not covered | what the feature deliberately cannot do (the 🔴 needs of the FEATURE) |
 | Steps | one heading per step of use (e.g. "Registering a prefix", "Loading a resource"), each with GDScript, C# and C++ (GDExtension) |
-| Limitations | what does not work, platform differences (from the CONCEPT) |
+| Limitations | what does not work, platform differences (from DOCS) |
 
-- **Class pages and guide are written before the code.** They are part of the plan and the contract: the code follows them. FINALIZE checks them against the code.
+- **DOCS is the contract,** written before the code: the code follows it. **Class pages and guide are written from the finished code,** before the merge, and the review compares them with the contract.
 - **Wiki pages are always required,** also for a refactoring without a new API (guide page and class reference of each affected class).
 - **Table of contents:** every page has a numbered table of contents (1, 1.1, 1.2, …) with anchors to the headings, below the title block. It is generated, not written by hand: run `python truely/wiki-toc.py <wiki-folder>` before every wiki push (it replaces an existing table between `<!-- toc -->` and `<!-- /toc -->`).
 - The page `Home` lists all features with status. `_Sidebar` links guides and class references.
@@ -285,6 +286,6 @@ Every feature ends with these five checks:
 - [ ] C#/GDScript bindings created and registered
 - [ ] Documentation written (class reference in `doc/classes/` and wiki page: GDScript, C#, GDExtension)
 - [ ] Test build on the current platform done (no errors or warnings)
-- [ ] Tested in the test project (`res://<guide>/`: Example and Test) with a Mono build, in GDScript and in C#
+- [ ] Every edge case of the Acceptance of the FEATURE played, and the example (`res://<guide>/`) runs with a Mono build, in GDScript and in C#
 
 After that: green common build → merge commit → report → feature branch stays. The development pipeline follows after the batch (2.4).

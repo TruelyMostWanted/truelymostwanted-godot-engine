@@ -44,9 +44,9 @@ body:
     id: docs
     attributes:
       label: "Docs"
-      description: "Link the ClassRef page, the guide, or both."
+      description: "The DOCS of the FEATURE, and the classes of its contract this task builds."
       value: |
-        Guide: [<Guide>](https://github.com/<owner>/<repo>/wiki/<Guide>)
+        DOCS #<N>: <classes>
     validations:
       required: true
 
@@ -54,8 +54,8 @@ body:
     id: acceptance
     attributes:
       label: "Acceptance"
-      description: "One box per requirement: a short sentence, only the part this task does, then the link."
+      description: "One box per sentence of the Acceptance of the FEATURE this task does, in its words, only the part it does."
       value: |
-        - [ ] <the part of it this task does> ([<requirement_name>](https://github.com/<owner>/<repo>/issues/<N>))
+        - [ ] <the sentence, only the part this task does>
     validations:
       required: true

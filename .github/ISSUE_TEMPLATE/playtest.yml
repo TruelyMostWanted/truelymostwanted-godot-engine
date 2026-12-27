@@ -1,5 +1,5 @@
 name: "Playtest"
-description: "The whole feature is played on the common build, one box per point."
+description: "The whole feature is played on the common build, every edge case too, one box per point."
 title: "🎮 Test the whole feature: "
 labels: ["task: playtest"]
 body:
@@ -36,10 +36,11 @@ body:
       description: "One box per point. A mistake becomes a BUGFIX task of the feature."
       value: |
         - [ ] Full build, no errors or warnings
-        - [ ] The unit tests of the feature green, no console errors of the feature
-        - [ ] Examples of the guide in GDScript and C#
-        - [ ] <requirement_name>: <what is played, what must be seen>
+        - [ ] The few unit tests of the feature green, no console errors of the feature
+        - [ ] The example scene runs in GDScript and C#
+        - [ ] <the edge case of the FEATURE>: <what is played, what must be seen>
         - [ ] Every screenshot next to its picture of the MOCKUP
+        - [ ] For a person to judge: <what to look at or listen to, what should be there>
     validations:
       required: true
 
@@ -47,7 +48,7 @@ body:
     id: measurements
     attributes:
       label: "Measurements"
-      description: "Every requirement with the proof `measure`. Machine and build type in one line. Expected is the number of the requirement."
+      description: "What a player notices as a number. Machine and build type in one line. Expected is written before the first run."
       value: |
         | What | Expected | Measured |
         |---|---|---|

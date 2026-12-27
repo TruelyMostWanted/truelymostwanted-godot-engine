@@ -18,8 +18,8 @@ Rules for code and issues in this engine fork. Read this before writing code or 
 | **Right class kind** | Every part of a feature uses the fitting kind. Data is a `Resource`. Runtime state is a `RefCounted` playback. Shared state is a server (C++ singleton like `AudioServer`). A `Node` is only a thin link to the scene. The pattern is Resource + Playback + Node, like `AudioStream` + `AudioStreamPlayback` + `AudioStreamPlayer`. Rules with examples: [`ARCHITECTURE.md`](ARCHITECTURE.md). |
 | **The C++ object is the API** | Methods, properties, signals and enums are bound in `_bind_methods()`. GDScript sees them directly. C# gets them through the generated glue. |
 | **Documentation is part of the work** | Every class has a class reference in `doc/classes/<Class>.xml` or `modules/<module>/doc_classes/`. The pre-commit hooks `doc-status` and `make-rst` must pass. Usage is described in the [wiki](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki). |
-| **Two languages** | Every feature is tested in **GDScript and C#**, with a **Mono build** (test project [truelymostwanted-godot-engine-testing](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine-testing)). |
-| **Cross-platform and web** | Design every feature for Windows, Linux, macOS, Android, iOS **and the web export**. Think about usability and performance per platform.<br>The web export is single-threaded by default. It has files only in `user://` (IndexedDB, saved asynchronously) and in the PCK. It has no executable folder, no processes and little memory.<br>What works differently, runs slower or is missing on a platform stands in the CONCEPT of the feature under "Platforms". |
+| **Two languages** | Every feature is played in **GDScript and C#**, with a **Mono build** (test project [truelymostwanted-godot-engine-testing](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine-testing)). |
+| **Cross-platform and web** | Design every feature for Windows, Linux, macOS, Android, iOS **and the web export**. Think about usability and performance per platform.<br>The web export is single-threaded by default. It has files only in `user://` (IndexedDB, saved asynchronously) and in the PCK. It has no executable folder, no processes and little memory.<br>What works differently, runs slower or is missing on a platform stands in DOCS of the feature, in the line "Platforms". |
 | **Engine code style** | Tabs, clang-format, `p_` for parameters, `r_` for return parameters, no exceptions (`disable_exceptions=yes`), C++17. |
 | **Text formats** | One module per format (`modules/ini`, `csv`, `xml`, `yaml`, `toml`, `json`) with the same class names: `<Format>Serializer`, `<Format>Deserializer`, `<Format>Reader`, `<Format>Writer`, `<Format>Options`.<br>Value -> text: `TOMLSerializer.serialize(value, options = null) -> String`, `serialize_to_file(path, value, options = null)`. Text -> value: `TOMLDeserializer.deserialize(text, type, options = null)`, `deserialize_from_file(path, type, options = null)`, `deserialize_into(text, target)`. `try_...` gives a `DataResult` with the error and its line, `request_...` works on a thread.<br>The file as a resource is the class `INI`, `CSV`, `XML`, `YAML` or `TOML`: a `TextFile` with `text` and the read-only `data` (#879). `JSON` is Godot's class.<br>No names like `resource_to_x` or `x_to_resource` (#68, #73). |
 | **Thread safety** | Where loader threads or OS callbacks are involved, use locks (`Mutex`, `RWLock`). Emit signals on the main thread (`call_deferred`).<br>**Never** call `ERR_*`, `WARN_*` or `print_*` while holding a lock: printing takes the global lock (TSAN error #60). Collect errors under the lock and print them after releasing it.<br>No `ResourceLoader::load()` in a `WorkerThreadPool` task that waits for itself (#9: use its own `Thread`). |
@@ -62,7 +62,7 @@ Check this table before the first commit of a new API.
 | **Named exception: `DataMapper`** | `DataMapper` (`core/io/data_mapper.*`) is a core singleton like `ClassDB`, **not a server**: it runs nothing, owns no devices and no flow. Its converter list is a registry read by many parts, so "registrations belong in a server" does not apply. | `DataMapper.register_converter(type, to_values, from_values)` | |
 | **Parameters are not global functions** | Parameter names must not shadow GDScript builtins (`load`, `save`, `print`, `range`). | `loader: Callable` instead of `load: Callable` |
 | **Text formats** | A format is a module; the core knows no list of formats. | `modules/toml/register_types.cpp` registers the classes, one `ResourceFormatLoaderTextData` and `ResourceFormatSaverTextData` for its class and file endings, `TextValues::register_format()` for the text of settings and catalogs, and `EditorDataFormats::register_format()` for the docks. |<br>Module off: the classes do not exist, `load()` fails with an error, the format is missing in the dialogs. Nothing outside the module names its classes without `#ifdef MODULE_X_ENABLED` or a lookup in `ClassDB`. |<br>The data level works on plain values and typed objects through `DataMapper`; no format has a mapping of its own. | |
-| **Unreleased API** | Rename without compatibility aliases as long as the feature is not released. Every rename updates: doc XML, wiki (class and guide page), checks in GDScript and C#. | — |
+| **Unreleased API** | Rename without compatibility aliases as long as the feature is not released. Every rename updates: doc XML, wiki (class and guide page), examples and tests in GDScript and C#. | — |
 
 Checklist for new APIs (before the first commit):
 
@@ -117,6 +117,16 @@ For every singleton the C# generator creates two types (`modules/mono/editor/bin
 - New terms (classes, servers, workflow terms) get an entry in [`GLOSSARY.md`](../GLOSSARY.md) in the same pull request.
 - If the term is a feature area, also add a line to the file index.
 
+### 1.6 Tests: play first
+
+- **The normal way is to play.** Every edge case in the Acceptance of the FEATURE is tried in the example scene, in the editor and in the game. An error is fixed at once.
+- **What only a person can judge** (does it sound clean, does it feel right) is listed for them, never called proven.
+- **A C++ unit test** only for what nobody sees or hears: calculation, saving and loading, file formats, threads. 0 to 5 per feature.
+- **A crash that was found** gets one test, so it does not come back.
+- **One small example scene per feature,** in GDScript and in C#, made to be played. No collection of tests.
+- **An existing test stays** and is never loosened.
+- **A ticked box of the Acceptance** says what proved it: `(played)`, or the name of the test.
+
 ---
 
 ## 2. Branches
@@ -137,7 +147,7 @@ For every singleton the C# generator creates two types (`modules/mono/editor/bin
 Every piece of work has an issue. The plan of a feature stands in its FEATURE issue, the API and the guide stand in the wiki.
 
 - **Language:** issues, titles, commits and code comments are in **English**. Chat with the person is in German.
-- **Forms:** [`.github/ISSUE_TEMPLATE/`](../.github/ISSUE_TEMPLATE), one per issue type. On the CLI, write the body as Markdown with exactly the headings of the form (`## <heading>`).
+- **Forms:** [`.github/ISSUE_TEMPLATE/`](../.github/ISSUE_TEMPLATE), one per issue type. On the CLI, write the body as Markdown with exactly the headings of the form (`## <label>`). Example: FEATURE [#3161](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/issues/3161) with DOCS [#3162](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/issues/3162).
 
 | Type | Title starts with | Form | Label | Child of |
 |---|---|---|---|---|
@@ -153,19 +163,19 @@ Every piece of work has an issue. The plan of a feature stands in its FEATURE is
 | PROOF | `✏️` | `proof.yml` | `type: proof` | tracker |
 | MOCKUP | `🖼️` | `mockup.yml` | `plan: mockup` | feature |
 | DOCS | `📄` | `docs.yml` | `plan: docs` | feature |
-| REQUIREMENTS | `✅` | `requirements.yml` | `plan: requirements` | feature |
 | CODE | `💻` | `code.yml` | `task: code` | feature |
 | UI/UX | `🧱` | `ui.yml` | `task: ui` | feature |
 | ART | `🎨` | `asset.yml` | `task: art` | feature |
 | AUDIO | `🔊` | `audio.yml` | `task: audio` | feature |
 | FILES | `📦` | `files.yml` | `task: files` | feature |
-| UNIT-TESTS | `☑️` | `unit-tests.yml` | `task: unit-tests` | feature |
 | REVIEW CODE | `🔍` | `review-code.yml` | `task: review` | feature |
 | PLAYTEST | `🎮` | `playtest.yml` | `task: playtest` | feature |
-| FINALIZE | `🎯` | `finalize.yml` | `task: finalize` | feature |
 
-- **BRAINSTORM, RESEARCH and CONCEPT** are comments of the FEATURE, not issues. They are edited in place. **REQUIREMENTS** is an issue of its own.
-- **The data** stands in the CONCEPT, **the names** on the class pages of the wiki, **the files** in a task once it is done (3.5). There are no issues for them.
+- **RESEARCH ✒️ and DECISIONS ❓** are comments of the FEATURE, not issues. They are filled in place. RESEARCH says what exists and what is missing. DECISIONS has one row per question to the person, rows are only added.
+- **The FEATURE** holds the whole picture in one text: problem, proposal and acceptance. No code, no class name.
+- **DOCS** is the contract: classes, enums, properties, methods, signals and the titles of the guides. **MOCKUP** is the look, only with a user interface.
+- **Approval:** the person sets DOCS and MOCKUP to `Done`. `Done` on DOCS approves the text of the FEATURE too.
+- **The data and the names** stand in DOCS, then on the class pages of the wiki. **The files** stand in a task once it is done (3.5). There are no issues for them.
 - **A refactoring** is a REFACTOR when nobody outside notices it, a SPECS when a promise changes. Inside a feature it is a CODE task.
 - Older issues may carry other words. What they mean: wiki [Issue-Symbols](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Issue-Symbols).
 
@@ -173,10 +183,9 @@ Every piece of work has an issue. The plan of a feature stands in its FEATURE is
 
 - **Title:** the start from the table above, an imperative verb, the user-visible thing, no period.
   - **The symbol alone**, for every type, never the word: `✨ Support large data tables in the editor`, `❌ Fix duplicate keys not shown in the row header`, `📄 Document data tables in the wiki`, `💻 Load tables in the background in the Data Table dock`.
-  - The word stands in the tag line, the only place in the issue that writes the type out.
+  - The type is the label, the parent is the sub-issue relation.
 - **Children are real sub-issues** of their parent, in working order.
-- **Tag line:** the first line of the body names the type, word and symbol, and links the parent and the legend: `> DOCS 📄 · child of #551 · [what the symbols mean](…/wiki/Issue-Symbols)`.
-- **Tag line of a task:** the parent and the neighbors in the task list: `> CODE 💻 · Child of #40 - Before #43 - After #41`. The first task has no After, the last no Before. Scripts write it from `## Tasks` of the FEATURE.
+- **No header line:** the body starts with the first heading of the form. It names neither its type nor its parent. The order of the tasks stands in `## Tasks` of the FEATURE, a wait in Blocked by.
 - **Release posts** group by label, not by title: ✨ `type: feature` · 📈 `type: enhancement` · 🛠️ `area: editor` · ⚡ `topic: performance` · ⚠️ `flag: breaks-compat`.
 
 ### 3.1 Writing
@@ -187,15 +196,14 @@ Every piece of work has an issue. The plan of a feature stands in its FEATURE is
   - Use the commit, not the branch, so the link stays correct.
 - **One source:** signatures and behavior stand on the class page in the wiki. Issues and pull requests link them and copy nothing.
 - **Pictures:** every feature with a screen has a MOCKUP: a finished picture (PNG, never ASCII) of every screen in every state, in the style of the Godot editor, with English labels. The images lie in the wiki repository under `images/<Guide>/`.
-- **Requirements** are numbered `REQ-<n>`, each with its values and its proof (unit, project, playtest, measure). Tasks, tests and the playtest name the same numbers.
-- **Decisions** are rows in the table `## Questions and decisions` of the FEATURE. The body is always the current state.
+- **Decisions** are rows in the comment DECISIONS ❓ of the FEATURE. The body is always the current state.
 - **Measurements** as `Expected | Measured`, with machine and build type.
 
 ### 3.2 Comments
 
 - **Write in the first person**, like review comments and additions under Godot issues and PRs.
 - **No prefixes** like "(Owner, 2026-11-28)", "Decision (orchestrator, ...)" or "Agent:". GitHub shows the date.
-- Comments are for talking. Results, decisions and logs go into the body: `## Log` of the tracker, the table of the FEATURE, `## Report` of FINALIZE.
+- Comments are for talking. Results, decisions and logs go into the body: `## Log` of the tracker, DECISIONS ❓ and `## Report` of the FEATURE.
 
 ### 3.3 Pull requests
 
@@ -215,24 +223,24 @@ The template for every description is [`.github/PULL_REQUEST_TEMPLATE.md`](../.g
   - An issue justifies itself only through the state of the engine and the goal.
 - **Labels:** exactly one `type:`, `plan:` or `task:`, at least one `area:`, 0-3 `topic:`. A task also has its planned size (`size: xxs` to `xxxl`).
   - Engine areas for `area:`: `core`, `scene`, `servers`, `editor`, `modules`, `dotnet`, `platform`, `thirdparty`, `build`, `tests`, `docs`.
-- **Feasibility and platforms:** the CONCEPT says what works in the engine, what does not, and what differs per platform (web: one thread, files only in `user://` and in the PCK). It stands there before the plan is approved.
+- **Feasibility and platforms:** RESEARCH says what exists and what is missing, DOCS what cannot work and what differs per platform (web: one thread, files only in `user://` and in the PCK). It stands there before the plan is approved.
 - **Acceptance:** every feature passes the five checks of `FEATURE-WORKFLOW.md`, section 6.
-- **Wiki:** class pages (`Class-<Class>`) and guide pages (by topic, for example `Path-Prefixes`), built after the official Godot docs and written before the code. Details: `FEATURE-WORKFLOW.md`, section 5.
+- **Wiki:** class pages (`Class-<Class>`) and guide pages (by topic, for example `Path-Prefixes`), built after the official Godot docs and written from the finished code, before the merge. The contract before the code is DOCS. Details: `FEATURE-WORKFLOW.md`, section 5.
 - **Tracker:** every version has one TRACKER with `flag: tracker`. It lists the features in working order.
 
 ### 3.5 Tasks
 
-A task (`CODE`, `UI/UX`, `ART`, `FILES`) is written for a person: which problem, which part, what it builds on. After the tag line it has exactly five sections:
+A task (`CODE`, `UI/UX`, `ART`, `FILES`) is written for a person: which problem, which part, what it builds on. It has exactly five sections:
 
 | Section | Content |
 |---|---|
 | Problem | what is missing today, 1 to 3 bullets |
 | Proposal | what this task adds, 1 to 3 bullets |
 | Goal | what somebody can do afterwards, 1 to 3 bullets |
-| Docs | links to the class page and the guide: the contract, read before the first line of code |
-| Acceptance | one box per requirement: what this task does of it, with the link to the `REQ-<n>` |
+| Docs | DOCS of the FEATURE and the classes of its contract this task builds |
+| Acceptance | one box per sentence of the Acceptance of the FEATURE this task does, in its words, only its part |
 
-- **Length:** 300 to 1,000 characters, best about 500. The tag line, Acceptance and link addresses do not count.
+- **Length:** 300 to 1,000 characters, best about 500. Acceptance and link addresses do not count.
 - **No files and no lines before it is done.** Then `## How it was done` is added: the steps with links to files and lines.
 - **Older tasks** keep their form (Goal, Steps, Files, Needs).
 
@@ -240,7 +248,7 @@ How many tasks a feature gets, by its estimated lines of code:
 
 | Lines of code | Tasks |
 |---|---|
-| up to 250 | 1 task that does everything: code, UI, tests, files |
+| up to 250 | 1 task that does everything: code, UI, example, files |
 | up to 500 | 1, or 2 when code and UI are clearly separate |
 | up to 800 | about 2 to 3 |
 | more | split by area, each task at most 500 lines |

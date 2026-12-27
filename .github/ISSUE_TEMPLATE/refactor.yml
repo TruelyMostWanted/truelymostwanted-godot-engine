@@ -36,7 +36,7 @@ body:
       label: "Proof: what must not change"
       description: "How anybody sees that it is done."
       value: |
-        - <What stays as it is, and the tests that show it.>
+        - <What stays as it is, and what shows it: what is played, or an existing test.>
     validations:
       required: true
 
@@ -44,18 +44,9 @@ body:
     id: plan
     attributes:
       label: "Plan"
-      description: "Leave it as it is: the links are filled in while the issue is planned. The first five are comments of this issue. A small issue: `Small: no plan issues.`"
+      description: "A DOCS issue only when a public name changes."
       value: |
-        | Step | Where |
-        |---|---|
-        | BRAINSTORM 🧠 | comment 1 |
-        | RESEARCH ✒️ | comment 2 |
-        | DATAMODEL 🔢 | comment 3 |
-        | DECISIONS ❓ | comment 4 |
-        | CONCEPT 💡 | comment 5 |
-        | REQUIREMENTS ✅ | <#N> |
-        | DOCS 📄 | <#N> |
-        | MOCKUP 🖼️ | <#N, or: no screen> |
+        - <DOCS 📄 #N, or: none of its own, no public name changes>
     validations:
       required: true
 
@@ -73,18 +64,18 @@ body:
     id: tasks
     attributes:
       label: "Tasks"
-      description: "Stays empty until the plan is approved. Then the numbered list of tasks in working order. Small: no tasks, the issue is the work."
+      description: "Stays empty until the plan is approved. Then the numbered list of tasks in working order. Small: one task that does everything."
 
   - type: textarea
     id: acceptance
     attributes:
       label: "Acceptance"
       value: |
-        - [ ] Every requirement of the REQUIREMENTS is proven.
+        - [ ] What stands under Proof is proven.
         - [ ] The end report is written.
-        - [ ] Compiles: the common build is green (without tasks only, like the three below; with tasks their issues stand for them)
-        - [ ] Unit tests: every test is green
+        - [ ] Compiles: the common build is green (with one task only, like the three below; with more their issues stand for them)
+        - [ ] Unit tests: the few it has are green
         - [ ] Review: UI as in the Mockup, code as in the Documentation, no mistake or slow place
-        - [ ] Playtest: usability
+        - [ ] Playtest: every edge case played, usability
     validations:
       required: true
