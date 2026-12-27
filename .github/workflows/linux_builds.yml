@@ -134,7 +134,7 @@ jobs:
           godot-cpp-branch: ${{ env.GODOT_CPP_BRANCH }}
 
       - name: Save Godot build cache
-        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' && !matrix.cache-read-only }}
         uses: ./.github/actions/godot-cache-save
         with:
           cache-name: ${{ matrix.cache-name }}
@@ -175,10 +175,25 @@ jobs:
 
       - name: Unit tests
         if: ${{ !cancelled() && steps.compile.outcome == 'success' && !inputs.test-filter }}
+        env:
+          LOG_MEMORY: ${{ matrix.log-memory }}
+          TEST_FILES: ${{ matrix.test-files }}
+          TEST_FILES_EXCLUDE: ${{ matrix.test-files-exclude }}
         run: |
           ${{ matrix.bin }} --version
           ${{ matrix.bin }} --help
-          ${{ matrix.bin }} --headless --test --force-colors
+          filter=()
+          if [ -n "$TEST_FILES" ]; then filter+=("--source-file=$TEST_FILES"); fi
+          if [ -n "$TEST_FILES_EXCLUDE" ]; then filter+=("--source-file-exclude=$TEST_FILES_EXCLUDE"); fi
+          # Truely (#895): the free memory once a minute, so the log shows whether a lost runner ran out of it.
+          if [ "$LOG_MEMORY" == "true" ]; then
+            while true; do
+              awk '/^(MemAvailable|SwapFree):/ { line = line sprintf(" %s %d MB", $1, $2 / 1024) } END { print "Memory:" line }' /proc/meminfo
+              sleep 60 > /dev/null 2>&1
+            done &
+            trap 'kill %1 || true' EXIT
+          fi
+          ${{ matrix.bin }} --headless --test --force-colors "${filter[@]}"
 
       - name: Unit tests of the feature
         if: ${{ !cancelled() && steps.compile.outcome == 'success' && inputs.test-filter }}

@@ -58,7 +58,10 @@
   legacy-scons: true
   free-space: true
 
-- name: Editor with ThreadSanitizer (target=editor, dev_build=yes, use_tsan=yes, use_llvm=yes, linker=lld)
+# Truely (#895): the unit tests in two jobs, the whole suite took over 60 minutes and the runner went away twice. Part 1 runs
+# the files of the list, part 2 all others: every test runs in exactly one of them. `?` stands for / or \ in a path.
+- &thread-sanitizer
+  name: Editor with ThreadSanitizer, tests part 1 (target=editor, dev_build=yes, use_tsan=yes, use_llvm=yes, linker=lld)
   cache-name: linux-editor-thread-sanitizer
   pre-release: true
   target: editor
@@ -69,6 +72,15 @@
     linker=lld
   bin: ./bin/godot.linuxbsd.editor.dev.x86_64.llvm.san
   free-space: true
+  log-memory: true
+  test-files: &thread-sanitizer-part-1 "*modules?*,*tests?core?*,*tests?editor?*"
+
+- <<: *thread-sanitizer
+  name: Editor with ThreadSanitizer, tests part 2 (target=editor, dev_build=yes, use_tsan=yes, use_llvm=yes, linker=lld)
+  # Both parts start with the cache of the last run and build the same: only part 1 saves it.
+  cache-read-only: true
+  test-files: ""
+  test-files-exclude: *thread-sanitizer-part-1
 
 # Left out of the development pipeline: the .NET templates are built on Windows there, GCC with all modules is
 # "Template w/ GCC", Linux code without the editor is "Minimal template".
