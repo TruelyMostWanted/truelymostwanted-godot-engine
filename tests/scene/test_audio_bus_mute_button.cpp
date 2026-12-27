@@ -51,7 +51,7 @@ TEST_FORCE_LINK(test_audio_bus_mute_button)
 #include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
 
-// One test per requirement of #1355 that a unit test can prove.
+// One test per requirement of #953 that a unit test can prove.
 namespace TestAudioBusMuteButton {
 
 // The bus "Music" at index 1, and the settings server of the test program. All tests share that server, so each

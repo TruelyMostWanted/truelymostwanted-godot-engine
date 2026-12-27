@@ -98,7 +98,7 @@ public:
 //
 // A table is a list of records (FileDataTable::find()); columns are the variables of all records in order of first
 // appearance. A DataLayout types the columns: a cell that does not fit is red with the reason as tooltip. Every format,
-// YAML too (#870), is a JSON or a TextFile with a format (EditorDataDocument::is_data_file()): the dock reads and writes the file itself. A binary layout file (`.bin`) has no
+// YAML too (#810), is a JSON or a TextFile with a format (EditorDataDocument::is_data_file()): the dock reads and writes the file itself. A binary layout file (`.bin`) has no
 // text: it is always edited here, through its BinaryLayout, and Save writes its records.
 //
 // A resource that is a table (EditorDataDocument::is_table_resource()) opens too, with both modes. A localization catalog has
@@ -192,7 +192,7 @@ private:
 		String table_id; // The shown table.
 		Ref<DataLayout> layout;
 		String layout_path;
-		bool layout_dirty = false; // Change Type changed a column of the layout: it is saved with this file (#823).
+		bool layout_dirty = false; // Change Type changed a column of the layout: it is saved with this file (#810).
 		bool imported_translation = false; // A CSV whose import settings make it a translation.
 		// A Parquet file (ParquetTableFile of the parquet module, #2229) or a CSV or JSON file above its limit (a plain Resource with
 		// its path, #919) instead of `file`: no text, no document. A DataTableView reads it page by page, sorts and filters the
@@ -444,7 +444,7 @@ private:
 	void _layout_menu_id_pressed(int p_id);
 	void _layout_file_selected(const String &p_path);
 	void _set_layout(OpenFile &p_file, const Ref<DataLayout> &p_layout, const String &p_path);
-	// The do and undo part of Change Type for the layout column (one action with the cells, #823 decision of 2026-12-15):
+	// The do and undo part of Change Type for the layout column (one action with the cells, #810 decision of 2026-12-15):
 	// every open file with the layout reads the new type, the file `p_path` saves the layout with its next save.
 	void _set_layout_column_type(const Ref<DataLayout> &p_layout, const String &p_column, int p_type, const String &p_path);
 	void _create_layout_requested();
@@ -480,7 +480,7 @@ public:
 	// when the operation does not apply (the reason shows in a toast), when the source refuses it or, with `p_ask`, when it
 	// keeps more than filesystem/data_tables/undo_confirm_mb for undo: then a dialog asks and OK applies it. Without an editor
 	// (unit tests) nothing asks. `p_do_also` runs before the operation and `p_undo_also` after a refused one; both join the same
-	// action (a DataLayout column that follows Change Type, #823).
+	// action (a DataLayout column that follows Change Type, #810).
 	static bool edit_apply(int p_history_id, const String &p_name, const Ref<FileDataTable> &p_table, const Ref<DataOperation> &p_operation, bool p_ask = false, const Callable &p_do_also = Callable(), const Callable &p_undo_also = Callable());
 	// A value of Variant() erases the cell (absent). Only cells whose value or type changes are set; false (nothing recorded)
 	// when there are none. An edit of the cell of the newest step merges into that step (UndoRedo MERGE_ENDS).
@@ -506,7 +506,7 @@ public:
 
 	// Shows a data file in the dock (added to the Files list) and selects its first table.
 	void edit(const Ref<Resource> &p_file);
-	// A binary layout file (`.bin`, #819): its records once a BinaryLayout is assigned, else its size.
+	// A binary layout file (`.bin`, #810): its records once a BinaryLayout is assigned, else its size.
 	static bool is_binary_file(const Object *p_object);
 	void edit_binary(const Ref<Resource> &p_file);
 	// A Parquet file (#2229): its table in pages of 1000 rows, at any size.

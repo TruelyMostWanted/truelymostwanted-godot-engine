@@ -32,7 +32,7 @@
 
 #include "scene/gui/option_button.h"
 
-// A GPU menu (#750): "Automatic", then the adapters of the RenderingDevice (Forward+ and Mobile renderers). On the
+// A GPU menu (#500): "Automatic", then the adapters of the RenderingDevice (Forward+ and Mobile renderers). On the
 // Compatibility renderer and on the Web the adapter list is not known: the button lists only "Automatic" and is
 // disabled. The choice takes effect on the next start: with `apply_to_settings` it is stored as
 // WindowSettings.gpu_index, which Main reads before the RenderingDevice exists (the --gpu-index argument wins).

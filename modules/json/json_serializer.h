@@ -37,7 +37,7 @@
 #include "core/object/object.h"
 #include "scene/main/load_request.h"
 
-// Objects, typed arrays and plain values to JSON text or a file (#840). Static; the mapping is DataMapper's.
+// Objects, typed arrays and plain values to JSON text or a file (#810). Static; the mapping is DataMapper's.
 class JSONSerializer : public Object {
 	GDCLASS(JSONSerializer, Object);
 

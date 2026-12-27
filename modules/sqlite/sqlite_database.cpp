@@ -500,7 +500,7 @@ void SQLiteDatabase::declared_type_to_value_type(const String &p_declared, Varia
 	const PackedStringArray words = declared.split(" ", false);
 	const String last = words.is_empty() ? String() : words[words.size() - 1];
 	if (words.size() > 1) {
-		// `<AFFINITY> <type name>` as the serializer declares it (#861).
+		// `<AFFINITY> <type name>` as the serializer declares it (#810).
 		if (last == "enum" || last == "flags") {
 			r_type = Variant::INT;
 			r_kind = last == "enum" ? DataLayoutColumn::KIND_ENUM : DataLayoutColumn::KIND_FLAGS;

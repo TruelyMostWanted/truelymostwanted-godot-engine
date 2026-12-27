@@ -147,7 +147,7 @@ public:
 	Vector<PackedStringArray> find(const String &p_query, int p_max) const;
 
 	// The children of the node at `p_path` that are attributes, in file order.
-	// With a DataLayout on the node (#876 L1), an attribute that has a column in it takes the column type, and its value
+	// With a DataLayout on the node (#810 L1), an attribute that has a column in it takes the column type, and its value
 	// reads as that type when it can (XML holds text only).
 	void get_attributes(const PackedStringArray &p_path, Vector<Attribute> &r_attributes, const Ref<DataLayout> &p_layout = Ref<DataLayout>()) const;
 	// The children that are nodes, in file order.
@@ -163,7 +163,7 @@ public:
 	// Match `p_index` (counted from 0, wrapping) of a search: the node to show and the attribute of it to select (empty when
 	// the node itself matched by its name). False when nothing matches.
 	bool find_match(const String &p_query, int p_index, PackedStringArray &r_node, String &r_attribute) const;
-	// The question before a node with children is deleted (#876 E5); empty for a node without children.
+	// The question before a node with children is deleted (#810 E5); empty for a node without children.
 	String get_delete_question(const PackedStringArray &p_path) const;
 	// A name for a new attribute or node that no child of `p_path` has: `p_base`, `p_base_2`, ...
 	String get_unique_name(const PackedStringArray &p_path, const String &p_base) const;
@@ -191,14 +191,14 @@ public:
 	// The value in another type (a number as text, text as a number, ...); false when the value has no such form.
 	static bool convert_value(const Variant &p_value, Variant::Type p_type, Variant &r_value);
 	// The text typed into the Value cell of attribute `p_name` as a value: of the column type when `p_layout` has the column
-	// (#876 L3a), else of the type of `p_old_value` (String for null). Empty when it reads; else why not, in words.
+	// (#810 L3a), else of the type of `p_old_value` (String for null). Empty when it reads; else why not, in words.
 	static String read_typed_value(const Ref<DataLayout> &p_layout, const String &p_name, const Variant &p_old_value, const String &p_text, Variant &r_value);
-	// A new entry of a list under a node with a DataLayout (#876 L2): every variable of the layout with the empty value of its
+	// A new entry of a list under a node with a DataLayout (#810 L2): every variable of the layout with the empty value of its
 	// type (an empty String for a column without a type).
 	static Dictionary make_record(const Ref<DataLayout> &p_layout);
 	// True if the name or the value text of the attribute contains `p_query` (lower case); every attribute for an empty query.
 	static bool attribute_matches(const Attribute &p_attribute, const String &p_query);
-	// The "Edit Anyway" question before a rewrite removes comments (#824). With `p_node`: a value of that node
+	// The "Edit Anyway" question before a rewrite removes comments (#810). With `p_node`: a value of that node
 	// cannot be replaced on its own, so the comments of that node may change.
 	static String get_comment_question(const String &p_file, int p_comments, const String &p_node = String());
 	// The name of a long file shortened in the middle to at most `p_max_length` characters: `very_lo…ame.json`.

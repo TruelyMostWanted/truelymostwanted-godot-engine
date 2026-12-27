@@ -713,7 +713,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(Control);
 	GDREGISTER_VIRTUAL_CLASS(BaseButton);
 	GDREGISTER_CLASS(Button);
-	GDREGISTER_CLASS(CallableButton); // Fork: runs CallableServer names (#599).
+	GDREGISTER_CLASS(CallableButton); // Fork: runs CallableServer names (#598).
 	GDREGISTER_CLASS(Pad); // Fork: colored button that reacts on press and MIDI (#929).
 	GDREGISTER_CLASS(EventPad); // Fork: pad that sends events of the EventServer (#1239).
 	GDREGISTER_CLASS(AudioStreamPad); // Fork: pad that plays the sounds of a SoundBank by name (#929).

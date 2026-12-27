@@ -37,7 +37,7 @@
 #include "core/object/object.h"
 #include "scene/main/load_request.h"
 
-// Binary layout bytes and files to typed values (#859, model #858). Static calls only; the layout is an argument. The type
+// Binary layout bytes and files to typed values (#859, model #810). Static calls only; the layout is an argument. The type
 // comes from the call: a script class, an engine class name, a typed Array or Dictionary, or the typed target that is filled;
 // `null` gives the flat records as the reader reads them. A layout with inner layouts needs several tables: byte calls refuse
 // it (use deserialize_tables_into), file calls read `items.effects.bin` next to `items.bin`.

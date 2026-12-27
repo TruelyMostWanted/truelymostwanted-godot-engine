@@ -35,7 +35,7 @@
 #include "core/variant/dictionary.h"
 #include "scene/main/node_records.h"
 
-// What one Serialize As or Deserialize From works on (#867, frozen data model): the target, the two checkboxes, the options, and
+// What one Serialize As or Deserialize From works on (#810, frozen data model): the target, the two checkboxes, the options, and
 // the memory of the dialog in `.godot/`. One request per open dialog; editor only.
 struct DataTransferRequest {
 	enum TargetKind {
@@ -85,7 +85,7 @@ public:
 	// The newest format that remembers `p_path`, or an empty string.
 	static String find_format_for_file(const String &p_path);
 
-	// The DataLayouts the Tree dock uses for the nodes of a data file (#824): join_path() of a node -> layout file.
+	// The DataLayouts the Tree dock uses for the nodes of a data file (#810): join_path() of a node -> layout file.
 	// Kept under the entry TREE_DOCK of the file, which is no format.
 	static constexpr const char *TREE_DOCK = "Tree dock";
 	static Dictionary load_tree_layouts(const String &p_path);

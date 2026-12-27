@@ -34,7 +34,7 @@
 
 #include "core/object/object.h"
 
-// Pretty-print and minify for JSON text (#840). Token based: number texts, escapes and the key order stay as written.
+// Pretty-print and minify for JSON text (#810). Token based: number texts, escapes and the key order stay as written.
 class JSONFormatter : public Object {
 	GDCLASS(JSONFormatter, Object);
 

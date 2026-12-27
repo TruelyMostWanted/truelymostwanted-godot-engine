@@ -245,14 +245,14 @@ bool FileDataTablesDock::can_show(const Object *p_object) {
 }
 
 bool FileDataTablesDock::can_open_automatically(const Object *p_object) {
-	// Exactly one of the two docks comes to the front (#823 decision of 2026-12-15): a file with a table opens here, a file
+	// Exactly one of the two docks comes to the front (#810 decision of 2026-12-15): a file with a table opens here, a file
 	// without one (a nested file, `[]`, `{}`, a scalar, an empty or broken text) in the Tree dock. It can still be shown
 	// here on request, and a data file the Tree dock does not take opens here and says why it holds no table.
 	if (is_paged_file(p_object)) {
 		return true; // In pages, at any size (#2229).
 	}
 	if (is_binary_file(p_object)) {
-		return true; // Its records, or its size until a BinaryLayout is assigned (#819).
+		return true; // Its records, or its size until a BinaryLayout is assigned (#810).
 	}
 	if (EditorDataDocument::is_table_resource(p_object)) {
 		// A catalog at any size; the Subtitles dock edits subtitles; the others are converted to a table, so not a large one.
@@ -792,7 +792,7 @@ Ref<FileDataTable> FileDataTablesDock::_get_table() const {
 	}
 	const Ref<FileDataTable> table = file->tables[file->table_id];
 	if (table.is_valid() && table->get_column_count() == 0 && table->is_csv()) {
-		return Ref<FileDataTable>(); // An empty CSV: its first column comes first (#874 A8), no row without a column.
+		return Ref<FileDataTable>(); // An empty CSV: its first column comes first (#810 A8), no row without a column.
 	}
 	return table;
 }
@@ -816,7 +816,7 @@ bool FileDataTablesDock::_is_edit_mode() const {
 		return file->paged_edit;
 	}
 	if (file && file->binary.is_valid()) {
-		return true; // No text side: the dock is the editor (#823).
+		return true; // No text side: the dock is the editor (#810).
 	}
 	return file && file->document.is_valid() && file->document->get_mode() == EditorDataDocument::MODE_EDIT && file->document->get_edited_in() == EditorDataDocument::tables_dock();
 }
@@ -2525,7 +2525,7 @@ void FileDataTablesDock::_column_edit_requested(int p_column, int p_action, cons
 			break;
 		case DataTableGrid::COLUMN_ACTION_RETYPE: {
 			// With a DataLayout the layout declares the type: its column follows, else the next reload would take the old
-			// type back from it (#823 decision of 2026-12-15). One undo step restores the cleared cells, the text and the
+			// type back from it (#810 decision of 2026-12-15). One undo step restores the cleared cells, the text and the
 			// layout type; the layout is saved with the file.
 			const Variant::Type type = Variant::Type(int(p_value));
 			const String name = table->get_column_name(p_column);
@@ -2873,7 +2873,7 @@ void FileDataTablesDock::_insert_column(const StringName &p_name, Variant::Type 
 	}
 	TypedArray<DataOperation> operations;
 	operations.push_back(DataOperation::insert_column(p_name, p_type, at));
-	// Every record gets the key with the empty value of its type at once, so the column is in the file (#874 A3). A CSV
+	// Every record gets the key with the empty value of its type at once, so the column is in the file (#810 A3). A CSV
 	// writes its header line anyway.
 	if (!table->is_csv() && table->get_row_count() > 0) {
 		Variant value = String();

@@ -51,7 +51,7 @@
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
 
-// The records of #862 on SQLite (#863): column types, round trips, keys, matching tables, errors, the busy rule.
+// The records of #862 on SQLite (#810): column types, round trips, keys, matching tables, errors, the busy rule.
 namespace TestSQLiteModule {
 
 // Restores the setting, also when a check stops the test case.
@@ -318,7 +318,7 @@ static String _declared(const Ref<SQLiteDatabase> &p_db, const String &p_table, 
 	return "<missing>";
 }
 
-// Columns are found by name: #861 fixes no column order (the generated `key` follows the variables).
+// Columns are found by name: #810 fixes no column order (the generated `key` follows the variables).
 static int _primary_key_index(const Ref<SQLiteDatabase> &p_db, const String &p_table, const String &p_column) {
 	const TypedArray<SQLiteColumn> columns = p_db->get_columns(p_table);
 	for (int i = 0; i < columns.size(); i++) {

@@ -37,7 +37,7 @@
 #include "core/io/file_access.h"
 #include "core/object/ref_counted.h"
 
-// Writes flat records as fixed-size records (#859, model #858). Writes `<path>.tmp` and renames it on close(); a writer freed
+// Writes flat records as fixed-size records (#859, model #810). Writes `<path>.tmp` and renames it on close(); a writer freed
 // without close() or after an error deletes the temp file and leaves the old file as it was. One 64 KiB buffer and one
 // record in memory, in field order (#2216) also one block. One thread at a time.
 // A writer from `open_existing()` (#2217) has no temp file: `overwrite_value()` writes the bytes of one value at their place.

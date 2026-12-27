@@ -37,7 +37,7 @@
 #include "core/object/object.h"
 #include "scene/main/load_request.h"
 
-// YAML text or a file to objects, typed arrays and plain values (#840). The caller names the type; the file never does.
+// YAML text or a file to objects, typed arrays and plain values (#810). The caller names the type; the file never does.
 // A file with a sequence builds the records one by one; the first document of the file is read.
 class YAMLDeserializer : public Object {
 	GDCLASS(YAMLDeserializer, Object);

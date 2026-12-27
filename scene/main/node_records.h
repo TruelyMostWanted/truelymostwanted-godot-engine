@@ -39,7 +39,7 @@
 
 class Node;
 
-// The nodes of a scene as records (#838, contract #835): one Dictionary per node with `node_path` (relative to the serialized
+// The nodes of a scene as records (#838, contract #810): one Dictionary per node with `node_path` (relative to the serialized
 // node), `type`, `script` and the chosen variables as plain values of DataMapper. Children are records of their own, never
 // nested. Static calls only, no state; no format is included here. Also implements the node hooks of DataMapper.
 class NodeRecords : public Object {

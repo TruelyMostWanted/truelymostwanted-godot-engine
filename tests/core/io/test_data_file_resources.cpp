@@ -45,7 +45,7 @@ TEST_FORCE_LINK(test_data_file_resources)
 
 #include "modules/modules_enabled.gen.h" // For toml, yaml.
 
-// The data file resources of the format modules (#840, #846, #849, #852, #855): the text is the truth, `data` a read-only view of it.
+// The data file resources of the format modules (#810): the text is the truth, `data` a read-only view of it.
 // The rules all of them share; what one format reads is tested in its module.
 namespace TestDataFileResources {
 

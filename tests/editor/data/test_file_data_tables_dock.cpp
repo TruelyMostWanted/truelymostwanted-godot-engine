@@ -236,7 +236,7 @@ TEST_CASE("[FileDataTablesDock] A file above the document limit opens the dock, 
 	csv->set_path_cache(path);
 	if (EditorDataDocument::is_above_document_limit(path)) { // Only with the csv module.
 		CHECK(FileDataTablesDock::can_open_automatically(csv.ptr()));
-		CHECK(EditorDataDocument::get_for(csv).is_null()); // Still plain text for the Script tab (#870).
+		CHECK(EditorDataDocument::get_for(csv).is_null()); // Still plain text for the Script tab (#810).
 		const String hint = EditorDataDocument::get_too_large_hint("CSV", 5 * 1024 * 1024);
 		CHECK(hint.contains("data_files/csv/max_file_size_mb"));
 		CHECK(hint.contains(String::humanize_size(5 * 1024 * 1024)));
@@ -298,7 +298,7 @@ TEST_CASE("[FileDataTablesDock] A layout is made from a table and gives the type
 	CHECK(FileDataTablesDock::get_type_suffix(Variant::STRING, DataLayoutColumn::KIND_RESOURCE_PATH) == "path");
 }
 
-TEST_CASE("[FileDataTablesDock] YAML: a list of records at the top or under a key is a table (#874 T3)") {
+TEST_CASE("[FileDataTablesDock] YAML: a list of records at the top or under a key is a table (#810 T3)") {
 	const Ref<Resource> top = make_format("YAML", "- id: 1\n  name: sword\n- id: 2\n  name: shield\n");
 	REQUIRE(top.is_valid());
 	CHECK(error_of(top).is_empty());
@@ -319,8 +319,8 @@ TEST_CASE("[FileDataTablesDock] YAML: a list of records at the top or under a ke
 	check_opens_in_tables(keyed, true);
 }
 
-TEST_CASE("[FileDataTablesDock] INI: numbered sections open as a table here, named sections in the Tree dock (#874 T4)") {
-	// #823 decision of 2026-12-15: `[item_1]`, `[item_2]` are the rows of the table `item`, like `[items/0]` and `[items.0]`.
+TEST_CASE("[FileDataTablesDock] INI: numbered sections open as a table here, named sections in the Tree dock (#810 T4)") {
+	// #810 decision of 2026-12-15: `[item_1]`, `[item_2]` are the rows of the table `item`, like `[items/0]` and `[items.0]`.
 	for (const String &text : { String("[items/0]\nname=\"sword\"\n\n[items/1]\nname=\"shield\"\n"), String("[items.0]\nname=\"sword\"\n\n[items.1]\nname=\"shield\"\n"), String("[item_1]\nname=\"sword\"\n\n[item_2]\nname=\"shield\"\n") }) {
 		INFO(text);
 		const Ref<Resource> ini = make_format("INI", text);
@@ -347,7 +347,7 @@ TEST_CASE("[FileDataTablesDock] INI: numbered sections open as a table here, nam
 	CHECK(text_of(ini) == "[item_1]\nname=\"sword\"\n\n[item_2]\nname=\"buckler\"\n");
 }
 
-TEST_CASE("[FileDataTablesDock] TOML: an array of tables is a table (#874 T6)") {
+TEST_CASE("[FileDataTablesDock] TOML: an array of tables is a table (#810 T6)") {
 	const Ref<Resource> toml = make_format("TOML", "[[items]]\nid = 1\nname = \"sword\"\n\n[[items]]\nid = 2\nname = \"shield\"\n");
 	REQUIRE(toml.is_valid());
 	CHECK(error_of(toml).is_empty());
@@ -437,7 +437,7 @@ TEST_CASE("[FileDataTablesDock] YAML and TOML: a number nobody edited keeps its 
 	}
 }
 
-TEST_CASE("[FileDataTablesDock] A file without a table brings the Tree dock to the front; shown here, it says why (#874 T9)") {
+TEST_CASE("[FileDataTablesDock] A file without a table brings the Tree dock to the front; shown here, it says why (#810 T9)") {
 	struct Case {
 		const char *format;
 		const char *text;
@@ -457,7 +457,7 @@ TEST_CASE("[FileDataTablesDock] A file without a table brings the Tree dock to t
 		const Ref<Resource> file = make_format(c.format, c.text);
 		REQUIRE(file.is_valid());
 		CHECK(FileDataTable::find(file).is_empty());
-		// #823 decision of 2026-12-15: the Tree dock comes to the front, this dock does not take it too.
+		// #810 decision of 2026-12-15: the Tree dock comes to the front, this dock does not take it too.
 		check_opens_in_tables(file, false);
 		String hint;
 		bool first_column = true;
@@ -474,7 +474,7 @@ TEST_CASE("[FileDataTablesDock] A file without a table brings the Tree dock to t
 	CHECK(first_column);
 }
 
-TEST_CASE("[FileDataTablesDock] A nested file opens in the Tree dock, one record with plain values here (#874 T10, T8)") {
+TEST_CASE("[FileDataTablesDock] A nested file opens in the Tree dock, one record with plain values here (#810 T10, T8)") {
 	check_opens_in_tables(make_format("JSON", R"({"settings": {"audio": {"volume": 1}, "video": {"vsync": true}}})"), false);
 	const Ref<Resource> record = make_format("JSON", R"({"id": 1, "name": "solo"})");
 	check_opens_in_tables(record, true);
@@ -495,7 +495,7 @@ TEST_CASE("[FileDataTablesDock] A nested file opens in the Tree dock, one record
 	CHECK(Variant(record->get("data")).get_type() == Variant::DICTIONARY);
 }
 
-TEST_CASE("[FileDataTablesDock] An XML element with text is no table; the Tree dock shows it (#874 T10)") {
+TEST_CASE("[FileDataTablesDock] An XML element with text is no table; the Tree dock shows it (#810 T10)") {
 	for (const String &text : { String("<items>\n\t<item>sword</item>\n\t<item>shield</item>\n</items>\n"), String("<items>\n\t<item id=\"1\">sword</item>\n\t<item id=\"2\">shield</item>\n</items>\n") }) {
 		INFO(text);
 		const Ref<Resource> xml = make_format("XML", text);
@@ -506,7 +506,7 @@ TEST_CASE("[FileDataTablesDock] An XML element with text is no table; the Tree d
 	}
 }
 
-TEST_CASE("[FileDataTablesDock] Databases, table resources and plain text are not shown here (#874 T11)") {
+TEST_CASE("[FileDataTablesDock] Databases, table resources and plain text are not shown here (#810 T11)") {
 	Ref<DataTable> table;
 	table.instantiate();
 	CHECK_FALSE(FileDataTablesDock::can_show(table.ptr()));
@@ -921,7 +921,7 @@ TEST_CASE("[FileDataTablesDock][FileDataTreeDock][SceneTree][Editor] A text file
 	CHECK(docks.tree_dock->get_open_file_count() == 1);
 }
 
-TEST_CASE("[FileDataTablesDock][SceneTree][Editor] View Mode shows the table read-only; sort and filter change the view only (#874 A1)") {
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] View Mode shows the table read-only; sort and filter change the view only (#810 A1)") {
 	DockScope scope("JSON", ITEMS);
 	FileDataTablesDock *dock = scope.dock;
 	REQUIRE(dock->get_shown_table().is_valid());
@@ -944,7 +944,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] View Mode shows the table rea
 	CHECK(scope.text() == before);
 }
 
-TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A file without a table replaces the shown one and says why (#874 T9)") {
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A file without a table replaces the shown one and says why (#810 T9)") {
 	DockScope scope("JSON", ITEMS);
 	REQUIRE(scope.dock->get_shown_table().is_valid());
 	scope.dock->edit(make_format("JSON", "[]"));
@@ -954,7 +954,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A file without a table replac
 	CHECK(scope.dock->get_empty_text().contains("holds no table"));
 }
 
-TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A file the Tree dock takes never leaves the previous table shown (bug 23, #874 T9)") {
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A file the Tree dock takes never leaves the previous table shown (bug 23, #810 T9)") {
 	DockScope scope("JSON", ITEMS);
 	REQUIRE(scope.dock->get_shown_table().is_valid());
 	const Ref<Resource> nested = make_format("JSON", R"({"settings": {"audio": {"volume": 1}}})");
@@ -1579,7 +1579,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] One DataLayout shared by two 
 	DirAccess::remove_absolute(layout_path);
 }
 
-TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A pasted block is one undo step (#874 A5)") {
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A pasted block is one undo step (#810 A5)") {
 	DockScope scope("JSON", ITEMS);
 	scope.edit_mode();
 	const String before = scope.text();
@@ -1597,7 +1597,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A pasted block is one undo st
 	CHECK(scope.dock->get_shown_table()->get_cell(0, 0) == Variant("sword"));
 }
 
-TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Apply Sort Order writes the sorted rows; a selected cell enables the column moves (#874 A7)") {
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Apply Sort Order writes the sorted rows; a selected cell enables the column moves (#810 A7)") {
 	DockScope scope("JSON", ITEMS);
 	scope.edit_mode();
 	DataTableGrid *grid = scope.dock->get_grid();
@@ -1622,7 +1622,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Apply Sort Order writes the s
 	CHECK(scope.enabled(FileDataTablesDock::TOOL_MOVE_COLUMN_LEFT));
 }
 
-TEST_CASE("[FileDataTablesDock][SceneTree][Editor] An empty CSV offers its first column, not a row (#874 A8)") {
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] An empty CSV offers its first column, not a row (#810 A8)") {
 	DockScope scope("CSV", "");
 	scope.edit_mode();
 	CHECK(scope.dock->get_empty_text().contains("CSV"));
@@ -1631,7 +1631,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] An empty CSV offers its first
 	CHECK(scope.text().strip_edges().is_empty());
 }
 
-TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Change Type follows the DataLayout; cells that do not convert are cleared in one undo step (#874 A11)") {
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Change Type follows the DataLayout; cells that do not convert are cleared in one undo step (#810 A11)") {
 	DockScope scope("JSON", R"([{"name": "sword", "hp": "5"}, {"name": "shield", "hp": "many"}])");
 	Ref<DataLayout> layout = make_layout("hp", Variant::STRING);
 	load_layout_file(scope.dock, layout, "tables_dock_change_type_data_layout.tres");
@@ -1659,7 +1659,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Change Type follows the DataL
 	CHECK(scope.dock->get_layout()->get_column("hp")->get_value_type() == Variant::STRING); // The same undo step.
 }
 
-TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Change Type with a DataLayout undoes the layout type too and saves the layout with the file (#874 A11)") {
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Change Type with a DataLayout undoes the layout type too and saves the layout with the file (#810 A11)") {
 	const String data_path = TestUtils::get_temp_path("tables_dock_retype.json");
 	const String layout_path = TestUtils::get_temp_path("tables_dock_retype_data_layout.tres");
 	REQUIRE(ResourceSaver::save(make_layout("hp", Variant::STRING), layout_path) == OK);
@@ -1711,7 +1711,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Change Type with a DataLayout
 	DirAccess::remove_absolute(layout_path);
 }
 
-TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A value that does not fit is refused with the reason, nothing is written (#874 A12)") {
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A value that does not fit is refused with the reason, nothing is written (#810 A12)") {
 	DockScope scope("JSON", ITEMS);
 	scope.edit_mode();
 	const String before = scope.text();
@@ -1723,7 +1723,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A value that does not fit is 
 	CHECK(scope.dock->get_shown_table()->get_cell(0, 1) == Variant(5));
 }
 
-TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A layout without a matching column, or no layout at all, is refused (#874 K5)") {
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A layout without a matching column, or no layout at all, is refused (#810 K5)") {
 	DockScope scope("JSON", ITEMS);
 	load_layout_file(scope.dock, make_layout("speed", Variant::FLOAT), "tables_dock_wrong_data_layout.tres");
 	DockScope::flush();
@@ -1739,7 +1739,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A layout without a matching c
 	CHECK(scope.dock->get_layout().is_null());
 }
 
-TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A nested value shows as {…} or [3] and is not edited here (#874 K6)") {
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A nested value shows as {…} or [3] and is not edited here (#810 K6)") {
 	DockScope scope("JSON", R"([{"name": "sword", "stats": {"hp": 5}, "tags": ["a", "b", "c"]}])");
 	const Ref<FileDataTable> table = scope.dock->get_shown_table();
 	REQUIRE(table.is_valid());
@@ -1757,7 +1757,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A nested value shows as {…}
 	CHECK(scope.dock->get_status_text().contains("Tree dock"));
 }
 
-TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Column edits are written at once and keep the key order (#874 A3)") {
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Column edits are written at once and keep the key order (#810 A3)") {
 	struct Case {
 		const char *format;
 		const char *text;
@@ -1848,7 +1848,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A table opened before reads t
 	CHECK(first->find_column("a") == 1);
 }
 
-TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Column actions undo and redo one by one, in order (#874 A4)") {
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Column actions undo and redo one by one, in order (#810 A4)") {
 	DockScope scope("JSON", ITEMS);
 	scope.edit_mode();
 	DataTableGrid *grid = scope.dock->get_grid();
@@ -1881,7 +1881,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] Column actions undo and redo 
 	}
 }
 
-TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A cell that does not fit the layout is red with the reason and counted (#874 K3)") {
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A cell that does not fit the layout is red with the reason and counted (#810 K3)") {
 	DockScope scope("JSON", R"([{"name": "sword", "hp": 5}, {"name": "shield", "hp": "many"}])");
 	load_layout_file(scope.dock, make_layout("hp", Variant::INT), "tables_dock_misfit_data_layout.tres");
 	DockScope::flush();
@@ -1893,7 +1893,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A cell that does not fit the 
 	CHECK(scope.dock->get_status_text().contains("1 cell does not fit its type"));
 }
 
-TEST_CASE("[FileDataTablesDock][SceneTree][Editor] The column menu and a title click sort the view and enable Apply Sort Order (#874 A7)") {
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] The column menu and a title click sort the view and enable Apply Sort Order (#810 A7)") {
 	DockScope scope("JSON", ITEMS);
 	scope.edit_mode();
 	DataTableGrid *grid = scope.dock->get_grid();
@@ -1923,7 +1923,7 @@ protected:
 	}
 };
 
-TEST_CASE("[FileDataTablesDock][SceneTree] A big table draws only the rows on screen (#874 B5)") {
+TEST_CASE("[FileDataTablesDock][SceneTree] A big table draws only the rows on screen (#810 B5)") {
 	Ref<DataTable> table;
 	table.instantiate();
 	table->add_column("name", Variant::STRING);
@@ -2529,7 +2529,7 @@ TEST_CASE("[FileDataTablesDock][Parquet][SceneTree][Editor] Duplicate Rows adds 
 
 #endif // MODULE_PARQUET_ENABLED
 
-TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A binary layout file opens as a table, edits through its layout and saves its records (#874 T7)") {
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A binary layout file opens as a table, edits through its layout and saves its records (#810 T7)") {
 	const String path = TestUtils::get_temp_path("tables_dock_items.bin");
 	const String layout_path = BinaryRecordFile::get_default_layout_path(path);
 	const Ref<BinaryLayout> layout = make_binary_layout();
@@ -2606,7 +2606,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A binary layout file opens as
 	DirAccess::remove_absolute(layout_path);
 }
 
-TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A binary file without its layout shows its size; a wrong layout says why and writes nothing (#874 T7)") {
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A binary file without its layout shows its size; a wrong layout says why and writes nothing (#810 T7)") {
 	const String path = TestUtils::get_temp_path("tables_dock_loose.bin");
 	const String wrong_path = TestUtils::get_temp_path("tables_dock_wrong_binary_layout.tres");
 	Ref<BinaryLayout> wrong;
@@ -2673,7 +2673,7 @@ TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A .bin file is a binary table
 	DirAccess::remove_absolute(layout_path);
 }
 
-TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A binary file: + Row is saved, a file changed on disk is never overwritten, an empty file is a table of 0 rows (#874 T7)") {
+TEST_CASE("[FileDataTablesDock][SceneTree][Editor] A binary file: + Row is saved, a file changed on disk is never overwritten, an empty file is a table of 0 rows (#810 T7)") {
 	const String path = TestUtils::get_temp_path("tables_dock_rows.bin");
 	const String layout_path = BinaryRecordFile::get_default_layout_path(path);
 	const Ref<BinaryLayout> layout = make_binary_layout();

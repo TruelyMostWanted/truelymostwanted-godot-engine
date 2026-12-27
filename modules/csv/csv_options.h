@@ -35,7 +35,7 @@
 #include "core/io/resource.h"
 #include "core/variant/binder_common.h"
 
-// How the CSV classes read and write (#843): the key column, the separator, the header line and the line ending, plus the
+// How the CSV classes read and write (#810): the key column, the separator, the header line and the line ending, plus the
 // parts every format holds (layout, build_on_worker, mapping). `new()` has the engine defaults; the Project Settings
 // `data_files/csv/...` apply to calls without options and to create_from_project_settings().
 class CSVOptions : public Resource {

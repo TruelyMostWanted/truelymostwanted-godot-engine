@@ -131,7 +131,7 @@ Error DataInsertIntoTableDialog::insert_rows(const Ref<SQLiteDatabase> &p_db, co
 	}
 	const String sql = String(p_replace ? "INSERT OR REPLACE INTO " : "INSERT INTO ") + quote_name(p_table) + " (" + String(", ").join(quoted) + ") VALUES (" + String(", ").join(marks) + ")";
 	const PackedStringArray existing = get_existing_keys(p_db, p_table, p_key);
-	// A database held by a data request, or in a transaction of its own, writes nothing (#869 Q7).
+	// A database held by a data request, or in a transaction of its own, writes nothing (#810 Q7).
 	Error err = p_db->begin_transaction();
 	if (err != OK) {
 		r_message = p_db->get_last_error_message();

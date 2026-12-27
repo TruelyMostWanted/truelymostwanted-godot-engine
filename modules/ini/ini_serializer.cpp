@@ -333,7 +333,7 @@ static INIRead _read(const String &p_text_or_path, bool p_file, const Ref<INIOpt
 	const bool whole_text = p_options->get_entry_name().is_empty();
 	if (p_dictionary && whole_text && (!p_file || FileAccess::exists(p_text_or_path))) {
 		// `[stats]`-only text is ambiguous: with a Dictionary as the target type it reads as that Dictionary, without one
-		// as records (#815, 2026-12-15). A missing file goes on to the reader, which names it.
+		// as records (#810, 2026-12-15). A missing file goes on to the reader, which names it.
 		return _read_document(p_file ? FileAccess::get_file_as_string(p_text_or_path) : p_text_or_path);
 	}
 	const INIRead records = _read_values(p_file ? INIReader::open(p_text_or_path, p_options) : INIReader::open_text(p_text_or_path, p_options));

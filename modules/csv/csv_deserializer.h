@@ -36,7 +36,7 @@
 #include "core/object/object.h"
 #include "scene/main/load_request.h"
 
-// CSV text and files to typed values (#843). Static calls only. The type comes from the call: a script class, an engine class
+// CSV text and files to typed values (#810). Static calls only. The type comes from the call: a script class, an engine class
 // name, a typed Array or Dictionary, or the typed target that is filled. A type with a list of objects inside a record has
 // inner tables: text calls refuse it (use deserialize_tables_into), file calls read `items.effects.csv` next to `items.csv`.
 class CSVDeserializer : public Object {

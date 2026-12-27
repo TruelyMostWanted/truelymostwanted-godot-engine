@@ -94,7 +94,7 @@ public:
 	Window::ContentScaleStretch get_content_scale_stretch() const;
 	void set_content_scale_factor(float p_factor);
 	float get_content_scale_factor() const;
-	// GPU for the next start (#750): -1 is automatic, like --gpu-index.
+	// GPU for the next start (#500): -1 is automatic, like --gpu-index.
 	void set_gpu_index(int p_index);
 	int get_gpu_index() const;
 	// The adapter name stored with gpu_index: a different adapter at that index means automatic.

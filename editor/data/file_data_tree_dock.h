@@ -101,7 +101,7 @@ class FileDataTreeDock : public EditorDock {
 		String notice; // Set when an edit could not keep the comments and the spelling of the text.
 		PackedStringArray node; // The selected node.
 		HashSet<String> expanded; // join_path() of the expanded nodes.
-		HashMap<String, Ref<DataLayout>> layouts; // join_path() of a node -> its DataLayout (#876 L1), remembered per file (#824).
+		HashMap<String, Ref<DataLayout>> layouts; // join_path() of a node -> its DataLayout (#810 L1), remembered per file (#810).
 	};
 
 	static inline FileDataTreeDock *singleton = nullptr;
@@ -216,7 +216,7 @@ class FileDataTreeDock : public EditorDock {
 	// Asks before the comments of the file are lost; false if there are none to lose (or the loss was accepted).
 	bool _ask_comment_loss(bool p_value_edit = false);
 	// Applies the edits of the format one after the other to the text of the document and commits the result as one step.
-	// p_value_edit: a value edit, which asks about comments only when the format had to write the text again (#824).
+	// p_value_edit: a value edit, which asks about comments only when the format had to write the text again (#810).
 	bool _run_edits(const String &p_name, const Vector<Dictionary> &p_edits, bool p_value_edit = false);
 	void _node_action(int p_action);
 	void _delete_node();

@@ -1703,7 +1703,7 @@ TEST_CASE("[SQLiteDatabaseDock] New Table: the mark names only rules of the stat
 	CHECK(SQLiteDatabaseDockSchema::get_hidden_rules(table, 0) == PackedStringArray({ "CONSTRAINT pk", "CHECK (id > 0)" }));
 }
 
-TEST_CASE("[SQLiteDatabaseDock] New Table: key_order is the place in the key, 0 is not in it (DATAMODEL #1623, #2840)") {
+TEST_CASE("[SQLiteDatabaseDock] New Table: key_order is the place in the key, 0 is not in it (DATAMODEL #1616, #2840)") {
 	using Key = SQLiteDatabaseDockSchema::Key;
 	Vector<SQLiteDatabaseDockSchema::ColumnSpec> columns = _read_table("CREATE TABLE t (a, b, c, PRIMARY KEY (b, a));").columns;
 	SQLiteDatabaseDockSchema::set_key(columns, 2, Key::PRIMARY_FOREIGN);

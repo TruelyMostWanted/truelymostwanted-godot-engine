@@ -863,7 +863,7 @@ ProjectSettingsEditor::ProjectSettingsEditor(EditorData *p_data) {
 	group_settings->connect("group_changed", callable_mp(this, &ProjectSettingsEditor::queue_save));
 	globals_container->add_child(group_settings);
 
-	// Truely (#757): the Preloads files and named manifests loaded at game start, next to "Globals".
+	// Truely (#9): the Preloads files and named manifests loaded at game start, next to "Globals".
 	preloads_editor = memnew(PreloadsSettingsEditor);
 	preloads_editor->set_name(TTRC("Preloads"));
 	preloads_editor->connect("preloads_changed", callable_mp(this, &ProjectSettingsEditor::queue_save));

@@ -37,7 +37,7 @@
 #include "core/object/ref_counted.h"
 #include "core/templates/local_vector.h"
 
-// Writes a JSON file record by record through a 64 KiB buffer (#840). The file is written as `<path>.tmp` and renamed on
+// Writes a JSON file record by record through a 64 KiB buffer (#810). The file is written as `<path>.tmp` and renamed on
 // close(); a writer destroyed without close(), or after an error, deletes the temp file and leaves the old file alone. With
 // `options.name` the other top entries of an existing file are copied through the buffer in order.
 class JSONWriter : public RefCounted, private JSONByteSink {

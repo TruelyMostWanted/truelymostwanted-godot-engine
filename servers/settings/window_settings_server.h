@@ -155,7 +155,7 @@ public:
 	void set_content_scale_factor(float p_factor);
 	float get_content_scale_factor() const;
 
-	// GPU for the next start (#750): read by Main before the RenderingDevice exists; --gpu-index wins.
+	// GPU for the next start (#500): read by Main before the RenderingDevice exists; --gpu-index wins.
 	void set_gpu_index(int p_index);
 	int get_gpu_index() const;
 	String get_gpu_name() const;

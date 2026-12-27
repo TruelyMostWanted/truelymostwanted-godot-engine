@@ -584,7 +584,7 @@ TEST_CASE("[TimeSpan] Variant: Dictionary and Array") {
 	CHECK(spans == Array({ TimeSpan::from_hours(-1), TimeSpan::from_minutes(5), TimeSpan::from_hours(2) }));
 }
 
-// The number of the type in saved data, it never changes (#972).
+// The number of the type in saved data, it never changes (#966).
 static constexpr int STORED_TYPE = 128;
 
 struct SavedSpan {

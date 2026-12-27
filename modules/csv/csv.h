@@ -34,7 +34,7 @@
 #include "core/io/text_file.h"
 #include "core/variant/array.h"
 
-// A CSV file as a resource (#843): the text, and every line as a Dictionary of column name to String in the read-only `data`.
+// A CSV file as a resource (#810): the text, and every line as a Dictionary of column name to String in the read-only `data`.
 // The first line is the header, the separator is a tab for `.tsv` and else detected; the Project Settings do not change this.
 // CSVReader reads large files line by line, CSVDeserializer gives typed objects.
 class CSV : public TextFile {

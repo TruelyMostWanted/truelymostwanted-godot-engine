@@ -35,7 +35,7 @@
 #include "core/io/resource.h"
 #include "core/os/mutex.h"
 
-// How a JSON file is written and read: indent, the entry name, the layout, the mapping (#840). `new()` has the engine
+// How a JSON file is written and read: indent, the entry name, the layout, the mapping (#810). `new()` has the engine
 // defaults; `create_from_project_settings()` fills an object with `data_files/json/*` and `data_files/mapping/*`.
 class JSONOptions : public Resource {
 	GDCLASS(JSONOptions, Resource);

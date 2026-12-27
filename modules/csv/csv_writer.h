@@ -38,7 +38,7 @@
 #include "core/templates/hash_set.h"
 #include "core/templates/local_vector.h"
 
-// Writes flat records as CSV lines (#843). Writes `<path>.tmp` and renames it on close(); a writer freed without close() or
+// Writes flat records as CSV lines (#810). Writes `<path>.tmp` and renames it on close(); a writer freed without close() or
 // after an error deletes the temp file and leaves the old file as it was. One 64 KiB buffer. One thread at a time.
 class CSVWriter : public RefCounted {
 	GDCLASS(CSVWriter, RefCounted);

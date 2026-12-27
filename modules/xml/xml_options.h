@@ -37,7 +37,7 @@
 #include "core/os/mutex.h"
 
 // How an XML file is written and read: the indent, the name of the top element and of the entries, the layout that types plain
-// text and the mapping of objects to values (#849, #850). `new()` has the engine defaults; `create_from_project_settings()`
+// text and the mapping of objects to values (#810, #850). `new()` has the engine defaults; `create_from_project_settings()`
 // fills an object with `data_files/xml/...` and `data_files/mapping/...`.
 class XMLOptions : public Resource {
 	GDCLASS(XMLOptions, Resource);

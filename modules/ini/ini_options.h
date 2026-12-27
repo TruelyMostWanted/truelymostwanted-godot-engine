@@ -36,7 +36,7 @@
 #include "core/io/resource.h"
 #include "core/os/mutex.h"
 
-// How an INI file is written and read (#846, #847): the list name, the blank line between sections, the layout that types plain
+// How an INI file is written and read (#810, #847): the list name, the blank line between sections, the layout that types plain
 // text and the mapping of objects to values. `new()` has the engine defaults; `create_from_project_settings()` and calls
 // without options use the Project Settings `data_files/ini/...` and `data_files/mapping/...`.
 class INIOptions : public Resource {

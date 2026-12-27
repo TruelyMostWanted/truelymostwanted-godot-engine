@@ -1202,7 +1202,7 @@ TEST_CASE("[YAML][EditorDataFormat] A value edit replaces only the value; commen
 TEST_CASE("[YAML][EditorDataFormat] Several documents: the first is shown and a value edit patches it") {
 	const String text = "a: 1\nb: 2\n---\nc: 3\n";
 	const FileDataTreeModel model = yaml_model(text);
-	// E7: the dock shows the first document (#817).
+	// E7: the dock shows the first document (#810).
 	CHECK(model.get_child_count(PackedStringArray()) == 2);
 	CHECK(int(model.get_value(PackedStringArray({ "b" }))) == 2);
 	CHECK(yaml_edit(text, model.make_set_value(PackedStringArray({ "b" }), 5)) == "a: 1\nb: 5\n---\nc: 3\n");

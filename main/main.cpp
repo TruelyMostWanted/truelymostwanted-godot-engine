@@ -915,7 +915,7 @@ void Main::test_cleanup() {
 		TextInsertionServer::get_singleton()->finish();
 	}
 	if (CallableServer::get_singleton()) {
-		CallableServer::get_singleton()->finish(); // Truely (#599): registered callables reference scripts.
+		CallableServer::get_singleton()->finish(); // Truely (#598): registered callables reference scripts.
 	}
 	if (EventServer::get_singleton()) {
 		EventServer::get_singleton()->finish(); // Truely (#921): listeners reference scripts.
@@ -3539,7 +3539,7 @@ Error Main::setup2(bool p_show_boot_logo) {
 
 	if (!editor && !project_manager) { // Player settings, phase 1: before the DisplayServer exists.
 		SettingsServerManager::get_singleton()->startup(SettingsServer::APPLY_PHASE_PRE_DISPLAY);
-		if (WindowSettingsServer::get_singleton() && Engine::singleton->gpu_idx < 0) { // The stored GPU (#750); --gpu-index wins.
+		if (WindowSettingsServer::get_singleton() && Engine::singleton->gpu_idx < 0) { // The stored GPU (#500); --gpu-index wins.
 			Engine::singleton->gpu_idx = WindowSettingsServer::get_singleton()->get_gpu_index();
 		}
 		if (WindowSettingsServer::get_singleton() && !init_embed_parent_window_id) { // The stored main window (#20).
@@ -5729,7 +5729,7 @@ void Main::cleanup(bool p_force) {
 		TextInsertionServer::get_singleton()->finish();
 	}
 	if (CallableServer::get_singleton()) {
-		CallableServer::get_singleton()->finish(); // Truely (#599): registered callables reference scripts.
+		CallableServer::get_singleton()->finish(); // Truely (#598): registered callables reference scripts.
 	}
 	if (EventServer::get_singleton()) {
 		EventServer::get_singleton()->finish(); // Truely (#921): listeners reference scripts.

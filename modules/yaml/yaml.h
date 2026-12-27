@@ -33,7 +33,7 @@
 #include "core/io/packed_text.h"
 #include "core/io/text_file.h"
 
-// A `.yaml` or `.yml` file as a resource (#852): the text with its comments, and the first document as a read-only tree in `data`.
+// A `.yaml` or `.yml` file as a resource (#810): the text with its comments, and the first document as a read-only tree in `data`.
 // Typed objects and writing are in YAMLDeserializer and YAMLSerializer, the other documents in YAMLReader.
 class YAML : public TextFile {
 	GDCLASS(YAML, TextFile);

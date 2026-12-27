@@ -660,7 +660,7 @@ TEST_CASE("[TOML][EditorDataFormat] A value edit replaces only the value; tables
 	// M8: a table as its header, a key as a dotted key.
 	CHECK(model.format_path(PackedStringArray({ "stats", "knight" })) == "[stats.knight]");
 	CHECK(model.format_path(PackedStringArray({ "stats", "knight", "hp" })) == "stats.knight.hp");
-	// An array of tables as the file writes it (#824): `[[unit]]`, its second table `[[unit]][1]`.
+	// An array of tables as the file writes it (#810): `[[unit]]`, its second table `[[unit]][1]`.
 	CHECK(model.format_path(PackedStringArray({ "unit" })) == "[[unit]]");
 	CHECK(model.format_path(PackedStringArray({ "unit", "1" })) == "[[unit]][1]");
 	CHECK(model.format_path(PackedStringArray({ "unit", "1", "name" })) == "unit[1].name");

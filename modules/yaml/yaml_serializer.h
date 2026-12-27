@@ -37,7 +37,7 @@
 #include "core/object/object.h"
 #include "scene/main/load_request.h"
 
-// Objects, typed arrays and plain values to YAML text or a file (#840). Static; the mapping is DataMapper's.
+// Objects, typed arrays and plain values to YAML text or a file (#810). Static; the mapping is DataMapper's.
 class YAMLSerializer : public Object {
 	GDCLASS(YAMLSerializer, Object);
 

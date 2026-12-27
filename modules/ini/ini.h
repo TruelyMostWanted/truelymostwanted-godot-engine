@@ -34,7 +34,7 @@
 #include "core/io/text_file.h"
 #include "core/variant/dictionary.h"
 
-// An INI file as a resource (#846): the text with its comments, and the whole file as a read-only tree in `data`. All values are
+// An INI file as a resource (#810): the text with its comments, and the whole file as a read-only tree in `data`. All values are
 // Strings; `/` in a section and `.` in a key nest. ConfigFile reads the files of Godot, INIDeserializer gives typed objects.
 class INI : public TextFile {
 	GDCLASS(INI, TextFile);

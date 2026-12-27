@@ -282,7 +282,7 @@ TEST_CASE("[FileDataTable] CSV: cells are text as written, a layout types the co
 	CHECK(get_csv_cell(csv, 0, "id") == "2");
 	CHECK(table->get_row_count() == 2);
 
-	// A header without a row is a table with its columns (#874 A8): the first column of an empty file is a header line.
+	// A header without a row is a table with its columns (#810 A8): the first column of an empty file is a header line.
 	const Ref<TextFile> header_only = make_csv("id;name\n");
 	Ref<FileDataTable> empty = open_table(header_only);
 	REQUIRE(empty.is_valid());

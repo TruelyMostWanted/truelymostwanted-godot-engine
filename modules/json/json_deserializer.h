@@ -37,7 +37,7 @@
 #include "core/object/object.h"
 #include "scene/main/load_request.h"
 
-// JSON text or a file to objects, typed arrays and plain values (#840). The caller names the type; the file never does.
+// JSON text or a file to objects, typed arrays and plain values (#810). The caller names the type; the file never does.
 // A list file streams record by record.
 class JSONDeserializer : public Object {
 	GDCLASS(JSONDeserializer, Object);

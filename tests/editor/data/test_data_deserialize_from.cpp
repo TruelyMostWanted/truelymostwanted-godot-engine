@@ -97,7 +97,7 @@ static Array _make_items(int p_count) {
 	return items;
 }
 
-TEST_CASE("[Editor][DataDeserializeFrom] Array of 2 with a file of 3: Replace gives 3, Append gives 5 (#869 D2)") {
+TEST_CASE("[Editor][DataDeserializeFrom] Array of 2 with a file of 3: Replace gives 3, Append gives 5 (#810 D2)") {
 	const DataSerializeBackend::Format *format = DataSerializeBackend::find_format("JSON");
 	REQUIRE(format != nullptr);
 	const String path = "user://deserialize_from_d2.json";
@@ -118,7 +118,7 @@ TEST_CASE("[Editor][DataDeserializeFrom] Array of 2 with a file of 3: Replace gi
 	DirAccess::remove_absolute(path);
 }
 
-TEST_CASE("[Editor][DataDeserializeFrom] A value that does not fit is found with its record and variable (#869 D3)") {
+TEST_CASE("[Editor][DataDeserializeFrom] A value that does not fit is found with its record and variable (#810 D3)") {
 	const DataSerializeBackend::Format *format = DataSerializeBackend::find_format("JSON");
 	REQUIRE(format != nullptr);
 	// The dialog passes the current value (a typed Array) as the type: the empty typed Array registers the test class too.
@@ -144,8 +144,8 @@ TEST_CASE("[Editor][DataDeserializeFrom] A value that does not fit is found with
 	CHECK(DataDeserializeFromDialog::get_bad_line(true, String(), records, 1, "hp") == 3);
 }
 
-TEST_CASE("[Editor][DataDeserializeFrom] A bad value in a nested file names the real line of that value (#869 D3, bug 39)") {
-	// Decision of 2026-12-15 in #821: every bad value names its own line, not line 0 and not the line of the first one.
+TEST_CASE("[Editor][DataDeserializeFrom] A bad value in a nested file names the real line of that value (#810 D3, bug 39)") {
+	// Decision of 2026-12-15 in #810: every bad value names its own line, not line 0 and not the line of the first one.
 	Dictionary first;
 	first["item_name"] = "a";
 	first["hp"] = 1;
@@ -197,7 +197,7 @@ TEST_CASE("[Editor][DataDeserializeFrom] A bad value in a nested file names the 
 	CHECK(DataDeserializeFromDialog::find_key_line("<record>\n\t<hp>3</hp>\n</record>", "hp", 0) == 2);
 }
 
-TEST_CASE("[Editor][DataDeserializeFrom] Several named lists: the picker lists them and picking one reads that list (#869 D4)") {
+TEST_CASE("[Editor][DataDeserializeFrom] Several named lists: the picker lists them and picking one reads that list (#810 D4)") {
 	const DataSerializeBackend::Format *format = DataSerializeBackend::find_format("JSON");
 	REQUIRE(format != nullptr);
 	const String text = "{\"a\":[{\"item_name\":\"x\",\"hp\":1}],\"b\":[{\"item_name\":\"y\",\"hp\":2},{\"item_name\":\"z\",\"hp\":3}],\"c\":\"no list\"}";
@@ -218,7 +218,7 @@ TEST_CASE("[Editor][DataDeserializeFrom] Several named lists: the picker lists t
 	}
 }
 
-TEST_CASE("[Editor][DataDeserializeFrom] A node tree: rows without a node create nothing and change only the found node (#869 D5)") {
+TEST_CASE("[Editor][DataDeserializeFrom] A node tree: rows without a node create nothing and change only the found node (#810 D5)") {
 	Node2D *source = memnew(Node2D);
 	Node2D *source_child = memnew(Node2D);
 	source_child->set_name("Child");
@@ -248,13 +248,13 @@ TEST_CASE("[Editor][DataDeserializeFrom] A node tree: rows without a node create
 		CHECK(change.object == target_child->get_instance_id());
 		CHECK(change.property == StringName("position"));
 	}
-	// TODO(#869 D5): the reported row note and "only selection.properties written" are dialog/selection-level: playtest.
+	// TODO(#810 D5): the reported row note and "only selection.properties written" are dialog/selection-level: playtest.
 
 	memdelete(source);
 	memdelete(target);
 }
 
-TEST_CASE("[Editor][DataDeserializeFrom] A resource with no variable change gives no changes, one edited value gives one (#869 D6)") {
+TEST_CASE("[Editor][DataDeserializeFrom] A resource with no variable change gives no changes, one edited value gives one (#810 D6)") {
 	Ref<DeserializeFromTestItem> holder;
 	holder.instantiate();
 	holder->set_item_name("a");
@@ -274,7 +274,7 @@ TEST_CASE("[Editor][DataDeserializeFrom] A resource with no variable change give
 	CHECK(changes[0].property == StringName("hp"));
 }
 
-TEST_CASE("[Editor][DataDeserializeFrom] A read stores the format memory with only last_dir and the file memory with list_name and used (#869 M7)") {
+TEST_CASE("[Editor][DataDeserializeFrom] A read stores the format memory with only last_dir and the file memory with list_name and used (#810 M7)") {
 	const Dictionary format_memory = DataDeserializeFromDialog::make_format_memory(Dictionary(), "user://folder");
 	CHECK(format_memory.get("last_dir", "") == "user://folder");
 	CHECK(!format_memory.has("list_name"));
@@ -289,7 +289,7 @@ TEST_CASE("[Editor][DataDeserializeFrom] A read stores the format memory with on
 	CHECK(stored.get("list_name", "") == "b");
 	CHECK(int64_t(stored.get("used", 0)) > 0);
 	settings->set_project_metadata(DataTransferMemory::SECTION, "files", files_before);
-	// TODO(#869 M7): "failed read and Cancel store nothing" is in _confirmed (reached only with pending.valid): playtest.
+	// TODO(#810 M7): "failed read and Cancel store nothing" is in _confirmed (reached only with pending.valid): playtest.
 }
 
 TEST_CASE("[Editor][DataDeserializeFrom] A file that is not UTF-8 is found without a console line (#879)") {

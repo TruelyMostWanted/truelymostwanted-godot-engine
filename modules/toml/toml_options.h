@@ -36,7 +36,7 @@
 #include "core/io/resource.h"
 #include "core/os/mutex.h"
 
-// How a TOML file is written and read (#855, #856): the list name, the blank line between tables, the layout that types plain
+// How a TOML file is written and read (#810, #856): the list name, the blank line between tables, the layout that types plain
 // text and the mapping of objects to values. `new()` has the engine defaults; `create_from_project_settings()` and calls
 // without options use the Project Settings `data_files/toml/...` and `data_files/mapping/...`.
 class TOMLOptions : public Resource {

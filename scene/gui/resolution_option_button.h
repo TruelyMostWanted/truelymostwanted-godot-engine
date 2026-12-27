@@ -34,7 +34,7 @@
 #include "scene/gui/option_button.h"
 #include "servers/display/display_server_enums.h"
 
-// A resolution menu (#750): `resolutions` (empty: a built-in list from 1280 x 720 to 3840 x 2160) without the sizes
+// A resolution menu (#500): `resolutions` (empty: a built-in list from 1280 x 720 to 3840 x 2160) without the sizes
 // larger than `screen`, plus the current window size with `include_current`. The list is rebuilt when the button
 // enters the tree and when the popup opens. With `apply_to_settings` a selection sets WindowSettingsServer.window_size,
 // and `resolution` and `screen` follow WindowSettings. In the editor the list stays empty.

@@ -37,7 +37,7 @@
 #include "core/object/object.h"
 #include "scene/main/load_request.h"
 
-// Typed arrays, typed dictionaries, objects and records into a table of an SQLiteDatabase and back (#820, #861, #862). Static:
+// Typed arrays, typed dictionaries, objects and records into a table of an SQLiteDatabase and back (#810, #862). Static:
 // the type comes from the call, never from the table. The caller opens the database; the table name is the argument. A list
 // of objects inside a record is its own table `<table>.<variable>` with a `parent` column, an object inside is spread into
 // columns (`reward.gold`), a value with parts gets one column per part (`grid_size.x`). One write runs in one SAVEPOINT and
@@ -56,7 +56,7 @@ public:
 	static Ref<DataResult> try_serialize_to_table(const Ref<SQLiteDatabase> &p_db, const String &p_table, const Variant &p_value, const Ref<SQLiteOptions> &p_options = Ref<SQLiteOptions>());
 	static Ref<LoadRequest> request_serialize_to_table(const Ref<SQLiteDatabase> &p_db, const String &p_table, const Variant &p_value, const Ref<SQLiteOptions> &p_options = Ref<SQLiteOptions>());
 
-	// C++: the declared type of a column (#861): `INTEGER`, `REAL`, `TEXT`, `BLOB`, or `<AFFINITY> <type name>`. A list type
+	// C++: the declared type of a column (#810): `INTEGER`, `REAL`, `TEXT`, `BLOB`, or `<AFFINITY> <type name>`. A list type
 	// whose `TEXT <name>` would not get TEXT affinity is `TEXT array`.
 	static String get_declared_type(Variant::Type p_type, DataLayoutColumn::ColumnKind p_kind, bool p_part, const DataMapper::Settings &p_settings);
 };
