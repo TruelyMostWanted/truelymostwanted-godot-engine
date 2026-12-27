@@ -35,6 +35,7 @@
 #include "core/string/localization_catalog.h"
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
+#include "editor/gui/editor_spin_slider.h"
 #include "editor/inspector/editor_inspector.h"
 #include "editor/inspector/editor_property_name_processor.h"
 #include "editor/settings/editor_settings.h"
@@ -77,6 +78,14 @@ void EditorDataTableGrid::_property_changed(const StringName &p_property, const 
 	}
 }
 
+static EditorSpinSlider *_find_slider(Node *p_node) {
+	EditorSpinSlider *slider = Object::cast_to<EditorSpinSlider>(p_node);
+	for (int i = 0; !slider && i < p_node->get_child_count(); i++) {
+		slider = _find_slider(p_node->get_child(i));
+	}
+	return slider;
+}
+
 Control *EditorDataTableGrid::_create_cell_editor(int p_row, int p_column) {
 	Control *editor = DataTableGrid::_create_cell_editor(p_row, p_column);
 	if (editor) {
@@ -106,6 +115,11 @@ Control *EditorDataTableGrid::_create_cell_editor(int p_row, int p_column) {
 	property->set_custom_minimum_size(Size2(160, 0) * EDSCALE);
 	property->connect(SNAME("property_changed"), callable_mp(this, &EditorDataTableGrid::_property_changed));
 	property->update_property();
+	// A slider with the focus takes no typing: it opens its text field at once, like the other cell editors.
+	EditorSpinSlider *slider = _find_slider(property);
+	if (slider) {
+		slider->connect(SceneStringName(focus_entered), callable_mp(slider, &EditorSpinSlider::setup_and_show), CONNECT_ONE_SHOT);
+	}
 	return property;
 }
 
