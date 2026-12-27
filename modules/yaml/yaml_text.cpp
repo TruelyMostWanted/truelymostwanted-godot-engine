@@ -343,6 +343,27 @@ struct YAMLTextParser {
 		warnings.push_back(vformat("Line %d: %s", p_line, p_message));
 	}
 
+	// Whether Variant::duplicate() would cut off the innermost values.
+	static bool is_too_deep_to_copy(const Variant &p_value, int p_depth = 0) {
+		if (p_value.get_type() == Variant::ARRAY) {
+			for (const Variant &item : Array(p_value)) {
+				if (is_too_deep_to_copy(item, p_depth + 1)) {
+					return true;
+				}
+			}
+			return p_depth > MAX_RECURSION;
+		}
+		if (p_value.get_type() == Variant::DICTIONARY) {
+			for (const KeyValue<Variant, Variant> &kv : Dictionary(p_value)) {
+				if (is_too_deep_to_copy(kv.key, p_depth + 1) || is_too_deep_to_copy(kv.value, p_depth + 1)) {
+					return true;
+				}
+			}
+			return p_depth > MAX_RECURSION;
+		}
+		return false;
+	}
+
 	static int64_t estimate(const Variant &p_value, int p_depth = 0) {
 		int64_t bytes = 16;
 		if (p_depth > YAML_MAX_DEPTH) {
@@ -896,6 +917,9 @@ bool YAMLTextParser::resolve_alias(const String &p_name, int p_line, int p_colum
 	copy_bytes += estimate(found->value);
 	if (copy_bytes > YAMLText::MAX_ANCHOR_BYTES) {
 		return fail_at(p_line, p_column, "The aliases of the document expand to more than 16 MiB.", ERR_OUT_OF_MEMORY);
+	}
+	if (is_too_deep_to_copy(found->value)) {
+		return fail_at(p_line, p_column, vformat("The value of the alias '*%s' is nested deeper than %d levels.", p_name, MAX_RECURSION + 1));
 	}
 	r_value = found->value.duplicate(true);
 	return true;
