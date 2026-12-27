@@ -289,10 +289,7 @@ TEST_CASE("[CallableServer] Errors: unknown name, wrong argument count, invalid 
 	CHECK(server->call_named("test/unknown") == Variant());
 
 	server->register_callable("test/sum", callable_mp_static(&_sum));
-#ifdef DEBUG_ENABLED
-	// I can check a wrong argument count only in debug builds: a release build does not check it for a callable_mp.
 	CHECK(server->call_checked("test/sum", Array(), false, results) == ERR_INVALID_PARAMETER);
-#endif // DEBUG_ENABLED
 	CHECK(server->register_callable(StringName(), callable_mp_static(&_sum)) == 0);
 	CHECK(server->register_callable("test/null", Callable()) == 0);
 	CHECK_FALSE(server->unregister_callable("test/sum", "text"));
@@ -303,6 +300,35 @@ TEST_CASE("[CallableServer] Errors: unknown name, wrong argument count, invalid 
 	args.push_back(5);
 	CHECK(int(server->call_named("test/sum", args)) == 7);
 	CHECK(server->unregister_callable("test/sum", callable_mp_static(&_sum)));
+}
+
+TEST_CASE("[CallableServer] Missing values of engine methods are counted before the call") {
+	// The engine counts them itself only in debug builds, so I ask for the number too.
+	CallTarget *target = memnew(CallTarget);
+	const Callable has_method = Callable(target, "has_method");
+	CHECK(CallableServer::get_missing_argument_count(has_method, 0) == 1);
+	CHECK(CallableServer::get_missing_argument_count(has_method, 1) == 0);
+	CHECK(CallableServer::get_missing_argument_count(has_method.bind("tr"), 0) == 0);
+	CHECK(CallableServer::get_missing_argument_count(has_method.unbind(1), 1) == 1);
+	CHECK_MESSAGE(CallableServer::get_missing_argument_count(Callable(target, "tr"), 1) == 0, "The second one has a default.");
+	CHECK(CallableServer::get_missing_argument_count(callable_mp_static(&_sum), 1) == 1);
+	CHECK_MESSAGE(CallableServer::get_missing_argument_count(Callable(target, "call"), 0) == 0, "It takes any number and checks it itself.");
+
+	const Callable slice = Callable::create(Array({ 1, 2, 3 }), "slice"); // A method of a built-in value.
+	CHECK(CallableServer::get_missing_argument_count(slice, 0) == 1);
+	CHECK(CallableServer::get_missing_argument_count(slice, 1) == 0);
+
+	CallableServer *server = CallableServer::get_singleton();
+	server->register_callable("test/missing_value", has_method);
+	server->register_callable("test/missing_value", slice);
+	Array results;
+	ERR_PRINT_OFF;
+	CHECK(server->call_checked("test/missing_value", Array(), true, results) == ERR_INVALID_PARAMETER);
+	ERR_PRINT_ON;
+	CHECK(results == Array({ Variant(), Variant() }));
+	CHECK(server->unregister_callable("test/missing_value", has_method));
+	CHECK(server->unregister_callable("test/missing_value", slice));
+	memdelete(target);
 }
 
 TEST_CASE("[CallableServer] A callable may register while it runs") {

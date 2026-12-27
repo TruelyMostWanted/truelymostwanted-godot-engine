@@ -31,7 +31,11 @@
 #include "callable_server.h"
 
 #include "core/config/project_settings.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/object/script_instance.h"
+#include "core/variant/callable_bind.h"
+#include "core/variant/variant_callable.h"
 
 CallableServer *CallableServer::singleton = nullptr;
 
@@ -60,6 +64,38 @@ bool CallableServer::is_dead(const Callable &p_callable) {
 
 bool CallableServer::is_same(const Callable &p_a, const Callable &p_b) {
 	return p_a == p_b && p_a.get_object_id() == p_b.get_object_id();
+}
+
+int CallableServer::get_missing_argument_count(const Callable &p_callable, int p_count) {
+	if (p_callable.is_custom()) {
+		CallableCustom *custom = p_callable.get_custom();
+		if (CallableCustomBind *bound = dynamic_cast<CallableCustomBind *>(custom)) {
+			return get_missing_argument_count(bound->get_callable(), p_count + bound->get_binds().size());
+		}
+		if (CallableCustomUnbind *unbound = dynamic_cast<CallableCustomUnbind *>(custom)) {
+			return get_missing_argument_count(unbound->get_callable(), MAX(0, p_count - unbound->get_unbinds()));
+		}
+		if (const VariantCallable *built_in = dynamic_cast<VariantCallable *>(custom)) {
+			const Variant::Type type = built_in->get_type();
+			const StringName method = built_in->get_method();
+			if (!Variant::has_builtin_method(type, method) || Variant::is_builtin_method_vararg(type, method)) {
+				return 0;
+			}
+			const int default_count = Variant::get_builtin_method_default_arguments(type, method).size();
+			return MAX(0, Variant::get_builtin_method_argument_count(type, method) - default_count - p_count);
+		}
+		return dynamic_cast<CallableCustomMethodPointerBase *>(custom) ? MAX(0, p_callable.get_argument_count() - p_count) : 0;
+	}
+	const Object *object = p_callable.get_object();
+	const StringName method = p_callable.get_method();
+	if (object == nullptr || (object->get_script_instance() && object->get_script_instance()->has_method(method))) {
+		return 0;
+	}
+	const MethodBind *bind = ClassDB::get_method(object->get_class_name(), method);
+	if (bind == nullptr || bind->is_vararg()) {
+		return 0;
+	}
+	return MAX(0, bind->get_argument_count() - bind->get_default_argument_count() - p_count);
 }
 
 bool CallableServer::_collect(const StringName &p_name, LocalVector<Callable> *r_callables, Callable *r_first, bool &r_warn) {
@@ -104,7 +140,13 @@ Error CallableServer::_call(const Callable &p_callable, const Array &p_arguments
 		argptrs[i] = &p_arguments[i];
 	}
 	Callable::CallError ce;
-	p_callable.callp(argptrs, argc, r_result, ce);
+	const int missing_count = get_missing_argument_count(p_callable, argc);
+	if (missing_count > 0) {
+		ce.error = Callable::CallError::CALL_ERROR_TOO_FEW_ARGUMENTS;
+		ce.expected = argc + missing_count;
+	} else {
+		p_callable.callp(argptrs, argc, r_result, ce);
+	}
 	if (ce.error != Callable::CallError::CALL_OK) {
 		ERR_PRINT(vformat("CallableServer: %s.", Variant::get_callable_error_text(p_callable, argptrs, argc, ce)));
 		r_result = Variant();
