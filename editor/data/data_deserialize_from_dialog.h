@@ -149,6 +149,7 @@ private:
 	void _file_selected(const String &p_path);
 	void _file_text_submitted(const String &p_path);
 	void _mode_toggled(bool p_on, int p_which);
+	void _popup_file_dialog();
 	void _browse();
 	void _confirmed();
 

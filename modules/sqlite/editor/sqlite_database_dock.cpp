@@ -505,7 +505,11 @@ void SQLiteDatabaseDock::_new_table_requested() {
 
 void SQLiteDatabaseDock::_table_created(const String &p_path, const String &p_table) {
 	edit_path(p_path);
-	_after_structure_change(p_table);
+	Database *database = _get_database();
+	if (database) {
+		database->rows.erase(p_table); // Only the new table: the pending rows of the other tables stay.
+	}
+	_refresh_tables(p_table);
 }
 
 void SQLiteDatabaseDock::_rename_table_requested() {
