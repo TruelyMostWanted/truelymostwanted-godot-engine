@@ -168,7 +168,12 @@ Error ConfigFile::save_encrypted(const String &p_path, const Vector<uint8_t> &p_
 	if (err) {
 		return err;
 	}
-	return _internal_save(fae);
+	err = _internal_save(fae);
+	if (err) {
+		return err;
+	}
+	fae->close(); // The encrypted data goes into the file only now.
+	return f->get_write_error(ERR_FILE_CANT_WRITE);
 }
 
 Error ConfigFile::save_encrypted_pass(const String &p_path, const String &p_pass) {
@@ -186,7 +191,12 @@ Error ConfigFile::save_encrypted_pass(const String &p_path, const String &p_pass
 		return err;
 	}
 
-	return _internal_save(fae);
+	err = _internal_save(fae);
+	if (err) {
+		return err;
+	}
+	fae->close(); // The encrypted data goes into the file only now.
+	return f->get_write_error(ERR_FILE_CANT_WRITE);
 }
 
 Error ConfigFile::_internal_save(Ref<FileAccess> p_file) {
@@ -208,7 +218,7 @@ Error ConfigFile::_internal_save(Ref<FileAccess> p_file) {
 		}
 	}
 
-	return OK;
+	return p_file->get_write_error(ERR_FILE_CANT_WRITE);
 }
 
 Error ConfigFile::load(const String &p_path) {

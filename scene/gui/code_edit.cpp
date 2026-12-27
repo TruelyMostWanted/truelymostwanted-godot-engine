@@ -4040,8 +4040,14 @@ void CodeEdit::_filter_code_completion_candidates_impl() {
 				option.display = option.display.substr(1);
 				option.insert_text = option.insert_text.substr(1);
 			}
+			// The prefix can also be in the display text only, when it is already in front of the string: `&""`, `^""`.
+			String display_literal = literal;
+			if (!option.display.is_quoted() && option.display.substr(1).is_quoted()) {
+				display_literal = option.display.left(1);
+				option.display = option.display.substr(1);
+			}
 			String quote = single_quote ? "'" : "\"";
-			option.display = literal + (option.display.unquote().quote(quote));
+			option.display = display_literal + (option.display.unquote().quote(quote));
 			option.insert_text = literal + (option.insert_text.unquote().quote(quote));
 		}
 

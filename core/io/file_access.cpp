@@ -751,9 +751,7 @@ BitField<FileAccess::UnixPermissionFlags> FileAccess::get_unix_permissions(const
 }
 
 Error FileAccess::get_write_error(Error p_before) {
-	if (is_specific_errors_enabled()) {
-		flush(); // A full disk shows only now.
-	}
+	flush(); // A full disk shows only now.
 	const Error err = get_error();
 	return err == OK || err == ERR_FILE_EOF ? OK : pick_file_error(err, p_before);
 }

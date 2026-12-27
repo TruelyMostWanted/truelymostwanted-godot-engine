@@ -117,6 +117,10 @@ Ref<DataResult> CFGEditorFormat::write_file(const String &p_path, const Variant 
 		return DataResult::create(Variant(), FileAccess::get_open_error(), vformat("Cannot write \"%s\".", p_path));
 	}
 	file->store_string(_encode(p_values));
+	const Error err = file->get_write_error(ERR_FILE_CANT_WRITE);
+	if (err != OK) {
+		return DataResult::create(Variant(), err, vformat("Cannot write \"%s\".", p_path));
+	}
 	return DataResult::create(p_path, OK);
 }
 

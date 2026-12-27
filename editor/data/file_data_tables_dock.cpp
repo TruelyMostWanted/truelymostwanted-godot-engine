@@ -2840,7 +2840,12 @@ Error FileDataTablesDock::save_pot(const String &p_path) {
 		return err;
 	}
 	file->store_string(catalog->to_po());
+	err = file->get_write_error(ERR_FILE_CANT_WRITE);
 	file->close();
+	if (err != OK) {
+		_set_message(vformat(TTR("Can't save \"%s\"."), p_path));
+		return err;
+	}
 	if (EditorFileSystem::get_singleton()) {
 		EditorFileSystem::get_singleton()->update_file(p_path); // Listed in the FileSystem dock right away.
 	}

@@ -1175,7 +1175,7 @@ Error ProjectSettings::_save_settings_binary(const String &p_file, const RBMap<S
 		}
 	}
 
-	return OK;
+	return file->get_write_error(ERR_FILE_CANT_WRITE);
 }
 
 Error ProjectSettings::_save_settings_text(const String &p_file, const RBMap<String, List<String>> &p_props, const CustomMap &p_custom, const String &p_custom_features) {
@@ -1225,7 +1225,7 @@ Error ProjectSettings::_save_settings_text(const String &p_file, const RBMap<Str
 		}
 	}
 
-	return OK;
+	return file->get_write_error(ERR_FILE_CANT_WRITE);
 }
 
 Error ProjectSettings::_save_custom_bnd(const String &p_file) { // add other params as dictionary and array?
