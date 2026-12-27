@@ -934,8 +934,18 @@ void DataDeserializeFromDialog::_mode_toggled(bool p_on, int p_which) {
 	_load();
 }
 
-void DataDeserializeFromDialog::_browse() {
+void DataDeserializeFromDialog::_popup_file_dialog() {
+	// The child of a hidden dialog has no owner window and is never drawn: open it on the window that is on the screen.
+	Node *opener = is_visible() ? this : get_parent();
+	ERR_FAIL_NULL(opener);
+	if (file_dialog->get_parent() != opener) {
+		file_dialog->reparent(opener, false);
+	}
 	file_dialog->popup_file_dialog();
+}
+
+void DataDeserializeFromDialog::_browse() {
+	_popup_file_dialog();
 }
 
 void DataDeserializeFromDialog::_confirmed() {
@@ -985,7 +995,7 @@ void DataDeserializeFromDialog::popup_for(const DataTransferRequest &p_request) 
 		file_dialog->add_filter("*." + candidate.ending, candidate.name);
 	}
 	file_dialog->add_filter(all, TTR("Data Files"));
-	file_dialog->popup_file_dialog();
+	_popup_file_dialog();
 }
 
 DataDeserializeFromDialog::DataDeserializeFromDialog() {
