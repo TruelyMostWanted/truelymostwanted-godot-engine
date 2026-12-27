@@ -1328,7 +1328,7 @@ bool FileDataTable::_patch_cells(const Variant &p_data, const PackedInt32Array &
 	return true;
 }
 
-// One new row behind the unchanged rows of a JSON list is put behind the last one. Writing the whole list for each new row took
+// One new row behind the unchanged records of a JSON list is put behind the last one. Writing the whole list for each new row took
 // about half of its time in a file of 10,000 rows, and lost the spelling of the others (#895). False: not applicable.
 bool FileDataTable::_append_row(const Variant &p_data, const PackedInt32Array &p_origin) {
 	const Variant old_data = _container_of(tree, path);
@@ -1352,10 +1352,7 @@ bool FileDataTable::_append_row(const Variant &p_data, const PackedInt32Array &p
 			break;
 		}
 		if (before[row].get_type() != Variant::DICTIONARY || after[row].get_type() != Variant::DICTIONARY) {
-			if (!same(before[row], after[row])) {
-				return false;
-			}
-			continue;
+			return false; // A list of plain values is written as a whole, in the spelling of JSON.stringify().
 		}
 		const Dictionary old_record = before[row];
 		const Dictionary record = after[row];
