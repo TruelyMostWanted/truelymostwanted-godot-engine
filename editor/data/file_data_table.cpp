@@ -1181,6 +1181,9 @@ Error FileDataTable::_commit_rows(const Variant &p_data) {
 		return _write_elements(list, rows_origin) ? OK : ERR_INVALID_DATA;
 	}
 	const Variant container = keyed ? Variant(map) : Variant(list);
+	if (_append_row(container, rows_origin)) {
+		return OK;
+	}
 	if (_patch_cells(container, rows_origin)) {
 		return csv ? _drop_empty_columns() : OK;
 	}
@@ -1321,6 +1324,55 @@ bool FileDataTable::_patch_cells(const Variant &p_data, const PackedInt32Array &
 	if (!_apply_collected()) {
 		pending_text = text_before;
 		return false; // The whole container is written instead.
+	}
+	return true;
+}
+
+// One new row behind the unchanged rows of a JSON list is put behind the last one. Writing the whole list for each new row took
+// most of its time in a file of 10,000 rows, and lost the spelling of the others (#895). False: not applicable.
+bool FileDataTable::_append_row(const Variant &p_data, const PackedInt32Array &p_origin) {
+	const Variant old_data = _container_of(tree, path);
+	if (format->get_format_name() != "JSON" || p_data.get_type() != Variant::ARRAY || old_data.get_type() != Variant::ARRAY) {
+		return false;
+	}
+	const Array before = old_data;
+	const Array after = p_data;
+	if (before.is_empty() || after.size() != before.size() + 1 || p_origin.size() != after.size()) {
+		return false;
+	}
+	const auto same = [](const Variant &p_old, const Variant &p_new) {
+		// JSON has one kind of number: the 1.0 of the tree is the 1 of an int column.
+		return p_old.is_num() && p_new.is_num() ? double(p_old) == double(p_new) : p_old == p_new;
+	};
+	for (int row = 0; row < after.size(); row++) {
+		if (p_origin[row] != (row < before.size() ? row : -1)) {
+			return false;
+		}
+		if (row == before.size()) {
+			break;
+		}
+		if (before[row].get_type() != Variant::DICTIONARY || after[row].get_type() != Variant::DICTIONARY) {
+			if (!same(before[row], after[row])) {
+				return false;
+			}
+			continue;
+		}
+		const Dictionary old_record = before[row];
+		const Dictionary record = after[row];
+		if (old_record.size() != record.size()) {
+			return false;
+		}
+		for (const KeyValue<Variant, Variant> &kv : old_record) {
+			const Variant *value = record.getptr(kv.key);
+			if (!value || !same(kv.value, *value)) {
+				return false;
+			}
+		}
+	}
+	const String text_before = pending_text;
+	if (!_apply(EditorDataFormat::ACTION_ADD_VALUE, path, String(), after[before.size()])) {
+		pending_text = text_before;
+		return false; // The whole list is written instead.
 	}
 	return true;
 }
