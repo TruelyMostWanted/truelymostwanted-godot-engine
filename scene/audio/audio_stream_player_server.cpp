@@ -292,34 +292,48 @@ void AudioStreamPlayerServer::set_player_volume(Node *p_player, float p_volume_d
 		p_player->set(SNAME("volume_db"), p_volume_db); // Not in the list, as in the editor: nothing could end a fade.
 		return;
 	}
-	Ref<Tween> &volume_tween = players[index].volume_tween;
-	if (volume_tween.is_valid()) {
-		volume_tween->kill();
-		volume_tween.unref();
-	}
+	end_volume_move(p_player);
 	if (p_fade_time <= 0.0f) {
 		p_player->set(SNAME("volume_db"), p_volume_db);
 		return;
 	}
+	Ref<Tween> &volume_tween = players[index].volume_tween;
 	volume_tween = p_player->create_tween(); // Bound to the player, so it waits while the player is paused by the tree.
 	ERR_FAIL_COND(volume_tween.is_null());
 	// Silence is no number to calculate with. The exact value comes at the end.
 	const float from_db = p_player->get(SNAME("volume_db"));
-	const Ref<PropertyTweener> tweener = volume_tween->tween_property(p_player, NodePath("volume_db"), Math::is_inf(p_volume_db) ? AudioFade::SILENT_DB : p_volume_db, p_fade_time);
-	if (tweener.is_valid() && Math::is_inf(from_db)) {
-		tweener->from(AudioFade::SILENT_DB);
-	}
+	const Callable step = callable_mp(this, &AudioStreamPlayerServer::_step_volume_move).bind(p_player->get_instance_id());
+	volume_tween->tween_method(step, Math::is_inf(from_db) ? AudioFade::SILENT_DB : from_db, Math::is_inf(p_volume_db) ? AudioFade::SILENT_DB : p_volume_db, p_fade_time);
 	volume_tween->connect(SceneStringName(finished), callable_mp(this, &AudioStreamPlayerServer::_on_volume_tween_finished).bind(p_player->get_instance_id(), p_volume_db));
+	_get_internal(p_player)->volume_moving = true;
+}
+
+void AudioStreamPlayerServer::end_volume_move(Node *p_player) {
+	_get_internal(p_player)->volume_moving = false;
+	const int64_t index = _find_entry(p_player->get_instance_id());
+	if (index >= 0 && players[index].volume_tween.is_valid()) {
+		players[index].volume_tween->kill();
+		players[index].volume_tween.unref();
+	}
+}
+
+void AudioStreamPlayerServer::_step_volume_move(float p_volume_db, ObjectID p_player_id) {
+	Node *player = ObjectDB::get_instance<Node>(p_player_id);
+	ERR_FAIL_NULL(player);
+	AudioStreamPlayerInternal *internal = _get_internal(player);
+	internal->volume_moving = false; // Its own step does not end the move.
+	player->set(SNAME("volume_db"), p_volume_db);
+	internal->volume_moving = true;
 }
 
 void AudioStreamPlayerServer::_on_volume_tween_finished(ObjectID p_player_id, float p_volume_db) {
-	Object *player = Math::is_inf(p_volume_db) ? ObjectDB::get_instance(p_player_id) : nullptr;
-	if (player) {
-		player->set(SNAME("volume_db"), p_volume_db);
+	Node *player = ObjectDB::get_instance<Node>(p_player_id);
+	if (!player) {
+		return; // It left the list before it was freed.
 	}
-	const int64_t index = _find_entry(p_player_id);
-	if (index >= 0) {
-		players[index].volume_tween.unref();
+	end_volume_move(player);
+	if (Math::is_inf(p_volume_db)) {
+		player->set(SNAME("volume_db"), p_volume_db);
 	}
 }
 

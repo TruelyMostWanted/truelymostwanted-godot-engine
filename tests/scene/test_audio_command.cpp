@@ -409,6 +409,34 @@ TEST_CASE("[Audio][AudioCommand] Queue commands without playback") {
 	DirAccess::remove_absolute(track_b);
 }
 
+TEST_CASE("[Audio][AudioCommand] A failed Set Queue Index keeps the loop of the channel") {
+	MixerReset reset;
+	AudioMixerServer *mixer = AudioMixerServer::get_singleton();
+	REQUIRE(mixer != nullptr);
+	const Ref<AudioMixerChannel> channel = make_channel("music");
+	mixer->add_channel(channel);
+	const String track = save_wav("audio_command_keeps_loop.wav", 1.0);
+	mixer->enqueue("music", track);
+	mixer->enqueue("music", track);
+
+	const Ref<AudioCommand> jump = make_command("jump", AudioCommand::COMMAND_SET_QUEUE_INDEX, "music");
+	for (const bool loops : { false, true }) {
+		channel->set_loop_current_entry(loops);
+		jump->set_loop_mode(loops ? AudioCommand::LOOP_MODE_OFF : AudioCommand::LOOP_MODE_ON);
+		for (const int index : { -1, 2 }) {
+			jump->set_queue_index(index);
+			ERR_PRINT_OFF;
+			CHECK(mixer->execute(jump) == ERR_PARAMETER_RANGE_ERROR);
+			ERR_PRINT_ON;
+			CHECK(channel->is_loop_current_entry() == loops);
+		}
+		jump->set_queue_index(1);
+		CHECK(mixer->execute(jump) == OK);
+		CHECK(channel->is_loop_current_entry() != loops);
+	}
+	DirAccess::remove_absolute(track);
+}
+
 // The 20 commands that existed before 0.4.0, one of each.
 static Ref<AudioCommands> make_old_list() {
 	Ref<AudioCommands> list;

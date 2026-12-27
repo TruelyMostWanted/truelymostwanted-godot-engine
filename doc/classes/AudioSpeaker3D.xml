@@ -46,7 +46,7 @@
 				Runs [constant AudioCommand.COMMAND_SET_VOLUME] on this speaker: [member volume_db] moves to [member AudioCommand.volume_db] over [member AudioCommand.fade_time] seconds. A negative time sets the value at once. [member AudioCommand.channel] is not read.
 				A new move starts where the old one stands. Setting [member volume_db] or [member volume_linear] ends a move. The move runs in the process step of the speaker, so it waits in a pause unless [member Node.process_mode] says otherwise. When the speaker leaves the tree, the move ends and the value stays where it stands.
 				The heard volume adds up in decibels: the player, then the bus, then the speaker. A player at +6 dB, a bus at -3 dB and a speaker at +2 dB give +5 dB, before distance.
-				Returns [constant OK], or an error that changes nothing: [constant ERR_INVALID_PARAMETER] if [param command] is [code]null[/code], [constant ERR_UNCONFIGURED] if the speaker is not in the scene tree, and [constant ERR_UNAVAILABLE] for every other command. Those belong to the player of the bus.
+				Returns [constant OK], or an error that changes nothing: [constant ERR_INVALID_PARAMETER] if [param command] is [code]null[/code], if [member AudioCommand.volume_db] is plus infinity or NaN, or if [member AudioCommand.fade_time] is not finite, [constant ERR_UNCONFIGURED] if the speaker is not in the scene tree, and [constant ERR_UNAVAILABLE] for every other command. Those belong to the player of the bus.
 				[codeblocks]
 				[gdscript]
 				var down = AudioCommand.new()

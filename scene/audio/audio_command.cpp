@@ -582,6 +582,11 @@ Error AudioCommandRegistry::_dispatch(const AudioCommand &p_command, String &r_m
 		r_message = vformat("the command has no stream_path and the queue of the audio mixer channel \"%s\" is empty.", channel_name);
 		return ERR_DOES_NOT_EXIST;
 	}
+	if (type == AudioCommand::COMMAND_SET_QUEUE_INDEX && (p_command.get_queue_index() < 0 || p_command.get_queue_index() >= queue_size)) {
+		r_message = vformat("the queue of the audio mixer channel \"%s\" has no entry %d.", channel_name, p_command.get_queue_index());
+		return ERR_PARAMETER_RANGE_ERROR;
+	}
+	// A command that starts playback fails above this line only, so a failed one keeps the loop.
 	const bool was_looping = config.is_valid() && config->is_loop_current_entry();
 	if (starts_playback && p_command.get_loop_mode() != AudioCommand::LOOP_MODE_CHANNEL && config.is_valid()) {
 		config->set_loop_current_entry(p_command.get_loop_mode() == AudioCommand::LOOP_MODE_ON);
@@ -626,12 +631,7 @@ Error AudioCommandRegistry::_dispatch(const AudioCommand &p_command, String &r_m
 			server->clear_queue(channel_name);
 		} break;
 		case AudioCommand::COMMAND_SET_QUEUE_INDEX: {
-			const int index = p_command.get_queue_index();
-			if (index < 0 || index >= queue_size) {
-				r_message = vformat("the queue of the audio mixer channel \"%s\" has no entry %d.", channel_name, index);
-				return ERR_PARAMETER_RANGE_ERROR;
-			}
-			server->set_queue_index(channel_name, index, fade);
+			server->set_queue_index(channel_name, p_command.get_queue_index(), fade);
 		} break;
 		case AudioCommand::COMMAND_PLAY_NEXT: {
 			server->play_next(channel_name, fade);

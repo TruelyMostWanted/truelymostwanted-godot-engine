@@ -532,6 +532,13 @@ bool AudioStreamPlayerInternal::is_active() const {
 	return active.is_set();
 }
 
+void AudioStreamPlayerInternal::set_volume_db(float p_volume_db) {
+	if (volume_moving) {
+		AudioStreamPlayerServer::get_singleton()->end_volume_move(node);
+	}
+	volume_db = p_volume_db;
+}
+
 void AudioStreamPlayerInternal::set_pitch_scale(float p_pitch_scale) {
 	ERR_FAIL_COND(p_pitch_scale <= 0.0);
 	pitch_scale = p_pitch_scale;

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="AudioCommand" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
-		One action on an [AudioMixerServer] channel, stored as data.
+		One action on an [AudioMixerServer] channel, an audio player or a speaker, stored as data.
 	</brief_description>
 	<description>
 		An [AudioCommand] describes one audio action, such as playing a stream, toggling a soundboard pad, fading in ambience or jumping to a queue entry, as a resource. Run it with [method AudioMixerServer.execute], or collect many in an [AudioCommands] and register them with [method AudioMixerServer.register_commands], so they run by name ([method AudioMixerServer.execute_named]) or by group ([method AudioMixerServer.execute_group]). A sound designer or modder can then change what plays when by editing data instead of scripts.
@@ -73,13 +73,14 @@
 			The curve of the fade of [constant COMMAND_FADE_IN], [constant COMMAND_FADE_OUT] and [constant COMMAND_CROSS_FADE]. Use [constant AudioMixerServer.FADE_CURVE_EQUAL_POWER] for cross-fades.
 		</member>
 		<member name="fade_time" type="float" setter="set_fade_time" getter="get_fade_time" default="-1.0">
-			The fade time in seconds. A negative value (the default, stored as [code]-1.0[/code]) uses [member AudioMixerChannel.default_fade_time] of the channel; for [constant COMMAND_STOP_ALL] it means no fade. [code]0.0[/code] acts at once.
+			The fade time in seconds. A negative value (the default, stored as [code]-1.0[/code]) uses [member AudioMixerChannel.default_fade_time] of the channel. On a player or a speaker, and for [constant COMMAND_STOP_ALL], it means no fade. [code]0.0[/code] acts at once.
 		</member>
 		<member name="group" type="StringName" setter="set_group" getter="get_group" default="&amp;&quot;&quot;">
 			A group name, so [method AudioMixerServer.execute_group] runs all registered commands of the group at once, for example all ambience of a level.
 		</member>
 		<member name="loop_mode" type="int" setter="set_loop_mode" getter="get_loop_mode" enum="AudioCommand.LoopMode" default="-1">
-			Whether the channel loops its current entry. With [constant LOOP_MODE_ON] or [constant LOOP_MODE_OFF], a command that starts playback ([constant COMMAND_PLAY], [constant COMMAND_TOGGLE], [constant COMMAND_FADE_IN], [constant COMMAND_CROSS_FADE], [constant COMMAND_SET_QUEUE_INDEX], [constant COMMAND_PLAY_NEXT], [constant COMMAND_PLAY_PREVIOUS]) sets [member AudioMixerChannel.loop_current_entry] of the channel first; the channel keeps that setting.
+			Whether the channel loops its current entry. With [constant LOOP_MODE_ON] or [constant LOOP_MODE_OFF], a command that starts playback ([constant COMMAND_PLAY], [constant COMMAND_TOGGLE], [constant COMMAND_FADE_IN], [constant COMMAND_CROSS_FADE], [constant COMMAND_SET_QUEUE_INDEX], [constant COMMAND_PLAY_NEXT], [constant COMMAND_PLAY_PREVIOUS], [constant COMMAND_RESTART_TRACK], [constant COMMAND_FINISH_TRACK]) sets [member AudioMixerChannel.loop_current_entry] of the channel first; the channel keeps that setting. A command that fails does not change it.
+			A player does not use it, because its stream decides. Any other value than [constant LOOP_MODE_CHANNEL] gives a warning there.
 		</member>
 		<member name="pitch_scale" type="float" setter="set_pitch_scale" getter="get_pitch_scale" default="1.0">
 			The channel pitch for [constant COMMAND_SET_PITCH], or the extra pitch of a [constant COMMAND_PLAY_ONE_SHOT]. Must be greater than [code]0[/code] for these commands.

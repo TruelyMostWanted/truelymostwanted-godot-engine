@@ -49,11 +49,12 @@
 				- [constant AudioCommand.COMMAND_SET_QUEUE_INDEX] calls [method play_track] with [member AudioCommand.queue_index].
 				- [constant AudioCommand.COMMAND_RESTART_TRACK] and [constant AudioCommand.COMMAND_FINISH_TRACK] call [method restart_track] and [method finish_track].
 				[constant AudioCommand.COMMAND_USE_TRANSITION] calls [method transition_to] with the files at [member AudioCommand.stream_path] and [member AudioCommand.transition_path]. If this stream already plays, it goes on.
+				[constant AudioCommand.COMMAND_SET_VOLUME] moves [member volume_db] to [member AudioCommand.volume_db] over [member AudioCommand.fade_time] seconds. Setting [member volume_db] or [member volume_linear] ends a move, and the set value stays.
 				On invalid input, it prints an error and nothing changes:
-				- [constant ERR_INVALID_PARAMETER] if [param command] is [code]null[/code], if a needed [member AudioCommand.stream_path] or [member AudioCommand.clip_name] is missing, or if [member AudioCommand.pitch_scale] is not above 0.
+				- [constant ERR_INVALID_PARAMETER] if [param command] is [code]null[/code], if a needed [member AudioCommand.stream_path] or [member AudioCommand.clip_name] is missing, if [member AudioCommand.pitch_scale] is not above 0, or if [constant AudioCommand.COMMAND_SET_VOLUME] has a [member AudioCommand.volume_db] of plus infinity or NaN, or a [member AudioCommand.fade_time] that is not finite.
 				- [constant ERR_UNCONFIGURED] if the player is not in the scene tree.
 				- [constant ERR_FILE_NOT_FOUND] or [constant ERR_FILE_UNRECOGNIZED] if the stream file is missing or is no audio, or if the transition file is missing or is no [AudioStreamTransition].
-				- [constant ERR_UNAVAILABLE] if the player cannot do it: a playlist move without a playlist or to a track that is not in it, or [constant AudioCommand.COMMAND_SEEK] while nothing plays. The same for [constant AudioCommand.COMMAND_ENQUEUE], [constant AudioCommand.COMMAND_DEQUEUE], [constant AudioCommand.COMMAND_CLEAR] and [constant AudioCommand.COMMAND_PLAY_ONE_SHOT], which work only with [method AudioMixerServer.execute], and for [constant AudioCommand.COMMAND_STOP_ALL], which works only with the two servers.
+				- [constant ERR_UNAVAILABLE] if the player cannot do the command now: [constant AudioCommand.COMMAND_STOP], [constant AudioCommand.COMMAND_PAUSE], [constant AudioCommand.COMMAND_FADE_OUT] or [constant AudioCommand.COMMAND_SEEK] while nothing plays, [constant AudioCommand.COMMAND_RESUME] while it is not paused, [constant AudioCommand.COMMAND_SWITCH_TO_CLIP] while it plays no [AudioStreamInteractive], a command that starts playback without a stream, or a playlist move without a playlist or to a track that is not in it. The same for [constant AudioCommand.COMMAND_ENQUEUE], [constant AudioCommand.COMMAND_DEQUEUE], [constant AudioCommand.COMMAND_CLEAR] and [constant AudioCommand.COMMAND_PLAY_ONE_SHOT], which work only with [method AudioMixerServer.execute], and for [constant AudioCommand.COMMAND_STOP_ALL], which works only with the two servers.
 				[codeblocks]
 				[gdscript]
 				@export var commands: AudioCommands
@@ -76,7 +77,7 @@
 			<return type="int" enum="Error" />
 			<param index="0" name="commands" type="AudioCommands" />
 			<description>
-				Runs all commands in order on this player, each like [method execute]. If one fails, the others still run. Returns [constant OK] or the first error. If a handler of a signal frees the player, the rest of the list does not run: prints an error and returns [constant ERR_UNCONFIGURED]. If [param commands] is [code]null[/code], prints an error and returns [constant ERR_INVALID_PARAMETER].
+				Runs all commands in order on this player, each like [method execute]. If one fails, the others still run. Returns [constant OK] or the first error. If a handler of a signal frees the player, the rest of the list does not run: prints an error and returns the first error, or [constant ERR_UNCONFIGURED] if no command failed. [constant AudioCommand.COMMAND_PLAY] fails with [constant ERR_UNAVAILABLE] if the player is freed before the new stream starts. If [param commands] is [code]null[/code], prints an error and returns [constant ERR_INVALID_PARAMETER].
 			</description>
 		</method>
 		<method name="fade_in">
