@@ -230,7 +230,7 @@ private:
 	void _start_change(VideoTrack *p_new_track, const Ref<VideoStreamTransition> &p_transition, bool p_nothing_plays);
 	VideoTrack *_switch_film(VideoTrack *p_new_track);
 	void _film_started(const Ref<VideoStream> &p_old_source);
-	void _start_next_film();
+	bool _start_next_film();
 	void _update_gains();
 	void _process_change(double p_step);
 	void _unfreeze_film();

@@ -167,6 +167,7 @@ public:
 	void on_transition_finished() { names.push_back("transition_finished"); }
 	void on_playing_changed(bool p_playing) { names.push_back(p_playing ? "playing" : "not playing"); }
 	void on_finished() { names.push_back("finished"); }
+	void go_on_to(const Ref<VideoStream> &p_stream, VideoStreamPlayer *p_player, const Ref<VideoStream> &p_next) { p_player->transition_to(p_next); }
 
 	String take() {
 		const String taken = String(", ").join(names);
@@ -788,6 +789,23 @@ TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoStreamTransition] REQ-22 O
 	CHECK_FALSE(old_film->is_open());
 	next_frames();
 	CHECK(get_levels(mixer).is_equal_approx(Vector2(0, is_new_film_heard ? 1 : 0)));
+}
+
+TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoStreamTransition] A listener of stream_changed starts the next change during play()") {
+	const Ref<Film> new_film = make_film();
+	const Ref<Film> third = make_film();
+	Player player(make_film());
+	player.node->transition_to(new_film, make_transition(VideoStreamTransition::MODE_FADE_OUT_IN));
+	next_frames(5);
+	const Callable listener = callable_mp(player.log, &SignalLog::go_on_to).bind(player.node, third);
+	player.node->connect("stream_changed", listener, Object::CONNECT_ONE_SHOT);
+	player.node->play();
+	CHECK(player.node->is_transitioning());
+	CHECK(player.count_frames() < 100);
+	CHECK(player.node->get_stream() == third);
+	CHECK(third->is_open());
+	CHECK_FALSE(new_film->is_open());
+	CHECK(player.log->take() == "stream_changed, stream_changed, transition_finished");
 }
 
 TEST_CASE("[SceneTree][Audio][VideoStreamPlayer][VideoStreamTransition] REQ-23 If the old film ends early, its last picture stays") {
