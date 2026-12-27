@@ -213,7 +213,8 @@ function GodotSampleDriver(audioContext, outputNode, positionWorkletPath) {
 			splitter.connect(ch, idx).connect(merger, 0, idx);
 			channels[idx] = ch;
 		});
-		merger.connect(getBus(bus).getInputNode());
+		// Truely (#2039): a bus that does not exist has the index -1. Its sound goes to Master, as on the desktop.
+		merger.connect((getBus(bus) ?? getBus(0)).getInputNode());
 
 		const node = {};
 		/** @return {!AudioNode} */ node.getInputNode = () => splitter;
