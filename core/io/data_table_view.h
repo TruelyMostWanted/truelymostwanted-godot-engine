@@ -72,18 +72,6 @@ struct DataTableChanges {
 	int get_column_id(int p_column) const { return columns.is_empty() ? p_column : columns[p_column].id; }
 };
 
-// How the row ids of one generation of a DataTableView map to the next after a save: the removed rows and the inserted
-// rows of the save, O(changes) in size (#557).
-struct DataTableRowRemap {
-	int32_t source_rows = 0; // The rows of the file before the save: ids from here on are inserted rows.
-	LocalVector<int32_t> removed; // Sorted source row ids that were removed.
-	LocalVector<int32_t> successors; // Sorted: for each inserted row that was kept, the source row it comes before (source_rows: the end).
-	HashMap<int32_t, int32_t> inserted; // Inserted row id -> its row in the saved file (removed ones have none).
-
-	// The row id after the save, -1 if the row was removed.
-	int32_t translate(int32_t p_id) const;
-};
-
 // The scan of a file on a worker thread (or in slices of a frame without threads): the indexing pass (counts the rows) and
 // the pass for a sort and a filter. The scan reads into private buffers and touches no Object but its own reader; one
 // deferred call hands the result to the view. While it runs, the view reads only the atomic values (`rows_done`). Internal.
@@ -197,9 +185,10 @@ public:
 };
 
 // A page of a table file that is larger than the memory budget (#557): the file is read page by page into one DataTable
-// (`table`), sorted and filtered by scanning one column, and edited through DataTableChanges. Not a Resource; the file is
-// the data. Row ids number the rows of the file and the rows inserted since the last save; one mapping from a view row to a
-// row id serves the page, the scans, the edits and save().
+// (`table`), sorted and filtered by scanning one column. Read-only for scripts; the Tables dock edits it through
+// DataTableChanges and writes the file itself (set_keep_changes()). Not a Resource; the file is the data. Row ids number
+// the rows of the file and the rows inserted later; one mapping from a view row to a row id serves the page, the scans
+// and the edits.
 class DataTableView : public RefCounted {
 	GDCLASS(DataTableView, RefCounted);
 	friend class DataTableViewScan;
@@ -210,14 +199,13 @@ public:
 		STATE_INDEXING,
 		STATE_READY,
 		STATE_SCANNING,
-		STATE_ERROR, // The indexing failed: the rows before the broken one can be paged; no sort, edit or save.
+		STATE_ERROR, // The indexing failed: the rows before the broken one can be paged; no sort or edit.
 	};
 
 	static constexpr int DEFAULT_PAGE_SIZE = 1000; // One of the sizes of the paging bar; a page reads from the index entry (every 1024 rows) before it.
 	static constexpr int FILTER_ALL_COLUMNS = -1;
 	// The memory a table of the file takes as a DataTable, by its size: text cells cost about this many times their text.
 	static constexpr int TEXT_MEMORY_FACTOR = 8;
-	static constexpr int BINARY_MEMORY_FACTOR = 3;
 
 private:
 	String path;
@@ -229,8 +217,7 @@ private:
 	Ref<DataTable> scratch; // The rows of a page in file order.
 	State state = STATE_CLOSED;
 	String error_message; // Why open(), a page or the indexing failed.
-	bool read_only = false; // A CSV, JSON or Parquet file: paged, sorted, filtered and searched, never edited or saved.
-	bool keep_changes = false; // A read-only file whose edits stay in memory: somebody else writes it (#2227).
+	bool keep_changes = false; // The edits stay in memory: somebody else writes it (#2227).
 	bool saving = false; // Between begin_save() and end_save().
 	LocalVector<ChangedColumn> source_columns; // The columns of the file, once a column was changed.
 	int32_t next_column_id = 0; // 0: no new column yet.
@@ -260,11 +247,6 @@ private:
 	bool frame_connected = false;
 	Ref<DataTableViewScan> scan;
 
-	// Row id remaps, one per save: a row id of generation g is current after the remaps g, g + 1, ...
-	int generation = 0;
-	LocalVector<DataTableRowRemap> remaps;
-	HashMap<uint64_t, uint64_t> aliases; // (generation << 32 | id) of a removed and saved row -> the same of its new row.
-
 	void _set_state(State p_state);
 	void _set_frame_connected(bool p_connected);
 	void _frame();
@@ -292,7 +274,6 @@ private:
 	bool _has_scratch_columns() const;
 	Error _fetch(bool p_keep_same = false);
 	Error _check_editable() const;
-	void _compute_remap(const LocalVector<int32_t> &p_order, DataTableRowRemap &r_remap) const;
 	// The cells of a row of the file with the changes: other cells, other names and types of the columns.
 	Dictionary _apply_changes(int32_t p_id, const Dictionary &p_source) const;
 	Error _reopen_saved(const LocalVector<int32_t> &p_order);
@@ -303,9 +284,9 @@ protected:
 public:
 	// The project setting filesystem/data_tables/memory_budget_mb in bytes (0: never page).
 	static int64_t get_memory_budget();
-	// What the file costs as a DataTable, by its size and format; -1 if the file does not exist.
+	// What the file costs as a DataTable, by its size; -1 if the file does not exist.
 	static int64_t estimate_table_bytes(const String &p_path);
-	// Whether a file of this format is paged: CSV and the other text records, Parquet, and the binary rows layout.
+	// Whether a file of this format is paged: CSV, TSV, JSON and Parquet.
 	static bool is_pageable(const String &p_path);
 	// True when the file is pageable and its estimate is above the budget (a budget of 0 never pages).
 	static bool needs_view(const String &p_path);
@@ -319,8 +300,8 @@ public:
 	State get_state() const { return state; }
 	// C++ only: why open(), the last page or the indexing failed (`Line 12: ...`); the Tables dock shows it.
 	String get_error_message() const { return error_message; }
-	// True for a CSV, JSON or Parquet file: its edit calls and save() answer ERR_UNAVAILABLE. A .gdtable view is editable.
-	bool is_read_only() const { return read_only; }
+	// True for every open file: scripts cannot edit or save one (#915).
+	bool is_read_only() const { return state != STATE_CLOSED; }
 	bool is_loading() const { return state == STATE_INDEXING || state == STATE_SCANNING; }
 	float get_progress() const;
 	// Stops a running scan (an indexing pass closes the view).
@@ -357,18 +338,11 @@ public:
 	DataTable::SortOrder get_shown_sort_order() const { return committed.sort_order; }
 	String get_shown_filter_text() const { return committed.filter_text; }
 
-	// Edits by page row (ERR_BUSY while a scan runs).
-	Error set_cell(int p_page_row, int p_column, const Variant &p_value);
-	Error erase_cell(int p_page_row, int p_column);
-	// Inserts a row before a page row (the page's row count: at its end); returns its row id, -1 on an error.
-	int insert_row(int p_page_row, const Dictionary &p_values = Dictionary());
-	// Removes rows of the page; returns their row ids.
-	PackedInt32Array remove_rows(const PackedInt32Array &p_page_rows);
-	// Removes rows by row id, on a page or not (C++: the undo history of the Tables dock); returns the ids removed.
+	// The edits (remove_row_ids(), restore_rows(), insert_row_at(), set_cell_changes()) are C++ only: for the Tables dock,
+	// after set_keep_changes(true). ERR_UNAVAILABLE without it, ERR_BUSY while a scan runs.
+	// Removes rows by row id, on a page or not (the undo history of the Tables dock); returns the ids removed.
 	PackedInt32Array remove_row_ids(const PackedInt32Array &p_row_ids);
-	// The same by row id (the operations of an undo history): any row of the view, on a page or not.
-	Error set_row_cell(int p_row_id, int p_column, const Variant &p_value, bool p_present = true);
-	// Gives removed rows back at these view rows (ascending), as before remove_rows().
+	// Gives removed rows back at these view rows (ascending), as before remove_row_ids().
 	Error restore_rows(const PackedInt32Array &p_row_ids, const PackedInt32Array &p_view_rows);
 	// The cells of a row as a Dictionary (the edits applied); empty for an unknown row.
 	Dictionary get_row_values(int p_row_id);
@@ -378,19 +352,12 @@ public:
 	int find_view_row(int p_row_id) const;
 	// The same for many ids in one pass over the view (C++: the undo history); -1 for a row that is not in the view.
 	PackedInt32Array find_view_rows(const PackedInt32Array &p_row_ids) const;
-	// Inserts a row with the cells of `p_values` at a view row; returns its id. A removed and saved row comes back this way.
+	// Inserts a row with the cells of `p_values` at a view row; returns its id.
 	int insert_row_at(int p_view_row, const Dictionary &p_values);
 	bool is_modified() const { return !changes.is_empty(); }
-	// True for a row of this generation that was removed and not saved yet (C++: an undo step gives it back).
-	bool is_row_removed(int p_row_id) const { return changes.removed.has(p_row_id); }
 
-	// Writes the file with the edits (state STATE_READY needed) to `.<name>.view-save.<ext>` (hidden from the editor file scan), then
-	// the file is replaced, reopened and indexed again. The edits are gone, the row ids are renumbered (generation + 1); the sort and
-	// the filter stay and are applied to the saved file (state SCANNING after the indexing).
-	Error save();
-
-	// C++ only (#2227): a file without a writer of its own (Parquet) whose edits stay in memory until the caller writes it. For
-	// a view without a layout: then the columns are those of the file. save() still answers ERR_UNAVAILABLE.
+	// C++ only (#2227): the edits stay in memory until the caller writes the file. For a view without a
+	// layout: then the columns are those of the file.
 	Error set_keep_changes(bool p_enable);
 	const DataTableChanges &get_changes() const { return changes; }
 	int32_t get_source_row_count() const { return source_rows; }
@@ -416,13 +383,6 @@ public:
 	// `p_saved`: the file holds the rows of `p_order` now, the changes are gone. Else they stay.
 	Error end_save(bool p_saved, const LocalVector<int32_t> &p_order);
 	bool is_saving() const { return saving; }
-	int get_generation() const { return generation; }
-	// The id a row id of an older generation has now, -1 if the row is not in the file (removed and saved).
-	int translate_row_id(int p_row_id, int p_generation) const;
-	// An undone removal gives a row of an older generation the id `p_new_id` of this generation.
-	void register_row_alias(int p_row_id, int p_generation, int p_new_id);
-	// Forgets the remaps (the undo history is gone).
-	void clear_history();
 
 	~DataTableView();
 };

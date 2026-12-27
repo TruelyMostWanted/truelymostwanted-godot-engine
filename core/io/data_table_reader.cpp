@@ -125,7 +125,11 @@ DataTableRowCursor *DataTableReader::_open_cursor() {
 	context.error = String();
 	const DataTableRowCursorOpen opener = DataTable::get_row_cursor_opener(path);
 	if (opener == nullptr) {
-		context.error = "A DataTableReader reads .gdtable, SQLite, CSV, JSON and Parquet files. Read an INI, XML, YAML or TOML file with the reader of its module (INIReader, XMLReader, YAMLReader, TOMLReader).";
+		context.error = DataTable::get_removed_format_error(path);
+		if (!context.error.is_empty()) {
+			return nullptr;
+		}
+		context.error = "A DataTableReader reads SQLite, CSV, JSON and Parquet files. Read an INI, XML, YAML or TOML file with the reader of its module (INIReader, XMLReader, YAMLReader, TOMLReader).";
 		return nullptr;
 	}
 	DataTableRowCursor *opened = opener(path, context);
@@ -141,14 +145,6 @@ Error DataTableReader::open(const String &p_path, const Ref<DataLayout> &p_layou
 	path = p_path;
 	layout = p_layout;
 	context = DataTableCodecContext();
-	if (layout.is_valid()) {
-		for (const Variant &field : layout->get_columns()) {
-			const Ref<DataLayoutColumn> column = field;
-			if (column.is_valid()) {
-				context.expected_columns[String(column->get_name())] = int(column->get_value_type());
-			}
-		}
-	}
 	cursor = _open_cursor();
 	ERR_FAIL_NULL_V_MSG(cursor, ERR_CANT_OPEN, vformat("Cannot open \"%s\" as a table: %s", p_path, context.error));
 	_sync_columns();
@@ -229,7 +225,7 @@ Error DataTableReader::_read_cursor_row(DataTableRowSink &r_sink) {
 bool DataTableReader::_convert_cell(int p_column, Variant &r_cell) const {
 	const Variant::Type type = types[p_column];
 	if (!text_cells && !float_numbers && (type == Variant::NIL || type == r_cell.get_type())) {
-		return true; // The cell has the type of its column (binary): nothing to convert.
+		return true; // The cell has the type of its column: nothing to convert.
 	}
 	if (float_numbers && type == Variant::NIL && r_cell.get_type() == Variant::FLOAT && double(r_cell) == Math::floor(double(r_cell)) && Math::abs(double(r_cell)) < 9007199254740992.0) {
 		r_cell = int64_t(double(r_cell));
@@ -261,7 +257,7 @@ Error DataTableReader::_read_next(bool p_convert) {
 	refused_texts.resize_initialized(names.size());
 	for (uint32_t i = 0; i < capture.values.size(); i++) {
 		if (capture.present[i] && !_convert_cell(i, capture.values[i])) {
-			// Like DataTable.load(): a cell that does not convert to its column type is absent.
+			// A cell that does not convert to its column type is absent.
 			capture.present[i] = 0;
 			refused_texts[i] = capture.values[i].is_string();
 		}
@@ -517,7 +513,7 @@ public:
 		if (reader._convert_cell(p_column, cell)) {
 			cells.set(batch.rows, cell);
 		} else {
-			cells.resize(batch.rows); // Like DataTable.load(): a cell that does not convert to its column type is absent.
+			cells.resize(batch.rows); // A cell that does not convert to its column type is absent.
 		}
 	}
 

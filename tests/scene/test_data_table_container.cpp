@@ -747,7 +747,6 @@ TEST_CASE("[SceneTree][DataTableContainer] load_table() pages a file above the m
 
 #ifdef MODULE_CSV_ENABLED
 TEST_CASE("[SceneTree][DataTableContainer] Cancel while a paged file is indexed names the cause") {
-	// A CSV file: a .gdtable knows its row count and is not indexed.
 	const String path = TestUtils::get_temp_path("container_paged_cancel.csv");
 	{
 		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
@@ -781,40 +780,7 @@ TEST_CASE("[SceneTree][DataTableContainer] Cancel while a paged file is indexed 
 	}
 	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/memory_budget_mb", 256);
 }
-#endif // MODULE_CSV_ENABLED
 
-TEST_CASE("[SceneTree][DataTableContainer] A paged .gdtable file is editable and its edits go to the view") {
-	const String path = TestUtils::get_temp_path("container_paged.gdtable");
-	{
-		Ref<DataTable> table;
-		table.instantiate();
-		table->add_column("name", Variant::STRING);
-		table->add_column("hp", Variant::INT);
-		for (int row = 0; row < 30000; row++) {
-			table->add_row(Dictionary{ { "name", vformat("Unit %d", row) }, { "hp", (row * 7919) % 10007 } });
-		}
-		REQUIRE(table->save(path) == OK);
-	}
-	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/memory_budget_mb", 1);
-	DataTableContainer *box = make_container(Ref<DataTable>());
-	REQUIRE(box->load_table(path) == OK);
-	CHECK(box->is_paged());
-	for (int i = 0; i < 100000 && box->is_loading(); i++) {
-		MessageQueue::get_singleton()->flush();
-		OS::get_singleton()->delay_usec(100);
-	}
-	const Ref<DataTableView> view = box->get_view();
-	REQUIRE(view.is_valid());
-	CHECK_FALSE(view->is_read_only());
-	CHECK(box->get_grid()->is_editable());
-	box->get_grid()->emit_signal(SNAME("cell_edited"), 1, 1, 5);
-	CHECK(view->is_modified());
-	ProjectSettings::get_singleton()->set_setting("filesystem/data_tables/memory_budget_mb", 256);
-	box->cancel_load();
-	memdelete(box);
-}
-
-#ifdef MODULE_CSV_ENABLED
 TEST_CASE("[SceneTree][DataTableContainer] attach_view() leaves the edits to the owner of the view") {
 	const String path = TestUtils::get_temp_path("container_attached.csv");
 	{

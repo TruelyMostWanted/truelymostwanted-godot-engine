@@ -58,8 +58,8 @@ public:
 		SORT_ORDER_DESCENDING,
 	};
 
-	// The file formats of to_text(), load() and save(): one codec each (DataTableCodec), registered by core and the
-	// modules (YAML, TOML, SQLite).
+	// The file formats of table data, such as for DataSyntaxHighlighter. The numbers of the others stayed when 6, the .gdtable
+	// format, was removed (#915).
 	enum Format {
 		FORMAT_JSON,
 		FORMAT_CSV,
@@ -67,27 +67,12 @@ public:
 		FORMAT_XML,
 		FORMAT_YAML,
 		FORMAT_TOML,
-		FORMAT_BINARY,
-		FORMAT_SQLITE,
+		FORMAT_SQLITE = 7,
 		FORMAT_MAX,
 	};
 
 private:
-	class RowSink;
-	class RowSource;
-
-	static inline DataTableCodec codecs[FORMAT_MAX];
 	static inline HashMap<String, DataTableRowCursorOpen> row_cursors;
-	static void _register_binary_codec();
-	// Replaces the columns and rows with the rows read into `p_sink`; `p_hint` gives the types of matching columns.
-	// Moves the dense cells of a sink column into the table column of the same type.
-	void _take_dense_cells(int p_column, RowSink &p_sink, int p_rows);
-	void _take_rows(RowSink &p_sink, const Ref<DataLayout> &p_hint, const DataTableCodecContext &p_context);
-	// The file of `p_path` through its codec (the format from the extension); used by load()/save() and the array functions.
-	static Error _read_file(const String &p_path, DataTableCodecContext &r_context, DataTableRowSink &r_sink, const DataTableCodec *&r_codec);
-	// The reason of the last failed file read of this thread (C++ only); the editor shows it when a file does not open.
-	static thread_local String last_load_error;
-	static Error _write_file(const String &p_path, DataTableCodecContext &r_context, const DataTableRowSource &p_source);
 
 	struct Column {
 		Ref<DataLayoutColumn> field;
@@ -271,23 +256,8 @@ public:
 	// Clears `p_target` and adds one element per row. Absent cells keep the default of the property.
 	Error fill_array(Array p_target) const;
 
-	// C++ only (the .gdtable resource loader and saver, SQLite): the codec of the file extension, binary or SQLite. The current
-	// schema gives the types of the matching columns.
-	Error load(const String &p_path);
-	// `p_column_major`: the cells of a .gdtable file column by column instead of row by row.
-	Error save(const String &p_path, bool p_column_major = false) const;
-	// Writes `p_source` (rows streamed by the caller, DataTableView #557) to a file in the format of the path, with the table name and key column of this table. Not bound.
-	Error save_rows(const DataTableRowSource &p_source, const String &p_path) const;
-	static String take_last_load_error() {
-		const String error = last_load_error;
-		last_load_error = String();
-		return error;
-	}
-	// Codecs (C++ only): modules register theirs at initialization and remove them at uninitialization.
-	static void register_codec(Format p_format, const DataTableCodec &p_codec);
-	static void unregister_codec(Format p_format);
-	// Null if the format has no codec in this build.
-	static const DataTableCodec *get_codec(Format p_format);
+	// C++ only: why a file of the removed .gdtable format does not open (#915); empty for every other file.
+	static String get_removed_format_error(const String &p_path);
 	// Row cursors (C++ only): `p_endings` is comma separated ("csv,tsv"). The module that reads a file type registers its
 	// opener at initialization and removes it at uninitialization; DataTableReader opens the file through it.
 	static void register_row_cursor(const String &p_endings, DataTableRowCursorOpen p_open);
@@ -297,9 +267,6 @@ public:
 	// The layout column of a file column by its exact name, or -1 (C++ only). DataLayout::find_column() also matches
 	// "HP" and "hp", "pos.x" and "pos"; a file may hold both as columns of their own types.
 	static int find_layout_column(const Ref<DataLayout> &p_layout, const String &p_name);
-	// FORMAT_MAX if no codec reads the extension of `p_path`.
-	static Format get_format_from_path(const String &p_path);
-	static String get_format_name(Format p_format);
 	// The value as cell text: numbers, bools and strings plainly, other types with var_to_str().
 	static String value_to_text(const Variant &p_value);
 	// Converts `p_value` to `p_type` if it has that type, is text of that type, or is a compatible number or
@@ -309,10 +276,10 @@ public:
 	static bool is_data_type(Variant::Type p_type);
 	// A value as a cell of a column of `p_type` (set_cell() rules); false if it does not convert.
 	static bool convert_cell(Variant::Type p_type, const Variant &p_value, Variant &r_value);
-	// A cell a codec read, as a cell of a column of `p_type`; false if it does not convert. A cell text of a Variant column
+	// A cell a row cursor read, as a cell of a column of `p_type`; false if it does not convert. A cell text of a Variant column
 	// (NIL) becomes the type of its literal with `p_infer` (`7` an int), else stays text. Used by DataTableReader.
 	static bool convert_read_cell(Variant::Type p_type, const Variant &p_value, bool p_text, bool p_infer, Variant &r_value);
-	// The type of a column of cell texts as load() infers it with `infer_types`: INT, FLOAT or BOOL when every text is that
+	// The type of a column of cell texts as a reader infers it: INT, FLOAT or BOOL when every text is that
 	// literal (INT and FLOAT make FLOAT), else STRING. Used by the Tree dock for XML attributes (#729).
 	static Variant::Type infer_text_type(const LocalVector<Variant> &p_texts);
 

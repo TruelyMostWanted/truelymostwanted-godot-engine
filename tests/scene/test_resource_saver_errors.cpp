@@ -33,7 +33,6 @@
 TEST_FORCE_LINK(test_resource_saver_errors)
 
 #include "core/crypto/crypto.h"
-#include "core/io/data_table.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
@@ -110,13 +109,6 @@ TEST_CASE("[ResourceSaver] Data formats name the cause of a failed save") {
 	json.instantiate();
 	json->set_data(Dictionary{ { "a", 1 } });
 	check_saver(json, "json", ERR_FILE_CANT_OPEN);
-
-	// Writes a temporary file and renames it: the open succeeds.
-	Ref<DataTable> table;
-	table.instantiate();
-	table->add_column("n", Variant::INT);
-	table->add_row(Dictionary{ { "n", 1 } });
-	check_saver(table, "gdtable", ERR_FILE_CANT_WRITE);
 
 	Ref<Subtitle> subtitle;
 	subtitle.instantiate();

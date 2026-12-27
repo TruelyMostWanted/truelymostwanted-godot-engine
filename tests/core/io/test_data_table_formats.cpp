@@ -236,22 +236,6 @@ TEST_CASE("[DataTable][Formats] Renaming the key column leaves a shared schema a
 	shared->set_path_cache("");
 }
 
-TEST_CASE("[DataTable][Formats] Int keys round trip in the .gdtable format") {
-	const Ref<DataTable> levels = DataTable::create_matrix(Array{ 1, 2, 10 }, PackedStringArray{ "hp" }, Variant::INT, 0, "Level", Variant::INT);
-	REQUIRE(levels.is_valid());
-	levels->set_value(2, "hp", 20);
-	const String path = TestUtils::get_temp_path("int_keys.gdtable");
-	REQUIRE(levels->save(path) == OK);
-	Ref<DataTable> back;
-	back.instantiate();
-	REQUIRE(back->load(path) == OK);
-	CHECK(back->get_key_column() == StringName("Level"));
-	CHECK(back->get_column_type(back->find_column("Level")) == Variant::INT);
-	CHECK(int(back->get_value(2, "hp")) == 20);
-	CHECK(back->find_row(10) == 2);
-	DirAccess::remove_absolute(path);
-}
-
 TEST_CASE("[DataTable][Formats] The key cache follows set_key_column() and rename_column()") {
 	Ref<DataTable> table;
 	table.instantiate();
@@ -272,45 +256,22 @@ TEST_CASE("[DataTable][Formats] The key cache follows set_key_column() and renam
 	CHECK(table->find_row("x") == 0);
 }
 
-TEST_CASE("[DataTable][Formats] An int key keeps its type through a .gdtable file") {
-	Ref<DataTable> table;
-	table.instantiate();
-	table->add_column("id", Variant::INT);
-	table->add_column("hp", Variant::INT);
-	table->add_row(Dictionary{ { "id", 7 }, { "hp", 10 } });
-	table->add_row(Dictionary{ { "id", 12 }, { "hp", 20 } });
-	table->set_key_column("id");
-	const String path = TestUtils::get_temp_path("int_key_typed.gdtable");
-	REQUIRE(table->save(path) == OK);
-	Ref<DataTable> back;
-	back.instantiate();
-	REQUIRE(back->load(path) == OK);
-	CHECK(back->get_key_column() == StringName("id"));
-	CHECK(back->get_column_type(back->find_column("id")) == Variant::INT);
-	CHECK(back->find_row(12) == 1);
-	CHECK(int(back->get_value(7, "hp")) == 10);
-	DirAccess::remove_absolute(path);
-}
-
 #ifdef MODULE_JSON_ENABLED
 TEST_CASE("[DataTableReader] The key column of a keyed file") {
-	// A dictionary of records in JSON and a .gdtable with a key column are keyed, a CSV file is not.
+	// A dictionary of records in JSON is keyed, a CSV file is not.
 	const String json_path = TestUtils::get_temp_path("keyed_reader.json");
 	{
 		Ref<FileAccess> file = FileAccess::open(json_path, FileAccess::WRITE);
 		REQUIRE(file.is_valid());
 		file->store_string("{\"Fire\": {\"Plate\": 0.5, \"Leather\": 1.0}, \"Ice\": {\"Plate\": 1.0, \"Leather\": 0.8}}\n");
 	}
-	const String binary_path = TestUtils::get_temp_path("keyed_reader.gdtable");
-	REQUIRE(make_armor()->save(binary_path) == OK);
-	for (const String &path : { json_path, binary_path }) {
-		INFO(path);
+	{
 		Ref<DataTableReader> reader;
 		reader.instantiate();
-		REQUIRE(reader->open(path) == OK);
+		REQUIRE(reader->open(json_path) == OK);
 		CHECK(reader->get_key_column() != StringName());
 		reader->close();
-		DirAccess::remove_absolute(path);
+		DirAccess::remove_absolute(json_path);
 	}
 	const String plain = TestUtils::get_temp_path("plain_reader.csv");
 	{
@@ -343,23 +304,21 @@ TEST_CASE("[DataTable][Formats] create_matrix() with duplicate and non-convertib
 	CHECK(bad->find_row("abc") == -1);
 }
 
+#ifdef MODULE_JSON_ENABLED
 TEST_CASE("[DataTable][Formats] Columns that differ in case or after a dot keep their own types under a layout") {
-	Ref<DataTable> table;
-	table.instantiate();
-	table->add_column("HP", Variant::INT);
-	table->add_column("hp", Variant::FLOAT);
-	table->add_column("pos", Variant::STRING);
-	table->add_column("pos.x", Variant::FLOAT);
-	table->add_row(Dictionary{ { "HP", 7 }, { "hp", 2.5 }, { "pos", "a" }, { "pos.x", 1.5 } });
-	const String path = TestUtils::get_temp_path("case_columns.gdtable");
-	REQUIRE(table->save(path) == OK);
+	const String path = TestUtils::get_temp_path("case_columns.json");
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("[{\"HP\": 7, \"hp\": 2.5, \"pos\": \"a\", \"pos.x\": 1.5}]\n");
+	}
 
 	// The layout names `hp` and `pos` only: `HP` and `pos.x` are other columns of the file.
 	Dictionary types;
 	types["hp"] = Variant::FLOAT;
 	types["pos"] = Variant::STRING;
 	const Ref<DataLayout> layout = TestDataTableFiles::layout_from_types(types);
-	const Ref<DataTable> loaded = TestDataTableFiles::load_table(path, layout);
+	const Ref<DataTable> loaded = TestDataTableFiles::read_table(path, layout);
 	REQUIRE(loaded.is_valid());
 	REQUIRE(loaded->get_row_count() == 1);
 	CHECK(loaded->get_cell(0, loaded->find_column("HP")).get_type() == Variant::INT);
@@ -373,13 +332,18 @@ TEST_CASE("[DataTable][Formats] Columns that differ in case or after a dot keep 
 	Ref<DataTableReader> reader;
 	reader.instantiate();
 	REQUIRE(reader->open(path, layout) == OK);
+	CHECK_FALSE(reader->read_row().is_empty()); // JSON has the columns of the rows that were read.
 	const TypedArray<DataLayoutColumn> columns = reader->get_columns();
 	REQUIRE(columns.size() == 4);
-	CHECK(Ref<DataLayoutColumn>(columns[0])->get_value_type() == Variant::INT);
+	CHECK(Ref<DataLayoutColumn>(columns[0])->get_name() == StringName("HP"));
+	CHECK(Ref<DataLayoutColumn>(columns[0])->get_value_type() == Variant::NIL); // Not the type of `hp`.
 	CHECK(Ref<DataLayoutColumn>(columns[1])->get_value_type() == Variant::FLOAT);
 	CHECK(Ref<DataLayoutColumn>(columns[2])->get_value_type() == Variant::STRING);
-	CHECK(Ref<DataLayoutColumn>(columns[3])->get_value_type() == Variant::FLOAT);
+	CHECK(Ref<DataLayoutColumn>(columns[3])->get_name() == StringName("pos.x"));
+	CHECK(Ref<DataLayoutColumn>(columns[3])->get_value_type() == Variant::NIL); // Not the type of `pos`.
+	reader->close();
 	DirAccess::remove_absolute(path);
 }
+#endif // MODULE_JSON_ENABLED
 
 } // namespace TestDataTableFormats

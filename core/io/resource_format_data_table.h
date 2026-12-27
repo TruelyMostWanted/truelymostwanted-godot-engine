@@ -31,25 +31,17 @@
 #pragma once
 
 #include "core/io/resource_loader.h"
-#include "core/io/resource_saver.h"
 
-// Makes `.gdtable` files (the binary table format, #528) resources of the type `DataTable`: ResourceLoader.load()
-// reads the file with the binary codec, ResourceSaver.save() writes it. Other table files keep their own loaders.
-class ResourceFormatLoaderDataTable : public ResourceFormatLoader {
-	GDSOFTCLASS(ResourceFormatLoaderDataTable, ResourceFormatLoader);
+// Loads nothing: a `.gdtable` file of an older version (the format was removed in #915) gives an error that names the page
+// with the conversion, not "No loader found". The FileSystem dock still lists such a file; no dialog for a `DataTable` does.
+class ResourceFormatLoaderRemovedDataTable : public ResourceFormatLoader {
+	GDSOFTCLASS(ResourceFormatLoaderRemovedDataTable, ResourceFormatLoader);
 
 public:
 	virtual Ref<Resource> load(const String &p_path, const String &p_original_path = "", Error *r_error = nullptr, bool p_use_sub_threads = false, float *r_progress = nullptr, CacheMode p_cache_mode = CACHE_MODE_REUSE) override;
 	virtual void get_recognized_extensions(List<String> *p_extensions) const override;
-	virtual bool handles_type(const String &p_type) const override;
+	// Whatever type is asked for: also `load(path, "DataTable")` gets the error.
+	virtual bool recognize_path(const String &p_path, const String &p_for_type = String()) const override;
+	virtual bool handles_type(const String &p_type) const override { return false; }
 	virtual String get_resource_type(const String &p_path) const override;
-};
-
-class ResourceFormatSaverDataTable : public ResourceFormatSaver {
-	GDSOFTCLASS(ResourceFormatSaverDataTable, ResourceFormatSaver);
-
-public:
-	virtual Error save(const Ref<Resource> &p_resource, const String &p_path, uint32_t p_flags = 0) override;
-	virtual void get_recognized_extensions(const Ref<Resource> &p_resource, List<String> *p_extensions) const override;
-	virtual bool recognize(const Ref<Resource> &p_resource) const override;
 };

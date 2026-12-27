@@ -52,20 +52,7 @@ inline Ref<DataLayout> layout_from_types(const Dictionary &p_types) {
 	return layout;
 }
 
-// Reads a .gdtable or SQLite file into a table (the entry point of the resource loader); null on an error.
-inline Ref<DataTable> load_table(const String &p_path, const Ref<DataLayout> &p_layout = Ref<DataLayout>()) {
-	Ref<DataTable> table;
-	table.instantiate();
-	if (p_layout.is_valid()) {
-		table->set_layout(p_layout);
-	}
-	if (table->load(p_path) != OK) {
-		return Ref<DataTable>();
-	}
-	return table;
-}
-
-// Reads a CSV, JSON, .gdtable or SQLite file through its row cursor into a table; null on an error.
+// Reads a CSV, JSON or SQLite file through its row cursor into a table; null on an error.
 inline Ref<DataTable> read_table(const String &p_path, const Ref<DataLayout> &p_layout = Ref<DataLayout>()) {
 	Ref<DataTableReader> reader;
 	reader.instantiate();

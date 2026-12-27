@@ -6,36 +6,32 @@
 	<description>
 		[DataTableView] shows a table file, such as a CSV with a million rows, one page at a time. It indexes the file in the background and shows the first page while it does, reads the rows of the current [member page] into one [DataTable] ([method get_table]) and sorts and filters the whole file by scanning one column. The file is not loaded whole: memory use is the page, a list of row ids (4 bytes per row) and, while a scan runs, one sort key per row. A [DataTableGrid] or [DataTableContainer] shows [method get_table] unchanged; the table is refilled when the page changes, so its signals tell the grid.
 		A table is paged when its estimated size as a [DataTable] is above the project setting [member ProjectSettings.filesystem/data_tables/memory_budget_mb] ([method needs_view]). [method DataTableContainer.load_table] checks it for you. Use [DataTableView] yourself for tools and games that handle large data files.
-		[b]Which files:[/b] CSV, JSON, Parquet and binary tables in the rows layout ([method is_pageable]). [method open] returns [constant @GlobalScope.ERR_UNAVAILABLE] for other files.
-		[b]Read-only files:[/b] a CSV, JSON or Parquet file is paged, sorted, filtered and searched, but never edited: its edit methods and [method save] return [constant @GlobalScope.ERR_UNAVAILABLE] with an error message that names the file ([method is_read_only]). A [code].gdtable[/code] file can be edited and saved. To edit a large file of these formats, raise the memory budget, or read it with its [code]Deserializer[/code] and write it with its [code]Serializer[/code].
-		[b]Row ids:[/b] the rows of the file are [code]0[/code] to [code]get_row_count() - 1[/code] when the file is opened; rows inserted later get the next ids. A page row, a sorted or filtered view and an edit are all mapped through the row id ([method get_row_id]). A [method save] renumbers the rows ([method get_generation] counts the saves); [method translate_row_id] gives the new id of an id of an older generation, so an undo history that holds row ids stays valid.
+		[b]Which files:[/b] CSV, TSV, JSON and Parquet ([method is_pageable]). [method open] returns [constant @GlobalScope.ERR_UNAVAILABLE] or [constant @GlobalScope.ERR_FILE_UNRECOGNIZED] for other files.
+		[b]Read-only:[/b] a view pages, sorts, filters and searches a file, it never changes one. To edit a large file, raise the memory budget, or read it with the [code]Deserializer[/code] of its format and write it with the [code]Serializer[/code].
+		[b]Row ids:[/b] the row id of a row is its number in the file, from [code]0[/code]. A page row and a row of a sorted or filtered view are mapped to it with [method get_row_id].
 		[b]Threads:[/b] the indexing and the scans run on a worker thread. Without threads (Web) they run for a few milliseconds per frame, so a scan of a very large file takes seconds of frames and the application stays responsive. The signals and the page table are used on the main thread only.
 		[codeblocks]
 		[gdscript]
 		var view := DataTableView.new()
-		view.open("user://items.gdtable")
+		view.open("user://items.csv")
 		$DataTableGrid.table = view.get_table() # Fills itself, the first page at once.
 		while view.is_loading():
 			await get_tree().process_frame
-		view.page = 3 # Refills the table with rows 3072 to 4095.
+		view.page = 3 # Refills the table with rows 3000 to 3999.
 		view.sort(2, DataTable.SORT_ORDER_DESCENDING)
 		view.filter("sword", -1, false)
-		view.set_cell(5, 1, 42)
-		view.save()
 		[/gdscript]
 		[csharp]
 		var view = new DataTableView();
-		view.Open("user://items.gdtable");
+		view.Open("user://items.csv");
 		GetNode&lt;DataTableGrid&gt;("DataTableGrid").Table = view.GetTable(); // Fills itself, the first page at once.
 		while (view.IsLoading())
 		{
 			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 		}
-		view.Page = 3; // Refills the table with rows 3072 to 4095.
+		view.Page = 3; // Refills the table with rows 3000 to 3999.
 		view.Sort(2, DataTable.SortOrder.Descending);
 		view.Filter("sword");
-		view.SetCell(5, 1, 42);
-		view.Save();
 		[/csharp]
 		[/codeblocks]
 	</description>
@@ -48,31 +44,17 @@
 				Stops a running scan; the view keeps the page, the order and the filter it had before the scan ([method get_sort_column] and [method get_filter_text] report them again). While the file is indexed, this closes the view.
 			</description>
 		</method>
-		<method name="clear_history">
-			<return type="void" />
-			<description>
-				Forgets the row id remaps of the saves. Call it when the undo history that holds row ids is gone.
-			</description>
-		</method>
 		<method name="close">
 			<return type="void" />
 			<description>
-				Closes the file, frees the page and drops the edits that were not saved.
-			</description>
-		</method>
-		<method name="erase_cell">
-			<return type="int" enum="Error" />
-			<param index="0" name="page_row" type="int" />
-			<param index="1" name="column" type="int" />
-			<description>
-				Erases the cell of a row of the page (the cell becomes absent). Returns [constant @GlobalScope.ERR_BUSY] while the file is indexed or scanned and [constant @GlobalScope.ERR_UNAVAILABLE] for a CSV, JSON or Parquet file ([method is_read_only]).
+				Closes the file, and frees the page.
 			</description>
 		</method>
 		<method name="estimate_table_bytes" qualifiers="static">
 			<return type="int" />
 			<param index="0" name="path" type="String" />
 			<description>
-				Returns what the file costs as a [DataTable] in bytes (an estimate from its size and format), or [code]-1[/code] if the file does not exist.
+				Returns what the file costs as a [DataTable] in bytes (an estimate from its size), or [code]-1[/code] if the file does not exist.
 			</description>
 		</method>
 		<method name="filter">
@@ -88,19 +70,13 @@
 			<return type="int" />
 			<param index="0" name="row_id" type="int" />
 			<description>
-				Returns the row of the whole view that has the row id, or [code]-1[/code] if the row is not in the view (removed or filtered out).
+				Returns the row of the whole view that has the row id, or [code]-1[/code] if the row is not in the view (filtered out).
 			</description>
 		</method>
 		<method name="get_filter_text" qualifiers="const">
 			<return type="String" />
 			<description>
 				Returns the text of the last [method filter].
-			</description>
-		</method>
-		<method name="get_generation" qualifiers="const">
-			<return type="int" />
-			<description>
-				Returns the number of saves since the file was opened. Row ids are valid for one generation.
 			</description>
 		</method>
 		<method name="get_memory_budget" qualifiers="static">
@@ -130,7 +106,7 @@
 		<method name="get_row_count" qualifiers="const">
 			<return type="int" />
 			<description>
-				Returns the number of rows of the whole view: the file with the edits, the filter applied. While the file is indexed, these are the rows found so far; the number grows ([signal state_changed]).
+				Returns the number of rows of the whole view, with the filter applied. While the file is indexed, these are the rows found so far; the number grows ([signal state_changed]).
 			</description>
 		</method>
 		<method name="get_row_id" qualifiers="const">
@@ -144,7 +120,7 @@
 			<return type="Dictionary" />
 			<param index="0" name="row_id" type="int" />
 			<description>
-				Returns the cells of a row with the edits applied, keyed by column name, for any row of the view (not only the page). Returns an empty dictionary for an unknown row, or if the file cannot be read.
+				Returns the cells of a row, keyed by column name, for any row of the view (not only the page). Returns an empty dictionary for an unknown row, or if the file cannot be read.
 			</description>
 		</method>
 		<method name="get_sort_column" qualifiers="const">
@@ -168,23 +144,7 @@
 		<method name="get_table" qualifiers="const">
 			<return type="DataTable" />
 			<description>
-				Returns the [DataTable] with the rows of the page. It is one object for the life of the view: a page change, a scan and an edit change its rows, they never replace it. Do not edit it directly; use [method set_cell], [method insert_row] and [method remove_rows].
-			</description>
-		</method>
-		<method name="insert_row">
-			<return type="int" />
-			<param index="0" name="page_row" type="int" />
-			<param index="1" name="values" type="Dictionary" default="{}" />
-			<description>
-				Inserts a row before a row of the page ([code]get_table().get_row_count()[/code] inserts at the end of the page) with the cells of [param values], keyed by column name. Returns the row id of the new row, or [code]-1[/code] on an error. The row is written to the file by [method save], after the row that came before it.
-			</description>
-		</method>
-		<method name="insert_row_at">
-			<return type="int" />
-			<param index="0" name="view_row" type="int" />
-			<param index="1" name="values" type="Dictionary" />
-			<description>
-				Like [method insert_row], at a row of the whole view. An undo history uses it to bring back a removed row that was saved.
+				Returns the [DataTable] with the rows of the page. It is one object for the life of the view: a page change and a scan change its rows, they never replace it. Do not edit it: the next page change drops the edits.
 			</description>
 		</method>
 		<method name="is_loading" qualifiers="const">
@@ -193,23 +153,17 @@
 				Returns [code]true[/code] while the file is indexed or scanned.
 			</description>
 		</method>
-		<method name="is_modified" qualifiers="const">
-			<return type="bool" />
-			<description>
-				Returns [code]true[/code] if there are edits that [method save] has not written.
-			</description>
-		</method>
 		<method name="is_pageable" qualifiers="static">
 			<return type="bool" />
 			<param index="0" name="path" type="String" />
 			<description>
-				Returns [code]true[/code] if a file of this format can be opened as a [DataTableView]: CSV, JSON, Parquet and binary tables in the rows layout.
+				Returns [code]true[/code] if a file of this format can be opened as a [DataTableView]: CSV, TSV, JSON or Parquet.
 			</description>
 		</method>
 		<method name="is_read_only" qualifiers="const">
 			<return type="bool" />
 			<description>
-				Returns [code]true[/code] for a CSV, JSON or Parquet file: [method save] and the edit methods return [constant @GlobalScope.ERR_UNAVAILABLE]. A [code].gdtable[/code] view is editable.
+				Returns [code]true[/code] while a file is open: a view never changes its file.
 			</description>
 		</method>
 		<method name="needs_view" qualifiers="static">
@@ -227,70 +181,12 @@
 				Opens the file and starts indexing it in the background ([constant STATE_INDEXING]). The first page is in [method get_table] as soon as its rows are read, before the file is indexed to its end; [signal state_changed] reports the rows found. Returns [constant @GlobalScope.ERR_UNAVAILABLE] if the format cannot be paged, and the error of the file otherwise.
 			</description>
 		</method>
-		<method name="register_row_alias">
-			<return type="void" />
-			<param index="0" name="row_id" type="int" />
-			<param index="1" name="generation" type="int" />
-			<param index="2" name="new_id" type="int" />
-			<description>
-				Gives a row of an older generation that was removed and saved the id [param new_id] of this generation, after its removal was undone with [method insert_row_at]. [method translate_row_id] then finds it.
-			</description>
-		</method>
-		<method name="remove_rows">
-			<return type="PackedInt32Array" />
-			<param index="0" name="page_rows" type="PackedInt32Array" />
-			<description>
-				Removes rows of the page from the view and returns their row ids. The rows leave the file with [method save]. [method restore_rows] brings them back.
-			</description>
-		</method>
-		<method name="restore_rows">
-			<return type="int" enum="Error" />
-			<param index="0" name="row_ids" type="PackedInt32Array" />
-			<param index="1" name="view_rows" type="PackedInt32Array" />
-			<description>
-				Gives rows removed with [method remove_rows] back, [param row_ids] at the rows of the whole view in [param view_rows] (ascending).
-			</description>
-		</method>
-		<method name="save">
-			<return type="int" enum="Error" />
-			<description>
-				Writes the file with the edits: the rows are streamed through the writer of the format into a temporary file next to it, which then replaces the file. On an error the file stays as it was. The view then indexes the new file; the edits are gone and the row ids are renumbered ([method get_generation] grows by one). The sort and the filter stay: they are applied to the new file, so the view is [constant STATE_SCANNING] after the indexing. The temporary file is hidden (its name starts with a dot). Returns [constant @GlobalScope.ERR_BUSY] while the file is indexed or scanned.
-				[b]Note:[/b] This call writes the file on the calling thread. Call it from a thread on large files. On the Web the file must be in [code]user://[/code].
-			</description>
-		</method>
-		<method name="set_cell">
-			<return type="int" enum="Error" />
-			<param index="0" name="page_row" type="int" />
-			<param index="1" name="column" type="int" />
-			<param index="2" name="value" type="Variant" />
-			<description>
-				Sets a cell of a row of the page. The edit is kept until [method save]. The order of the rows does not change until the next [method sort]. Returns [constant @GlobalScope.ERR_BUSY] while the file is indexed or scanned.
-			</description>
-		</method>
-		<method name="set_row_cell">
-			<return type="int" enum="Error" />
-			<param index="0" name="row_id" type="int" />
-			<param index="1" name="column" type="int" />
-			<param index="2" name="value" type="Variant" />
-			<param index="3" name="present" type="bool" default="true" />
-			<description>
-				Like [method set_cell] and [method erase_cell] ([param present] [code]false[/code]) for a row id: any row of the view, on the page or not. An undo history uses it.
-			</description>
-		</method>
 		<method name="sort">
 			<return type="int" enum="Error" />
 			<param index="0" name="column" type="int" />
 			<param index="1" name="order" type="int" enum="DataTable.SortOrder" default="0" />
 			<description>
 				Sorts the whole view by a column, like [method DataTable.get_sorted_rows]: absent cells last, equal values in the order of the file, strings by code point. [param column] [code]-1[/code] restores the order of the file. This scans the file in the background (a sort filters too, when [method filter] is set) and goes to the first page when the scan ends ([signal state_changed]). A new call stops a running scan. Returns [constant @GlobalScope.ERR_BUSY] while the file is indexed.
-			</description>
-		</method>
-		<method name="translate_row_id" qualifiers="const">
-			<return type="int" />
-			<param index="0" name="row_id" type="int" />
-			<param index="1" name="generation" type="int" />
-			<description>
-				Returns the row id that a row id of [param generation] has now, or [code]-1[/code] if the row is not in the file (it was removed and saved).
 			</description>
 		</method>
 	</methods>
@@ -321,16 +217,16 @@
 			No file is open.
 		</constant>
 		<constant name="STATE_INDEXING" value="1" enum="State">
-			The file is read once to count its rows. The pages found so far can be shown; [method sort], [method filter] and edits return [constant @GlobalScope.ERR_BUSY].
+			The file is read once to count its rows. The pages found so far can be shown; [method sort] and [method filter] return [constant @GlobalScope.ERR_BUSY].
 		</constant>
 		<constant name="STATE_READY" value="2" enum="State">
-			The page table holds the rows of the page. Pages, edits, [method sort] and [method filter] work.
+			The page table holds the rows of the page. Pages, [method sort] and [method filter] work.
 		</constant>
 		<constant name="STATE_SCANNING" value="3" enum="State">
-			A [method sort] or [method filter] reads the file. The page table shows the rows of the previous view until the scan ends; edits return [constant @GlobalScope.ERR_BUSY].
+			A [method sort] or [method filter] reads the file. The page table shows the rows of the previous view until the scan ends.
 		</constant>
 		<constant name="STATE_ERROR" value="4" enum="State">
-			The indexing failed (a broken row, a [code]null[/code] or another value that is no object between the rows of a JSON file, a file that ends in the middle of a row, a read error). The rows read before stay in [method get_table] and can be paged. The view takes no sort, filter, edit or save; call [method close].
+			The indexing failed (a broken row, a [code]null[/code] or another value that is no object between the rows of a JSON file, a file that ends in the middle of a row, a read error). The rows read before stay in [method get_table] and can be paged. The view takes no sort or filter; call [method close].
 		</constant>
 		<constant name="FILTER_ALL_COLUMNS" value="-1">
 			The column of [method filter] that searches every column.

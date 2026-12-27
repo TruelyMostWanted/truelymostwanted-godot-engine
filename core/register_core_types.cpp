@@ -155,8 +155,7 @@ static Ref<ResourceFormatLoaderTextData> resource_loader_text_file;
 static Ref<ResourceFormatSaverTextData> resource_saver_text_file;
 static Ref<ResourceFormatLoaderPck> resource_loader_pck;
 static Ref<ResourceFormatSaverPck> resource_saver_pck;
-static Ref<ResourceFormatLoaderDataTable> resource_loader_data_table;
-static Ref<ResourceFormatSaverDataTable> resource_saver_data_table;
+static Ref<ResourceFormatLoaderRemovedDataTable> resource_loader_removed_data_table;
 static DataMapper *_data_mapper = nullptr;
 
 static CoreBind::ResourceLoader *_resource_loader = nullptr;
@@ -354,11 +353,9 @@ void register_core_types() {
 	resource_saver_pck.instantiate();
 	ResourceSaver::add_resource_format_saver(resource_saver_pck);
 
-	// `.gdtable` files (the binary table format) as `DataTable` resources.
-	resource_loader_data_table.instantiate();
-	ResourceLoader::add_resource_format_loader(resource_loader_data_table);
-	resource_saver_data_table.instantiate();
-	ResourceSaver::add_resource_format_saver(resource_saver_data_table);
+	// `.gdtable` files (removed, #915): the loader says how to convert them.
+	resource_loader_removed_data_table.instantiate();
+	ResourceLoader::add_resource_format_loader(resource_loader_removed_data_table);
 
 	GDREGISTER_CLASS(MainLoop);
 	GDREGISTER_CLASS(Translation);
@@ -727,10 +724,8 @@ void unregister_core_types() {
 	resource_loader_pck.unref();
 	ResourceSaver::remove_resource_format_saver(resource_saver_pck);
 	resource_saver_pck.unref();
-	ResourceLoader::remove_resource_format_loader(resource_loader_data_table);
-	resource_loader_data_table.unref();
-	ResourceSaver::remove_resource_format_saver(resource_saver_data_table);
-	resource_saver_data_table.unref();
+	ResourceLoader::remove_resource_format_loader(resource_loader_removed_data_table);
+	resource_loader_removed_data_table.unref();
 
 	if constexpr (GD_IS_CLASS_ENABLED(JSON)) {
 		ResourceSaver::remove_resource_format_saver(resource_saver_json);

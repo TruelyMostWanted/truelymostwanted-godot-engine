@@ -55,14 +55,12 @@ public:
 	virtual void add_row() = 0;
 	// A cell of the current row. Text formats pass the cell text; the sink converts it to the column type.
 	virtual void set_cell(int p_column, const Variant &p_value) = 0;
-	// Typed cells of the current row (binary): same as set_cell() with the value, but a sink may store them without a Variant.
+	// Typed cells of the current row: same as set_cell() with the value, but a sink may store them without a Variant.
 	// `set_text()` takes UTF-8 bytes that are valid until it returns. A sink that does not override them gets set_cell().
 	virtual void set_int(int p_column, int64_t p_value) { set_cell(p_column, p_value); }
 	virtual void set_float(int p_column, double p_value) { set_cell(p_column, p_value); }
 	virtual void set_bool(int p_column, bool p_value) { set_cell(p_column, p_value); }
 	virtual void set_text(int p_column, const char *p_utf8, uint32_t p_length) { set_cell(p_column, String::utf8(p_utf8, p_length)); }
-	// The number of rows that follow, when the file tells it before the rows: storage can be reserved once.
-	virtual void reserve_rows(int64_t p_rows) {}
 	virtual ~DataTableRowSink() {}
 };
 
@@ -73,13 +71,8 @@ struct DataTableCodecContext {
 	// The element of one row (XML).
 	StringName row_name;
 	// The key column (DataTable.key_column): keyed formats write its values as the keys of a dictionary of records, at any
-	// position; readers set it to `Key` (KEY_COLUMN) when they read such a dictionary, binary and SQLite to the stored name.
+	// position; readers set it to `Key` (KEY_COLUMN) when they read such a dictionary, SQLite to the stored name.
 	StringName key_column;
-	// Writing `.gdtable`: the cells column by column instead of row by row. Readers take it from the file header.
-	bool column_major = false;
-	// The columns the caller expects, in order (a schema): column name to Variant.Type.
-	// Layouts without a header read them (binary RAW).
-	Dictionary expected_columns;
 	String error;
 	// Readers set it when they changed or dropped something of the file; DataTable prints it after reading.
 	String warning;
@@ -128,17 +121,6 @@ public:
 
 // Opens a cursor on the file (memnew, the caller memdeletes it); null with `r_context.error` set on failure.
 typedef DataTableRowCursor *(*DataTableRowCursorOpen)(const String &p_path, DataTableCodecContext &r_context);
-
-// The whole-file reader and writer of a DataTable file format: only .gdtable has one (DataTable::register_codec()).
-struct DataTableCodec {
-	// Recognized extensions, comma separated, the first is the default ("csv,tsv").
-	const char *extensions = nullptr;
-
-	Error (*read_bytes)(const PackedByteArray &p_bytes, DataTableCodecContext &r_context, DataTableRowSink &r_sink) = nullptr;
-	Error (*write_bytes)(const DataTableRowSource &p_source, DataTableCodecContext &r_context, PackedByteArray &r_bytes) = nullptr;
-	Error (*read_file)(const String &p_path, DataTableCodecContext &r_context, DataTableRowSink &r_sink) = nullptr;
-	Error (*write_file)(const DataTableRowSource &p_source, DataTableCodecContext &r_context, const String &p_path) = nullptr;
-};
 
 // Shared rules of the nested formats (JSON, YAML, TOML): a list of records, or a dictionary of records keyed by `Key`.
 namespace DataTableRecords {

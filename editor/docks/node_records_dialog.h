@@ -61,9 +61,8 @@ public:
 	static Ref<PropertySelection> make_selection(const PackedStringArray &p_filter);
 
 	// The changes the rows of a table make on the nodes below `p_root` (NodeRecords::plan_apply()), without making them.
-	// ERR_FILE_CANT_READ for a file that does not load; the message of a failed mapping goes to `r_message`.
+	// The message of a failed mapping goes to `r_message`.
 	static Error plan_apply_table(Node *p_root, const Ref<DataTable> &p_table, Vector<NodeRecords::Change> &r_changes, String *r_message = nullptr);
-	static Error plan_apply_file(Node *p_root, const String &p_path, Vector<NodeRecords::Change> &r_changes, String *r_message = nullptr);
 	// Adds the changes to the open action of an EditorUndoRedoManager or an UndoRedo; commit it with execute.
 	template <typename T>
 	static void add_apply_changes(const Vector<NodeRecords::Change> &p_changes, T *p_undo_redo) {

@@ -62,7 +62,6 @@ TEST_CASE("[SceneTree][DataSyntaxHighlighter] each format has a highlighter, for
 #ifdef MODULE_TOML_ENABLED
 	CHECK(DataSyntaxHighlighter::create(DataTable::FORMAT_TOML).is_valid());
 #endif // MODULE_TOML_ENABLED
-	CHECK(DataSyntaxHighlighter::create(DataTable::FORMAT_BINARY).is_null());
 	CHECK(DataSyntaxHighlighter::create(DataTable::FORMAT_SQLITE).is_null());
 }
 

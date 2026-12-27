@@ -108,17 +108,17 @@ struct DataTableRowBatch {
 	int rows = 0;
 };
 
-// Reads a table file row by row. BINARY, CSV, SQLite and Parquet stream from the file (memory bounded by a row and the read
-// buffer); the other formats are parsed once and iterated. Not a Resource.
+// Reads a table file row by row. CSV, JSON, SQLite and Parquet stream from the file (memory bounded by a row and the read
+// buffer); a JSON file with an object at the top is parsed once and iterated. Not a Resource.
 class DataTableReader : public RefCounted {
 	GDCLASS(DataTableReader, RefCounted);
 
-	// The row source behind the reader: a row cursor (DataTable::register_row_cursor()) or the whole table.
+	// The row source behind the reader: a row cursor (DataTable::register_row_cursor()).
 	DataTableRowCursor *cursor = nullptr;
 	DataTableCodecContext context;
 	String path;
 	Ref<DataLayout> layout;
-	// The conversion of the read cells (the codec flags, like DataTable::load()).
+	// The conversion of the read cells (the flags of the cursor).
 	bool text_cells = false;
 	bool float_numbers = false;
 	bool warnings_enabled = true;
@@ -194,7 +194,7 @@ public:
 	TypedArray<DataLayoutColumn> get_columns() const;
 	// The column of the row keys (DataTable.key_column) the file declares, or an empty name.
 	StringName get_key_column() const { return context.key_column; }
-	// -1 if the file does not tell before its end (a streamed .gdtable).
+	// -1 if the file does not tell before its end (a CSV or JSON file).
 	int64_t get_row_count() const;
 	int64_t get_row_index() const { return row_index; }
 
@@ -202,7 +202,7 @@ public:
 	// are in the order of get_columns(); `r_present` is 0 for a cell the row does not have. Valid until the next read.
 	Error read_row_cells(const LocalVector<Variant> *&r_cells, const LocalVector<uint8_t> *&r_present);
 
-	// The bytes of the file read so far, -1 if the format does not tell (parsed once, binary, SQLite).
+	// The bytes of the file read so far, -1 if the format does not tell (parsed once, SQLite).
 	int64_t get_byte_position() const;
 	// The wider of two cell types: INT and FLOAT give FLOAT, a number or bool and STRING give STRING, others NIL.
 	// VARIANT_MAX stands for "no cell yet".

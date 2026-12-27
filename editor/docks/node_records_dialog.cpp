@@ -201,13 +201,3 @@ Error NodeRecordsDialog::plan_apply_table(Node *p_root, const Ref<DataTable> &p_
 	}
 	return OK;
 }
-
-Error NodeRecordsDialog::plan_apply_file(Node *p_root, const String &p_path, Vector<NodeRecords::Change> &r_changes, String *r_message) {
-	r_changes.clear();
-	Ref<DataTable> table;
-	table.instantiate();
-	if (table->load(p_path) != OK) {
-		return ERR_FILE_CANT_READ;
-	}
-	return plan_apply_table(p_root, table, r_changes, r_message);
-}

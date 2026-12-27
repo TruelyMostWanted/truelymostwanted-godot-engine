@@ -200,16 +200,6 @@ TEST_CASE("[SceneTree][Editor][NodeRecordsDialog] Apply of a table without chang
 	memdelete(root);
 }
 
-TEST_CASE("[SceneTree][Editor][NodeRecordsDialog] Apply reports a file that does not load") {
-	Node *root = make_apply_tree();
-	Vector<NodeRecords::Change> changes;
-	ERR_PRINT_OFF;
-	CHECK(NodeRecordsDialog::plan_apply_file(root, OS::get_singleton()->get_cache_path().path_join("node_records_dialog_missing.csv"), changes) == ERR_FILE_CANT_READ);
-	ERR_PRINT_ON;
-	CHECK(changes.is_empty());
-	memdelete(root);
-}
-
 TEST_CASE("[SceneTree][Editor][NodeRecordsDialog] Apply takes a typed cell of a binary or SQLite table") {
 	Node *root = make_apply_tree();
 	Node2D *a = Object::cast_to<Node2D>(root->get_node(NodePath("A")));
