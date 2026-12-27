@@ -87,7 +87,7 @@ Pushes and merges into other branches start nothing.
 1. `FEATURE_BATCH_SIZE` features are merged into `truely-godot-engine` (8 in this repository).
 2. Is a build of the stage due ([`AGENTS.md`](../AGENTS.md), Stages of a version)? Then the development pipeline starts at once. `dev-pipeline.py` waits, prints one line per red job and downloads the builds.
 3. Meanwhile the next features are built locally. Nobody waits for the pipeline.
-4. **A red job is a mistake** of the feature that caused it: an observation on its pull request, no issue. A small pull request from `<nn>-bugfix-<name>` repairs it before the next batch. The repair keeps the Dev number; `dev-pipeline.py` still counts it up. A macOS or iOS job without a runner is `NOT TESTED`, not red.
+4. **A red job is a mistake** of the feature that caused it: an observation on its pull request, no issue. A small pull request from `<nn>-bugfix-<name>` repairs it before the next batch. The repair keeps the Dev number: `python truely/dev-pipeline.py --repair --out <folder>`. A macOS or iOS job without a runner is `NOT TESTED`, not red.
 
 - **Why eight:** a run without a cache takes about as long as the slowest job (99 min on 2026-12-18) plus the wait for macOS runners. Eight features take longer to build than that, so runs do not pile up, and a red job has at most eight suspects. More than 10 make the search long, fewer than 3 let the runs wait for each other.
 - **One run shows all errors:** a red job or check stops no other. Fix all of them together.

@@ -3,13 +3,15 @@
 
 Usage:
   python truely/dev-pipeline.py --out ../truely-dev-builds         start on truely-godot-engine, wait, download
+  python truely/dev-pipeline.py --repair --out <folder>            again after the repair of a red run: same number
   python truely/dev-pipeline.py --dry-run                          only print the name of the next run
   python truely/dev-pipeline.py --run <id> --out <folder>          wait for a run that exists already, download
   python truely/dev-pipeline.py --ref <branch> --features 921 --feature-tests "*[EventServer]*"
                                                                    small run of one feature, nothing to download
 
 The name of a run says what it tests: Truely0.4.0-Dev1 (#123 #193). The version is truely/version.txt of the branch, the
-number counts the runs of that version (red ones too), the issues are those merged since the last development run.
+number is the highest one of that version + 1, the issues are those merged since the last development run. With --repair
+the number of the last run stays, its issues and the repairs are in the name; a green run was handed out and refuses it.
 Prints the link, one line per red job as soon as it is red, and one last line. A red job does not stop the others, so
 wait for the last line before you fix. The builds of the green jobs are downloaded after a red run or a timeout too.
 GitHub cancels a job that gets no runner for 15 minutes. In a development run such a macOS or iOS job is NOT TESTED,
@@ -107,7 +109,7 @@ def version_in_work(head: str) -> str:
     return version
 
 
-def next_name(repo: str, ref: str, issues: list[int], feature_tests: str) -> str:
+def next_name(repo: str, ref: str, issues: list[int], feature_tests: str, repair: bool) -> str:
     run_tool("git", "fetch", "--quiet", "--tags", "origin", ref)
     head = run_tool("git", "rev-parse", "FETCH_HEAD").strip()
     version = version_in_work(head)
@@ -117,6 +119,16 @@ def next_name(repo: str, ref: str, issues: list[int], feature_tests: str) -> str
         return f"Truely{version}-Tests ({' '.join(f'#{n}' for n in issues)} {feature_tests})"
     runs = [(run_id, match, commit) for run_id, name, commit in list_runs(repo) if (match := DEV_NAME.match(name))]
     number = max((int(match[2]) for _, match, _ in runs if match[1] == version), default=0) + 1
+    if repair:
+        number -= 1
+        same = [run for run in runs if run[1][1] == version and int(run[1][2]) == number]
+        if not same:
+            raise PipelineError(f"--repair: {version} has no development run yet.")
+        last = gh_json("run", "view", str(max(run[0] for run in same)), "-R", repo, "--json", "status,conclusion")
+        if last["status"] != "completed" or last["conclusion"] == "success":
+            state = "green" if last["status"] == "completed" else "not finished"
+            raise PipelineError(f"--repair: Truely{version}-Dev{number} is {state}, only a red run is repaired.")
+        runs = [run for run in runs if run not in same]  # The name tells everything since the number before.
     if not issues:
         tested = [commit for _, _, commit in sorted(runs, key=lambda run: run[0]) if is_ancestor(commit, head)]
         tags = ("--match", "truely-[0-9]*-godot*", "--match", "truely-v*")
@@ -212,13 +224,15 @@ def download(
     match = DEV_NAME.match(name)
     prefix = f"{match[0]}_" if match else ""
     folder = out / (match[0] if match else f"run-{run_id}")
-    if folder.exists() and read_marker(folder) != run_id:
+    # The red run before a repair has the same name: its folder goes as soon as this run has a build.
+    replaced = 0 < read_marker(folder) < run_id
+    if folder.exists() and read_marker(folder) != run_id and not replaced:
         raise PipelineError(f"{folder} belongs to something else. Move it away.")
     complete = True
     loaded = 0
     for build in builds:
         target = folder / (prefix + build)
-        if target.exists():
+        if target.exists() and not replaced:
             loaded += 1
         elif target.name not in there:
             if any(build.split("-")[0] in job.casefold() for job in not_tested):
@@ -227,6 +241,11 @@ def download(
             print(f"MISSING {target.name}: this run has no such build")
             complete = False
         else:
+            if replaced:
+                shutil.rmtree(folder, ignore_errors=True)
+                if folder.exists():
+                    raise PipelineError(f"{folder} of the red run is in use. Close its programs, then use --run.")
+                replaced = False
             folder.mkdir(parents=True, exist_ok=True)
             marker = {"run": run_id, "name": name, "commit": commit}
             (folder / MARKER).write_text(json.dumps(marker, indent=1), encoding="utf-8")
@@ -263,6 +282,7 @@ def main() -> int:
     parser.add_argument("--ref", default="truely-godot-engine", help="branch to test, must be pushed")
     parser.add_argument("--features", nargs="+", type=int, default=[], metavar="N", help="issue numbers for the name")
     parser.add_argument("--feature-tests", default="", metavar="FILTER", help="small run, only these unit tests")
+    parser.add_argument("--repair", action="store_true", help="after the repair of a red run: keep its number")
     parser.add_argument("--dry-run", action="store_true", help="print the name of the run, start nothing")
     parser.add_argument("--run", type=int, help="do not start a run, wait for this one")
     parser.add_argument("--out", type=Path, help="folder for the builds, outside of every repository")
@@ -275,6 +295,8 @@ def main() -> int:
     out = args.out.resolve() if args.out else None
     if out and in_repository(out):
         parser.error(f"--out {out} is inside a repository")
+    if args.repair and (args.run or args.feature_tests):
+        parser.error("--repair starts a development run, not with --run or --feature-tests")
     if args.keep < 1:
         parser.error("--keep must be at least 1")
     if not (out or args.feature_tests or args.run or args.dry_run):
@@ -282,7 +304,7 @@ def main() -> int:
     try:
         run_id = args.run
         if not run_id:
-            name = next_name(args.repo, args.ref, args.features, args.feature_tests)
+            name = next_name(args.repo, args.ref, args.features, args.feature_tests, args.repair)
             if args.dry_run:
                 print(name)
                 return 0
@@ -302,7 +324,7 @@ def main() -> int:
         print(f"TIMEOUT: no result after {args.hours} hours, {red} red jobs so far. Go on with --run {run_id}.")
         return 2
     if conclusion != "success":
-        print(f"RED: {conclusion}, {red} red jobs. Repair each one with a small pull request before the next batch.")
+        print(f"RED: {conclusion}, {red} red jobs. Repair each one with a small pull request, then --repair.")
         return 1
     untested = f", {len(not_tested)} jobs not tested" if not_tested else ""
     print(f"GREEN{untested}" if complete else f"GREEN{untested}, but not every build was downloaded")
