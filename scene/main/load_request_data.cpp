@@ -422,7 +422,7 @@ void DataRequests::_run_task(void *p_run) {
 }
 
 void DataRequests::_post(Run *p_run) {
-	if (!use_worker && !draining) {
+	if (!use_worker.is_set() && !draining) {
 		if (!p_run->queued) {
 			p_run->queued = true;
 			LoadRequest::_queue_build(p_run->request);
@@ -433,7 +433,7 @@ void DataRequests::_post(Run *p_run) {
 		MutexLock lock(mutex);
 		p_run->working = true;
 	}
-	if (use_worker) {
+	if (use_worker.is_set()) {
 		p_run->task_id = WorkerThreadPool::get_singleton()->add_native_task(&DataRequests::_run_task, p_run, false, "LoadRequest data file");
 	} else {
 		_run_task(p_run);
@@ -487,7 +487,7 @@ void DataRequests::_read_step(Run *p_run) {
 	}
 	DataBlock block;
 	bool last = false;
-	if (!_check(p_run, p_run->format->read_block(job, use_worker ? BLOCK_SIZE : BLOCK_SIZE_NO_THREADS, block, last))) {
+	if (!_check(p_run, p_run->format->read_block(job, use_worker.is_set() ? BLOCK_SIZE : BLOCK_SIZE_NO_THREADS, block, last))) {
 		return;
 	}
 	if (p_run->build_on_worker) {
@@ -557,7 +557,7 @@ bool DataRequests::_build_records(Run *p_run, uint64_t p_left_usec) {
 			return false;
 		}
 		if (!found) {
-			if (use_worker) {
+			if (use_worker.is_set()) {
 				return false; // The flush after the next block goes on.
 			}
 			_step(p_run);
@@ -675,8 +675,8 @@ bool DataRequests::_advance(Run *p_run) {
 			p_run->phase = Run::REPLACING;
 		}
 		if (!p_run->write) {
-			post = use_worker && !p_run->read_all && job.waiting.size() < 2;
-			build_now = !use_worker || p_run->read_all || !job.waiting.is_empty();
+			post = use_worker.is_set() && !p_run->read_all && job.waiting.size() < 2;
+			build_now = !use_worker.is_set() || p_run->read_all || !job.waiting.is_empty();
 		}
 	}
 	if (build_now && !p_run->queued) {
