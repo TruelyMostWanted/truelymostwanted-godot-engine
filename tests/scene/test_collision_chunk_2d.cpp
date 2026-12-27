@@ -2034,6 +2034,36 @@ TEST_CASE("[SceneTree][CollisionChunk2D] REQ-15: A painted wall that moved is on
 	CHECK(baked_calls == 1);
 }
 
+TEST_CASE("[SceneTree][CollisionChunk2D] A painted wall that slid out of the area stays solid after bake()") {
+	if (!_has_physics()) {
+		return;
+	}
+
+	PaintedLevel test;
+	test.wall->set_position(Vector2(0, 300));
+	SUBCASE("Some time before") {
+		_flush();
+		CHECK(test.hit(Vector2(1, 301)) == test.wall);
+	}
+	SUBCASE("Right before, so the build comes before the wall reports its new place") {
+		test.chunk->bake();
+		MessageQueue::get_singleton()->flush();
+	}
+	for (int i = 0; i < 2; i++) {
+		test.chunk->bake();
+		_flush();
+		CHECK(test.hit(Vector2(1, 301)) == test.wall);
+		CHECK(test.hit(Vector2(1, 1)) == nullptr);
+	}
+
+	test.wall->set_position(Vector2(0, 50));
+	_flush();
+	CHECK(test.hit(Vector2(1, 51)) == test.wall);
+	test.chunk->bake();
+	_flush();
+	CHECK_MESSAGE(test.hit(Vector2(1, 51)) == test.chunk, "Back in the area it is merged again.");
+}
+
 static TypedArray<StringName> _make_groups(const Vector<String> &p_names) {
 	TypedArray<StringName> groups;
 	for (const String &name : p_names) {

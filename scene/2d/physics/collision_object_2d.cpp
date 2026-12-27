@@ -31,8 +31,10 @@
 #include "collision_object_2d.h"
 
 #include "core/object/class_db.h"
+#include "scene/main/scene_tree.h"
 #include "scene/resources/world_2d.h"
 #include "servers/physics_2d/physics_server_2d.h"
+#include "servers/rendering/rendering_server.h"
 
 void CollisionObject2D::_notification(int p_what) {
 	switch (p_what) {
@@ -641,6 +643,25 @@ void CollisionObject2D::set_chunk_shapes(const Vector<Ref<Shape2D>> &p_shapes) {
 		}
 	}
 	chunk_hook = hook;
+	_draw_chunk_shapes(p_shapes);
+}
+
+// No shape node draws them. The item follows the body by itself.
+void CollisionObject2D::_draw_chunk_shapes(const Vector<Ref<Shape2D>> &p_shapes) {
+	RenderingServer *rs = RenderingServer::get_singleton();
+	if (chunk_debug_item.is_valid()) {
+		rs->free_rid(chunk_debug_item);
+		chunk_debug_item = RID();
+	}
+	if (p_shapes.is_empty() || !is_inside_tree() || !PhysicsServer2D::get_singleton()->debug_is_enabled()) {
+		return;
+	}
+	chunk_debug_item = rs->canvas_item_create();
+	rs->canvas_item_set_parent(chunk_debug_item, get_canvas_item());
+	rs->canvas_item_set_z_index(chunk_debug_item, RSE::CANVAS_ITEM_Z_MAX - 1);
+	for (const Ref<Shape2D> &shape : p_shapes) {
+		shape->draw(chunk_debug_item, get_tree()->get_debug_collisions_color());
+	}
 }
 
 void CollisionObject2D::notify_chunk(ChunkChange p_change) {
@@ -834,6 +855,9 @@ CollisionObject2D::CollisionObject2D() {
 }
 
 CollisionObject2D::~CollisionObject2D() {
+	if (chunk_debug_item.is_valid()) {
+		RenderingServer::get_singleton()->free_rid(chunk_debug_item);
+	}
 	ERR_FAIL_NULL(PhysicsServer2D::get_singleton());
 	PhysicsServer2D::get_singleton()->free_rid(rid);
 }

@@ -86,8 +86,10 @@ private:
 	Callable chunk_hook; // Set while a chunk replaces the shapes of this object, or follows its painted outline.
 	bool chunk_rests = false; // The hook lets the shapes rest.
 	uint32_t chunk_shape_owner = UINT32_MAX; // Holds the shapes of the painted outline.
+	RID chunk_debug_item; // Shows them for "Visible Collision Shapes", above the painted polygon.
 	Transform2D chunk_transform; // The last global transform the hook knows about.
 
+	void _draw_chunk_shapes(const Vector<Ref<Shape2D>> &p_shapes);
 	void _apply_disabled();
 	void _apply_enabled();
 

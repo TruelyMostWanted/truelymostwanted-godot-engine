@@ -178,6 +178,7 @@ private:
 	static void _release_body(StaticBody2D *p_body);
 	static void _release_late_body(ObjectID p_body);
 	void _release_changed_body(StaticBody2D *p_body);
+	bool _is_outside(const StaticBody2D *p_body) const;
 	void _queue_painted_update();
 	void _deferred_painted_update();
 	void _update_painted_walls();

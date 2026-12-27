@@ -1188,6 +1188,12 @@ void CollisionChunk2D::_release_changed_body(StaticBody2D *p_body) {
 	}
 }
 
+// Of the area, after a full build looked at all walls. A chunk that does not merge painted walls has no outside for them.
+bool CollisionChunk2D::_is_outside(const StaticBody2D *p_body) const {
+	const ObjectID id = p_body->get_instance_id();
+	return enabled && painted_baked && !_is_area_empty() && p_body->is_inside_tree() && get_parent() && get_parent()->is_ancestor_of(p_body) && !merged.has(id) && !skipped.has(id);
+}
+
 void CollisionChunk2D::_queue_painted_update() {
 	if (!is_painted_update_queued) {
 		is_painted_update_queued = true;
@@ -1458,13 +1464,17 @@ void CollisionChunk2D::_build_all() {
 	}
 	for (const KeyValue<ObjectID, MergedWall> &E : old_merged) {
 		StaticBody2D *body = merged.has(E.key) ? nullptr : ObjectDB::get_instance<StaticBody2D>(E.key);
-		if (body) {
+		if (body && _is_outside(body) && !_is_in_place(body, E.value.place)) {
+			_release_changed_body(body); // It moved out right before this build.
+		} else if (body) {
 			_release_body(body);
 		}
 	}
 	for (const KeyValue<ObjectID, PaintedWall> &E : old_painted) {
 		StaticBody2D *body = merged.has(E.key) ? nullptr : ObjectDB::get_instance<StaticBody2D>(E.key);
-		if (body) {
+		if (body && _is_outside(body)) {
+			painted_walls.insert(E.key, E.value); // It slid out of the area and keeps its own collider.
+		} else if (body) {
 			_release_body(body);
 		}
 	}
