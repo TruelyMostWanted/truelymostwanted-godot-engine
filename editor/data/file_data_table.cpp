@@ -1329,7 +1329,7 @@ bool FileDataTable::_patch_cells(const Variant &p_data, const PackedInt32Array &
 }
 
 // One new row behind the unchanged rows of a JSON list is put behind the last one. Writing the whole list for each new row took
-// most of its time in a file of 10,000 rows, and lost the spelling of the others (#895). False: not applicable.
+// about half of its time in a file of 10,000 rows, and lost the spelling of the others (#895). False: not applicable.
 bool FileDataTable::_append_row(const Variant &p_data, const PackedInt32Array &p_origin) {
 	const Variant old_data = _container_of(tree, path);
 	if (format->get_format_name() != "JSON" || p_data.get_type() != Variant::ARRAY || old_data.get_type() != Variant::ARRAY) {
