@@ -135,7 +135,7 @@ For every singleton the C# generator creates two types (`modules/mono/editor/bin
   - Issue #1 -> `01-feature-resource-paths-retrieval`
   - Issue #3 -> `03-feature-path-prefix-server`
   - Issue #123 -> `123-feature-...`
-  - `<kind>` follows the issue type, for example `feature`, `bug`, `bugfix`, `files`. A task of a feature has no branch of its own.
+  - `<kind>` follows the issue type, for example `feature`, `bugfix`, `files`. A task of a feature has no branch of its own.
 - The test project folder and the wiki guide are named after the topic, not the branch. Example: guide `Path-Prefixes`, folder `res://path-prefixes/` (Example + Test, see `FEATURE-WORKFLOW.md` 4.5).
 - Feature branches start from `truely-godot-engine`. A feature branch is never deleted (`FEATURE-WORKFLOW.md` 2.5).
 - PR branches for contributions to Godot start from `master` (see `README.md`).
@@ -151,16 +151,12 @@ Every piece of work has an issue. The plan of a feature stands in its FEATURE is
 
 | Type | Title starts with | Form | Label | Child of |
 |---|---|---|---|---|
-| TRACKER | `⏱️` | `tracker.yml` | `type: tracker`, `flag: tracker` | - |
-| EPIC | `🧩` | `epic.yml` | `type: epic` | tracker |
-| SPECS | `📐` | `specs.yml` | `type: specs` | tracker |
-| FEATURE | `✨` | `feature.yml` | `type: feature` | tracker or epic |
-| ENHANCEMENT | `📈` | `enhancement.yml` | `type: enhancement` | tracker |
-| BUGFIX | `❌` | `bugfix.yml` | `type: bugfix` | none: it belongs to no feature |
-| BUGFIX | `❌` | `bug.yml` | `task: bugfix` | feature |
-| REFACTOR | `♻️` | `refactor.yml` | `type: refactor` | tracker |
+| EPIC | `🧩` | `epic.yml` | `type: epic` | - |
+| FEATURE | `✨` | `feature.yml` | `type: feature` | epic or none |
+| ENHANCEMENT | `📈` | `enhancement.yml` | `type: enhancement` | - |
+| BUGFIX | `❌` | `bugfix.yml` | `type: bugfix` | none: only a mistake in a released version |
+| REFACTOR | `♻️` | `refactor.yml` | `type: refactor` | - |
 | PERFORMANCE | `⚡` | `optimize.yml`, `performance.yml` | `type: performance` | feature |
-| PROOF | `✏️` | `proof.yml` | `type: proof` | tracker |
 | MOCKUP | `🖼️` | `mockup.yml` | `plan: mockup` | feature |
 | DOCS | `📄` | `docs.yml` | `plan: docs` | feature |
 | CODE | `💻` | `code.yml` | `task: code` | feature |
@@ -168,15 +164,14 @@ Every piece of work has an issue. The plan of a feature stands in its FEATURE is
 | ART | `🎨` | `asset.yml` | `task: art` | feature |
 | AUDIO | `🔊` | `audio.yml` | `task: audio` | feature |
 | FILES | `📦` | `files.yml` | `task: files` | feature |
-| REVIEW CODE | `🔍` | `review-code.yml` | `task: review` | feature |
-| PLAYTEST | `🎮` | `playtest.yml` | `task: playtest` | feature |
 
+- **PLAYTEST 🎮, REVIEW 🔍 and OBSERVATIONS 👀** are comments of a pull request, not issues (3.3).
 - **RESEARCH ✒️ and DECISIONS ❓** are comments of the FEATURE, not issues. They are filled in place. RESEARCH says what exists and what is missing. DECISIONS has one row per question to the person, rows are only added.
 - **The FEATURE** holds the whole picture in one text: problem, proposal and acceptance. No code, no class name.
 - **DOCS** is the contract: classes, enums, properties, methods, signals and the titles of the guides. **MOCKUP** is the look, only with a user interface.
 - **Approval:** the person sets DOCS and MOCKUP to `Done`. `Done` on DOCS approves the text of the FEATURE too.
 - **The data and the names** stand in DOCS, then on the class pages of the wiki. **The files** stand in a task once it is done (3.5). There are no issues for them.
-- **A refactoring** is a REFACTOR when nobody outside notices it, a SPECS when a promise changes. Inside a feature it is a CODE task.
+- **A refactoring** is a REFACTOR when nobody outside notices it, an ENHANCEMENT when a promise changes. Inside a feature it is a CODE task.
 - Older issues may carry other words. What they mean: wiki [Issue-Symbols](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Issue-Symbols).
 
 ### 3.0 Issue titles
@@ -203,7 +198,7 @@ Every piece of work has an issue. The plan of a feature stands in its FEATURE is
 
 - **Write in the first person**, like review comments and additions under Godot issues and PRs.
 - **No prefixes** like "(Owner, 2026-11-28)", "Decision (orchestrator, ...)" or "Agent:". GitHub shows the date.
-- Comments are for talking. Results, decisions and logs go into the body: `## Log` of the tracker, DECISIONS ❓ and `## Report` of the FEATURE.
+- Comments are for talking. Results and decisions go into the body, DECISIONS ❓ and `## Report` of the FEATURE; findings into the three comments of the pull request (3.3).
 
 ### 3.3 Pull requests
 
@@ -216,6 +211,19 @@ The template for every description is [`.github/PULL_REQUEST_TEMPLATE.md`](../.g
   - Every UI change has at least one image.
 - **Title:** the symbol of its issue (3.0), what the PR does, issue number at the end: `✨ Add timing tools to the Subtitles dock (#443)`. A release or a sync with Godot has no symbol.
 
+**Three comments** are the first ones of a pull request, in this order. PLAYTEST and REVIEW stand on the pull request of an issue with more than one task, OBSERVATIONS on every one where a mistake was found.
+
+| Comment | Content | At most |
+|---|---|---|
+| `# PLAYTEST 🎮` | `## Goals`: a box per point to play · `## Feedback`: 🟢 works well, 🟡 okay, 🔴 badly | 4,000 characters |
+| `# REVIEW 🔍` | `## Code`, `## UI/UX`, `## Tests`: what was compared and what ran, same colours | 4,000 characters |
+| `# OBSERVATIONS 👀` | every mistake found before the release, by playing, reading, a test, the build or the pipeline | 6,000 characters |
+
+- Each starts with one line in italics, stands once and is brought up to date in place. A box is ticked when it is proven.
+- **One mistake, one observation:** a line `---`, the heading `## Observation <n>`, then exactly ❌ problem, ⚠️ cause, ✅ solution, one or two short sentences each. No observation is dropped.
+- ✅ ends with the commit of the fix or the pull request that brought it; without a fix: `Open.` No issue is created for it.
+- What is still open before a release becomes a BUGFIX issue.
+
 ### 3.4 Rules for all issues and PRs
 
 - **Public and self-contained:** this repository, the wiki and the test project are public.
@@ -226,7 +234,7 @@ The template for every description is [`.github/PULL_REQUEST_TEMPLATE.md`](../.g
 - **Feasibility and platforms:** RESEARCH says what exists and what is missing, DOCS what cannot work and what differs per platform (web: one thread, files only in `user://` and in the PCK). It stands there before the plan is approved.
 - **Acceptance:** every feature passes the five checks of `FEATURE-WORKFLOW.md`, section 6.
 - **Wiki:** class pages (`Class-<Class>`) and guide pages (by topic, for example `Path-Prefixes`), built after the official Godot docs and written from the finished code, before the merge. The contract before the code is DOCS. Details: `FEATURE-WORKFLOW.md`, section 5.
-- **Tracker:** every version has one TRACKER with `flag: tracker`. It lists the features in working order.
+- **Milestone:** every version has one; its description holds the goal.
 
 ### 3.5 Tasks
 

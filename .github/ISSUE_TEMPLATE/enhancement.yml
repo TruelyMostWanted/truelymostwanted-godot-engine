@@ -1,5 +1,5 @@
 name: "Enhancement"
-description: "Something that exists can do more, or is clearer to use."
+description: "Something that exists can do more, is clearer to use, or its promise changes."
 title: "📈 Allow "
 labels: ["type: enhancement"]
 body:
@@ -16,7 +16,7 @@ body:
       value: |
         ### What does not work?
 
-        <Two sentences: what is not possible today, and what everybody has to do instead.>
+        <Currently it is not possible to ... (or: Currently ...). At most two sentences and 300 characters: the problem or the limit, then what everybody has to do instead.>
 
         ### Where do I want it?
 
@@ -49,6 +49,14 @@ body:
         - 🟢 <It is worth nothing without this.>
         - 🟡 <Planned and built along, dropped only after asking the person.>
         - 🔴 <What it deliberately does not do, and what does it instead.>
+
+        ### What changes for existing projects?
+
+        <Only when the promise changes (other behavior, a name renamed or removed), else delete the section. With the label `flag: breaks-compat`.>
+
+        | Old | New | What projects change |
+        |---|---|---|
+        | <...> | <...> | <...> |
 
         ### Examples and references
 

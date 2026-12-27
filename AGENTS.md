@@ -18,7 +18,7 @@
 | [`.agents/project.md`](.agents/project.md) | Working with agents: parameters, board IDs, state; continue with `Mode=Resume` |
 | [Wiki](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki) | Feature docs and [How to develop a feature](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/How-To-Develop-A-Feature) |
 | [Test project](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine-testing) | One folder per feature, examples in GDScript and C# |
-| Tracker issue | Order of the running issues: `gh issue list --label "flag: tracker"` |
+| Milestone of the version | Its goal and its issues: `gh issue list --milestone <version>` |
 
 ## Repository
 
@@ -41,7 +41,7 @@
 - **Task:** no engine build. The commit on the feature branch needs the pre-commit hook and the trial compile only.
 - **Feature:** after its last task it is built once and runs its own few unit tests and its example.
 - **Batch:** eight features (`FEATURE_BATCH_SIZE`) share one local build (Windows, .NET). It runs **only the unit tests and examples of these features**, in C++, GDScript and C#, and plays their edge cases. Green: each feature branch goes into `truely-godot-engine` with a merge commit.
-- **Development pipeline:** after every batch `python truely/dev-pipeline.py --out <folder>` builds and tests all platforms on GitHub Actions and downloads the builds. Only there runs the complete unit suite, always the whole one. Meanwhile the next features go on. A red job is a BUGFIX task that goes in before the next batch.
+- **Development pipeline:** after every batch `python truely/dev-pipeline.py --out <folder>` builds and tests all platforms on GitHub Actions and downloads the builds. Only there runs the complete unit suite, always the whole one. Meanwhile the next features go on. A red job is repaired with a small pull request before the next batch, noted as an observation on the pull request of the feature.
 - **Release:** the full CI runs on pushes to `truely-godot-engine-releases`.
 - **Commits** by an agent end with its `Co-Authored-By:` line. The pre-commit hook (with `truely-pipeline-lint`) must pass. clang-format and lint check each commit, only what it changes, never the whole repository.
 - **Comments** in issues and PRs: first person, no prefixes like "(Owner, date)".
