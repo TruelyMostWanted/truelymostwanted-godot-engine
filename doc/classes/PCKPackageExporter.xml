@@ -106,7 +106,7 @@
 		<method name="get_export_target_paths" qualifiers="static">
 			<return type="PackedStringArray" />
 			<description>
-				Returns the [code]res://[/code] paths of the export targets of all presets that lie inside the project folder. For a target that is not a [code].pck[/code] or [code].zip[/code] file (an executable), the [code].pck[/code] next to it is listed too. These files are never exported.
+				Returns the [code]res://[/code] paths of the export targets of all presets that lie inside the project folder. For a target that is not a [code].pck[/code] or [code].zip[/code] file (an executable), the [code].pck[/code] next to it is listed too, and for every target the streaming pack next to it, named by [member ProjectSettings.filesystem/streaming_assets/pack_file]. These files are never exported.
 			</description>
 		</method>
 		<method name="get_preset_names" qualifiers="static">

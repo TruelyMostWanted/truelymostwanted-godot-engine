@@ -302,7 +302,7 @@ def main() -> int:
         print(f"TIMEOUT: no result after {args.hours} hours, {red} red jobs so far. Go on with --run {run_id}.")
         return 2
     if conclusion != "success":
-        print(f"RED: {conclusion}, {red} red jobs. Each one is a BUGFIX task that goes in before the next batch.")
+        print(f"RED: {conclusion}, {red} red jobs. Repair each one with a small pull request before the next batch.")
         return 1
     untested = f", {len(not_tested)} jobs not tested" if not_tested else ""
     print(f"GREEN{untested}" if complete else f"GREEN{untested}, but not every build was downloaded")

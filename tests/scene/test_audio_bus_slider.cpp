@@ -259,6 +259,25 @@ TEST_CASE("[SceneTree][Audio][AudioBusSlider] mute_on_zero and toggle_mute") {
 	free_from_tree(slider);
 }
 
+TEST_CASE("[SceneTree][Audio][AudioBusSlider] After a restart leaving zero unmutes the bus") {
+	TestSetup setup;
+	AudioServer *audio_server = AudioServer::get_singleton();
+	for (const double start : { 0.0, 50.0 }) {
+		// What a restart leaves: the stored volume and mute on the bus, and a new slider.
+		AudioBusSettingsServer::get_singleton()->set_bus_volume_linear("Music", start / 100.0);
+		AudioBusSettingsServer::get_singleton()->set_bus_mute("Music", true);
+		AudioBusHSlider *slider = memnew(AudioBusHSlider);
+		slider->set_bus_name("Music");
+		slider->set_mute_on_zero(true);
+		add_to_tree(slider);
+		CHECK(slider->get_value() == doctest::Approx(start));
+		CHECK(audio_server->is_bus_mute(1));
+		slider->set_value(30.0);
+		CHECK(audio_server->is_bus_mute(1) == (start > 0.0)); // Muted at 50: the player did it, it stays.
+		free_from_tree(slider);
+	}
+}
+
 TEST_CASE("[SceneTree][Audio][AudioBusSlider] toggle_mute works when the settings and the bus disagree") {
 	TestSetup setup;
 	AudioServer *audio_server = AudioServer::get_singleton();

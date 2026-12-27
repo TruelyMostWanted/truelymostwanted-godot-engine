@@ -40,7 +40,7 @@
 			The unit and range of the slider.
 		</member>
 		<member name="mute_on_zero" type="bool" setter="set_mute_on_zero" getter="is_mute_on_zero" default="false">
-			If [code]true[/code], the bus is muted when the slider reaches its minimum, and unmuted when it leaves it. A bus muted by [method toggle_mute] or by code is not unmuted by the slider.
+			If [code]true[/code], the bus is muted when the slider reaches its minimum, and unmuted when it leaves it. A bus muted by [method toggle_mute] or by code is not unmuted by the slider, unless the slider already stands at its minimum when it enters the tree, for example after a restart of the game.
 		</member>
 		<member name="store" type="bool" setter="set_store" getter="is_store" default="true">
 			If [code]true[/code], the volume is written through [AudioBusSettingsServer] and saved. If [code]false[/code], only [AudioServer] changes.

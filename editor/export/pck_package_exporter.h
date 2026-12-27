@@ -76,7 +76,8 @@ public:
 	// The `res://` path of an export target (relative to the project folder, `res://` or absolute), or an empty
 	// string if the target is outside the project folder.
 	static String export_target_to_res_path(const String &p_export_path, const String &p_project_dir);
-	// The export targets of all presets inside the project folder, and the `.pck` next to each executable target.
+	// The export targets of all presets inside the project folder, the `.pck` next to each executable target and
+	// the streaming pack next to each target.
 	static PackedStringArray get_export_target_paths();
 	static bool is_export_target(const String &p_path);
 
