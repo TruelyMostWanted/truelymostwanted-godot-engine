@@ -113,10 +113,10 @@ RID BlitMaterial::get_rid() const {
 }
 
 Mutex BlitMaterial::shader_mutex;
-RID BlitMaterial::shader_cache[5];
+RID BlitMaterial::shader_cache[6]; // Truely (#940).
 
 void BlitMaterial::cleanup_shader() {
-	for (int i = 0; i < 5; i++) {
+	for (int i = 0; i < 6; i++) { // Truely (#940).
 		if (shader_cache[i].is_valid()) {
 			RS::get_singleton()->free_rid(shader_cache[i]);
 		}
@@ -127,7 +127,7 @@ void BlitMaterial::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_blend_mode", "blend_mode"), &BlitMaterial::set_blend_mode);
 	ClassDB::bind_method(D_METHOD("get_blend_mode"), &BlitMaterial::get_blend_mode);
 
-	ADD_PROPERTY(PropertyInfo(Variant::INT, "blend_mode", PROPERTY_HINT_ENUM, "Mix,Add,Subtract,Multiply,Disabled"), "set_blend_mode", "get_blend_mode");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "blend_mode", PROPERTY_HINT_ENUM, "Mix,Add,Subtract,Multiply,Disabled,Premultiplied Alpha"), "set_blend_mode", "get_blend_mode"); // Truely (#940).
 
 	BIND_ENUM_CONSTANT(BLEND_MODE_MIX);
 	BIND_ENUM_CONSTANT(BLEND_MODE_ADD);

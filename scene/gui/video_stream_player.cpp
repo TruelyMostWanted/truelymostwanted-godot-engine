@@ -532,8 +532,8 @@ void VideoStreamPlayer::_update_playing_state() {
 void VideoStreamPlayer::play() {
 	const ObjectID player_id = get_instance_id();
 	const bool change_ended = _end_change();
-	if (_is_freed(player_id)) {
-		return;
+	if (_is_freed(player_id) || change != nullptr) {
+		return; // The film a listener asked for comes later than this call.
 	}
 	if (track->playlist.is_null()) {
 		_play(true);
@@ -590,6 +590,7 @@ void VideoStreamPlayer::stop() {
 	if (_is_freed(player_id)) {
 		return;
 	}
+	_drop_change(); // Of a listener. This call ends every film.
 	_end_list();
 	_free_ending_tracks(true);
 	if (track->playback.is_null()) {
@@ -1032,8 +1033,8 @@ void VideoStreamPlayer::_film_started(const Ref<VideoStream> &p_old_source) {
 	}
 }
 
-// The new film becomes the current one. Its first picture is there.
-void VideoStreamPlayer::_start_next_film() {
+// The new film becomes the current one. Its first picture is there. Returns false if a listener freed or changed the player.
+bool VideoStreamPlayer::_start_next_film() {
 	const Ref<VideoStream> old_source = track->get_source();
 	const bool keeps_old_film = !change->from_nothing && !change->is_frozen && (change->mode == VideoStreamTransition::MODE_CROSSFADE || change->mode == VideoStreamTransition::MODE_SHADER);
 
@@ -1056,7 +1057,10 @@ void VideoStreamPlayer::_start_next_film() {
 	if (!keeps_old_film) {
 		_end_track(old_track); // After the switch: its empty picture is not shown.
 	}
+	const ObjectID player_id = get_instance_id();
+	const uint32_t id = change_id;
 	_film_started(old_source);
+	return !_is_freed(player_id) && id == change_id;
 }
 
 static float _get_fade_gain(float p_from, float p_to, float p_progress) {
@@ -1255,7 +1259,8 @@ void VideoStreamPlayer::_drop_change() {
 	_write_new_picture();
 }
 
-// Another call ends the change: only the new film counts, also if it has not started. Returns false if there was no change.
+// Another call ends the change: only the new film counts, also if it has not started. Returns false if there was no change,
+// or if a listener freed or changed the player. A change that it started goes on, `change` is not null then.
 bool VideoStreamPlayer::_end_change() {
 	if (change == nullptr) {
 		return false;
@@ -1264,12 +1269,8 @@ bool VideoStreamPlayer::_end_change() {
 		if (change->next_track == nullptr && !_open_next_film()) {
 			return false; // Also if the player was freed.
 		}
-		if (change->next_track != nullptr) {
-			const ObjectID player_id = get_instance_id();
-			_start_next_film();
-			if (_is_freed(player_id)) {
-				return false;
-			}
+		if (change->next_track != nullptr && !_start_next_film()) {
+			return false;
 		}
 	}
 	_drop_change();
@@ -1848,7 +1849,7 @@ bool VideoStreamPlayer::_can_open(const Ref<VideoStream> &p_stream) {
 void VideoStreamPlayer::_seek_or_finish(double p_position) {
 	const ObjectID player_id = get_instance_id();
 	set_stream_position(p_position); // Ends a running change first, so the length is the one of the film that comes in.
-	if (_is_freed(player_id) || !is_playing()) {
+	if (_is_freed(player_id) || change != nullptr || !is_playing()) {
 		return;
 	}
 	const double length = get_stream_length();
@@ -1911,7 +1912,7 @@ Error VideoStreamPlayer::execute(const Ref<VideoCommand> &p_command) {
 				ERR_FAIL_COND_V_MSG(!is_inside_tree(), ERR_UNAVAILABLE, vformat("'%s' ended early: a signal took the player '%s' out of the scene tree.", label, player_name));
 			}
 			play();
-			if (!_is_freed(player_id) && is_playing() && get_stream_position() != MAX(position, 0.0f)) {
+			if (!_is_freed(player_id) && change == nullptr && is_playing() && get_stream_position() != MAX(position, 0.0f)) {
 				_seek_or_finish(MAX(position, 0.0f));
 			}
 			return OK;
@@ -2046,8 +2047,8 @@ double VideoStreamPlayer::get_stream_position() const {
 void VideoStreamPlayer::set_stream_position(double p_position) {
 	const ObjectID player_id = get_instance_id();
 	const bool change_ended = _end_change();
-	if (_is_freed(player_id)) {
-		return;
+	if (_is_freed(player_id) || change != nullptr) {
+		return; // The position was meant for the film before the one a listener asked for.
 	}
 	_drop_plan();
 	if (track->playback.is_valid()) {

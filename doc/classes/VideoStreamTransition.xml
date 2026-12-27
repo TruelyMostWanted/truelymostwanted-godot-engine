@@ -50,13 +50,13 @@
 			The color between both films. Only used by [constant MODE_FADE_OUT_IN]. White with a short fade out is a flash. A transparent color shows what is behind the player.
 		</member>
 		<member name="duration" type="float" setter="set_duration" getter="get_duration" default="1.0">
-			Seconds in which the old film turns into the new one. Only used by [constant MODE_CROSSFADE] and [constant MODE_SHADER]. With [code]0.0[/code] it is a cut. A negative time or [constant @GDScript.NAN] gives an error and changes nothing.
+			Seconds in which the old film turns into the new one. Only used by [constant MODE_CROSSFADE] and [constant MODE_SHADER]. With [code]0.0[/code] it is a cut. A negative time, [constant @GDScript.INF] or [constant @GDScript.NAN] gives an error and changes nothing.
 		</member>
 		<member name="fade_in_duration" type="float" setter="set_fade_in_duration" getter="get_fade_in_duration" default="1.0">
-			Seconds until the new film has come out of the [member color] and is at full volume. Only used by [constant MODE_FADE_OUT_IN]. With [code]0.0[/code] it is there at once. A negative time or [constant @GDScript.NAN] gives an error and changes nothing.
+			Seconds until the new film has come out of the [member color] and is at full volume. Only used by [constant MODE_FADE_OUT_IN]. With [code]0.0[/code] it is there at once. A negative time, [constant @GDScript.INF] or [constant @GDScript.NAN] gives an error and changes nothing.
 		</member>
 		<member name="fade_out_duration" type="float" setter="set_fade_out_duration" getter="get_fade_out_duration" default="1.0">
-			Seconds until only the [member color] is visible and the old film is silent. Only used by [constant MODE_FADE_OUT_IN]. With [code]0.0[/code] the color is there at once. A negative time or [constant @GDScript.NAN] gives an error and changes nothing.
+			Seconds until only the [member color] is visible and the old film is silent. Only used by [constant MODE_FADE_OUT_IN]. With [code]0.0[/code] the color is there at once. A negative time, [constant @GDScript.INF] or [constant @GDScript.NAN] gives an error and changes nothing.
 		</member>
 		<member name="material" type="ShaderMaterial" setter="set_material" getter="get_material">
 			The material with the own shader. Only used by [constant MODE_SHADER]. Each player makes its own copy when a change starts, so many players can share it. With [code]null[/code], or with a shader that is not of the type [code]texture_blit[/code], the player gives an error when the change starts and uses a crossfade.

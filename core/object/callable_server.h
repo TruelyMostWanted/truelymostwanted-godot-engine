@@ -76,6 +76,9 @@ public:
 	// True for the same function of the same object. Equal is not enough: callables of a GDExtension compare only the
 	// address of their object, and a new object may get the address of a freed one whose entry is still stored.
 	static bool is_same(const Callable &p_a, const Callable &p_b);
+	// How many arguments are missing in a call with p_count, 0 if it can be made. A C++ method checks this only in builds
+	// with DEBUG_ENABLED; in a release template it reads the missing argument and crashes. Scripts check it in every build.
+	static int get_missing_argument_count(const Callable &p_callable, int p_count);
 	static void register_settings();
 	// The names declared in the project setting, for Inspector suggestions and warnings.
 	static PackedStringArray get_declared_names();

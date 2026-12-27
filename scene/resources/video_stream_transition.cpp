@@ -46,6 +46,7 @@ VideoStreamTransition::Mode VideoStreamTransition::get_mode() const {
 
 void VideoStreamTransition::set_duration(float p_duration) {
 	ERR_FAIL_COND_MSG(Math::is_nan(p_duration) || p_duration < 0.0f, vformat("The change cannot take a negative time: %s s. Nothing changed.", String::num_real(p_duration, false)));
+	ERR_FAIL_COND_MSG(p_duration == Math::INF, "The change cannot take an endless time. Nothing changed.");
 	duration = p_duration;
 	emit_changed();
 }
@@ -56,6 +57,7 @@ float VideoStreamTransition::get_duration() const {
 
 void VideoStreamTransition::set_fade_out_duration(float p_duration) {
 	ERR_FAIL_COND_MSG(Math::is_nan(p_duration) || p_duration < 0.0f, vformat("The fade out cannot take a negative time: %s s. Nothing changed.", String::num_real(p_duration, false)));
+	ERR_FAIL_COND_MSG(p_duration == Math::INF, "The fade out cannot take an endless time. Nothing changed.");
 	fade_out_duration = p_duration;
 	emit_changed();
 }
@@ -66,6 +68,7 @@ float VideoStreamTransition::get_fade_out_duration() const {
 
 void VideoStreamTransition::set_fade_in_duration(float p_duration) {
 	ERR_FAIL_COND_MSG(Math::is_nan(p_duration) || p_duration < 0.0f, vformat("The fade in cannot take a negative time: %s s. Nothing changed.", String::num_real(p_duration, false)));
+	ERR_FAIL_COND_MSG(p_duration == Math::INF, "The fade in cannot take an endless time. Nothing changed.");
 	fade_in_duration = p_duration;
 	emit_changed();
 }
