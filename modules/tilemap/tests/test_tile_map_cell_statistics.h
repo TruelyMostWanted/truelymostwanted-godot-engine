@@ -50,6 +50,7 @@
 #include "scene/gui/tree.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/time_server.h"
+#include "scene/main/timer.h"
 #include "scene/main/window.h"
 #include "scene/resources/packed_scene.h"
 #include "scene/resources/placeholder_textures.h"
@@ -680,6 +681,15 @@ static void process_unscaled(double p_delta) {
 	TimeServer::get_singleton()->process(p_delta, p_delta, false, false);
 }
 
+static const Timer *get_count_timer(const EditorTileMapCellStatistics *p_section) {
+	for (int i = 0; i < p_section->get_child_count(); i++) {
+		if (const Timer *timer = Object::cast_to<Timer>(p_section->get_child(i))) {
+			return timer;
+		}
+	}
+	return nullptr;
+}
+
 TEST_CASE("[Editor][EditorTileMapCellStatistics] REQ-23: counts at most twice per second, and never while folded or hidden") {
 	// On the TimeServer the test can move the timer of the section, which ignores the time scale.
 	TimeServer::get_singleton()->set_used_for_timer_nodes(true);
@@ -710,15 +720,24 @@ TEST_CASE("[Editor][EditorTileMapCellStatistics] REQ-23: counts at most twice pe
 	paint_100_cells(cells, 42);
 	process_unscaled(0.6);
 	CHECK(section->get_count_total() == 3);
+	const uint64_t before_count_msec = OS::get_singleton()->get_ticks_msec();
 	section->show();
 	process_unscaled(0.6);
 	CHECK(section->get_count_total() == 4);
 
-	// Painted right after a count: the next one waits for the rest of the half second.
+	// Painted right after a count: the next one waits for the rest of the half second. The section measures the time since
+	// the count with the real clock, so the rest is shorter on a slow machine.
 	paint_100_cells(cells, 43);
-	process_unscaled(0.3);
+	const double passed = (OS::get_singleton()->get_ticks_msec() - before_count_msec) / 1000.0;
+	const Timer *timer = get_count_timer(section);
+	REQUIRE(timer);
+	const double rest = timer->get_time_left();
+	CHECK(rest > 0.04); // Never at once, also when the half second is over.
+	CHECK(rest < 0.501);
+	CHECK(passed + rest > 0.499);
+	process_unscaled(rest - 0.01);
 	CHECK(section->get_count_total() == 4);
-	process_unscaled(0.3);
+	process_unscaled(0.02);
 	CHECK(section->get_count_total() == 5);
 
 	memdelete(section);
