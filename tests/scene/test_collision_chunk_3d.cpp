@@ -138,6 +138,7 @@ static Object *_get_collider(const Vector3 &p_point, bool p_areas = false) {
 }
 
 // Which points along X are solid, one character per point.
+// A point exactly on the seam of two single walls is in neither of them, so no point may be there.
 static String _get_solid_points(const Vector3 &p_from, int p_count, real_t p_step = 0.3) {
 	String solid;
 	for (int i = 0; i < p_count; i++) {
@@ -638,7 +639,7 @@ TEST_CASE("[SceneTree][CollisionChunk3D] REQ-10 No wall is missing at the start 
 	for (int i = 0; i < 4; i++) {
 		_add_wall(level, Vector3(i, 0, 0));
 	}
-	const Vector3 from(-0.8, 0.1, 0.1);
+	const Vector3 from(-0.75, 0.1, 0.1); // Never on a seam or an end of the walls.
 	const String before = _get_solid_points(from, 17);
 	CHECK(before.contains("#"));
 	CHECK(before.contains("."));
@@ -676,7 +677,7 @@ TEST_CASE("[SceneTree][CollisionChunk3D] REQ-14 Switched off or deleted, every w
 	for (int i = 0; i < 5; i++) {
 		walls.push_back(_add_wall(level, Vector3(i, 0, 0)));
 	}
-	const Vector3 from(-0.8, 0.1, 0.1);
+	const Vector3 from(-0.75, 0.1, 0.1); // Never on a seam or an end of the walls.
 	const Vector3 middle(2.1, 0.1, 0.1);
 	const String before = _get_solid_points(from, 20);
 
