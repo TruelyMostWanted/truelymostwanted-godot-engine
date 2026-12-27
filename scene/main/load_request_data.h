@@ -34,6 +34,7 @@
 #include "core/io/data_result.h"
 #include "core/os/mutex.h"
 #include "core/templates/local_vector.h"
+#include "core/templates/safe_refcount.h"
 #include "scene/main/load_request.h"
 
 // The data requests of `LoadRequest` (`KIND_DATA_READ`, `KIND_DATA_WRITE`, #919): one load or save of a data file in the background.
@@ -116,9 +117,9 @@ class DataRequests {
 	static inline Mutex mutex; // Guards `runs` and what the worker shares with the main thread.
 	static inline LocalVector<Run *> runs; // In the order of the calls.
 #ifdef THREADS_ENABLED
-	static inline bool use_worker = true;
+	static inline SafeFlag use_worker = SafeFlag(true);
 #else
-	static inline bool use_worker = false;
+	static inline SafeFlag use_worker = SafeFlag(false);
 #endif
 	static inline bool in_flush = false;
 	static inline bool draining = false;
@@ -163,5 +164,5 @@ public:
 	static String get_busy_message(const String &p_path);
 
 	// For tests only, off: the steps of a build without threads. Not behind TESTS_ENABLED, that define is not set for the tests themselves.
-	static void set_use_worker(bool p_enabled) { use_worker = p_enabled; }
+	static void set_use_worker(bool p_enabled) { use_worker.set_to(p_enabled); }
 };
