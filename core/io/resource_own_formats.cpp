@@ -68,6 +68,17 @@ bool ResourceOwnFormats::is_refused_by_generic_savers(const Ref<Resource> &p_res
 
 void ResourceOwnFormats::filter_dialog_extensions(const Ref<Resource> &p_resource, List<String> *r_extensions) {
 	ERR_FAIL_NULL(r_extensions);
+	HashSet<String> listed;
+	for (List<String>::Element *E = r_extensions->front(); E;) {
+		List<String>::Element *next = E->next();
+		// Two savers can write one format (.png, .webp), and .fontdata is what the font importer writes.
+		if (E->get() == "fontdata" || listed.has(E->get())) {
+			r_extensions->erase(E);
+		} else {
+			listed.insert(E->get());
+		}
+		E = next;
+	}
 	if (!_find(p_resource)) {
 		return;
 	}
