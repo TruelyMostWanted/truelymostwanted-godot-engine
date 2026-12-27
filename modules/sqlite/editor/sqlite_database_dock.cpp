@@ -72,6 +72,17 @@ String SQLiteDatabaseDockGrid::_get_column_title_suffix(int p_column) const {
 	return p_column >= 0 && p_column < title_suffixes.size() ? title_suffixes[p_column] : String();
 }
 
+String SQLiteDatabaseDockGrid::_get_cell_text(int p_row, int p_column) const {
+	const Ref<DataTable> grid_table = get_table();
+	if (grid_table.is_valid() && grid_table->has_cell(p_row, p_column)) {
+		const Variant value = grid_table->get_cell(p_row, p_column);
+		if (value.get_type() == Variant::PACKED_BYTE_ARRAY) {
+			return String::humanize_size(PackedByteArray(value).size()); // As the Tables dock shows bytes.
+		}
+	}
+	return DataTableGrid::_get_cell_text(p_row, p_column);
+}
+
 bool SQLiteDatabaseDockGrid::_is_cell_italic(int p_row, int p_column) const {
 	// "none" and "NULL" in the Default column of the Columns tab.
 	const Ref<DataTable> grid_table = get_table();
