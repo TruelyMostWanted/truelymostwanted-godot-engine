@@ -36,9 +36,9 @@ body:
       label: "Proof: measurement"
       description: "How anybody sees that it is done."
       value: |
-        | Before | Goal | After |
-        |---|---|---|
-        | <measured> | <number> | not measured yet |
+        | Test/Function ID | 📝 Expected (ms) | ⚠️ Maximum +15% (ms) | 🔍 Measured | ⚡ Optimized (ms) |
+        |---|---|---|---|---|
+        | <what is measured> | <number> | <number + 15 %> | <measured> | not measured yet |
     validations:
       required: true
 
@@ -46,18 +46,9 @@ body:
     id: plan
     attributes:
       label: "Plan"
-      description: "Leave it as it is: the links are filled in while the issue is planned. The first five are comments of this issue. A small issue: `Small: no plan issues.`"
+      description: "This kind has no plan issues."
       value: |
-        | Step | Where |
-        |---|---|
-        | BRAINSTORM 🧠 | comment 1 |
-        | RESEARCH ✒️ | comment 2 |
-        | DATAMODEL 🔢 | comment 3 |
-        | DECISIONS ❓ | comment 4 |
-        | CONCEPT 💡 | comment 5 |
-        | REQUIREMENTS ✅ | <#N> |
-        | DOCS 📄 | <#N> |
-        | MOCKUP 🖼️ | <#N, or: no screen> |
+        - None of its own.
     validations:
       required: true
 
@@ -75,18 +66,18 @@ body:
     id: tasks
     attributes:
       label: "Tasks"
-      description: "Stays empty until the plan is approved. Then the numbered list of tasks in working order. Small: no tasks, the issue is the work."
+      description: "Stays empty until the plan is approved. Then the numbered list of tasks in working order. Small: one task that does everything."
 
   - type: textarea
     id: acceptance
     attributes:
       label: "Acceptance"
       value: |
-        - [ ] Every requirement of the REQUIREMENTS is proven.
+        - [ ] What stands under Proof is proven.
         - [ ] The end report is written.
-        - [ ] Compiles: the common build is green (without tasks only, like the three below; with tasks their issues stand for them)
-        - [ ] Unit tests: every test is green
+        - [ ] Compiles: the common build is green (with one task only, like the three below; with more their issues stand for them)
+        - [ ] Unit tests: the few it has are green
         - [ ] Review: UI as in the Mockup, code as in the Documentation, no mistake or slow place
-        - [ ] Playtest: usability
+        - [ ] Playtest: every edge case played, usability
     validations:
       required: true

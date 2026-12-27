@@ -1,71 +1,60 @@
 name: "Docs"
-description: "The class pages and the guide, written before the code. This issue only links them."
+description: "The contract: what the user sees of every class, like its outline, and the titles of the guides. Described only, no code."
 title: "📄 Document "
 labels: ["plan: docs"]
 body:
   - type: markdown
     attributes:
       value: |
-        Write short, simple and direct: bullet points, no filler, one thread from top to bottom.
+        Only what the user sees, each with a few words. Nothing private, no flow in code, no line numbers.
         Everything in `<...>` is a placeholder: replace it or delete the line.
 
   - type: textarea
     id: before-you-approve
     attributes:
       label: "Before you approve"
-      description: "Filled by `issues/plan.py finish`: what the person needs to decide, linked. Leave it as it is."
       value: |
-        - Filled when the whole plan is finished.
-
-  - type: textarea
-    id: goal
-    attributes:
-      label: "Goal"
-      value: |
-        - The class pages and the guide exist before the code. They are the contract: what stands there is built exactly so.
+        - Compare it with #<feature>. Done on this issue approves it too.
+        - <what cannot work, or what I have to know; else delete the line>
     validations:
       required: true
 
   - type: textarea
-    id: mockup
+    id: contract
     attributes:
-      label: "Mockup"
-      description: "The MOCKUP of the feature, or: no screen. It is drawn after these pages: not there yet, say `follows`; the ui-ux-designer puts its link here."
+      label: "Contract"
+      description: "One block for all classes, a part without content is left out or says `none of its own`."
       value: |
-        - <#N, follows, or: no screen>
+        What the user sees, described only. How it is coded is decided by the developer.
+
+        ```
+        <Class> : <base class, interfaces>    # <what it is>
+
+        Enums
+            <Enum>                            # <what it chooses>
+                <VALUE>                       # <what it means>
+
+        Properties
+            <type> <name> = <default>         # <what it holds>
+
+        Methods
+            <name>(<parameters>) -> <type>    # <what it does>
+
+        Signals
+            <name>(<parameters>)              # <when it comes>
+        ```
+
+        - Wrong input: <what happens>
+        - Platforms: <all, or what cannot work where and why>
     validations:
       required: true
 
   - type: textarea
-    id: wiki-classref
+    id: guides
     attributes:
-      label: "Wiki: ClassRef"
-      description: "Every class page of the feature, one link per bullet."
+      label: "Guides"
+      description: "The titles only: what a user wants to do, one per line. The pages are written from the finished code, their links come then."
       value: |
-        - [Class-<Class>](https://github.com/<owner>/<repo>/wiki/Class-<Class>)
-    validations:
-      required: true
-
-  - type: textarea
-    id: wiki-guides
-    attributes:
-      label: "Wiki: Guides"
-      description: "Every guide page of the feature, one link per bullet."
-      value: |
-        - [<Guide>](https://github.com/<owner>/<repo>/wiki/<Guide>)
-    validations:
-      required: true
-
-  - type: textarea
-    id: checklist
-    attributes:
-      label: "Checklist"
-      value: |
-        - [ ] Class page of every class: every public name with its signature, behavior on invalid input, an example per requirement
-        - [ ] Class pages: the first sentence says what the class is, `Not to be confused with` names every similar class, function or Godot name
-        - [ ] Guide: the user's way step by step, examples in GDScript and C#
-        - [ ] The guide uses only names that stand on the class pages
-        - [ ] Every requirement a user sees has a step in the guide
-        - [ ] Awkward steps and missing calls are fixed on the class page first
+        - <Lay an area over a place>
     validations:
       required: true
