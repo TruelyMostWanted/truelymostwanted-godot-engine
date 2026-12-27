@@ -36,6 +36,7 @@ const GodotClipRecorder = {
 	$GodotClipRecorder__deps: ['$GodotAudio', '$GodotConfig', '$GodotRuntime'],
 	$GodotClipRecorder: {
 		PART_MSEC: 250, // At most this much is lost when the game quits during a clip.
+		FIRST_PART_MSEC: 3000, // A stopped clip waits at most this long for its first part.
 
 		// The clip that is recorded or saved. Parts of any other clip are thrown away.
 		session: null,
@@ -84,6 +85,8 @@ const GodotClipRecorder = {
 				output: null,
 				sound: null,
 				timer: 0,
+				stop_timer: 0, // Set while a stopped clip waits for its first part.
+				has_part: false,
 				failed: false,
 				queue: Promise.resolve(), // Keeps the parts in their order.
 			};
@@ -124,7 +127,7 @@ const GodotClipRecorder = {
 				return 1;
 			}
 			// The game stands still in a hidden tab, but the browser would record on.
-			session.timer = setTimeout(() => GodotClipRecorder.stop_recorder(session), max_msec);
+			session.timer = setTimeout(() => GodotClipRecorder.stop(session), max_msec);
 			GodotClipRecorder.session = session;
 			return 0;
 		},
@@ -132,6 +135,10 @@ const GodotClipRecorder = {
 		add_part: function (session, id, blob, on_data) {
 			if (!blob || blob['size'] === 0) {
 				return;
+			}
+			session.has_part = true;
+			if (session.stop_timer) {
+				GodotClipRecorder.stop_recorder(session);
 			}
 			session.queue = session.queue.then(() => blob['arrayBuffer']()).then(function (buffer) {
 				if (GodotClipRecorder.session !== session || session.failed) {
@@ -148,6 +155,15 @@ const GodotClipRecorder = {
 			});
 		},
 
+		// The first clip of a page needs about a second until its first part comes. Stopped before that, it would be empty.
+		stop: function (session) {
+			if (session.has_part) {
+				GodotClipRecorder.stop_recorder(session);
+			} else if (!session.stop_timer) {
+				session.stop_timer = setTimeout(() => GodotClipRecorder.stop_recorder(session), GodotClipRecorder.FIRST_PART_MSEC);
+			}
+		},
+
 		stop_recorder: function (session) {
 			if (session.recorder && session.recorder['state'] !== 'inactive') {
 				session.recorder['stop'](); // The last part and `onstop` follow.
@@ -156,6 +172,7 @@ const GodotClipRecorder = {
 
 		release: function (session) {
 			clearTimeout(session.timer);
+			clearTimeout(session.stop_timer);
 			if (session.sound) {
 				session.output.disconnect(session.sound);
 				session.sound = null;
@@ -194,7 +211,7 @@ const GodotClipRecorder = {
 	godot_js_clip_recorder_stop__sig: 'v',
 	godot_js_clip_recorder_stop: function () {
 		if (GodotClipRecorder.session) {
-			GodotClipRecorder.stop_recorder(GodotClipRecorder.session);
+			GodotClipRecorder.stop(GodotClipRecorder.session);
 		}
 	},
 
