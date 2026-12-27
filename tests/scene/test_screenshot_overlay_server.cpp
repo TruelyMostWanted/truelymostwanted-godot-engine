@@ -54,6 +54,7 @@ TEST_FORCE_LINK(test_screenshot_overlay_server)
 #include "scene/theme/default_theme.h"
 #include "servers/rendering/rendering_server.h"
 #include "servers/text/text_server.h"
+#include "tests/scene/test_screenshot_overlay_tools.h"
 #include "tests/test_tools.h"
 #include "tests/test_utils.h"
 
@@ -68,6 +69,9 @@ TEST_FORCE_LINK(test_screenshot_overlay_server)
 #endif // TOOLS_ENABLED
 
 namespace TestScreenshotOverlayServer {
+
+using TestScreenshotOverlay::has_text_server;
+using TestScreenshotOverlay::MessageRecorder;
 
 // Every test has a server of its own, so nothing has to be set back.
 class OwnServer {
@@ -478,6 +482,19 @@ static Rect2i _get_changed_rect(const Ref<Image> &p_before, const Ref<Image> &p_
 	return end.x > begin.x ? Rect2i(begin, end - begin) : Rect2i();
 }
 
+// What has to be true instead of a box in a build without a text server.
+static void _check_no_overlay(const OwnServer &p_server, const Ref<Image> &p_image) {
+	const Ref<Image> before = p_image->duplicate();
+	MessageRecorder recorder;
+	ERR_PRINT_OFF;
+	CHECK(p_server->draw_overlay(p_image) == ERR_UNAVAILABLE);
+	ERR_PRINT_ON;
+	CHECK_MESSAGE(recorder.has_only_text_server_message(), recorder.messages);
+	CHECK(p_image->get_format() == before->get_format());
+	CHECK(p_image->has_mipmaps() == before->has_mipmaps());
+	CHECK_MESSAGE(p_image->get_data() == before->get_data(), "The picture stays as it was.");
+}
+
 // Without a text server, a text has no letters and no size.
 #if defined(MODULE_TEXT_SERVER_FB_ENABLED) || defined(MODULE_TEXT_SERVER_ADV_ENABLED)
 static int _count_white_pixels(const Ref<Image> &p_image, const Rect2i &p_rect) {
@@ -510,11 +527,21 @@ static Vector<String> _make_row_texts(const Vector<String> &p_lines, int p_font_
 }
 #endif // MODULE_TEXT_SERVER_FB_ENABLED || MODULE_TEXT_SERVER_ADV_ENABLED
 
+#if defined(MODULE_TEXT_SERVER_FB_ENABLED) || defined(MODULE_TEXT_SERVER_ADV_ENABLED)
+TEST_CASE("[ScreenshotOverlayServer] A build with a text server runs all checks of the letters") {
+	CHECK(has_text_server());
+}
+#endif // MODULE_TEXT_SERVER_FB_ENABLED || MODULE_TEXT_SERVER_ADV_ENABLED
+
 TEST_CASE("[ScreenshotOverlayServer] REQ-9: The letters are readable on every background") {
 	OwnServer server;
 	_set_eight_lines(server);
 	for (const Ref<Image> &picture : { _make_picture(1280, 720, Color(1, 1, 1)), _make_picture(1280, 720, Color(0, 0, 0)), _make_noise(1280, 720) }) {
 		const Ref<Image> image = picture->duplicate();
+		if (!has_text_server()) {
+			_check_no_overlay(server, image);
+			continue;
+		}
 		REQUIRE(server->draw_overlay(image) == OK);
 
 #if defined(MODULE_TEXT_SERVER_FB_ENABLED) || defined(MODULE_TEXT_SERVER_ADV_ENABLED)
@@ -546,6 +573,10 @@ TEST_CASE("[ScreenshotOverlayServer] REQ-10: The letters follow the size of the 
 	for (const Size2i &size : { Size2i(320, 180), Size2i(180, 320), Size2i(1280, 720), Size2i(720, 1280), Size2i(3840, 2160), Size2i(96, 96), Size2i(4000, 96) }) {
 		const Ref<Image> before = _make_picture(size.x, size.y, Color(0.3, 0.5, 0.2));
 		const Ref<Image> image = before->duplicate();
+		if (!has_text_server()) {
+			_check_no_overlay(server, image);
+			continue;
+		}
 		CHECK(server->draw_overlay(image) == OK);
 		CHECK(image->get_size() == size);
 		const Rect2i rect = _get_changed_rect(before, image);
@@ -565,6 +596,10 @@ TEST_CASE("[ScreenshotOverlayServer] REQ-11: Four corners and the size of the le
 	for (int i = 0; i < 4; i++) {
 		server->set_corner(Corner(i));
 		const Ref<Image> image = before->duplicate();
+		if (!has_text_server()) {
+			_check_no_overlay(server, image);
+			continue;
+		}
 		REQUIRE(server->draw_overlay(image) == OK);
 		const Rect2i rect = _get_changed_rect(before, image);
 		const int margin = 7; // 8 pixels for a shorter side of 720, here it is 640.
@@ -576,6 +611,10 @@ TEST_CASE("[ScreenshotOverlayServer] REQ-11: Four corners and the size of the le
 	}
 	server->set_text_scale(2.0);
 	const Ref<Image> image = before->duplicate();
+	if (!has_text_server()) {
+		_check_no_overlay(server, image);
+		return;
+	}
 	REQUIRE(server->draw_overlay(image) == OK);
 	const Rect2i rect = _get_changed_rect(before, image);
 	CHECK(rect.size.x > size.x * 3 / 2);
@@ -618,6 +657,15 @@ TEST_CASE("[ScreenshotOverlayServer] REQ-14 and REQ-21: A script draws on any pi
 	CHECK_FALSE(server->is_enabled());
 	const Ref<Image> before = _make_noise(640, 360);
 	const Ref<Image> image = before->duplicate();
+	if (!has_text_server()) {
+		_check_no_overlay(server, image);
+		_check_no_overlay(server, _make_picture(320, 180, Color(0, 0, 0, 0)));
+		ERR_PRINT_OFF;
+		CHECK(Error(int(server->call("draw_overlay", image))) == ERR_UNAVAILABLE);
+		ERR_PRINT_ON;
+		CHECK_FALSE(_get_changed_rect(before, image).has_area());
+		return;
+	}
 	CHECK(Error(int(server->call("draw_overlay", image))) == OK);
 	CHECK(_get_changed_rect(before, image).has_area());
 
@@ -641,6 +689,13 @@ TEST_CASE("[ScreenshotOverlayServer] REQ-14 and REQ-21: A script draws on any pi
 TEST_CASE("[ScreenshotOverlayServer] REQ-18: Letters of other languages") {
 	OwnServer server;
 	const Ref<Image> before = _make_picture(640, 360, Color(0, 0, 0));
+	if (!has_text_server()) {
+		for (const char *text : { "Grunberg", "Grünberg", "緑の丘 😀 🥕 مزرعة الجزر" }) {
+			server->set_text(String::utf8(text));
+			_check_no_overlay(server, before->duplicate());
+		}
+		return;
+	}
 	server->set_text("Grunberg");
 	const Ref<Image> plain = before->duplicate();
 	REQUIRE(server->draw_overlay(plain) == OK);
@@ -741,10 +796,21 @@ TEST_CASE("[ScreenshotOverlayServer] REQ-19: Size, format, mipmaps and HDR color
 	for (const Image::Format format : { Image::FORMAT_L8, Image::FORMAT_RGB8, Image::FORMAT_RGBA8, Image::FORMAT_RGB565, Image::FORMAT_RGBAH, Image::FORMAT_RGBAF }) {
 		Ref<Image> image = Image::create_empty(320, 180, false, format);
 		image->fill(Color(1, 1, 1));
+		if (!has_text_server()) {
+			_check_no_overlay(server, image);
+			continue;
+		}
 		CHECK_MESSAGE(server->draw_overlay(image) == OK, Image::get_format_name(format));
 		CHECK_MESSAGE(image->get_format() == format, Image::get_format_name(format));
 		CHECK(image->get_size() == Size2i(320, 180));
 		CHECK_MESSAGE(image->get_pixel(4, 180 - 4 - 1).r < 0.3f, Image::get_format_name(format));
+	}
+
+	if (!has_text_server()) {
+		Ref<Image> with_mipmaps = _make_picture(256, 256, Color(1, 1, 1));
+		with_mipmaps->generate_mipmaps();
+		_check_no_overlay(server, with_mipmaps);
+		return;
 	}
 
 	Ref<Image> bright = Image::create_empty(320, 180, false, Image::FORMAT_RGBAF);
@@ -886,6 +952,13 @@ TEST_CASE("[SceneTree][ScreenshotOverlayServer] REQ-26: A scene gets all values,
 		Player player;
 		server->line_set("Position", callable_mp(&player, &Player::ask));
 		server->set_scene(_pack_scene(memnew(TestScreenshotOverlayRoot)));
+		if (!has_text_server()) {
+			_check_no_overlay(server, _make_picture(320, 180, Color(1, 1, 1)));
+			CHECK_MESSAGE(player.calls == 0, "Without an overlay, no line is asked.");
+			CHECK(server->get_value("Position") == "(3.0, 4.0)");
+			CHECK(player.calls == 1);
+			return;
+		}
 
 		TestScreenshotOverlayRoot::server = &server;
 		TestScreenshotOverlayRoot::nested_image = _make_picture(320, 180, Color(1, 1, 1));
@@ -908,7 +981,12 @@ TEST_CASE("[SceneTree][ScreenshotOverlayServer] REQ-28: A scene that cannot be d
 	_set_eight_lines(server);
 	const Ref<Image> before = _make_noise(640, 360);
 	const Ref<Image> box = before->duplicate();
-	REQUIRE(server->draw_overlay(box) == OK);
+	const bool has_letters = has_text_server();
+	if (has_letters) {
+		REQUIRE(server->draw_overlay(box) == OK);
+	} else {
+		_check_no_overlay(server, box);
+	}
 
 	SUBCASE("No window, wrong root, empty scene") {
 		Ref<PackedScene> empty_scene;
@@ -916,6 +994,10 @@ TEST_CASE("[SceneTree][ScreenshotOverlayServer] REQ-28: A scene that cannot be d
 		// The unit tests have no window, so the first two are right, but cannot be drawn.
 		for (const Ref<PackedScene> &scene : { _pack_scene(memnew(Control)), _pack_scene(memnew(Node2D)), _pack_scene(memnew(Node)), empty_scene }) {
 			server->set_scene(scene);
+			if (!has_letters) { // The scene is not tried, so its message would be wrong.
+				_check_no_overlay(server, before->duplicate());
+				continue;
+			}
 			for (int i = 0; i < 3; i++) {
 				const Ref<Image> image = before->duplicate();
 				CHECK_MESSAGE(_draw_with_message(server, image) == (i == 0), "One message, not one for each picture.");
@@ -923,7 +1005,9 @@ TEST_CASE("[SceneTree][ScreenshotOverlayServer] REQ-28: A scene that cannot be d
 			}
 		}
 		server->set_scene(Ref<PackedScene>());
-		CHECK_FALSE(_draw_with_message(server, before->duplicate()));
+		if (has_letters) {
+			CHECK_FALSE(_draw_with_message(server, before->duplicate()));
+		}
 	}
 
 	SUBCASE("The file of the project setting is missing") {
@@ -931,9 +1015,13 @@ TEST_CASE("[SceneTree][ScreenshotOverlayServer] REQ-28: A scene that cannot be d
 		OwnServer own_server;
 		_set_eight_lines(own_server);
 		const Ref<Image> image = before->duplicate();
-		CHECK(_draw_with_message(own_server, image));
-		CHECK(image->get_data() == box->get_data());
-		CHECK_FALSE(_draw_with_message(own_server, before->duplicate()));
+		if (has_letters) {
+			CHECK(_draw_with_message(own_server, image));
+			CHECK(image->get_data() == box->get_data());
+			CHECK_FALSE(_draw_with_message(own_server, before->duplicate()));
+		} else {
+			_check_no_overlay(own_server, image);
+		}
 		CHECK(own_server->get_scene().is_null());
 	}
 
@@ -948,8 +1036,12 @@ TEST_CASE("[SceneTree][ScreenshotOverlayServer] REQ-28: A scene that cannot be d
 		ERR_PRINT_ON;
 		CHECK(small->get_data() == _make_noise(95, 300)->get_data());
 		const Ref<Image> image = before->duplicate();
-		_draw_with_message(server, image);
-		CHECK_MESSAGE(_get_changed_rect(before, image).has_area(), "By hand, without a window, and the switch is off.");
+		if (has_letters) {
+			_draw_with_message(server, image);
+			CHECK_MESSAGE(_get_changed_rect(before, image).has_area(), "By hand, without a window, and the switch is off.");
+		} else {
+			_check_no_overlay(server, image);
+		}
 	}
 
 	SUBCASE("REQ-8: Saving by hand stays clean with a scene") {
@@ -964,25 +1056,6 @@ TEST_CASE("[SceneTree][ScreenshotOverlayServer] REQ-28: A scene that cannot be d
 		}
 	}
 }
-
-// Remembers all messages, so a test can tell the one that has to be there from the others.
-class MessageRecorder {
-	ErrorHandlerList handler;
-
-	static void _add_message(void *p_self, const char *p_func, const char *p_file, int p_line, const char *p_error, const char *p_message, bool p_editor_notify, ErrorHandlerType p_type) {
-		((MessageRecorder *)p_self)->messages += String::utf8(p_error) + String::utf8(p_message) + "\n";
-	}
-
-public:
-	String messages;
-
-	MessageRecorder() {
-		handler.errfunc = _add_message;
-		handler.userdata = this;
-		add_error_handler(&handler);
-	}
-	~MessageRecorder() { remove_error_handler(&handler); }
-};
 
 // Looks around when it is ready inside of the hidden viewport.
 class TestScreenshotHiddenRoot : public Control {
