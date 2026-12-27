@@ -253,6 +253,19 @@ void HTTPResponse::_validate_property(PropertyInfo &p_property) const {
 	}
 }
 
+// A new response shows `text`, so `ClassDB` knows no default for `body` and the inspector would offer no reset.
+bool HTTPResponse::_property_can_revert(const StringName &p_name) const {
+	return p_name == SNAME("body");
+}
+
+bool HTTPResponse::_property_get_revert(const StringName &p_name, Variant &r_property) const {
+	if (p_name == SNAME("body")) {
+		r_property = PackedByteArray();
+		return true;
+	}
+	return false;
+}
+
 void HTTPResponse::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_result", "result"), &HTTPResponse::set_result);
 	ClassDB::bind_method(D_METHOD("get_result"), &HTTPResponse::get_result);
