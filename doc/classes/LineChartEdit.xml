@@ -92,7 +92,7 @@
 		<member name="focus_mode" type="int" setter="set_focus_mode" getter="get_focus_mode" overrides="Control" enum="Control.FocusMode" default="2" />
 		<member name="mouse_filter" type="int" setter="set_mouse_filter" getter="get_mouse_filter" overrides="Control" enum="Control.MouseFilter" default="1" />
 		<member name="value_snap" type="float" setter="set_value_snap" getter="get_value_snap" default="0.0">
-			Step of the values while the player moves or adds a point: with [code]1[/code], only whole numbers. [code]0[/code] means no steps. On invalid input: a negative number, [constant @GDScript.NAN] or [constant @GDScript.INF] gives an error in the console and changes nothing.
+			Step of the values while the player moves or adds a point: with [code]1[/code], only whole numbers. [code]0[/code] means no steps; the text beside a point is then rounded, the value itself is not. On invalid input: a negative number, [constant @GDScript.NAN] or [constant @GDScript.INF] gives an error in the console and changes nothing.
 		</member>
 		<member name="values_only" type="bool" setter="set_values_only" getter="is_values_only" default="false">
 			If [code]true[/code], the player moves points only up and down. No adding, no deleting, no moving sideways. Good for one value per day or wave. No input is invalid.

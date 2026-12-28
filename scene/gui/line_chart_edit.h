@@ -124,6 +124,7 @@ protected:
 	void _notification(int p_what);
 	virtual void _data_changed() override;
 	virtual void _draw_data() override;
+	virtual String _get_point_text(const Hit &p_hit) const override;
 	virtual DataRange _get_data_range() const override { return move.active ? move.range : LineChart::_get_data_range(); }
 	virtual Color _get_line_color(int p_series) const override;
 	virtual ChartSeries::Marker _get_line_marker(int p_series) const override;
