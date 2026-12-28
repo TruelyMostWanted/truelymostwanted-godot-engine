@@ -350,6 +350,14 @@ void DataFileStyles::populate(const Ref<EditorTheme> &p_theme, const EditorTheme
 		p_theme->set_type_variation("FileDataNodeList", "FileDataList");
 		p_theme->set_constant("item_margin", "FileDataNodeList", EDSCALE_RND(16));
 
+		// The list of targets in New Table: 4 px above the first and below the last one. Below, the hidden root of
+		// the tree already adds its separation.
+		Ref<StyleBox> target_popup = p_theme->get_stylebox("panel", SNAME("PopupPanel"))->duplicate();
+		target_popup->set_content_margin(SIDE_TOP, EDSCALE_RND(4));
+		target_popup->set_content_margin(SIDE_BOTTOM, 0);
+		p_theme->set_type_variation("FileDataTargetPopup", "PopupPanel");
+		p_theme->set_stylebox("panel", "FileDataTargetPopup", target_popup);
+
 		p_theme->set_type_variation("FileDataGrid", "DataTableGrid");
 		p_theme->set_stylebox("panel", "FileDataGrid", _box(p.panel));
 		p_theme->set_stylebox("title_button_normal", "FileDataGrid", _box(p.table_header, 0, 0, 2)); // The focus frame keeps a distance to the names.

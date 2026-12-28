@@ -896,6 +896,7 @@ SQLiteTableEditor::SQLiteTableEditor() {
 	add_child(choice_menu);
 
 	reference_popup = memnew(PopupPanel);
+	reference_popup->set_theme_type_variation("FileDataTargetPopup");
 	add_child(reference_popup);
 	reference_list = memnew(Tree);
 	reference_list->set_columns(2);
