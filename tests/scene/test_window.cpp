@@ -357,9 +357,9 @@ TEST_CASE("[SceneTree][Window] A window closed by the mouse exit of the last win
 	memdelete(w);
 }
 
-TEST_CASE("[Window] The mode event is the last window event") {
-	CHECK(int(DisplayServerEnums::WINDOW_EVENT_MODE_CHANGED) == 10);
-	CHECK(ClassDB::get_integer_constant("DisplayServer", "WINDOW_EVENT_MODE_CHANGED") == 10);
+TEST_CASE("[Window] The mode event keeps its own number") {
+	CHECK(int(DisplayServerEnums::WINDOW_EVENT_MODE_CHANGED) == 100);
+	CHECK(ClassDB::get_integer_constant("DisplayServer", "WINDOW_EVENT_MODE_CHANGED") == 100);
 }
 
 } // namespace TestWindow
