@@ -51,3 +51,5 @@ Example: Godot's new window event took our number 10. The trial uses 100, becaus
 7. Full build, glue, C# packages, unit tests of the features we touched and of those that use a changed control.
 8. Play what the list names, then the pipeline for all platforms.
 9. Pull request with the list. Red at any point: stop, our own branch is untouched.
+
+After the main branch moved to a new Godot, repairs for the version before go through a branch made from its release tag: [Branches](README.md#branches).

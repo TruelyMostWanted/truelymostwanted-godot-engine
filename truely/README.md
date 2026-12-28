@@ -28,6 +28,7 @@ upstream/master
 
 - Feature branches start with the number of their issue, at least two digits, e.g. `01-feature-resource-paths-retrieval` (see `CONVENTIONS.md`).
 - PR branch names are free. Prefixes like `pr/…` or `feature/…` are optional. Many Git tools show them as folders.
+- There is no branch per version: every release is kept by its tag. Only when an old version has to be repaired, a branch such as `0.4.x` is made from the tag of that release, and the patch release (0.4.1) comes from there.
 
 **Why PR branches must branch off `master`:** A PR contains all commits of its branch that are not yet in `upstream/master`. A branch from `truely-godot-engine` would pull all our own features into the PR.
 
