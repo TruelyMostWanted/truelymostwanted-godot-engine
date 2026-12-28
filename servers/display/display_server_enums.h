@@ -257,7 +257,7 @@ enum WindowEvent {
 	WINDOW_EVENT_TITLEBAR_CHANGE,
 	WINDOW_EVENT_FORCE_CLOSE,
 	WINDOW_EVENT_OUTPUT_MAX_LINEAR_VALUE_CHANGED,
-	WINDOW_EVENT_MODE_CHANGED,
+	WINDOW_EVENT_MODE_CHANGED = 100, // Far above, Godot numbers its own events from 0 on.
 };
 
 enum WindowResizeEdge {
