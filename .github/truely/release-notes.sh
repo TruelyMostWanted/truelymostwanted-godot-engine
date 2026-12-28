@@ -12,6 +12,11 @@
 #
 # The Truely version comes from truely/version.txt at <sha> (and at the previous release).
 #
+# Head: truely/release-head.md of the checkout (intro, banner, highlights) goes in front, and the
+# version facts follow "Godot base" under "## Version". Its first line names its version,
+# "<!-- version: 0.4.0 -->"; "<!-- stage -->" becomes "This is Beta 2." or "This is RC 1.", by the tag.
+# Without the file, or with one of another version, the version facts stand on top, with a warning.
+#
 # Changes: the first-parent commits since the previous release tag, truely-<truely>-*, truely-v* or the older
 # truely-godot* (without one: the last
 # 50), "[skip ci]" commits left out. Of the merge commits only those of an issue count: a subject that
@@ -189,6 +194,7 @@ NOW="$(base_of "$SHA")"
 HASH="${SHA:0:9}"
 TRUELY="$(truely_of "$SHA")"
 
+version_facts() {
 if [ -n "$TRUELY" ]; then
 	printf '**Truely v%s**, based on Godot %s, at commit [`%s`](%s/commit/%s).\n' "$TRUELY" "$NOW" "${SHA:0:7}" "$URL" "$SHA"
 	if [ -n "$PREV" ]; then
@@ -202,6 +208,29 @@ else
 	printf 'Truely Godot Engine at commit [`%s`](%s/commit/%s), based on Godot %s.\n' "${SHA:0:7}" "$URL" "$SHA" "$NOW"
 fi
 printf 'Version string: `%s.truely.%s` (.NET: `%s.mono.truely.%s`, Godot naming for the .NET build).\n\n' "$CONFIG" "$HASH" "$CONFIG" "$HASH"
+}
+
+# The head of the version in work (see the top of this file).
+HEAD_FILE="$(git rev-parse --show-toplevel)/truely/release-head.md"
+head_version=""
+if [ -f "$HEAD_FILE" ]; then
+	head_version="$(sed -nE '1s/^<!-- version: ([0-9.]+) -->\r?$/\1/p' "$HEAD_FILE")"
+fi
+if [ -n "$TRUELY" ] && [ "$head_version" = "$TRUELY" ]; then
+	WITH_HEAD=1
+	stage=""
+	if [[ "$TAG" =~ -(beta|rc)([0-9]+)-godot ]]; then
+		word=Beta
+		[ "${BASH_REMATCH[1]}" = "beta" ] || word=RC
+		stage="This is $word ${BASH_REMATCH[2]}. "
+	fi
+	sed -e '1d' -e 's/\r$//' -e "s/<!-- stage -->/$stage/" "$HEAD_FILE"
+	printf '\n'
+else
+	WITH_HEAD=""
+	echo "release-notes.sh: warning: no truely/release-head.md for Truely ${TRUELY:-?}, notes without head." >&2
+	version_facts
+fi
 
 printf '## Changes\n\n'
 if [ -n "$PREV" ]; then
@@ -249,6 +278,11 @@ if [ "${#carried[@]}" -gt 0 ]; then
 	printf 'Godot pull requests included before Godot merges them:\n\n'
 	printf '%s\n' "${carried[@]}"
 	printf '\n'
+fi
+
+if [ -n "$WITH_HEAD" ]; then
+	printf '## Version\n\n'
+	version_facts
 fi
 
 cat <<EOF
