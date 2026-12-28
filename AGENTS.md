@@ -13,6 +13,7 @@
 | [`truely/ARCHITECTURE.md`](truely/ARCHITECTURE.md) | How a feature sits on Godot's architecture; checklist for new features |
 | [`truely/PIPELINE-CONVENTIONS.md`](truely/PIPELINE-CONVENTIONS.md) | CI rules MSVC does not check locally; lint `truely/pipeline_lint.py` |
 | [`truely/README.md`](truely/README.md) | Branches, remotes, sync with Godot, `build.ps1`, releases |
+| [`truely/GODOT-UPDATE.md`](truely/GODOT-UPDATE.md) | Taking a new Godot version: solve its conflicts; the lists per version in [`truely/godot-updates/`](truely/godot-updates/4.9.md) |
 | [`GLOSSARY.md`](GLOSSARY.md) | Terms of this fork and a file index by feature area |
 | [`BUILDING.md`](BUILDING.md) | Requirements, editor, export templates, troubleshooting |
 | [`.agents/project.md`](.agents/project.md) | Working with agents: parameters, board IDs, state; continue with `Mode=Resume` |
