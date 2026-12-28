@@ -19,7 +19,7 @@ Truely 0.4.0 brings tools that games otherwise build themselves, from charts and
 
 ![Four charts on one game screen: a line of the boss fight, points of price and damage, a ring of the income and a radar of two heroes.](https://raw.githubusercontent.com/wiki/TruelyMostWanted/truelymostwanted-godot-engine/images/Whats-New/0.4.0/charts.png)
 
-![A walker on a village path while the sky and light change from a clear day to evening, with a progress bar at 5.1 of 10 seconds.](https://raw.githubusercontent.com/wiki/TruelyMostWanted/truelymostwanted-godot-engine/images/Whats-New/0.4.0/environment-transition.png)
+![A village path in the game: in five seconds the sky and the light change from a clear day to a red evening, and the windows light up.](https://raw.githubusercontent.com/wiki/TruelyMostWanted/truelymostwanted-godot-engine/images/Whats-New/0.4.0/environment-transition.gif)
 
 ![A soundboard of nine pads in different colors, with the Rain and Light pads lit.](https://raw.githubusercontent.com/wiki/TruelyMostWanted/truelymostwanted-godot-engine/images/Whats-New/0.4.0/soundboard.png)
 
