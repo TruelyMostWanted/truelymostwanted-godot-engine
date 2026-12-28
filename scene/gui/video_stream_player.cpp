@@ -685,7 +685,8 @@ VideoStreamPlayer::VideoTrack *VideoStreamPlayer::_open_film(const VideoFilm &p_
 	const VideoFilm film = p_film; // A script of a format may free the original.
 	*static_cast<VideoFilm *>(new_track) = film;
 	const ObjectID player_id = get_instance_id(); // A script of a format may even free the player.
-	if (new_track->stream.is_valid()) { // Null: an empty entry of a playlist.
+	// Null: an empty entry of a playlist. A missing file is reported below, once.
+	if (new_track->stream.is_valid() && !new_track->stream->is_file_missing()) {
 		new_track->stream->set_audio_track(audio_track);
 		new_track->playback = new_track->stream->instantiate_playback();
 		if (_is_freed(player_id)) {

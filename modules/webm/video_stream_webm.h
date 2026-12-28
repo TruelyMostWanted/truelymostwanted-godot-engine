@@ -30,6 +30,7 @@
 
 #pragma once
 
+#include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "scene/resources/image_texture.h"
 #include "scene/resources/video_stream.h"
@@ -124,6 +125,7 @@ public:
 	}
 
 	virtual void set_audio_track(int p_track) override { audio_track = p_track; }
+	virtual bool is_file_missing() const override { return FileAccess::open(file, FileAccess::READ).is_null(); }
 
 	VideoStreamWebm() { audio_track = 0; }
 };

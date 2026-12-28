@@ -108,6 +108,8 @@ public:
 
 	virtual void set_audio_track(int p_track);
 	virtual Ref<VideoStreamPlayback> instantiate_playback();
+	// For the formats that read `file`: a player that reports the film itself asks first, so the format adds no error of its own.
+	virtual bool is_file_missing() const { return false; }
 
 	VideoStream();
 	~VideoStream();
