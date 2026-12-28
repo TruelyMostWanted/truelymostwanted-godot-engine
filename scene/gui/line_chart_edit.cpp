@@ -86,6 +86,14 @@ double LineChartEdit::_get_next_step(double p_number, int p_direction, double p_
 	return next > p_max + margin || next < p_min - margin ? p_number : CLAMP(next, p_min, p_max);
 }
 
+// Without steps a drag leaves a number with all of its decimals. For the text: about a thousandth of the range, at least tenths of a whole.
+static double _get_readable(double p_number, double p_step, double p_range) {
+	if (p_step > 0.0 || p_range <= 0.0 || !Math::is_finite(p_range)) {
+		return p_number;
+	}
+	return Math::snapped(p_number, MIN(Math::pow(10.0, Math::floor(std::log10(p_range)) - 3.0), 0.1));
+}
+
 Ref<ChartSeries> LineChartEdit::_get_entry() const {
 	const Vector<Ref<ChartSeries>> &list = _get_series_list();
 	if (edited_series >= list.size() || list[edited_series].is_null() || list[edited_series]->get_curve().is_valid()) {
@@ -528,6 +536,20 @@ Color LineChartEdit::_get_line_color(int p_series) const {
 ChartSeries::Marker LineChartEdit::_get_line_marker(int p_series) const {
 	const ChartSeries::Marker marker = LineChart::_get_line_marker(p_series);
 	return marker == ChartSeries::MARKER_NONE && p_series == edited_series && _get_entry().is_valid() ? ChartSeries::MARKER_CIRCLE : marker;
+}
+
+// The numbers of the edited series are rounded for the text only, the points stay exact.
+String LineChartEdit::_get_point_text(const Hit &p_hit) const {
+	const Ref<ChartSeries> entry = _get_entry();
+	if (entry.is_null() || p_hit.series != edited_series) {
+		return LineChart::_get_point_text(p_hit);
+	}
+	const AxisView &horizontal = _get_x_view();
+	const AxisView &vertical = _get_y_view();
+	const double x = _get_readable(entry->get_point_x(p_hit.point), x_snap, horizontal.max - horizontal.min);
+	const double value = _get_readable(entry->get_values()[p_hit.point], value_snap, vertical.max - vertical.min);
+	const String text = vformat("%s (%s)", _format_value(value), _format_x(x));
+	return entry->get_title().is_empty() ? text : atr(entry->get_title()) + ": " + text;
 }
 
 // The value beside the moving point. A tooltip does not show while a button is held, and keys have none.
