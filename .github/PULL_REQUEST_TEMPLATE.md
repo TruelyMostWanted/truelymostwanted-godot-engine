@@ -26,7 +26,7 @@ Closes #
 <!-- A box only for what is proven now, ticked. -->
 
 - Unit tests:
-- Test project: Example and Test (GDScript and C#)
+- Test project: Example (GDScript and C#)
 - Playtest: no ERROR/WARNING lines from the feature
 
 ## Measurements

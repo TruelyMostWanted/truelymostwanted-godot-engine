@@ -24,7 +24,7 @@ Closes #<feature>
 <!-- What the common build proved, with numbers and the commit. What was not run stands here too. -->
 
 - Unit tests:
-- Checks of the test project (GDScript and C#):
+- Examples of the test project (GDScript and C#):
 - Playtest:
 - Not tested:
 
