@@ -146,6 +146,9 @@ private:
 
 /**/
 
+// The sound is mixed in blocks of about 11 ms and the playback is updated once per frame.
+static constexpr double AUDIO_AHEAD_SECONDS = 0.1;
+
 VideoStreamPlaybackWebm::VideoStreamPlaybackWebm() {
 	texture.instantiate();
 }
@@ -297,12 +300,15 @@ void VideoStreamPlaybackWebm::update(double p_delta) {
 		return;
 	}
 
+	bool video_due = true; // The next picture may be shown.
 	if (!seeking) {
 		time += p_delta;
+		video_due = time >= video_pos;
+	}
 
-		if (time < video_pos) {
-			return;
-		}
+	const bool has_audio = ((audio_opus || audio_vorbis) && mix_callback);
+	if (!video_due && !has_audio) {
+		return;
 	}
 
 	bool audio_buffer_full = false;
@@ -320,7 +326,7 @@ void VideoStreamPlaybackWebm::update(double p_delta) {
 		}
 	}
 
-	const bool has_audio = ((audio_opus || audio_vorbis) && mix_callback);
+	// The sound is decoded ahead of its time also while the current picture stays.
 	while ((has_audio && !audio_buffer_full && !has_enough_video_frames()) || (!has_audio && video_frames_pos == 0)) {
 		if (has_audio && !audio_buffer_full && audio_frame->isValid()) {
 			bool get_pcmf_succeeded;
@@ -365,7 +371,7 @@ void VideoStreamPlaybackWebm::update(double p_delta) {
 	}
 
 	bool video_frame_done = false;
-	while (video_frames_pos > 0 && !video_frame_done) {
+	while (video_due && video_frames_pos > 0 && !video_frame_done) {
 		WebMFrame *video_frame = video_frames[0];
 
 		// It seems VPXDecoder::decode has to be executed even though we might skip this frame.
@@ -453,7 +459,8 @@ void VideoStreamPlaybackWebm::update(double p_delta) {
 		video_frames[video_frames_pos] = video_frame;
 	}
 
-	if (video_frames_pos == 0 && reached_eos) {
+	// The end of the file is read ahead of time: the last picture is shown first.
+	if (video_due && !video_frame_done && video_frames_pos == 0 && reached_eos) {
 		// The film ended: reset the decoder, but keep the last picture. stop() empties a texture that nobody sees.
 		const Ref<ImageTexture> last_picture = texture;
 		texture.instantiate();
@@ -482,7 +489,8 @@ inline bool VideoStreamPlaybackWebm::has_enough_video_frames() const {
 		// code where the delay compensation likely never really worked.
 		//const double audio_delay = AudioServer::get_singleton()->get_output_latency();
 		const double video_time = video_frames[video_frames_pos - 1]->time;
-		return video_time >= time + /* audio_delay + */ (seeking ? 0.0 : delay_compensation);
+		// Without a lead the buffer of the sound runs empty. While seeking the sound is dropped, so no lead then.
+		return video_time >= time + /* audio_delay + */ (seeking ? 0.0 : delay_compensation + AUDIO_AHEAD_SECONDS);
 	}
 	return false;
 }

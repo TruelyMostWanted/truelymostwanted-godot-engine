@@ -1052,6 +1052,11 @@ bool VideoStreamPlayer::_start_next_film() {
 	}
 
 	VideoTrack *old_track = _switch_film(new_track);
+	// A film of one single picture can be over already when it is opened.
+	if (!track->playback->is_playing() && !(loop && track->playlist.is_null())) {
+		_flush_sound(track); // Else a later play() starts with the rest of it.
+		track->end_position = track->playback->get_length(); // The playback itself is back at 0.
+	}
 	if (change->from_nothing) {
 		_claim_target();
 	}
