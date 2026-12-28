@@ -162,8 +162,8 @@ python modules/mono/build_scripts/build_assemblies.py --godot-output-dir=./bin -
 
 ### 4.1 Repository
 
-All feature tests of the custom engine are in the public repository
-**[truelymostwanted-godot-engine-testing](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine-testing)**.
+The examples of every feature of the custom engine are in the public repository
+**[truelymostwanted-godot-engine-testing](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine-testing)**. It holds examples only: unit tests are written in C++, in this repository.
 
 ```powershell
 # clone it locally (once)
@@ -174,32 +174,28 @@ gh repo clone TruelyMostWanted/truelymostwanted-godot-engine-testing P:/Projects
 
 It looks like our usual Godot projects, but has **one folder per wiki guide** directly under `res://`. The folder is named like the guide in lowercase with hyphens (`Audio-Bus-Settings` → `audio-bus-settings/`), without issue number.
 
-Each folder holds the **example** (hands-on, the snippets of the guide). Older features also have a **test** project, which stays. Model: `seeds/`.
+Each folder holds the **example** (hands-on, the snippets of the guide). Model: `seeds/`.
 
 ```
 truelymostwanted-godot-engine-testing/
 ├── AGENTS.md / README.md / MIGRATION.md
 ├── minimal-test-projects/               ONE Godot project: the examples of every wiki guide
 │   └── path-prefixes/                   scripts/gd/Example.gd, scripts/cs/Example.cs, scenes/example_*.tscn
-├── unit-test-projects/                  one Godot project per feature (project.godot + .csproj)
-│   ├── path-prefixes/                   scripts/gd/Test.gd, scripts/cs/Test.cs, scenes/test_*.tscn
-│   └── benchmarks/                      own small projects, not part of -All
 └── tools/                               new-feature.ps1, run-checks.ps1, use-engine.ps1
-    ├── shared/checks/                   FeatureTest base (GDScript and C#) and shared fixtures
-    └── templates/                       template for new feature folders
+    └── templates/guide/                 template for new feature folders
 ```
 
 Create a new feature folder:
 
 ```powershell
-./tools/new-feature.ps1 -Name path-prefixes -Issues 3
+./tools/new-feature.ps1 -Name path-prefixes
 ```
 
-If an issue changes an existing feature, example and test go into the existing guide folder.
+If an issue changes an existing feature, the example goes into the existing guide folder.
 
 ### 4.3 C# link to the custom build
 
-- `nuget.config` gets `Godot.NET.Sdk`, `GodotSharp`, `GodotSharpEditor` and `Godot.SourceGenerators` **only** from the local folder `P:/Projects/GitHub/nuget-local` (relative: `../../nuget-local`). Everything else comes from nuget.org.
+- `nuget.config` gets `Godot.NET.Sdk`, `GodotSharp`, `GodotSharpEditor` and `Godot.SourceGenerators` **only** from the local folder `P:/Projects/GitHub/nuget-local` (relative: `../nuget-local`). Everything else comes from nuget.org.
 - The `.csproj` uses `Godot.NET.Sdk/4.8.0`. The version follows `version.py` of the engine. With `-Status truely` in `build.ps1` it becomes `4.8.0-truely`; then adapt the `.csproj`. A `stable` base gives `4.8.0`.
 - `build_assemblies.py --push-nupkgs-local` clears the NuGet cache for these packages itself (`ClearNuGetLocalCache=true`). A new engine build with the same version is therefore picked up.
 
@@ -210,7 +206,7 @@ If an issue changes an existing feature, example and test go into the existing g
 - **Merge to `main`:** the example goes to `main` of the test project only when the feature is merged into `truely-godot-engine` and the engine is built (glue and NuGet packages). Otherwise the C# project on `main` does not build.
 - **Then** run it on `main`. The result goes into the report of the feature.
 
-### 4.5 Tests
+### 4.5 Examples
 
 The rule: play first (`CONVENTIONS.md` 1.6).
 
@@ -219,17 +215,16 @@ The rule: play first (`CONVENTIONS.md` 1.6).
   - the snippets of the wiki guide, in its order, with `print()`;
   - every edge case of the Acceptance of the FEATURE can be tried in it, in the editor and in the game;
   - runs headless without `ERROR` in the output.
-- **No new collection of tests** in GDScript or C#. A unit test is written in C++, only for what nobody sees or hears, and for a crash that was found.
-- **Tests that exist** (`Test.gd`/`Test.cs`, C++) stay and are never loosened.
+- **No unit tests** in the test project. A unit test is written in C++, only for what nobody sees or hears, and for a crash that was found. Tests that exist in C++ stay and are never loosened.
 - **Style:** less code is more, every line has a reason, KISS, **one statement per line**. Whoever reads follows line by line what happens.
-- Every scene runs headless and ends with **exit code 0 (passed) or 1 (failed)**.
+- Every scene runs headless and ends with **exit code 0 (ran) or 1 (failed)**.
 
 ```powershell
 ./tools/run-checks.ps1 -Godot P:/Projects/GitHub/truelymostwanted-godot-engine/bin/godot.windows.editor.x86_64.mono.exe -Feature path-prefixes
 ```
 
-- `run-checks.ps1` builds and imports only the projects of the feature (its unit-test project and the guides), runs tests and examples (`-Only test|example`, time limit per scene) and prints a table.
-- The results (passed, failed, findings) go into the report of the feature.
+- `run-checks.ps1` builds and imports the examples project, runs the examples of the guide (time limit per scene) and prints a table. `-Feature` takes the guide name.
+- The results (ran, failed, findings) go into the report of the feature.
 
 ---
 
