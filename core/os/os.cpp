@@ -412,8 +412,13 @@ Error OS::check_user_dir(const String &p_path, const String &p_base_dir, String 
 		r_error = vformat(message, full_path, "it is a file.");
 		return ERR_FILE_BAD_PATH;
 	}
+	// Looked for first: a try to create a folder below a file also prints an error of the engine.
+	bool below_file = false;
+	for (String parent = full_path; !below_file && parent != parent.get_base_dir(); parent = parent.get_base_dir()) {
+		below_file = da->file_exists(parent);
+	}
 	// Windows reports a folder without access as an existing one, so look again after creating it.
-	if (!da->dir_exists(full_path) && (da->make_dir_recursive(full_path) != OK || !da->dir_exists(full_path))) {
+	if (below_file || (!da->dir_exists(full_path) && (da->make_dir_recursive(full_path) != OK || !da->dir_exists(full_path)))) {
 		r_error = vformat(message, full_path, "it cannot be created.");
 		return ERR_CANT_CREATE;
 	}
