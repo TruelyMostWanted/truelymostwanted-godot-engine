@@ -42,6 +42,8 @@ void BitmaskEditStyles::populate(const Ref<EditorTheme> &p_theme, const EditorTh
 	const Ref<StyleBoxFlat> off_style = EditorThemeManager::make_flat_stylebox(off_color, 0, 0, 0, 0, 3);
 	const Ref<StyleBoxFlat> mixed_style = off_style->duplicate();
 	mixed_style->set_border_width_all(EDSCALE_RND(1));
+	// With 1, the edge between border and background lies on pixel centers: the background is blended twice there.
+	mixed_style->set_aa_size(0.9);
 	// A border replaces the background, so its color contains the background.
 	mixed_style->set_border_color(off_color.blend(p_config.mono_color * Color(1, 1, 1, 0.55)));
 
