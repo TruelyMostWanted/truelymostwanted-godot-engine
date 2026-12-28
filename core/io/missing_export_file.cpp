@@ -63,7 +63,12 @@ String MissingExportFile::get_project_path(const String &p_path) {
 String MissingExportFile::get_message(const PackedData &p_packs, const String &p_path, bool p_folder) {
 	const String other_spelling = p_packs.find_other_spelling(p_path, p_folder);
 	if (!other_spelling.is_empty()) {
-		return vformat("'%s' does not exist, but '%s' does. Upper and lower case must match in an export.", p_path, other_spelling);
+		String message = vformat("'%s' does not exist, but '%s' does. Upper and lower case must match in an export.", p_path, other_spelling);
+		// The other spelling alone does not open either: the pack holds only its converted copy.
+		if (!p_folder && p_packs.get_converted_type(other_spelling) != PackedData::CONVERTED_NONE) {
+			message += " It was converted for the export, its original is not included. Use load().";
+		}
+		return message;
 	}
 	if (p_folder) {
 		return vformat("The folder '%s' is not in this exported project or a loaded pack. Check the filters in Project > Export > Resources.", p_path);
