@@ -168,6 +168,7 @@ public:
 	}
 
 	void set_audio_track(int p_track) override { audio_track = p_track; }
+	bool is_file_missing() const override { return FileAccess::open(file, FileAccess::READ).is_null(); }
 
 	VideoStreamTheora() { audio_track = 0; }
 };
