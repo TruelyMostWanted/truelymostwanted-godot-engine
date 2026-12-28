@@ -1233,6 +1233,8 @@ void fill_default_theme(Ref<Theme> &theme, const Ref<Font> &default_font, const 
 	Ref<StyleBoxFlat> bitmask_mixed = make_flat_stylebox(style_normal_color, default_margin, default_margin, default_margin, default_margin, default_corner_radius, true, 1);
 	// A border replaces the background, so its color contains the background.
 	bitmask_mixed->set_border_color(style_normal_color.blend(Color(1, 1, 1, 0.55)));
+	// With 1, the edge between border and background lies on pixel centers: the background is blended twice there.
+	bitmask_mixed->set_aa_size(0.9);
 
 	theme->set_stylebox("off", "BitmaskEdit", button_normal);
 	theme->set_stylebox(SceneStringName(hover), "BitmaskEdit", make_flat_stylebox(Color(style_hover_color, 0.9)));
