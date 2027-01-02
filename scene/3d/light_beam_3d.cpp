@@ -303,7 +303,8 @@ void fragment() {
 		// The place in the pattern times the width of the beam, and that width. Both grow evenly along the view.
 		vec3 pattern_place = vec3(0.0);
 		vec3 pattern_move = vec3(0.0);
-		float reads = 1.0; // With a fraction: a whole number jumps between neighbors, and each jump shows as a ring.
+		int reads = 0;
+		float blur = 1.0;
 		float pattern_size = 0.0;
 		float pixel_size = 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y); // At a distance of 1 m.
 		if (use_pattern) {
@@ -313,11 +314,13 @@ void fragment() {
 			vec3 last = lamp_place + lamp_move * inside.y;
 			float way = distance(first.xy / max(first.z, 0.0001), last.xy / max(last.z, 0.0001)); // 1 is the whole pattern.
 			float full_reads = PATTERN_READS * (inside.x <= -camera_to_origin ? INSIDE_PATTERN_READS : 1.0);
-			reads = clamp(way, 0.1, 1.0) * full_reads;
-			pattern_move = lamp_move * step_length / reads;
+			float smooth_reads = clamp(way, 0.1, 1.0) * full_reads;
+			reads = int(ceil(smooth_reads));
+			blur = float(reads) / smooth_reads; // The reads jump between neighbors. The blur must not, or each jump shows as a ring.
+			pattern_move = lamp_move * step_length / float(reads);
 			pattern_size = float(textureSize(light_projector, 0).y);
 			// The same places in every pixel, so nothing can flicker between neighbors.
-			pattern_place = first;
+			pattern_place = first + pattern_move * 0.5;
 		}
 
 		for (int i = 0; i < steps; i++) {
@@ -358,18 +361,16 @@ void fragment() {
 				// The way also counts where the view runs along the beam. Needs a texture with mipmaps.
 				float pixel = pixel_size * (is_orthogonal ? 1.0 : at + camera_to_origin);
 				float width = 2.0 * place.z;
-				vec2 middle = (pattern_place.xy + pattern_move.xy * 0.5 * reads) / width;
-				float gap = length(pattern_move.xy - middle * pattern_move.z);
+				vec2 middle = (pattern_place.xy + pattern_move.xy * 0.5 * float(reads)) / width;
+				float gap = blur * length(pattern_move.xy - middle * pattern_move.z);
 				float lod = log2(max(pattern_size * max(pixel, gap) / width, 1.0));
 				vec3 light = vec3(0.0);
-				for (float j = 0.0; j < reads; j += 1.0) {
-					float part = min(reads - j, 1.0); // The last read covers only the rest of the way.
-					pattern_place += pattern_move * 0.5 * part;
+				for (int j = 0; j < reads; j++) {
 					vec4 texel = textureLod(light_projector, pattern_place.xy / max(pattern_place.z, 0.0001) + 0.5, lod);
-					light += part * (OUTPUT_IS_SRGB ? to_linear(texel.rgb) : texel.rgb) * texel.a;
-					pattern_place += pattern_move * 0.5 * part;
+					light += (OUTPUT_IS_SRGB ? to_linear(texel.rgb) : texel.rgb) * texel.a;
+					pattern_place += pattern_move;
 				}
-				pattern = mix(vec3(1.0), PATTERN_BRIGHTNESS * light / reads, pattern_strength);
+				pattern = mix(vec3(1.0), PATTERN_BRIGHTNESS * light / float(reads), pattern_strength);
 			}
 #ifdef USE_SHAPE
 			pattern *= color;
