@@ -5,8 +5,36 @@
 	</brief_description>
 	<description>
 		This physics body implements all the physics logic needed to simulate a car. It is based on the raycast vehicle system commonly found in physics engines. Aside from a [CollisionShape3D] for the main body of the vehicle, you must also add a [VehicleWheel3D] node for each wheel. You should also add a [MeshInstance3D] to this node for the 3D model of the vehicle, but this model should generally not include meshes for the wheels. You can control the vehicle by using the [member brake], [member engine_force], and [member steering] properties. The position or orientation of this node shouldn't be changed directly.
+		Before the first drive, change two default values: [member RigidBody3D.mass], because a new vehicle weighs only 40 kg, and [member VehicleWheel3D.suspension_stiffness] of each wheel, because the default is too soft and the vehicle lies on its body. 40 is a good start.
+		Start values, for four wheels, two of them driven, and 60 physics ticks per second:
+		[codeblock lang=text]
+		                      Small car   Race car    Truck
+		mass                        900       1200     8000
+		engine_force               2000       4000    12000
+		brake                        30         50      200
+		wheel_radius                0.3       0.33      0.5
+		wheel_rest_length          0.15       0.15     0.25
+		wheel_friction_slip         1.0        1.0      1.0
+		suspension_travel           0.2        0.2      0.3
+		suspension_stiffness         40        100       30
+		suspension_max_force       8000      12000    70000
+		damping_compression         1.2        4.5      1.1
+		damping_relaxation          1.4        5.0      1.3
+		[/codeblock]
+		Springs, for four wheels of usual size:
+		[codeblock lang=text]
+		Stiffness  Swings per second  Damping, soft to hard  Travel at rest (m)   Like
+		20         1.1                0.9 to 2.2             0.12                 soft family car
+		40         1.5                1.3 to 3.2             0.06                 firm road car
+		70         2.0                1.7 to 4.2             0.04                 sports car
+		100        2.4                2.0 to 5.0             0.02                 race car
+		200        3.5                2.8 to 7.1             0.01                 Formula 1
+		[/codeblock]
+		With a soft spring the wheel is drawn partly inside the ground, 9 cm at 20.
 		[b]Note:[/b] The local forward for this node is [constant Vector3.MODEL_FRONT].
-		[b]Note:[/b] The origin point of your VehicleBody3D will determine the center of gravity of your vehicle. To make the vehicle more grounded, the origin point is usually kept low, moving the [CollisionShape3D] and [MeshInstance3D] upwards.
+		[b]Note:[/b] Each wheel has its own [member VehicleWheel3D.engine_force], [member VehicleWheel3D.brake] and [member VehicleWheel3D.steering], and only these move the vehicle. The values of this node are copied to the wheels at the moment they are set. If you type them in the Inspector of a vehicle that is placed in a level, the wheels do not have them when the game starts. Set them from a script.
+		[b]Note:[/b] The center of gravity comes from the collision shapes, not from the origin of this node. A high one makes the vehicle lean and tip over. To keep it low, set [member RigidBody3D.center_of_mass_mode] to Custom and [member RigidBody3D.center_of_mass] near the height at which the wheels are attached.
+		[b]Note:[/b] In Godot Physics, a vehicle that drives exactly along an axis of the world accelerates and brakes without the limit of [member VehicleWheel3D.wheel_friction_slip].
 		[b]Note:[/b] This class has known issues and isn't designed to provide realistic 3D vehicle physics. If you want advanced vehicle physics, you may have to write your own physics integration using [CharacterBody3D] or [RigidBody3D].
 	</description>
 	<tutorials>
@@ -16,17 +44,20 @@
 	</tutorials>
 	<members>
 		<member name="brake" type="float" setter="set_brake" getter="get_brake" default="0.0">
-			Slows down the vehicle by applying a braking force. The vehicle is only slowed down if the wheels are in contact with a surface. The force you need to apply to adequately slow down your vehicle depends on the [member RigidBody3D.mass] of the vehicle. For a vehicle with a mass set to 1000, try a value in the 25 - 30 range for hard braking.
+			Slows down all wheels, in newton-seconds (N⋅s) per physics tick: twice the ticks per second brake twice as hard. For hard braking with four wheels at 60 ticks, try 0.03 times the mass. Do not use negative values, they push the vehicle.
+			[b]Note:[/b] A wheel whose [member VehicleWheel3D.engine_force] is not 0 does not brake.
+			[b]Note:[/b] Set it from a script. Typed in the Inspector, it may not reach the wheels.
 		</member>
 		<member name="engine_force" type="float" setter="set_engine_force" getter="get_engine_force" default="0.0">
-			Accelerates the vehicle by applying an engine force. The vehicle is only sped up if the wheels that have [member VehicleWheel3D.use_as_traction] set to [code]true[/code] and are in contact with a surface. The [member RigidBody3D.mass] of the vehicle has an effect on the acceleration of the vehicle. For a vehicle with a mass set to 1000, try a value in the 25 - 50 range for acceleration.
-			[b]Note:[/b] The simulation does not take the effect of gears into account, you will need to add logic for this if you wish to simulate gears.
-			A negative value will result in the vehicle reversing.
+			The force of each driven wheel, in newtons (N). A negative value drives backward. With two driven wheels, try 1.5 to 3 times the mass.
+			[b]Note:[/b] Set it from a script. Typed in the Inspector, it may not reach the wheels.
+			[b]Note:[/b] Gears are not simulated, you need to add logic for them.
 		</member>
 		<member name="mass" type="float" setter="set_mass" getter="get_mass" overrides="RigidBody3D" default="40.0" />
 		<member name="steering" type="float" setter="set_steering" getter="get_steering" default="0.0">
-			The steering angle for the vehicle. Setting this to a non-zero value will result in the vehicle turning when it's moving. Wheels that have [member VehicleWheel3D.use_as_steering] set to [code]true[/code] will automatically be rotated.
-			[b]Note:[/b] This property is edited in the inspector in degrees. In code the property is set in radians.
+			The angle of all wheels with [member VehicleWheel3D.use_as_steering]. A positive value turns left. Try 30° for parking, 5° at 50 km/h and 1° at 100 km/h. With too much, the wheels slide and the vehicle turns less than they point.
+			[b]Note:[/b] In the Inspector in degrees, in code in radians: 30° is 0.52.
+			[b]Note:[/b] Set it from a script. Typed in the Inspector, it may not reach the wheels.
 		</member>
 	</members>
 </class>
