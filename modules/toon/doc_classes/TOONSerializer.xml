@@ -35,7 +35,7 @@
 		[/csharp]
 		[/codeblocks]
 		[b]What is written:[/b] Records with the same fields become a table, [code][2]{id,price}:[/code] and then one row each, with the fields in the order of the first record. A dictionary of two or more such records becomes a table with a name per row, [code][2:]{hp,speed}:[/code] and then [code]knight: 40,2[/code]. The same record inside every record, a [Vector2] too, stays in the table: [code][2]{id,position{x,y}}:[/code]. Records with different fields become a list, complete, only longer. So do records with more than 32 levels of fields.
-		[b]What changes:[/b] [code]5.0[/code] is written as [code]5[/code] and [code]-0.0[/code] as [code]0[/code]. An infinite number and not-a-number are written as [code]null[/code], with a warning that names the field. The keys of a dictionary become text. A text that looks like a number, or that holds a sign with a meaning, stands in quotation marks and comes back unchanged.
+		[b]What changes:[/b] [code]5.0[/code] is written as [code]5[/code] and [code]-0.0[/code] as [code]0[/code]. An infinite number and not-a-number are written as [code]null[/code], with a warning that names the field. The keys of a dictionary become text. A text that looks like a number, or that holds a sign with a meaning, stands in quotation marks and comes back unchanged. A name that begins with a digit or a dot stands in quotation marks too.
 		[b]Errors:[/b] [constant @GlobalScope.ERR_INVALID_DATA] for half of a surrogate pair in a text, two keys with the same text ([code]7[/code] and [code]"7"[/code]), more than 512 levels, or a value that holds itself. The same error when [member TOONOptions.name] is set and the old file is not valid, is no dictionary, or is one table with a name per row. [constant @GlobalScope.ERR_BUSY] for a file that a background call is writing. [constant @GlobalScope.ERR_FILE_CANT_WRITE] for a path that cannot be written, such as [code]res://[/code] in an exported game. After every error the old file is unchanged.
 	</description>
 	<tutorials>
@@ -48,7 +48,7 @@
 			<param index="1" name="value" type="Variant" />
 			<param index="2" name="options" type="TOONOptions" default="null" />
 			<description>
-				Like [method serialize_to_file], but in the background. Returns a running [LoadRequest]. The values and the options are copied inside the call, so later changes are not in the file. On the Web it works in small steps on the main thread.
+				Like [method serialize_to_file], but in the background. Returns a running [LoadRequest]. The values and the options are copied inside the call, so later changes are not in the file. On the Web it works on the main thread: only a list is written in small steps, any other value in one.
 				The progress counts the written records. It starts after all of them were read once, because the header needs their number and fields. After [method LoadRequest.cancel] or an error the old file is unchanged. On invalid input the request emits [signal LoadRequest.failed], and [method LoadRequest.get_result] holds the error.
 			</description>
 		</method>
