@@ -44,6 +44,7 @@ TEST_FORCE_LINK(test_data_table_grid)
 #include "scene/gui/line_edit.h"
 #include "scene/gui/option_button.h"
 #include "scene/gui/popup_menu.h"
+#include "scene/gui/scroll_bar.h"
 #include "scene/gui/spin_box.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
@@ -766,6 +767,114 @@ TEST_CASE("[SceneTree][DataTableGrid] An empty or taken column name colors the t
 		CHECK_FALSE(editor->get_tooltip_text().is_empty());
 		CHECK(table->get_column_name(1) == StringName("hp"));
 		grid->cancel_cell_edit();
+	}
+	memdelete(grid);
+}
+
+TEST_CASE("[SceneTree][DataTableGrid] Another table while a column name is edited in a scrolled grid (#3416)") {
+	Ref<DataTable> fewer;
+	fewer.instantiate();
+	fewer->add_column("only", Variant::STRING);
+	Ref<DataTable> more = make_table();
+	more->add_column("speed", Variant::INT);
+	for (const Ref<DataTable> &other : { fewer, make_table(), more, Ref<DataTable>() }) {
+		Ref<DataTable> table = make_table();
+		DataTableGrid *grid = make_grid(table);
+		grid->set_size(Size2(120, 300)); // Narrower than the columns.
+		grid->set_column_edit(DataTableGrid::COLUMN_PERMISSION_RENAME);
+		REQUIRE(grid->begin_rename_column(2));
+		HScrollBar *scroll = find_internal_child<HScrollBar>(grid);
+		REQUIRE(scroll != nullptr);
+		REQUIRE(scroll->get_value() > 0);
+		LineEdit *editor = find_internal_child<LineEdit>(grid);
+		REQUIRE(editor != nullptr);
+		editor->set_text("awake");
+		// Closing the editor focuses the grid; a script may answer that with a new editor.
+		grid->connect(SceneStringName(focus_entered), callable_mp(grid, &DataTableGrid::begin_rename_column).bind(0));
+
+		grid->set_table(other);
+		CHECK(grid->has_focus()); // Not a second editor.
+		CHECK(editor->is_queued_for_deletion());
+		CHECK(table->get_column_name(2) == StringName("alive"));
+		memdelete(grid);
+	}
+
+	// A signal changes the grid while the editor opens.
+	DataTableGrid *grid = make_grid(make_table());
+	grid->set_column_edit(DataTableGrid::COLUMN_PERMISSION_RENAME);
+	SUBCASE("focus_exited closes the new editor") {
+		grid->grab_focus();
+		grid->connect(SceneStringName(focus_exited), callable_mp(grid, &DataTableGrid::set_editable).bind(false));
+		CHECK_FALSE(grid->begin_rename_column(0));
+		LineEdit *editor = find_internal_child<LineEdit>(grid);
+		REQUIRE(editor != nullptr);
+		CHECK(editor->is_queued_for_deletion());
+	}
+	SUBCASE("focus_entered of the old editor opens another one") {
+		REQUIRE(grid->begin_rename_column(2));
+		grid->connect(SceneStringName(focus_entered), callable_mp(grid, &DataTableGrid::begin_rename_column).bind(0));
+		CHECK(grid->begin_rename_column(1));
+		LineEdit *editor = Object::cast_to<LineEdit>(grid->get_viewport()->gui_get_focus_owner());
+		REQUIRE(editor != nullptr);
+		CHECK(editor->get_text() == "hp");
+	}
+	SUBCASE("focus_entered of the old editor takes the table away") {
+		REQUIRE(grid->begin_rename_column(2));
+		grid->connect(SceneStringName(focus_entered), callable_mp(grid, &DataTableGrid::set_table).bind(Ref<DataTable>()));
+		CHECK_FALSE(grid->begin_rename_column(1));
+	}
+	SUBCASE("selection_changed takes the table away from edit_cell()") {
+		grid->connect("selection_changed", callable_mp(grid, &DataTableGrid::set_table).bind(Ref<DataTable>()));
+		CHECK_FALSE(grid->edit_cell(0, 1));
+		CHECK_FALSE(grid->is_editing());
+	}
+	SUBCASE("selection_changed takes the table away from a click on a cell") {
+		grid->connect("selection_changed", callable_mp(grid, &DataTableGrid::set_table).bind(Ref<DataTable>()));
+		send_click(grid, grid->get_cell_rect(0, 1).get_center());
+		CHECK(grid->get_table().is_null());
+	}
+	const Ref<DataTable> table = grid->get_table();
+	const Callable no_table = callable_mp(grid, &DataTableGrid::set_table).bind(Ref<DataTable>());
+	SUBCASE("row_range_changed takes the table away from edit_cell()") {
+		grid->set_row_limit(2);
+		grid->select_cell(4, 1);
+		grid->set_row_offset(0);
+		grid->connect("row_range_changed", no_table);
+		CHECK_FALSE(grid->edit_cell(4, 1));
+	}
+	SUBCASE("focus_entered takes the table away from an applied edit") {
+		REQUIRE(grid->edit_cell(0, 1));
+		grid->connect(SceneStringName(focus_entered), no_table);
+		grid->submit_cell_edit(99);
+		CHECK(table->get_cell(0, 1) == Variant(40));
+	}
+	SUBCASE("A signal takes the table away from a paste") {
+		grid->grab_focus();
+		grid->select_cell(4, 0);
+		SUBCASE("cells_changed") {
+			table->connect("cells_changed", no_table.unbind(4));
+			DisplayServer::get_singleton()->clipboard_set("Bard\t61");
+		}
+		SUBCASE("cells_pasted") {
+			grid->connect("cells_pasted", no_table.unbind(3));
+			DisplayServer::get_singleton()->clipboard_set("Bard\tabc");
+		}
+		SEND_GUI_KEY_EVENT(Key::V | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(table->get_cell(4, 0) == Variant("Bard"));
+		CHECK(table->get_cell(4, 1) == Variant(50));
+	}
+	SUBCASE("cell_edited takes the grid out of the tree on Enter") {
+		REQUIRE(grid->edit_cell(0, 0));
+		grid->set_cell_edit_value("Bard");
+		grid->connect("cell_edited", callable_mp(grid->get_parent(), &Node::remove_child).bind(grid).unbind(3));
+		SEND_GUI_KEY_EVENT(Key::ENTER);
+		CHECK_FALSE(grid->is_inside_tree());
+		CHECK(table->get_cell(0, 0) == Variant("Bard"));
+	}
+	SUBCASE("Another cell at the same place is not edited") {
+		grid->connect("selection_changed", callable_mp(table.ptr(), &DataTable::remove_column).bind(0));
+		CHECK_FALSE(grid->edit_cell(0, 1));
+		CHECK(table->get_cell(0, 1) == Variant(true)); // "alive" moved there.
 	}
 	memdelete(grid);
 }
