@@ -118,7 +118,7 @@
 		<signal name="locale_loaded">
 			<param index="0" name="locale" type="String" />
 			<description>
-				Emitted when the texts of [param locale] became available: when it joins the active locale chain and a catalog has it.
+				Emitted when the texts of [param locale] became available: when it joins the active locale chain and a catalog has it. Not emitted if a handler of [signal LocalizationCatalog.locale_loaded] or of this signal has already taken [param locale] out of the chain again. Handlers that cause each other more than 64 times by changing the catalogs or the locale are stopped with an error.
 			</description>
 		</signal>
 	</signals>
