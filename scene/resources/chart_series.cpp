@@ -70,6 +70,8 @@ const LocalVector<int> &ChartSeries::get_sorted_points() const {
 		SortArray<int, PointOrder> sorter{ PointOrder{ this } };
 		sorter.sort(sorted_points.ptr(), sorted_points.size());
 	}
+	// Not with a short `x_values`: filling it may round very large places up.
+	points_in_order = sorted && int(sorted_points.size()) == values.size() && x_values.size() == values.size();
 	sorted_points_dirty = false;
 	return sorted_points;
 }
@@ -108,6 +110,14 @@ void ChartSeries::_remove_oldest_points() {
 		return;
 	}
 	_fill_x_values();
+	if (points_in_order) { // The oldest points are the first ones.
+		for (PackedFloat64Array *list : { &values, &x_values }) {
+			double *ptr = list->ptrw();
+			memmove(ptr, ptr + excess, max_point_count * sizeof(double));
+			list->resize(max_point_count);
+		}
+		return;
+	}
 	sorted_points_dirty = true;
 	const LocalVector<int> &order = get_sorted_points();
 
@@ -157,11 +167,13 @@ void ChartSeries::set_title(const String &p_title) {
 
 void ChartSeries::set_values(const PackedFloat64Array &p_values) {
 	values = p_values;
+	points_in_order = false;
 	_points_changed();
 }
 
 void ChartSeries::set_x_values(const PackedFloat64Array &p_x_values) {
 	x_values = p_x_values;
+	points_in_order = false;
 	_points_changed();
 }
 
@@ -266,6 +278,7 @@ void ChartSeries::set_point(int p_index, double p_x, double p_value) {
 	if (get_point_x(p_index) != p_x) {
 		_fill_x_values();
 		x_values.set(p_index, p_x);
+		points_in_order = false;
 	}
 	values.set(p_index, p_value);
 	_points_changed();
