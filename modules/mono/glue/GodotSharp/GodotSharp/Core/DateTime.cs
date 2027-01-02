@@ -18,7 +18,7 @@ namespace Godot
     /// </summary>
     [Serializable]
     [StackTraceHidden] // Errors name the line of the caller.
-    [StructLayout(LayoutKind.Sequential)]
+    [StructLayout(LayoutKind.Sequential, Size = 16)] // 32-bit x86 outside of Windows would make it 12 bytes.
     public struct DateTime : IEquatable<DateTime>, IComparable<DateTime>
     {
         /// <summary>

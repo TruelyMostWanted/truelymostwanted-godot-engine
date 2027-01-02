@@ -91,6 +91,62 @@ static_assert(sizeof(godot_transform3d) == sizeof(Transform3D));
 static_assert(sizeof(godot_projection) == sizeof(Projection));
 static_assert(sizeof(godot_color) == sizeof(Color));
 
+// The same types for the check with C#, in the order of `CheckTypeSizes()` in NativeFuncs.cs.
+// `godot_variant` holds most of the others, so it comes last: the error names the type that changed.
+static constexpr struct {
+	const char *name;
+	int32_t size;
+} interop_types[] = {
+	{ "godot_array", sizeof(godot_array) },
+	{ "godot_dictionary", sizeof(godot_dictionary) },
+	{ "godot_string", sizeof(godot_string) },
+	{ "godot_string_name", sizeof(godot_string_name) },
+	{ "godot_node_path", sizeof(godot_node_path) },
+	{ "godot_rid", sizeof(godot_rid) },
+	{ "godot_packed_byte_array", sizeof(godot_packed_array) },
+	{ "godot_packed_int32_array", sizeof(godot_packed_array) },
+	{ "godot_packed_int64_array", sizeof(godot_packed_array) },
+	{ "godot_packed_float32_array", sizeof(godot_packed_array) },
+	{ "godot_packed_float64_array", sizeof(godot_packed_array) },
+	{ "godot_packed_string_array", sizeof(godot_packed_array) },
+	{ "godot_packed_vector2_array", sizeof(godot_packed_array) },
+	{ "godot_packed_vector3_array", sizeof(godot_packed_array) },
+	{ "godot_packed_vector4_array", sizeof(godot_packed_array) },
+	{ "godot_packed_color_array", sizeof(godot_packed_array) },
+	{ "godot_callable", sizeof(godot_callable) },
+	{ "godot_signal", sizeof(godot_signal) },
+	{ "godot_time_span", sizeof(godot_time_span) },
+	{ "godot_date_time", sizeof(godot_date_time) },
+	{ "godot_vector2", sizeof(godot_vector2) },
+	{ "godot_vector2i", sizeof(godot_vector2i) },
+	{ "godot_rect2", sizeof(godot_rect2) },
+	{ "godot_rect2i", sizeof(godot_rect2i) },
+	{ "godot_vector3", sizeof(godot_vector3) },
+	{ "godot_vector3i", sizeof(godot_vector3i) },
+	{ "godot_transform2d", sizeof(godot_transform2d) },
+	{ "godot_vector4", sizeof(godot_vector4) },
+	{ "godot_vector4i", sizeof(godot_vector4i) },
+	{ "godot_plane", sizeof(godot_plane) },
+	{ "godot_quaternion", sizeof(godot_quaternion) },
+	{ "godot_aabb", sizeof(godot_aabb) },
+	{ "godot_basis", sizeof(godot_basis) },
+	{ "godot_transform3d", sizeof(godot_transform3d) },
+	{ "godot_projection", sizeof(godot_projection) },
+	{ "godot_color", sizeof(godot_color) },
+	{ "godot_variant", sizeof(godot_variant) },
+};
+
+// C# hands over the sizes of its types at the start. Wrong ones would only show later, as broken values or a crash.
+bool godotsharp_check_type_sizes(const int32_t *p_managed_sizes, int32_t p_count) {
+	ERR_FAIL_COND_V_MSG(p_count != (int32_t)std_size(interop_types), false,
+			vformat(".NET: C++ compares the sizes of %d types with C#, but C# hands over %d. C# does not start.", (int32_t)std_size(interop_types), p_count));
+	for (int32_t i = 0; i < p_count; i++) {
+		ERR_FAIL_COND_V_MSG(p_managed_sizes[i] != interop_types[i].size, false,
+				vformat(".NET: `%s` has %d bytes in C++ and %d bytes in C#. C# does not start. Change both sides together, or build engine and GodotSharp from the same version.", interop_types[i].name, interop_types[i].size, p_managed_sizes[i]));
+	}
+	return true;
+}
+
 typedef Object *(*godotsharp_class_creation_func)(bool);
 
 bool godotsharp_dotnet_module_is_initialized() {
@@ -1685,6 +1741,7 @@ void godotsharp_initialize_marshaling_information(size_t *r_ref_count_offset, si
 // the methods in 'GodotSharp/Core/NativeInterop/NativeFuncs.cs'.
 static const void *unmanaged_callbacks[]{
 	(void *)godotsharp_dotnet_module_is_initialized,
+	(void *)godotsharp_check_type_sizes,
 	(void *)godotsharp_initialize_marshaling_information,
 	(void *)godotsharp_method_bind_get_method,
 	(void *)godotsharp_method_bind_get_method_with_compatibility,

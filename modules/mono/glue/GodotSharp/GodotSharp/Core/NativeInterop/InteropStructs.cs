@@ -187,7 +187,10 @@ namespace Godot.NativeInterop
         // The native enum actually has no fixed underlying type, so it is only at least 6 bits long.
         private int _typeField;
 
-        // There's padding here
+#pragma warning disable 169
+        // Without it, 32-bit x86 outside of Windows would put the data at 4 bytes instead of 8.
+        private int _padding;
+#pragma warning restore 169
 
         private godot_variant_data _data;
 
