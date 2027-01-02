@@ -37,14 +37,15 @@ void VehicleData::_set_part(Ref<VehicleWheelData> &r_part, const Ref<VehicleWhee
 	if (r_part == p_new) {
 		return;
 	}
-	// Both properties may hold the same set, so the connection is counted.
 	const Callable on_changed = callable_mp((Resource *)this, &Resource::emit_changed);
-	if (r_part.is_valid()) {
-		r_part->disconnect_changed(on_changed);
-	}
+	const Ref<VehicleWheelData> old = r_part;
 	r_part = p_new;
+	// Both properties may hold the same set: it has one connection, until neither of them holds it.
+	if (old.is_valid() && old != wheels && old != rear_wheels) {
+		old->disconnect_changed(on_changed);
+	}
 	if (r_part.is_valid()) {
-		r_part->connect_changed(on_changed, CONNECT_REFERENCE_COUNTED);
+		r_part->connect_changed(on_changed);
 	}
 	emit_changed();
 }
