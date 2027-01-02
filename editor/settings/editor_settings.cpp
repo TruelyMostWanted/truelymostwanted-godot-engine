@@ -734,7 +734,8 @@ void EditorSettings::_load_defaults(Ref<ConfigFile> p_extra_config) {
 	_initial_set("docks/filesystem/always_show_folders", true);
 	// Truely (#391): "pot", so gettext templates saved by the localization catalog inspector are listed.
 	_initial_set("docks/filesystem/textfile_extensions", "txt,md,cfg,ini,log,json,yml,yaml,toml,xml,pot");
-	_initial_set("docks/filesystem/other_file_extensions", "ico,icns");
+	// Truely (#3268): "bson", so these files are exported without a filter.
+	_initial_set("docks/filesystem/other_file_extensions", "ico,icns,bson");
 	_initial_set("docks/filesystem/automatically_open_created_scripts", true);
 	_initial_set("docks/filesystem/ask_before_moving_files", true);
 

@@ -62,6 +62,13 @@ public:
 		// With `text`: the values go into a table that knows its types (Parquet). A value with parts and a Color are one text, bytes
 		// stay bytes, and get_shape() names the type of each column (a Variant::Type as int, null if it is not known).
 		bool table = false;
+		// Saving into a format with a type of its own for it: a PackedByteArray stays bytes instead of Base64 text, a DateTime stays
+		// a DateTime instead of ISO text. The key of a dictionary is always text. Not for `text`, where a list is one text.
+		bool keep_bytes = false;
+		bool keep_dates = false;
+		// Loading from a format where a Dictionary can stand for something else (BSON): called with each Dictionary that goes into a
+		// typed variable. It may change the fields, or return why they do not fit. With it a skipped field `$...` is a warning.
+		String (*open_record)(Dictionary &r_fields) = nullptr;
 	};
 
 	// C++ only hooks for variables that hold a Node. Scene code sets them in register_scene_types() and clears them in
@@ -134,8 +141,14 @@ private:
 	Error _get_converter_key(const Variant &p_type, Ref<Script> &r_script, StringName &r_native) const;
 
 	Variant _to_plain(const Variant &p_value, const PropertyInfo *p_info, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
+	Variant _list_to_plain(const Array &p_source, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
+	Variant _dictionary_to_plain(const Dictionary &p_source, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
+	Variant _key_to_plain(const Variant &p_key, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
+	Variant _simple_to_plain(const Variant &p_value, const PropertyInfo *p_info, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
 	Variant _from_plain(const Variant &p_values, const TypeSpec &p_spec, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
 	void _populate(Object *p_object, const Dictionary &p_values, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
+	bool _object_as_value(Object *p_object, Context &p_context, const String &p_path, Variant &r_plain) const;
+	bool _open_variable(const Object *p_object, PropertyInfo &r_info, const Dictionary &p_record, Context &p_context, String &r_path, const Vector<String> &p_selection, String &r_name, Vector<String> &r_child) const;
 	Variant _object_to_plain(Object *p_object, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
 	Variant _object_from_plain(const Variant &p_values, const TypeSpec &p_spec, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
 	Variant _shape(const TypeSpec &p_spec, Context &p_context, HashSet<String> &r_open, const Vector<String> &p_selection, bool p_top) const;
@@ -145,9 +158,10 @@ private:
 
 	void _init_context(Context &r_context, const Ref<DataMapperOptions> &p_options) const;
 	void _finish(Context &p_context, const Variant &p_value, DataResult *r_result) const;
-	Ref<DataResult> _run_to_values(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool *r_needs_copy = nullptr) const;
-	Ref<DataResult> _run_from_values(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options) const;
-	Ref<DataResult> _run_from_values_into(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_options) const;
+	Ref<DataResult> _run_to_values(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool *r_needs_copy = nullptr, bool p_keep_bytes = false, bool p_keep_dates = false) const;
+	bool _open_record(Dictionary &r_fields, Context &p_context, const String &p_path) const;
+	Ref<DataResult> _run_from_values(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options, String (*p_open_record)(Dictionary &) = nullptr) const;
+	Ref<DataResult> _run_from_values_into(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_options, String (*p_open_record)(Dictionary &) = nullptr) const;
 	bool _resolve_type(const Variant &p_type, TypeSpec &r_spec, Context &p_context) const;
 	Variant _result_or_print(const Ref<DataResult> &p_result) const;
 
@@ -188,7 +202,11 @@ public:
 	Variant get_shape(const Variant &p_type, const Settings &p_settings) const;
 	// C++ only, for a save in the background (#919): `try_to_values()` that also tells whether the values must be copied before
 	// another thread uses them. The mapper makes every list and dictionary new, only a converter may return one the game keeps.
-	Ref<DataResult> to_values_for_save(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool &r_needs_copy) const;
+	// `p_keep_bytes` and `p_keep_dates`: see `Settings`.
+	Ref<DataResult> to_values_for_save(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool &r_needs_copy, bool p_keep_bytes = false, bool p_keep_dates = false) const;
+	// C++ only, for a load: `try_from_values()` and `try_from_values_into()` with `Settings::open_record`.
+	Ref<DataResult> from_values_for_load(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options, String (*p_open_record)(Dictionary &)) const;
+	Ref<DataResult> from_values_for_load_into(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_options, String (*p_open_record)(Dictionary &)) const;
 	// C++ only, for DataLayout (#919): a new object of the type with its default values. A converter of the class is not called:
 	// it reads the values of a file, and here are none.
 	Ref<DataResult> try_make_object(const Variant &p_type) const;
