@@ -36,6 +36,7 @@
 #include "core/variant/typed_array.h"
 #include "scene/2d/node_2d.h"
 #include "scene/resources/2d/placed_sprites.h"
+#include "scene/resources/2d/sprite_pages.h"
 #include "scene/resources/2d/sprite_set.h"
 
 // Draws the sprites of a PlacedSprites. All sprites whose feet are in the same row of pixels share one canvas item, so
@@ -51,12 +52,29 @@ public:
 	};
 
 private:
+	static constexpr int32_t NO_ROW = INT32_MAX; // Rows end at 2^30, see floor_to_int().
+
 	struct Row {
 		LocalVector<RID> canvas_items; // More than one where the material changes.
 		LocalVector<int32_t> sprites; // May still hold sprites that left, filling the row removes them.
 		int64_t first_draw_index = INT64_MAX;
+		int32_t number = 0;
+		uint32_t sprite_count = 0; // Only the sprites that are still here.
 		bool dirty = false;
 		bool undrawn = false; // Changed while the layer was hidden.
+	};
+
+	// An animation of an entry, so a sprite does not search its pictures by name in every frame.
+	struct Clip {
+		struct Picture {
+			Ref<Texture2D> texture;
+			float duration = 1.0f;
+		};
+		LocalVector<Picture> pictures; // Empty if there is no such animation.
+		double length = 0.0; // One time forward, as a sum of the durations.
+		double speed = 0.0;
+		SpriteFrames::LoopMode loop_mode = SpriteFrames::LOOP_NONE;
+		bool known = false;
 	};
 
 	// An entry of the set, kept until the set changes, so filling a row does not search it for every sprite.
@@ -67,15 +85,19 @@ private:
 		Rect2 texture_rect;
 		int32_t y_sort_origin = 0;
 		bool animated = false;
+		mutable LocalVector<Clip> clips; // First the one of the entry, then by Sprite::animation. Filled when needed.
 	};
 
 	// What an animated sprite shows, and when that changes. So a tick looks only at the sprites that are due.
-	struct AnimatedSprite {
+	struct Animation {
 		double next_time = Math::INF; // On the clock of the layer.
-		int32_t id = 0;
 		int32_t frame = 0;
-		bool over = false; // It plays once and showed its last frame to the end.
+		int32_t row = NO_ROW; // Would be padding otherwise, so an animated sprite is not in `sprite_rows`.
 	};
+
+	// What _update_frame() found.
+	static constexpr uint32_t FRAME_CHANGED = 1 << 0;
+	static constexpr uint32_t FRAME_ENDED = 1 << 1; // It plays once and showed its last frame to the end.
 
 	// Many quadrants that were turned on or off in one call. They are not kept one by one, because there can be billions.
 	struct QuadrantBlock {
@@ -95,6 +117,7 @@ private:
 		real_t y = 0;
 		int32_t id = 0;
 		const PlacedSprites::Sprite *sprite = nullptr;
+		const Look *look = nullptr;
 
 		_FORCE_INLINE_ bool operator<(const RowSprite &p_other) const {
 			return y == p_other.y ? id < p_other.id : y < p_other.y;
@@ -105,15 +128,16 @@ private:
 	Ref<PlacedSprites> placed_sprites;
 
 	HashMap<int32_t, Row> rows;
-	HashMap<int32_t, int32_t> sprite_rows; // The row of each sprite that is in one.
+	SpritePages<int32_t> sprite_rows; // The row of every sprite that is drawn and not animated. See _get_row().
+	SpritePages<Animation> animations; // Every animated sprite, drawn or not.
 	HashMap<int32_t, Look> looks;
-	LocalVector<int32_t> dirty_rows;
-	LocalVector<RowSprite> row_sprites; // Only used while a row is filled.
+	LocalVector<Row *> dirty_rows;
+	LocalVector<RID> spare_items; // Canvas items that rows no longer need. Only filled during _update().
+	LocalVector<RowSprite> row_sprites; // Only used from sorting a row to filling it.
+	LocalVector<RowSprite> found_sprites; // Of _find_drawn_sprites().
 	uint64_t filled_rows = 0;
 
 	double animation_time = 0.0;
-	LocalVector<AnimatedSprite> animated_sprites; // In any order.
-	HashMap<int32_t, uint32_t> animated_slots; // The place of each number in `animated_sprites`.
 
 	Rect2 first_quadrant = Rect2(0, 0, 1024, 1024);
 	LocalVector<QuadrantBlock> quadrant_blocks; // The last one that has a quadrant counts.
@@ -145,17 +169,20 @@ private:
 	void _follow_sprites();
 	void _place_all();
 	void _clear_rows();
-	void _place(const PlacedSprites::Sprite &p_sprite);
+	void _place(int32_t p_id, const PlacedSprites::Sprite &p_sprite);
 	void _take_out(int32_t p_sprite);
-	void _set_row_dirty(int32_t p_row);
-	void _sort_row(int32_t p_row, Row &r_row);
-	void _fill_row(int32_t p_row, Row &r_row);
+	int32_t _get_row(int32_t p_sprite) const; // NO_ROW while it is not drawn.
+	void _set_row(int32_t p_sprite, int32_t p_row);
+	void _set_row_dirty(Row &r_row);
+	// Leaves the sprites of the row in `row_sprites`, from back to front. _fill_row() draws them from there.
+	void _sort_row(Row &r_row);
+	void _fill_row(Row &r_row);
 	void _free_row(Row &r_row);
 	void _update_draw_order();
 
-	void _track_animation(const PlacedSprites::Sprite &p_sprite, const Look *p_look);
+	void _track_animation(int32_t p_id, const PlacedSprites::Sprite &p_sprite, const Look *p_look);
 	void _untrack_animation(int32_t p_sprite);
-	bool _update_frame(AnimatedSprite &r_animated, const PlacedSprites::Sprite &p_sprite, const Look &p_look) const;
+	uint32_t _update_frame(Animation &r_animation, const PlacedSprites::Sprite &p_sprite, const Look &p_look) const;
 	void _advance_animations(double p_delta);
 	double _get_played_time(const PlacedSprites::Sprite &p_sprite) const;
 
@@ -165,13 +192,14 @@ private:
 	Vector2i _get_quadrant_at(const Vector2 &p_position) const;
 
 	real_t _get_image_reach();
-	// Fills `row_sprites` with what is drawn in the rectangle, or under its position, from back to front.
+	// Fills `found_sprites` with what is drawn in the rectangle, or under its position, from back to front.
 	void _find_drawn_sprites(const Rect2 &p_rect, bool p_only_position);
 
 	const Look *_find_look(int32_t p_entry);
+	const Clip &_get_clip(const Look &p_look, uint16_t p_animation) const;
 	Vector2 _get_drawn_position(const PlacedSprites::Sprite &p_sprite) const;
 	real_t _get_sort_y(const PlacedSprites::Sprite &p_sprite, const Look &p_look) const;
-	bool _get_drawing(const PlacedSprites::Sprite &p_sprite, const Look &p_look, Drawing &r_drawing) const;
+	bool _get_drawing(int32_t p_id, const PlacedSprites::Sprite &p_sprite, const Look &p_look, Drawing &r_drawing) const;
 
 	void _apply_item_settings(RID p_canvas_item) const;
 	void _apply_item_settings_to_all() const;

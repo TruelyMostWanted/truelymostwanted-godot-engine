@@ -93,19 +93,33 @@ void SpriteLayer::_update() {
 
 	// The rows of a hidden layer are kept in order, but only filled when it is shown.
 	const bool shown = is_visible_in_tree();
-	for (const int32_t number : dirty_rows) {
-		Row &row = rows[number];
-		row.dirty = false;
-		_sort_row(number, row);
-		if (shown) {
-			_fill_row(number, row);
-		} else {
-			row.undrawn = true;
-			has_undrawn_rows = true;
+	// First the rows without a sprite, so the rows that are filled after them can take over their canvas items. In a thin
+	// crowd that walks, nearly every sprite leaves a row empty and begins a new one.
+	for (Row *&row : dirty_rows) {
+		if (row->sprite_count > 0) {
+			continue;
 		}
-		if (row.sprites.is_empty()) {
-			_free_row(row);
-			rows.erase(number);
+		if (shown) {
+			filled_rows++;
+		}
+		for (const RID &item : row->canvas_items) {
+			spare_items.push_back(item);
+		}
+		const int32_t number = row->number;
+		rows.erase(number);
+		row = nullptr;
+	}
+	for (Row *row : dirty_rows) {
+		if (!row) {
+			continue;
+		}
+		row->dirty = false;
+		_sort_row(*row);
+		if (shown) {
+			_fill_row(*row);
+		} else {
+			row->undrawn = true;
+			has_undrawn_rows = true;
 		}
 	}
 	dirty_rows.clear();
@@ -113,10 +127,15 @@ void SpriteLayer::_update() {
 		has_undrawn_rows = false;
 		for (KeyValue<int32_t, Row> &kv : rows) {
 			if (kv.value.undrawn) {
-				_fill_row(kv.key, kv.value);
+				_sort_row(kv.value);
+				_fill_row(kv.value);
 			}
 		}
 	}
+	for (const RID &item : spare_items) {
+		RenderingServer::get_singleton()->free_rid(item);
+	}
+	spare_items.clear();
 	if (draw_order_changed) {
 		_update_draw_order();
 	}
@@ -149,10 +168,10 @@ void SpriteLayer::_follow_set() {
 	if (rebuild || placed_sprites.is_null()) {
 		return;
 	}
-	for (const PlacedSprites::Sprite &sprite : placed_sprites->get_sprites()) {
-		if (changed.has(sprite.entry)) {
-			_track_animation(sprite, _find_look(sprite.entry));
-			_place(sprite);
+	for (const PlacedSprites::Sprites::ConstItem item : placed_sprites->get_sprites()) {
+		if (changed.has(item.value.entry)) {
+			_track_animation(item.sprite, item.value, _find_look(item.value.entry));
+			_place(item.sprite, item.value);
 		}
 	}
 }
@@ -169,14 +188,14 @@ void SpriteLayer::_follow_sprites() {
 	for (const int32_t id : placed_sprites->get_changed_sprites()) {
 		const PlacedSprites::Sprite *sprite = placed_sprites->find_sprite(id);
 		if (!sprite) {
+			_take_out(id); // First, or its row would go into `sprite_rows` for a moment.
 			_untrack_animation(id);
-			_take_out(id);
 			continue;
 		}
 		if (sprite->changes != PlacedSprites::CHANGE_MOVED) {
-			_track_animation(*sprite, _find_look(sprite->entry));
+			_track_animation(id, *sprite, _find_look(sprite->entry));
 		}
-		_place(*sprite);
+		_place(id, *sprite);
 	}
 }
 
@@ -188,9 +207,8 @@ void SpriteLayer::_clear_rows() {
 	}
 	rows.clear();
 	sprite_rows.clear();
+	animations.clear();
 	dirty_rows.clear();
-	animated_sprites.clear();
-	animated_slots.clear();
 	has_undrawn_rows = false;
 }
 
@@ -204,93 +222,134 @@ void SpriteLayer::_place_all() {
 	if (sprite_set.is_null() || placed_sprites.is_null()) {
 		return;
 	}
-	sprite_rows.reserve(placed_sprites->get_sprite_count());
-	for (const PlacedSprites::Sprite &sprite : placed_sprites->get_sprites()) {
-		_track_animation(sprite, _find_look(sprite.entry));
-		_place(sprite);
+	for (const PlacedSprites::Sprites::ConstItem item : placed_sprites->get_sprites()) {
+		_track_animation(item.sprite, item.value, _find_look(item.value.entry));
+		_place(item.sprite, item.value);
 	}
 }
 
-void SpriteLayer::_place(const PlacedSprites::Sprite &p_sprite) {
+void SpriteLayer::_place(int32_t p_id, const PlacedSprites::Sprite &p_sprite) {
 	const Look *look = _find_look(p_sprite.entry);
 	if (!look || _is_quadrant_off(_get_quadrant_at(p_sprite.position))) {
-		_take_out(p_sprite.id); // It stays in the list and comes back with its entry or its quadrant.
+		_take_out(p_id); // It stays in the list and comes back with its entry or its quadrant.
 		return;
 	}
 
 	// Without sorting, all sprites are in one row.
-	const int32_t row = is_y_sort_enabled() ? floor_to_int(_get_sort_y(p_sprite, *look)) : 0;
-	int32_t *old_row = sprite_rows.getptr(p_sprite.id);
-	if (!old_row) {
-		sprite_rows.insert(p_sprite.id, row);
-	} else if (*old_row != row) {
-		_set_row_dirty(*old_row);
-		*old_row = row;
-	} else {
-		_set_row_dirty(row);
-		return;
+	const int32_t number = is_y_sort_enabled() ? floor_to_int(_get_sort_y(p_sprite, *look)) : 0;
+	const int32_t old_number = _get_row(p_id);
+	if (old_number != NO_ROW) {
+		Row &old_row = rows[old_number];
+		_set_row_dirty(old_row);
+		if (old_number == number) {
+			return;
+		}
+		old_row.sprite_count--;
 	}
+	Row &row = rows[number];
+	row.number = number;
+	row.sprite_count++;
+	row.sprites.push_back(p_id);
 	_set_row_dirty(row);
-	rows[row].sprites.push_back(p_sprite.id);
+	_set_row(p_id, number);
 }
 
 void SpriteLayer::_take_out(int32_t p_sprite) {
-	const HashMap<int32_t, int32_t>::Iterator E = sprite_rows.find(p_sprite);
-	if (E) {
-		_set_row_dirty(E->value);
-		sprite_rows.remove(E);
+	const int32_t number = _get_row(p_sprite);
+	if (number != NO_ROW) {
+		Row &row = rows[number]; // A row with a sprite is never erased.
+		_set_row_dirty(row);
+		row.sprite_count--;
+		_set_row(p_sprite, NO_ROW);
 	}
 }
 
-void SpriteLayer::_set_row_dirty(int32_t p_row) {
-	Row &row = rows[p_row];
-	if (!row.dirty) {
-		row.dirty = true;
-		dirty_rows.push_back(p_row);
+int32_t SpriteLayer::_get_row(int32_t p_sprite) const {
+	const int32_t *row = sprite_rows.find(p_sprite);
+	if (row) {
+		return *row;
+	}
+	const Animation *animation = animations.find(p_sprite);
+	return animation ? animation->row : NO_ROW;
+}
+
+void SpriteLayer::_set_row(int32_t p_sprite, int32_t p_row) {
+	Animation *animation = animations.find(p_sprite);
+	if (animation) {
+		animation->row = p_row;
+	} else if (p_row == NO_ROW) {
+		sprite_rows.remove(p_sprite);
+	} else {
+		sprite_rows.add(p_sprite) = p_row;
 	}
 }
 
-void SpriteLayer::_sort_row(int32_t p_row, Row &r_row) {
+void SpriteLayer::_set_row_dirty(Row &r_row) {
+	if (!r_row.dirty) {
+		r_row.dirty = true;
+		dirty_rows.push_back(&r_row);
+	}
+}
+
+void SpriteLayer::_sort_row(Row &r_row) {
 	row_sprites.clear();
+	bool sorted = true; // Often still, for example when only frames of animations changed.
 	for (const int32_t id : r_row.sprites) {
-		const int32_t *current_row = sprite_rows.getptr(id);
-		if (!current_row || *current_row != p_row) {
+		if (_get_row(id) != r_row.number) {
 			continue; // It left.
 		}
 		RowSprite row_sprite;
 		row_sprite.id = id;
 		row_sprite.sprite = placed_sprites->find_sprite(id);
 		ERR_CONTINUE(!row_sprite.sprite);
+		row_sprite.look = _find_look(row_sprite.sprite->entry);
 		if (is_y_sort_enabled()) {
-			row_sprite.y = _get_sort_y(*row_sprite.sprite, *_find_look(row_sprite.sprite->entry));
+			row_sprite.y = _get_sort_y(*row_sprite.sprite, *row_sprite.look);
 		}
+		sorted = sorted && (row_sprites.is_empty() || !(row_sprite < row_sprites[row_sprites.size() - 1]));
 		row_sprites.push_back(row_sprite);
 	}
-	row_sprites.sort();
+	if (!sorted) {
+		row_sprites.sort();
+	}
 
 	r_row.sprites.clear();
+	uint32_t count = 0;
 	for (const RowSprite &row_sprite : row_sprites) {
 		// Twice if it left the row and came back in the same frame.
-		if (r_row.sprites.is_empty() || r_row.sprites[r_row.sprites.size() - 1] != row_sprite.id) {
+		if (count == 0 || row_sprites[count - 1].id != row_sprite.id) {
 			r_row.sprites.push_back(row_sprite.id);
+			row_sprites[count] = row_sprite;
+			count++;
 		}
 	}
+	row_sprites.resize(count);
 }
 
-void SpriteLayer::_fill_row(int32_t p_row, Row &r_row) {
+void SpriteLayer::_fill_row(Row &r_row) {
 	r_row.undrawn = false;
 	filled_rows++;
 
 	RenderingServer *rs = RenderingServer::get_singleton();
-	const Vector2 row_position(0, p_row);
+	const Vector2 row_position(0, r_row.number);
 	uint32_t used_items = 0;
 	RID item;
 	Ref<Material> item_material;
-	for (const int32_t id : r_row.sprites) {
-		const PlacedSprites::Sprite &sprite = *placed_sprites->find_sprite(id);
-		const Look &look = *_find_look(sprite.entry);
+	const uint64_t sprites_version = placed_sprites->get_version();
+	const uint64_t set_version = sprite_set->get_version();
+	for (RowSprite &row_sprite : row_sprites) {
+		// A texture with a script of its own may change the lists while it draws.
+		if (unlikely(placed_sprites->get_version() != sprites_version || sprite_set->get_version() != set_version)) {
+			row_sprite.sprite = placed_sprites->find_sprite(row_sprite.id);
+			row_sprite.look = row_sprite.sprite ? _find_look(row_sprite.sprite->entry) : nullptr;
+			if (!row_sprite.look) {
+				continue;
+			}
+		}
+		const PlacedSprites::Sprite &sprite = *row_sprite.sprite;
+		const Look &look = *row_sprite.look;
 		Drawing drawn;
-		if (!_get_drawing(sprite, look, drawn)) {
+		if (!_get_drawing(row_sprite.id, sprite, look, drawn)) {
 			continue;
 		}
 		if (used_items == 0 || item_material != look.material) {
@@ -299,10 +358,16 @@ void SpriteLayer::_fill_row(int32_t p_row, Row &r_row) {
 				item = r_row.canvas_items[used_items];
 				rs->canvas_item_clear(item);
 			} else {
-				item = rs->canvas_item_create();
-				rs->canvas_item_set_parent(item, get_canvas_item());
+				if (spare_items.is_empty()) {
+					item = rs->canvas_item_create();
+					rs->canvas_item_set_parent(item, get_canvas_item());
+					_apply_item_settings(item);
+				} else {
+					item = spare_items[spare_items.size() - 1]; // Parent and settings are the same for all rows.
+					spare_items.resize(spare_items.size() - 1);
+					rs->canvas_item_clear(item);
+				}
 				rs->canvas_item_set_transform(item, Transform2D(0, row_position));
-				_apply_item_settings(item);
 				rs->canvas_item_reset_physics_interpolation(item);
 				r_row.canvas_items.push_back(item);
 				r_row.first_draw_index = INT64_MAX;
@@ -317,7 +382,7 @@ void SpriteLayer::_fill_row(int32_t p_row, Row &r_row) {
 	}
 
 	for (uint32_t i = used_items; i < r_row.canvas_items.size(); i++) {
-		rs->free_rid(r_row.canvas_items[i]);
+		spare_items.push_back(r_row.canvas_items[i]);
 	}
 	r_row.canvas_items.resize(used_items);
 }
@@ -352,78 +417,62 @@ double SpriteLayer::_get_played_time(const PlacedSprites::Sprite &p_sprite) cons
 	return p_sprite.animation_speed == 0 ? p_sprite.start_time : (animation_time - p_sprite.start_time) * p_sprite.animation_speed;
 }
 
-void SpriteLayer::_track_animation(const PlacedSprites::Sprite &p_sprite, const Look *p_look) {
+void SpriteLayer::_track_animation(int32_t p_id, const PlacedSprites::Sprite &p_sprite, const Look *p_look) {
 	if (!p_look || !p_look->animated) {
-		_untrack_animation(p_sprite.id);
+		_untrack_animation(p_id);
 		return;
 	}
-	uint32_t slot = animated_sprites.size();
-	const uint32_t *old_slot = animated_slots.getptr(p_sprite.id);
-	if (old_slot) {
-		slot = *old_slot;
-	} else {
-		AnimatedSprite animated;
-		animated.id = p_sprite.id;
-		animated_sprites.push_back(animated);
-		animated_slots.insert(p_sprite.id, slot);
+	Animation *animation = animations.find(p_id);
+	if (!animation) {
+		const int32_t row = _get_row(p_id);
+		sprite_rows.remove(p_id);
+		animation = &animations.add(p_id);
+		animation->row = row;
 	}
-	_update_frame(animated_sprites[slot], p_sprite, *p_look);
+	_update_frame(*animation, p_sprite, *p_look);
 }
 
 void SpriteLayer::_untrack_animation(int32_t p_sprite) {
-	const HashMap<int32_t, uint32_t>::Iterator E = animated_slots.find(p_sprite);
-	if (!E) {
+	const Animation *animation = animations.find(p_sprite);
+	if (!animation) {
 		return;
 	}
-	const uint32_t slot = E->value;
-	animated_slots.remove(E);
-	animated_sprites.remove_at_unordered(slot);
-	if (slot < animated_sprites.size()) {
-		animated_slots[animated_sprites[slot].id] = slot;
-	}
+	const int32_t row = animation->row;
+	animations.remove(p_sprite);
+	_set_row(p_sprite, row);
 }
 
-// Finds the frame for the current time, true if it is another one than before. The same rules as in AnimatedSprite2D: a
-// frame lasts its duration divided by the speed, and in ping-pong the first and the last frame are shown once per turn.
-bool SpriteLayer::_update_frame(AnimatedSprite &r_animated, const PlacedSprites::Sprite &p_sprite, const Look &p_look) const {
-	const int32_t old_frame = r_animated.frame;
-	r_animated.frame = 0;
-	r_animated.next_time = Math::INF;
-	r_animated.over = false;
+// Finds the frame for the current time, returns FRAME_ flags. The same rules as in AnimatedSprite2D: a frame lasts
+// its duration divided by the speed, and in ping-pong the first and the last frame are shown once per turn.
+uint32_t SpriteLayer::_update_frame(Animation &r_animation, const PlacedSprites::Sprite &p_sprite, const Look &p_look) const {
+	const int32_t old_frame = r_animation.frame;
+	r_animation.frame = 0;
+	r_animation.next_time = Math::INF;
 
-	const SpriteFrames &frames = **p_look.entry->get_sprite_frames();
-	const StringName animation = p_look.entry->resolve_animation(placed_sprites->get_animation_name(p_sprite.animation));
-	if (!frames.has_animation(animation)) {
-		return old_frame != 0;
-	}
-	const int count = frames.get_frame_count(animation);
-	const double fps = frames.get_animation_speed(animation);
+	const Clip &clip = _get_clip(p_look, p_sprite.animation);
+	const int count = clip.pictures.size();
+	const double fps = clip.speed;
 	if (count == 0 || fps <= 0) {
-		return old_frame != 0;
+		return old_frame != 0 ? FRAME_CHANGED : 0;
 	}
 
-	double length = 0; // Of one turn, as a sum of frame durations.
-	for (int i = 0; i < count; i++) {
-		length += frames.get_frame_duration(animation, i);
-	}
+	double length = clip.length; // Of one turn.
 	const double forward_length = length;
 	const double played = _get_played_time(p_sprite) * fps;
-	const SpriteFrames::LoopMode loop_mode = frames.get_animation_loop_mode(animation);
 	double turn_start = 0;
-	if (loop_mode == SpriteFrames::LOOP_NONE) {
+	if (clip.loop_mode == SpriteFrames::LOOP_NONE) {
 		// Two ways to calculate the same moment differ in the last digits, and the end must not come twice.
 		constexpr double TOLERANCE = 1e-6;
 		if (played >= length - TOLERANCE) {
-			r_animated.frame = count - 1;
-			r_animated.over = true;
-			return old_frame != r_animated.frame;
+			r_animation.frame = count - 1;
+			return FRAME_ENDED | (old_frame != r_animation.frame ? FRAME_CHANGED : 0);
 		}
 	} else {
 		if (count == 1) {
-			return old_frame != 0;
+			return old_frame != 0 ? FRAME_CHANGED : 0;
 		}
-		if (loop_mode == SpriteFrames::LOOP_PINGPONG) {
-			length += length - frames.get_frame_duration(animation, 0) - frames.get_frame_duration(animation, count - 1);
+		if (clip.loop_mode == SpriteFrames::LOOP_PINGPONG) {
+			length += length - clip.pictures[0].duration - clip.pictures[count - 1].duration;
 		}
 		// Before its start, a sprite waits on the first frame.
 		turn_start = MAX(0.0, Math::floor(played / length)) * length;
@@ -433,8 +482,8 @@ bool SpriteLayer::_update_frame(AnimatedSprite &r_animated, const PlacedSprites:
 	double frame_end = 0;
 	if (in_turn < forward_length) {
 		for (int i = 0; i < count; i++) {
-			frame_end += frames.get_frame_duration(animation, i);
-			r_animated.frame = i;
+			frame_end += clip.pictures[i].duration;
+			r_animation.frame = i;
 			if (in_turn < frame_end) {
 				break;
 			}
@@ -442,44 +491,45 @@ bool SpriteLayer::_update_frame(AnimatedSprite &r_animated, const PlacedSprites:
 	} else {
 		frame_end = forward_length;
 		for (int i = count - 2; i > 0; i--) {
-			frame_end += frames.get_frame_duration(animation, i);
-			r_animated.frame = i;
+			frame_end += clip.pictures[i].duration;
+			r_animation.frame = i;
 			if (in_turn < frame_end) {
 				break;
 			}
 		}
 	}
 	if (p_sprite.animation_speed > 0) {
-		r_animated.next_time = p_sprite.start_time + (turn_start + frame_end) / fps / p_sprite.animation_speed;
+		r_animation.next_time = p_sprite.start_time + (turn_start + frame_end) / fps / p_sprite.animation_speed;
 	}
-	return old_frame != r_animated.frame;
+	return old_frame != r_animation.frame ? FRAME_CHANGED : 0;
 }
 
 void SpriteLayer::_advance_animations(double p_delta) {
 	_follow();
 	animation_time += p_delta;
-	if (animated_sprites.is_empty()) {
+	if (animations.is_empty()) {
 		return;
 	}
 
 	LocalVector<int32_t> finished;
 	const bool shown = is_visible_in_tree();
-	for (AnimatedSprite &animated : animated_sprites) {
-		if (animation_time < animated.next_time) {
+	for (const SpritePages<Animation>::Item item : animations) {
+		if (animation_time < item.value.next_time) {
 			continue;
 		}
-		const PlacedSprites::Sprite &sprite = *placed_sprites->find_sprite(animated.id);
-		if (_update_frame(animated, sprite, *_find_look(sprite.entry))) {
-			const int32_t *row = sprite_rows.getptr(animated.id);
+		const PlacedSprites::Sprite &sprite = *placed_sprites->find_sprite(item.sprite);
+		const uint32_t update = _update_frame(item.value, sprite, *_find_look(sprite.entry));
+		if (update & FRAME_CHANGED) {
+			Row *row = rows.getptr(item.value.row);
 			if (row && shown) {
 				_set_row_dirty(*row);
 			} else if (row) {
-				rows[*row].undrawn = true;
+				row->undrawn = true;
 				has_undrawn_rows = true;
 			}
 		}
-		if (animated.over) {
-			finished.push_back(animated.id);
+		if (update & FRAME_ENDED) {
+			finished.push_back(item.sprite);
 		}
 	}
 	if (!dirty_rows.is_empty()) {
@@ -501,10 +551,10 @@ void SpriteLayer::set_animation_time(double p_value) {
 	}
 	_follow();
 	animation_time = p_value;
-	for (AnimatedSprite &animated : animated_sprites) {
-		const PlacedSprites::Sprite &sprite = *placed_sprites->find_sprite(animated.id);
-		if (_update_frame(animated, sprite, *_find_look(sprite.entry))) {
-			const int32_t *row = sprite_rows.getptr(animated.id);
+	for (const SpritePages<Animation>::Item item : animations) {
+		const PlacedSprites::Sprite &sprite = *placed_sprites->find_sprite(item.sprite);
+		if (_update_frame(item.value, sprite, *_find_look(sprite.entry)) & FRAME_CHANGED) {
+			Row *row = rows.getptr(item.value.row);
 			if (row) {
 				_set_row_dirty(*row);
 			}
@@ -558,6 +608,33 @@ const SpriteLayer::Look *SpriteLayer::_find_look(int32_t p_entry) {
 	return &looks.insert(p_entry, look)->value;
 }
 
+const SpriteLayer::Clip &SpriteLayer::_get_clip(const Look &p_look, uint16_t p_animation) const {
+	const uint32_t place = p_animation == PlacedSprites::ANIMATION_OF_ENTRY ? 0 : p_animation + 1;
+	if (place >= p_look.clips.size()) {
+		p_look.clips.resize(place + 1);
+	}
+	Clip &clip = p_look.clips[place];
+	if (clip.known) {
+		return clip;
+	}
+	clip.known = true;
+	const SpriteFrames &frames = **p_look.entry->get_sprite_frames();
+	const StringName animation = p_look.entry->resolve_animation(placed_sprites->get_animation_name(p_animation));
+	if (!frames.has_animation(animation)) {
+		return clip;
+	}
+	clip.speed = frames.get_animation_speed(animation);
+	clip.loop_mode = frames.get_animation_loop_mode(animation);
+	const int count = frames.get_frame_count(animation);
+	clip.pictures.resize(count);
+	for (int i = 0; i < count; i++) {
+		clip.pictures[i].texture = frames.get_frame_texture(animation, i);
+		clip.pictures[i].duration = frames.get_frame_duration(animation, i);
+		clip.length += clip.pictures[i].duration;
+	}
+	return clip;
+}
+
 Vector2 SpriteLayer::_get_drawn_position(const PlacedSprites::Sprite &p_sprite) const {
 	// The renderer snaps only whole canvas items, and here one item holds many sprites. Same rounding as there.
 	if (is_inside_tree() && get_viewport()->is_snap_2d_transforms_to_pixel_enabled()) {
@@ -570,16 +647,12 @@ real_t SpriteLayer::_get_sort_y(const PlacedSprites::Sprite &p_sprite, const Loo
 	return _get_drawn_position(p_sprite).y + p_look.y_sort_origin;
 }
 
-bool SpriteLayer::_get_drawing(const PlacedSprites::Sprite &p_sprite, const Look &p_look, Drawing &r_drawing) const {
+bool SpriteLayer::_get_drawing(int32_t p_id, const PlacedSprites::Sprite &p_sprite, const Look &p_look, Drawing &r_drawing) const {
 	if (p_look.animated) {
-		const uint32_t *slot = animated_slots.getptr(p_sprite.id);
-		const Ref<SpriteFrames> frames = p_look.entry->get_sprite_frames();
-		const StringName animation = p_look.entry->resolve_animation(placed_sprites->get_animation_name(p_sprite.animation));
-		if (slot && frames->has_animation(animation)) {
-			r_drawing.texture = frames->get_frame_texture(animation, animated_sprites[*slot].frame);
-		} else {
-			r_drawing.texture = Ref<Texture2D>();
-		}
+		const Animation *animation = animations.find(p_id);
+		const Clip &clip = _get_clip(p_look, p_sprite.animation);
+		const uint32_t frame = animation ? animation->frame : 0;
+		r_drawing.texture = animation && frame < clip.pictures.size() ? clip.pictures[frame].texture : Ref<Texture2D>();
 		r_drawing.rect = p_look.entry->get_texture_rect(r_drawing.texture);
 	} else {
 		r_drawing.texture = p_look.texture;
@@ -659,10 +732,10 @@ void SpriteLayer::_update_quadrants() {
 		return;
 	}
 	_follow();
-	for (const PlacedSprites::Sprite &sprite : placed_sprites->get_sprites()) {
+	for (const PlacedSprites::Sprites::ConstItem item : placed_sprites->get_sprites()) {
 		// Only what is shown and must go, or the other way round.
-		if (_is_quadrant_off(_get_quadrant_at(sprite.position)) == sprite_rows.has(sprite.id)) {
-			_place(sprite);
+		if (_is_quadrant_off(_get_quadrant_at(item.value.position)) == (_get_row(item.sprite) != NO_ROW)) {
+			_place(item.sprite, item.value);
 		}
 	}
 	_queue_update();
@@ -738,8 +811,8 @@ TypedArray<Vector2i> SpriteLayer::get_disabled_quadrants() const {
 	}
 	if (!quadrant_blocks.is_empty() && placed_sprites.is_valid()) {
 		// No array can hold a whole block, so only its quadrants with sprites are listed.
-		for (const PlacedSprites::Sprite &sprite : placed_sprites->get_sprites()) {
-			const Vector2i quadrant = _get_quadrant_at(sprite.position);
+		for (const PlacedSprites::Sprites::ConstItem item : placed_sprites->get_sprites()) {
+			const Vector2i quadrant = _get_quadrant_at(item.value.position);
 			if (_is_quadrant_off(quadrant)) {
 				disabled.insert(quadrant);
 			}
@@ -859,7 +932,7 @@ real_t SpriteLayer::_get_image_reach() {
 }
 
 void SpriteLayer::_find_drawn_sprites(const Rect2 &p_rect, bool p_only_position) {
-	row_sprites.clear();
+	found_sprites.clear();
 	if (!is_visible_in_tree()) {
 		return;
 	}
@@ -888,10 +961,10 @@ void SpriteLayer::_find_drawn_sprites(const Rect2 &p_rect, bool p_only_position)
 	}
 
 	for (const int32_t number : numbers) {
-		for (const int32_t id : rows[number].sprites) {
+		const Row &row = rows[number];
+		for (const int32_t id : row.sprites) {
 			// A changed row still holds what left it, until it is sorted at the end of the frame.
-			const int32_t *current_row = sprite_rows.getptr(id);
-			if (!current_row || *current_row != number) {
+			if (_get_row(id) != number) {
 				continue;
 			}
 			RowSprite found;
@@ -899,17 +972,17 @@ void SpriteLayer::_find_drawn_sprites(const Rect2 &p_rect, bool p_only_position)
 			found.sprite = placed_sprites->find_sprite(id);
 			const Look &look = *_find_look(found.sprite->entry);
 			Drawing drawn;
-			if (!_get_drawing(*found.sprite, look, drawn)) {
+			if (!_get_drawing(id, *found.sprite, look, drawn)) {
 				continue;
 			}
 			const Rect2 rect(drawn.rect.position, drawn.rect.size.abs());
 			if (p_only_position ? rect.has_point(p_rect.position) : rect.intersects(p_rect)) {
 				found.y = is_y_sort_enabled() ? _get_sort_y(*found.sprite, look) : 0;
-				row_sprites.push_back(found);
+				found_sprites.push_back(found);
 			}
 		}
 	}
-	row_sprites.sort();
+	found_sprites.sort();
 }
 
 Rect2 SpriteLayer::get_sprite_rect(int p_sprite) const {
@@ -920,21 +993,21 @@ Rect2 SpriteLayer::get_sprite_rect(int p_sprite) const {
 	const Look *look = self->_find_look(sprite->entry);
 	ERR_FAIL_NULL_V_MSG(look, Rect2(), vformat("The SpriteSet has no entry %d for sprite %d.", sprite->entry, p_sprite));
 	Drawing drawn;
-	_get_drawing(*sprite, *look, drawn);
+	_get_drawing(p_sprite, *sprite, *look, drawn);
 	return Rect2(drawn.rect.position, drawn.rect.size.abs());
 }
 
 int SpriteLayer::get_sprite_at(const Vector2 &p_position) const {
 	ERR_FAIL_COND_V_MSG(!p_position.is_finite(), -1, vformat("The position must be finite, but it is %s.", p_position));
 	const_cast<SpriteLayer *>(this)->_find_drawn_sprites(Rect2(p_position, Size2()), true);
-	return row_sprites.is_empty() ? -1 : row_sprites[row_sprites.size() - 1].id;
+	return found_sprites.is_empty() ? -1 : found_sprites[found_sprites.size() - 1].id;
 }
 
 PackedInt32Array SpriteLayer::get_sprites_in_rect(const Rect2 &p_rect) const {
 	PackedInt32Array ids;
 	ERR_FAIL_COND_V_MSG(!p_rect.is_finite(), ids, vformat("The rectangle must be finite, but it is %s.", p_rect));
 	const_cast<SpriteLayer *>(this)->_find_drawn_sprites(p_rect.abs(), false);
-	for (const RowSprite &found : row_sprites) {
+	for (const RowSprite &found : found_sprites) {
 		// Twice if it left its row and came back in this frame.
 		if (ids.is_empty() || ids[ids.size() - 1] != found.id) {
 			ids.push_back(found.id);
@@ -1076,9 +1149,9 @@ PackedStringArray SpriteLayer::get_configuration_warnings() const {
 		warnings.push_back(RTR("This layer has no SpriteSet. Create or load one in the Inspector, field Sprite Set."));
 	} else if (placed_sprites.is_valid()) {
 		HashMap<int32_t, int> counts;
-		for (const PlacedSprites::Sprite &sprite : placed_sprites->get_sprites()) {
-			if (!sprite_set->has_entry(sprite.entry)) {
-				counts[sprite.entry]++;
+		for (const PlacedSprites::Sprites::ConstItem item : placed_sprites->get_sprites()) {
+			if (!sprite_set->has_entry(item.value.entry)) {
+				counts[item.value.entry]++;
 			}
 		}
 		LocalVector<int32_t> missing;
@@ -1129,13 +1202,13 @@ bool SpriteLayer::get_drawing(int p_sprite, Drawing &r_drawing) {
 	}
 	_follow();
 	const Look *look = _find_look(sprite->entry);
-	return look && _get_drawing(*sprite, *look, r_drawing);
+	return look && _get_drawing(p_sprite, *sprite, *look, r_drawing);
 }
 
 int SpriteLayer::get_sprite_frame(int p_sprite) {
 	_follow();
-	const uint32_t *slot = animated_slots.getptr(p_sprite);
-	return slot ? animated_sprites[*slot].frame : -1;
+	const Animation *animation = animations.find(p_sprite);
+	return animation ? animation->frame : -1;
 }
 
 void SpriteLayer::_bind_methods() {
