@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TOONReader" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Reads a TOON file record by record.
+	</brief_description>
+	<description>
+		Use [TOONReader] to look at each record before you keep it. It gives plain values; [TOONDeserializer] builds objects of your classes. [member TOONOptions.layout] has no effect here.
+		The records are the elements of the list at the top of the file. A list of records that is the only entry ([code]items[2]{id,price}:[/code]) needs no [member TOONOptions.name]. With a name they are the elements of that entry. Anything else is one record: several entries, one entry with plain values ([code]tags[2]: a,b[/code]), a table with a key per row, a single value, or a named entry that is no list. An empty file, or one with comments only, has no record and gives no error.
+		The file is checked as a whole when it is opened, a broken one gives no record at all. After an error [method is_open] is [code]false[/code], [method is_eof] is [code]true[/code] and [method get_result] holds the error. Nothing is printed.
+		[codeblocks]
+		[gdscript]
+		var reader := TOONReader.open("user://items.toon")
+		while not reader.is_eof():
+		    var record: Dictionary = reader.read_record()
+		    print(record["id"])
+		if not reader.get_result().is_ok():
+		    print("Line %d: %s" % [reader.get_line(), reader.get_result().get_error_message()])
+		reader.close()
+		[/gdscript]
+		[csharp]
+		ToonReader reader = ToonReader.Open(path: "user://items.toon");
+		while (!reader.IsEof())
+		{
+		    Godot.Collections.Dictionary record = reader.ReadRecord().AsGodotDictionary();
+		    GD.Print(record["id"]);
+		}
+		if (!reader.GetResult().IsOk())
+		{
+		    GD.Print($"Line {reader.GetLine()}: {reader.GetResult().GetErrorMessage()}");
+		}
+		reader.Close();
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="close">
+			<return type="void" />
+			<description>
+				Closes the file. Records you already have stay valid. The reader is at its end afterwards.
+			</description>
+		</method>
+		<method name="get_line" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the line of the error, starting at [code]1[/code], or [code]0[/code] without one. For a wrong number of rows it is the line with that number, for a wrong number of values the line of the row.
+			</description>
+		</method>
+		<method name="get_result" qualifiers="const">
+			<return type="DataResult" />
+			<description>
+				Returns the error with its line, and the warnings: a wrong number of rows that [member TOONOptions.check_counts] allowed, or a whole number above 64 bits that was rounded. The result never has a value.
+			</description>
+		</method>
+		<method name="is_eof" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] when no record follows, also after an error.
+			</description>
+		</method>
+		<method name="is_open" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] until [method close], also after the last record. It is [code]false[/code] when the path, the file or the [member TOONOptions.name] is wrong.
+			</description>
+		</method>
+		<method name="open" qualifiers="static">
+			<return type="TOONReader" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="TOONOptions" default="null" />
+			<description>
+				Opens the file and returns a reader, also after an error: [method get_result] holds it then. If [param options] is [code]null[/code], the Project Settings are used. A [member TOONOptions.name] that the file does not have is [constant ERR_DOES_NOT_EXIST].
+			</description>
+		</method>
+		<method name="read_record">
+			<return type="Variant" />
+			<description>
+				Returns the next record as plain values, or [code]null[/code] at the end and after an error. A record can be [code]null[/code] itself, so ask [method is_eof], not the record.
+			</description>
+		</method>
+		<method name="read_records">
+			<return type="Array" />
+			<param index="0" name="count" type="int" />
+			<description>
+				Returns the next records, at most [param count]. Near the end there are fewer, after an error none.
+			</description>
+		</method>
+	</methods>
+</class>

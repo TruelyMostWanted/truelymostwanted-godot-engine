@@ -68,6 +68,7 @@ public:
 		FORMAT_YAML,
 		FORMAT_TOML,
 		FORMAT_SQLITE = 7,
+		FORMAT_TOON,
 		FORMAT_MAX,
 	};
 

@@ -584,6 +584,21 @@ int EditorDataDocument::count_comments(const String &p_text, const String &p_ext
 		}
 		return count;
 	}
+	if (extension == "toon") {
+		// Only whole lines are comments: a ` #` behind a value is text.
+		int count = 0;
+		for (int from = 0; from < p_text.length(); from++) {
+			while (from < p_text.length() && p_text[from] == ' ') {
+				from++;
+			}
+			count += from < p_text.length() && p_text[from] == '#' ? 1 : 0;
+			from = p_text.find_char('\n', from);
+			if (from < 0) {
+				break;
+			}
+		}
+		return count;
+	}
 	if (extension != "yaml" && extension != "yml" && extension != "toml") {
 		return 0;
 	}

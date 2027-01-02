@@ -166,6 +166,8 @@ Color FileDataTreeDock::_get_kind_color(const String &p_path) const {
 		return _get_color(SNAME("kind_xml"));
 	} else if (extension == "toml") {
 		return _get_color(SNAME("kind_toml"));
+	} else if (extension == "toon") {
+		return _get_color(SNAME("kind_toon"));
 	} else if (extension == "yaml" || extension == "yml") {
 		return _get_color(SNAME("kind_yaml"));
 	}
@@ -1621,7 +1623,7 @@ FileDataTreeDock::FileDataTreeDock() {
 	right->add_child(empty_box);
 	empty_label = memnew(Label);
 	empty_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
-	empty_label->set_text(TTR("Select a JSON, INI, XML, YAML or TOML file to see its tree."));
+	empty_label->set_text(TTR("Select a JSON, INI, XML, YAML, TOML or TOON file to see its tree."));
 	empty_box->add_child(empty_label);
 
 	// Menus and the name dialog.

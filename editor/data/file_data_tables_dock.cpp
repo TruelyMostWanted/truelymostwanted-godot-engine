@@ -293,7 +293,7 @@ String FileDataTablesDock::get_no_table_reason(const Ref<Resource> &p_file, Stri
 		r_first_column = true;
 		return TTR("This CSV file is empty.");
 	}
-	r_hint = TTR("A table is a list of records: an array of objects in JSON, YAML or TOML, numbered sections in INI, or elements with attributes in XML.");
+	r_hint = TTR("A table is a list of records: an array of objects in JSON, YAML, TOML or TOON, numbered sections in INI, or elements with attributes in XML.");
 	return TTR("This file holds no table.");
 }
 
@@ -826,7 +826,7 @@ void FileDataTablesDock::_set_message(const String &p_message) {
 	_update_status();
 }
 
-bool FileDataTablesDock::_can_edit(const Callable &p_replay) {
+bool FileDataTablesDock::_can_edit(const Callable &p_replay, bool p_values_only) {
 	OpenFile *file = _get_file();
 	if (!file || !_is_edit_mode() || _get_table().is_null()) {
 		return false;
@@ -851,7 +851,9 @@ bool FileDataTablesDock::_can_edit(const Callable &p_replay) {
 		_set_message(vformat(TTR("Fix the text first: %s"), error));
 		return false;
 	}
-	const int comments = file->document->get_comments_lost_by_dock_edit();
+	// TOON puts a new value into its place, so no comment goes; if one ever did, the notice of the table says it (#3191).
+	const bool keeps_comments = p_values_only && file->document->get_file()->get_path().get_extension().to_lower() == "toon";
+	const int comments = keeps_comments ? 0 : file->document->get_comments_lost_by_dock_edit();
 	if (comments > 0) {
 		// The writer of this format rewrites the file: ask once per file before its comments go (never a silent loss).
 		comment_dialog->set_text(vformat(TTR("This edit rewrites %s. %d comments will be removed."), file->document->get_file()->get_path().get_file(), comments));
@@ -2091,7 +2093,7 @@ void FileDataTablesDock::_update_grid() {
 		return;
 	}
 	if (!file) {
-		_show_empty(TTR("No data file open"), TTR("Select a JSON, CSV, INI, XML, YAML or TOML file that holds a table, or a localization catalog, in the FileSystem dock. It shows here."), false);
+		_show_empty(TTR("No data file open"), TTR("Select a JSON, CSV, INI, XML, YAML, TOML or TOON file that holds a table, or a localization catalog, in the FileSystem dock. It shows here."), false);
 		return;
 	}
 	if (file->paged.is_valid()) {
@@ -2354,7 +2356,7 @@ void FileDataTablesDock::_update() {
 // Edits
 
 void FileDataTablesDock::_cell_edited(int p_row, int p_column, const Variant &p_value) {
-	if (!_can_edit(callable_mp(this, &FileDataTablesDock::_cell_edited).bind(p_row, p_column, p_value))) {
+	if (!_can_edit(callable_mp(this, &FileDataTablesDock::_cell_edited).bind(p_row, p_column, p_value), true)) {
 		return;
 	}
 	const OpenFile *file = _get_file();
@@ -2402,7 +2404,7 @@ void FileDataTablesDock::_cells_refused(const PackedInt32Array &p_rows, const Pa
 }
 
 void FileDataTablesDock::_cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values) {
-	if (!_can_edit(callable_mp(this, &FileDataTablesDock::_cells_pasted).bind(p_rows, p_columns, p_values))) {
+	if (!_can_edit(callable_mp(this, &FileDataTablesDock::_cells_pasted).bind(p_rows, p_columns, p_values), true)) {
 		return;
 	}
 	const OpenFile *file = _get_file();
@@ -3687,7 +3689,7 @@ void FileDataTablesDock::_build_left(VBoxContainer *p_left) {
 	files_tree->connect(SceneStringName(item_selected), callable_mp(this, &FileDataTablesDock::_files_selected));
 	files_tree->connect("item_mouse_selected", callable_mp(this, &FileDataTablesDock::_files_menu_requested));
 	files_pane->add_child(files_tree);
-	files_empty_label = memnew(Label(TTR("No data file open.\nSelect a JSON, CSV, INI, XML, YAML or TOML file with a table, or a localization catalog, in the FileSystem dock.")));
+	files_empty_label = memnew(Label(TTR("No data file open.\nSelect a JSON, CSV, INI, XML, YAML, TOML or TOON file with a table, or a localization catalog, in the FileSystem dock.")));
 	files_empty_label->set_theme_type_variation(SNAME("FileDataDimLabel"));
 	files_empty_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	files_empty_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);

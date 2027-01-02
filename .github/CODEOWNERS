@@ -573,6 +573,12 @@
 /modules/toml/doc_classes/                    @TruelyMostWanted @godotengine/documentation
 /modules/toml/editor/                         @TruelyMostWanted @godotengine/editor
 /modules/toml/tests/                          @TruelyMostWanted @godotengine/tests
+/modules/toon/                                @TruelyMostWanted
+/modules/toon/**/*.py                         @TruelyMostWanted @godotengine/buildsystem
+/modules/toon/**/SCsub                        @TruelyMostWanted @godotengine/buildsystem
+/modules/toon/doc_classes/                    @TruelyMostWanted @godotengine/documentation
+/modules/toon/editor/                         @TruelyMostWanted @godotengine/editor
+/modules/toon/tests/                          @TruelyMostWanted @godotengine/tests
 /modules/yaml/                                @TruelyMostWanted
 /modules/yaml/**/*.py                         @TruelyMostWanted @godotengine/buildsystem
 /modules/yaml/**/SCsub                        @TruelyMostWanted @godotengine/buildsystem

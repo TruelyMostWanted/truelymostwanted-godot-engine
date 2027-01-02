@@ -269,6 +269,9 @@
 		<member name="data_files/toml/max_file_size_mb" type="int" setter="" getter="">
 			Larger TOML files open only as text. The Script tab shows a notice first.
 		</member>
+		<member name="data_files/toon/max_file_size_mb" type="int" setter="" getter="">
+			Larger TOON files open only as text. The Script tab shows a notice first.
+		</member>
 		<member name="data_files/xml/max_file_size_mb" type="int" setter="" getter="">
 			Larger XML files open only as text. The Script tab shows a notice first.
 		</member>
@@ -319,7 +322,7 @@
 			A comma separated list of unsupported file extensions to show in the FileSystem dock, e.g. [code]"ico,icns,bson"[/code]. These files are part of an exported project when it exports all resources.
 		</member>
 		<member name="docks/filesystem/textfile_extensions" type="String" setter="" getter="">
-			A comma separated list of file extensions to consider as editable text files in the FileSystem dock (by double-clicking on the files), e.g. [code]"txt,md,cfg,ini,log,json,yml,yaml,toml,xml"[/code].
+			A comma separated list of file extensions to consider as editable text files in the FileSystem dock (by double-clicking on the files), e.g. [code]"txt,md,cfg,ini,log,json,yml,yaml,toml,toon,xml"[/code].
 		</member>
 		<member name="docks/filesystem/thumbnail_size" type="int" setter="" getter="">
 			The thumbnail size to use in the FileSystem dock (in pixels). See also [member filesystem/file_dialog/thumbnail_size].
@@ -1656,7 +1659,7 @@
 			If [code]true[/code], performs string autocompletion with single quotes. If [code]false[/code], performs string autocompletion with double quotes (which matches the [url=$DOCS_URL/tutorials/scripting/gdscript/gdscript_styleguide.html]GDScript style guide[/url]).
 		</member>
 		<member name="text_editor/data_files/live_parse_max_size_mb" type="int" setter="" getter="">
-			The largest data file (JSON, INI, CSV, XML, TOML, YAML), in MiB, that the script editor parses while typing to show parse errors and schema issues. Larger files are only parsed when saved.
+			The largest data file (JSON, INI, CSV, XML, TOML, TOON, YAML), in MiB, that the script editor parses while typing to show parse errors and schema issues. Larger files are only parsed when saved.
 		</member>
 		<member name="text_editor/external/exec_flags" type="String" setter="" getter="">
 			The command-line arguments to pass to the external text editor that is run when [member text_editor/external/use_external_editor] is [code]true[/code]. See also [member text_editor/external/exec_path].
