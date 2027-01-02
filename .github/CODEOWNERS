@@ -460,6 +460,7 @@
 
 # Scene
 
+/scene/cast_rays_internal.*                    @godotengine/physics
 /scene/property_*                             @godotengine/buildsystem
 /scene/register_scene_types.*                 @godotengine/buildsystem
 /scene/scene_string_names.*                   @godotengine/buildsystem

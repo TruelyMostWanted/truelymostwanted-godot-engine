@@ -1,18 +1,45 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="RayCast2D" inherits="Node2D" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
-		A ray in 2D space, used to find the first collision object it intersects.
+		One or several rays in 2D space, each used to find the first collision object it intersects.
 	</brief_description>
 	<description>
 		A raycast represents a ray from its origin to its [member target_position] that finds the closest object along its path, if it intersects any.
 		[RayCast2D] can ignore some objects by adding them to an exception list, by making its detection reporting ignore [Area2D]s ([member collide_with_areas]) or [PhysicsBody2D]s ([member collide_with_bodies]), or by configuring physics layers.
 		[RayCast2D] calculates intersection every physics frame, and it holds the result until the next physics frame. For an immediate raycast, or if you want to configure a [RayCast2D] multiple times within the same physics frame, use [method force_raycast_update].
-		To sweep over a region of 2D space, you can approximate the region with multiple [RayCast2D]s or use [ShapeCast2D].
+		One node can hold several rays, see [member cast_ray_count]. They count from [code]0[/code], and ray [code]0[/code] is the one of [member target_position]. The exceptions, [member collision_mask] and all other settings hold for all of them. [member match_mode] decides when the node as a whole collides. [method get_collider] and the other methods without a ray number answer with the first ray that hits, counted from ray [code]0[/code], and with nothing while [method is_colliding] returns [code]false[/code].
+		The signals tell when a hit begins, changes or ends, so no script has to ask in every frame. They come once per change, after all rays were checked in the physics frame, whatever [member match_mode] is. When the node is switched off or leaves the tree, the ends are told at once. [method force_raycast_update] sends no signal, the next physics frame tells the change.
+		[b]Note:[/b] To delete the node in an answer to one of its signals, use [method Node.queue_free].
+		To sweep over a region of 2D space, you can approximate the region with several rays or use [ShapeCast2D].
 	</description>
 	<tutorials>
 		<link title="Ray-casting">$DOCS_URL/tutorials/physics/ray-casting.html</link>
 	</tutorials>
 	<methods>
+		<method name="add_cast_ray">
+			<return type="int" />
+			<param index="0" name="start_position" type="Vector2" />
+			<param index="1" name="target_position" type="Vector2" />
+			<description>
+				Adds a ray at the end of the list and returns its number. Both positions are in pixels, in the local space of the node. The ray counts from the next check on: the next physics frame, or [method force_raycast_update].
+				[codeblocks]
+				[gdscript]
+				var feet = RayCast2D.new()
+				feet.target_position = Vector2(0, 6)
+				feet.add_cast_ray(Vector2(-16, 0), Vector2(-16, 6)) # Ray 1.
+				feet.add_cast_ray(Vector2(16, 0), Vector2(16, 6)) # Ray 2.
+				add_child(feet)
+				[/gdscript]
+				[csharp]
+				var feet = new RayCast2D();
+				feet.TargetPosition = new Vector2(x: 0, y: 6);
+				feet.AddCastRay(startPosition: new Vector2(x: -16, y: 0), targetPosition: new Vector2(x: -16, y: 6)); // Ray 1.
+				feet.AddCastRay(startPosition: new Vector2(x: 16, y: 0), targetPosition: new Vector2(x: 16, y: 6)); // Ray 2.
+				AddChild(node: feet);
+				[/csharp]
+				[/codeblocks]
+			</description>
+		</method>
 		<method name="add_exception">
 			<return type="void" />
 			<param index="0" name="node" type="CollisionObject2D" />
@@ -38,6 +65,20 @@
 			<description>
 				Updates the collision information for the ray immediately, without waiting for the next [code]_physics_process[/code] call. Use this method, for example, when the ray or its parent has changed state.
 				[b]Note:[/b] [member enabled] does not need to be [code]true[/code] for this to work.
+			</description>
+		</method>
+		<method name="get_cast_ray_start_position" qualifiers="const">
+			<return type="Vector2" />
+			<param index="0" name="ray" type="int" />
+			<description>
+				Returns where the ray starts, in the local space of the node. An unknown [param ray] prints an error and returns [code]Vector2(0, 0)[/code].
+			</description>
+		</method>
+		<method name="get_cast_ray_target_position" qualifiers="const">
+			<return type="Vector2" />
+			<param index="0" name="ray" type="int" />
+			<description>
+				Returns where the ray ends, in the local space of the node. For ray [code]0[/code] this is [member target_position]. An unknown [param ray] prints an error and returns [code]Vector2(0, 0)[/code].
 			</description>
 		</method>
 		<method name="get_collider" qualifiers="const">
@@ -95,10 +136,60 @@
 				[b]Note:[/b] Check that [method is_colliding] returns [code]true[/code] before calling this method to ensure the returned point is valid and up-to-date.
 			</description>
 		</method>
+		<method name="get_ray_collider" qualifiers="const">
+			<return type="Object" />
+			<param index="0" name="ray" type="int" />
+			<description>
+				Returns the first object that this ray intersects, or [code]null[/code] if it hits nothing. An unknown [param ray] prints an error and returns [code]null[/code].
+			</description>
+		</method>
+		<method name="get_ray_collider_rid" qualifiers="const">
+			<return type="RID" />
+			<param index="0" name="ray" type="int" />
+			<description>
+				Returns the [RID] of the first object that this ray intersects, or an empty [RID] if it hits nothing. An unknown [param ray] prints an error and returns an empty [RID].
+			</description>
+		</method>
+		<method name="get_ray_collider_shape" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="ray" type="int" />
+			<description>
+				Returns the shape ID of the first object that this ray intersects, or [code]0[/code] if it hits nothing. See also [method get_collider_shape]. An unknown [param ray] prints an error and returns [code]0[/code].
+			</description>
+		</method>
+		<method name="get_ray_collision_normal" qualifiers="const">
+			<return type="Vector2" />
+			<param index="0" name="ray" type="int" />
+			<description>
+				Returns the normal of the shape at the point this ray hits, or [code]Vector2(0, 0)[/code] if it hits nothing. It is also [code]Vector2(0, 0)[/code] if the ray starts inside the shape and [member hit_from_inside] is [code]true[/code]. An unknown [param ray] prints an error and returns [code]Vector2(0, 0)[/code].
+			</description>
+		</method>
+		<method name="get_ray_collision_point" qualifiers="const">
+			<return type="Vector2" />
+			<param index="0" name="ray" type="int" />
+			<description>
+				Returns the point this ray hits, in the global coordinate system, or [code]Vector2(0, 0)[/code] if it hits nothing. Check [method is_ray_colliding] first, because [code]Vector2(0, 0)[/code] is also a place. An unknown [param ray] prints an error and returns [code]Vector2(0, 0)[/code].
+			</description>
+		</method>
 		<method name="is_colliding" qualifiers="const">
 			<return type="bool" />
 			<description>
-				Returns whether any object is intersecting with the ray's vector (considering the vector length).
+				Returns whether any object is intersecting with the ray's vector (considering the vector length). If the node has several rays, [member match_mode] decides whether one of them is enough or all have to hit.
+			</description>
+		</method>
+		<method name="is_ray_colliding" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="ray" type="int" />
+			<description>
+				Returns [code]true[/code] if this ray hits something, whatever [member match_mode] is. After the node was switched off or has left the tree, no ray hits until the next check. An unknown [param ray] prints an error and returns [code]false[/code].
+			</description>
+		</method>
+		<method name="remove_cast_ray">
+			<return type="void" />
+			<param index="0" name="ray" type="int" />
+			<description>
+				Removes a ray. The rays behind it move up by one number and keep their results. If ray [code]0[/code] is removed, ray [code]1[/code] becomes ray [code]0[/code], and [member target_position] is its end. An unknown [param ray] prints an error and changes nothing.
+				[b]Note:[/b] The last ray cannot be removed, this prints an error. Set [member enabled] to [code]false[/code] instead.
 			</description>
 		</method>
 		<method name="remove_exception">
@@ -115,6 +206,48 @@
 				Removes a collision exception so the ray can report collisions with the specified [RID].
 			</description>
 		</method>
+		<method name="reset_cast_rays">
+			<return type="void" />
+			<description>
+				Removes all rays but ray [code]0[/code], which stays as it is.
+			</description>
+		</method>
+		<method name="set_cast_ray_start_position">
+			<return type="void" />
+			<param index="0" name="ray" type="int" />
+			<param index="1" name="position" type="Vector2" />
+			<description>
+				Sets where the ray starts, in the local space of the node. An unknown [param ray] prints an error and changes nothing.
+			</description>
+		</method>
+		<method name="set_cast_ray_target_position">
+			<return type="void" />
+			<param index="0" name="ray" type="int" />
+			<param index="1" name="position" type="Vector2" />
+			<description>
+				Sets where the ray ends, in the local space of the node. For ray [code]0[/code] this sets [member target_position]. An unknown [param ray] prints an error and changes nothing.
+			</description>
+		</method>
+		<method name="set_cast_rays_as_fan">
+			<return type="void" />
+			<param index="0" name="rays_per_side" type="int" />
+			<param index="1" name="angle" type="float" />
+			<description>
+				Lays a fan around ray [code]0[/code], once. Ray [code]0[/code] stays as it is and is the middle. All other rays are replaced: they start where ray [code]0[/code] starts and are as long as it. To move the fan after a change of ray [code]0[/code], call this again.
+				With 2 [param rays_per_side] the fan has 5 rays. [param angle] is the whole opening in radians, from the first to the last ray. Ray [code]1[/code] is the leftmost one, seen from the node along ray [code]0[/code]. A full circle spreads the rays evenly, no two lie on each other.
+				Less than 1 ray per side, an angle of [code]0[/code] or less or above [constant @GDScript.TAU], or a ray [code]0[/code] without length prints an error and changes nothing.
+			</description>
+		</method>
+		<method name="set_cast_rays_as_row">
+			<return type="void" />
+			<param index="0" name="rays_per_side" type="int" />
+			<param index="1" name="distance" type="float" />
+			<description>
+				Lays rays beside ray [code]0[/code], once, all with its direction and length. Ray [code]0[/code] stays as it is and is the middle. All other rays are replaced.
+				With 1 [param rays_per_side] the row has 3 rays. [param distance] is the one from ray to ray, in pixels. The row stands across ray [code]0[/code]. Ray [code]1[/code] is at the left end, for a ray that looks sideways at the top end.
+				Less than 1 ray per side, a distance of [code]0[/code] or less, or a ray [code]0[/code] without length prints an error and changes nothing.
+			</description>
+		</method>
 		<method name="set_collision_mask_value">
 			<return type="void" />
 			<param index="0" name="layer_number" type="int" />
@@ -125,6 +258,17 @@
 		</method>
 	</methods>
 	<members>
+		<member name="cast_ray_count" type="int" setter="set_cast_ray_count" getter="get_cast_ray_count" default="1">
+			The number of rays, at least [code]1[/code]. A smaller number removes the last rays, a larger one adds rays from [code]Vector2(0, 0)[/code] to [code]Vector2(0, 50)[/code]. A number below [code]1[/code] prints an error and changes nothing.
+		</member>
+		<member name="cast_ray_{index}/start_position" type="Vector2" setter="" getter="" default="Vector2(0, 0)">
+			Where the ray starts, in the local space of the node.
+			[b]Note:[/b] [code]index[/code] is a value in the [code]0 .. cast_ray_count - 1[/code] range.
+		</member>
+		<member name="cast_ray_{index}/target_position" type="Vector2" setter="" getter="" default="Vector2(0, 50)">
+			Where the ray ends, in the local space of the node. For ray [code]0[/code] this is the same value as [member target_position].
+			[b]Note:[/b] [code]index[/code] is a value in the [code]0 .. cast_ray_count - 1[/code] range.
+		</member>
 		<member name="collide_with_areas" type="bool" setter="set_collide_with_areas" getter="is_collide_with_areas_enabled" default="false">
 			If [code]true[/code], collisions with [Area2D]s will be reported.
 		</member>
@@ -143,8 +287,47 @@
 		<member name="hit_from_inside" type="bool" setter="set_hit_from_inside" getter="is_hit_from_inside_enabled" default="false">
 			If [code]true[/code], the ray will detect a hit when starting inside shapes. In this case the collision normal will be [code]Vector2(0, 0)[/code]. Does not affect concave polygon shapes.
 		</member>
+		<member name="match_mode" type="int" setter="set_match_mode" getter="get_match_mode" enum="RayCast2D.Match" default="0">
+			When the node as a whole collides. This decides what [method is_colliding] returns, and with it when [method get_collider] is empty. The signals and the methods for a single ray do not depend on it. With one ray both modes do the same.
+		</member>
 		<member name="target_position" type="Vector2" setter="set_target_position" getter="get_target_position" default="Vector2(0, 50)">
-			The ray's destination point, relative to this raycast's [member Node2D.position].
+			The ray's destination point, relative to this raycast's [member Node2D.position]. If the node has several rays, this is the end of ray [code]0[/code].
 		</member>
 	</members>
+	<signals>
+		<signal name="all_hit_ended">
+			<description>
+				Emitted when all rays were hitting and now one of them does not, or a ray was added that hits nothing.
+			</description>
+		</signal>
+		<signal name="all_hit_started">
+			<description>
+				Emitted when the last missing ray hits. With one ray it comes together with [signal any_hit_started].
+			</description>
+		</signal>
+		<signal name="any_hit_ended">
+			<description>
+				Emitted when no ray hits any more.
+			</description>
+		</signal>
+		<signal name="any_hit_started">
+			<description>
+				Emitted when at least one ray hits and none did before. This includes what is there from the start.
+			</description>
+		</signal>
+		<signal name="ray_collider_changed">
+			<param index="0" name="ray" type="int" />
+			<description>
+				Emitted when this ray hits another object than before, hits its first one, or hits nothing any more. [method get_ray_collider] tells which one it is now. Another shape of the same object is no change.
+			</description>
+		</signal>
+	</signals>
+	<constants>
+		<constant name="MATCH_ANY" value="0" enum="Match">
+			One ray that hits is enough.
+		</constant>
+		<constant name="MATCH_ALL" value="1" enum="Match">
+			Every ray has to hit.
+		</constant>
+	</constants>
 </class>
