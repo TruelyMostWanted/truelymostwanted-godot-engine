@@ -505,8 +505,10 @@ void DataTable::_remove_rows(int p_row, int p_count) {
 	if (p_row < key_rows_count) {
 		const int left = MAX(p_row, key_rows_count - p_count); // The entered rows that stay.
 		const bool gap = p_row > 0 && p_row + p_count < key_rows_straight; // Straight rows before and behind: these need places now.
-		// Repeated: the next row with a removed key becomes the first one. Or no row is left, or far too few for the list.
-		if (gap || key_rows_repeated || left == 0 || uint64_t(left) * 8 < key_rows.size()) {
+		// Repeated: the next row with a removed key becomes the first one. Or no row is left, or far too few for the list. Or nobody
+		// searched during the last removals: a new list later is cheaper than one more pass for each of them.
+		constexpr int MOST_REMOVALS = 8;
+		if (gap || key_rows_repeated || left == 0 || uint64_t(left) * 8 < key_rows.size() || key_rows_removals == MOST_REMOVALS) {
 			_key_rows_changed();
 		} else {
 			// The removed rows become -1, the later ones move up. Without a branch, so the compiler can do several at once.
@@ -515,6 +517,7 @@ void DataTable::_remove_rows(int p_row, int p_count) {
 			for (int32_t &row : key_rows) {
 				row = (row - (p_count & -int32_t(row > last))) | -int32_t(int(row >= first) & int(row <= last));
 			}
+			key_rows_removals += key_rows.is_empty() ? 0 : 1; // Only straight rows: no pass, so they can stay.
 			key_rows_count = left;
 			// Removed from the front, the other straight rows stay straight: their first key goes up as their rows go down.
 			key_rows_straight = p_row == 0 ? MAX(0, key_rows_straight - p_count) : MIN(key_rows_straight, p_row);
@@ -569,6 +572,7 @@ void DataTable::_key_rows_changed() const {
 	key_rows_count = 0;
 	key_rows_straight = 0;
 	key_rows_used = 0;
+	key_rows_removals = 0;
 	key_rows_repeated = false;
 }
 
@@ -1372,6 +1376,9 @@ int DataTable::find_row(const Variant &p_key) const {
 	}
 	if (key_rows_column != key_column || key_rows_count < row_count) {
 		_enter_keys(key_column);
+	}
+	if (key_rows_removals > 0) { // Written only after a removal: several threads may search at once after one search.
+		key_rows_removals = 0;
 	}
 	uint32_t place = 0;
 	return _find_key(columns[key_column], typed, place);
