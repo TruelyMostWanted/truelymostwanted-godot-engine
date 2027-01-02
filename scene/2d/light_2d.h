@@ -30,7 +30,10 @@
 
 #pragma once
 
+#include "core/templates/local_vector.h"
 #include "scene/2d/node_2d.h"
+
+class LightBeam2D;
 
 class Light2D : public Node2D {
 	GDCLASS(Light2D, Node2D);
@@ -69,6 +72,7 @@ private:
 	Vector2 texture_offset;
 	ShadowFilter shadow_filter = SHADOW_FILTER_NONE;
 	BlendMode blend_mode = BLEND_MODE_ADD;
+	LocalVector<LightBeam2D *> beams; // Truely (#3323): they show the light of this lamp.
 
 	void _update_light_visibility();
 
@@ -77,6 +81,10 @@ private:
 
 protected:
 	_FORCE_INLINE_ RID _get_light() const { return canvas_light; }
+	// Truely (#3323): for a lamp whose picture is squeezed.
+	virtual Transform2D _get_light_shape() const { return Transform2D(); }
+	void _update_light_transform();
+	void _beams_changed(); // Truely (#3323): only for what the renderer does not hand to the beam by itself.
 	void _notification(int p_what);
 	static void _bind_methods();
 	void _validate_property(PropertyInfo &p_property) const;
@@ -129,6 +137,13 @@ public:
 
 	void set_blend_mode(BlendMode p_mode);
 	BlendMode get_blend_mode() const;
+
+	// Truely (#3323): for LightBeam2D.
+	void add_beam(LightBeam2D *p_beam) { beams.push_back(p_beam); }
+	void remove_beam(LightBeam2D *p_beam) { beams.erase(p_beam); }
+
+	// Truely (#3323): limits a number for drawing. One that is not finite counts as the lowest. Sizes end far beyond every screen.
+	static float limit_finite(float p_value, float p_min, float p_max = 1.0e6f) { return Math::is_finite(p_value) ? CLAMP(p_value, p_min, p_max) : p_min; }
 
 	Light2D();
 	~Light2D();

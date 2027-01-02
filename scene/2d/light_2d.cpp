@@ -31,9 +31,21 @@
 #include "light_2d.h"
 
 #include "core/config/engine.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "scene/2d/light_beam_2d.h"
 #include "scene/main/scene_tree.h"
 #include "servers/rendering/rendering_server.h"
+
+void Light2D::_update_light_transform() {
+	RS::get_singleton()->canvas_light_set_transform(canvas_light, get_global_transform() * _get_light_shape());
+}
+
+void Light2D::_beams_changed() {
+	for (LightBeam2D *beam : beams) {
+		beam->light_changed();
+	}
+}
 
 void Light2D::owner_changed_notify() {
 	// For cases where owner changes _after_ entering tree (as example, editor editing).
@@ -148,6 +160,7 @@ int Light2D::get_layer_range_max() const {
 void Light2D::set_item_cull_mask(int p_mask) {
 	item_mask = p_mask;
 	RS::get_singleton()->canvas_light_set_item_cull_mask(canvas_light, item_mask);
+	_beams_changed();
 }
 
 int Light2D::get_item_cull_mask() const {
@@ -157,6 +170,7 @@ int Light2D::get_item_cull_mask() const {
 void Light2D::set_item_shadow_cull_mask(int p_mask) {
 	item_shadow_mask = p_mask;
 	RS::get_singleton()->canvas_light_set_item_shadow_cull_mask(canvas_light, item_shadow_mask);
+	_beams_changed();
 }
 
 int Light2D::get_item_shadow_cull_mask() const {
@@ -195,6 +209,7 @@ Color Light2D::get_shadow_color() const {
 void Light2D::set_blend_mode(BlendMode p_mode) {
 	blend_mode = p_mode;
 	RS::get_singleton()->canvas_light_set_blend_mode(_get_light(), RSE::CanvasLightBlendMode(p_mode));
+	_beams_changed();
 }
 
 Light2D::BlendMode Light2D::get_blend_mode() const {
@@ -213,7 +228,7 @@ void Light2D::_notification(int p_what) {
 		} break;
 
 		case NOTIFICATION_TRANSFORM_CHANGED: {
-			RS::get_singleton()->canvas_light_set_transform(canvas_light, get_global_transform());
+			_update_light_transform();
 		} break;
 
 		case NOTIFICATION_VISIBILITY_CHANGED: {
@@ -226,7 +241,7 @@ void Light2D::_notification(int p_what) {
 				// resetting. This is necessary because NOTIFICATION_TRANSFORM_CHANGED
 				// is normally deferred, and a client change to transform will not always be sent
 				// before the reset, so we need to guarantee this.
-				RS::get_singleton()->canvas_light_set_transform(canvas_light, get_global_transform());
+				_update_light_transform();
 				RS::get_singleton()->canvas_light_reset_physics_interpolation(canvas_light);
 			}
 		} break;
@@ -394,8 +409,13 @@ Rect2 PointLight2D::get_anchorable_rect() const {
 }
 
 void PointLight2D::set_texture(const Ref<Texture2D> &p_texture) {
+	const Callable texture_changed = callable_mp((Light2D *)this, &PointLight2D::_beams_changed);
+	if (texture.is_valid()) {
+		texture->disconnect_changed(texture_changed);
+	}
 	texture = p_texture;
 	if (texture.is_valid()) {
+		texture->connect_changed(texture_changed);
 #ifdef DEBUG_ENABLED
 		if (
 				p_texture->is_class("AnimatedTexture") ||
@@ -413,6 +433,7 @@ void PointLight2D::set_texture(const Ref<Texture2D> &p_texture) {
 	} else {
 		RS::get_singleton()->canvas_light_set_texture(_get_light(), RID());
 	}
+	_beams_changed();
 
 	update_configuration_warnings();
 }
@@ -424,6 +445,7 @@ Ref<Texture2D> PointLight2D::get_texture() const {
 void PointLight2D::set_texture_offset(const Vector2 &p_offset) {
 	texture_offset = p_offset;
 	RS::get_singleton()->canvas_light_set_texture_offset(_get_light(), texture_offset);
+	_beams_changed();
 	item_rect_changed();
 }
 
@@ -448,6 +470,7 @@ void PointLight2D::set_texture_scale(real_t p_scale) {
 		_scale = CMP_EPSILON;
 	}
 	RS::get_singleton()->canvas_light_set_texture_scale(_get_light(), _scale);
+	_beams_changed();
 	item_rect_changed();
 }
 

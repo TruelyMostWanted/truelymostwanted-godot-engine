@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="SpotLight2D" inherits="Light2D" api_type="core" keywords="cone, flashlight, torch" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A 2D light that shines as a cone. Its range and angle are numbers.
+	</brief_description>
+	<description>
+		Lights the sprites and floors inside its cone, such as a flashlight, a car or a lamp post. It shines along +X, to the right, so [method Node2D.look_at] turns it to its target. Color, energy, blend mode and shadows work as in every [Light2D].
+		The light is only seen on something: a sprite, a floor, a background. To show it in the air, add a [LightBeam2D] as its child. For a round light or a pattern, use a [PointLight2D].
+		[codeblocks]
+		[gdscript]
+		var lamp := SpotLight2D.new()
+		lamp.spot_range = 300.0
+		lamp.spot_angle = 25.0
+		lamp.shadow_enabled = true
+		add_child(lamp)
+		lamp.add_child(LightBeam2D.new())
+		[/gdscript]
+		[csharp]
+		var lamp = new SpotLight2D();
+		lamp.SpotRange = 300.0f;
+		lamp.SpotAngle = 25.0f;
+		lamp.ShadowEnabled = true;
+		AddChild(node: lamp);
+		lamp.AddChild(node: new LightBeam2D());
+		[/csharp]
+		[/codeblocks]
+		[b]Note:[/b] The light starts as a point and ends with a straight line across the cone. The [member Node2D.scale] of the lamp counts: twice the scale is twice the range.
+		[b]Note:[/b] In the Forward+ and Mobile rendering methods, the light shows steps of several pixels on a sprite that uses the texture filter Nearest.
+	</description>
+	<tutorials>
+		<link title="Light beams in 2D">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Light-Beams-2D</link>
+		<link title="2D lights and shadows">$DOCS_URL/tutorials/2d/2d_lights_and_shadows.html</link>
+	</tutorials>
+	<members>
+		<member name="height" type="float" setter="set_height" getter="get_height" default="0.0">
+			How high the lamp hangs above the picture, in pixels. Only used for sprites with a normal map, see [member PointLight2D.height].
+		</member>
+		<member name="spot_angle" type="float" setter="set_spot_angle" getter="get_spot_angle" default="30.0">
+			Half of the opening in degrees, from the middle line to the side. With [code]30[/code], the cone opens to 60 degrees.
+			A value outside the range from [code]1[/code] to [code]75[/code] is limited while drawing.
+		</member>
+		<member name="spot_angle_attenuation" type="float" setter="set_spot_angle_attenuation" getter="get_spot_angle_attenuation" default="1.0">
+			How fast the light gets weaker to the side, from [code]0[/code] to [code]8[/code]. A higher value is faster. With [code]0[/code], it stays even up to the side.
+			Set it once. To animate the light, use [member Light2D.energy], [member spot_range] or [member spot_angle]. The fade is painted into a picture that all lamps with the same two attenuation values share, so a new value in every frame can make the game stutter.
+			A value outside this range is limited while drawing.
+		</member>
+		<member name="spot_attenuation" type="float" setter="set_spot_attenuation" getter="get_spot_attenuation" default="1.0">
+			How fast the light gets weaker with the distance, from [code]0[/code] to [code]8[/code]. A higher value is faster. With [code]0[/code], it stays even up to its end.
+			Set it once. To animate the light, use [member Light2D.energy], [member spot_range] or [member spot_angle]. The fade is painted into a picture that all lamps with the same two attenuation values share, so a new value in every frame can make the game stutter.
+			A value outside this range is limited while drawing.
+		</member>
+		<member name="spot_range" type="float" setter="set_spot_range" getter="get_spot_range" default="300.0">
+			How far the lamp shines in pixels, measured along its middle. [code]0[/code] is no light.
+			A negative value is drawn as [code]0[/code].
+		</member>
+	</members>
+</class>
