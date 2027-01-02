@@ -33,10 +33,14 @@
 #include "editor/editor_string_names.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/label.h"
+#include "scene/resources/style_box_flat.h"
 
 void ExportSection::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_THEME_CHANGED: {
+			if (!updating_style) {
+				_update_style();
+			}
 			_update_summary(summary->get_text(), summary_is_error);
 		} break;
 	}
@@ -47,6 +51,18 @@ void ExportSection::_update_summary(const String &p_text, bool p_is_error) {
 	if (is_inside_tree()) {
 		summary->add_theme_color_override(SceneStringName(font_color), get_theme_color(p_is_error ? SNAME("error_color") : SNAME("font_disabled_color"), EditorStringName(Editor)));
 	}
+}
+
+void ExportSection::_update_style() {
+	// The panel of the old tabs. On the one of a FoldableContainer the fields have the color of the background.
+	updating_style = true; // An own override changes the theme again.
+	Ref<StyleBoxFlat> style = get_theme_stylebox(SceneStringName(panel), SNAME("TabContainer"))->duplicate();
+	if (style.is_valid()) {
+		style->set_corner_radius(CORNER_TOP_LEFT, 0);
+		style->set_corner_radius(CORNER_TOP_RIGHT, 0);
+		add_theme_style_override(SceneStringName(panel), style);
+	}
+	updating_style = false;
 }
 
 void ExportSection::_add(Control *p_control, Control *p_row, const Vector<String> &p_words, bool p_note) {

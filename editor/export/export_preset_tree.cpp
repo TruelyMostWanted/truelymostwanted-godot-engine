@@ -41,6 +41,12 @@
 
 void ExportPresetTree::_notification(int p_what) {
 	switch (p_what) {
+		case NOTIFICATION_POSTINITIALIZE: {
+			// Not in the constructor: this class has no signals there, and a Tree no font yet.
+			set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED); // The names are user input.
+			connect(SceneStringName(item_selected), callable_mp(this, &ExportPresetTree::_item_selected));
+		} break;
+
 		case NOTIFICATION_THEME_CHANGED:
 		case NOTIFICATION_TRANSLATION_CHANGED: {
 			for (int i = 0; i < get_preset_count(); i++) {
@@ -112,6 +118,7 @@ void ExportPresetTree::update_presets() {
 	for (int i = 0; i < EditorExport::get_singleton()->get_export_preset_count(); i++) {
 		TreeItem *item = create_item(top);
 		item->set_text_overrun_behavior(COLUMN_NAME, TextServer::OVERRUN_TRIM_ELLIPSIS);
+		item->set_text_overrun_behavior(COLUMN_STATE, TextServer::OVERRUN_NO_TRIMMING); // The column gets as wide as its text.
 		item->set_icon_max_width(COLUMN_NAME, 24 * EDSCALE);
 		entries.push_back(Entry());
 		_update_entry(i);
@@ -230,12 +237,11 @@ ExportPresetTree::ExportPresetTree() {
 	set_hide_root(true);
 	set_select_mode(SELECT_ROW);
 	set_theme_type_variation("TreeSecondary");
-	set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED); // The names are user input.
 	set_custom_minimum_size(Size2(0, 80 * EDSCALE)); // Two presets.
+	add_theme_constant_override("item_margin", 0); // No preset is below another one, the room belongs to the name.
 	set_column_clip_content(COLUMN_NAME, true);
 	for (int i = COLUMN_RUNNABLE; i < COLUMN_MAX; i++) {
 		set_column_expand(i, false);
 	}
 	SET_DRAG_FORWARDING_GCD(this, ExportPresetTree);
-	connect(SceneStringName(item_selected), callable_mp(this, &ExportPresetTree::_item_selected));
 }

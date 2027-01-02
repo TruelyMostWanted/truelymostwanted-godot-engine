@@ -56,8 +56,10 @@ class ExportSection : public FoldableContainer {
 	bool summary_is_error = false;
 	String filter_text;
 	bool only_not_default = false;
+	bool updating_style = false;
 
 	bool _is_found(const Option &p_option) const;
+	void _update_style();
 	void _update_summary(const String &p_text, bool p_is_error);
 	void _add(Control *p_control, Control *p_row, const Vector<String> &p_words, bool p_note);
 	Option *_find_option(const Control *p_control);
