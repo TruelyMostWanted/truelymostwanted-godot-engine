@@ -155,7 +155,7 @@ namespace GodotTools.Export.Web
                 File.Copy(file, copy);
                 progress.Update();
             }
-            Directory.Move(unfinished, _cache);
+            WebFiles.MoveFolder(unfinished, _cache);
         }
 
         // The packs for Windows and macOS bring a Python, on Linux it is the one of the computer.
