@@ -35,8 +35,6 @@
 #include "core/math/math_funcs_binary.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
-#include "scene/main/scene_tree.h"
-#include "scene/main/window.h"
 #include "servers/settings/settings_server_manager.h"
 #include "servers/settings/shadow_settings.h"
 
@@ -144,11 +142,6 @@ bool ShadowSettingsServer::_is_global_setting(const StringName &p_name) {
 	return p_name == SNAME("directional_shadow_atlas_size") || p_name == SNAME("directional_shadow_16_bits") || shadow_is_quality(p_name);
 }
 
-Viewport *ShadowSettingsServer::_get_root() {
-	SceneTree *tree = SceneTree::get_singleton();
-	return tree != nullptr ? tree->get_root().ptr() : nullptr;
-}
-
 Variant ShadowSettingsServer::_get_current(const StringName &p_name) const {
 	const Variant *value = pushed_values.getptr(p_name);
 	return value != nullptr ? *value : _get_project_value(p_name);
@@ -199,7 +192,7 @@ void ShadowSettingsServer::_deliver(const StringName &p_name, const Variant &p_v
 		return;
 	}
 
-	for (Viewport *viewport : _get_target_viewports(viewport_target, get_viewport_group(), extra_viewports)) {
+	for (Viewport *viewport : _get_target_viewports(viewport_targets)) {
 		_apply_to_viewport(viewport, p_name, p_value);
 	}
 }
@@ -229,7 +222,7 @@ void ShadowSettingsServer::_push_shadow_value(const Variant &p_value, const Stri
 		undelivered.insert(p_name);
 	}
 	_deliver(p_name, p_value);
-	_connect_tree();
+	_connect_viewport_added();
 }
 
 Variant ShadowSettingsServer::_pull_shadow_value(const StringName &p_name) {
@@ -258,30 +251,15 @@ Variant ShadowSettingsServer::_pull_shadow_value(const StringName &p_name) {
 	return _get_current(p_name);
 }
 
-void ShadowSettingsServer::_connect_tree() {
-	SceneTree *tree = SceneTree::get_singleton();
-	if (tree == nullptr) {
-		return;
-	}
-	const Callable callback = callable_mp(this, &ShadowSettingsServer::_on_node_added);
-	if (!tree->is_connected(SNAME("node_added"), callback)) {
-		tree->connect(SNAME("node_added"), callback);
-	}
-}
-
-void ShadowSettingsServer::_on_node_added(Node *p_node) {
-	Viewport *viewport = Object::cast_to<Viewport>(p_node);
-	if (viewport == nullptr || viewport == _get_root() || has_viewport(viewport) || !_is_viewport_targeted(viewport_target, get_viewport_group(), viewport)) {
-		return;
-	}
-	_apply_all_to_viewport(viewport);
+void ShadowSettingsServer::_on_viewport_added(Viewport *p_viewport) {
+	_apply_to_added_viewport(viewport_targets, p_viewport);
 }
 
 void ShadowSettingsServer::_on_startup_applied(ApplyPhase p_phase) {
 	if (p_phase >= APPLY_PHASE_SCENE) {
 		// After SceneTree has set the project values of the root viewport.
 		_deliver_undelivered();
-		_connect_tree();
+		_connect_viewport_added();
 	}
 }
 
@@ -374,38 +352,23 @@ PackedStringArray ShadowSettingsServer::get_unsupported_setting_names() const {
 // Further viewports.
 
 void ShadowSettingsServer::add_viewport(Viewport *p_viewport) {
-	ERR_FAIL_NULL(p_viewport);
-	if (has_viewport(p_viewport)) {
-		return;
-	}
-	extra_viewports.push_back(p_viewport->get_instance_id());
-	_apply_all_to_viewport(p_viewport);
+	_add_viewport(viewport_targets, p_viewport);
 }
 
 void ShadowSettingsServer::remove_viewport(Viewport *p_viewport) {
-	ERR_FAIL_NULL(p_viewport);
-	extra_viewports.erase(p_viewport->get_instance_id());
+	_remove_viewport(viewport_targets, p_viewport);
 }
 
 bool ShadowSettingsServer::has_viewport(Viewport *p_viewport) const {
-	return p_viewport != nullptr && extra_viewports.has(p_viewport->get_instance_id());
+	return _has_viewport(viewport_targets, p_viewport);
 }
 
 void ShadowSettingsServer::set_viewport_target(ViewportTargetMode p_target) {
-	ERR_FAIL_INDEX(int(p_target), int(VIEWPORT_TARGET_ALL_VIEWPORTS) + 1);
-	viewport_target = p_target;
-	// The viewports that are targets now get the current values; the root has them already.
-	const Viewport *root = _get_root();
-	for (Viewport *viewport : _get_target_viewports(viewport_target, get_viewport_group(), extra_viewports)) {
-		if (viewport != root) {
-			_apply_all_to_viewport(viewport);
-		}
-	}
-	_connect_tree();
+	_set_viewport_target(viewport_targets, p_target);
 }
 
 SettingsServer::ViewportTargetMode ShadowSettingsServer::get_viewport_target() const {
-	return viewport_target;
+	return viewport_targets.mode;
 }
 
 /////////////////////////////////////////////////////////////////////////////

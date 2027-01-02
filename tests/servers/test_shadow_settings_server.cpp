@@ -36,6 +36,7 @@ TEST_FORCE_LINK(test_shadow_settings_server)
 #include "core/config/project_settings.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
+#include "core/object/callable_mp.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
 #include "scene/main/window.h"
@@ -334,6 +335,41 @@ TEST_CASE("[SceneTree][ShadowSettingsServer] With all viewports as target every 
 	root->remove_child(other);
 	memdelete(late);
 	memdelete(other);
+	server->reset_to_defaults();
+	memdelete(server);
+}
+
+static void give_own_atlas_size(Node *p_node) {
+	if (Viewport *viewport = Object::cast_to<Viewport>(p_node)) {
+		viewport->set_positional_shadow_atlas_size(256);
+	}
+}
+
+TEST_CASE("[SceneTree][ShadowSettingsServer] A viewport that enters after the connection gets the values, the game has the last word") {
+	TestSetup setup;
+	RootState state;
+	SceneTree *tree = SceneTree::get_singleton();
+	ShadowSettingsServer *server = memnew(ShadowSettingsServer);
+	server->set_file_path(temp_file("startup.ini"));
+
+	// As at startup: the server connects while the viewport is below the root, but has not entered the tree yet.
+	Node *scene = memnew(Node);
+	SubViewport *early = memnew(SubViewport);
+	early->add_to_group(ShadowSettingsServer::get_viewport_group());
+	scene->add_child(early);
+	scene->connect("tree_entered", callable_mp(server, &ShadowSettingsServer::set_positional_shadow_atlas_size).bind(1024));
+	state.root->add_child(scene);
+	CHECK(early->get_positional_shadow_atlas_size() == 1024);
+
+	// A game that listens to the tree itself comes after the server.
+	tree->connect("node_added", callable_mp_static(&give_own_atlas_size));
+	SubViewport *late = memnew(SubViewport);
+	late->add_to_group(ShadowSettingsServer::get_viewport_group());
+	scene->add_child(late);
+	CHECK(late->get_positional_shadow_atlas_size() == 256);
+	tree->disconnect("node_added", callable_mp_static(&give_own_atlas_size));
+
+	memdelete(scene);
 	server->reset_to_defaults();
 	memdelete(server);
 }

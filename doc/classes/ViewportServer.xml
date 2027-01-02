@@ -32,7 +32,7 @@
 		}
 		[/csharp]
 		[/codeblocks]
-		The registry follows [signal SceneTree.node_added] and [signal SceneTree.node_removed]. It starts at the first frame, or earlier at the first call of one of its methods, and then lists every viewport that is already in the tree. [signal viewport_added] is only emitted for viewports that enter the tree after that, so call [method get_viewports] for the ones that are there already.
+		The registry follows [signal SceneTree.node_added] and [signal SceneTree.node_removed]. In a running project, the settings servers start it before the autoloads and the main scene enter the tree. Without them ([member ProjectSettings.settings/general/apply_on_startup] is [code]false[/code]) and in the editor, it starts at the first frame, or earlier at the first call of one of its methods, the first changed shadow, texture or render quality setting, or the first saved window state. It then lists every viewport that is already in the tree. [signal viewport_added] is only emitted for viewports that enter the tree after that, so call [method get_viewports] for the ones that are there already.
 		[b]Note:[/b] Viewports that are not inside the tree are not listed. In the editor, the registry also lists the editor's own viewports.
 		[b]Note:[/b] Use this server from the main thread only, like the scene tree.
 	</description>
@@ -83,7 +83,7 @@
 		<signal name="viewport_added">
 			<param index="0" name="viewport" type="Viewport" />
 			<description>
-				Emitted when [param viewport] (a [SubViewport], a [Window] or another [Viewport]) has entered the tree and was registered.
+				Emitted when [param viewport] (a [SubViewport], a [Window] or another [Viewport]) has entered the tree and was registered. The settings servers have given it their values before, so values that are set here stay until a setting changes.
 			</description>
 		</signal>
 		<signal name="viewport_removed">

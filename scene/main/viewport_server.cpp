@@ -80,7 +80,11 @@ void ViewportServer::_scan(Node *p_node) {
 	}
 	const int child_count = p_node->get_child_count(true);
 	for (int i = 0; i < child_count; i++) {
-		_scan(p_node->get_child(i, true));
+		// A child that has not entered yet (an autoload at startup) is registered by `node_added`, with the signal.
+		Node *child = p_node->get_child(i, true);
+		if (child->is_inside_tree()) {
+			_scan(child);
+		}
 	}
 }
 
@@ -111,7 +115,23 @@ bool ViewportServer::_unregister(Viewport *p_viewport) {
 
 void ViewportServer::_on_node_added(Node *p_node) {
 	Viewport *viewport = Object::cast_to<Viewport>(p_node);
-	if (viewport != nullptr && _register(viewport)) {
+	if (viewport == nullptr) {
+		return;
+	}
+	// Any listener may take the viewport out of the tree again, or free it: then its next entry counts.
+	const ObjectID id = viewport->get_instance_id();
+	const auto is_in_tree = [id]() {
+		const Viewport *entered = ObjectDB::get_instance<Viewport>(id);
+		return entered != nullptr && entered->is_inside_tree();
+	};
+	// Also for a viewport that _scan() has registered in its own `_enter_tree()`. A copy: a listener may add another one.
+	const Vector<Callable> listeners = enter_listeners;
+	for (const Callable &listener : listeners) {
+		if (listener.is_valid() && is_in_tree()) {
+			listener.call(viewport);
+		}
+	}
+	if (is_in_tree() && _register(viewport)) {
 		emit_signal(SNAME("viewport_added"), viewport);
 	}
 }
@@ -182,6 +202,19 @@ Window *ViewportServer::get_window_by_id(int p_window_id) {
 		}
 	}
 	return nullptr;
+}
+
+void ViewportServer::add_enter_listener(const Callable &p_listener) {
+	_ensure_tree();
+	if (enter_listeners.has(p_listener)) {
+		return;
+	}
+	for (int i = enter_listeners.size() - 1; i >= 0; i--) {
+		if (!enter_listeners[i].is_valid()) {
+			enter_listeners.remove_at(i); // Its object was freed.
+		}
+	}
+	enter_listeners.push_back(p_listener);
 }
 
 void ViewportServer::_bind_methods() {

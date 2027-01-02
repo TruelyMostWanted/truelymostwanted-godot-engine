@@ -237,12 +237,31 @@ protected:
 	// Called by load() after the values of the file are set on `p_settings` and validated (RecordSettingsServer validates its records).
 	virtual void _validate_loaded_settings(const Ref<Resource> &p_settings) {}
 
-	// For the graphics settings servers with per-viewport values: the root viewport, the viewports in `r_extra`
-	// (freed ones are removed from it) and, by `p_target`, the viewports in `p_group` or every viewport in
-	// ViewportServer. Each viewport once, the root first.
-	static LocalVector<Viewport *> _get_target_viewports(ViewportTargetMode p_target, const StringName &p_group, LocalVector<ObjectID> &r_extra);
-	// Whether a viewport that enters the tree is a target by `p_target` alone (not as root or extra viewport).
-	static bool _is_viewport_targeted(ViewportTargetMode p_target, const StringName &p_group, const Viewport *p_viewport);
+	// For the graphics settings servers with per-viewport values: which viewports get them, next to the root viewport.
+	struct ViewportTargets {
+		StringName group;
+		ViewportTargetMode mode = VIEWPORT_TARGET_GROUP;
+		LocalVector<ObjectID> extra; // Passed to add_viewport().
+
+		explicit ViewportTargets(const StringName &p_group) :
+				group(p_group) {}
+	};
+
+	static Viewport *_get_root();
+	// Each target once, the root first. Freed viewports are removed from `extra`.
+	static LocalVector<Viewport *> _get_target_viewports(ViewportTargets &r_targets);
+	// What the methods of the same name of these servers do.
+	void _add_viewport(ViewportTargets &r_targets, Viewport *p_viewport);
+	static void _remove_viewport(ViewportTargets &r_targets, Viewport *p_viewport);
+	static bool _has_viewport(const ViewportTargets &p_targets, const Viewport *p_viewport);
+	void _set_viewport_target(ViewportTargets &r_targets, ViewportTargetMode p_mode);
+	// For _on_viewport_added(): the values for a target that is neither the root nor an extra viewport (these have them).
+	void _apply_to_added_viewport(const ViewportTargets &p_targets, Viewport *p_viewport);
+	virtual void _apply_all_to_viewport(Viewport *p_viewport) {}
+
+	// From now on _on_viewport_added() gets every viewport that enters the tree, before `viewport_added` is emitted. A second call changes nothing.
+	void _connect_viewport_added();
+	virtual void _on_viewport_added(Viewport *p_viewport) {}
 
 public:
 	// Stored values of a settings resource (no `resource_*`, `script` or `metadata/*`).
