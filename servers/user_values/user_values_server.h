@@ -39,7 +39,8 @@
 // without objects: objects, resources, RIDs, callables and signals are refused, so a changed file cannot load code.
 // One binary file `user://user_values.bin`, written whole to `<file>.tmp` and moved over the old file. Saved at the
 // end of a frame with changes (Main::iteration(), at most once per second) and on quit. Project settings `application/user_values/`:
-// `max_size_kb` (a write over the limit fails and changes nothing) and `encryption_key` (FileAccessEncrypted).
+// `max_size_kb` (a write over the limit fails and changes nothing), `encryption_key` (FileAccessEncrypted) and
+// `allow_unencrypted_file` (#3220: with a key, a file from before the key loads too and is saved encrypted at once).
 // The values load on the first call, or at the start of a game. Main thread only.
 class UserValuesServer : public Object {
 	GDCLASS(UserValuesServer, Object);
@@ -47,8 +48,10 @@ class UserValuesServer : public Object {
 public:
 	static constexpr const char *SETTING_MAX_SIZE_KB = "application/user_values/max_size_kb";
 	static constexpr const char *SETTING_ENCRYPTION_KEY = "application/user_values/encryption_key";
+	static constexpr const char *SETTING_ALLOW_UNENCRYPTED_FILE = "application/user_values/allow_unencrypted_file";
 	static constexpr const char *DEFAULT_FILE_PATH = "user://user_values.bin";
 	static constexpr int DEFAULT_MAX_SIZE_KB = 2048;
+	static constexpr bool DEFAULT_ALLOW_UNENCRYPTED_FILE = true;
 	// Debugger message with the current values as one Dictionary (editor: UserValuesDebuggerPlugin).
 	static constexpr const char *DEBUGGER_CAPTURE = "user_values";
 	static constexpr const char *DEBUGGER_MESSAGE_VALUES = "user_values:values";
@@ -88,6 +91,8 @@ private:
 	Dictionary _to_dictionary() const;
 	int64_t _get_max_size() const;
 	String _get_encryption_key() const;
+	// True for a file without encryption that loads although a key is set (allow_unencrypted_file).
+	bool _is_allowed_unencrypted(const String &p_path) const;
 	static bool _is_storable(const Variant &p_value, int p_depth);
 	// Same type, same container element types and same content.
 	static bool _is_same_value(const Variant &p_a, const Variant &p_b, int p_depth);
