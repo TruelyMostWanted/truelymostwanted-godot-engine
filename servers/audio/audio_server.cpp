@@ -1482,7 +1482,11 @@ void AudioServer::stop_playback_stream(Ref<AudioStreamPlayback> p_playback) {
 		if (p_playback->get_sample_playback().is_valid()) {
 			AudioServer::get_singleton()->stop_sample_playback(p_playback->get_sample_playback());
 		} else {
+			// Truely (#926): the audio thread removes ended streams under this lock. Two removals of neighbors at once could
+			// leave one of them linked in the list, where it is used after it is freed.
+			lock();
 			_delete_stream_playback(p_playback);
+			unlock();
 		}
 		return;
 	}
