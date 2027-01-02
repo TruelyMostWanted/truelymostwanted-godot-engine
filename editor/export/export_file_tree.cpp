@@ -256,12 +256,12 @@ void ExportFileTree::_item_checked(Object *p_item, int p_column) {
 }
 
 void ExportFileTree::_mode_popup_requested(bool p_arrow_clicked) {
-	const Window *window = get_window();
+	const Window *parent_window = get_window();
 	Rect2 bounds = files->get_custom_popup_rect();
-	bounds.position += window->get_global_canvas_transform().get_origin();
-	bounds.size *= window->get_global_canvas_transform().get_scale();
-	if (!window->is_embedding_subwindows()) {
-		bounds.position += window->get_position();
+	bounds.position += parent_window->get_global_canvas_transform().get_origin();
+	bounds.size *= parent_window->get_global_canvas_transform().get_scale();
+	if (!parent_window->is_embedding_subwindows()) {
+		bounds.position += parent_window->get_position();
 	}
 	file_mode_popup->popup(bounds);
 }
