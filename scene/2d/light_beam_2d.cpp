@@ -34,6 +34,7 @@
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "scene/2d/light_2d.h"
+#include "scene/2d/spot_light_2d.h"
 #include "scene/main/viewport.h"
 #include "scene/resources/material.h"
 #include "scene/resources/shader.h"
@@ -41,7 +42,6 @@
 #include "servers/rendering/rendering_server.h"
 
 static constexpr float MAX_ANGLE = 75.0f;
-static constexpr float MAX_SIZE = 1.0e6f; // Far beyond every screen, and the rectangle stays finite.
 
 const char *const LightBeam2D::uniform_names[UNIFORM_MAX] = {
 	"density",
@@ -55,11 +55,6 @@ const char *const LightBeam2D::uniform_names[UNIFORM_MAX] = {
 	"dust_scale",
 	"dust_velocity",
 };
-
-// A number that is not finite counts as the lowest one.
-static float _light_beam_2d_limit(float p_value, float p_min, float p_max = MAX_SIZE) {
-	return Math::is_finite(p_value) ? CLAMP(p_value, p_min, p_max) : p_min;
-}
 
 RID LightBeam2D::_get_look(bool p_below_lamp, bool p_with_dust) {
 	Ref<ShaderMaterial> &look = looks[p_below_lamp][p_with_dust];
@@ -196,7 +191,11 @@ void LightBeam2D::finish_shaders() {
 }
 
 Light2D *LightBeam2D::_find_light() const {
-	return is_set_as_top_level() ? nullptr : Object::cast_to<PointLight2D>(get_parent());
+	Node *lamp = is_set_as_top_level() ? nullptr : get_parent();
+	if (Object::cast_to<PointLight2D>(lamp) || Object::cast_to<SpotLight2D>(lamp)) {
+		return Object::cast_to<Light2D>(lamp);
+	}
+	return nullptr;
 }
 
 void LightBeam2D::_set_light(Light2D *p_light) {
@@ -236,7 +235,7 @@ void LightBeam2D::light_changed() {
 }
 
 bool LightBeam2D::is_drawn() const {
-	if (_light_beam_2d_limit(density, 0.0) <= 0.0f || (light && light->get_blend_mode() == Light2D::BLEND_MODE_SUB)) {
+	if (Light2D::limit_finite(density, 0.0) <= 0.0f || (light && light->get_blend_mode() == Light2D::BLEND_MODE_SUB)) {
 		return false;
 	}
 	return get_beam_rect().has_area();
@@ -246,22 +245,22 @@ Rect2 LightBeam2D::get_beam_rect() const {
 	if (light) {
 		return light->get_anchorable_rect().abs();
 	}
-	const float limited_length = _light_beam_2d_limit(length, 0.0);
-	const float limited_angle = _light_beam_2d_limit(angle, 0.0, MAX_ANGLE);
-	const float end_width = _light_beam_2d_limit(start_width, 0.0) + 2.0f * limited_length * Math::tan(Math::deg_to_rad(limited_angle));
+	const float limited_length = Light2D::limit_finite(length, 0.0);
+	const float limited_angle = Light2D::limit_finite(angle, 0.0, MAX_ANGLE);
+	const float end_width = Light2D::limit_finite(start_width, 0.0) + 2.0f * limited_length * Math::tan(Math::deg_to_rad(limited_angle));
 	return Rect2(0.0, -0.5f * end_width, limited_length, end_width);
 }
 
 Variant LightBeam2D::_get_uniform(Uniform p_uniform) const {
 	switch (p_uniform) {
 		case UNIFORM_DENSITY:
-			return _light_beam_2d_limit(density, 0.0);
+			return Light2D::limit_finite(density, 0.0);
 		case UNIFORM_LENGTH:
-			return _light_beam_2d_limit(length, 0.0);
+			return Light2D::limit_finite(length, 0.0);
 		case UNIFORM_ANGLE:
-			return _light_beam_2d_limit(angle, 0.0, MAX_ANGLE);
+			return Light2D::limit_finite(angle, 0.0, MAX_ANGLE);
 		case UNIFORM_START_WIDTH:
-			return _light_beam_2d_limit(start_width, 0.0);
+			return Light2D::limit_finite(start_width, 0.0);
 		case UNIFORM_COLOR: {
 			// The renderers convert a Color without asking for the color space of the canvas, so it is done here.
 			const bool is_linear = is_inside_tree() && get_viewport()->is_using_hdr_2d() && OS::get_singleton()->get_current_rendering_method() != "gl_compatibility";
@@ -269,13 +268,13 @@ Variant LightBeam2D::_get_uniform(Uniform p_uniform) const {
 			return Vector4(converted.r, converted.g, converted.b, converted.a);
 		}
 		case UNIFORM_LENGTH_FALLOFF:
-			return _light_beam_2d_limit(length_falloff, 0.0, 8.0);
+			return Light2D::limit_finite(length_falloff, 0.0, 8.0);
 		case UNIFORM_RADIAL_FALLOFF:
-			return _light_beam_2d_limit(radial_falloff, 0.0, 1.0);
+			return Light2D::limit_finite(radial_falloff, 0.0, 1.0);
 		case UNIFORM_DUST_AMOUNT:
-			return _light_beam_2d_limit(dust_amount, 0.0, 1.0);
+			return Light2D::limit_finite(dust_amount, 0.0, 1.0);
 		case UNIFORM_DUST_SCALE:
-			return _light_beam_2d_limit(dust_scale, 1.0);
+			return Light2D::limit_finite(dust_scale, 1.0);
 		case UNIFORM_DUST_VELOCITY:
 			return dust_velocity.is_finite() ? dust_velocity : Vector2();
 		case UNIFORM_MAX:
@@ -303,7 +302,7 @@ void LightBeam2D::_draw_beam() {
 
 	Color tint = Color(1, 1, 1, 1);
 	if (get_material().is_null()) {
-		const bool has_dust = _light_beam_2d_limit(dust_amount, 0.0, 1.0) > 0.0f;
+		const bool has_dust = Light2D::limit_finite(dust_amount, 0.0, 1.0) > 0.0f;
 		RS::get_singleton()->canvas_item_set_material(get_canvas_item(), _get_look(light != nullptr, has_dust));
 		if (!light) {
 			tint = color; // An own shader gets it as a uniform.

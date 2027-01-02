@@ -37,6 +37,10 @@
 #include "scene/main/scene_tree.h"
 #include "servers/rendering/rendering_server.h"
 
+void Light2D::_update_light_transform() {
+	RS::get_singleton()->canvas_light_set_transform(canvas_light, get_global_transform() * _get_light_shape());
+}
+
 void Light2D::_beams_changed() {
 	for (LightBeam2D *beam : beams) {
 		beam->light_changed();
@@ -224,7 +228,7 @@ void Light2D::_notification(int p_what) {
 		} break;
 
 		case NOTIFICATION_TRANSFORM_CHANGED: {
-			RS::get_singleton()->canvas_light_set_transform(canvas_light, get_global_transform());
+			_update_light_transform();
 		} break;
 
 		case NOTIFICATION_VISIBILITY_CHANGED: {
@@ -237,7 +241,7 @@ void Light2D::_notification(int p_what) {
 				// resetting. This is necessary because NOTIFICATION_TRANSFORM_CHANGED
 				// is normally deferred, and a client change to transform will not always be sent
 				// before the reset, so we need to guarantee this.
-				RS::get_singleton()->canvas_light_set_transform(canvas_light, get_global_transform());
+				_update_light_transform();
 				RS::get_singleton()->canvas_light_reset_physics_interpolation(canvas_light);
 			}
 		} break;

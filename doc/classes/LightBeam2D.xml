@@ -6,7 +6,7 @@
 	<description>
 		Shows light in the air: sun through a window, a lamp post in the fog, a flashlight. The beam runs along +X, to the right, so [method Node2D.look_at] turns it to its target. It is only a picture that adds its light to what is behind it. It lights nothing and casts no shadow.
 		[b]Alone:[/b] A decoration with its own [member color], [member length] and [member angle]. Walls do not stop it.
-		[b]Below a lamp:[/b] As a direct child of a [PointLight2D], the beam takes color, energy, shape and painted pattern from the lamp and follows every change at once. If the lamp has shadows, the beam ends at a [LightOccluder2D], as the light does.
+		[b]Below a lamp:[/b] As a direct child of a [PointLight2D] or [SpotLight2D], the beam takes color, energy, shape and painted pattern from the lamp and follows every change at once. If the lamp has shadows, the beam ends at a [LightOccluder2D], as the light does.
 		[codeblocks]
 		[gdscript]
 		# Sun falls straight down through a window.
@@ -29,7 +29,7 @@
 		AddChild(node: beam);
 		[/csharp]
 		[/codeblocks]
-		There is no beam, and no error, if [member density] or [member length] is [code]0[/code], or if the lamp is hidden, not [member Light2D.enabled], has a [member Light2D.energy] of [code]0[/code], subtracts light ([constant Light2D.BLEND_MODE_SUB]), or is [member Light2D.editor_only] and the game runs.
+		There is no beam, and no error, if [member density] or [member length] is [code]0[/code], or if the lamp is hidden, has a [member SpotLight2D.spot_range] of [code]0[/code], is not [member Light2D.enabled], has a [member Light2D.energy] of [code]0[/code], subtracts light ([constant Light2D.BLEND_MODE_SUB]), or is [member Light2D.editor_only] and the game runs.
 		[b]Note:[/b] Below a lamp, the beam always sits at the lamp. Its own position, rotation, scale and [member CanvasItem.light_mask] change nothing. With [member CanvasItem.top_level] enabled, it stands alone.
 		[b]Note:[/b] If more than 15 lamps reach a beam below a lamp, its own lamp can be left out, and the beam is missing. If another lamp stands at the same place, the beam shows the light of both.
 		[b]Note:[/b] In a viewport with a transparent background, the beam is only seen over what is drawn in that viewport.

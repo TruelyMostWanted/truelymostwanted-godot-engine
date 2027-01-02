@@ -336,6 +336,7 @@
 #include "scene/2d/polygon_2d.h"
 #include "scene/2d/remote_transform_2d.h"
 #include "scene/2d/skeleton_2d.h"
+#include "scene/2d/spot_light_2d.h"
 #include "scene/2d/sprite_2d.h"
 #include "scene/2d/sprite_layer.h"
 #include "scene/2d/texture_path_2d.h"
@@ -1174,6 +1175,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(Bone2D);
 	GDREGISTER_ABSTRACT_CLASS(Light2D);
 	GDREGISTER_CLASS(PointLight2D);
+	GDREGISTER_CLASS(SpotLight2D);
 	GDREGISTER_CLASS(LightBeam2D);
 	GDREGISTER_CLASS(DirectionalLight2D);
 	GDREGISTER_CLASS(LightOccluder2D);
