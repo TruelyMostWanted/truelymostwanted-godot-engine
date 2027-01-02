@@ -179,12 +179,12 @@ private:
 	Variant edit_value;
 	bool edit_value_set = false;
 	String edit_text; // The typed text while it is no value of the column type (R7: refused with a message).
+	bool closing_editors = false; // See _close_editors().
 
 	// Header editing: the inline name editor, the column menu with its type submenu, and the question before a
 	// retype that loses cells.
 	LineEdit *title_editor = nullptr;
 	int title_edit_column = -1;
-	bool closing_editors = false; // See _close_editors().
 	StringName inserted_column_name;
 	PopupMenu *column_menu = nullptr;
 	PopupMenu *type_menu = nullptr; // Opened by the type in a title.
@@ -306,7 +306,6 @@ private:
 	void _begin_rename_inserted(int p_column, const StringName &p_name);
 	void _title_editor_focus_exited();
 	void _close_title_editor();
-	void _close_editors();
 	void _apply_filter();
 	void _draw_cell(int p_row, int p_column, const Rect2 &p_rect, const Color &p_color);
 
@@ -339,6 +338,7 @@ private:
 	Control *_create_default_cell_editor(int p_row, int p_column);
 	void _place_cell_editor();
 	void _close_cell_editor();
+	void _close_editors();
 	void _viewport_focus_changed(Control *p_control);
 	void _option_selected(int p_index);
 	void _editor_popup_closed();
