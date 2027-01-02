@@ -275,7 +275,7 @@ TEST_CASE("[SceneTree][DataMapper] Objects in one call keep their own variables 
 	CHECK(Dictionary(Array(values["first"])[0])["kind"] == "ice");
 	CHECK(Dictionary(Array(values["second"])[0])["kind"] == "helmet");
 
-	// A new material has no shader and so no parameters: each one is read into a material that has it.
+	// Each one is read back into its own material, in a call of its own.
 	for (int i = 0; i < 2; i++) {
 		const String name = i == 0 ? "glow" : "speed";
 		const Ref<ShaderMaterial> material = materials[i];
