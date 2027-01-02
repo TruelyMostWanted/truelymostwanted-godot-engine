@@ -129,6 +129,59 @@ TEST_CASE("[ResourceLocalizationServer] Paths, layers and locale matching") {
 	CHECK(server->get_missing_locales(voice).is_empty());
 }
 
+// Crashed before (#3376): the row was only searched without a context.
+TEST_CASE("[ResourceLocalizationServer] A path listed only with a context") {
+	ServerState state;
+	ResourceLocalizationServer *server = state.server;
+	TranslationServer::get_singleton()->set_locale("en");
+	const String path = "res://context_only.png";
+	Ref<ResourceLocalizationCatalog> catalog;
+	catalog.instantiate();
+	catalog->add_key(path, "menu");
+	server->add_catalog(catalog);
+	CHECK(server->has_localization(path));
+	CHECK(server->get_localized_path(path, "fr") == path);
+
+	Dictionary entry;
+	entry["de"] = "res://context_only_de.png";
+	catalog->set_entry(path, entry, "menu");
+	MessageQueue::get_singleton()->flush();
+	CHECK(server->get_localized_path(path, "de") == "res://context_only_de.png");
+	CHECK(server->get_localized_path(path, "fr") == path);
+	CHECK(server->get_localized_paths(path).size() == 1);
+	CHECK(server->get_missing_locales(path).is_empty());
+}
+
+TEST_CASE("[ResourceLocalizationServer] Several contexts of a path give one file, also after a catalog was removed") {
+	ServerState state;
+	ResourceLocalizationServer *server = state.server;
+	TranslationServer::get_singleton()->set_locale("en");
+	const String path = "res://contexts.png";
+	Ref<ResourceLocalizationCatalog> game;
+	game.instantiate();
+	game->set_localized_path(path, "de", "res://contexts_de.png");
+	server->add_catalog(game);
+	Ref<ResourceLocalizationCatalog> mod;
+	mod.instantiate();
+	Dictionary entry;
+	entry["de"] = "res://contexts_menu_de.png";
+	mod->set_entry(path, entry, "menu");
+	mod->add_key(path, "shop"); // Without a file: never hides one.
+	server->add_catalog(mod, 10);
+
+	CHECK(server->get_localized_path(path, "de") == "res://contexts_menu_de.png");
+	CHECK(String(server->get_localized_paths(path)["de"]) == "res://contexts_menu_de.png");
+	TranslationServer::get_singleton()->set_locale("de");
+	CHECK(server->get_localized_path(path) == "res://contexts_menu_de.png"); // What load() uses.
+
+	server->remove_catalog(mod);
+	CHECK(server->get_localized_path(path) == "res://contexts_de.png");
+	CHECK(server->has_localization(path));
+	server->remove_catalog(game);
+	CHECK(server->get_localized_path(path) == path);
+	CHECK_FALSE(server->has_localization(path));
+}
+
 TEST_CASE("[ResourceLocalizationServer] Channels by type and a channel change") {
 	ServerState state;
 	ResourceLocalizationServer *server = state.server;
