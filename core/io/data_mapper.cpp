@@ -1839,6 +1839,7 @@ void DataMapper::_populate(Object *p_object, const Dictionary &p_values, Context
 		}
 		if (forms != nullptr) {
 			unknown[entry.key] = entry.value;
+			p_context.warn("unknown", entry.key.to_snake_case()); // Kept for the next save, but no variable of the class.
 		} else {
 			p_context.warn("unknown", entry.key);
 		}
