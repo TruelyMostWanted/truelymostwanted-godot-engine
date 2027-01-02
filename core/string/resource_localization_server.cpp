@@ -95,7 +95,7 @@ void ResourceLocalizationServer::_resolve_contexts(ResourceData *p_data, const D
 		}
 	}
 	for (const KeyValue<StringName, LocalVector<uint32_t>> &entry : p_data->context_rows) {
-		const uint32_t channel = table->row_channels[_get_leading_row(table, entry.value)];
+		const uint32_t channel = table->get_channel(_get_leading_row(table, entry.value));
 		p_data->paths[entry.key] = _read_path(table, p_data->channels[channel].chain, entry.value, entry.key);
 	}
 }

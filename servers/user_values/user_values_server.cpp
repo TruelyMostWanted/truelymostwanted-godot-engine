@@ -215,7 +215,7 @@ Error UserValuesServer::_load_file() {
 	}
 	const Error error = _read_file(source_path);
 	if (error == OK) {
-		if (_is_allowed_unencrypted(file_path)) {
+		if (_is_allowed_unencrypted(source_path)) {
 			print_line(vformat("UserValuesServer: \"%s\" was not encrypted. Its values are loaded, and it is saved encrypted now.", file_path));
 			// A failed save keeps the old file and the values; `dirty` tries it again after the next change and on quit.
 			dirty = true;
