@@ -66,6 +66,7 @@
 #include "core/os/os.h"
 #include "core/os/thread.h"
 #include "core/string/char_utils.h"
+#include "core/templates/safe_refcount.h"
 #include "servers/text/text_server.h"
 
 #ifdef TOOLS_ENABLED
@@ -1086,12 +1087,29 @@ bool CSharpLanguage::debug_break(const String &p_error, bool p_allow_continue) {
 }
 
 #ifdef TOOLS_ENABLED
+// Any C# file of the project? Folders the editor does not show do not count.
+static bool _has_project_scripts(const String &p_dir) {
+	for (const String &file : DirAccess::get_files_at(p_dir)) {
+		if (file.has_extension("cs") && CSharpLanguage::is_project_script(p_dir.path_join(file))) {
+			return true;
+		}
+	}
+	for (const String &folder : DirAccess::get_directories_at(p_dir)) {
+		const String path = p_dir.path_join(folder);
+		if (!folder.begins_with(".") && !FileAccess::exists(path.path_join(".gdignore")) && !FileAccess::exists(path.path_join("project.godot")) && _has_project_scripts(path)) {
+			return true;
+		}
+	}
+	return false;
+}
+
 CSharpLanguage::ProjectState CSharpLanguage::get_project_state(String *r_other_project_file) {
 	if (!EditorExportPlatform::is_csharp_project()) {
 		// Left out means all of C#, so a project file of another name is none of this project either.
 		const PackedStringArray files = GLOBAL_GET("dotnet/project/leave_out_csharp_files") ? PackedStringArray() : DirAccess::get_files_at("res://");
 		for (const String &file : files) {
-			if (file.has_extension("csproj")) {
+			// Without C# files it belongs to something else, for example to a tool beside the game.
+			if (file.has_extension("csproj") && _has_project_scripts("res://")) {
 				if (r_other_project_file != nullptr) {
 					*r_other_project_file = file;
 				}
@@ -2607,18 +2625,20 @@ bool CSharpScript::can_instantiate() const {
 
 	if (!GDMonoCache::godot_api_cache_updated) {
 #ifdef TOOLS_ENABLED
-		if (extra_cond) {
-			// Only while playing. Said once, not for each script: it is no fault of the script.
+		// Only while playing. Said once, not for each script: it is no fault of the script.
+		static SafeFlag said;
+		if (extra_cond && !said.is_set()) {
+			said.set();
 			switch (CSharpLanguage::get_project_state()) {
 				case CSharpLanguage::ProjectState::NO_PROJECT_FILE:
 				case CSharpLanguage::ProjectState::OTHER_PROJECT_FILE: {
-					WARN_PRINT_ONCE("C# does not run: this project has C# files, but C# is not set up.");
+					WARN_PRINT("C# does not run: this project has C# files, but C# is not set up.");
 				} break;
 				case CSharpLanguage::ProjectState::ENGINE_FILES_MISSING: {
-					WARN_PRINT_ONCE("C# does not run: the folder GodotSharp was not found beside the editor.");
+					WARN_PRINT("C# does not run: the folder GodotSharp was not found beside the editor.");
 				} break;
 				default: {
-					WARN_PRINT_ONCE("C# does not run: .NET SDK 10.0 or later was not found.");
+					WARN_PRINT("C# does not run: .NET SDK 10.0 or later was not found.");
 				} break;
 			}
 		}

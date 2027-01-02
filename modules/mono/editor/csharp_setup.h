@@ -35,7 +35,7 @@
 class EditorFileSystemDirectory;
 
 // Truely (#3294): the questions about C# in this project: add it, restart, get .NET, take another project file, remove it.
-// Without a display nobody is asked, the reason is printed.
+// Without a display nobody is asked and nothing is printed.
 class CSharpSetup : public Node {
 	GDCLASS(CSharpSetup, Node);
 
@@ -63,11 +63,12 @@ class CSharpSetup : public Node {
 
 	void _removed_in_editor();
 	void _filesystem_changed();
+	void _check_state();
 	void _ask(int p_question);
 	void _accepted(int p_question);
 	void _canceled();
 	void _leave_out(const String &p_action);
-	void _change_project(int p_question, int p_scene);
+	void _change_project(int p_question, int p_scene, const Callable &p_create_script);
 	void _restart();
 
 protected:

@@ -151,12 +151,32 @@ static String _make_solution_text(const String &p_name, const String &p_project_
 	return text;
 }
 
+static String _get_project_path(const String &p_name) {
+	return ProjectSettings::get_singleton()->globalize_path("res://" + p_name + ".csproj").simplify_path();
+}
+
+// The projects a solution names, as absolute paths. A folder of the solution counts, too.
+static PackedStringArray _get_solution_projects(const String &p_solution_path) {
+	const bool is_xml = p_solution_path.has_extension("slnx");
+	const PackedStringArray entries = FileAccess::get_file_as_string(p_solution_path).split(is_xml ? "<Project " : "\nProject(\"");
+	PackedStringArray projects;
+	for (int i = 1; i < entries.size(); i++) {
+		String path = is_xml ? entries[i].get_slice("Path=\"", 1).get_slice("\"", 0) : entries[i].get_slice("\"", 4);
+		path = path.replace_char('\\', '/');
+		if (!path.is_absolute_path()) {
+			path = p_solution_path.get_base_dir().path_join(path);
+		}
+		projects.push_back(path.simplify_path());
+	}
+	return projects;
+}
+
 // The solution file of this project, or where a new one belongs.
 static String _get_solution_path(const String &p_name) {
 	const String setting = GLOBAL_GET("dotnet/project/solution_directory");
 	const String dir = ProjectSettings::get_singleton()->globalize_path(setting.begins_with("res://") ? setting : "res://" + setting).simplify_path();
 	for (const String &file : DirAccess::get_files_at(dir)) {
-		if ((file.has_extension("sln") || file.has_extension("slnx")) && FileAccess::get_file_as_string(dir.path_join(file)).contains(p_name + ".csproj")) {
+		if ((file.has_extension("sln") || file.has_extension("slnx")) && _get_solution_projects(dir.path_join(file)).has(_get_project_path(p_name))) {
 			return dir.path_join(file);
 		}
 	}
@@ -171,7 +191,7 @@ static bool _write_text(const String &p_path, const String &p_text) {
 // Makes the missing files only. All or nothing: false leaves the project as it was.
 static bool _add_csharp() {
 	const String name = Path::get_csharp_project_name();
-	const String project_path = ProjectSettings::get_singleton()->globalize_path("res://" + name + ".csproj");
+	const String project_path = _get_project_path(name);
 	const String solution_path = _get_solution_path(name);
 
 	const bool has_project = FileAccess::exists(project_path); // It can have come while the question was open.
@@ -181,9 +201,16 @@ static bool _add_csharp() {
 	added = added && (has_project || _write_text(project_path, _make_project_text(name)));
 	if (added) {
 		// The game can get another name later, its C# keeps this one.
+		const Variant old_name = ProjectSettings::get_singleton()->get_setting(SETTING_ASSEMBLY_NAME);
+		const Variant old_leave_out = ProjectSettings::get_singleton()->get_setting(SETTING_LEAVE_OUT);
 		ProjectSettings::get_singleton()->set_setting(SETTING_ASSEMBLY_NAME, name);
 		ProjectSettings::get_singleton()->set_setting(SETTING_LEAVE_OUT, false);
 		added = ProjectSettings::get_singleton()->save() == OK;
+		if (!added) {
+			// Or the next save writes them after all.
+			ProjectSettings::get_singleton()->set_setting(SETTING_ASSEMBLY_NAME, old_name);
+			ProjectSettings::get_singleton()->set_setting(SETTING_LEAVE_OUT, old_leave_out);
+		}
 	}
 	if (!added && !has_project && FileAccess::exists(project_path)) {
 		DirAccess::remove_absolute(project_path);
@@ -197,11 +224,12 @@ static bool _add_csharp() {
 // What Remove C# takes away. A solution that holds more than this project stays.
 static PackedStringArray _get_removable_files() {
 	const String name = Path::get_csharp_project_name();
-	PackedStringArray files = { ProjectSettings::get_singleton()->globalize_path("res://" + name + ".csproj") };
+	const String project_path = _get_project_path(name);
+	PackedStringArray files = { project_path };
 	const String solution_path = _get_solution_path(name);
 	if (FileAccess::exists(solution_path)) {
-		const String text = FileAccess::get_file_as_string(solution_path);
-		if (text.contains(name + ".csproj") && text.count(solution_path.has_extension("slnx") ? "<Project " : "Project(\"") == 1) {
+		const PackedStringArray projects = _get_solution_projects(solution_path);
+		if (projects.size() == 1 && projects[0] == project_path) {
 			files.push_back(solution_path);
 		}
 	}
@@ -219,6 +247,9 @@ void CSharpSetup::_find_scripts(EditorFileSystemDirectory *p_dir, PackedStringAr
 		_find_scripts(p_dir->get_subdir(i), r_addons, r_outside_of_addons);
 	}
 	for (int i = 0; i < p_dir->get_file_count(); i++) {
+		if (!p_dir->get_file(i).has_extension("cs")) {
+			continue; // Before the path is built: this runs after every change of the files.
+		}
 		const String path = p_dir->get_file_path(i);
 		if (!CSharpLanguage::is_project_script(path)) {
 			continue;
@@ -256,7 +287,12 @@ void CSharpSetup::_filesystem_changed() {
 		had_scripts = has_scripts;
 	}
 	removed_in_editor = false;
-	if (CSharpLanguage::get_singleton()->get_godotsharp_editor() != nullptr) {
+	_check_state();
+}
+
+// Also after each scan: for the editor, a `.csproj` that comes alone is no change of the files.
+void CSharpSetup::_check_state() {
+	if (EditorFileSystem::get_singleton()->is_scanning() || EditorNode::get_singleton()->is_exiting() || CSharpLanguage::get_singleton()->get_godotsharp_editor() != nullptr) {
 		return;
 	}
 
@@ -290,6 +326,9 @@ void CSharpSetup::_filesystem_changed() {
 }
 
 void CSharpSetup::_ask(int p_question) {
+	if (EditorNode::is_cmdline_mode()) {
+		return; // Nothing is printed: an export and `--build-solutions` have their own errors.
+	}
 	const String add_text = TTR("The editor makes the C# project file, saves your open scenes and restarts once.");
 	String title;
 	String text;
@@ -357,19 +396,13 @@ void CSharpSetup::_ask(int p_question) {
 		} break;
 	}
 
-	if (EditorNode::is_cmdline_mode()) {
-		const String error = EditorExportPlatform::get_csharp_error();
-		ERR_PRINT(error.is_empty() ? text.get_slice("\n", 0) : error);
-		return;
-	}
-
 	AcceptDialog *dialog = memnew(AcceptDialog);
 	dialog->set_title(title);
 	dialog->set_text(text);
 	dialog->set_autowrap(true);
 	dialog->get_label()->set_custom_minimum_size(Size2(420, 0) * EDSCALE);
 	dialog->set_ok_button_text(yes);
-	if (p_question == QUESTION_ADD_FOR_FILES) {
+	if (p_question == QUESTION_ADD_FOR_FILES || p_question == QUESTION_USE_OTHER_FILE) {
 		dialog->add_button(TTR("Leave them out"), DisplayServer::get_singleton()->get_swap_cancel_ok(), "leave_out");
 		dialog->connect("custom_action", callable_mp(this, &CSharpSetup::_leave_out));
 		dialog->connect("custom_action", callable_mp((Node *)dialog, &Node::queue_free).unbind(1));
@@ -386,17 +419,18 @@ void CSharpSetup::_ask(int p_question) {
 }
 
 void CSharpSetup::_accepted(int p_question) {
+	// The script belongs to this answer only: canceling the name of a new scene must not leave it waiting.
+	const Callable create = create_script;
+	create_script = Callable();
 	switch (p_question) {
 		case QUESTION_ADD:
 		case QUESTION_ADD_FOR_FILES: {
 			// First look, then ask for names and make files. Otherwise the project could not be exported any more.
 			if (!DirAccess::exists(GodotSharpDirs::get_api_assemblies_dir())) {
-				_canceled();
 				_ask(QUESTION_ENGINE_FILES_MISSING);
 				return;
 			}
 			if (!GDMono::is_dotnet_sdk_found()) {
-				_canceled();
 				_ask(QUESTION_ADD_WITHOUT_DOTNET);
 				return;
 			}
@@ -416,7 +450,11 @@ void CSharpSetup::_accepted(int p_question) {
 					break;
 				}
 			}
-			ProjectSettings::get_singleton()->save(); // Its tag C# goes, too.
+			// Its tag C# goes, too. The save keeps it when a `.csproj` of another name lies there.
+			PackedStringArray features = GLOBAL_GET("application/config/features");
+			features.erase("C#");
+			ProjectSettings::get_singleton()->set_setting("application/config/features", features);
+			ProjectSettings::get_singleton()->save();
 			EditorFileSystem::get_singleton()->scan_changes();
 			return;
 		}
@@ -424,7 +462,7 @@ void CSharpSetup::_accepted(int p_question) {
 			break;
 	}
 	// Saving can ask for the name of a new scene. Canceled there: nothing was made, and nothing restarts.
-	EditorNode::get_singleton()->save_all(callable_mp(this, &CSharpSetup::_change_project).bind(p_question, EditorNode::get_editor_data().get_edited_scene()));
+	EditorNode::get_singleton()->save_all(callable_mp(this, &CSharpSetup::_change_project).bind(p_question, EditorNode::get_editor_data().get_edited_scene(), create));
 }
 
 void CSharpSetup::_canceled() {
@@ -432,16 +470,14 @@ void CSharpSetup::_canceled() {
 }
 
 void CSharpSetup::_leave_out(const String &p_action) {
+	create_script = Callable();
 	ProjectSettings::get_singleton()->set_setting(SETTING_LEAVE_OUT, true);
 	if (ProjectSettings::get_singleton()->save() != OK) {
 		EditorNode::get_singleton()->show_warning(TTR("The project settings could not be saved."));
 	}
 }
 
-void CSharpSetup::_change_project(int p_question, int p_scene) {
-	const Callable create = create_script;
-	create_script = Callable();
-
+void CSharpSetup::_change_project(int p_question, int p_scene, const Callable &p_create_script) {
 	if (EditorNode::get_singleton()->is_anything_unsaved()) {
 		EditorNode::get_singleton()->show_warning(TTR("Not everything could be saved, so nothing was changed."));
 		return;
@@ -451,18 +487,22 @@ void CSharpSetup::_change_project(int p_question, int p_scene) {
 	if (p_question == QUESTION_ADD || p_question == QUESTION_ADD_FOR_FILES) {
 		changed = _add_csharp();
 	} else if (p_question == QUESTION_USE_OTHER_FILE) {
+		const Variant old_name = ProjectSettings::get_singleton()->get_setting(SETTING_ASSEMBLY_NAME);
 		ProjectSettings::get_singleton()->set_setting(SETTING_ASSEMBLY_NAME, _get_other_project_file().get_basename());
 		changed = ProjectSettings::get_singleton()->save() == OK;
+		if (!changed) {
+			ProjectSettings::get_singleton()->set_setting(SETTING_ASSEMBLY_NAME, old_name);
+		}
 	}
 	if (!changed) {
 		EditorNode::get_singleton()->show_warning(TTR("The files of the project could not be written, so nothing was changed."));
 		return;
 	}
 
-	if (create.is_valid()) {
+	if (p_create_script.is_valid()) {
 		// Asking for names may have switched to another scene. The script belongs to the selection in this one.
 		EditorNode::get_singleton()->set_current_scene(p_scene);
-		create.call();
+		p_create_script.call();
 		EditorNode::get_singleton()->save_all(callable_mp(this, &CSharpSetup::_restart));
 	} else {
 		_restart();
@@ -498,6 +538,7 @@ bool CSharpSetup::ask_before_script(const Callable &p_create_script) {
 void CSharpSetup::_notification(int p_what) {
 	if (p_what == NOTIFICATION_READY && !Engine::get_singleton()->is_recovery_mode_hint()) {
 		EditorFileSystem::get_singleton()->connect("filesystem_changed", callable_mp(this, &CSharpSetup::_filesystem_changed));
+		EditorFileSystem::get_singleton()->connect("sources_changed", callable_mp(this, &CSharpSetup::_check_state).unbind(1));
 		FileSystemDock::get_singleton()->connect("file_removed", callable_mp(this, &CSharpSetup::_removed_in_editor).unbind(1));
 		FileSystemDock::get_singleton()->connect("folder_removed", callable_mp(this, &CSharpSetup::_removed_in_editor).unbind(1));
 		FileSystemDock::get_singleton()->connect("files_moved", callable_mp(this, &CSharpSetup::_removed_in_editor).unbind(2));

@@ -1282,8 +1282,16 @@ Error ProjectSettings::save_custom(const String &p_path, const CustomMap &p_cust
 			project_features.append("C#");
 		}
 	} else {
+		// A `.csproj` of another name leaves the tag as it is: it can be a tool beside the game, or the game got renamed.
+		bool has_other_project_file = false;
+		const Ref<DirAccess> dir = DirAccess::open(get_resource_path());
+		if (dir.is_valid()) {
+			for (const String &file : dir->get_files()) {
+				has_other_project_file = has_other_project_file || file.has_extension("csproj");
+			}
+		}
 		// If there isn't a csproj file, remove the C# feature if it exists.
-		if (project_features.has("C#")) {
+		if (!has_other_project_file && project_features.has("C#")) {
 			project_features.remove_at(project_features.find("C#"));
 		}
 	}

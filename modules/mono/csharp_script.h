@@ -543,7 +543,7 @@ public:
 	// Truely (#3294): does C# run in this project, and if not, why? The export, Play and the questions all ask here.
 	enum class ProjectState {
 		NO_PROJECT_FILE,
-		OTHER_PROJECT_FILE, // A `.csproj` lies there, but under another name.
+		OTHER_PROJECT_FILE, // C# files, and a `.csproj` under another name.
 		NOT_STARTED, // The project file came after the start of the editor.
 		ENGINE_FILES_MISSING,
 		DOTNET_MISSING,
