@@ -169,6 +169,7 @@ struct RONPrepared {
 	bool needs_copy = true; // The game may hold a part of it, so another thread needs a copy.
 	RONTop top; // Of the options, and of the old file when objects are saved. The writer adds it again.
 	String lost; // The warning about the top of the old file.
+	Ref<DataResult> unnamed; // The error if the file switches on explicit_struct_names after all. Null: everything has a name.
 	PackedStringArray doubts; // What may be missing in the new file. The calls without `try_` print it.
 };
 
@@ -192,8 +193,16 @@ static Ref<DataResult> _ron_prepare(const Variant &p_value, const String &p_path
 	}
 	String error;
 	String place;
-	if (!forms.get_names().check((r_prepared.top.extensions & RONMarks::EXPLICIT_STRUCT_NAMES) != 0, error, place, r_prepared.doubts)) {
+	const bool is_explicit = (r_prepared.top.extensions & RONMarks::EXPLICIT_STRUCT_NAMES) != 0;
+	if (!forms.get_names().check(is_explicit, error, place, r_prepared.doubts)) {
 		return DataResult::create(Variant(), ERR_INVALID_DATA, error, 0, 0, place, plain->get_warnings());
+	}
+	if (!is_explicit && !p_path.is_empty()) {
+		error = forms.get_unnamed_vector();
+		PackedStringArray ignored; // The same doubts again.
+		if (!error.is_empty() || !forms.get_names().check(true, error, place, ignored)) {
+			r_prepared.unnamed = DataResult::create(Variant(), ERR_INVALID_DATA, error, 0, 0, place, plain->get_warnings());
+		}
 	}
 	if (!forms.get_names().is_empty()) {
 		r_prepared.top.extensions |= RONMarks::IMPLICIT_SOME; // A variable with 5 may stand for Some(5) in Rust.
@@ -219,6 +228,7 @@ class RONFileWriter {
 	RONTop top;
 	String known_lost; // Was a warning before.
 	String lost;
+	Ref<DataResult> unnamed;
 
 	bool _flush() {
 		const CharString chars = buffer.utf8();
@@ -232,10 +242,13 @@ class RONFileWriter {
 	}
 
 	Ref<DataResult> _open(const String &p_path, const String &p_temp_path) {
-		// Only now: an earlier save in the background may have written the file since the call.
+		// Only now: since the call an earlier save in the background may have written the file, or its last copy came back.
 		_ron_keep_old_top(p_path, top, lost);
 		if (lost == known_lost) {
 			lost = String();
+		}
+		if (unnamed.is_valid() && (top.extensions & RONMarks::EXPLICIT_STRUCT_NAMES)) {
+			return unnamed;
 		}
 		emitter = RONEmitter(top.extensions);
 		buffer = top.get_text();
@@ -252,6 +265,7 @@ public:
 	void set_top(const RONPrepared &p_prepared) {
 		top = p_prepared.top;
 		known_lost = p_prepared.lost;
+		unnamed = p_prepared.unnamed;
 	}
 
 	// Writes the next entry of a list, or any other value at once. Null: it went well.

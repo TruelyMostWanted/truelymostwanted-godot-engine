@@ -287,16 +287,21 @@ static Dictionary _ron_make_fields(const Dictionary &p_parts, bool p_single) {
 	return fields;
 }
 
-bool RONForms::_write_parts(const Dictionary &p_parts, bool p_single, Variant &r_value, String &r_error) const {
+bool RONForms::_write_parts(const Dictionary &p_parts, bool p_single, Variant &r_value, String &r_error) {
 	if (vector_form == RONOptions::VECTOR_FORM_TUPLE) {
 		Array numbers;
 		_ron_collect_parts(p_parts, p_single, numbers);
 		r_value = Dictionary{ { RONMarks::TUPLE, "" }, { RONMarks::VALUES, numbers } };
 		return true;
 	}
-	if (extensions & RONMarks::EXPLICIT_STRUCT_NAMES) {
-		r_error = vformat("%s has no name for its fields, and explicit_struct_names is on: Rust would refuse the file. Use VECTOR_FORM_TUPLE, or a dictionary with \"$struct\" in a variable without a type.", Variant::get_type_name(r_value.get_type()));
-		return true;
+	const bool is_explicit = (extensions & RONMarks::EXPLICIT_STRUCT_NAMES) != 0;
+	if (is_explicit || unnamed_vector.is_empty()) {
+		const String error = vformat("%s has no name for its fields, and explicit_struct_names is on: Rust would refuse the file. Use VECTOR_FORM_TUPLE, or a dictionary with \"$struct\" in a variable without a type.", Variant::get_type_name(r_value.get_type()));
+		if (is_explicit) {
+			r_error = error;
+			return true;
+		}
+		unnamed_vector = error;
 	}
 	r_value = _ron_make_fields(p_parts, p_single);
 	return true;

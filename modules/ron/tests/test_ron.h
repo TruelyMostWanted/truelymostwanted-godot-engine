@@ -686,4 +686,38 @@ TEST_CASE("[RON] An own class comes back in its form, what it cannot give back i
 	DirAccess::remove_file_or_error(path);
 }
 
+TEST_CASE("[RON] A save in the background needs the names that the file asks for only after the call") {
+	GDREGISTER_CLASS(RonTestEnemy);
+	const String path = TestUtils::get_temp_path("late_names.ron");
+	Ref<RONOptions> explicit_names;
+	explicit_names.instantiate();
+	explicit_names->set_extensions(RONOptions::EXTENSION_EXPLICIT_STRUCT_NAMES);
+	const Ref<RONOptions> with_fields = select_variable("position");
+	with_fields->set_vector_form(RONOptions::VECTOR_FORM_FIELDS);
+	const struct {
+		String name;
+		Ref<RONOptions> options;
+		Error error;
+	} cases[] = {
+		{ "", select_variable("hp"), ERR_INVALID_DATA },
+		{ "Fire", select_variable("hp"), OK },
+		{ "Fire", with_fields, ERR_INVALID_DATA }, // A vector with fields has no name.
+	};
+	for (const auto &c : cases) {
+		CAPTURE(c.name);
+		DirAccess::remove_file_or_error(path);
+		const Ref<RonTestEnemy> enemy = memnew(RonTestEnemy);
+		enemy->set_meta("ron_name", c.name);
+		// The file is not there yet when the second save is called.
+		const Ref<LoadRequest> first = RONSerializer::request_serialize_to_file(path, 5, explicit_names);
+		const Ref<LoadRequest> second = RONSerializer::request_serialize_to_file(path, enemy, c.options);
+		wait_for_request(first);
+		wait_for_request(second);
+		REQUIRE(second->get_result().is_valid());
+		CHECK(second->get_result()->get_error() == c.error);
+		CHECK(TestFailedSaves::has_text(path, "#![enable(explicit_struct_names)]\n5") == (c.error != OK));
+	}
+	DirAccess::remove_file_or_error(path);
+}
+
 } // namespace TestRON
