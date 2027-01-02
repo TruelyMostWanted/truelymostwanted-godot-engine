@@ -79,6 +79,7 @@ def get_flags():
     return {
         "arch": "wasm32",
         "target": "template_debug",
+        "supported": ["mono"],
         "builtin_pcre2_with_jit": False,
         "rendering_device": False,
         # Embree is heavy and requires too much memory (GH-70621).
@@ -327,3 +328,11 @@ def configure(env: "SConsEnvironment"):
 
     # Disable GDScript LSP (as the Web platform is not compatible with TCP).
     env.Append(CPPDEFINES=["GDSCRIPT_NO_LSP"])
+
+    if env["module_mono_enabled"]:
+        if env["dlink_enabled"]:
+            print_error("C# on the web needs one single program. Build with `dlink_enabled=no`.")
+            sys.exit(255)
+        # The libraries of .NET use the exceptions of WebAssembly, and a program knows only one kind.
+        env.Append(CCFLAGS=["-fwasm-exceptions", "-sWASM_LEGACY_EXCEPTIONS=0"])
+        env.Append(LINKFLAGS=["-fwasm-exceptions", "-sWASM_LEGACY_EXCEPTIONS=0"])

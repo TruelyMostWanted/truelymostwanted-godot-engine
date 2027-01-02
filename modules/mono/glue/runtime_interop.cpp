@@ -61,6 +61,36 @@ extern "C" {
 // For ArrayPrivate and DictionaryPrivate
 static_assert(sizeof(SafeRefCount) == sizeof(uint32_t));
 
+// The structs of interop_types.h have to be as large as the types they stand for.
+static_assert(sizeof(godot_variant) == sizeof(Variant));
+static_assert(sizeof(godot_array) == sizeof(Array));
+static_assert(sizeof(godot_dictionary) == sizeof(Dictionary));
+static_assert(sizeof(godot_string) == sizeof(String));
+static_assert(sizeof(godot_string_name) == sizeof(StringName));
+static_assert(sizeof(godot_node_path) == sizeof(NodePath));
+static_assert(sizeof(godot_rid) == sizeof(RID));
+static_assert(sizeof(godot_packed_array) == sizeof(PackedByteArray));
+static_assert(sizeof(godot_callable) == sizeof(Callable));
+static_assert(sizeof(godot_signal) == sizeof(Signal));
+static_assert(sizeof(godot_time_span) == sizeof(TimeSpan));
+static_assert(sizeof(godot_date_time) == sizeof(DateTime));
+static_assert(sizeof(godot_vector2) == sizeof(Vector2));
+static_assert(sizeof(godot_vector2i) == sizeof(Vector2i));
+static_assert(sizeof(godot_rect2) == sizeof(Rect2));
+static_assert(sizeof(godot_rect2i) == sizeof(Rect2i));
+static_assert(sizeof(godot_vector3) == sizeof(Vector3));
+static_assert(sizeof(godot_vector3i) == sizeof(Vector3i));
+static_assert(sizeof(godot_transform2d) == sizeof(Transform2D));
+static_assert(sizeof(godot_vector4) == sizeof(Vector4));
+static_assert(sizeof(godot_vector4i) == sizeof(Vector4i));
+static_assert(sizeof(godot_plane) == sizeof(Plane));
+static_assert(sizeof(godot_quaternion) == sizeof(Quaternion));
+static_assert(sizeof(godot_aabb) == sizeof(AABB));
+static_assert(sizeof(godot_basis) == sizeof(Basis));
+static_assert(sizeof(godot_transform3d) == sizeof(Transform3D));
+static_assert(sizeof(godot_projection) == sizeof(Projection));
+static_assert(sizeof(godot_color) == sizeof(Color));
+
 typedef Object *(*godotsharp_class_creation_func)(bool);
 
 bool godotsharp_dotnet_module_is_initialized() {
