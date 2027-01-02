@@ -903,6 +903,101 @@ TEST_CASE("[SceneTree][SpriteLayer] The game finds sprites under a point and in 
 	memdelete(layer);
 }
 
+TEST_CASE("[SceneTree][SpriteLayer] The right sprites stay when many others are removed, in every layer") {
+	const Ref<SpriteSet> set = make_set(1);
+	SpriteLayer *layer = add_layer(set);
+	SpriteLayer *shadow = add_layer(set);
+	const Ref<PlacedSprites> sprites = layer->get_placed_sprites();
+	shadow->set_placed_sprites(sprites);
+	shadow->set_first_quadrant(Rect2(0, 0, 1000, 1000));
+	shadow->set_quadrant_enabled(Vector2i(0, 0), false); // Only what stands below 1,000.
+	for (int i = 0; i < 1000; i++) {
+		sprites->add_sprite(Vector2(i, i * 2), 0);
+	}
+	end_frame();
+
+	// The last sprites of the list fill the gaps of the first ones, and moved ones find their rows.
+	for (int i = 0; i < 990; i++) {
+		if (i != 300) {
+			sprites->remove_sprite(i);
+		}
+	}
+	sprites->set_sprite_position(995, Vector2(0, 3000));
+	const int late = sprites->add_sprite(Vector2(5, 600), 0);
+	CHECK(late == 1000);
+	end_frame();
+	CHECK(layer->get_row_numbers().size() == 11);
+	CHECK(shadow->get_row_numbers().size() == 10);
+	CHECK(row_sprites(layer, 600) == PackedInt32Array({ 300, late }));
+	CHECK(row_sprites(shadow, 600).is_empty());
+	for (const SpriteLayer *shown : { layer, shadow }) {
+		CHECK(row_sprites(shown, 1990).is_empty());
+		CHECK(row_sprites(shown, 1998) == PackedInt32Array({ 999 }));
+		CHECK(row_sprites(shown, 3000) == PackedInt32Array({ 995 }));
+	}
+	SpriteLayer::Drawing drawing;
+	REQUIRE(layer->get_drawing(995, drawing));
+	CHECK(drawing.rect == Rect2(-8, 2968, 16, 32));
+	CHECK_FALSE(layer->get_drawing(995 - 1000, drawing));
+	CHECK(layer->get_sprite_frame(-1) == -1);
+	memdelete(layer);
+	memdelete(shadow);
+}
+
+TEST_CASE("[SceneTree][SpriteLayer] A row that begins where another one ends has its own canvas items") {
+	const Ref<SpriteSet> set = make_set(2);
+	Ref<CanvasItemMaterial> material;
+	material.instantiate();
+	set->get_entry(1)->set_material(material);
+	SpriteLayer *layer = add_layer(set);
+	const Ref<PlacedSprites> sprites = layer->get_placed_sprites();
+	const int first = sprites->add_sprite(Vector2(0, 10), 0);
+	const int second = sprites->add_sprite(Vector2(5, 10), 1);
+	end_frame();
+	CHECK(layer->get_row_canvas_item_count(10) == 2);
+
+	// Two items in one row become one item in each of two rows, and back again.
+	const uint64_t filled = layer->get_filled_row_count();
+	sprites->set_sprite_position(first, Vector2(0, 20));
+	sprites->set_sprite_position(second, Vector2(5, 30));
+	end_frame();
+	CHECK(layer->get_filled_row_count() == filled + 3);
+	CHECK(layer->get_row_numbers().size() == 2);
+	CHECK(layer->get_row_canvas_item_count(10) == 0);
+	CHECK(layer->get_row_canvas_item_count(20) == 1);
+	CHECK(layer->get_row_canvas_item_count(30) == 1);
+	sprites->set_sprite_positions(PackedInt32Array({ first, second }), PackedVector2Array({ Vector2(0, 40), Vector2(5, 40) }));
+	end_frame();
+	CHECK(layer->get_row_numbers().size() == 1);
+	CHECK(layer->get_row_canvas_item_count(40) == 2);
+	memdelete(layer);
+}
+
+TEST_CASE("[SceneTree][SpriteLayer] A change of an animation is seen at once") {
+	const Ref<SpriteSet> set = make_animated_set();
+	SpriteLayer *layer = add_layer(set);
+	const Ref<PlacedSprites> sprites = layer->get_placed_sprites();
+	const int walking = sprites->add_sprite(Vector2(0, 10), 0);
+	const int swinging = sprites->add_sprite(Vector2(0, 10), 0, "swing");
+	end_frame();
+	tick(0.2);
+	SpriteLayer::Drawing drawing;
+	REQUIRE(layer->get_drawing(walking, drawing));
+	CHECK(drawing.texture->get_width() == 5);
+
+	const Ref<SpriteFrames> frames = set->get_entry(0)->get_sprite_frames();
+	frames->set_frame("walk", 1, make_texture(Size2(40, 8)), 2.0);
+	REQUIRE(layer->get_drawing(walking, drawing));
+	CHECK(drawing.texture->get_width() == 40);
+	REQUIRE(layer->get_drawing(swinging, drawing));
+	CHECK(drawing.texture->get_width() == 5);
+	frames->set_animation_speed("walk", 16.0); // 0.2 seconds are 3.2 of 4.5 then, the third picture.
+	CHECK(layer->get_sprite_frame(walking) == 2);
+	set->get_entry(0)->set_animation("swing");
+	CHECK(layer->get_sprite_frame(walking) == layer->get_sprite_frame(swinging));
+	memdelete(layer);
+}
+
 #ifdef TOOLS_ENABLED
 // What MultiNodeEdit saves for the undo of each selected node.
 TEST_CASE("[SceneTree][SpriteLayer] Undo with several layers selected brings back the quadrants that were off") {
