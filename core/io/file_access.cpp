@@ -777,9 +777,45 @@ Error FileAccess::close_temp(Ref<FileAccess> &r_file, const String &p_temp, uint
 		err = ERR_FILE_CANT_WRITE;
 	}
 	if (err != OK) {
-		DirAccess::remove_absolute(p_temp);
+		remove_temp(p_temp);
 	}
 	return err;
+}
+
+Ref<FileAccess> FileAccess::open_temp(const String &p_target, String &r_temp, Error &r_error) {
+	const String temp = p_target + ".tmp";
+	r_temp = String();
+	r_error = restore_temp(temp, p_target);
+	if (r_error != OK) {
+		return Ref<FileAccess>();
+	}
+	Ref<FileAccess> file = open(temp, WRITE, &r_error);
+	if (file.is_valid()) {
+		r_temp = temp;
+	}
+	return file;
+}
+
+Error FileAccess::restore_temp(const String &p_temp, const String &p_target) {
+	const Ref<DirAccess> dir = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+	ERR_FAIL_COND_V(dir.is_null(), ERR_CANT_CREATE);
+	const ProjectSettings *settings = ProjectSettings::get_singleton();
+	const String temp = settings->globalize_path(p_temp);
+	const String target = settings->globalize_path(p_target);
+	if (dir->file_exists(target) || !dir->file_exists(temp) || get_size(temp) == 0) {
+		return OK;
+	}
+	const Error err = dir->replace_file(temp, target);
+	ERR_FAIL_COND_V_MSG(err != OK, ERR_FILE_CANT_WRITE, vformat("\"%s\" is missing and its last copy \"%s\" cannot be moved there; the copy is not overwritten.", p_target, p_temp));
+	return OK;
+}
+
+void FileAccess::remove_temp(const String &p_temp) {
+	const Ref<DirAccess> dir = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
+	const String temp = ProjectSettings::get_singleton()->globalize_path(p_temp);
+	if (dir.is_valid() && !temp.is_empty() && dir->file_exists(temp)) {
+		dir->remove(temp);
+	}
 }
 
 Error FileAccess::replace_with_temp(const String &p_temp, const String &p_target) {
@@ -793,7 +829,7 @@ Error FileAccess::replace_with_temp(const String &p_temp, const String &p_target
 		// On Windows a failed move can leave the old file gone: the temporary file is then the last copy.
 		ERR_FAIL_COND_V_MSG(had_target && !dir->file_exists(target), err == FAILED ? ERR_FILE_CANT_WRITE : err, vformat("\"%s\" is gone after a failed move; its content is in \"%s\".", p_target, p_temp));
 		err = get_replace_error(p_target, err == FAILED ? ERR_FILE_CANT_WRITE : err);
-		DirAccess::remove_absolute(p_temp);
+		remove_temp(p_temp);
 	}
 	return err;
 }

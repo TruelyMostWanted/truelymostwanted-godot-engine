@@ -139,12 +139,9 @@ Error ClipWriter::close(uint64_t p_end_usec) {
 	}
 
 	file.unref();
-	const String part = path + PART_SUFFIX;
-	Ref<DirAccess> dir = DirAccess::create_for_path(path);
-	const Error replace_error = dir.is_valid() ? dir->replace_file(part, path) : ERR_CANT_CREATE;
-	if (replace_error != OK) {
-		DirAccess::remove_absolute(part);
-		return _check(FileAccess::get_replace_error(path, replace_error));
+	// The file is closed: _check() does not remove a part that is kept as the last copy.
+	if (_check(FileAccess::replace_with_temp(path + PART_SUFFIX, path)) != OK) {
+		return error;
 	}
 	state = STATE_ENDED;
 	return OK;

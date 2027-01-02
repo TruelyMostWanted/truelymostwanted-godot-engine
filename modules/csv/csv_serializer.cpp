@@ -238,10 +238,10 @@ Error CSVSerializer::write_files(const String &p_path, const Dictionary &p_table
 			err = ERR_BUSY; // Both would use the same temporary file.
 			break;
 		}
-		const String temp_path = final_path + ".tmp";
-		Ref<FileAccess> file = FileAccess::open(temp_path, FileAccess::WRITE, &err);
+		String temp_path;
+		Ref<FileAccess> file = FileAccess::open_temp(final_path, temp_path, err);
 		if (file.is_null()) {
-			r_message = vformat("Cannot open \"%s\" for writing.", temp_path);
+			r_message = vformat("Cannot open \"%s.tmp\" for writing.", final_path);
 			err = err == OK ? ERR_FILE_CANT_WRITE : err;
 			break;
 		}
@@ -267,9 +267,7 @@ Error CSVSerializer::write_files(const String &p_path, const Dictionary &p_table
 	}
 	if (err != OK) {
 		for (const Pair<String, String> &file : files) {
-			if (!file.first.is_empty() && FileAccess::exists(file.first)) {
-				DirAccess::remove_absolute(file.first);
-			}
+			FileAccess::remove_temp(file.first);
 		}
 	}
 	return err;

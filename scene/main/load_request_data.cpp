@@ -226,13 +226,12 @@ struct DataRequests::Run {
 	// Of the step that reads or writes.
 	int64_t records = 0; // Read or written so far, shown to the main thread from time to time.
 	uint64_t published_usec = 0;
-	bool opened = false;
+	bool opened = false; // A save: its temporary files may exist.
 
 	// Main thread.
 	WorkerThreadPool::TaskID task_id = WorkerThreadPool::INVALID_TASK_ID;
 	int64_t reported = 0;
 	int next_record = 0; // Of the first waiting block.
-	bool started = false; // Its temporary files may exist.
 	bool queued = false; // Waits for its part of the frame.
 	bool building = false;
 };
@@ -457,6 +456,17 @@ void DataRequests::_write_step(Run *p_run) {
 		}
 		return;
 	}
+	if (!p_run->opened) {
+		// Before the first byte: from here on every temporary file is one of this save.
+		for (const FileEntry &file : job.files) {
+			const Error err = FileAccess::restore_temp(file.temp_path, file.path);
+			if (err != OK) {
+				_end(p_run, _error(err, vformat("Cannot write \"%s\".", file.path)));
+				return;
+			}
+		}
+		p_run->opened = true;
+	}
 	bool last = false;
 	if (!_check(p_run, p_run->format->write_step(job, p_run->records, last))) {
 		return;
@@ -668,7 +678,6 @@ bool DataRequests::_advance(Run *p_run) {
 				return true;
 			}
 			p_run->phase = Run::WORKING;
-			p_run->started = true;
 		} else if (p_run->phase == Run::WRITTEN) {
 			if (_is_read_locked(p_run)) {
 				return true;
@@ -693,11 +702,9 @@ bool DataRequests::_advance(Run *p_run) {
 void DataRequests::_close_files(Run *p_run) {
 	memdelete(p_run->format); // Closes its files.
 	DataJob &job = *p_run->job;
-	if (p_run->write && p_run->started) {
+	if (p_run->write && p_run->opened) {
 		for (const FileEntry &file : job.files) {
-			if (!file.temp_path.is_empty() && FileAccess::exists(file.temp_path)) {
-				DirAccess::remove_absolute(file.temp_path);
-			}
+			FileAccess::remove_temp(file.temp_path);
 		}
 	}
 	job.target = Variant();

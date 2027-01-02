@@ -161,7 +161,7 @@
 		<method name="save">
 			<return type="int" enum="Error" />
 			<description>
-				Writes all values to [member save_path] as the sections [code]statistics[/code] and [code]statistics_changed_time[/code] of a [ConfigFile], keeping the other sections of the file. Emits [signal saved].
+				Writes all values to [member save_path] as the sections [code]statistics[/code] and [code]statistics_changed_time[/code] of a [ConfigFile]. The whole file is replaced: other sections in it are lost. Emits [signal saved].
 			</description>
 		</method>
 		<method name="set_value">
