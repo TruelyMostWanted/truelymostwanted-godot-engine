@@ -1482,7 +1482,11 @@ void AudioServer::stop_playback_stream(Ref<AudioStreamPlayback> p_playback) {
 		if (p_playback->get_sample_playback().is_valid()) {
 			AudioServer::get_singleton()->stop_sample_playback(p_playback->get_sample_playback());
 		} else {
+			// Truely (#926): the audio thread removes ended streams under this lock. Two removals of neighbors at once could
+			// leave one of them linked in the list, where it is used after it is freed.
+			lock();
 			_delete_stream_playback(p_playback);
+			unlock();
 		}
 		return;
 	}
@@ -1849,9 +1853,12 @@ void AudioServer::_cleanup_lists() {
 	mix_callback_list.maybe_cleanup();
 	update_callback_list.maybe_cleanup();
 	listener_changed_callback_list.maybe_cleanup();
-	playback_list.maybe_cleanup();
-	for (AudioStreamPlaybackBusDetails *bus_details : bus_details_graveyard_frame_old) {
-		bus_details_graveyard_frame_old.erase(bus_details, [](AudioStreamPlaybackBusDetails *d) { delete d; });
+	// Truely (#926): the audio thread copies the bus details while it walks the playbacks. `maybe_cleanup()` returns true
+	// only if nobody walked them, so nobody can still read details that were replaced before.
+	if (playback_list.maybe_cleanup()) {
+		for (AudioStreamPlaybackBusDetails *bus_details : bus_details_graveyard_frame_old) {
+			bus_details_graveyard_frame_old.erase(bus_details, [](AudioStreamPlaybackBusDetails *d) { delete d; });
+		}
 	}
 	for (AudioStreamPlaybackBusDetails *bus_details : bus_details_graveyard) {
 		bus_details_graveyard_frame_old.insert(bus_details);
@@ -1870,10 +1877,11 @@ void AudioServer::_cleanup_lists() {
 			});
 		}
 	}
-	bus_speaker_list.maybe_cleanup();
-	// As for the bus details, replaced volumes wait one frame.
-	for (SpeakerVolumes *volumes : speaker_volumes_graveyard_frame_old) {
-		speaker_volumes_graveyard_frame_old.erase(volumes, [](SpeakerVolumes *p_volumes) { memdelete(p_volumes); });
+	// As for the bus details, replaced volumes wait one frame, and until nobody walks the speakers.
+	if (bus_speaker_list.maybe_cleanup()) {
+		for (SpeakerVolumes *volumes : speaker_volumes_graveyard_frame_old) {
+			speaker_volumes_graveyard_frame_old.erase(volumes, [](SpeakerVolumes *p_volumes) { memdelete(p_volumes); });
+		}
 	}
 	for (SpeakerVolumes *volumes : speaker_volumes_graveyard) {
 		speaker_volumes_graveyard_frame_old.insert(volumes);

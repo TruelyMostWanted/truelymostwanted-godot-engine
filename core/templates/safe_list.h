@@ -80,6 +80,14 @@ public:
 			list->active_iterator_count++;
 		}
 
+		// Truely (#926): count first, read the head second. Read first, the head could be erased and freed by
+		// maybe_cleanup() on another thread before this iterator counts.
+		explicit Iterator(SafeList *p_list) :
+				list(p_list) {
+			list->active_iterator_count++;
+			cursor = list->head.load();
+		}
+
 	public:
 		Iterator(const Iterator &p_other) :
 				cursor(p_other.cursor), list(p_other.list) {
@@ -192,7 +200,7 @@ public:
 	}
 
 	Iterator begin() {
-		return Iterator(head.load(), this);
+		return Iterator(this);
 	}
 
 	Iterator end() {
