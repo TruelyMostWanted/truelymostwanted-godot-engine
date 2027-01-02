@@ -337,17 +337,18 @@ Ref<DataResult> RONSerializer::_save(const String &p_path, const Variant &p_valu
 	if (DataRequests::is_writing(p_path)) {
 		return DataResult::create(Variant(), ERR_BUSY, DataRequests::get_busy_message(p_path));
 	}
+	// First: the top of the old file decides how the value is prepared.
+	const String temp_path = p_path + ".tmp";
+	Error err = FileAccess::restore_temp(temp_path, p_path);
+	if (err != OK) {
+		return DataResult::create(Variant(), err, vformat("Cannot write \"%s\".", p_path));
+	}
 	RONPrepared prepared;
 	const Ref<DataResult> plain = _ron_prepare(p_value, p_path, RONOptions::resolve(p_options), prepared);
 	if (!plain->is_ok()) {
 		return plain;
 	}
-	const String temp_path = p_path + ".tmp";
 	PackedStringArray warnings = plain->get_warnings();
-	Error err = FileAccess::restore_temp(temp_path, p_path);
-	if (err != OK) {
-		return DataResult::create(Variant(), err, vformat("Cannot write \"%s\".", p_path), 0, 0, String(), warnings);
-	}
 	RONFileWriter writer;
 	writer.set_top(prepared);
 	int64_t done = 0;
