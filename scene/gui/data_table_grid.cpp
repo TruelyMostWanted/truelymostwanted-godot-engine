@@ -1160,6 +1160,9 @@ void DataTableGrid::_notification(int p_what) {
 			const int row_height = _get_row_height();
 			const int title_height = _get_title_height();
 			const int number_width = _get_row_number_width();
+			if (cell_editor && number_width != editor_header_width) {
+				_place_cell_editor(); // The row header got wider or narrower, the cell moved.
+			}
 			const float scroll_x = h_scroll->get_value();
 			const float scroll_y = v_scroll->get_value();
 			const bool focused = has_focus(true);
@@ -2074,6 +2077,7 @@ void DataTableGrid::_place_cell_editor() {
 		size.y = MAX(size.y, rect.size.y * 4);
 	}
 	// Out of view the editor stays open with its focus (clipped by the grid), so the keys still reach it.
+	editor_header_width = _get_row_number_width();
 	cell_editor->set_position(rect.position);
 	cell_editor->set_size(size);
 }

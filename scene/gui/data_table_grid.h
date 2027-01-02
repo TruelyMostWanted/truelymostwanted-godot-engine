@@ -178,6 +178,7 @@ private:
 
 	// The open cell editor.
 	Control *cell_editor = nullptr;
+	int editor_header_width = 0; // The width of the row header when the editor was placed.
 	int edit_row = -1;
 	int edit_column = -1;
 	Variant edit_value;
