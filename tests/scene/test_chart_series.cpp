@@ -32,6 +32,7 @@
 
 TEST_FORCE_LINK(test_chart_series)
 
+#include "core/math/random_pcg.h"
 #include "scene/resources/chart_series.h"
 #include "tests/signal_watcher.h"
 
@@ -207,6 +208,39 @@ TEST_CASE("[ChartSeries] REQ-8: live data with a limit loses the points with the
 		series->add_value(6);
 		CHECK(series->get_values() == PackedFloat64Array({ 5, 6 }));
 		CHECK(get_places(series) == PackedFloat64Array({ 5, 6 }));
+	}
+}
+
+TEST_CASE("[ChartSeries] Live data loses the same points whether their order is known or not") {
+	Ref<ChartSeries> known = make_series({ -1, -2, -3, -4 });
+	Ref<ChartSeries> unknown = make_series({ -1, -2, -3, -4 });
+	RandomPCG random(3332);
+	for (int step = 0; step < 200; step++) {
+		CAPTURE(step);
+		const int change = random.random(0, 15);
+		const int number = random.random(3, 12);
+		const double x = step - random.random(0, 8);
+		for (const Ref<ChartSeries> &series : { known, unknown }) {
+			if (change == 0) {
+				series->set_max_point_count(number);
+			} else if (change == 1) {
+				series->set_x_values({ 0, Math::NaN, 2 });
+			} else if (change == 2) {
+				series->set_point(number % series->get_point_count(), x, -step);
+			} else if (change == 3) {
+				series->remove_point(number % series->get_point_count());
+			}
+			if (series == unknown) {
+				series->set_x_values(series->get_x_values()); // Forgets the order.
+			}
+			if (change < 10) {
+				series->add_value(step);
+			} else {
+				series->add_point(x, step);
+			}
+		}
+		CHECK(known->get_values() == unknown->get_values());
+		CHECK(Variant(known->get_x_values()).hash_compare(unknown->get_x_values())); // NAN is equal to NAN here.
 	}
 }
 

@@ -74,6 +74,7 @@ private:
 	mutable double largest_x = 0.0;
 	mutable bool sorted_points_dirty = true;
 	mutable bool largest_x_dirty = true;
+	mutable bool points_in_order = false; // Every x is finite and none is smaller than the one before. False: not known.
 
 	double _get_largest_x() const;
 	double _get_slope(int p_position) const;
