@@ -17,7 +17,8 @@ Checks:
     and the engine executables (outside GodotSharp/) match the architecture of the file name
   - the Windows Mono editor zips have GodotTools.OpenVisualStudio.exe
   - templates/version.txt of the .tpz files is <config> or <config>.mono, the packs hold Godot's
-    template files of every platform (the .NET pack also those for C# on the web), each of the right kind and architecture
+    template files of every platform (the .NET pack also those for C# on the web; NO_DOTNET_WEB=1, a commit from
+    before #3234: no Web templates at all), each of the right kind and architecture
   - Android APKs carry libgodot_android.so for their ABIs, Web zips a .wasm (or the parts for the link of a C# game), ios.zip both xcframeworks
 
 Runs with the standard library only, on Linux (CI) and on Windows. Exits with 1 when a check failed.
@@ -204,13 +205,15 @@ def check_ios(label: str, z: zipfile.ZipFile) -> None:
 
 
 def expected_templates(mono: bool) -> list[str]:
+    web = not (mono and os.environ.get("NO_DOTNET_WEB"))
     files = ["version.txt", "android_debug.apk", "android_release.apk", "android_source.zip", "macos.zip", "ios.zip"]
     for target in ["debug", "release"]:
         for arch in WINDOWS_ARCHES:
             files += [f"windows_{target}_{arch}.exe", f"windows_{target}_{arch}_console.exe"]
         files += [f"linux_{target}.{arch}" for arch in LINUX_ARCHES]
-        files += [f"web_{v}{target}.zip" for v in ["", "nothreads_", "dlink_", "dlink_nothreads_"]]
-    if mono:
+        if web:
+            files += [f"web_{v}{target}.zip" for v in ["", "nothreads_", "dlink_", "dlink_nothreads_"]]
+    if mono and web:
         files.append("web_nothreads_dotnet_release.zip")
     return files
 
