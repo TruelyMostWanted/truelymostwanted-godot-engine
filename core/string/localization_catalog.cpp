@@ -250,7 +250,39 @@ int LocalizationCatalog::_find_row(const CharString &p_id) const {
 	return -1;
 }
 
-Error LocalizationCatalog::_load_column(uint32_t p_column) const {
+LocalVector<LocalizationCatalog::LoadedLocale> *LocalizationCatalog::held_reports = nullptr;
+int LocalizationCatalog::report_depth = 0;
+bool LocalizationCatalog::report_stopped = false;
+
+bool LocalizationCatalog::begin_report() {
+	if (report_stopped) {
+		return false;
+	}
+	if (report_depth >= MAX_REPORT_DEPTH) {
+		report_stopped = true;
+		ERR_PRINT(vformat("Handlers of \"locale_loaded\" caused each other %d times by changing the catalogs or the locale. The signal is not emitted until they have returned.", MAX_REPORT_DEPTH));
+		return false;
+	}
+	report_depth++;
+	return true;
+}
+
+void LocalizationCatalog::end_report() {
+	report_depth--;
+	if (report_depth == 0) {
+		report_stopped = false;
+	}
+}
+
+void LocalizationCatalog::report_locale_loaded(const String &p_locale) {
+	if (begin_report()) {
+		emit_signal(SNAME("locale_loaded"), p_locale);
+		end_report();
+	}
+}
+
+Error LocalizationCatalog::_read_column(uint32_t p_column, bool &r_read) const {
+	r_read = false;
 	LocaleColumn *column = columns[p_column];
 	{
 		MutexLock lock(load_mutex);
@@ -282,23 +314,42 @@ Error LocalizationCatalog::_load_column(uint32_t p_column) const {
 		column->plural_forms = std::move(plural_forms);
 		column->loaded = true;
 	}
-	LocalizationCatalog *self = const_cast<LocalizationCatalog *>(this);
-	if (Thread::is_main_thread()) {
-		self->emit_signal(SNAME("locale_loaded"), column->locale);
-	} else {
-		self->call_deferred(SNAME("emit_signal"), SNAME("locale_loaded"), column->locale);
-	}
+	r_read = true;
 	return OK;
 }
 
-Error LocalizationCatalog::_load_all_columns() const {
-	for (uint32_t i = 0; i < columns.size(); i++) {
-		const Error err = _load_column(i);
-		if (err != OK) {
-			return err;
+Error LocalizationCatalog::_load_columns(uint32_t p_from, uint32_t p_to) const {
+	PackedStringArray read_locales;
+	Error err = OK;
+	bool read = false;
+	for (uint32_t i = p_from; i < p_to && err == OK; i++) {
+		err = _read_column(i, read);
+		if (read) {
+			read_locales.push_back(columns[i]->locale);
 		}
 	}
-	return OK;
+	if (read_locales.is_empty()) {
+		return err;
+	}
+	LocalizationCatalog *self = const_cast<LocalizationCatalog *>(this);
+	const bool on_main_thread = Thread::is_main_thread();
+	const bool held = on_main_thread && held_reports;
+	for (const String &locale : read_locales) {
+		if (held) {
+			held_reports->push_back(LoadedLocale{ Ref<LocalizationCatalog>(self), locale });
+		} else if (on_main_thread) {
+			self->report_locale_loaded(locale);
+		} else {
+			self->call_deferred(SNAME("emit_signal"), SNAME("locale_loaded"), locale);
+		}
+	}
+	if (on_main_thread && !held) {
+		// A handler that changes the catalogs or the locale lets a server unload what no locale chain reads; it may also clear this catalog.
+		for (uint32_t i = p_from; i < MIN(p_to, columns.size()) && err == OK; i++) {
+			err = _read_column(i, read);
+		}
+	}
+	return err;
 }
 
 void LocalizationCatalog::_detach_columns() {
