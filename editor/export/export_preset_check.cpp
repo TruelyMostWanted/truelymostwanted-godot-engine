@@ -111,6 +111,23 @@ void ExportPresetCheck::_add_android_sdk(const Ref<EditorExportPreset> &p_preset
 #endif
 }
 
+// Debug and release have a template and a keystore each, and one of the two is enough for the platform.
+bool ExportPresetCheck::_can_do_without(const Ref<EditorExportPreset> &p_preset, const Vector<String> &p_lines, const StringName &p_option, bool p_templates_missing) {
+	if (p_option == SNAME("custom_template/debug") || p_option == SNAME("custom_template/release")) {
+		// Only the web with C# needs every template that is set.
+		return !p_templates_missing && !(p_preset->get_platform()->is_class("EditorExportPlatformWeb") && EditorExportPlatform::is_csharp_project());
+	}
+	if (p_option == SNAME("keystore/debug")) {
+		// The platform says nothing about a release keystore that is not set.
+		const String keystore = p_preset->get_or_env("keystore/release", "GODOT_ANDROID_KEYSTORE_RELEASE_PATH");
+		return !keystore.is_empty() && !p_lines.has(TTR("Release keystore incorrectly configured in the export preset."));
+	}
+	if (p_option == SNAME("keystore/release")) {
+		return !p_lines.has(TTR("Debug keystore not configured in the Editor Settings nor in the preset.")) && !p_lines.has(TTR("Debug keystore incorrectly configured in the export preset."));
+	}
+	return false;
+}
+
 void ExportPresetCheck::_add_lines(const Ref<EditorExportPreset> &p_preset, const Vector<String> &p_lines) {
 	if (p_lines.is_empty()) {
 		return;
@@ -120,17 +137,18 @@ void ExportPresetCheck::_add_lines(const Ref<EditorExportPreset> &p_preset, cons
 	struct KnownLine {
 		String text;
 		StringName option;
+		bool one_of_two = false; // The other one of debug and release can be enough.
 	};
 	const KnownLine known_lines[] = {
-		{ TTR("Custom debug template not found."), "custom_template/debug" },
-		{ TTR("Custom release template not found."), "custom_template/release" },
+		{ TTR("Custom debug template not found."), "custom_template/debug", true },
+		{ TTR("Custom release template not found."), "custom_template/release", true },
 		{ TTR("A texture format must be selected to export the project. Please select at least one texture format."), "texture_format/s3tc_bptc" },
 		{ TTR("Custom Android source template not found."), "gradle_build/android_source_template" },
 		{ TTR("Either Debug Keystore, Debug User AND Debug Password settings must be configured OR none of them."), "keystore/debug" },
-		{ TTR("Debug keystore not configured in the Editor Settings nor in the preset."), "keystore/debug" },
-		{ TTR("Debug keystore incorrectly configured in the export preset."), "keystore/debug" },
+		{ TTR("Debug keystore not configured in the Editor Settings nor in the preset."), "keystore/debug", true },
+		{ TTR("Debug keystore incorrectly configured in the export preset."), "keystore/debug", true },
 		{ TTR("Either Release Keystore, Release User AND Release Password settings must be configured OR none of them."), "keystore/release" },
-		{ TTR("Release keystore incorrectly configured in the export preset."), "keystore/release" },
+		{ TTR("Release keystore incorrectly configured in the export preset."), "keystore/release", true },
 		{ TTR("Camera module enabled, but camera usage description is not set."), "privacy/camera_usage_description" },
 		{ TTR("Invalid additional PList content: ").strip_edges(), "application/additional_plist_content" },
 	};
@@ -176,6 +194,7 @@ void ExportPresetCheck::_add_lines(const Ref<EditorExportPreset> &p_preset, cons
 		for (const KnownLine &known : known_lines) {
 			if (line.begins_with(known.text)) {
 				problem.target = known.option;
+				problem.blocking = problem.blocking && !(known.one_of_two && _can_do_without(p_preset, p_lines, known.option, templates_missing));
 				break;
 			}
 		}
