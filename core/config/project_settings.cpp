@@ -1232,7 +1232,30 @@ Error ProjectSettings::_save_custom_bnd(const String &p_file) { // add other par
 	return save_custom(p_file);
 }
 
+String ProjectSettings::get_csharp_project_name(const String &p_assembly_name, const String &p_project_name) {
+	String name = p_assembly_name;
+	if (name.is_empty()) {
+		name = p_project_name.strip_edges();
+		// Characters a file name cannot have on Windows, folder separators, and others that break the loading of an assembly.
+		name = name.replace_chars(":*?\"<>|/\\;'=,", '-');
+	}
+	if (name.is_empty()) {
+		name = "UnnamedProject";
+	}
+	// The names of Godot's own assemblies.
+	if (name == "GodotSharp" || name == "GodotSharpEditor" || name == "Godot.SourceGenerators") {
+		name += "_";
+	}
+	return name;
+}
+
 #ifdef TOOLS_ENABLED
+bool ProjectSettings::has_csharp_project(const String &p_folder, const String &p_assembly_name, const String &p_project_name) {
+	const Ref<DirAccess> dir = DirAccess::open(p_folder);
+	// Not file_exists(): on Windows and macOS it also finds a name with other capital letters.
+	return dir.is_valid() && dir->get_files().has(get_csharp_project_name(p_assembly_name, p_project_name) + ".csproj");
+}
+
 bool _csproj_exists(const String &p_root_dir) {
 	Ref<DirAccess> dir = DirAccess::open(p_root_dir);
 	ERR_FAIL_COND_V(dir.is_null(), false);

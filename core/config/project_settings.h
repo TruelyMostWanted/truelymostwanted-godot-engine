@@ -66,6 +66,13 @@ public:
 #ifdef TOOLS_ENABLED
 	const static PackedStringArray get_required_features();
 	const static PackedStringArray get_unsupported_features(const PackedStringArray &p_project_features);
+
+	// Truely (#3294): the name of the C# project file without `.csproj`. An editor without C# knows it too.
+	static String get_csharp_project_name(const String &p_assembly_name, const String &p_project_name);
+#ifdef TOOLS_ENABLED
+	// Is `<assembly name>.csproj` in this folder? By the exact name: capital letters count on every system.
+	static bool has_csharp_project(const String &p_folder, const String &p_assembly_name, const String &p_project_name);
+#endif
 #endif // TOOLS_ENABLED
 
 	struct AutoloadInfo {

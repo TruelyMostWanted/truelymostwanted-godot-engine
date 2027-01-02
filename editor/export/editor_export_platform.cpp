@@ -227,6 +227,13 @@ bool EditorExportPlatform::fill_log_messages(RichTextLabel *p_log, Error p_err) 
 	return has_messages;
 }
 
+bool EditorExportPlatform::is_csharp_project() {
+	// Without C# in the editor nobody defines the setting.
+	const ProjectSettings *settings = ProjectSettings::get_singleton();
+	const String assembly_name = settings->has_setting("dotnet/project/assembly_name") ? settings->get_setting_with_override("dotnet/project/assembly_name") : Variant(String());
+	return ProjectSettings::has_csharp_project("res://", assembly_name, GLOBAL_GET("application/config/name"));
+}
+
 Error EditorExportPlatform::_extract_android_assets(const String &p_bundle_path, String &r_pck_path, String &r_temp_dir) {
 	Error err = OK;
 
