@@ -34,8 +34,15 @@
 #include "core/config/project_settings.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
+#include "scene/3d/light_beam_3d.h"
 #include "scene/main/scene_tree.h"
 #include "servers/rendering/rendering_server.h"
+
+void Light3D::_beams_changed() {
+	for (LightBeam3D *beam : beams) {
+		beam->light_changed();
+	}
+}
 
 void Light3D::set_param(Param p_param, real_t p_value) {
 	ERR_FAIL_INDEX(p_param, PARAM_MAX);
@@ -50,6 +57,7 @@ void Light3D::set_param(Param p_param, real_t p_value) {
 			update_configuration_warnings();
 		}
 	}
+	_beams_changed();
 }
 
 real_t Light3D::get_param(Param p_param) const {
@@ -71,6 +79,7 @@ bool Light3D::has_shadow() const {
 void Light3D::set_negative(bool p_enable) {
 	negative = p_enable;
 	RS::get_singleton()->light_set_negative(light, p_enable);
+	_beams_changed();
 }
 
 bool Light3D::is_negative() const {
@@ -81,6 +90,7 @@ void Light3D::set_enable_distance_fade(bool p_enable) {
 	distance_fade_enabled = p_enable;
 	RS::get_singleton()->light_set_distance_fade(light, distance_fade_enabled, distance_fade_begin, distance_fade_shadow, distance_fade_length);
 	notify_property_list_changed();
+	_beams_changed();
 }
 
 bool Light3D::is_distance_fade_enabled() const {
@@ -90,6 +100,7 @@ bool Light3D::is_distance_fade_enabled() const {
 void Light3D::set_distance_fade_begin(real_t p_distance) {
 	distance_fade_begin = p_distance;
 	RS::get_singleton()->light_set_distance_fade(light, distance_fade_enabled, distance_fade_begin, distance_fade_shadow, distance_fade_length);
+	_beams_changed();
 }
 
 real_t Light3D::get_distance_fade_begin() const {
@@ -108,6 +119,7 @@ real_t Light3D::get_distance_fade_shadow() const {
 void Light3D::set_distance_fade_length(real_t p_length) {
 	distance_fade_length = p_length;
 	RS::get_singleton()->light_set_distance_fade(light, distance_fade_enabled, distance_fade_begin, distance_fade_shadow, distance_fade_length);
+	_beams_changed();
 }
 
 real_t Light3D::get_distance_fade_length() const {
@@ -135,6 +147,7 @@ void Light3D::set_color(const Color &p_color) {
 	}
 	// The gizmo color depends on the light color, so update it.
 	update_gizmos();
+	_beams_changed();
 }
 
 Color Light3D::get_color() const {
@@ -237,6 +250,7 @@ void Light3D::set_projector(const Ref<Texture2D> &p_texture) {
 
 	RS::get_singleton()->light_set_projector(light, tex_id);
 	update_configuration_warnings();
+	_beams_changed();
 }
 
 Ref<Texture2D> Light3D::get_projector() const {
@@ -288,6 +302,7 @@ void Light3D::set_temperature(const float p_temperature) {
 	RS::get_singleton()->light_set_color(light, combined.linear_to_srgb());
 	// The gizmo color depends on the light color, so update it.
 	update_gizmos();
+	_beams_changed();
 }
 
 Color Light3D::get_correlated_color() const {
@@ -320,12 +335,20 @@ void Light3D::_update_visibility() {
 #endif
 
 	RS::get_singleton()->instance_set_visible(get_instance(), is_visible_in_tree() && editor_ok);
+
+	if (shown != editor_ok) {
+		shown = editor_ok;
+		_beams_changed();
+	}
 }
 
 void Light3D::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_TRANSFORM_CHANGED: {
 			update_configuration_warnings();
+			for (LightBeam3D *beam : beams) {
+				beam->light_moved();
+			}
 		} break;
 		case NOTIFICATION_VISIBILITY_CHANGED:
 		case NOTIFICATION_ENTER_TREE: {

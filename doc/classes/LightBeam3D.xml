@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="LightBeam3D" inherits="GeometryInstance3D" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		The visible beam of the [SpotLight3D] it is a child of.
+	</brief_description>
+	<description>
+		Shows the light of a lamp in the air: a show on a stage, a flashlight in a foggy cellar, a window with bars. Add it as a child of a [SpotLight3D]. It takes color, energy, angle, range and pattern from the light and follows every change at once, in the editor and in the game.
+		The beam is only a picture. It lights nothing, casts no shadow and has no part in global illumination. Nothing stops it: it shines through pillars, and through walls into the next room. A shorter [member length] helps.
+		[codeblocks]
+		[gdscript]
+		var beam := LightBeam3D.new()
+		beam.density = 0.4
+		beam.dust_amount = 0.3
+		$SpotLight3D.add_child(beam)
+		[/gdscript]
+		[csharp]
+		var beam = new LightBeam3D();
+		beam.Density = 0.4f;
+		beam.DustAmount = 0.3f;
+		GetNode&lt;SpotLight3D&gt;(path: "SpotLight3D").AddChild(node: beam);
+		[/csharp]
+		[/codeblocks]
+		There is no beam, and no error, if the light is hidden or negative, if its [member Light3D.light_energy] or the [member density] is [code]0[/code], or if the light is [member Light3D.editor_only] and the game runs. The brightness always comes from [member Light3D.light_energy], also with physical light units.
+		[b]Note:[/b] The beam always sits at the lamp. Its own position, rotation and scale change nothing, nor does the scale of its parents. Move the light instead.
+		[b]Note:[/b] A light with a [member SpotLight3D.spot_angle] of 90 degrees or more has no beam.
+		[b]Note:[/b] With volumetric fog, the light can be seen twice in the air. Set [member Light3D.light_volumetric_fog_energy] to [code]0[/code] to show only the beam.
+	</description>
+	<tutorials>
+		<link title="Light beams">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Light-Beams</link>
+	</tutorials>
+	<members>
+		<member name="camera_fade_distance" type="float" setter="set_camera_fade_distance" getter="get_camera_fade_distance" default="0.5">
+			Close to the camera, the beam gets softer over this distance in meters. So there is no hard edge when the camera stands inside it.
+			A negative value is drawn as [code]0[/code].
+		</member>
+		<member name="cast_shadow" type="int" setter="set_cast_shadows_setting" getter="get_cast_shadows_setting" overrides="GeometryInstance3D" enum="GeometryInstance3D.ShadowCastingSetting" default="0" />
+		<member name="density" type="float" setter="set_density" getter="get_density" default="0.3">
+			How much fog is in the beam: [code]0[/code] is no beam, [code]1[/code] is dense. Higher values are allowed.
+			A negative value is drawn as [code]0[/code].
+		</member>
+		<member name="dust_amount" type="float" setter="set_dust_amount" getter="get_dust_amount" default="0.0">
+			How much dust drifts in the beam, from [code]0[/code] (none) to [code]1[/code] (dense). Beams with the same dust values show the same clouds where they cross.
+			A value outside this range is limited while drawing.
+		</member>
+		<member name="dust_scale" type="float" setter="set_dust_scale" getter="get_dust_scale" default="1.0">
+			The size of the dust clouds in meters.
+			A value below [code]0.01[/code] is drawn as [code]0.01[/code].
+		</member>
+		<member name="dust_velocity" type="Vector3" setter="set_dust_velocity" getter="get_dust_velocity" default="Vector3(0, 0.05, 0)">
+			How the dust drifts, in meters per second and in the directions of the world. By default, it rises slowly. The clouds jump when this value changes while the game runs.
+		</member>
+		<member name="edge_softness" type="float" setter="set_edge_softness" getter="get_edge_softness" default="0.5">
+			How soft the side of the beam is: [code]0[/code] is a hard edge, [code]1[/code] the softest.
+			A value outside this range is limited while drawing.
+		</member>
+		<member name="falloff" type="float" setter="set_falloff" getter="get_falloff" default="1.0">
+			How fast the beam gets weaker with the distance from the lamp, from [code]0[/code] to [code]8[/code]. A higher value is faster.
+			A value outside this range is limited while drawing.
+		</member>
+		<member name="gi_mode" type="int" setter="set_gi_mode" getter="get_gi_mode" overrides="GeometryInstance3D" enum="GeometryInstance3D.GIMode" default="0" />
+		<member name="length" type="float" setter="set_length" getter="get_length" default="0.0">
+			The length of the beam in meters. [code]0[/code] takes the range of the light ([member SpotLight3D.spot_range]). A shorter beam helps when it would shine through a pillar or into the next room.
+			A negative value is drawn as [code]0[/code]. A beam never gets longer than the range, but the value stays: a length of 30 counts again when the range grows.
+		</member>
+		<member name="material" type="ShaderMaterial" setter="set_material" getter="get_material">
+			An own look: the shader of this material replaces the one of the node. If [code]null[/code], or as long as the material has no shader, the node uses its own.
+			The shader is drawn on a closed shape around the whole beam. Its origin is at the lamp, the beam runs along -Z, and it has no scale. Use [code]render_mode cull_front, depth_test_disabled[/code], so that the camera can stand inside.
+			The shader gets these values as uniforms, without a script:
+			- From the beam, every other property of this class under its own name, inside its limits: [code skip-lint]density[/code], [code skip-lint]length[/code], [code skip-lint]quality[/code] and so on.
+			- From the light, [code]light_color[/code] (a linear [code]vec3[/code], with its energy and temperature), [code]spot_angle[/code], [code]spot_range[/code] and [code]light_projector[/code].
+			A uniform that the shader does not have is left out. The material itself is not changed, so several beams can share it. When one of its parameters changes, all of them follow.
+			[b]Note:[/b] An own look does not fade with the light ([member Light3D.distance_fade_enabled]). It goes out where the light is gone.
+		</member>
+		<member name="pattern_strength" type="float" setter="set_pattern_strength" getter="get_pattern_strength" default="1.0">
+			How strongly the pattern of the light ([member Light3D.light_projector]) shows inside the beam: [code]0[/code] is an even beam, [code]1[/code] the full pattern. The pattern on the wall stays as it is.
+			A value outside this range is limited while drawing.
+		</member>
+		<member name="quality" type="int" setter="set_quality" getter="get_quality" enum="LightBeam3D.PatternQuality" default="1">
+			How finely the pattern is drawn inside the beam. More steps are more work for the graphics card. Without a pattern, this changes nothing.
+			An unknown number gives an error, and the old value stays.
+		</member>
+		<member name="start_radius" type="float" setter="set_start_radius" getter="get_start_radius" default="0.05">
+			The radius of the lamp in meters, where the beam starts.
+			A negative value is drawn as [code]0[/code].
+		</member>
+		<member name="wall_fade_distance" type="float" setter="set_wall_fade_distance" getter="get_wall_fade_distance" default="0.5">
+			Where the camera sees a wall or a floor in the beam, the beam gets softer over this distance in meters and ends there without a hard line. This does not stop the beam: a camera behind the wall still sees the rest of it.
+			A negative value is drawn as [code]0[/code].
+		</member>
+	</members>
+	<constants>
+		<constant name="PATTERN_QUALITY_LOW" value="0" enum="PatternQuality">
+			4 steps through the beam.
+		</constant>
+		<constant name="PATTERN_QUALITY_MEDIUM" value="1" enum="PatternQuality">
+			8 steps through the beam.
+		</constant>
+		<constant name="PATTERN_QUALITY_HIGH" value="2" enum="PatternQuality">
+			16 steps through the beam, the finest.
+		</constant>
+	</constants>
+</class>
