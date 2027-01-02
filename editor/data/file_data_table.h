@@ -270,6 +270,11 @@ public:
 	bool is_column_read_only(int p_column) const { return false; }
 	// A nested container in a cell is no value of the row: it is a table of its own, opened from the tree.
 	bool is_cell_read_only(int p_row, int p_column) const;
+	// Whether null is a value that the file can hold in this cell. Else setting it removes the value. YAML is left out: its
+	// writer leaves out a name whose value is null.
+	bool keeps_null(int p_row, int p_column) const;
+	// Whether the cell has a value of its own to take away: no missing one, no key of the row, no nested container.
+	bool can_remove_value(int p_row, int p_column) const;
 	// The data tree path of the container in a cell (a cell with an Array or Dictionary), else empty.
 	PackedStringArray get_cell_path(int p_row, int p_column) const;
 	CellState get_cell_state(int p_row, int p_column) const;
