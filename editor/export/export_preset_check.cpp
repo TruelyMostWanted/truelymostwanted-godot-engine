@@ -139,6 +139,7 @@ void ExportPresetCheck::_add_lines(const Ref<EditorExportPreset> &p_preset, cons
 		TTR("Exporting to Android when using C#/.NET is experimental."),
 		TTR("Exporting to an Apple Embedded platform when using C#/.NET is experimental."),
 		TTR("Warning: Notarization is disabled. The exported project will be blocked by Gatekeeper if it's downloaded from an unknown source."),
+		TTR("Metal renderer require iOS 14+."),
 		TTR("Code signing is disabled. The exported project will not run on Macs with enabled Gatekeeper and Apple Silicon powered Macs."),
 		TTR("Code signing: Using ad-hoc signature. The exported project will be blocked by Gatekeeper"),
 		TTR("Export Debug Symbols is set, but no export template .debugsymbols nor .debugsymbols.zip found for: %s"),
