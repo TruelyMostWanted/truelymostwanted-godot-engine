@@ -49,6 +49,18 @@ public:
 	virtual String get_resource_type(const String &p_path) const override;
 };
 
+// The same for AIFF files (`.aif`, `.aiff`, `.aifc`). They give an `AudioStreamWAV` too; there is no saver for them.
+class ResourceFormatLoaderAudioStreamAIFF : public ResourceFormatLoader {
+	GDSOFTCLASS(ResourceFormatLoaderAudioStreamAIFF, ResourceFormatLoader);
+
+public:
+	virtual Ref<Resource> load(const String &p_path, const String &p_original_path = "", Error *r_error = nullptr, bool p_use_sub_threads = false, float *r_progress = nullptr, CacheMode p_cache_mode = CACHE_MODE_REUSE) override;
+	virtual void get_recognized_extensions(List<String> *p_extensions) const override;
+	virtual bool recognize_path(const String &p_path, const String &p_for_type = String()) const override;
+	virtual bool handles_type(const String &p_type) const override;
+	virtual String get_resource_type(const String &p_path) const override;
+};
+
 // Writes an `AudioStreamWAV` to a `.wav` file through `AudioStreamWAV::save_to_wav()`: 8-bit and 16-bit PCM as they are,
 // IMA ADPCM and QOA decoded to 16-bit PCM, the loop in a `smpl` chunk and the tags in a `LIST/INFO` chunk (#752).
 class ResourceFormatSaverAudioStreamWAV : public ResourceFormatSaver {

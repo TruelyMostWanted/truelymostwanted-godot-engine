@@ -30,7 +30,10 @@
 
 #include "resource_importer_wav.h"
 
+#include "core/io/file_access.h"
 #include "core/io/resource_saver.h"
+#include "scene/resources/audio/audio_file_reader_aiff.h"
+#include "scene/resources/audio/audio_file_reader_wav.h"
 #include "scene/resources/audio/audio_stream_tags.h"
 #include "scene/resources/audio/audio_stream_wav.h"
 
@@ -97,10 +100,21 @@ Error ResourceImporterWAV::import(ResourceUID::ID p_source_id, const String &p_s
 		options[pair.key] = pair.value;
 	}
 
-	Ref<AudioStreamWAV> sample = AudioStreamWAV::load_from_file(p_source_file, options);
+	// Truely: not AudioStreamWAV::load_from_file(), which reads AIFF too.
+	Ref<AudioStreamWAV> sample;
+	const Vector<uint8_t> data = FileAccess::get_file_as_bytes(p_source_file);
+	if (data.is_empty()) {
+		ERR_PRINT(vformat("Cannot open file '%s'.", p_source_file));
+	} else {
+		sample = AudioFileReaderWAV::load_from_buffer(data, options);
+	}
 	if (sample.is_valid()) {
 		AudioStreamTags::apply_import_options(sample.ptr(), p_source_file, p_options);
 	}
 	ResourceSaver::save(sample, p_save_path + ".sample");
 	return OK;
+}
+
+bool ResourceImporterWAV::are_import_settings_valid(const String &p_path, const Dictionary &p_meta) const {
+	return !AudioFileReaderAIFF::is_aiff_extension(p_path);
 }

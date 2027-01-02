@@ -33,6 +33,7 @@
 #include "core/io/marshalls.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
+#include "scene/resources/audio/audio_sample_converter.h"
 #include "servers/audio/audio_server.h"
 
 void AudioEffectRecordInstance::process(const AudioFrame *p_src_frames, AudioFrame *p_dst_frames, int p_frame_count) {
@@ -241,8 +242,8 @@ Ref<AudioStreamWAV> AudioEffectRecord::get_recording() const {
 		Vector<uint8_t> bleft;
 		Vector<uint8_t> bright;
 
-		AudioStreamWAV::_compress_ima_adpcm(left, bleft);
-		AudioStreamWAV::_compress_ima_adpcm(right, bright);
+		AudioSampleConverter::_compress_ima_adpcm(left, bleft);
+		AudioSampleConverter::_compress_ima_adpcm(right, bright);
 
 		int dl = bleft.size();
 		dst_data.resize(dl * 2);
@@ -260,7 +261,7 @@ Ref<AudioStreamWAV> AudioEffectRecord::get_recording() const {
 		desc.samples = current_instance->recording_data.size() / 2;
 		desc.samplerate = AudioServer::get_singleton()->get_mix_rate();
 		desc.channels = 2;
-		AudioStreamWAV::_compress_qoa(current_instance->recording_data, dst_data, &desc);
+		AudioSampleConverter::_compress_qoa(current_instance->recording_data, dst_data, &desc);
 	} else {
 		ERR_PRINT("Format not implemented.");
 	}

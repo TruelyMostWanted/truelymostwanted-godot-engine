@@ -32,7 +32,7 @@
 
 #include "core/object/class_db.h"
 
-static constexpr const char *STREAM_PATH_HINT = "*.wav,*.ogg,*.mp3,*.mp2,*.mp1,*.opus,*.tres,*.res";
+static constexpr const char *STREAM_PATH_HINT = "*.wav,*.aif,*.aiff,*.aifc,*.ogg,*.mp3,*.mp2,*.mp1,*.opus,*.tres,*.res";
 
 void AudioStreamTransitionRule::set_from_path(const String &p_path) {
 	from_path = p_path;
