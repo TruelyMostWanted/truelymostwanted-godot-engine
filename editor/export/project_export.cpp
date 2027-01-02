@@ -1339,6 +1339,7 @@ ProjectExportDialog::ProjectExportDialog() {
 
 	add_preset = memnew(MenuButton);
 	add_preset->set_text(TTRC("Add..."));
+	add_preset->set_focus_mode(Control::FOCUS_ALL); // A MenuButton is left out by the Tab key.
 	add_preset->connect("about_to_popup", callable_mp(this, &ProjectExportDialog::_fill_platform_menu).bind(add_preset->get_popup()));
 	add_preset->get_popup()->connect(SceneStringName(id_pressed), callable_mp(this, &ProjectExportDialog::_add_preset));
 	preset_hb->add_child(add_preset);
