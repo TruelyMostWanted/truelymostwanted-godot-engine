@@ -562,6 +562,8 @@ void EditorExportPlatformWeb::run_exported_files() {
 	serving_exported_page = _start_server(bind_host, bind_port, use_tls) == OK;
 	if (serving_exported_page) {
 		_launch_browser(bind_host, bind_port, use_tls, exported_page.get_file().uri_encode());
+	} else {
+		EditorNode::get_singleton()->show_warning(vformat(TTR("The page was not opened: the HTTP server does not start on port %d.\n\nAnother program may use this port, for example a second editor. Close it, or choose another port in the Editor Settings under Export > Web > HTTP Port."), bind_port));
 	}
 }
 
