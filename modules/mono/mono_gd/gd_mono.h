@@ -139,6 +139,9 @@ public:
 	}
 
 #ifdef TOOLS_ENABLED
+	// Is the .NET SDK on this computer? It is searched anew, nothing is started.
+	static bool is_dotnet_sdk_found();
+
 	const gdmono::PluginCallbacks &get_plugin_callbacks() {
 		return plugin_callbacks;
 	}

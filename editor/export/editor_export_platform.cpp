@@ -71,8 +71,6 @@
 
 #ifdef MODULE_MONO_ENABLED
 #include "modules/mono/csharp_script.h"
-#include "modules/mono/godotsharp_dirs.h"
-#include "modules/mono/mono_gd/gd_mono.h"
 #include "modules/mono/utils/path_utils.h"
 #endif
 
@@ -246,20 +244,22 @@ bool EditorExportPlatform::is_csharp_project() {
 String EditorExportPlatform::get_csharp_error() {
 #ifdef MODULE_MONO_ENABLED
 	// Not the feature "dotnet": its answer comes from C#, and a sleeping C# would say no. The game would have no code.
-	const CSharpLanguage *csharp = CSharpLanguage::get_singleton();
-	if (!is_csharp_project() || (csharp != nullptr && csharp->get_godotsharp_editor() != nullptr)) {
-		return String();
+	String other_file;
+	switch (CSharpLanguage::get_project_state(&other_file)) {
+		case CSharpLanguage::ProjectState::OTHER_PROJECT_FILE:
+			return vformat(TTR("This project looks for %s, but found %s."), Path::get_csharp_project_name() + ".csproj", other_file);
+		case CSharpLanguage::ProjectState::NOT_STARTED:
+			return TTR("This project uses C# now. Restart the editor, then export it.");
+		case CSharpLanguage::ProjectState::ENGINE_FILES_MISSING:
+			return TTR("This project uses C#, but the folder GodotSharp was not found beside the editor. Unpack the whole download again.");
+		case CSharpLanguage::ProjectState::DOTNET_MISSING:
+			return TTR("This project uses C#, but the .NET SDK 10.0 or later was not found on this computer.");
+		case CSharpLanguage::ProjectState::NO_PROJECT_FILE:
+		case CSharpLanguage::ProjectState::RUNNING:
+			break;
 	}
-	if (GDMono::get_singleton() == nullptr || !GDMono::get_singleton()->is_initialize_tried()) {
-		return TTR("This project uses C# now. Restart the editor, then export it.");
-	}
-	if (!DirAccess::exists(GodotSharpDirs::get_api_assemblies_dir())) {
-		return TTR("This project uses C#, but the folder GodotSharp was not found beside the editor. Unpack the whole download again.");
-	}
-	return TTR("This project uses C#, but the .NET SDK 10.0 or later was not found on this computer.");
-#else
-	return String();
 #endif
+	return String();
 }
 
 String EditorExportPlatform::get_csharp_files_error(const HashSet<String> &p_paths) {
@@ -271,7 +271,7 @@ String EditorExportPlatform::get_csharp_files_error(const HashSet<String> &p_pat
 	PackedStringArray names;
 	int count = 0;
 	for (const String &path : p_paths) {
-		if (path.get_extension() != "cs") {
+		if (!CSharpLanguage::is_project_script(path)) {
 			continue;
 		}
 		count++;
@@ -286,14 +286,7 @@ String EditorExportPlatform::get_csharp_files_error(const HashSet<String> &p_pat
 	if (count > MAX_NAMES) {
 		files += vformat(TTR(" and %d more"), count - MAX_NAMES);
 	}
-	String error = vformat(TTR("This project has C# files, but C# is not set up yet: %s"), files);
-	for (const String &file : DirAccess::get_files_at("res://")) {
-		if (file.get_extension() == "csproj") {
-			error += "\n" + vformat(TTR("This project looks for %s, but found %s."), Path::get_csharp_project_name() + ".csproj", file);
-			break;
-		}
-	}
-	return error;
+	return vformat(TTR("This project has C# files, but C# is not set up yet: %s"), files);
 #else
 	return String();
 #endif

@@ -799,7 +799,17 @@ void PlaceHolderScriptInstance::property_set_fallback(const StringName &p_name, 
 			if (obj && obj->is_class("Node")) {
 				hint = PROPERTY_HINT_NODE_TYPE;
 			}
-			properties.push_back(PropertyInfo(p_value.get_type(), p_name, hint, "", PROPERTY_USAGE_NO_EDITOR | PROPERTY_USAGE_SCRIPT_VARIABLE));
+			// Truely (#3294): the language does not run, so no script error hides behind this. The Inspector shows what is saved.
+			uint32_t usage = PROPERTY_USAGE_NO_EDITOR;
+#ifdef TOOLS_ENABLED
+			if (!script->is_language_running()) {
+				usage = PROPERTY_USAGE_DEFAULT;
+				if (properties.is_empty()) {
+					properties.push_back(script->get_class_category());
+				}
+			}
+#endif
+			properties.push_back(PropertyInfo(p_value.get_type(), p_name, hint, "", usage | PROPERTY_USAGE_SCRIPT_VARIABLE));
 		}
 	}
 

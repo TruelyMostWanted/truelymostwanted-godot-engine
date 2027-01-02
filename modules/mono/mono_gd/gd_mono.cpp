@@ -169,18 +169,35 @@ bool try_get_dotnet_root_from_command_line(String &r_dotnet_root) {
 }
 #endif
 
+#ifdef TOOLS_ENABLED
+// Truely (#3294): a .NET that only runs programs counts as missing, because the SDK builds the C# scripts.
+bool has_dotnet_sdk(const String &p_dotnet_root) {
+	constexpr int MIN_VERSION = 10;
+	const String sdk_dir = p_dotnet_root.path_join("sdk");
+	if (!DirAccess::exists(sdk_dir)) {
+		return false;
+	}
+	for (const String &version : DirAccess::get_directories_at(sdk_dir)) {
+		if (version.get_slicec('.', 0).to_int() >= MIN_VERSION && FileAccess::exists(sdk_dir.path_join(version).path_join("dotnet.dll"))) {
+			return true;
+		}
+	}
+	return false;
+}
+#endif
+
 String find_hostfxr() {
 #ifdef TOOLS_ENABLED
 	String dotnet_root;
 	String fxr_path;
-	if (godotsharp::hostfxr_resolver::try_get_path(dotnet_root, fxr_path)) {
+	if (godotsharp::hostfxr_resolver::try_get_path(dotnet_root, fxr_path) && has_dotnet_sdk(dotnet_root)) {
 		return fxr_path;
 	}
 
 	// hostfxr_resolver doesn't look for dotnet in `PATH`. If it fails, we try to use the dotnet
 	// executable in `PATH` to find the `dotnet_root` and get the `hostfxr_path` from there.
 	if (try_get_dotnet_root_from_command_line(dotnet_root)) {
-		if (godotsharp::hostfxr_resolver::try_get_path_from_dotnet_root(dotnet_root, fxr_path)) {
+		if (godotsharp::hostfxr_resolver::try_get_path_from_dotnet_root(dotnet_root, fxr_path) && has_dotnet_sdk(dotnet_root)) {
 			return fxr_path;
 		}
 	}
@@ -621,6 +638,12 @@ bool GDMono::should_initialize() {
 #endif
 }
 
+#ifdef TOOLS_ENABLED
+bool GDMono::is_dotnet_sdk_found() {
+	return !find_hostfxr().is_empty();
+}
+#endif
+
 static bool _on_core_api_assembly_loaded() {
 	if (!GDMonoCache::godot_api_cache_updated) {
 		return false;
@@ -663,7 +686,7 @@ void GDMono::initialize() {
 		godot_plugins_initialize = initialize_hostfxr_and_godot_plugins(runtime_initialized);
 #ifdef TOOLS_ENABLED
 		if (!runtime_initialized) {
-			print_verbose(".NET: C# does not run, no .NET 10.0 or later was found.");
+			print_verbose(".NET: C# does not run, no .NET SDK 10.0 or later was found.");
 			return;
 		}
 #endif
@@ -684,7 +707,7 @@ void GDMono::initialize() {
 			ERR_FAIL_MSG(".NET: Failed to load hostfxr");
 		}
 #else
-		print_verbose(".NET: C# does not run, .NET was not found.");
+		print_verbose(".NET: C# does not run, the .NET SDK 10.0 or later was not found.");
 		return;
 #endif
 	}

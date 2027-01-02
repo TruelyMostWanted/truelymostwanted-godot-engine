@@ -1084,6 +1084,31 @@ bool CSharpLanguage::debug_break(const String &p_error, bool p_allow_continue) {
 }
 
 #ifdef TOOLS_ENABLED
+CSharpLanguage::ProjectState CSharpLanguage::get_project_state(String *r_other_project_file) {
+	if (!EditorExportPlatform::is_csharp_project()) {
+		for (const String &file : DirAccess::get_files_at("res://")) {
+			if (file.has_extension("csproj")) {
+				if (r_other_project_file != nullptr) {
+					*r_other_project_file = file;
+				}
+				return ProjectState::OTHER_PROJECT_FILE;
+			}
+		}
+		return ProjectState::NO_PROJECT_FILE;
+	}
+	if (GDMonoCache::godot_api_cache_updated && (!Engine::get_singleton()->is_editor_hint() || get_singleton()->get_godotsharp_editor() != nullptr)) {
+		return ProjectState::RUNNING;
+	}
+	if (GDMono::get_singleton() == nullptr || !GDMono::get_singleton()->is_initialize_tried()) {
+		return ProjectState::NOT_STARTED;
+	}
+	return DirAccess::exists(GodotSharpDirs::get_api_assemblies_dir()) ? ProjectState::DOTNET_MISSING : ProjectState::ENGINE_FILES_MISSING;
+}
+
+bool CSharpLanguage::is_project_script(const String &p_path) {
+	return p_path.has_extension("cs") && !p_path.contains("/bin/") && !p_path.contains("/obj/");
+}
+
 void CSharpLanguage::_editor_init_callback() {
 	if (!GDMonoCache::godot_api_cache_updated) {
 		return; // C# sleeps, or .NET is missing.
@@ -2578,12 +2603,17 @@ bool CSharpScript::can_instantiate() const {
 #ifdef TOOLS_ENABLED
 		if (extra_cond) {
 			// Only while playing. Said once, not for each script: it is no fault of the script.
-			if (!EditorExportPlatform::is_csharp_project()) {
-				WARN_PRINT_ONCE("C# does not run: this project has C# files, but C# is not set up.");
-			} else if (!DirAccess::exists(GodotSharpDirs::get_api_assemblies_dir())) {
-				WARN_PRINT_ONCE("C# does not run: the folder GodotSharp was not found beside the editor.");
-			} else {
-				WARN_PRINT_ONCE("C# does not run: .NET SDK 10.0 or later was not found.");
+			switch (CSharpLanguage::get_project_state()) {
+				case CSharpLanguage::ProjectState::NO_PROJECT_FILE:
+				case CSharpLanguage::ProjectState::OTHER_PROJECT_FILE: {
+					WARN_PRINT_ONCE("C# does not run: this project has C# files, but C# is not set up.");
+				} break;
+				case CSharpLanguage::ProjectState::ENGINE_FILES_MISSING: {
+					WARN_PRINT_ONCE("C# does not run: the folder GodotSharp was not found beside the editor.");
+				} break;
+				default: {
+					WARN_PRINT_ONCE("C# does not run: .NET SDK 10.0 or later was not found.");
+				} break;
 			}
 		}
 #else

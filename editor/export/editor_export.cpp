@@ -30,12 +30,22 @@
 
 #include "editor_export.h"
 
-#include "core/io/config_file.h"
 #include "core/object/callable_mp.h"
 #include "editor/settings/editor_settings.h"
 #include "scene/main/timer.h"
 
 EditorExport *EditorExport::singleton = nullptr;
+
+void EditorExport::_copy_preset(const Ref<ConfigFile> &p_from, int p_from_index, const Ref<ConfigFile> &p_to, int p_to_index) {
+	for (const char *suffix : { "", ".options" }) {
+		const String from = "preset." + itos(p_from_index) + suffix;
+		if (p_from->has_section(from)) {
+			for (const String &key : p_from->get_section_keys(from)) {
+				p_to->set_value("preset." + itos(p_to_index) + suffix, key, p_from->get_value(from, key));
+			}
+		}
+	}
+}
 
 void EditorExport::_save() {
 	Ref<ConfigFile> config;
@@ -47,9 +57,24 @@ void EditorExport::_save() {
 		config->set_value(RUNNABLE_SECTION_NAME, E.key->get_name(), E.value->get_name());
 	}
 
-	for (int i = 0; i < export_presets.size(); i++) {
+	int index = 0;
+	uint32_t unknown_count = 0;
+	const auto save_unknown_presets = [&](bool p_all) {
+		for (; unknown_count < unknown_presets.size() && (p_all || unknown_presets[unknown_count].index <= index); unknown_count++, index++) {
+			const UnknownPreset &unknown = unknown_presets[unknown_count];
+			_copy_preset(unknown.config, unknown.index, config, index);
+			_copy_preset(unknown.credentials, unknown.index, credentials, index);
+			if (unknown.runnable) {
+				const String section = "preset." + itos(index);
+				config->set_value(RUNNABLE_SECTION_NAME, config->get_value(section, "platform"), config->get_value(section, "name"));
+			}
+		}
+	};
+
+	for (int i = 0; i < export_presets.size(); i++, index++) {
+		save_unknown_presets(false);
 		Ref<EditorExportPreset> preset = export_presets[i];
-		String section = "preset." + itos(i);
+		String section = "preset." + itos(index);
 
 		config->set_value(section, "name", preset->get_name());
 		config->set_value(section, "platform", preset->get_platform()->get_name());
@@ -104,7 +129,7 @@ void EditorExport::_save() {
 		config->set_value(section, "script_export_mode", preset->get_script_export_mode());
 		credentials->set_value(section, "script_encryption_key", preset->get_script_encryption_key());
 
-		String option_section = "preset." + itos(i) + ".options";
+		String option_section = section + ".options";
 
 		for (const KeyValue<StringName, Variant> &E : preset->values) {
 			PropertyInfo *prop = preset->properties.getptr(E.key);
@@ -118,6 +143,8 @@ void EditorExport::_save() {
 			}
 		}
 	}
+
+	save_unknown_presets(true);
 
 	config->save("res://export_presets.cfg");
 	credentials->save("res://.godot/export_credentials.cfg");
@@ -273,6 +300,8 @@ void EditorExport::_notification(int p_what) {
 }
 
 void EditorExport::load_config() {
+	unknown_presets.clear();
+
 	Ref<ConfigFile> config;
 	config.instantiate();
 	Error err = config->load("res://export_presets.cfg");
@@ -329,6 +358,12 @@ void EditorExport::load_config() {
 		}
 
 		if (preset.is_null()) {
+			UnknownPreset unknown;
+			unknown.index = index;
+			unknown.runnable = runnable_loading.has(platform) && runnable_loading[platform] == String(config->get_value(section, "name"));
+			unknown.config = config;
+			unknown.credentials = credentials;
+			unknown_presets.push_back(unknown);
 			index++;
 			continue; // Unknown platform, skip without error (platform might be loaded later).
 		}
