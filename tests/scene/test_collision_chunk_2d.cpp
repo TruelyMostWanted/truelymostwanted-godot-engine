@@ -211,7 +211,6 @@ TEST_CASE("[SceneTree][CollisionChunk2D] REQ-13: A wall gets its shapes back aft
 	memdelete(wall);
 }
 
-#ifndef NAVIGATION_2D_DISABLED
 static void _release_wall(Object *p_body, int p_change) {
 	StaticBody2D *wall = Object::cast_to<StaticBody2D>(p_body);
 	wall->set_chunk_shapes({});
@@ -289,6 +288,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] The shapes of a painted outline stay kn
 	memdelete(wall);
 }
 
+#ifndef NAVIGATION_2D_DISABLED
 TEST_CASE("[SceneTree][CollisionChunk2D] REQ-14: A resting wall still counts for the navigation mesh") {
 	StaticBody2D *wall = memnew(StaticBody2D);
 	_add_box(wall, Vector2());
