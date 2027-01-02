@@ -360,6 +360,10 @@ public:
 
 	// Truely (#3234, #3294): does this project use C#? The files decide, so an editor without C# knows it too.
 	static bool is_csharp_project();
+	// Why this C# project cannot be exported now. Empty: it can, or it uses no C#.
+	static String get_csharp_error();
+	// Why these files cannot be exported: C# files without a C# project file. Empty: they can.
+	static String get_csharp_files_error(const HashSet<String> &p_paths);
 
 	virtual bool can_export(const Ref<EditorExportPreset> &p_preset, String &r_error, bool &r_missing_templates, bool p_debug = false) const;
 	virtual bool has_valid_export_configuration(const Ref<EditorExportPreset> &p_preset, String &r_error, bool &r_missing_templates, bool p_debug = false) const = 0;

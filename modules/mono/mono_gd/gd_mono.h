@@ -60,6 +60,7 @@ struct PluginCallbacks {
 
 class GDMono {
 	bool initialized = false;
+	bool initialize_tried = false;
 	bool runtime_initialized = false;
 	bool finalizing_scripts_domain = false;
 
@@ -118,6 +119,10 @@ public:
 
 	_FORCE_INLINE_ bool is_initialized() const {
 		return initialized;
+	}
+	// False: C# sleeps. True without is_initialized(): .NET or the C# files of the engine are missing.
+	_FORCE_INLINE_ bool is_initialize_tried() const {
+		return initialize_tried;
 	}
 	_FORCE_INLINE_ bool is_runtime_initialized() const {
 		return runtime_initialized;

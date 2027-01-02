@@ -640,6 +640,7 @@ static bool _on_core_api_assembly_loaded() {
 
 void GDMono::initialize() {
 	print_verbose(".NET: Initializing module...");
+	initialize_tried = true;
 
 	_init_godot_api_hashes();
 

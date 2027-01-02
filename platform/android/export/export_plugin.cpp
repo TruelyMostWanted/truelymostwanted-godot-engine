@@ -2734,19 +2734,21 @@ bool EditorExportPlatformAndroid::has_valid_export_configuration(const Ref<Edito
 	bool valid = false;
 	const bool gradle_build_enabled = p_preset->get("gradle_build/use_gradle_build");
 
-#ifdef MODULE_MONO_ENABLED
-	// Android export is still a work in progress, keep a message as a warning.
-	err += TTR("Exporting to Android when using C#/.NET is experimental.") + "\n";
+	if (is_csharp_project()) {
+		// Android export is still a work in progress, keep a message as a warning.
+		err += TTR("Exporting to Android when using C#/.NET is experimental.") + "\n";
 
-	if (!gradle_build_enabled) {
-		// For template exports we only support .NET 10 because the template
-		// includes .jar dependencies that may only be compatible with .NET 10.
-		if (!_validate_dotnet_tfm("net10.0", err)) {
-			r_error = err;
-			return false;
+#ifdef MODULE_MONO_ENABLED
+		if (!gradle_build_enabled) {
+			// For template exports we only support .NET 10 because the template
+			// includes .jar dependencies that may only be compatible with .NET 10.
+			if (!_validate_dotnet_tfm("net10.0", err)) {
+				r_error = err;
+				return false;
+			}
 		}
-	}
 #endif
+	}
 
 	// Look for export templates (first official, and if defined custom templates).
 
