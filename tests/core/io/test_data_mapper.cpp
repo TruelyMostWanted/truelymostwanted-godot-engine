@@ -213,6 +213,50 @@ TEST_CASE("[DataMapper] Enum names are lower case without the shared prefix") {
 	CHECK(names == PackedStringArray({ "weapon", "heavy_armor" }));
 }
 
+TEST_CASE("[DataMapper] Enum values whose names are numbers load again as the same value (#3417)") {
+	DataMapper *mapper = DataMapper::get_singleton();
+	DataMapper::Settings settings = mapper->get_project_settings();
+	for (const String &hint : { String("1,2,3"), String("-1,0,1"), String("None:-1,1:1,2:2"), String("3,03,+3"), String("Level 1:0,Level 2:1,Level 3:2"), String("LEVEL_1,LEVEL_BOSS"), String("Common,Rare") }) {
+		const PropertyInfo info(Variant::INT, "digit", PROPERTY_HINT_ENUM, hint);
+		for (const DataMapperOptions::EnumStyle form : { DataMapperOptions::ENUM_FORM_NAME, DataMapperOptions::ENUM_FORM_NUMBER }) {
+			settings.enum_form = form;
+			for (int64_t value = -2; value < 5; value++) {
+				CAPTURE(hint);
+				CAPTURE(int(form));
+				CAPTURE(value);
+				// A file with types (JSON), then one that gives every value back as a text (CSV).
+				settings.untyped = false;
+				const Variant typed = mapper->value_to_plain(value, info, settings, "digit", nullptr);
+				CHECK(int64_t(mapper->plain_to_value(typed, info, settings, "digit", nullptr)) == value);
+				settings.untyped = true;
+				const String text = mapper->value_to_plain(value, info, settings, "digit", nullptr);
+				CHECK(int64_t(mapper->plain_to_value(text, info, settings, "digit", nullptr)) == value);
+			}
+		}
+	}
+
+	// As 0.3.3 wrote them with names: the short name. In a file with types a text is the name with both settings.
+	const PropertyInfo levels(Variant::INT, "level", PROPERTY_HINT_ENUM, "Level 1:0,Level 2:1,Level 3:2");
+	settings.enum_form = DataMapperOptions::ENUM_FORM_NAME;
+	CHECK(mapper->value_to_plain(1, levels, settings, "level", nullptr) == Variant("level_2"));
+	CHECK(mapper->value_to_plain(3, levels, settings, "level", nullptr) == Variant("03"));
+	CHECK(int64_t(mapper->plain_to_value("2", levels, settings, "level", nullptr)) == 1);
+	settings.enum_form = DataMapperOptions::ENUM_FORM_NUMBER;
+	CHECK(int64_t(mapper->plain_to_value("2", levels, settings, "level", nullptr)) == 2);
+	settings.untyped = false;
+	CHECK(int64_t(mapper->plain_to_value("2", levels, settings, "level", nullptr)) == 1);
+
+	// A layout has the full names, and reads the short names of older files with them.
+	PackedStringArray names;
+	PackedInt64Array numbers;
+	CHECK(DataMapper::get_enum_names(PropertyInfo(Variant::INT, "level", PROPERTY_HINT_ENUM, "LEVEL_1,LEVEL_BOSS"), names, numbers));
+	CHECK(names == PackedStringArray({ "level_1", "level_boss" }));
+	const PropertyInfo column(Variant::INT, "level", PROPERTY_HINT_ENUM, String(",").join(names));
+	settings.enum_form = DataMapperOptions::ENUM_FORM_NAME;
+	CHECK(int64_t(mapper->plain_to_value("1", column, settings, "level", nullptr)) == 0);
+	CHECK(int64_t(mapper->plain_to_value("boss", column, settings, "level", nullptr)) == 1);
+}
+
 TEST_CASE("[DataMapper] A bad value gives a DataResult with the variable") {
 	register_test_classes();
 	Array records;

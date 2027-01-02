@@ -463,7 +463,10 @@ Ref<DataResult> DataDeserializeFromDialog::read_resource(const DataSerializeBack
 	p_options->set("name", name);
 	const Ref<DataResult> named = DataSerializeBackend::read_plain(p_format, p_path, p_options);
 	if (named.is_valid() && named->is_ok() && named->get_value().get_type() == Variant::ARRAY && Array(named->get_value()).size() == 1) {
-		return DataMapper::get_singleton()->try_from_values(Array(named->get_value())[0], p_type, p_options->get("mapping"));
+		const Variant values = Array(named->get_value())[0];
+		const bool untyped = p_format.name == "INI" || p_format.name == "XML";
+		const DataMapper *mapper = DataMapper::get_singleton();
+		return untyped ? mapper->try_from_untyped(values, p_type, p_options->get("mapping")) : mapper->try_from_values(values, p_type, p_options->get("mapping"));
 	}
 	return DataSerializeBackend::read_file(p_format, p_path, p_type, p_options, p_binary_layout);
 }

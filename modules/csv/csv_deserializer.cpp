@@ -535,7 +535,7 @@ static Ref<DataResult> _fill_object(const Variant &p_values, const Variant &p_ta
 			old_values.push_back(object->get(property.name));
 		}
 	}
-	const Ref<DataResult> result = DataMapper::get_singleton()->try_from_values_into(p_values, p_target, p_mapping);
+	const Ref<DataResult> result = DataMapper::get_singleton()->try_from_untyped_into(p_values, p_target, p_mapping);
 	Object *object = result->is_ok() ? nullptr : p_target.get_validated_object();
 	for (uint32_t idx = 0; object && idx < properties.size(); idx++) {
 		if (!object->get(properties[idx].name).identity_compare(old_values[idx])) {
@@ -556,12 +556,12 @@ static Ref<DataResult> _apply(const Ref<DataResult> &p_values, const Request &p_
 		converted = p_values;
 	} else if (p_request.into) {
 		const Variant values = DataMapper::unwrap_value_records(p_values->get_value(), p_request.type);
-		converted = p_request.shape == SHAPE_ONE ? _fill_object(values, p_request.type, p_options->get_mapping()) : mapper->try_from_values_into(values, p_request.type, p_options->get_mapping());
+		converted = p_request.shape == SHAPE_ONE ? _fill_object(values, p_request.type, p_options->get_mapping()) : mapper->try_from_untyped_into(values, p_request.type, p_options->get_mapping());
 		if (converted->is_ok()) {
 			converted = DataResult::create(Variant(), OK, String(), 0, 0, String(), converted->get_warnings());
 		}
 	} else {
-		converted = mapper->try_from_values(DataMapper::unwrap_value_records(p_values->get_value(), p_request.type), p_request.type, p_options->get_mapping());
+		converted = mapper->try_from_untyped(DataMapper::unwrap_value_records(p_values->get_value(), p_request.type), p_request.type, p_options->get_mapping());
 	}
 	if (!converted->is_ok()) {
 		return DataResult::create(Variant(), converted->get_error(), converted->get_error_message(), converted->get_error_line(), converted->get_error_column(), converted->get_error_variable(), converted->get_warnings());
@@ -998,7 +998,7 @@ public:
 			r_object = entry[1];
 			return Ref<DataResult>();
 		}
-		const Ref<DataResult> result = DataMapper::get_singleton()->try_from_values(entry[1], type, options->get_mapping());
+		const Ref<DataResult> result = DataMapper::get_singleton()->try_from_untyped(entry[1], type, options->get_mapping());
 		if (!result->is_ok()) {
 			return DataResult::create(Variant(), result->get_error(), result->get_error_message(), entry[0], 0, result->get_error_variable());
 		}

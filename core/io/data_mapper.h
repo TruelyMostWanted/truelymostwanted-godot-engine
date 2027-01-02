@@ -62,6 +62,8 @@ public:
 		// With `text`: the values go into a table that knows its types (Parquet). A value with parts and a Color are one text, bytes
 		// stay bytes, and get_shape() names the type of each column (a Variant::Type as int, null if it is not known).
 		bool table = false;
+		// The file keeps no types (CSV, INI, XML): a number comes back as a text, which can look like the name of an enum (#3417).
+		bool untyped = false;
 	};
 
 	// C++ only hooks for variables that hold a Node. Scene code sets them in register_scene_types() and clears them in
@@ -79,6 +81,7 @@ public:
 	static void get_stored_properties(const Object *p_object, LocalVector<PropertyInfo> &r_properties);
 	static void resolve_enum_info(const Object *p_owner, PropertyInfo &r_info, HashMap<String, String> &r_cache);
 	// The enum of an integer variable: the names as the mapper writes them (lower case, without the shared prefix) and the values.
+	// All names keep the prefix if one would only be a number without it.
 	// False if the variable is no enum. `p_hint_flags` also reads PROPERTY_HINT_FLAGS.
 	static bool get_enum_names(const PropertyInfo &p_info, PackedStringArray &r_names, PackedInt64Array &r_values);
 	// Column names the flat tables reserve; a variable with one of these names collides.
@@ -145,9 +148,9 @@ private:
 
 	void _init_context(Context &r_context, const Ref<DataMapperOptions> &p_options) const;
 	void _finish(Context &p_context, const Variant &p_value, DataResult *r_result) const;
-	Ref<DataResult> _run_to_values(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool *r_needs_copy = nullptr) const;
-	Ref<DataResult> _run_from_values(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options) const;
-	Ref<DataResult> _run_from_values_into(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_options) const;
+	Ref<DataResult> _run_to_values(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool *r_needs_copy = nullptr, bool p_untyped = false) const;
+	Ref<DataResult> _run_from_values(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options, bool p_untyped = false) const;
+	Ref<DataResult> _run_from_values_into(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_options, bool p_untyped = false) const;
 	bool _resolve_type(const Variant &p_type, TypeSpec &r_spec, Context &p_context) const;
 	Variant _result_or_print(const Ref<DataResult> &p_result) const;
 
@@ -188,7 +191,11 @@ public:
 	Variant get_shape(const Variant &p_type, const Settings &p_settings) const;
 	// C++ only, for a save in the background (#919): `try_to_values()` that also tells whether the values must be copied before
 	// another thread uses them. The mapper makes every list and dictionary new, only a converter may return one the game keeps.
-	Ref<DataResult> to_values_for_save(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool &r_needs_copy) const;
+	// `p_untyped`: see `Settings::untyped`.
+	Ref<DataResult> to_values_for_save(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool &r_needs_copy, bool p_untyped = false) const;
+	// C++ only, for the values of a file that keeps no types (`Settings::untyped`): `try_from_values()` and `try_from_values_into()`.
+	Ref<DataResult> try_from_untyped(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options) const;
+	Ref<DataResult> try_from_untyped_into(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_options) const;
 	// C++ only, for DataLayout (#919): a new object of the type with its default values. A converter of the class is not called:
 	// it reads the values of a file, and here are none.
 	Ref<DataResult> try_make_object(const Variant &p_type) const;

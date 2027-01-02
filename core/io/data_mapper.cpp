@@ -318,6 +318,41 @@ static void _dm_short_names(const LocalVector<EnumValue> &p_values, LocalVector<
 	}
 }
 
+static String _dm_full_name(const EnumValue &p_value) {
+	return p_value.first.to_lower().replace_char(' ', '_');
+}
+
+// The value of the constant that a text names: its name as declared, in lower case, or its short name.
+static bool _dm_find_enum_value(const LocalVector<EnumValue> &p_values, const LocalVector<String> &p_short_names, const String &p_name, int64_t &r_value) {
+	const String lower = p_name.to_lower().replace_char(' ', '_');
+	for (uint32_t i = 0; i < p_values.size(); i++) {
+		if (p_values[i].first == p_name || p_short_names[i] == lower || _dm_full_name(p_values[i]) == lower) {
+			r_value = p_values[i].second;
+			return true;
+		}
+	}
+	const String normalized = p_name.to_snake_case();
+	for (uint32_t i = 0; i < p_values.size(); i++) {
+		if (p_short_names[i].to_snake_case() == normalized) {
+			r_value = p_values[i].second;
+			return true;
+		}
+	}
+	return false;
+}
+
+// The short name, or the full one (`level_2`) if the short one is only a number.
+static String _dm_written_name(const LocalVector<EnumValue> &p_values, const LocalVector<String> &p_short_names, uint32_t p_index) {
+	if (p_short_names[p_index].is_valid_int()) {
+		const String full_name = _dm_full_name(p_values[p_index]);
+		int64_t found = 0;
+		if (_dm_find_enum_value(p_values, p_short_names, full_name, found) && found == p_values[p_index].second) {
+			return full_name;
+		}
+	}
+	return p_short_names[p_index];
+}
+
 // Flags: PROPERTY_HINT_FLAGS or a bitfield enum, with the written names (lower case, without the shared prefix, #836).
 static bool _dm_get_flag_values(const PropertyInfo &p_info, LocalVector<EnumValue> &r_values) {
 	if (p_info.type != Variant::INT) {
@@ -1177,8 +1212,13 @@ bool DataMapper::get_enum_names(const PropertyInfo &p_info, PackedStringArray &r
 	}
 	LocalVector<String> names;
 	_dm_short_names(values, names);
+	bool has_number = false;
+	for (const String &name : names) {
+		has_number = has_number || name.is_valid_int();
+	}
 	for (uint32_t i = 0; i < values.size(); i++) {
-		r_names.push_back(names[i]);
+		// All full or none: a reader of the layout cuts the shared prefix off again, so it knows both forms.
+		r_names.push_back(has_number ? _dm_full_name(values[i]) : names[i]);
 		r_values.push_back(values[i].second);
 	}
 	return true;
@@ -1327,7 +1367,18 @@ Variant DataMapper::_to_plain(const Variant &p_value, const PropertyInfo *p_info
 									return Variant();
 								}
 							}
-							return names[i];
+							return _dm_written_name(values, names, i);
+						}
+					}
+					if (p_context.settings.text || p_context.settings.untyped) {
+						// The value 3 without a name, next to a name "3": "03" is no name, and every reader takes it for the number.
+						String text = itos(number);
+						int64_t found = 0;
+						while (_dm_find_enum_value(values, names, text, found)) {
+							text = text.insert(number < 0 ? 1 : 0, "0");
+						}
+						if (text != itos(number)) {
+							return text;
 						}
 					}
 				}
@@ -1730,21 +1781,16 @@ Variant DataMapper::_from_plain(const Variant &p_values, const TypeSpec &p_spec,
 			}
 			if (!p_spec.enum_values.is_empty() && (value_type == Variant::STRING || value_type == Variant::STRING_NAME)) {
 				const String name = String(p_values).strip_edges();
+				if (p_context.settings.untyped && p_context.settings.enum_form == DataMapperOptions::ENUM_FORM_NUMBER && name.is_valid_int()) {
+					return name.to_int(); // Written as a number, also if a name looks the same.
+				}
 				LocalVector<String> short_names;
 				_dm_short_names(p_spec.enum_values, short_names);
-				const String lower = name.to_lower().replace_char(' ', '_');
-				for (uint32_t i = 0; i < p_spec.enum_values.size(); i++) {
-					if (p_spec.enum_values[i].first == name || short_names[i] == lower || p_spec.enum_values[i].first.to_lower().replace_char(' ', '_') == lower) {
-						return p_spec.enum_values[i].second;
-					}
+				int64_t found = 0;
+				if (_dm_find_enum_value(p_spec.enum_values, short_names, name, found)) {
+					return found;
 				}
-				const String normalized = name.to_snake_case();
-				for (uint32_t i = 0; i < p_spec.enum_values.size(); i++) {
-					if (short_names[i].to_snake_case() == normalized) {
-						return p_spec.enum_values[i].second;
-					}
-				}
-				if (lower == "max" && !name.is_valid_int()) {
+				if (name.to_lower() == "max") {
 					// Count constants are never written; reading "max" gives the number of the constant, if there is one.
 					for (const EnumValue &value : p_spec.enum_values) {
 						if (value.first.to_lower().ends_with("max")) {
@@ -2212,9 +2258,10 @@ bool DataMapper::_resolve_type(const Variant &p_type, TypeSpec &r_spec, Context 
 	return false;
 }
 
-Ref<DataResult> DataMapper::_run_to_values(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool *r_needs_copy) const {
+Ref<DataResult> DataMapper::_run_to_values(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool *r_needs_copy, bool p_untyped) const {
 	Context context;
 	_init_context(context, p_options);
+	context.settings.untyped = p_untyped;
 	if (context.settings.holder == nullptr && p_value.get_type() == Variant::OBJECT) {
 		context.settings.holder = p_value;
 	}
@@ -2228,9 +2275,10 @@ Ref<DataResult> DataMapper::_run_to_values(const Variant &p_value, const Ref<Dat
 	return result;
 }
 
-Ref<DataResult> DataMapper::_run_from_values(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options) const {
+Ref<DataResult> DataMapper::_run_from_values(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options, bool p_untyped) const {
 	Context context;
 	_init_context(context, p_options);
+	context.settings.untyped = p_untyped;
 	Ref<DataResult> result;
 	result.instantiate();
 	TypeSpec spec;
@@ -2256,9 +2304,10 @@ Ref<DataResult> DataMapper::try_make_object(const Variant &p_type) const {
 	return result;
 }
 
-Ref<DataResult> DataMapper::_run_from_values_into(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_options) const {
+Ref<DataResult> DataMapper::_run_from_values_into(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_options, bool p_untyped) const {
 	Context context;
 	_init_context(context, p_options);
+	context.settings.untyped = p_untyped;
 	Ref<DataResult> result;
 	result.instantiate();
 	switch (p_target.get_type()) {
@@ -2322,8 +2371,16 @@ Ref<DataResult> DataMapper::try_to_values(const Variant &p_value, const Ref<Data
 	return _run_to_values(p_value, p_options);
 }
 
-Ref<DataResult> DataMapper::to_values_for_save(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool &r_needs_copy) const {
-	return _run_to_values(p_value, p_options, &r_needs_copy);
+Ref<DataResult> DataMapper::to_values_for_save(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool &r_needs_copy, bool p_untyped) const {
+	return _run_to_values(p_value, p_options, &r_needs_copy, p_untyped);
+}
+
+Ref<DataResult> DataMapper::try_from_untyped(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options) const {
+	return _run_from_values(p_values, p_type, p_options, true);
+}
+
+Ref<DataResult> DataMapper::try_from_untyped_into(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_options) const {
+	return _run_from_values_into(p_values, p_target, p_options, true);
 }
 
 Variant DataMapper::from_values(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options) const {

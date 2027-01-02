@@ -202,7 +202,7 @@ static bool _holds_only_objects(const Dictionary &p_source) {
 // attribute `key`, plus `value` for a simple value or the attributes and children of the object. An untyped Dictionary that does
 // not hold only objects is one object.
 static Ref<DataResult> _to_plain(const Variant &p_value, const Ref<XMLOptions> &p_options, bool &r_needs_copy) {
-	const Ref<DataResult> plain = DataMapper::get_singleton()->to_values_for_save(p_value, p_options->get_mapping(), r_needs_copy);
+	const Ref<DataResult> plain = DataMapper::get_singleton()->to_values_for_save(p_value, p_options->get_mapping(), r_needs_copy, true);
 	if (!plain->is_ok() || p_value.get_type() != Variant::DICTIONARY || plain->get_value().get_type() != Variant::DICTIONARY) {
 		return plain;
 	}
@@ -464,7 +464,7 @@ static Ref<DataResult> _with_type(const XMLRead &p_read, const Variant &p_type, 
 		return p_read.result;
 	}
 	if (p_type.get_type() != Variant::NIL) {
-		const Ref<DataResult> typed = DataMapper::get_singleton()->try_from_values(p_read.result->get_value(), p_type, p_options->get_mapping());
+		const Ref<DataResult> typed = DataMapper::get_singleton()->try_from_untyped(p_read.result->get_value(), p_type, p_options->get_mapping());
 		PackedStringArray warnings = p_read.result->get_warnings();
 		warnings.append_array(typed->get_warnings());
 		if (!typed->is_ok()) {
@@ -504,7 +504,7 @@ static Ref<DataResult> _with_target(const XMLRead &p_read, const Variant &p_targ
 			before.push_back({ info.name, object->get(info.name) });
 		}
 	}
-	const Ref<DataResult> filled = DataMapper::get_singleton()->try_from_values_into(p_read.result->get_value(), p_target, p_options->get_mapping());
+	const Ref<DataResult> filled = DataMapper::get_singleton()->try_from_untyped_into(p_read.result->get_value(), p_target, p_options->get_mapping());
 	PackedStringArray warnings = p_read.result->get_warnings();
 	warnings.append_array(filled->get_warnings());
 	if (!filled->is_ok()) {
@@ -638,7 +638,7 @@ public:
 			single.push_back(values);
 			values = single;
 		}
-		const Ref<DataResult> built = DataMapper::get_singleton()->try_from_values(values, type, options->get_mapping());
+		const Ref<DataResult> built = DataMapper::get_singleton()->try_from_untyped(values, type, options->get_mapping());
 		if (!built->is_ok()) {
 			const String variable = built->get_error_variable();
 			return DataResult::create(Variant(), built->get_error(), built->get_error_message(), source.get_line(p_record), 0, is_list ? vformat("[%d]", p_record) + variable.trim_prefix("[0]") : variable);
