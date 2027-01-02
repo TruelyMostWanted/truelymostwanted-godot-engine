@@ -123,6 +123,7 @@ private:
 
 	using WallKinds = HashMap<ChunkBodyKey, LocalVector<Wall>, ChunkBodyKey>;
 
+	Callable body_hook; // One for all walls. Made for each wall, it would take 64 bytes every time.
 	LocalVector<ChunkBody> bodies;
 	HashMap<ObjectID, MergedWall> merged;
 	HashMap<ObjectID, PaintedWall> painted_walls;
