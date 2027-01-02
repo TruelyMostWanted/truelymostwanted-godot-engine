@@ -291,6 +291,7 @@ private:
 	Vector<EditorPlugin *> editor_plugins;
 	bool _initializing_plugins = false;
 	HashMap<String, EditorPlugin *> addon_name_to_plugin;
+	HashSet<String> sleeping_addons; // Truely (#3294): switched on, but C# does not run.
 	LocalVector<String> pending_addons;
 	HashMap<ObjectID, HashSet<EditorPlugin *>> active_plugins;
 
@@ -327,6 +328,7 @@ private:
 	int tab_closing_idx = 0;
 	List<String> tabs_to_close;
 	List<int> scenes_to_save_as;
+	Callable after_saving_all;
 	int tab_closing_menu_option = -1;
 
 	bool exiting = false;
@@ -614,7 +616,7 @@ private:
 	void _nav_to_selected_scene();
 	bool _validate_scene_recursive(const String &p_filename, Node *p_node);
 	void _save_scene(String p_file, int idx = -1);
-	void _save_all_scenes();
+	void _save_all_scenes(const Callable &p_then = Callable());
 	int _next_unsaved_scene(bool p_valid_filename, int p_start = 0);
 	void _discard_changes(const String &p_str = String());
 	void _scene_tab_closed(int p_tab);
@@ -1044,6 +1046,10 @@ public:
 	PopupMenu *get_export_as_menu();
 
 	void save_all_scenes();
+	// Truely (#3294): saves scenes, scripts and resources, then calls. When the name of a new scene is canceled, nothing is called.
+	void save_all(const Callable &p_then);
+	bool is_anything_unsaved();
+	void set_current_scene(int p_idx) { _set_current_scene(p_idx); }
 	void save_scene_if_open(const String &p_scene_path);
 	void save_scene_list(const HashSet<String> &p_scene_paths);
 	void save_before_run();

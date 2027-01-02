@@ -84,6 +84,7 @@ private:
 
 	HashMap<StringName, PropertyInfo> properties;
 	HashMap<StringName, Variant> values;
+	HashSet<StringName> unknown_secrets; // Values whose option nobody knows at the moment, they never go into the public file.
 	HashMap<StringName, Variant> value_overrides;
 	HashMap<StringName, bool> update_visibility;
 
@@ -232,6 +233,7 @@ public:
 
 	const HashMap<StringName, PropertyInfo> &get_properties() const { return properties; }
 	const HashMap<StringName, Variant> &get_values() const { return values; }
+	void copy_unknown_secrets(const Ref<EditorExportPreset> &p_from) { unknown_secrets = p_from->unknown_secrets; }
 };
 
 VARIANT_ENUM_CAST(EditorExportPreset::ExportFilter);

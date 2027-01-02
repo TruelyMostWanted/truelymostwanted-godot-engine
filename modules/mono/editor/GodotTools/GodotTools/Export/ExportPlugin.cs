@@ -24,7 +24,8 @@ namespace GodotTools.Export
 
         private static bool ProjectContainsDotNet()
         {
-            return File.Exists(GodotSharpDirs.ProjectSlnPath);
+            // The same question as EditorExportPlatform::is_csharp_project(). The solution file can be missing (#3294).
+            return File.Exists(GodotSharpDirs.ProjectCsProjPath);
         }
 
         public override string[] _GetExportFeatures(EditorExportPlatform platform, bool debug)
@@ -131,9 +132,8 @@ namespace GodotTools.Export
 
             if (!ProjectContainsDotNet())
             {
-                GetExportPlatform().AddMessage(EditorExportPlatform.ExportMessageType.Error, "Export .NET Project", $"This project contains C# files but no solution file was found at the following path: {GodotSharpDirs.ProjectSlnPath}\n" +
-                    "A solution file is required for projects with C# files. Please ensure that the solution file exists in the specified location and try again.");
-                throw new InvalidOperationException($"{path} is a C# file but no solution file exists.");
+                GetExportPlatform().AddMessage(EditorExportPlatform.ExportMessageType.Error, "Export .NET Project", $"This project has C# files, but no C# project file was found at the following path: {GodotSharpDirs.ProjectCsProjPath}");
+                throw new InvalidOperationException($"{path} is a C# file but no C# project file exists.");
             }
 
             // TODO: What if the source file is not part of the game's C# project?

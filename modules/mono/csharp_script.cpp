@@ -49,6 +49,7 @@
 #endif // DEBUG_ENABLED
 
 #ifdef TOOLS_ENABLED
+#include "editor/csharp_setup.h"
 #include "editor/editor_internal_calls.h"
 #include "editor/script_templates/templates.gen.h"
 #endif
@@ -65,11 +66,13 @@
 #include "core/os/os.h"
 #include "core/os/thread.h"
 #include "core/string/char_utils.h"
+#include "core/templates/safe_refcount.h"
 #include "servers/text/text_server.h"
 
 #ifdef TOOLS_ENABLED
 #include "core/os/keyboard.h"
 #include "editor/editor_node.h"
+#include "editor/export/editor_export_platform.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/settings/editor_settings.h"
 
@@ -123,6 +126,7 @@ void CSharpLanguage::init() {
 #ifdef TOOLS_ENABLED
 	GLOBAL_DEF("dotnet/project/solution_directory", "");
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "dotnet/project/assembly_reload_attempts", PROPERTY_HINT_RANGE, "1,16,1,or_greater"), 3);
+	GLOBAL_DEF("dotnet/project/leave_out_csharp_files", false);
 #endif
 
 #ifdef TOOLS_ENABLED
@@ -593,6 +597,9 @@ void CSharpLanguage::reload_tool_script(const Ref<Script> &p_script) {
 	CRASH_COND(!Engine::get_singleton()->is_editor_hint());
 
 #ifdef TOOLS_ENABLED
+	if (get_godotsharp_editor() == nullptr) {
+		return; // C# does not run.
+	}
 	get_godotsharp_editor()->get_node(NodePath("HotReloadAssemblyWatcher"))->call("RestartTimer");
 #endif
 
@@ -606,7 +613,7 @@ void CSharpLanguage::reload_tool_script(const Ref<Script> &p_script) {
 #ifdef GD_MONO_HOT_RELOAD
 bool CSharpLanguage::is_assembly_reloading_needed() {
 	ERR_FAIL_NULL_V(gdmono, false);
-	if (!gdmono->is_runtime_initialized()) {
+	if (!gdmono->is_runtime_initialized() || !GDMonoCache::godot_api_cache_updated) {
 		return false;
 	}
 
@@ -637,7 +644,7 @@ bool CSharpLanguage::is_assembly_reloading_needed() {
 
 void CSharpLanguage::reload_assemblies() {
 	ERR_FAIL_NULL(gdmono);
-	if (!gdmono->is_runtime_initialized()) {
+	if (!gdmono->is_runtime_initialized() || !GDMonoCache::godot_api_cache_updated) {
 		return;
 	}
 
@@ -1043,11 +1050,14 @@ void CSharpLanguage::reload_assemblies() {
 
 #ifdef TOOLS_ENABLED
 Error CSharpLanguage::open_in_external_editor(const Ref<Script> &p_script, int p_line, int p_col) {
+	if (get_godotsharp_editor() == nullptr) {
+		return ERR_UNAVAILABLE;
+	}
 	return (Error)(int)get_godotsharp_editor()->call("OpenInExternalEditor", p_script, p_line, p_col);
 }
 
 bool CSharpLanguage::overrides_external_editor() {
-	return get_godotsharp_editor()->call("OverridesExternalEditor");
+	return get_godotsharp_editor() != nullptr && get_godotsharp_editor()->call("OverridesExternalEditor").operator bool();
 }
 #endif
 
@@ -1077,7 +1087,57 @@ bool CSharpLanguage::debug_break(const String &p_error, bool p_allow_continue) {
 }
 
 #ifdef TOOLS_ENABLED
+// Any C# file of the project? Folders the editor does not show do not count.
+static bool _has_project_scripts(const String &p_dir) {
+	for (const String &file : DirAccess::get_files_at(p_dir)) {
+		if (file.has_extension("cs") && CSharpLanguage::is_project_script(p_dir.path_join(file))) {
+			return true;
+		}
+	}
+	for (const String &folder : DirAccess::get_directories_at(p_dir)) {
+		const String path = p_dir.path_join(folder);
+		if (!folder.begins_with(".") && !FileAccess::exists(path.path_join(".gdignore")) && !FileAccess::exists(path.path_join("project.godot")) && _has_project_scripts(path)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+CSharpLanguage::ProjectState CSharpLanguage::get_project_state(String *r_other_project_file) {
+	if (!EditorExportPlatform::is_csharp_project()) {
+		// Left out means all of C#, so a project file of another name is none of this project either.
+		const PackedStringArray files = GLOBAL_GET("dotnet/project/leave_out_csharp_files") ? PackedStringArray() : DirAccess::get_files_at("res://");
+		for (const String &file : files) {
+			// Without C# files it belongs to something else, for example to a tool beside the game.
+			if (file.has_extension("csproj") && _has_project_scripts("res://")) {
+				if (r_other_project_file != nullptr) {
+					*r_other_project_file = file;
+				}
+				return ProjectState::OTHER_PROJECT_FILE;
+			}
+		}
+		return ProjectState::NO_PROJECT_FILE;
+	}
+	if (GDMonoCache::godot_api_cache_updated && (!Engine::get_singleton()->is_editor_hint() || get_singleton()->get_godotsharp_editor() != nullptr)) {
+		return ProjectState::RUNNING;
+	}
+	if (GDMono::get_singleton() == nullptr || !GDMono::get_singleton()->is_initialize_tried()) {
+		return ProjectState::NOT_STARTED;
+	}
+	return DirAccess::exists(GodotSharpDirs::get_api_assemblies_dir()) ? ProjectState::DOTNET_MISSING : ProjectState::ENGINE_FILES_MISSING;
+}
+
+bool CSharpLanguage::is_project_script(const String &p_path) {
+	return p_path.has_extension("cs") && !p_path.contains("/bin/") && !p_path.contains("/obj/");
+}
+
 void CSharpLanguage::_editor_init_callback() {
+	EditorNode::get_singleton()->add_child(memnew(CSharpSetup));
+
+	if (!GDMonoCache::godot_api_cache_updated) {
+		return; // C# sleeps, or .NET is missing.
+	}
+
 	// Load GodotTools and initialize GodotSharpEditor
 
 	int32_t interop_funcs_size = 0;
@@ -1086,10 +1146,8 @@ void CSharpLanguage::_editor_init_callback() {
 	Object *editor_plugin_obj = GDMono::get_singleton()->get_plugin_callbacks().LoadToolsAssemblyCallback(
 			GodotSharpDirs::get_data_editor_tools_dir().path_join("GodotTools.dll").utf16().get_data(),
 			interop_funcs, interop_funcs_size);
-	CRASH_COND(editor_plugin_obj == nullptr);
-
 	EditorPlugin *godotsharp_editor = Object::cast_to<EditorPlugin>(editor_plugin_obj);
-	CRASH_COND(godotsharp_editor == nullptr);
+	ERR_FAIL_NULL_MSG(godotsharp_editor, ".NET: The C# part of the editor could not be loaded.");
 
 	// Add plugin to EditorNode and enable it
 	EditorNode::add_editor_plugin(godotsharp_editor);
@@ -2565,6 +2623,31 @@ bool CSharpScript::can_instantiate() const {
 	bool extra_cond = true;
 #endif
 
+	if (!GDMonoCache::godot_api_cache_updated) {
+#ifdef TOOLS_ENABLED
+		// Only while playing. Said once, not for each script: it is no fault of the script.
+		static SafeFlag said;
+		if (extra_cond && !said.is_set()) {
+			said.set();
+			switch (CSharpLanguage::get_project_state()) {
+				case CSharpLanguage::ProjectState::NO_PROJECT_FILE:
+				case CSharpLanguage::ProjectState::OTHER_PROJECT_FILE: {
+					WARN_PRINT("C# does not run: this project has C# files, but C# is not set up.");
+				} break;
+				case CSharpLanguage::ProjectState::ENGINE_FILES_MISSING: {
+					WARN_PRINT("C# does not run: the folder GodotSharp was not found beside the editor.");
+				} break;
+				default: {
+					WARN_PRINT("C# does not run: .NET SDK 10.0 or later was not found.");
+				} break;
+			}
+		}
+#else
+		ERR_PRINT_ONCE("C# scripts do not run: C# is not part of this game, or it could not be started.");
+#endif
+		return false;
+	}
+
 	// FIXME Need to think this through better.
 	// For tool scripts, this will never fire if the class is not found. That's because we
 	// don't know if it's a tool script if we can't find the class to access the attributes.
@@ -2630,6 +2713,10 @@ CSharpInstance *CSharpScript::_create_instance(const Variant **p_args, int p_arg
 
 	//@TODO make thread safe
 	return instance;
+}
+
+bool CSharpScript::is_language_running() const {
+	return GDMonoCache::godot_api_cache_updated;
 }
 
 Variant CSharpScript::_new(const Variant **p_args, int p_argcount, Callable::CallError &r_error) {
@@ -2848,6 +2935,10 @@ Error CSharpScript::reload(bool p_keep_state) {
 	// That's done separately via domain reloading.
 	reload_invalidated = false;
 
+	if (!GDMonoCache::godot_api_cache_updated) {
+		return OK; // Stays invalid, so each placeholder keeps its saved values.
+	}
+
 	String script_path = get_path();
 
 	valid = GDMonoCache::managed_callbacks.ScriptManagerBridge_AddScriptBridge(this, &script_path);
@@ -2951,11 +3042,11 @@ bool CSharpScript::inherits_script(const Ref<Script> &p_script) const {
 		return false;
 	}
 
-	if (!valid || !cs->valid) {
-		return false;
+	if (!GDMonoCache::godot_api_cache_updated) {
+		return true; // Nobody knows. A no would throw the saved objects out of their typed arrays.
 	}
 
-	if (!GDMonoCache::godot_api_cache_updated) {
+	if (!valid || !cs->valid) {
 		return false;
 	}
 

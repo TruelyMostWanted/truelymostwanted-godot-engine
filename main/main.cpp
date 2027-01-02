@@ -151,6 +151,7 @@
 #include "editor/doc/doc_tools.h"
 #include "editor/doc/editor_help.h"
 #include "editor/editor_node.h"
+#include "editor/export/editor_export_platform.h"
 #include "editor/export/pck_package_exporter.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/file_system/editor_paths.h"
@@ -4569,6 +4570,7 @@ int Main::start() {
 		GLOBAL_DEF("dotnet/project/assembly_name", "");
 		GLOBAL_DEF("dotnet/project/solution_directory", "");
 		GLOBAL_DEF(PropertyInfo(Variant::INT, "dotnet/project/assembly_reload_attempts", PROPERTY_HINT_RANGE, "1,16,1,or_greater"), 3);
+		GLOBAL_DEF("dotnet/project/leave_out_csharp_files", false);
 #endif
 
 		Error err;
@@ -4928,6 +4930,9 @@ int Main::start() {
 
 						Ref<Script> script_res = res;
 						if (script_res.is_valid()) {
+							if (!script_res->is_language_running() && !script_res->can_instantiate()) {
+								continue; // Said once why, for all its scripts.
+							}
 							StringName ibt = script_res->get_instance_base_type();
 							bool valid_type = ClassDB::is_parent_class(ibt, "Node");
 							ERR_CONTINUE_MSG(!valid_type, vformat("Failed to instantiate an autoload, script '%s' does not inherit from 'Node'.", info.path));
@@ -5636,6 +5641,17 @@ bool Main::iteration() {
 			ERR_FAIL_V_MSG(true,
 					"Command line option --build-solutions was passed, but no project is being edited. Aborting.");
 		}
+#ifdef MODULE_MONO_ENABLED
+		// Truely (#3294): while C# does not run, nobody builds, and the build would count as successful.
+		String csharp_error = EditorExportPlatform::get_csharp_error();
+		if (csharp_error.is_empty() && !EditorExportPlatform::is_csharp_project()) {
+			csharp_error = "C# is not set up in this project.";
+		}
+		if (!csharp_error.is_empty()) {
+			OS::get_singleton()->set_exit_code(EXIT_FAILURE);
+			ERR_FAIL_V_MSG(true, "Command line option --build-solutions was passed, but nothing can be built: " + csharp_error);
+		}
+#endif
 		if (!EditorNode::get_singleton()->call_build()) {
 			OS::get_singleton()->set_exit_code(EXIT_FAILURE);
 			ERR_FAIL_V_MSG(true,

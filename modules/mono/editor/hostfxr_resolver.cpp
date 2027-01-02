@@ -121,7 +121,10 @@ bool get_latest_fxr(const String &fxr_root, String &r_fxr_path) {
 	String fxr_with_ver = Path::join(fxr_root, latest_ver_str);
 	String hostfxr_file_path = Path::join(fxr_with_ver, get_hostfxr_file_name());
 
-	ERR_FAIL_COND_V_MSG(!FileAccess::exists(hostfxr_file_path), false, "Missing hostfxr library in directory: " + fxr_with_ver);
+	if (!FileAccess::exists(hostfxr_file_path)) {
+		print_verbose("Missing hostfxr library in directory: " + fxr_with_ver);
+		return false;
+	}
 
 	r_fxr_path = hostfxr_file_path;
 
@@ -314,9 +317,7 @@ bool get_dotnet_root_from_env(String &r_dotnet_root) {
 bool godotsharp::hostfxr_resolver::try_get_path_from_dotnet_root(const String &p_dotnet_root, String &r_fxr_path) {
 	String fxr_dir = Path::join(p_dotnet_root, "host", "fxr");
 	if (!DirAccess::exists(fxr_dir)) {
-		if (OS::get_singleton()->is_stdout_verbose()) {
-			ERR_PRINT("The host fxr folder does not exist: " + fxr_dir + ".");
-		}
+		print_verbose("The host fxr folder does not exist: " + fxr_dir + ".");
 		return false;
 	}
 	return get_latest_fxr(fxr_dir, r_fxr_path);

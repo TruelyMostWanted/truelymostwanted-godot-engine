@@ -1232,21 +1232,28 @@ Error ProjectSettings::_save_custom_bnd(const String &p_file) { // add other par
 	return save_custom(p_file);
 }
 
-#ifdef TOOLS_ENABLED
-bool _csproj_exists(const String &p_root_dir) {
-	Ref<DirAccess> dir = DirAccess::open(p_root_dir);
-	ERR_FAIL_COND_V(dir.is_null(), false);
-
-	dir->list_dir_begin();
-	String file_name = dir->_get_next();
-	while (file_name != "") {
-		if (!dir->current_is_dir() && file_name.get_extension() == "csproj") {
-			return true;
-		}
-		file_name = dir->_get_next();
+String ProjectSettings::get_csharp_project_name(const String &p_assembly_name, const String &p_project_name) {
+	String name = p_assembly_name;
+	if (name.is_empty()) {
+		name = p_project_name.strip_edges();
+		// Characters a file name cannot have on Windows, folder separators, and others that break the loading of an assembly.
+		name = name.replace_chars(":*?\"<>|/\\;'=,", '-');
 	}
+	if (name.is_empty()) {
+		name = "UnnamedProject";
+	}
+	// The names of Godot's own assemblies.
+	if (name == "GodotSharp" || name == "GodotSharpEditor" || name == "Godot.SourceGenerators") {
+		name += "_";
+	}
+	return name;
+}
 
-	return false;
+#ifdef TOOLS_ENABLED
+bool ProjectSettings::has_csharp_project(const String &p_folder, const String &p_assembly_name, const String &p_project_name) {
+	const Ref<DirAccess> dir = DirAccess::open(p_folder);
+	// Not file_exists(): on Windows and macOS it also finds a name with other capital letters.
+	return dir.is_valid() && dir->get_files().has(get_csharp_project_name(p_assembly_name, p_project_name) + ".csproj");
 }
 #endif // TOOLS_ENABLED
 
@@ -1267,15 +1274,24 @@ Error ProjectSettings::save_custom(const String &p_path, const CustomMap &p_cust
 			project_features.append(rendering_api);
 		}
 	}
-	// Check for the existence of a csproj file.
-	if (_csproj_exists(get_resource_path())) {
+	// Truely (#3294): only the C# project file of this project counts, as for the editor itself.
+	const String assembly_name = has_setting("dotnet/project/assembly_name") ? (String)get_setting("dotnet/project/assembly_name") : String();
+	if (has_csharp_project(get_resource_path(), assembly_name, get_setting("application/config/name"))) {
 		// If there is a csproj file, add the C# feature if it doesn't already exist.
 		if (!project_features.has("C#")) {
 			project_features.append("C#");
 		}
 	} else {
+		// A `.csproj` of another name leaves the tag as it is: it can be a tool beside the game, or the game got renamed.
+		bool has_other_project_file = false;
+		const Ref<DirAccess> dir = DirAccess::open(get_resource_path());
+		if (dir.is_valid()) {
+			for (const String &file : dir->get_files()) {
+				has_other_project_file = has_other_project_file || file.has_extension("csproj");
+			}
+		}
 		// If there isn't a csproj file, remove the C# feature if it exists.
-		if (project_features.has("C#")) {
+		if (!has_other_project_file && project_features.has("C#")) {
 			project_features.remove_at(project_features.find("C#"));
 		}
 	}

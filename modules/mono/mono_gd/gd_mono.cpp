@@ -44,6 +44,8 @@
 #ifdef TOOLS_ENABLED
 #include "../editor/hostfxr_resolver.h"
 #include "../editor/semver.h"
+
+#include "editor/export/editor_export_platform.h"
 #endif
 
 #include "core/config/engine.h"
@@ -111,6 +113,10 @@ const char_t *get_data(const HostFxrCharString &p_char_str) {
 
 #ifdef TOOLS_ENABLED
 bool try_get_dotnet_root_from_command_line(String &r_dotnet_root) {
+	if (Path::find_executable("dotnet").is_empty()) {
+		return false; // Starting a program that does not exist prints an error.
+	}
+
 	String pipe;
 	List<String> args;
 	args.push_back("--list-sdks");
@@ -163,25 +169,40 @@ bool try_get_dotnet_root_from_command_line(String &r_dotnet_root) {
 }
 #endif
 
+#ifdef TOOLS_ENABLED
+// Truely (#3294): a .NET that only runs programs counts as missing, because the SDK builds the C# scripts.
+bool has_dotnet_sdk(const String &p_dotnet_root) {
+	constexpr int MIN_VERSION = 10;
+	const String sdk_dir = p_dotnet_root.path_join("sdk");
+	if (!DirAccess::exists(sdk_dir)) {
+		return false;
+	}
+	for (const String &version : DirAccess::get_directories_at(sdk_dir)) {
+		if (version.get_slicec('.', 0).to_int() >= MIN_VERSION && FileAccess::exists(sdk_dir.path_join(version).path_join("dotnet.dll"))) {
+			return true;
+		}
+	}
+	return false;
+}
+#endif
+
 String find_hostfxr() {
 #ifdef TOOLS_ENABLED
 	String dotnet_root;
 	String fxr_path;
-	if (godotsharp::hostfxr_resolver::try_get_path(dotnet_root, fxr_path)) {
+	if (godotsharp::hostfxr_resolver::try_get_path(dotnet_root, fxr_path) && has_dotnet_sdk(dotnet_root)) {
 		return fxr_path;
 	}
 
 	// hostfxr_resolver doesn't look for dotnet in `PATH`. If it fails, we try to use the dotnet
 	// executable in `PATH` to find the `dotnet_root` and get the `hostfxr_path` from there.
-	if (try_get_dotnet_root_from_command_line(dotnet_root)) {
-		if (godotsharp::hostfxr_resolver::try_get_path_from_dotnet_root(dotnet_root, fxr_path)) {
+	// Truely (#3294): runtime and SDK can lie in two folders, for example with a 32-bit editor on 64-bit Windows.
+	// The runtime found above fits the architecture of the editor, so it stays.
+	if (try_get_dotnet_root_from_command_line(dotnet_root) && has_dotnet_sdk(dotnet_root)) {
+		if (!fxr_path.is_empty() || godotsharp::hostfxr_resolver::try_get_path_from_dotnet_root(dotnet_root, fxr_path)) {
 			return fxr_path;
 		}
 	}
-
-	ERR_PRINT(String() + ".NET: One of the dependent libraries is missing. " +
-			"Typically when the `hostfxr`, `hostpolicy` or `coreclr` dynamic " +
-			"libraries are not present in the expected locations.");
 
 	return String();
 #else
@@ -366,8 +387,10 @@ load_assembly_and_get_function_pointer_fn initialize_hostfxr_for_config(const ch
 	hostfxr_handle cxt = nullptr;
 	int rc = hostfxr_initialize_for_runtime_config(p_config_path, nullptr, &cxt);
 	if (rc != 0 || cxt == nullptr) {
+		// Mostly .NET is too old, which counts as missing.
 		hostfxr_close(cxt);
-		ERR_FAIL_V_MSG(nullptr, "hostfxr_initialize_for_runtime_config failed with code: " + itos(rc));
+		print_verbose(".NET: hostfxr_initialize_for_runtime_config failed with code: " + itos(rc));
+		return nullptr;
 	}
 
 	void *load_assembly_and_get_function_pointer = nullptr;
@@ -442,9 +465,7 @@ godot_plugins_initialize_fn initialize_hostfxr_and_godot_plugins(bool &r_runtime
 			initialize_hostfxr_for_config(get_data(config_path));
 
 	if (load_assembly_and_get_function_pointer == nullptr) {
-		// Show a message box to the user to make the problem explicit (and explain a potential crash).
-		OS::get_singleton()->alert(TTR("Unable to load .NET runtime, no compatible version was found.\nAttempting to create/edit a project will lead to a crash.\n\nPlease install the .NET SDK 10.0 or later from https://get.dot.net and restart Godot."), TTR("Failed to load .NET runtime"));
-		ERR_FAIL_V_MSG(nullptr, ".NET: Failed to load compatible .NET runtime");
+		return nullptr;
 	}
 
 	r_runtime_initialized = true;
@@ -612,12 +633,18 @@ godot_plugins_initialize_fn initialize_coreclr_and_godot_plugins(bool &r_runtime
 
 bool GDMono::should_initialize() {
 #ifdef TOOLS_ENABLED
-	// The editor always needs to initialize the .NET module for now.
-	return true;
+	// Truely (#3294): without a C# project file C# sleeps, and the project manager never needs it.
+	return !Engine::get_singleton()->is_project_manager_hint() && EditorExportPlatform::is_csharp_project();
 #else
 	return OS::get_singleton()->has_feature("dotnet");
 #endif
 }
+
+#ifdef TOOLS_ENABLED
+bool GDMono::is_dotnet_sdk_found() {
+	return !find_hostfxr().is_empty();
+}
+#endif
 
 static bool _on_core_api_assembly_loaded() {
 	if (!GDMonoCache::godot_api_cache_updated) {
@@ -638,6 +665,7 @@ static bool _on_core_api_assembly_loaded() {
 
 void GDMono::initialize() {
 	print_verbose(".NET: Initializing module...");
+	initialize_tried = true;
 
 	_init_godot_api_hashes();
 
@@ -646,13 +674,24 @@ void GDMono::initialize() {
 #if !defined(APPLE_EMBEDDED_ENABLED)
 	// Check that the .NET assemblies directory exists before trying to use it.
 	if (!DirAccess::exists(GodotSharpDirs::get_api_assemblies_dir())) {
+#ifdef TOOLS_ENABLED
+		print_verbose(".NET: C# does not run, the folder of the assemblies is missing: " + GodotSharpDirs::get_api_assemblies_dir());
+		return;
+#else
 		OS::get_singleton()->alert(vformat(RTR("Unable to find the .NET assemblies directory.\nMake sure the '%s' directory exists and contains the .NET assemblies."), GodotSharpDirs::get_api_assemblies_dir()), RTR(".NET assemblies not found"));
 		ERR_FAIL_MSG(".NET: Assemblies not found");
+#endif
 	}
 #endif
 
 	if (load_hostfxr(hostfxr_dll_handle)) {
 		godot_plugins_initialize = initialize_hostfxr_and_godot_plugins(runtime_initialized);
+#ifdef TOOLS_ENABLED
+		if (!runtime_initialized) {
+			print_verbose(".NET: C# does not run, no .NET SDK 10.0 or later was found.");
+			return;
+		}
+#endif
 		ERR_FAIL_NULL(godot_plugins_initialize);
 	} else {
 #if !defined(TOOLS_ENABLED)
@@ -670,10 +709,8 @@ void GDMono::initialize() {
 			ERR_FAIL_MSG(".NET: Failed to load hostfxr");
 		}
 #else
-
-		// Show a message box to the user to make the problem explicit (and explain a potential crash).
-		OS::get_singleton()->alert(TTR("Unable to load .NET runtime, specifically hostfxr.\nAttempting to create/edit a project will lead to a crash.\n\nPlease install the .NET SDK 10.0 or later from https://get.dot.net and restart Godot."), TTR("Failed to load .NET runtime"));
-		ERR_FAIL_MSG(".NET: Failed to load hostfxr");
+		print_verbose(".NET: C# does not run, the .NET SDK 10.0 or later was not found.");
+		return;
 #endif
 	}
 
@@ -705,6 +742,9 @@ void GDMono::initialize() {
 #endif
 
 	GDMonoCache::update_godot_api_cache(managed_callbacks);
+	if (!GDMonoCache::godot_api_cache_updated) {
+		return; // The C# files belong to another engine. An error names the missing function.
+	}
 
 	print_verbose(".NET: GodotPlugins initialized");
 

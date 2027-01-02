@@ -36,7 +36,9 @@
 
 #ifdef TOOLS_ENABLED
 static bool _create_project_solution_if_needed() {
-	CRASH_COND(CSharpLanguage::get_singleton()->get_godotsharp_editor() == nullptr);
+	if (CSharpLanguage::get_singleton()->get_godotsharp_editor() == nullptr) {
+		return true; // C# does not run: the file is saved as text, and no C# project is made.
+	}
 	return CSharpLanguage::get_singleton()->get_godotsharp_editor()->call("CreateProjectSolutionIfNeeded");
 }
 #endif

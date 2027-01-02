@@ -336,6 +336,7 @@ public:
 	bool is_abstract() const override {
 		return type_info.is_abstract;
 	}
+	bool is_language_running() const override;
 
 	bool inherits_script(const Ref<Script> &p_script) const override;
 
@@ -537,6 +538,21 @@ public:
 	_FORCE_INLINE_ static CSharpLanguage *get_singleton() {
 		return singleton;
 	}
+
+#ifdef TOOLS_ENABLED
+	// Truely (#3294): does C# run in this project, and if not, why? The export, Play and the questions all ask here.
+	enum class ProjectState {
+		NO_PROJECT_FILE,
+		OTHER_PROJECT_FILE, // C# files, and a `.csproj` under another name.
+		NOT_STARTED, // The project file came after the start of the editor.
+		ENGINE_FILES_MISSING,
+		DOTNET_MISSING,
+		RUNNING,
+	};
+	static ProjectState get_project_state(String *r_other_project_file = nullptr);
+	// Is it a C# file of the project? What a build left in `bin` and `obj` does not count.
+	static bool is_project_script(const String &p_path);
+#endif
 
 #ifdef TOOLS_ENABLED
 	_FORCE_INLINE_ EditorPlugin *get_godotsharp_editor() const {

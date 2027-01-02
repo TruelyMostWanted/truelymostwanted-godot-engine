@@ -67,6 +67,13 @@
 #include "scene/resources/packed_scene.h"
 #include "scene/resources/texture.h"
 
+#include "modules/modules_enabled.gen.h" // IWYU pragma: keep. For mono.
+
+#ifdef MODULE_MONO_ENABLED
+#include "modules/mono/csharp_script.h"
+#include "modules/mono/utils/path_utils.h"
+#endif
+
 class EditorExportSaveProxy {
 	HashSet<String> saved_paths;
 	EditorExportPlatform::SaveFileFunction save_func;
@@ -225,6 +232,61 @@ bool EditorExportPlatform::fill_log_messages(RichTextLabel *p_log, Error p_err) 
 	p_log->add_newline();
 
 	return has_messages;
+}
+
+bool EditorExportPlatform::is_csharp_project() {
+	// Without C# in the editor nobody defines the setting.
+	const ProjectSettings *settings = ProjectSettings::get_singleton();
+	const String assembly_name = settings->has_setting("dotnet/project/assembly_name") ? settings->get_setting_with_override("dotnet/project/assembly_name") : Variant(String());
+	return ProjectSettings::has_csharp_project("res://", assembly_name, GLOBAL_GET("application/config/name"));
+}
+
+String EditorExportPlatform::get_csharp_error() {
+#ifdef MODULE_MONO_ENABLED
+	// Not the feature "dotnet": its answer comes from C#, and a sleeping C# would say no. The game would have no code.
+	String other_file;
+	switch (CSharpLanguage::get_project_state(&other_file)) {
+		case CSharpLanguage::ProjectState::OTHER_PROJECT_FILE:
+			return vformat(TTR("This project looks for %s, but found %s."), Path::get_csharp_project_name() + ".csproj", other_file);
+		case CSharpLanguage::ProjectState::NOT_STARTED:
+			return TTR("This project uses C# now. Restart the editor, then export it.");
+		case CSharpLanguage::ProjectState::ENGINE_FILES_MISSING:
+			return TTR("This project uses C#, but the folder GodotSharp was not found beside the editor. Unpack the whole download again.");
+		case CSharpLanguage::ProjectState::DOTNET_MISSING:
+			return TTR("This project uses C#, but the .NET SDK 10.0 or later was not found on this computer.");
+		case CSharpLanguage::ProjectState::NO_PROJECT_FILE:
+		case CSharpLanguage::ProjectState::RUNNING:
+			break;
+	}
+#endif
+	return String();
+}
+
+String EditorExportPlatform::take_out_csharp_files(HashSet<String> &r_paths) {
+#ifdef MODULE_MONO_ENABLED
+	if (is_csharp_project()) {
+		return String();
+	}
+	PackedStringArray names;
+	const HashSet<String> paths(r_paths);
+	for (const String &path : paths) {
+		if (path.has_extension("cs")) {
+			r_paths.erase(path);
+			if (CSharpLanguage::is_project_script(path)) {
+				names.push_back(path.trim_prefix("res://"));
+			}
+		}
+	}
+	constexpr int MAX_NAMES = 10;
+	const int more = names.size() - MAX_NAMES;
+	if (more <= 0) {
+		return String(", ").join(names);
+	}
+	names.resize(MAX_NAMES);
+	return String(", ").join(names) + vformat(TTR(" and %d more"), more);
+#else
+	return String();
+#endif
 }
 
 Error EditorExportPlatform::_extract_android_assets(const String &p_bundle_path, String &r_pck_path, String &r_temp_dir) {
@@ -1383,6 +1445,21 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 	// Ignore import files, since these are automatically added to the jar later with the resources
 	_edit_filter_list(paths, String("*.import"), true);
 
+	// Each export comes through here, also one of only the pack. Never a game without its C# code.
+	String csharp_error = get_csharp_error();
+	if (csharp_error.is_empty()) {
+		const String files = take_out_csharp_files(paths);
+		if (!files.is_empty() && GLOBAL_GET("dotnet/project/leave_out_csharp_files")) {
+			add_message(EXPORT_MESSAGE_WARNING, TTR("C#"), vformat(TTR("These C# files are left out: %s"), files));
+		} else if (!files.is_empty()) {
+			csharp_error = vformat(TTR("This project has C# files, but C# is not set up yet: %s"), files);
+		}
+	}
+	if (!csharp_error.is_empty()) {
+		add_message(EXPORT_MESSAGE_ERROR, TTR("C#"), csharp_error);
+		return ERR_UNCONFIGURED;
+	}
+
 	EditorExportSaveProxy save_proxy(p_save_func, p_remove_func != nullptr);
 
 	Error err = OK;
@@ -2538,6 +2615,12 @@ Vector<String> EditorExportPlatform::gen_export_flags(BitField<EditorExportPlatf
 }
 
 bool EditorExportPlatform::can_export(const Ref<EditorExportPreset> &p_preset, String &r_error, bool &r_missing_templates, bool p_debug) const {
+	const String csharp_error = get_csharp_error();
+	if (!csharp_error.is_empty()) {
+		r_error += csharp_error + "\n";
+		return false;
+	}
+
 	bool valid = true;
 
 	String templates_error;

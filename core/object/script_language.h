@@ -184,6 +184,9 @@ public:
 	virtual bool is_tool() const = 0;
 	virtual bool is_script_valid() const = 0;
 	virtual bool is_abstract() const = 0;
+	// Truely (#3294): false while the language sleeps or its runtime is missing. Then nothing is known about the class
+	// of the script: what was saved has to be kept as it is, and it is no error of the script.
+	virtual bool is_language_running() const { return true; }
 
 	virtual ScriptLanguage *get_language() const = 0;
 

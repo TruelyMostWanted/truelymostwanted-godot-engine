@@ -30,6 +30,8 @@
 
 #pragma once
 
+#include "core/io/config_file.h"
+#include "core/templates/local_vector.h"
 #include "editor/export/editor_export_platform.h"
 #include "editor/export/editor_export_plugin.h"
 
@@ -42,6 +44,16 @@ class EditorExport : public Node {
 	Vector<Ref<EditorExportPreset>> export_presets;
 	Vector<Ref<EditorExportPlugin>> export_plugins;
 	HashMap<Ref<EditorExportPlatform>, Ref<EditorExportPreset>> runnable_presets;
+
+	// Truely (#3294): a preset whose platform nobody knows, for example because it comes from a C# addon and C# does
+	// not run. It is written back at its place, as it was.
+	struct UnknownPreset {
+		int index = 0;
+		bool runnable = false;
+		Ref<ConfigFile> config;
+		Ref<ConfigFile> credentials;
+	};
+	LocalVector<UnknownPreset> unknown_presets;
 
 	static inline const String RUNNABLE_SECTION_NAME = "runnable_presets";
 
@@ -56,6 +68,7 @@ class EditorExport : public Node {
 	static EditorExport *singleton;
 
 	void _save();
+	static void _copy_preset(const Ref<ConfigFile> &p_from, int p_from_index, const Ref<ConfigFile> &p_to, int p_to_index);
 
 protected:
 	friend class EditorExportPreset;

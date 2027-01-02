@@ -30,6 +30,7 @@
 
 #include "variant_parser.h"
 
+#include "core/config/engine.h"
 #include "core/crypto/crypto_core.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_uid.h"
@@ -675,6 +676,21 @@ Error VariantParser::_parse_byte_array(Stream *p_stream, Vector<uint8_t> &r_cons
 	return OK;
 }
 
+// The class name of a typed array or dictionary with objects of this script. Empty: it gets no type.
+static StringName _get_container_class_name(const Ref<Script> &p_script) {
+	if (p_script.is_null()) {
+		return StringName();
+	}
+	if (p_script->is_script_valid()) {
+		return p_script->get_instance_base_type();
+	}
+	// Truely (#3294): C# does not run, so its class is not known. The type is kept, or saving would remove it from the file.
+	if (!p_script->is_language_running() && Engine::get_singleton()->is_editor_hint()) {
+		return SNAME("Object");
+	}
+	return StringName();
+}
+
 Error VariantParser::parse_value(Token &r_token, Variant &r_value, Stream *p_stream, int &r_line, String &r_err_str, ResourceParser *p_res_parser) {
 	if (r_token.type == TK_CURLY_BRACKET_OPEN) {
 		Dictionary d;
@@ -1195,9 +1211,10 @@ Error VariantParser::parse_value(Token &r_token, Variant &r_value, Stream *p_str
 					}
 				} else {
 					Ref<Script> script = resource;
-					if (script.is_valid() && script->is_script_valid()) {
+					const StringName script_class_name = _get_container_class_name(script);
+					if (!script_class_name.is_empty()) {
 						key_type = Variant::OBJECT;
-						key_class_name = script->get_instance_base_type();
+						key_class_name = script_class_name;
 						key_script = script;
 					}
 				}
@@ -1241,9 +1258,10 @@ Error VariantParser::parse_value(Token &r_token, Variant &r_value, Stream *p_str
 					}
 				} else {
 					Ref<Script> script = resource;
-					if (script.is_valid() && script->is_script_valid()) {
+					const StringName script_class_name = _get_container_class_name(script);
+					if (!script_class_name.is_empty()) {
 						value_type = Variant::OBJECT;
-						value_class_name = script->get_instance_base_type();
+						value_class_name = script_class_name;
 						value_script = script;
 					}
 				}
@@ -1331,8 +1349,9 @@ Error VariantParser::parse_value(Token &r_token, Variant &r_value, Stream *p_str
 					}
 				} else {
 					Ref<Script> script = resource;
-					if (script.is_valid() && script->is_script_valid()) {
-						array.set_typed(Variant::OBJECT, script->get_instance_base_type(), script);
+					const StringName script_class_name = _get_container_class_name(script);
+					if (!script_class_name.is_empty()) {
+						array.set_typed(Variant::OBJECT, script_class_name, script);
 					}
 				}
 			} else if (ClassDB::class_exists(r_token.value)) {
