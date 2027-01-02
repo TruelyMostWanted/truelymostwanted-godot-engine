@@ -85,7 +85,7 @@ void ResourceLocalizationServer::_resolve_contexts(ResourceData *p_data, const D
 			}
 		}
 		if (!p_data->context_rows.is_empty()) {
-			for (uint32_t row = table->keys.size(); row-- > 0;) {
+			for (uint32_t row = 0; row < table->keys.size(); row++) {
 				LocalVector<uint32_t> *rows = p_data->context_rows.getptr(table->keys[row].key);
 				if (rows) {
 					rows->push_back(row);
@@ -114,27 +114,39 @@ LocalVector<uint32_t> ResourceLocalizationServer::_get_rows(const ResourceData *
 
 uint32_t ResourceLocalizationServer::_get_leading_row(const KeyTable *p_keys, const LocalVector<uint32_t> &p_rows) {
 	for (uint32_t layer = p_keys->layers.size(); layer-- > 0;) {
+		uint32_t leading = p_rows[0];
+		int32_t last = -1;
 		for (const uint32_t row : p_rows) {
-			if (p_keys->get_catalog_row(layer, row) >= 0) {
-				return row;
+			const int32_t catalog_row = p_keys->get_catalog_row(layer, row);
+			if (catalog_row > last) {
+				last = catalog_row;
+				leading = row;
 			}
+		}
+		if (last >= 0) {
+			return leading;
 		}
 	}
 	return p_rows[0]; // Only removed catalogs had the path.
 }
 
-// The order of _read_row(), over several rows: the locale first, then the layer, then the row added last.
+// The order of _read_row(), over several rows: the locale first, then the layer, then the key added last to its catalog.
+// The catalog row says which one that is: the rows of the table keep the order in which the server first saw the keys.
 String ResourceLocalizationServer::_read_path(const KeyTable *p_keys, const PackedStringArray &p_chain, const LocalVector<uint32_t> &p_rows, const String &p_path) {
 	String localized;
 	for (const String &locale : p_chain) {
 		for (uint32_t layer = p_keys->layers.size(); layer-- > 0;) {
 			const LocalizationCatalog *catalog = p_keys->layers[layer].ptr();
 			const int column = catalog->find_locale(locale);
+			int32_t last = -1; // read_cell() only writes `localized` if the cell has a file.
 			for (const uint32_t row : p_rows) {
 				const int32_t catalog_row = p_keys->get_catalog_row(layer, row);
-				if (catalog_row >= 0 && catalog->read_cell(column, catalog_row, localized)) {
-					return localized;
+				if (catalog_row > last && catalog->read_cell(column, catalog_row, localized)) {
+					last = catalog_row;
 				}
+			}
+			if (last >= 0) {
+				return localized;
 			}
 		}
 	}
@@ -282,14 +294,18 @@ TypedDictionary<String, String> ResourceLocalizationServer::get_localized_paths(
 		const LocalizationCatalog *catalog = table->layers[layer].ptr();
 		const PackedStringArray locales = catalog->get_locales();
 		String localized;
-		for (uint32_t i = rows.size(); i-- > 0;) {
-			const int32_t catalog_row = table->get_catalog_row(layer, rows[i]);
-			if (catalog_row < 0) {
-				continue;
+		LocalVector<int32_t> catalog_rows;
+		for (const uint32_t row : rows) {
+			const int32_t catalog_row = table->get_catalog_row(layer, row);
+			if (catalog_row >= 0) {
+				catalog_rows.push_back(catalog_row);
 			}
+		}
+		catalog_rows.sort(); // The key added last to the catalog comes last.
+		for (const int32_t catalog_row : catalog_rows) {
 			for (int column = 0; column < locales.size(); column++) {
 				if (catalog->read_cell(column, catalog_row, localized)) {
-					paths[locales[column]] = localized; // A later layer overrides, then a row added later.
+					paths[locales[column]] = localized; // A later layer overrides, then a key added later.
 				}
 			}
 		}

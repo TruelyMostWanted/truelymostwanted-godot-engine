@@ -180,6 +180,18 @@ TEST_CASE("[ResourceLocalizationServer] Several contexts of a path give one file
 	server->remove_catalog(game);
 	CHECK(server->get_localized_path(path) == path);
 	CHECK_FALSE(server->has_localization(path));
+
+	// Inside a catalog the key added last wins, also when the server saw the other key later.
+	server->add_catalog(game);
+	Ref<ResourceLocalizationCatalog> late;
+	late.instantiate();
+	late->set_entry(path, entry, "menu");
+	late->set_localized_path(path, "de", "res://contexts_late_de.png");
+	server->add_catalog(late, 10);
+	CHECK(server->get_localized_path(path) == "res://contexts_late_de.png");
+	CHECK(String(server->get_localized_paths(path)["de"]) == "res://contexts_late_de.png");
+	TranslationServer::get_singleton()->set_locale("en");
+	CHECK(server->get_localized_path(path, "de") == "res://contexts_late_de.png");
 }
 
 TEST_CASE("[ResourceLocalizationServer] Channels by type and a channel change") {
