@@ -308,5 +308,8 @@ public:
 	void set_vehicle_data(const Ref<VehicleData> &p_vehicle_data);
 	Ref<VehicleData> get_vehicle_data() const;
 
+	Ref<VehicleData> create_vehicle_data() const;
+	Ref<VehicleWheelData> create_wheel_data(bool p_front) const; // C++ only. Null without such a wheel.
+
 	VehicleBody3D();
 };

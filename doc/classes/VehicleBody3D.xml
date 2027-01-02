@@ -14,6 +14,15 @@
 		<link title="Troubleshooting physics issues">$DOCS_URL/tutorials/physics/troubleshooting_physics_issues.html</link>
 		<link title="3D Truck Town Demo">https://store.godotengine.org/asset/godot-foundation/truck-town-demo/</link>
 	</tutorials>
+	<methods>
+		<method name="create_vehicle_data" qualifiers="const">
+			<return type="VehicleData" />
+			<description>
+				Returns new data with the values the wheels use now. It is not assigned to [member vehicle_data]. If the wheels differ, the first one in front and the first one at the rear count, and [member VehicleData.rear_wheels] is only filled when these two differ. A wheel with [member VehicleWheel3D.wheel_data] only counts when there is no other one on its side.
+				Without a wheel, the data hold the defaults of [VehicleWheelData].
+			</description>
+		</method>
+	</methods>
 	<members>
 		<member name="brake" type="float" setter="set_brake" getter="get_brake" default="0.0">
 			Slows down the vehicle by applying a braking force. The vehicle is only slowed down if the wheels are in contact with a surface. The force you need to apply to adequately slow down your vehicle depends on the [member RigidBody3D.mass] of the vehicle. For a vehicle with a mass set to 1000, try a value in the 25 - 30 range for hard braking.

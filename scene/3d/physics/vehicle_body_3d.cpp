@@ -646,6 +646,43 @@ Ref<VehicleData> VehicleBody3D::get_vehicle_data() const {
 	return vehicle_data;
 }
 
+// The first wheel of this side counts. One with a set of its own only when there is no other: a flat is no tuning.
+Ref<VehicleWheelData> VehicleBody3D::create_wheel_data(bool p_front) const {
+	const Vector<VehicleWheel3D *> child_wheels = _get_child_wheels();
+	const VehicleWheel3D *first = nullptr;
+	for (const VehicleWheel3D *wheel : child_wheels) {
+		const bool is_front = wheel->body || wheel->wheel_axle != VehicleWheel3D::AXLE_AUTO ? wheel->_is_at_front() : _is_place_in_front(child_wheels, wheel);
+		if (is_front == p_front && (!first || (first->wheel_data.is_valid() && wheel->wheel_data.is_null()))) {
+			first = wheel;
+		}
+	}
+	Ref<VehicleWheelData> new_data;
+	if (first) {
+		new_data.instantiate();
+		new_data->set_values(first->get_used_values());
+	}
+	return new_data;
+}
+
+Ref<VehicleData> VehicleBody3D::create_vehicle_data() const {
+	Ref<VehicleWheelData> front = create_wheel_data(true);
+	const Ref<VehicleWheelData> rear = create_wheel_data(false);
+	const bool is_rear_different = front.is_valid() && rear.is_valid() && front->get_values() != rear->get_values();
+	if (front.is_null()) {
+		front = rear;
+	}
+	if (front.is_null()) {
+		front.instantiate(); // A car without wheels.
+	}
+	Ref<VehicleData> new_data;
+	new_data.instantiate();
+	new_data->set_wheels(front);
+	if (is_rear_different) {
+		new_data->set_rear_wheels(rear);
+	}
+	return new_data;
+}
+
 void VehicleBody3D::_update_wheel_transform(VehicleWheel3D &wheel, PhysicsDirectBodyState3D *s) {
 	wheel.m_raycastInfo.m_isInContact = false;
 
@@ -1309,6 +1346,8 @@ void VehicleBody3D::_bind_methods() {
 
 	ClassDB::bind_method(D_METHOD("set_vehicle_data", "vehicle_data"), &VehicleBody3D::set_vehicle_data);
 	ClassDB::bind_method(D_METHOD("get_vehicle_data"), &VehicleBody3D::get_vehicle_data);
+
+	ClassDB::bind_method(D_METHOD("create_vehicle_data"), &VehicleBody3D::create_vehicle_data);
 
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "vehicle_data", PROPERTY_HINT_RESOURCE_TYPE, VehicleData::get_class_static()), "set_vehicle_data", "get_vehicle_data");
 	ADD_GROUP("Motion", "");
