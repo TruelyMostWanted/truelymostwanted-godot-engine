@@ -59,12 +59,11 @@ Vector<VehicleWheel3D *> EditorInspectorPluginVehicleBody3D::_get_wheels(Object 
 }
 
 String EditorInspectorPluginVehicleBody3D::_get_used_set_text(const VehicleWheel3D *p_wheel) {
-	const Ref<VehicleWheelData> used = p_wheel->get_used_wheel_data();
-	if (used == p_wheel->get_wheel_data()) {
-		return TTR("This wheel drives with its own set, Wheel Data. Change the values there.");
+	const VehicleWheel3D::DataSource source = p_wheel->get_data_source();
+	if (source == VehicleWheel3D::DATA_SOURCE_WHEEL) {
+		return TTR("This wheel drives with its own set, Wheel > Data. Change the values there.");
 	}
-	const VehicleBody3D *vehicle = Object::cast_to<VehicleBody3D>(p_wheel->get_parent());
-	if (vehicle && vehicle->get_vehicle_data().is_valid() && used == vehicle->get_vehicle_data()->get_rear_wheels()) {
+	if (source == VehicleWheel3D::DATA_SOURCE_VEHICLE_REAR) {
 		return TTR("This wheel drives with the rear set of the vehicle, Vehicle Data > Rear Wheels. Change the values there.");
 	}
 	return TTR("This wheel drives with the set for all wheels of the vehicle, Vehicle Data > Wheels. Change the values there.");

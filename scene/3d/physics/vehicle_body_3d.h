@@ -49,6 +49,14 @@ public:
 		AXLE_REAR,
 	};
 
+	// Where the set comes from that counts. C++ only.
+	enum DataSource {
+		DATA_SOURCE_NONE,
+		DATA_SOURCE_WHEEL,
+		DATA_SOURCE_VEHICLE_REAR,
+		DATA_SOURCE_VEHICLE,
+	};
+
 private:
 	// truely-godot-engine (#3337): the values of this node. The `m_` fields below hold what the wheel drives with:
 	// these, or those of the set that counts. So the simulation does not know where they come from.
@@ -56,11 +64,13 @@ private:
 	Ref<VehicleWheelData> wheel_data;
 	Ref<VehicleWheelData> used_wheel_data;
 	Axle wheel_axle = AXLE_AUTO;
+	DataSource used_source = DATA_SOURCE_NONE;
 	bool is_place_in_front = true;
+	bool is_place_known = false; // Stays when the whole car leaves the tree, so that a wheel keeps its side.
 
 	VehicleWheelData::Values _get_driven_values() const;
 	bool _is_at_front() const;
-	Ref<VehicleWheelData> _find_used_wheel_data() const;
+	Ref<VehicleWheelData> _get_data_of(DataSource p_source) const;
 	bool _update_used_wheel_data();
 	bool _update_values();
 	void _update_parent_wheels();
@@ -221,6 +231,7 @@ public:
 	Ref<VehicleWheelData> get_wheel_data() const;
 
 	Ref<VehicleWheelData> get_used_wheel_data() const;
+	DataSource get_data_source() const; // C++ only.
 	VehicleWheelData::Values get_used_values() const; // C++ only.
 
 	PackedStringArray get_configuration_warnings() const override;
@@ -241,7 +252,7 @@ class VehicleBody3D : public RigidBody3D {
 
 	Vector<VehicleWheel3D *> _get_child_wheels() const;
 	static bool _is_place_in_front(const Vector<VehicleWheel3D *> &p_wheels, const VehicleWheel3D *p_wheel);
-	void _update_places();
+	void _update_places(const Vector<VehicleWheel3D *> &p_wheels);
 	void _update_used_wheel_data();
 	void _vehicle_data_changed();
 

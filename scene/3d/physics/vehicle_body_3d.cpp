@@ -131,7 +131,11 @@ void VehicleWheel3D::_notification(int p_what) {
 			m_wheelDirectionCS = -get_transform().basis.get_column(Vector3::AXIS_Y).normalized();
 			m_wheelAxleCS = get_transform().basis.get_column(Vector3::AXIS_X).normalized();
 
-			cb->_update_places();
+			if (is_place_known) { // The car comes back, no wheel was added.
+				cb->_update_used_wheel_data();
+			} else {
+				cb->_update_places(cb->_get_child_wheels());
+			}
 #ifdef TOOLS_ENABLED
 			if (Engine::get_singleton()->is_editor_hint()) {
 				set_notify_local_transform(true); // A wheel the user moves may change its axle.
@@ -146,22 +150,24 @@ void VehicleWheel3D::_notification(int p_what) {
 			}
 			cb->wheels.erase(this);
 			body = nullptr;
-
-			used_wheel_data.unref();
-			_update_values();
 #ifdef TOOLS_ENABLED
 			// A lost wheel changes no other one in the game. The editor shows what the saved scene will do.
 			if (Engine::get_singleton()->is_editor_hint()) {
-				cb->_update_places();
+				cb->_update_places(cb->wheels);
 			}
 #endif // TOOLS_ENABLED
+		} break;
+
+		case NOTIFICATION_UNPARENTED: { // Not sent when the whole car leaves.
+			is_place_known = false;
+			used_wheel_data.unref();
 		} break;
 
 #ifdef TOOLS_ENABLED
 		case NOTIFICATION_LOCAL_TRANSFORM_CHANGED: {
 			if (body && Engine::get_singleton()->is_editor_hint()) {
 				m_chassisConnectionPointCS = get_transform().origin;
-				body->_update_places();
+				body->_update_places(body->wheels);
 			}
 		} break;
 #endif // TOOLS_ENABLED
@@ -192,36 +198,62 @@ VehicleWheelData::Values VehicleWheel3D::_get_driven_values() const {
 }
 
 bool VehicleWheel3D::_is_at_front() const {
-	return wheel_axle == AXLE_FRONT || (wheel_axle == AXLE_AUTO && is_place_in_front);
+	if (wheel_axle != AXLE_AUTO) {
+		return wheel_axle == AXLE_FRONT;
+	}
+	const VehicleBody3D *vehicle = Object::cast_to<VehicleBody3D>(get_parent());
+	if (body || !vehicle) {
+		return is_place_in_front;
+	}
+	// Out of the tree: what will count in it. One new wheel decides the sides of all anew.
+	const Vector<VehicleWheel3D *> child_wheels = vehicle->_get_child_wheels();
+	for (const VehicleWheel3D *wheel : child_wheels) {
+		if (!wheel->is_place_known) {
+			return VehicleBody3D::_is_place_in_front(child_wheels, this);
+		}
+	}
+	return is_place_in_front;
 }
 
 // The first one there counts, always as a whole.
-Ref<VehicleWheelData> VehicleWheel3D::_find_used_wheel_data() const {
+VehicleWheel3D::DataSource VehicleWheel3D::get_data_source() const {
 	if (wheel_data.is_valid()) {
-		return wheel_data;
+		return DATA_SOURCE_WHEEL;
 	}
 	const VehicleBody3D *vehicle = Object::cast_to<VehicleBody3D>(get_parent());
 	if (!vehicle || vehicle->vehicle_data.is_null()) {
-		return Ref<VehicleWheelData>();
+		return DATA_SOURCE_NONE;
 	}
-	const Ref<VehicleWheelData> rear_wheels = vehicle->vehicle_data->get_rear_wheels();
-	if (rear_wheels.is_valid()) {
-		const bool is_front = body || wheel_axle != AXLE_AUTO ? _is_at_front() : VehicleBody3D::_is_place_in_front(vehicle->_get_child_wheels(), this);
-		if (!is_front) {
-			return rear_wheels;
-		}
+	if (vehicle->vehicle_data->get_rear_wheels().is_valid() && !_is_at_front()) {
+		return DATA_SOURCE_VEHICLE_REAR;
 	}
-	return vehicle->vehicle_data->get_wheels();
+	return vehicle->vehicle_data->get_wheels().is_valid() ? DATA_SOURCE_VEHICLE : DATA_SOURCE_NONE;
+}
+
+Ref<VehicleWheelData> VehicleWheel3D::_get_data_of(DataSource p_source) const {
+	switch (p_source) {
+		case DATA_SOURCE_WHEEL:
+			return wheel_data;
+		case DATA_SOURCE_VEHICLE_REAR:
+			return Object::cast_to<VehicleBody3D>(get_parent())->vehicle_data->get_rear_wheels();
+		case DATA_SOURCE_VEHICLE:
+			return Object::cast_to<VehicleBody3D>(get_parent())->vehicle_data->get_wheels();
+		case DATA_SOURCE_NONE:
+			break;
+	}
+	return Ref<VehicleWheelData>();
 }
 
 // Returns whether the wheel drives with other values now.
 bool VehicleWheel3D::_update_used_wheel_data() {
-	const Ref<VehicleWheelData> new_data = _find_used_wheel_data();
-	if (new_data != used_wheel_data) {
+	const DataSource new_source = get_data_source();
+	const Ref<VehicleWheelData> new_data = _get_data_of(new_source);
+	if (new_data != used_wheel_data || new_source != used_source) {
 		used_wheel_data = new_data;
+		used_source = new_source;
 #ifdef TOOLS_ENABLED
 		if (Engine::get_singleton()->is_editor_hint()) {
-			notify_property_list_changed(); // The Inspector shows the set that counts.
+			notify_property_list_changed(); // The Inspector shows the set that counts, and where it comes from.
 		}
 #endif // TOOLS_ENABLED
 	}
@@ -286,7 +318,7 @@ Ref<VehicleWheelData> VehicleWheel3D::get_wheel_data() const {
 }
 
 Ref<VehicleWheelData> VehicleWheel3D::get_used_wheel_data() const {
-	return body ? used_wheel_data : _find_used_wheel_data();
+	return body ? used_wheel_data : _get_data_of(get_data_source());
 }
 
 VehicleWheelData::Values VehicleWheel3D::get_used_values() const {
@@ -587,9 +619,11 @@ bool VehicleBody3D::_is_place_in_front(const Vector<VehicleWheel3D *> &p_wheels,
 	return get_place(p_wheel).z - (from.z + to.z) * real_t(0.5) >= wheelbase * real_t(0.1);
 }
 
-void VehicleBody3D::_update_places() {
-	for (VehicleWheel3D *wheel : wheels) {
-		wheel->is_place_in_front = _is_place_in_front(wheels, wheel);
+void VehicleBody3D::_update_places(const Vector<VehicleWheel3D *> &p_wheels) {
+	for (VehicleWheel3D *wheel : p_wheels) {
+		wheel->is_place_in_front = _is_place_in_front(p_wheels, wheel);
+		// The editor always decides anew, as the saved scene will.
+		wheel->is_place_known = !Engine::get_singleton()->is_editor_hint();
 	}
 	_update_used_wheel_data();
 }
@@ -651,8 +685,7 @@ Ref<VehicleWheelData> VehicleBody3D::create_wheel_data(bool p_front) const {
 	const Vector<VehicleWheel3D *> child_wheels = _get_child_wheels();
 	const VehicleWheel3D *first = nullptr;
 	for (const VehicleWheel3D *wheel : child_wheels) {
-		const bool is_front = wheel->body || wheel->wheel_axle != VehicleWheel3D::AXLE_AUTO ? wheel->_is_at_front() : _is_place_in_front(child_wheels, wheel);
-		if (is_front == p_front && (!first || (first->wheel_data.is_valid() && wheel->wheel_data.is_null()))) {
+		if (wheel->_is_at_front() == p_front && (!first || (first->wheel_data.is_valid() && wheel->wheel_data.is_null()))) {
 			first = wheel;
 		}
 	}
