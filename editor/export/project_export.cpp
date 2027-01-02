@@ -367,7 +367,8 @@ void ProjectExportDialog::_edit_preset(int p_index) {
 
 	_fill_resource_tree();
 
-	missing_tools->show_for(current, callable_mp(this, &ProjectExportDialog::_update_current_preset));
+	// By its name: a `callable_mp()` arrives empty in C#, which installs .NET (#3299).
+	missing_tools->show_for(current, Callable(this, "_update_current_preset"));
 
 	bool needs_templates;
 	String error;
@@ -1633,6 +1634,7 @@ void ProjectExportDialog::_bind_methods() {
 	ClassDB::bind_method("set_export_path", &ProjectExportDialog::set_export_path);
 	ClassDB::bind_method("get_export_path", &ProjectExportDialog::get_export_path);
 	ClassDB::bind_method("get_current_preset", &ProjectExportDialog::get_current_preset);
+	ClassDB::bind_method("_update_current_preset", &ProjectExportDialog::_update_current_preset);
 
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "export_path"), "set_export_path", "get_export_path");
 }
