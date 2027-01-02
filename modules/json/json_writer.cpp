@@ -30,7 +30,6 @@
 
 #include "json_writer.h"
 
-#include "core/io/dir_access.h"
 #include "core/object/class_db.h"
 #include "scene/main/load_request_data.h"
 
@@ -133,11 +132,8 @@ void JSONWriter::_abort() {
 		source->close();
 		source.unref();
 	}
-	if (opened && !text_mode && !temp_path.is_empty()) {
-		Ref<DirAccess> dir = DirAccess::create_for_path(temp_path);
-		if (dir.is_valid() && dir->file_exists(temp_path)) {
-			dir->remove(temp_path);
-		}
+	if (opened && !text_mode) {
+		FileAccess::remove_temp(temp_path);
 	}
 	opened = false;
 }
@@ -291,13 +287,12 @@ Error JSONWriter::_open(const String &p_path, const Ref<JSONOptions> &p_options,
 	path = p_path;
 	opened = true;
 	if (!text_mode) {
-		temp_path = path + ".tmp";
 		Error open_error = OK;
-		file = FileAccess::open(temp_path, FileAccess::WRITE, &open_error);
+		file = FileAccess::open_temp(path, temp_path, open_error);
 		if (file.is_null()) {
 			opened = false;
 			error = open_error == OK ? ERR_FILE_CANT_WRITE : open_error;
-			error_message = vformat("Cannot write \"%s\".", temp_path);
+			error_message = vformat("Cannot write \"%s.tmp\".", path);
 			return error;
 		}
 	}

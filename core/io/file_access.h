@@ -260,6 +260,14 @@ public:
 	// Error of a failed replace or rename onto `p_target`: `p_before`, or the cause that opening the target names.
 	static Error get_replace_error(const String &p_target, Error p_before);
 
+	// The start of a save that writes `<target>.tmp` first: opens it, after restore_temp(). On an error null, and `r_temp` is empty:
+	// what is there is not ours to remove. A save that reads the old file does that after this call.
+	static Ref<FileAccess> open_temp(const String &p_target, String &r_temp, Error &r_error);
+	// Only `p_temp` is there, not the target: it can be the last copy that a failed replace_with_temp() left. It is moved to the
+	// target, so that no save overwrites or removes it. An error if that fails. An empty one is no copy: a killed save leaves it.
+	static Error restore_temp(const String &p_temp, const String &p_target);
+	// Removes the temporary file of a save if it is there, also in `res://` with a mounted pack.
+	static void remove_temp(const String &p_temp);
 	// The end of a save that writes `p_temp` first and replaces the target only when everything was written. In two steps, so
 	// that a save can write all its files before it replaces the first one. On an error the target stays as it was, `p_temp` is removed.
 	// Closes the file. ERR_FILE_CANT_WRITE, or the cause, also if the disk does not hold the `p_written` bytes: a full disk loses the last ones silently.

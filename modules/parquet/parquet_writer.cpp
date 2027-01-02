@@ -31,7 +31,6 @@
 #include "parquet_writer.h"
 
 #include "core/io/data_mapper.h"
-#include "core/io/dir_access.h"
 #include "core/object/class_db.h"
 
 static constexpr const char *PARQUET_LAYOUT_HINT = "Name all columns in ParquetOptions.layout.";
@@ -59,7 +58,7 @@ void ParquetWriter::_discard() {
 	}
 	file.unref();
 	has_end = false;
-	DirAccess::remove_absolute(temp_path);
+	FileAccess::remove_temp(temp_path);
 }
 
 Error ParquetWriter::_add_column(const String &p_name, Variant::Type p_type, bool p_is_fixed) {
@@ -142,11 +141,10 @@ Ref<ParquetWriter> ParquetWriter::_open(const String &p_path, const Ref<ParquetO
 		return writer;
 	}
 	if (!p_memory_mode) {
-		writer->temp_path = p_path + ".tmp";
 		Error open_error = OK;
-		writer->file = FileAccess::open(writer->temp_path, FileAccess::WRITE, &open_error);
+		writer->file = FileAccess::open_temp(p_path, writer->temp_path, open_error);
 		if (writer->file.is_null()) {
-			writer->_fail(open_error == OK ? ERR_FILE_CANT_WRITE : open_error, vformat("cannot open \"%s\" for writing.", writer->temp_path));
+			writer->_fail(open_error == OK ? ERR_FILE_CANT_WRITE : open_error, vformat("cannot open \"%s.tmp\" for writing.", p_path));
 			return writer;
 		}
 	}
@@ -435,13 +433,10 @@ Error ParquetWriter::close() {
 	if (!opened || prepare_close() != OK) {
 		return error;
 	}
-	if (!memory_mode) {
-		const Ref<DirAccess> dir = DirAccess::create_for_path(path);
-		if (dir.is_null() || dir->replace_file(temp_path, path) != OK) {
-			return _fail(ERR_FILE_CANT_WRITE, vformat("cannot replace \"%s\" by \"%s\".", path, temp_path));
-		}
+	has_end = false; // After the next line the temp file is the file, removed, or kept as the last copy.
+	if (!memory_mode && FileAccess::replace_with_temp(temp_path, path) != OK) {
+		return _fail(ERR_FILE_CANT_WRITE, vformat("cannot replace \"%s\" by \"%s\".", path, temp_path));
 	}
-	has_end = false; // The temp file is the file now.
 	opened = false;
 	return OK;
 }

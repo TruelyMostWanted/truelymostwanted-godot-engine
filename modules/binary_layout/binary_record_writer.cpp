@@ -31,7 +31,6 @@
 #include "binary_record_writer.h"
 
 #include "core/config/project_settings.h"
-#include "core/io/dir_access.h"
 #include "core/object/class_db.h"
 #include "core/os/mutex.h"
 #include "scene/main/load_request_data.h"
@@ -107,11 +106,10 @@ Ref<BinaryRecordWriter> BinaryRecordWriter::open_for_request(const String &p_pat
 	if (writer->_begin(p_layout) != OK) {
 		return writer;
 	}
-	writer->temp_path = p_path + ".tmp";
 	Error open_error = OK;
-	writer->file = FileAccess::open(writer->temp_path, FileAccess::WRITE, &open_error);
+	writer->file = FileAccess::open_temp(p_path, writer->temp_path, open_error);
 	if (writer->file.is_null()) {
-		writer->_fail(open_error == OK ? ERR_FILE_CANT_WRITE : open_error, vformat("Cannot open \"%s\" for writing.", writer->temp_path));
+		writer->_fail(open_error == OK ? ERR_FILE_CANT_WRITE : open_error, vformat("Cannot open \"%s.tmp\" for writing.", p_path));
 		return writer;
 	}
 	writer->opened = true;
@@ -350,7 +348,7 @@ Error BinaryRecordWriter::write_records(const Array &p_records) {
 void BinaryRecordWriter::_discard() {
 	if (file.is_valid()) {
 		file.unref();
-		DirAccess::remove_absolute(temp_path);
+		FileAccess::remove_temp(temp_path);
 	}
 }
 

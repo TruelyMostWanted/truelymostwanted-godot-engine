@@ -33,7 +33,6 @@
 #include "toon_text.h"
 
 #include "core/io/data_mapper.h"
-#include "core/io/dir_access.h"
 #include "core/object/class_db.h"
 #include "scene/main/load_request_data.h"
 
@@ -141,6 +140,11 @@ Error TOONWriter::write_records(const Array &p_records) {
 
 // Keeps the old file around the entry: the part in front of it goes to the printer, the rest to `old_end`.
 bool TOONWriter::_read_old_file() {
+	const Error err = FileAccess::restore_temp(_get_temp_path(), path);
+	if (err != OK) {
+		_fail(err, vformat("Cannot write \"%s\".", path));
+		return false;
+	}
 	if (name.is_empty() || !FileAccess::exists(path)) {
 		return true;
 	}
@@ -279,7 +283,7 @@ Error TOONWriter::close_temp() {
 		}
 	} else {
 		file.unref();
-		DirAccess::remove_absolute(_get_temp_path());
+		FileAccess::remove_temp(_get_temp_path());
 	}
 	return error;
 }
@@ -332,6 +336,6 @@ void TOONWriter::_bind_methods() {
 TOONWriter::~TOONWriter() {
 	if (file.is_valid()) { // A request that was canceled.
 		file.unref();
-		DirAccess::remove_absolute(_get_temp_path());
+		FileAccess::remove_temp(_get_temp_path());
 	}
 }

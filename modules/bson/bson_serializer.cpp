@@ -33,7 +33,6 @@
 #include "bson_record.h"
 
 #include "core/io/data_mapper.h"
-#include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
 #include "scene/main/load_request_data.h"
@@ -230,6 +229,10 @@ static Ref<DataResult> _bson_to_file(const String &p_path, const Variant &p_valu
 		if (!taken->is_ok()) {
 			return taken;
 		}
+		const Error err = FileAccess::restore_temp(job.files[0].temp_path, p_path);
+		if (err != OK) {
+			return DataResult::create(Variant(), err, vformat("Cannot write \"%s\".", p_path));
+		}
 		int64_t records_done = 0;
 		bool last = false;
 		while (!last && failure.is_null()) {
@@ -241,7 +244,7 @@ static Ref<DataResult> _bson_to_file(const String &p_path, const Variant &p_valu
 		is_cut = format.has_open_file();
 	}
 	if (is_cut) {
-		DirAccess::remove_absolute(job.files[0].temp_path);
+		FileAccess::remove_temp(job.files[0].temp_path);
 	}
 	return failure.is_valid() ? failure : DataResult::create(Variant(), OK, String(), 0, 0, String(), taken->get_warnings());
 }

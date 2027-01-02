@@ -512,4 +512,31 @@ TEST_CASE("[FileAccess] A temporary file with a wrong size is removed and never 
 	DirAccess::remove_absolute(temp);
 }
 
+TEST_CASE("[FileAccess] A temporary file that is the last copy survives a next save that fails") {
+	const String path = TestUtils::get_temp_path("open_temp.txt");
+	// What a failed move on Windows can leave: only the temporary file. An empty one is no copy.
+	for (const String &left : { String("old"), String() }) {
+		CAPTURE(left);
+		{
+			Ref<FileAccess> f = FileAccess::open(path + ".tmp", FileAccess::WRITE);
+			REQUIRE(f.is_valid());
+			f->store_string(left);
+		}
+		String temp;
+		Error error = FAILED;
+		Ref<FileAccess> f = FileAccess::open_temp(path, temp, error);
+		REQUIRE(f.is_valid());
+		CHECK(error == OK);
+		CHECK(temp == path + ".tmp");
+		f->store_string("new");
+		CHECK(FileAccess::close_temp(f, temp, 100) == ERR_FILE_CANT_WRITE); // As with a full disk.
+		CHECK_FALSE(FileAccess::exists(temp));
+		CHECK(FileAccess::exists(path) == !left.is_empty());
+		if (!left.is_empty()) {
+			CHECK(FileAccess::get_file_as_string(path) == left);
+			DirAccess::remove_absolute(path);
+		}
+	}
+}
+
 } // namespace TestFileAccess

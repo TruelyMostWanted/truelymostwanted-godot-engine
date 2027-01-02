@@ -37,7 +37,6 @@
 #include "ron_parser.h"
 
 #include "core/io/data_mapper.h"
-#include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
 #include "scene/main/load_request_data.h"
@@ -299,7 +298,7 @@ public:
 	~RONFileWriter() {
 		if (file.is_valid()) {
 			file.unref(); // Windows does not remove an open file.
-			DirAccess::remove_absolute(temp_path);
+			FileAccess::remove_temp(temp_path);
 		}
 	}
 };
@@ -345,6 +344,10 @@ Ref<DataResult> RONSerializer::_save(const String &p_path, const Variant &p_valu
 	}
 	const String temp_path = p_path + ".tmp";
 	PackedStringArray warnings = plain->get_warnings();
+	Error err = FileAccess::restore_temp(temp_path, p_path);
+	if (err != OK) {
+		return DataResult::create(Variant(), err, vformat("Cannot write \"%s\".", p_path), 0, 0, String(), warnings);
+	}
 	RONFileWriter writer;
 	writer.set_top(prepared);
 	int64_t done = 0;
@@ -355,7 +358,7 @@ Ref<DataResult> RONSerializer::_save(const String &p_path, const Variant &p_valu
 			return DataResult::create(Variant(), failed->get_error(), failed->get_error_message(), 0, 0, failed->get_error_variable(), warnings);
 		}
 	}
-	const Error err = FileAccess::replace_with_temp(temp_path, p_path);
+	err = FileAccess::replace_with_temp(temp_path, p_path);
 	if (err != OK) {
 		return DataResult::create(Variant(), err, vformat("Cannot replace \"%s\".", p_path), 0, 0, String(), warnings);
 	}

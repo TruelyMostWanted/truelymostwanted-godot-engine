@@ -342,6 +342,21 @@ TEST_CASE("[JSONWriter] A named write replaces its entry in place and keeps the 
 	DirAccess::remove_file_or_error(path);
 }
 
+TEST_CASE("[JSONWriter] An entry is added to the last copy that a failed move left") {
+	const String path = TestUtils::get_temp_path("json_last_copy.json");
+	write_file(path + ".tmp", "{ \"a\": [1], \"b\": [2] }");
+	Ref<JSONWriter> writer = JSONWriter::open(path, named("a"));
+	writer->write_record(3);
+	CHECK(writer->close() == OK);
+	for (const KeyValue<String, int> &kv : HashMap<String, int>{ { "a", 3 }, { "b", 2 } }) {
+		Ref<JSONReader> reader = JSONReader::open(path, named(kv.key));
+		CHECK(int(reader->read_record()) == kv.value);
+		reader->close();
+	}
+	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+	DirAccess::remove_file_or_error(path);
+}
+
 TEST_CASE("[JSONWriter] An invalid old file or a writer without close leaves the old file untouched") {
 	const String path = TestUtils::get_temp_path("json_keep_841.json");
 	write_file(path, "[1, 2, 3]");
