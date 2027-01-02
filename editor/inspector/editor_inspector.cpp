@@ -1000,7 +1000,8 @@ void EditorProperty::update_editor_property_status() {
 		new_pinned = node->is_property_pinned(property);
 	}
 
-	bool new_warning = object->call(SNAME("_get_property_warning")).operator bool();
+	// Truely (#3299): with the name of the property, without it the call fails and no option is ever yellow.
+	bool new_warning = !get_property_warning(object, property).is_empty();
 
 	// Check if the property is deprecated.
 	if (!new_warning && !doc_path.is_empty()) {
