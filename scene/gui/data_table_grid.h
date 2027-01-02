@@ -189,6 +189,7 @@ private:
 	// retype that loses cells.
 	LineEdit *title_editor = nullptr;
 	int title_edit_column = -1;
+	int title_header_width = 0; // The width of the row header when the name editor was placed.
 	StringName inserted_column_name;
 	PopupMenu *column_menu = nullptr;
 	PopupMenu *type_menu = nullptr; // Opened by the type in a title.
@@ -312,6 +313,7 @@ private:
 	void _title_editor_submitted(const String &p_text);
 	void _begin_rename_inserted(int p_column, const StringName &p_name);
 	void _title_editor_focus_exited();
+	void _place_title_editor();
 	void _close_title_editor();
 	void _apply_filter();
 	void _draw_cell(int p_row, int p_column, const Rect2 &p_rect, const Color &p_color);
