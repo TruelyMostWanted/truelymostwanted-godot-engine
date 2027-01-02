@@ -39,6 +39,7 @@ TEST_FORCE_LINK(test_data_table)
 #include "core/io/resource_format_binary.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
+#include "core/math/random_pcg.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
@@ -1037,6 +1038,50 @@ TEST_CASE("[DataTable] find_row() in a table that grows and shrinks, with one ke
 	CHECK(table->find_row(1024) == -1);
 	table->clear_rows();
 	CHECK(table->find_row(0) == -1);
+}
+
+TEST_CASE("[DataTable] find_row() finds the same row as a plain search after changes by chance") {
+	RandomPCG random(3243);
+	int wrong = 0;
+	for (int round = 0; round < 60; round++) {
+		const bool text = round % 3 == 2;
+		const int range = round % 2 ? 12 : 200; // Few keys repeat often.
+		Ref<DataTable> table;
+		table.instantiate();
+		table->add_column("key", text ? Variant::STRING : Variant::INT);
+		table->set_key_column("key");
+		const auto any_key = [&]() { return text ? Variant("k" + itos(random.rand() % range)) : Variant(int(random.rand() % range)); };
+		for (int i = 1; round % 3 == 0 && i <= 30; i++) {
+			table->add_row(Dictionary{ { "key", i } });
+		}
+		for (int step = 0; step < 120; step++) {
+			const int rows = table->get_row_count();
+			const int row = rows > 0 ? random.rand() % rows : 0;
+			const int change = random.rand() % 10;
+			if (rows == 0 || change < 4) {
+				table->add_row(random.rand() % 10 ? Dictionary{ { "key", any_key() } } : Dictionary()); // Some without a key.
+			} else if (change < 6) {
+				table->remove_rows(row);
+			} else if (change == 6) {
+				table->remove_rows(row, 1 + random.rand() % MIN(rows - row, 5));
+			} else if (change == 7) {
+				table->set_cell(row, 0, any_key());
+			} else if (change == 8) {
+				table->erase_cell(row, 0);
+			} else {
+				table->insert_row(row, Dictionary{ { "key", any_key() } });
+			}
+			if (random.rand() % 3 == 0) {
+				continue; // Several changes without a search.
+			}
+			for (int i = 0; i < 4; i++) {
+				const Variant key = any_key();
+				const PackedInt32Array found = table->find_rows(0, key);
+				wrong += table->find_row(key) == (found.is_empty() ? -1 : found[0]) ? 0 : 1;
+			}
+		}
+	}
+	CHECK(wrong == 0);
 }
 
 TEST_CASE("[DataTable] Bad input of the column and row setters") {

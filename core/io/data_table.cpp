@@ -385,28 +385,6 @@ uint32_t DataTable::Column::hash_key(const Variant &p_key) const {
 	}
 }
 
-uint32_t DataTable::Column::hash_cell(int p_row) const {
-	switch (type) {
-		case Variant::INT:
-			return hash_one_uint64(ints[p_row]);
-		case Variant::STRING:
-		case Variant::STRING_NAME: {
-			const char *text = texts.get_ptr(p_row);
-			const uint32_t length = texts.get_length(p_row);
-			uint32_t hash = 5381; // As String::hash().
-			for (uint32_t i = 0; i < length; i++) {
-				if (!_data_table_is_plain(text[i])) {
-					return hash_fmix32(texts.get(p_row).hash());
-				}
-				hash = ((hash << 5) + hash) + uint8_t(text[i]);
-			}
-			return hash_fmix32(hash);
-		}
-		default:
-			return hash_fmix32(get(p_row).hash());
-	}
-}
-
 bool DataTable::Column::has_key(int p_row, const Variant &p_key) const {
 	switch (type) {
 		case Variant::INT:
@@ -484,7 +462,7 @@ bool DataTable::_has_cell(int p_row, int p_column) const {
 }
 
 void DataTable::_set_cell(int p_row, int p_column, const Variant &p_value) {
-	if (p_column == key_rows_column) {
+	if (p_column == key_rows_column && p_row < key_rows_count) {
 		// The same key again (set_row() writes the whole row) changes nothing. Only for the types of a key: an Array can be
 		// the same one with other content.
 		if (!is_key_type(p_value.get_type()) || !_has_cell(p_row, p_column) || !columns[p_column].has_key(p_row, p_value)) {
@@ -500,7 +478,7 @@ void DataTable::_set_cell(int p_row, int p_column, const Variant &p_value) {
 }
 
 void DataTable::_erase_cell(int p_row, int p_column) {
-	if (p_column == key_rows_column) {
+	if (p_column == key_rows_column && p_row < key_rows_count) {
 		_key_rows_changed();
 	}
 	Column &column = columns[p_column];
@@ -513,7 +491,9 @@ void DataTable::_erase_cell(int p_row, int p_column) {
 }
 
 void DataTable::_insert_rows(int p_row, int p_count) {
-	_key_rows_changed();
+	if (p_row < key_rows_count) {
+		_key_rows_changed(); // Rows at the end change no number: the next search enters them.
+	}
 	for (Column &column : columns) {
 		column.visit([&](auto &r_data) { _data_table_insert_cells(r_data, p_row, p_count); });
 		_data_table_insert_absent(column.absent_bits, column.absent_count, p_row, p_count, row_count);
@@ -566,38 +546,61 @@ void DataTable::_compact_texts() {
 
 // Columns.
 
-void DataTable::_key_rows_changed() {
-	key_rows_column = -1; // The memory stays for the next search table.
+void DataTable::_key_rows_changed() const {
+	key_rows.reset(); // Rarely dropped, so a table nobody searches again keeps no memory.
+	key_rows_column = -1;
+	key_rows_count = 0;
+	key_rows_used = 0;
 }
 
-void DataTable::_build_key_rows(int p_column) const {
+// The row of a key, or -1 and the free place for it.
+int DataTable::_find_key(const Column &p_column, const Variant &p_key, uint32_t &r_place) const {
+	const uint32_t size = key_rows.size();
+	if (size == 0) {
+		return -1;
+	}
+	// The upper bits of the product: any size works, not only a power of two.
+	r_place = (uint64_t(p_column.hash_key(p_key)) * size) >> 32;
+	while (key_rows[r_place] != 0) {
+		const int row = key_rows[r_place] - 1;
+		if (p_column.has_key(row, p_key)) {
+			return row;
+		}
+		r_place = r_place + 1 == size ? 0 : r_place + 1;
+	}
+	return -1;
+}
+
+// Enters the rows that came since the last search, all of them if the column is another one.
+void DataTable::_enter_keys(int p_column) const {
+	if (key_rows_column != p_column) {
+		_key_rows_changed();
+		key_rows_column = p_column;
+	}
 	const Column &column = columns[p_column];
-	// At most half of the places are taken, so a search ends after a few.
-	const uint64_t needed = uint64_t(row_count - column.absent_count) * 2;
-	uint32_t capacity = 16;
-	while (capacity < needed && capacity < (1u << 31)) {
-		capacity <<= 1;
-	}
-	if (key_rows.get_capacity() > capacity) {
-		key_rows.reset();
-	}
-	key_rows.clear();
-	key_rows.resize_initialized(capacity);
-	const uint32_t mask = capacity - 1;
-	for (int row = 0; row < row_count; row++) {
+	while (key_rows_count < row_count) {
+		const int row = key_rows_count;
 		if (!_has_cell(row, p_column)) {
+			key_rows_count++;
 			continue;
 		}
-		uint32_t place = column.hash_cell(row) & mask;
-		// A key that is there already keeps its first row.
-		while (key_rows[place] != 0 && !column.has_key(key_rows[place] - 1, column.get(row))) {
-			place = (place + 1) & mask;
+		if ((uint64_t(key_rows_used) + 1) * 4 > uint64_t(key_rows.size()) * 3) {
+			// Three of four places are taken: a new list with 1.5 places per key, and from the first row again.
+			const uint64_t keys = row_count - column.absent_count;
+			key_rows.reset();
+			key_rows.resize_initialized(MAX(keys + keys / 2, uint64_t(16)));
+			key_rows_used = 0;
+			key_rows_count = 0;
+			continue;
 		}
-		if (key_rows[place] == 0) {
+		const Variant key = column.get(row);
+		uint32_t place = 0;
+		if (_find_key(column, key, place) == -1) { // A key that is there already keeps its first row.
 			key_rows[place] = row + 1;
+			key_rows_used++;
 		}
+		key_rows_count++;
 	}
-	key_rows_column = p_column;
 }
 
 void DataTable::_layout_changed() {
@@ -1331,17 +1334,11 @@ int DataTable::find_row(const Variant &p_key) const {
 	if (!_data_table_convert(columns[key_column].type, p_key, typed)) {
 		return -1;
 	}
-	if (key_rows_column != key_column) {
-		_build_key_rows(key_column);
+	if (key_rows_column != key_column || key_rows_count < row_count) {
+		_enter_keys(key_column);
 	}
-	const Column &column = columns[key_column];
-	const uint32_t mask = key_rows.size() - 1;
-	for (uint32_t place = column.hash_key(typed) & mask; key_rows[place] != 0; place = (place + 1) & mask) {
-		if (column.has_key(key_rows[place] - 1, typed)) {
-			return key_rows[place] - 1;
-		}
-	}
-	return -1;
+	uint32_t place = 0;
+	return _find_key(columns[key_column], typed, place);
 }
 
 void DataTable::_own_layout() {
@@ -1985,10 +1982,9 @@ void DataTable::_bind_methods() {
 }
 
 DataTable::DataTable() {
-	// Every change of rows or columns announces itself through these signals. Not cells_changed: it also comes when no key
-	// changed, and the functions that write cells check the key column themselves.
+	// Every change of columns announces itself through this signal. Not cells_changed: it also comes when no key changed, and
+	// the functions that write cells check the key column themselves, as _insert_rows() does for new rows.
 	const Callable changed = callable_mp(this, &DataTable::_key_rows_changed);
-	connect(SNAME("rows_inserted"), changed.unbind(2));
 	connect(SNAME("rows_removed"), changed.unbind(2));
 	connect(SNAME("columns_changed"), changed);
 }

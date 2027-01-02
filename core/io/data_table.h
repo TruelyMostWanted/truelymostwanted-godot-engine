@@ -113,7 +113,6 @@ private:
 
 		// For find_row(), without a copy of the cell where its type allows it. The keys have the type of the column.
 		uint32_t hash_key(const Variant &p_key) const;
-		uint32_t hash_cell(int p_row) const; // hash_key() of the cell.
 		bool has_key(int p_row, const Variant &p_key) const; // If the cell is the key, as in a HashMap: no int is a float.
 	};
 
@@ -136,14 +135,17 @@ private:
 	bool matrix = false;
 	Variant::Type matrix_type = Variant::NIL;
 	// find_row(): the first row of each key + 1, at the hash of the key or in the next free place (0: free); the key itself is
-	// read from its column. Built on first use. Dropped (also with blocked signals) when a key, the rows or the columns change,
-	// kept when other cells change. Not thread-safe.
-	mutable LocalVector<uint32_t> key_rows;
+	// read from its column. The next search enters new rows at the end. Dropped (also with blocked signals) when an entered
+	// key, the order or the columns change, kept when other cells change. Not thread-safe.
+	mutable LocalVector<int32_t> key_rows;
 	mutable int key_rows_column = -1; // The column whose keys it holds; -1 if there is none.
+	mutable int key_rows_count = 0; // The rows before this one are entered.
+	mutable uint32_t key_rows_used = 0; // The places that are not free.
 	bool load_running = false; // A DataTableLoadTask fills the table: apply_operation() returns ERR_BUSY.
 
-	void _key_rows_changed();
-	void _build_key_rows(int p_column) const;
+	void _key_rows_changed() const;
+	int _find_key(const Column &p_column, const Variant &p_key, uint32_t &r_place) const;
+	void _enter_keys(int p_column) const;
 	void _layout_changed();
 	void _field_changed();
 	void _watch_field(const Ref<DataLayoutColumn> &p_field, bool p_watch);
