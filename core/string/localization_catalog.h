@@ -65,6 +65,12 @@ public:
 		bool loaded = true;
 	};
 
+	// A locale that was read, but whose signal is held back.
+	struct LoadedLocale {
+		Ref<LocalizationCatalog> catalog;
+		String locale;
+	};
+
 private:
 	// Translator notes (#357): the `_` columns of the text formats other than `_key`, `_context` and the extra one.
 	struct NoteColumn {
@@ -86,13 +92,22 @@ private:
 	StringName channel;
 	mutable Mutex load_mutex;
 
+	// Main thread only.
+	static LocalVector<LoadedLocale> *held_reports;
+	static int report_depth;
+	static bool report_stopped;
+
 	static CharString _make_id(const StringName &p_key, const StringName &p_context);
 	void _index_insert(uint32_t p_row) const;
 	void _rebuild_index() const;
 	// The rows changed, or a load from text is done: the next _find_row() builds the index again.
 	void _drop_index();
 	int _find_row(const CharString &p_id) const;
-	Error _load_column(uint32_t p_column) const;
+	// Reads the column without a signal; `r_read` tells whether it was not in memory before.
+	Error _read_column(uint32_t p_column, bool &r_read) const;
+	// Reads the columns, then reports them. They are in memory afterwards, whatever a handler unloads.
+	Error _load_columns(uint32_t p_from, uint32_t p_to) const;
+	Error _load_column(uint32_t p_column) const { return _load_columns(p_column, p_column + 1); }
 	// Loads every column and drops the link to the file (rows change).
 	void _detach_columns();
 
@@ -125,7 +140,7 @@ protected:
 	LocaleColumn *_get_column(const String &p_locale) const;
 	// Column of `p_locale`, added if missing.
 	LocaleColumn *_get_or_add_column(const String &p_locale);
-	Error _load_all_columns() const;
+	Error _load_all_columns() const { return _load_columns(0, columns.size()); }
 	void _set_cell(LocaleColumn *p_column, uint32_t p_row, const String &p_value);
 	// Form 0 also goes into the cell; one form or none removes the plural entry.
 	void _set_plural_forms(LocaleColumn *p_column, uint32_t p_row, const PackedStringArray &p_forms);
@@ -139,6 +154,16 @@ public:
 	};
 
 	static constexpr const char *BINARY_EXTENSION = "lcat";
+	static constexpr int MAX_REPORT_DEPTH = 64; // About 10 KB of stack per level; the smallest main thread has 1 MB.
+
+	// While a server builds its data, the signals `locale_loaded` of the main thread go into `p_list` (null: no longer):
+	// a handler may change the catalogs or the locale. The server reports them when its data is published.
+	static void hold_reports(LocalVector<LoadedLocale> *p_list) { held_reports = p_list; }
+	void report_locale_loaded(const String &p_locale);
+	// Around every `locale_loaded`, main thread only. False: the handlers nest too deep, don't emit. It stays false until
+	// the outermost handler has returned, so handlers that cause each other always end.
+	static bool begin_report();
+	static void end_report();
 
 	// The file extensions of catalogs: `lcat` and the text formats (the one list for settings, manifests and loader).
 	static PackedStringArray get_file_extensions();

@@ -37,6 +37,7 @@ TEST_FORCE_LINK(test_text_localization_server)
 #include "core/io/files_manifest.h"
 #include "core/io/files_manifest_server.h"
 #include "core/io/resource_loader.h"
+#include "core/object/callable_mp.h"
 #include "core/object/message_queue.h"
 #include "core/os/os.h"
 #include "core/string/localization_catalog.h"
@@ -563,6 +564,82 @@ TEST_CASE("[TextLocalizationServer] Signals") {
 
 	SIGNAL_UNWATCH(server, SNAME("catalogs_changed"));
 	SIGNAL_UNWATCH(server, SNAME("locale_loaded"));
+}
+
+// A catalog whose locales are read from its file when needed.
+static Ref<TextLocalizationCatalog> make_file_catalog(const String &p_key) {
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	catalog->set_text(p_key, "de", p_key + " de");
+	catalog->set_text(p_key, "fr", p_key + " fr");
+	const String path = TestUtils::get_temp_path(p_key + ".lcat");
+	REQUIRE(catalog->save_to_file(path) == OK);
+	Ref<TextLocalizationCatalog> from_file;
+	from_file.instantiate();
+	REQUIRE(from_file->load_from_file(path) == OK);
+	REQUIRE_FALSE(from_file->is_locale_loaded("de"));
+	return from_file;
+}
+
+static void add_and_change_locale(const String &p_locale, const Ref<TextLocalizationCatalog> &p_other) {
+	TextLocalizationServer *server = TextLocalizationServer::get_singleton();
+	if (!server->has_catalog(p_other)) {
+		CHECK(server->translate("LOADED_A") == "LOADED_A de"); // The texts are there when the signal comes.
+		server->add_catalog(p_other);
+		TranslationServer::get_singleton()->set_locale("fr");
+	}
+}
+
+TEST_CASE("[TextLocalizationServer] A handler of locale_loaded adds a catalog and changes the locale") {
+	ServerState state;
+	TextLocalizationServer *server = state.server;
+	state.translation_server->set_locale("de");
+	Ref<TextLocalizationCatalog> first = make_file_catalog("LOADED_A");
+	Ref<TextLocalizationCatalog> second = make_file_catalog("LOADED_B");
+	first->connect(SNAME("locale_loaded"), callable_mp_static(&add_and_change_locale).bind(second));
+
+	server->add_catalog(first);
+	CHECK(server->translate("LOADED_A") == "LOADED_A fr");
+	CHECK(server->translate("LOADED_B") == "LOADED_B fr");
+	MessageQueue::get_singleton()->flush(); // Frees the replaced data.
+	state.translation_server->set_locale("de");
+	CHECK(server->translate("LOADED_A") == "LOADED_A de");
+	CHECK(server->translate("LOADED_B") == "LOADED_B de");
+}
+
+static int endless_calls = 0;
+
+static void unload_and_add(const String &p_locale, const Ref<TextLocalizationCatalog> &p_other) {
+	endless_calls++;
+	TextLocalizationCatalog *catalog = Object::cast_to<TextLocalizationCatalog>(TextLocalizationServer::get_singleton()->get_catalogs()[0]);
+	REQUIRE(catalog);
+	catalog->unload_locale(p_locale);
+	TextLocalizationServer::get_singleton()->add_catalog(p_other, 10);
+}
+
+TEST_CASE("[TextLocalizationServer] Handlers of locale_loaded that cause each other end") {
+	ServerState state;
+	TextLocalizationServer *server = state.server;
+	state.translation_server->set_locale("de");
+	Ref<TextLocalizationCatalog> first = make_file_catalog("LOADED_A");
+	Ref<TextLocalizationCatalog> second = make_file_catalog("LOADED_B");
+	const Callable handler = callable_mp_static(&unload_and_add).bind(second);
+	first->connect(SNAME("locale_loaded"), handler);
+
+	endless_calls = 0;
+	ERR_PRINT_OFF;
+	server->add_catalog(first);
+	ERR_PRINT_ON;
+	CHECK(endless_calls == LocalizationCatalog::MAX_REPORT_DEPTH);
+	CHECK(server->translate("LOADED_A") == "LOADED_A de");
+	CHECK(server->translate("LOADED_B") == "LOADED_B de");
+
+	// The next change emits the signal again.
+	first->disconnect(SNAME("locale_loaded"), handler);
+	SIGNAL_WATCH(first.ptr(), SNAME("locale_loaded"));
+	state.translation_server->set_locale("fr");
+	SIGNAL_CHECK("locale_loaded", { { "fr" } });
+	SIGNAL_UNWATCH(first.ptr(), SNAME("locale_loaded"));
 }
 
 TEST_CASE("[TextLocalizationServer] Catalog manifests, mods and on-demand locales") {
