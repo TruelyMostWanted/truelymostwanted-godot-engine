@@ -64,7 +64,11 @@ class TexturePath3D : public GeometryInstance3D {
 	Ref<Gradient> color_gradient;
 	Path3D *path = nullptr;
 	Ref<ArrayMesh> mesh;
-	Ref<Material> default_material;
+	Ref<ShaderMaterial> default_material;
+	// The mesh as it was built last. Its UVs hold the scroll up to then, the built-in material holds what came after.
+	double built_scroll = 0.0;
+	double built_length = 0.0;
+	double built_tile = 0.0;
 	Color color = Color(1, 1, 1);
 	float width = 1.0;
 	float tile_length = 0.0;
@@ -72,16 +76,21 @@ class TexturePath3D : public GeometryInstance3D {
 	LineBase3D::MeshAlignment mesh_alignment = LineBase3D::MESH_ALIGNMENT_LOCAL;
 	bool shaded = true;
 	bool dirty = false;
+	bool built_closed = false;
 
 	String _get_error_name() const;
 	void _path_changed();
 	void _queue_update();
 	void _update_mesh();
+	void _scrolled();
+	bool _has_new_tiles() const;
+	void _texture_changed();
 	void _update_processing();
 	Ref<Material> _get_default_material();
 
 	bool _build_sections(LocalVector<Section> &r_sections) const;
 	double _get_tile_length(double p_total, bool p_closed) const;
+	Array _build_arrays(double &r_length, bool &r_closed) const;
 
 protected:
 	void _notification(int p_what);
@@ -133,6 +142,9 @@ public:
 
 	void set_material(const Ref<Material> &p_material);
 	Ref<Material> get_material() const;
+
+	virtual void set_material_override(const Ref<Material> &p_material) override;
+	virtual void set_material_overlay(const Ref<Material> &p_material) override;
 
 	virtual AABB get_aabb() const override;
 	PackedStringArray get_configuration_warnings() const override;

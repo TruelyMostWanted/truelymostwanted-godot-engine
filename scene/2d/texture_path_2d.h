@@ -41,11 +41,18 @@ class TexturePath2D : public Line2D {
 	double scroll_offset = 0.0;
 	double autoscroll = 0.0;
 	Path2D *path = nullptr;
+	// The triangles while only the texture moves, from the second such frame on.
+	LineBuilder *kept = nullptr;
+	float built_aspect = 1.0;
 
+	void _update_points();
 	void _update_processing();
+	bool _has_new_tiles() const;
+	void _texture_changed();
+	void _free_kept();
 
 protected:
-	virtual void _prepare_draw() override;
+	virtual void _draw() override;
 
 	void _notification(int p_what);
 	void _validate_property(PropertyInfo &p_property) const;
@@ -54,6 +61,8 @@ protected:
 public:
 	// Called by the Path2D when its curve has changed.
 	void path_changed();
+	// The texture coordinates of a band that only scrolls. Empty if it is built again with the next change.
+	Vector<Vector2> get_scrolled_uvs() const;
 
 	virtual void set_width(float p_width) override;
 	virtual void set_texture(const Ref<Texture2D> &p_texture) override;
@@ -67,4 +76,5 @@ public:
 	PackedStringArray get_configuration_warnings() const override;
 
 	TexturePath2D();
+	~TexturePath2D();
 };

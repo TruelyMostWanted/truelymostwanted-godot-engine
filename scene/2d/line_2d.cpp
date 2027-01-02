@@ -78,6 +78,11 @@ bool Line2D::_edit_is_selected_on_click(const Point2 &p_point, double p_toleranc
 }
 #endif
 
+void Line2D::queue_redraw() {
+	_shape_changed = true;
+	CanvasItem::queue_redraw();
+}
+
 void Line2D::set_points(const Vector<Vector2> &p_points) {
 	_points = p_points;
 	queue_redraw();
@@ -273,6 +278,10 @@ bool Line2D::get_antialiased() const {
 	return _antialiased;
 }
 
+float Line2D::_get_tile_aspect() const {
+	return _texture.is_valid() ? _texture->get_size().aspect() : 1.f;
+}
+
 bool Line2D::build_line(LineBuilder &r_builder) const {
 	int len = _points.size();
 	if (len <= 1 || _width == 0.f) {
@@ -293,23 +302,21 @@ bool Line2D::build_line(LineBuilder &r_builder) const {
 	r_builder.curve = *_curve;
 	r_builder.texture_offset = _texture_offset;
 	r_builder.fit_tiles = _fit_tiles;
-	if (_texture.is_valid()) {
-		r_builder.tile_aspect = _texture->get_size().aspect();
-	}
+	r_builder.tile_aspect = _get_tile_aspect();
 
 	r_builder.build();
 	return !r_builder.indices.is_empty();
 }
 
 void Line2D::_draw() {
-	_prepare_draw();
-
 	// TODO Maybe have it as member rather than copying parameters and allocating memory?
 	LineBuilder lb;
-	if (!build_line(lb)) {
-		return;
+	if (build_line(lb)) {
+		_draw_line(lb, lb.uvs);
 	}
+}
 
+void Line2D::_draw_line(const LineBuilder &p_builder, const Vector<Vector2> &p_uvs) {
 	RID texture_rid;
 	if (_texture.is_valid()) {
 		texture_rid = _texture->get_scaled_rid();
@@ -317,25 +324,25 @@ void Line2D::_draw() {
 
 	RS::get_singleton()->canvas_item_add_triangle_array(
 			get_canvas_item(),
-			lb.indices,
-			lb.vertices,
-			lb.colors,
-			lb.uvs, Vector<int>(), Vector<float>(),
+			p_builder.indices,
+			p_builder.vertices,
+			p_builder.colors,
+			p_uvs, Vector<int>(), Vector<float>(),
 			texture_rid);
 
 	// DEBUG: Draw wireframe
-	//	if (lb.indices.size() % 3 == 0) {
+	//	if (p_builder.indices.size() % 3 == 0) {
 	//		Color col(0, 0, 0);
-	//		for (int i = 0; i < lb.indices.size(); i += 3) {
-	//			Vector2 a = lb.vertices[lb.indices[i]];
-	//			Vector2 b = lb.vertices[lb.indices[i+1]];
-	//			Vector2 c = lb.vertices[lb.indices[i+2]];
+	//		for (int i = 0; i < p_builder.indices.size(); i += 3) {
+	//			Vector2 a = p_builder.vertices[p_builder.indices[i]];
+	//			Vector2 b = p_builder.vertices[p_builder.indices[i+1]];
+	//			Vector2 c = p_builder.vertices[p_builder.indices[i+2]];
 	//			draw_line(a, b, col);
 	//			draw_line(b, c, col);
 	//			draw_line(c, a, col);
 	//		}
-	//		for (int i = 0; i < lb.vertices.size(); ++i) {
-	//			Vector2 p = lb.vertices[i];
+	//		for (int i = 0; i < p_builder.vertices.size(); ++i) {
+	//			Vector2 p = p_builder.vertices[i];
 	//			draw_rect(Rect2(p.x - 1, p.y - 1, 2, 2), Color(0, 0, 0, 0.5));
 	//		}
 	//	}

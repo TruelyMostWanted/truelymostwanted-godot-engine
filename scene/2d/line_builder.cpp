@@ -439,7 +439,7 @@ void LineBuilder::transform_uvs(float p_total_distance, bool p_wrap_around) {
 		return;
 	}
 
-	double tile_length = p_total_distance;
+	tile_length = p_total_distance;
 	double factor = 1.0;
 	if (texture_mode == Line2D::LINE_TEXTURE_TILE) {
 		tile_length = (double)width * tile_aspect;

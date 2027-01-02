@@ -384,6 +384,69 @@ TEST_CASE("[SceneTree][TexturePath2D] The texture moves along the path") { // RE
 	}
 }
 
+TEST_CASE("[SceneTree][TexturePath2D] A scrolling band keeps its triangles and moves only the texture") {
+	const Ref<Curve2D> curve = make_curve({ Vector2(0, 0), Vector2(100, 0), Vector2(100, 100), Vector2(0, 100), Vector2(0, 0) });
+	BandScene scene(curve, 30.0);
+	scene.band->set_texture_mode(Line2D::LINE_TEXTURE_TILE);
+	scene.draw();
+	CHECK(scene.band->get_scrolled_uvs().is_empty());
+
+	// Over the end of a tile and back.
+	for (const double offset : { 20.0, 35.0, -4.0 }) {
+		scene.band->set_scroll_offset(offset);
+		scene.draw();
+	}
+	BandScene fresh(curve, 30.0);
+	fresh.band->set_texture_mode(Line2D::LINE_TEXTURE_TILE);
+	fresh.band->set_scroll_offset(-4.0);
+	const LineBuilder expected = fresh.build();
+	const Vector<Vector2> uvs = scene.band->get_scrolled_uvs();
+	REQUIRE(uvs.size() == expected.uvs.size());
+	real_t difference = 0.0;
+	for (int i = 0; i < uvs.size(); i++) {
+		difference = MAX(difference, uvs[i].distance_to(expected.uvs[i]));
+	}
+	CHECK(difference < 0.0001);
+
+	// Another shape shows at once, also when the band scrolls in the same frame.
+	scene.band->set_width(40.0);
+	scene.band->set_scroll_offset(5.0);
+	CHECK(scene.build().vertices[0].distance_to(expected.vertices[0]) > 1.0);
+	CHECK(scene.band->get_scrolled_uvs().is_empty());
+}
+
+TEST_CASE("[SceneTree][TexturePath2D] Another size of the picture in the texture gives other tiles") {
+	BandScene scene(make_curve({ Vector2(0, 0), Vector2(100, 0) }));
+	Ref<PlaceholderTexture2D> texture = make_texture(Size2(20, 20));
+	scene.band->set_texture(texture);
+	scene.band->set_texture_mode(Line2D::LINE_TEXTURE_TILE);
+	scene.draw();
+	scene.band->connect("draw", callable_mp_static(&count_draw));
+
+	// 20 pixels per tile: only the proportions count.
+	draw_count = 0;
+	texture->set_size(Size2(40, 40));
+	scene.draw();
+	CHECK(draw_count == 0);
+
+	SUBCASE("The band stands still") {
+		texture->set_size(Size2(40, 20));
+		scene.draw();
+		CHECK(draw_count == 1);
+	}
+	SUBCASE("The band scrolls") {
+		for (int i = 1; i <= 3; i++) {
+			scene.band->set_scroll_offset(i);
+			scene.draw();
+		}
+		CHECK_FALSE(scene.band->get_scrolled_uvs().is_empty());
+		texture->set_size(Size2(40, 20));
+		scene.band->set_scroll_offset(4.0);
+		scene.draw();
+		CHECK(scene.band->get_scrolled_uvs().is_empty());
+	}
+}
+
 #ifdef TOOLS_ENABLED
 // An export template has no editor hint to set.
 TEST_CASE("[SceneTree][TexturePath2D] In the editor the belt stands still") { // REQ-15

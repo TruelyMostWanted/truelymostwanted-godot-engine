@@ -178,10 +178,10 @@ public:
 	void set_visibility_range_fade_mode(VisibilityRangeFadeMode p_mode);
 	VisibilityRangeFadeMode get_visibility_range_fade_mode() const;
 
-	void set_material_override(const Ref<Material> &p_material);
+	virtual void set_material_override(const Ref<Material> &p_material);
 	Ref<Material> get_material_override() const;
 
-	void set_material_overlay(const Ref<Material> &p_material);
+	virtual void set_material_overlay(const Ref<Material> &p_material);
 	Ref<Material> get_material_overlay() const;
 
 	void set_extra_cull_margin(float p_margin);
