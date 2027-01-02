@@ -504,8 +504,9 @@ void DataTable::_insert_rows(int p_row, int p_count) {
 void DataTable::_remove_rows(int p_row, int p_count) {
 	if (p_row < key_rows_count) {
 		const int left = MAX(p_row, key_rows_count - p_count); // The entered rows that stay.
-		if (left == 0 || key_rows_repeated) {
-			_key_rows_changed(); // Nothing is left, or the next row with a removed key becomes the first one.
+		if (left == 0 || key_rows_repeated || p_row < key_rows_straight) {
+			// Nothing is left, the next row with a removed key becomes the first one, or the keys get a gap.
+			_key_rows_changed();
 		} else {
 			// The removed rows become -1, the later ones move up. Without a branch, so the compiler can do several at once.
 			const int32_t first = p_row + 1;
@@ -563,12 +564,20 @@ void DataTable::_key_rows_changed() const {
 	key_rows.reset(); // Rarely dropped, so a table nobody searches again keeps no memory.
 	key_rows_column = -1;
 	key_rows_count = 0;
+	key_rows_straight = 0;
 	key_rows_used = 0;
 	key_rows_repeated = false;
 }
 
 // The row of a key, or -1 and the free place for it.
 int DataTable::_find_key(const Column &p_column, const Variant &p_key, uint32_t &r_place) const {
+	if (key_rows_straight > 0) {
+		// Only an int column has such rows. Unsigned: the distance of two far keys does not overflow.
+		const uint64_t row = uint64_t(p_key.operator int64_t()) - uint64_t(p_column.ints[0]);
+		if (row < uint64_t(key_rows_straight)) {
+			return int(row);
+		}
+	}
 	const uint32_t size = key_rows.size();
 	if (size == 0) {
 		return -1;
@@ -598,13 +607,20 @@ void DataTable::_enter_keys(int p_column) const {
 			key_rows_count++;
 			continue;
 		}
+		// The key is the first one + the row: it needs no place. Only in an int column, others can hold anything.
+		if (row == key_rows_straight && column.type == Variant::INT && uint64_t(column.ints[row]) - uint64_t(column.ints[0]) == uint64_t(row)) {
+			key_rows_straight++;
+			key_rows_count++;
+			continue;
+		}
 		if ((uint64_t(key_rows_used) + 1) * 4 > uint64_t(key_rows.size()) * 3) {
-			// Three of four places are taken, also by removed rows: a new list with 1.5 places per key, and from the first row again.
-			const uint64_t keys = row_count - column.absent_count;
+			// Three of four places are taken, also by removed rows: a new list with 1.5 places per key, and all keys but the
+			// straight ones again.
+			const uint64_t keys = row_count - key_rows_straight - column.absent_count;
 			key_rows.reset();
 			key_rows.resize_initialized(MAX(keys + keys / 2, uint64_t(16)));
 			key_rows_used = 0;
-			key_rows_count = 0;
+			key_rows_count = key_rows_straight;
 			key_rows_repeated = false;
 			continue;
 		}

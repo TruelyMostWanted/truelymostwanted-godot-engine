@@ -1096,6 +1096,30 @@ TEST_CASE("[DataTable] find_row() with a key in two rows, one of them removed or
 	CHECK(table->find_row("Mage") == 1);
 }
 
+TEST_CASE("[DataTable] find_row() with keys without a gap, at both ends") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("id", Variant::INT);
+	table->set_key_column("id");
+	for (const int64_t key : { INT64_MAX - 2, INT64_MAX - 1, INT64_MAX, INT64_MIN, int64_t(5) }) {
+		table->add_row(Dictionary{ { "id", key } });
+	}
+	CHECK(table->find_row(INT64_MAX) == 2);
+	CHECK(table->find_row(INT64_MIN) == 3);
+	CHECK(table->find_row(5) == 4);
+	CHECK(table->find_row(INT64_MAX - 3) == -1); // Below the first one.
+	CHECK(table->find_row(INT64_MIN + 1) == -1);
+	table->remove_rows(4);
+	table->remove_rows(0);
+	CHECK(table->find_row(INT64_MAX - 2) == -1);
+	CHECK(table->find_row(INT64_MAX) == 1);
+	CHECK(table->find_row(5) == -1);
+	table->clear_rows();
+	CHECK(table->find_row(INT64_MAX) == -1);
+	table->add_row(Dictionary{ { "id", 7 } });
+	CHECK(table->find_row(7) == 0);
+}
+
 TEST_CASE("[DataTable] Bad input of the column and row setters") {
 	Ref<DataTable> table = make_units();
 	ERR_PRINT_OFF;
