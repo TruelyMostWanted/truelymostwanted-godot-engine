@@ -1878,14 +1878,18 @@ TypedArray<Node> SceneTree::_get_nodes_with_tags(uint64_t p_mask, bool p_all) {
 
 	_update_tagged_nodes_order();
 
+	Variant *places = nullptr; // Written directly: asking the array for every found node costs more than the walk.
+	int room = 0;
 	int count = 0;
 	for (Node *node : tagged_nodes) {
 		const uint64_t found = node->data.node_tags & p_mask;
 		if (p_all ? found == p_mask : found != 0) {
-			if (count == ret.size()) { // Few of many are wanted most of the time.
-				ret.resize(MIN(int(tagged_nodes.size()), MAX(64, count * 4)));
+			if (count == room) { // Few of many are wanted most of the time.
+				room = MIN(int(tagged_nodes.size()), MAX(64, count * 4));
+				ret.resize(room);
+				places = &*ret.begin();
 			}
-			ret[count++] = node;
+			memnew_placement(&places[count++], Variant(node)); // The place is still empty.
 		}
 	}
 	ret.resize(count);
