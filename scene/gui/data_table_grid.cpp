@@ -198,8 +198,7 @@ void DataTableGrid::_begin_filter() {
 }
 
 void DataTableGrid::_table_columns_changed() {
-	cancel_cell_edit();
-	_close_title_editor();
+	_close_editors();
 	LocalVector<ColumnView> old_views(column_views);
 	const StringName old_filter_name = filter_column >= 0 && filter_column < int(old_views.size()) ? old_views[filter_column].name : StringName();
 	column_views.clear();
@@ -924,7 +923,7 @@ void DataTableGrid::_update_scrollbars() {
 }
 
 void DataTableGrid::_scroll_changed(double p_value) {
-	if (title_editor) {
+	if (title_editor && title_edit_column != _get_row_header_column()) { // The corner does not scroll.
 		title_editor->set_position(_get_title_rect(title_edit_column).position);
 	}
 	hovered_view_row = -1;
@@ -1926,7 +1925,7 @@ bool DataTableGrid::edit_cell(int p_row, int p_column) {
 	ERR_FAIL_COND_V(table.is_null(), false);
 	ERR_FAIL_INDEX_V(p_row, table->get_row_count(), false);
 	ERR_FAIL_INDEX_V(p_column, int(column_views.size()), false);
-	if (!editable || !column_views[p_column].editable || get_view_row(p_row) < 0 || !_is_cell_editable(p_row, p_column)) {
+	if (closing_editors || !editable || !column_views[p_column].editable || get_view_row(p_row) < 0 || !_is_cell_editable(p_row, p_column)) {
 		return false;
 	}
 	if (cell_editor) {
@@ -2486,7 +2485,7 @@ void DataTableGrid::_column_menu_id_pressed(int p_id) {
 bool DataTableGrid::begin_rename_column(int p_column) {
 	ERR_FAIL_COND_V(table.is_null(), false);
 	ERR_FAIL_INDEX_V(p_column, int(column_views.size()), false);
-	if (!_can_edit_header(COLUMN_PERMISSION_RENAME, p_column) || _get_title_height() == 0 || !is_inside_tree()) {
+	if (closing_editors || !_can_edit_header(COLUMN_PERMISSION_RENAME, p_column) || _get_title_height() == 0 || !is_inside_tree()) {
 		return false;
 	}
 	cancel_cell_edit();
@@ -2571,6 +2570,15 @@ void DataTableGrid::_close_title_editor() {
 	if (had_focus && is_inside_tree()) {
 		grab_focus();
 	}
+}
+
+// Before the columns change. Closing gives the focus back to the grid: a signal sent by that cannot open an editor.
+void DataTableGrid::_close_editors() {
+	const bool was_closing = closing_editors;
+	closing_editors = true;
+	cancel_cell_edit();
+	_close_title_editor();
+	closing_editors = was_closing;
 }
 
 // Clipboard: tab-separated text, the format of spreadsheets.
@@ -3159,7 +3167,7 @@ void DataTableGrid::set_table(const Ref<DataTable> &p_table) {
 	if (table == p_table) {
 		return;
 	}
-	cancel_cell_edit();
+	_close_editors();
 	if (table.is_valid()) {
 		table->disconnect(SNAME("cells_changed"), callable_mp(this, &DataTableGrid::_table_cells_changed));
 		table->disconnect(SNAME("rows_inserted"), callable_mp(this, &DataTableGrid::_table_rows_inserted));
@@ -3197,6 +3205,7 @@ void DataTableGrid::set_editable(bool p_editable) {
 	editable = p_editable;
 	if (!editable) {
 		cancel_cell_edit();
+		_close_title_editor();
 	}
 }
 
@@ -3241,6 +3250,9 @@ void DataTableGrid::set_row_header(RowHeaderMode p_row_header) {
 
 void DataTableGrid::set_column_titles_visible(bool p_visible) {
 	column_titles_visible = p_visible;
+	if (!column_titles_visible) {
+		_close_title_editor();
+	}
 	_update_scrollbars();
 	update_minimum_size();
 	queue_redraw();
@@ -3330,6 +3342,9 @@ void DataTableGrid::set_column_editable(int p_column, bool p_editable) {
 	column_views[p_column].editable = p_editable;
 	if (!p_editable && edit_column == p_column) {
 		cancel_cell_edit();
+	}
+	if (!p_editable && title_edit_column == p_column) {
+		_close_title_editor();
 	}
 }
 

@@ -44,6 +44,7 @@ TEST_FORCE_LINK(test_data_table_grid)
 #include "scene/gui/line_edit.h"
 #include "scene/gui/option_button.h"
 #include "scene/gui/popup_menu.h"
+#include "scene/gui/scroll_bar.h"
 #include "scene/gui/spin_box.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
@@ -768,6 +769,35 @@ TEST_CASE("[SceneTree][DataTableGrid] An empty or taken column name colors the t
 		grid->cancel_cell_edit();
 	}
 	memdelete(grid);
+}
+
+TEST_CASE("[SceneTree][DataTableGrid] Another table while a column name is edited in a scrolled grid (#3416)") {
+	Ref<DataTable> fewer;
+	fewer.instantiate();
+	fewer->add_column("only", Variant::STRING);
+	Ref<DataTable> more = make_table();
+	more->add_column("speed", Variant::INT);
+	for (const Ref<DataTable> &other : { fewer, make_table(), more, Ref<DataTable>() }) {
+		Ref<DataTable> table = make_table();
+		DataTableGrid *grid = make_grid(table);
+		grid->set_size(Size2(120, 300)); // Narrower than the columns.
+		grid->set_column_edit(DataTableGrid::COLUMN_PERMISSION_RENAME);
+		REQUIRE(grid->begin_rename_column(2));
+		HScrollBar *scroll = find_internal_child<HScrollBar>(grid);
+		REQUIRE(scroll != nullptr);
+		REQUIRE(scroll->get_value() > 0);
+		LineEdit *editor = find_internal_child<LineEdit>(grid);
+		REQUIRE(editor != nullptr);
+		editor->set_text("awake");
+		// Closing the editor focuses the grid; a script may answer that with a new editor.
+		grid->connect(SceneStringName(focus_entered), callable_mp(grid, &DataTableGrid::begin_rename_column).bind(0));
+
+		grid->set_table(other);
+		CHECK(grid->has_focus()); // Not a second editor.
+		CHECK(editor->is_queued_for_deletion());
+		CHECK(table->get_column_name(2) == StringName("alive"));
+		memdelete(grid);
+	}
 }
 
 TEST_CASE("[SceneTree][DataTableGrid] The type menu retypes a column and asks before cells are lost") {

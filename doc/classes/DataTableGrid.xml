@@ -149,7 +149,9 @@
 			<return type="bool" />
 			<param index="0" name="column" type="int" />
 			<description>
-				Opens the inline name editor over the title of [param column]: Enter applies it (as [constant COLUMN_ACTION_RENAME]), Escape or a click elsewhere cancels. A double click on a title and [kbd]Shift + F2[/kbd] do the same. Returns [code]false[/code] if [member column_edit] has no [constant COLUMN_PERMISSION_RENAME], the grid or the column is not editable, or the titles are hidden.
+				Opens the inline name editor over the title of [param column]: [kbd]Enter[/kbd] or losing the focus, for example by a click elsewhere, applies the typed name (as [constant COLUMN_ACTION_RENAME]), [kbd]Escape[/kbd] drops it. With a name that is empty or used by another column, [kbd]Enter[/kbd] keeps the editor open and losing the focus drops the name. A double click on a title and [kbd]Shift + F2[/kbd] open the same editor.
+				The editor closes and the typed name is dropped, without [signal column_edit_requested], when [member table] is set to another table, the columns of the table change, renaming is no longer allowed or the titles are hidden.
+				Returns [code]false[/code] if [member column_edit] has no [constant COLUMN_PERMISSION_RENAME], the grid or the column is not editable, the titles are hidden, or the grid is closing its editors because the table or its columns change (for example in [signal Control.focus_entered]).
 			</description>
 		</method>
 		<method name="cancel_cell_edit">
@@ -169,7 +171,7 @@
 			<param index="0" name="row" type="int" />
 			<param index="1" name="column" type="int" />
 			<description>
-				Selects the cell and opens its editor. In [constant SELECTION_KIND_ROWS], a cell of an already selected row keeps the selection and only moves the selected cell to it. A [bool] cell toggles instead. Returns [code]false[/code] if the grid or the column is not editable (see [member editable] and [method set_column_editable]) or no editor could be created.
+				Selects the cell and opens its editor. In [constant SELECTION_KIND_ROWS], a cell of an already selected row keeps the selection and only moves the selected cell to it. A [bool] cell toggles instead. Returns [code]false[/code] if the grid or the column is not editable (see [member editable] and [method set_column_editable]), no editor could be created, or the grid is closing its editors because the table or its columns change.
 			</description>
 		</method>
 		<method name="ensure_cell_visible">
