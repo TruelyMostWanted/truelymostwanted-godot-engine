@@ -617,6 +617,12 @@ static void unload_and_add(const String &p_locale, const Ref<TextLocalizationCat
 	TextLocalizationServer::get_singleton()->add_catalog(p_other, 10);
 }
 
+static Ref<TextLocalizationCatalog> dropped;
+
+static void drop_catalog(const String &p_locale) {
+	dropped.unref();
+}
+
 TEST_CASE("[TextLocalizationServer] Handlers of locale_loaded that cause each other end") {
 	ServerState state;
 	TextLocalizationServer *server = state.server;
@@ -640,6 +646,18 @@ TEST_CASE("[TextLocalizationServer] Handlers of locale_loaded that cause each ot
 	state.translation_server->set_locale("fr");
 	SIGNAL_CHECK("locale_loaded", { { "fr" } });
 	SIGNAL_UNWATCH(first.ptr(), SNAME("locale_loaded"));
+
+	// A getter returns the text although the handler unloads it, or drops the last reference to the catalog.
+	first->connect(SNAME("locale_loaded"), handler);
+	CHECK(first->get_text("LOADED_A", "de") == "LOADED_A de");
+	dropped = make_file_catalog("LOADED_C");
+	const ObjectID dropped_id = dropped->get_instance_id();
+	dropped->connect(SNAME("locale_loaded"), callable_mp_static(&drop_catalog));
+	CHECK(dropped->get_text("LOADED_C", "de") == "LOADED_C de");
+	CHECK(dropped.is_null());
+	CHECK(ObjectDB::get_instance(dropped_id)); // Until the getter has surely returned.
+	MessageQueue::get_singleton()->flush();
+	CHECK_FALSE(ObjectDB::get_instance(dropped_id));
 }
 
 TEST_CASE("[TextLocalizationServer] Catalog manifests, mods and on-demand locales") {

@@ -462,7 +462,10 @@ void LocalizationServer::_rebuild(bool p_keys, const LocalVector<uint8_t> *p_dir
 
 	// Last: a handler may change the catalogs or the locale, which builds and publishes newer data.
 	for (const LocalizationCatalog::LoadedLocale &entry : loaded) {
-		entry.catalog->report_locale_loaded(entry.locale);
+		// Not if the handlers before have let the locale be unloaded again.
+		if (entry.catalog->is_locale_loaded(entry.locale)) {
+			entry.catalog->report_locale_loaded(entry.locale);
+		}
 	}
 	for (const String &locale : present) {
 		// Not if a handler has taken the locale out of the chains again.
