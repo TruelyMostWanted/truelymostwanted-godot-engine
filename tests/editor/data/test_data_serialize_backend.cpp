@@ -46,6 +46,7 @@ TEST_FORCE_LINK(test_data_serialize_backend)
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/object/method_bind.h"
+#include "core/object/undo_redo.h"
 #include "core/variant/typed_array.h"
 #include "editor/data/data_deserialize_from_dialog.h"
 #include "editor/data/data_serialize_as_dialog.h"
@@ -991,6 +992,38 @@ TEST_CASE("[Editor][DataDeserializeFrom] Only the values that the rules of RON r
 	CHECK(bad[1].record == 2);
 	CHECK(bad[1].variable == "attack");
 	CHECK(unknown.is_empty());
+}
+
+TEST_CASE("[Editor][DataDeserializeFrom] The name and the extra fields of a RON file go to the resource, and undo takes them back (#3288)") {
+	const DataSerializeBackend::Format *ron = DataSerializeBackend::find_format("RON");
+	if (!ron) {
+		return; // Without the ron module.
+	}
+	const Ref<SerializeBackendTestItem> item = _make_items(1)[0];
+	item->set_meta("own", 1);
+	const Ref<Resource> made = _make_items(1)[0];
+	made->set_meta("own", 2); // As a script does it in `_init()`.
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	for (const char *text : { "More(hp: 44, item_name: \"More\", extra: 5)", "(hp: 45, item_name: \"Less\")" }) {
+		const Ref<DataResult> read = DataSerializeBackend::read_plain_text(*ron, text, DataSerializeBackend::create_options(*ron), "SerializeBackendTestItem");
+		REQUIRE(read.is_valid());
+		REQUIRE(read->is_ok());
+		const Ref<Resource> loaded = read->get_value();
+		loaded->set_meta("own", 2);
+		undo_redo->create_action("Deserialize From");
+		NodeRecordsDialog::add_apply_changes(DataDeserializeFromDialog::get_metadata_changes(item.ptr(), loaded.ptr(), made.ptr()), undo_redo);
+		undo_redo->commit_action();
+		const bool first = undo_redo->get_history_count() == 1;
+		CHECK(item->get_meta("ron_name") == Variant(first ? "More" : ""));
+		CHECK(Dictionary(item->get_meta("ron_fields")).has("extra") == first);
+		CHECK(item->get_meta("own") == Variant(1));
+	}
+	undo_redo->undo();
+	CHECK(item->get_meta("ron_name") == Variant("More"));
+	undo_redo->undo();
+	CHECK_FALSE(item->has_meta("ron_name"));
+	CHECK_FALSE(item->has_meta("ron_fields"));
+	memdelete(undo_redo);
 }
 
 TEST_CASE("[Editor][DataDeserializeFrom] A single resource comes back from every format, also below its name; a foreign file is refused (#879)") {

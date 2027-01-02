@@ -66,8 +66,12 @@ Variant RONTextEdit::_content_of(const Variant &p_map) {
 // Values and their text.
 
 bool RONTextEdit::_is_on_one_line(int p_from, int p_to) const {
-	const int line = text.find_char('\n', p_from);
-	return line < 0 || line >= p_to;
+	for (int i = p_from; i < p_to; i++) { // Not `find_char()`: it has no end, and this runs for each row.
+		if (text[i] == '\n') {
+			return false;
+		}
+	}
+	return true;
 }
 
 // Line breaks inside of texts are written as `\n`, so each one here is one of the emitter.
@@ -197,10 +201,11 @@ bool RONTextEdit::_replace(int p_from, int p_to, const Variant &p_old, const Var
 
 	if (!is_same_form || old_values.is_empty() || old_values.size() != place.members.size()) {
 		String written;
-		if (!_write(p_new, indent_of(p_from), written)) {
+		const bool is_short = _is_on_one_line(p_from, p_to);
+		if (!_write(p_new, is_short ? String() : indent_of(p_from), written)) {
 			return false;
 		}
-		_splice(p_from, p_to, _is_on_one_line(p_from, p_to) ? join_lines(written) : written); // As long as the old one.
+		_splice(p_from, p_to, is_short ? join_lines(written) : written); // As long as the old one.
 		return true;
 	}
 	if (name != place.name) {
@@ -218,7 +223,7 @@ bool RONTextEdit::_replace(int p_from, int p_to, const Variant &p_old, const Var
 	return true;
 }
 
-static bool _is_choice(const Dictionary &p_key) {
+static bool _ron_is_choice(const Dictionary &p_key) {
 	return !String(p_key.get(RONMarks::UNIT, p_key.get(RONMarks::TUPLE, String()))).is_empty();
 }
 
@@ -243,7 +248,7 @@ bool RONTextEdit::_make_key(const RONPlace &p_place, const String &p_key, const 
 			}
 			const Dictionary a = p_a;
 			const Dictionary b = p_b;
-			if (_is_choice(a) && _is_choice(b)) {
+			if (_ron_is_choice(a) && _ron_is_choice(b)) {
 				return true; // `Down` and `Fire(5)` are of one enum.
 			}
 			return !a.is_empty() && !b.is_empty() && is_same(a.get_key_at_index(0), b.get_key_at_index(0));

@@ -34,6 +34,7 @@
 
 #include "core/io/data_mapper.h"
 #include "core/string/char_utils.h"
+#include "core/templates/hash_set.h"
 
 static constexpr int RON_MAX_KEY_LEVELS = 32; // The reader refuses a deeper key too (RON_MAX_KEY_DEPTH).
 static constexpr int RON_MAX_PLACE_LENGTH = 200; // Of an error in data that is nested extremely deep.
@@ -238,6 +239,12 @@ bool RONEmitter::_write_map(const Dictionary &p_map) {
 		return false;
 	}
 	level++;
+	// Two different keys can have one text, such as 5 and {"$int": "5"}. One of them is a dictionary or a list then.
+	bool has_long_key = false;
+	for (const KeyValue<Variant, Variant> &entry : p_map) {
+		has_long_key = has_long_key || entry.key.get_type() == Variant::DICTIONARY || entry.key.get_type() == Variant::ARRAY;
+	}
+	HashSet<String> written_keys;
 	for (const KeyValue<Variant, Variant> &entry : p_map) {
 		_new_line();
 		const int64_t key_start = text->length();
@@ -252,6 +259,13 @@ bool RONEmitter::_write_map(const Dictionary &p_map) {
 		}
 		key_depth = outer_key_depth;
 		const int64_t key_end = text->length();
+		if (has_long_key) {
+			const String key = text->substr(key_start, key_end - key_start);
+			if (written_keys.has(key)) {
+				return _fail(vformat("Two keys of this map are written as %s.", key.length() > 60 ? key.substr(0, 60) + "..." : key));
+			}
+			written_keys.insert(key);
+		}
 		*text += ": ";
 		if (!_write_value(entry.value)) {
 			if (entry.key.is_string() && _ron_is_plain_name(entry.key)) {

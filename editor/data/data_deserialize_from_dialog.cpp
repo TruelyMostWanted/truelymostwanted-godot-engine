@@ -395,6 +395,32 @@ Vector<NodeRecords::Change> DataDeserializeFromDialog::get_resource_changes(Obje
 	return changes;
 }
 
+Vector<NodeRecords::Change> DataDeserializeFromDialog::get_metadata_changes(Object *p_holder, const Object *p_loaded, const Object *p_new) {
+	Vector<NodeRecords::Change> changes;
+	ERR_FAIL_NULL_V(p_holder, changes);
+	if (!p_loaded) {
+		return changes;
+	}
+	List<StringName> names;
+	p_loaded->get_meta_list(&names);
+	for (const StringName &name : names) {
+		const Variant now = p_holder->has_meta(name) ? p_holder->get_meta(name) : Variant(); // Null on undo removes it.
+		const Variant in_file = p_loaded->get_meta(name);
+		if (p_new && p_new->has_meta(name) && p_new->get_meta(name) == in_file) {
+			continue; // A script set it in `_init()`.
+		}
+		if (now != in_file) {
+			NodeRecords::Change change;
+			change.object = p_holder->get_instance_id();
+			change.property = "metadata/" + String(name);
+			change.old_value = now;
+			change.new_value = in_file;
+			changes.push_back(change);
+		}
+	}
+	return changes;
+}
+
 void DataDeserializeFromDialog::_pick_list(const Ref<Resource> &p_options) {
 	list_label->get_parent_control()->hide(); // The whole row, so it leaves no gap.
 	list_choice->clear();
@@ -766,6 +792,14 @@ void DataDeserializeFromDialog::_load_resource(const Ref<Resource> &p_options) {
 	LocalVector<PropertyInfo> properties;
 	DataMapper::get_mapped_properties(holder, properties);
 	pending.changes = get_resource_changes(holder, loaded);
+	List<StringName> meta_names;
+	if (loaded) {
+		loaded->get_meta_list(&meta_names);
+	}
+	if (!meta_names.is_empty()) {
+		const Ref<DataResult> made = DataMapper::get_singleton()->try_make_object(type);
+		pending.metadata_changes = get_metadata_changes(holder, loaded, made->get_value().get_validated_object());
+	}
 	if (format.typed_bytes) {
 		_show_columns(loaded);
 	} else {
@@ -782,7 +816,7 @@ void DataDeserializeFromDialog::_load_resource(const Ref<Resource> &p_options) {
 	if (created.is_valid()) {
 		footer_label->set_text(vformat(TTR("Creates a new %s in %s with the values of the file."), DataSerializeBackend::get_record_class(created), _get_member()));
 	}
-	get_ok_button()->set_disabled(created.is_null() && pending.changes.is_empty());
+	get_ok_button()->set_disabled(created.is_null() && pending.changes.is_empty() && pending.metadata_changes.is_empty());
 }
 
 void DataDeserializeFromDialog::_show_changes(const Object *p_holder, const Object *p_loaded, const LocalVector<PropertyInfo> &p_properties) {
@@ -1019,10 +1053,14 @@ void DataDeserializeFromDialog::_confirmed() {
 		for (const NodeRecords::Change &change : pending.changes) {
 			created->set(change.property, change.new_value);
 		}
+		for (const NodeRecords::Change &change : pending.metadata_changes) {
+			created->set(change.property, change.new_value);
+		}
 		undo_redo->add_do_property(holder, request.property, created);
 		undo_redo->add_undo_property(holder, request.property, Variant());
 	} else {
 		NodeRecordsDialog::add_apply_changes(pending.changes, undo_redo);
+		NodeRecordsDialog::add_apply_changes(pending.metadata_changes, undo_redo);
 	}
 	undo_redo->commit_action();
 	created.unref();

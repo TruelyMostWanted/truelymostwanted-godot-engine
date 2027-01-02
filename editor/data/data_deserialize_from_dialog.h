@@ -54,6 +54,7 @@ class DataDeserializeFromDialog : public ConfirmationDialog {
 	struct Pending {
 		Variant new_value; // Collections: the value for the property (replace or append applied).
 		Vector<NodeRecords::Change> changes; // Resources and nodes.
+		Vector<NodeRecords::Change> metadata_changes; // Resources: not in the preview, no variables.
 		bool valid = false;
 	};
 
@@ -123,6 +124,9 @@ public:
 	static void collect_bad(const Array &p_records, const Variant &p_type, const Ref<Resource> &p_options, Vector<BadValue> &r_bad, HashSet<String> &r_unknown, const Ref<EditorDataFormat> &p_editor_format = Ref<EditorDataFormat>());
 	// The changes of a resource: each mapped property whose value in the file differs from the holder.
 	static Vector<NodeRecords::Change> get_resource_changes(Object *p_holder, Object *p_loaded);
+	// The changes of its metadata: a format keeps there what the class has no variable for, and its next save needs it.
+	// Metadata that only the holder has stays. What a new object has too (`p_new`, null: none) did not come from the file: it is left out.
+	static Vector<NodeRecords::Change> get_metadata_changes(Object *p_holder, const Object *p_loaded, const Object *p_new = nullptr);
 	// The format memory after a read: only `last_dir` is set (the directory of the file).
 	static Dictionary make_format_memory(const Dictionary &p_memory, const String &p_dir);
 	// The file memory after a read: `list_name` is the list that was read ("" for none); `used` is set by DataTransferMemory::store_file.
