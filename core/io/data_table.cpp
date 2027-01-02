@@ -504,8 +504,9 @@ void DataTable::_insert_rows(int p_row, int p_count) {
 void DataTable::_remove_rows(int p_row, int p_count) {
 	if (p_row < key_rows_count) {
 		const int left = MAX(p_row, key_rows_count - p_count); // The entered rows that stay.
-		if (left == 0 || key_rows_repeated || p_row < key_rows_straight) {
-			// Nothing is left, the next row with a removed key becomes the first one, or the keys get a gap.
+		const bool gap = p_row > 0 && p_row + p_count < key_rows_straight; // Straight rows before and behind: these need places now.
+		// Repeated: the next row with a removed key becomes the first one. Or no row is left, or far too few for the list.
+		if (gap || key_rows_repeated || left == 0 || uint64_t(left) * 8 < key_rows.size()) {
 			_key_rows_changed();
 		} else {
 			// The removed rows become -1, the later ones move up. Without a branch, so the compiler can do several at once.
@@ -515,6 +516,8 @@ void DataTable::_remove_rows(int p_row, int p_count) {
 				row = (row - (p_count & -int32_t(row > last))) | -int32_t(int(row >= first) & int(row <= last));
 			}
 			key_rows_count = left;
+			// Removed from the front, the other straight rows stay straight: their first key goes up as their rows go down.
+			key_rows_straight = p_row == 0 ? MAX(0, key_rows_straight - p_count) : MIN(key_rows_straight, p_row);
 		}
 	}
 	for (Column &column : columns) {

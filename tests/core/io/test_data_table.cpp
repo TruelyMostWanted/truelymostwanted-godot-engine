@@ -1054,10 +1054,15 @@ TEST_CASE("[DataTable] find_row() finds the same row as a plain search after cha
 		for (int i = 1; round % 3 == 0 && i <= 30; i++) {
 			table->add_row(Dictionary{ { "key", i } });
 		}
+		for (int i = 31; round % 6 == 0 && i <= 90; i++) { // A log: a new row, the oldest one goes.
+			table->add_row(Dictionary{ { "key", i } });
+			table->remove_rows(0);
+			wrong += table->find_row(i) == 29 && table->find_row(i - 29) == 0 && table->find_row(i - 30) == -1 ? 0 : 1;
+		}
 		for (int step = 0; step < 120; step++) {
 			const int rows = table->get_row_count();
 			const int row = rows > 0 ? random.rand() % rows : 0;
-			const int change = random.rand() % 10;
+			const int change = random.rand() % 12;
 			if (rows == 0 || change < 4) {
 				table->add_row(random.rand() % 10 ? Dictionary{ { "key", any_key() } } : Dictionary()); // Some without a key.
 			} else if (change < 6) {
@@ -1068,6 +1073,8 @@ TEST_CASE("[DataTable] find_row() finds the same row as a plain search after cha
 				table->set_cell(row, 0, any_key());
 			} else if (change == 8) {
 				table->erase_cell(row, 0);
+			} else if (change < 11) {
+				table->remove_rows(0, 1 + random.rand() % MIN(rows, 3)); // From the front.
 			} else {
 				table->insert_row(row, Dictionary{ { "key", any_key() } });
 			}
