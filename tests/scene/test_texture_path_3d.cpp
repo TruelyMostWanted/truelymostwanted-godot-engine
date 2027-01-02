@@ -467,6 +467,54 @@ TEST_CASE("[SceneTree][TexturePath3D] The built-in material and an own one") { /
 	CHECK(mesh->surface_get_material(0) == bright);
 }
 
+TEST_CASE("[SceneTree][TexturePath3D] Scrolling moves the texture without a new mesh") {
+	BandScene scene(make_straight());
+	scene.band->set_tiling_mode(LineBase3D::TILING_MODE_TILE); // 2 meters per tile.
+	scene.band->set_scroll_offset(0.5);
+	scene.draw();
+	const Ref<ArrayMesh> mesh = scene.band->get_band_mesh();
+	const Ref<ShaderMaterial> built_in = mesh->surface_get_material(0);
+	REQUIRE(built_in.is_valid());
+	const auto get_mesh_u = [&]() {
+		const PackedVector2Array uvs = mesh->surface_get_arrays(0)[Mesh::ARRAY_TEX_UV];
+		return uvs[0].x;
+	};
+	CHECK(get_mesh_u() == doctest::Approx(-0.25));
+	CHECK(double(built_in->get_shader_parameter("scroll")) == doctest::Approx(0.0));
+
+	mesh->connect_changed(callable_mp_static(&count_change));
+	change_count = 0;
+	scene.band->set_scroll_offset(1.3);
+	scene.draw();
+	CHECK(change_count == 0);
+	CHECK(double(built_in->get_shader_parameter("scroll")) == doctest::Approx(0.4));
+
+	// An own material reads the UVs of the mesh. They hold the whole scroll, before and after it.
+	const Ref<Material> own = memnew(StandardMaterial3D);
+	SUBCASE("Material") {
+		scene.band->set_material(own);
+		scene.draw();
+		CHECK(get_mesh_u() == doctest::Approx(-0.65));
+		scene.band->set_scroll_offset(1.5);
+		scene.draw();
+		CHECK(get_mesh_u() == doctest::Approx(-0.75));
+		scene.band->set_material(Ref<Material>());
+	}
+	SUBCASE("Material override") {
+		scene.band->set_material_override(own);
+		scene.draw();
+		CHECK(get_mesh_u() == doctest::Approx(-0.65));
+		scene.band->set_scroll_offset(1.5);
+		scene.draw();
+		CHECK(get_mesh_u() == doctest::Approx(-0.75));
+		scene.band->set_material_override(Ref<Material>());
+	}
+	scene.draw();
+	CHECK(mesh->surface_get_material(0) == built_in);
+	CHECK(get_mesh_u() == doctest::Approx(-0.75));
+	CHECK(double(built_in->get_shader_parameter("scroll")) == doctest::Approx(0.0));
+}
+
 TEST_CASE("[SceneTree][TexturePath3D] Flat or facing the camera") { // REQ-18
 	BandScene scene(make_straight());
 	const Ref<ArrayMesh> mesh = scene.band->get_band_mesh();

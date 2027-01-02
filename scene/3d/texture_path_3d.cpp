@@ -49,8 +49,10 @@ void TexturePath3D::init_shaders() {
 		code += R"(;
 
 uniform sampler2D texture_albedo : source_color, hint_default_white, filter_linear_mipmap, repeat_enable;
+uniform float scroll = 0.0; // In tiles, since the mesh was built.
 
 void vertex() {
+	UV.x -= scroll;
 	// The colors of the mesh are sRGB, as in StandardMaterial3D with "Is sRGB".
 	if (!OUTPUT_IS_SRGB) {
 		COLOR.rgb = mix(
@@ -120,7 +122,12 @@ void TexturePath3D::_update_mesh() {
 
 	AABB grown_aabb; // Empty: the mesh knows its size.
 	mesh->clear_surfaces();
-	const Array arrays = build_arrays();
+	const Array arrays = _build_arrays(built_length, built_closed);
+	built_scroll = scroll_offset;
+	built_tile = _get_tile_length(built_length, built_closed);
+	if (default_material.is_valid()) {
+		default_material->set_shader_parameter(SNAME("scroll"), 0.0);
+	}
 	if (!arrays.is_empty()) {
 		const PackedFloat32Array direction_and_side = arrays[Mesh::ARRAY_CUSTOM0]; // Empty for a flat band.
 		mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays, TypedArray<Array>(), Dictionary(), direction_and_side.is_empty() ? 0 : (Mesh::ARRAY_CUSTOM_RGBA_FLOAT << Mesh::ARRAY_FORMAT_CUSTOM0_SHIFT));
@@ -139,6 +146,18 @@ void TexturePath3D::_update_mesh() {
 		mesh->set_custom_aabb(grown_aabb);
 	}
 	update_gizmos();
+}
+
+// Only the texture has moved. The built-in material moves it with one number, everything else reads the UVs of the mesh.
+void TexturePath3D::_scrolled() {
+	if (dirty) {
+		return; // The mesh that is built next has the new scroll.
+	}
+	if (material.is_valid() || get_material_override().is_valid() || get_material_overlay().is_valid() || mesh->get_surface_count() == 0 || _get_tile_length(built_length, built_closed) != built_tile) {
+		_queue_update();
+		return;
+	}
+	default_material->set_shader_parameter(SNAME("scroll"), Math::fposmod((scroll_offset - built_scroll) / built_tile, 1.0));
 }
 
 void TexturePath3D::_update_processing() {
@@ -269,6 +288,14 @@ double TexturePath3D::_get_tile_length(double p_total, bool p_closed) const {
 }
 
 Array TexturePath3D::build_arrays() const {
+	double length = 0.0;
+	bool closed = false;
+	return _build_arrays(length, closed);
+}
+
+Array TexturePath3D::_build_arrays(double &r_length, bool &r_closed) const {
+	r_length = 0.0;
+	r_closed = false;
 	LocalVector<Section> sections;
 	if (width <= 0.0) {
 		return Array();
@@ -282,6 +309,8 @@ Array TexturePath3D::build_arrays() const {
 	const int count = sections.size();
 	const double total = sections[count - 1].distance;
 	const double tile = _get_tile_length(total, closed);
+	r_length = total;
+	r_closed = closed;
 	// Only the part of a tile counts. So U stays small and exact, however far the texture has moved.
 	const double shift = Math::fposmod(scroll_offset / tile, 1.0);
 
@@ -439,7 +468,7 @@ void TexturePath3D::_notification(int p_what) {
 
 		case NOTIFICATION_INTERNAL_PROCESS: {
 			scroll_offset += autoscroll * get_process_delta_time();
-			_queue_update();
+			_scrolled();
 		} break;
 	}
 }
@@ -527,7 +556,7 @@ void TexturePath3D::set_scroll_offset(double p_offset) {
 		return;
 	}
 	scroll_offset = p_offset;
-	_queue_update();
+	_scrolled();
 }
 
 double TexturePath3D::get_scroll_offset() const {
@@ -612,6 +641,22 @@ void TexturePath3D::set_material(const Ref<Material> &p_material) {
 
 Ref<Material> TexturePath3D::get_material() const {
 	return material;
+}
+
+void TexturePath3D::set_material_override(const Ref<Material> &p_material) {
+	const bool changed = get_material_override() != p_material;
+	GeometryInstance3D::set_material_override(p_material);
+	if (changed) {
+		_queue_update(); // It reads the UVs of the mesh, so they must hold the whole scroll.
+	}
+}
+
+void TexturePath3D::set_material_overlay(const Ref<Material> &p_material) {
+	const bool changed = get_material_overlay() != p_material;
+	GeometryInstance3D::set_material_overlay(p_material);
+	if (changed) {
+		_queue_update();
+	}
 }
 
 AABB TexturePath3D::get_aabb() const {
