@@ -48,6 +48,7 @@ BUILDS = [
     "macos-editor-mono",
     "web-template",
     "web-nothreads-template",
+    "web-nothreads-dotnet-template",
 ]
 
 

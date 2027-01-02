@@ -82,3 +82,34 @@ jobs:
         if: matrix.artifact
         with:
           name: ${{ matrix.cache-name }}
+
+  # Truely (#3234): the web parts of the engine for C# games. The Emscripten of .NET 12 links each game, and objects
+  # of another version do not fit. So this job builds with that one, not with EM_VERSION.
+  web-dotnet-template:
+    runs-on: ubuntu-26.04
+    name: Template for C# (target=template_release, threads=no, .NET)
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Setup Python and SCons
+        uses: ./.github/actions/godot-deps
+
+      - name: Download .NET 12 with its Emscripten
+        run: python truely/csharp-web/csharp_web.py --work "$RUNNER_TEMP/csharp-web" setup
+
+      - name: Compilation
+        run: python truely/csharp-web/csharp_web.py --work "$RUNNER_TEMP/csharp-web" template --jobs "$(nproc)"
+
+      - name: Show the log
+        if: failure()
+        run: tail -n 100 "$RUNNER_TEMP"/csharp-web/logs/*.log
+
+      - name: Upload artifact
+        uses: ./.github/actions/upload-artifact
+        with:
+          name: web-nothreads-dotnet-template
+          path: bin/godot.web.*.zip

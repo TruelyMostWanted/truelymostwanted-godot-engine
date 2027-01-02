@@ -17,8 +17,8 @@ Checks:
     and the engine executables (outside GodotSharp/) match the architecture of the file name
   - the Windows Mono editor zips have GodotTools.OpenVisualStudio.exe
   - templates/version.txt of the .tpz files is <config> or <config>.mono, the packs hold Godot's
-    template files of every platform (the .NET pack without Web), each of the right kind and architecture
-  - Android APKs carry libgodot_android.so for their ABIs, Web zips a .wasm, ios.zip both xcframeworks
+    template files of every platform (the .NET pack also those for C# on the web), each of the right kind and architecture
+  - Android APKs carry libgodot_android.so for their ABIs, Web zips a .wasm (or the parts for the link of a C# game), ios.zip both xcframeworks
 
 Runs with the standard library only, on Linux (CI) and on Windows. Exits with 1 when a check failed.
 """
@@ -171,6 +171,23 @@ def check_web(label: str, z: zipfile.ZipFile) -> None:
         fail(f"{label}: no .wasm")
 
 
+def check_web_dotnet(label: str, z: zipfile.ZipFile) -> None:
+    """The template for C# games has no .wasm: it holds the engine for the link. See platform/web/emscripten_helpers.py."""
+    names = set(z.namelist())
+    wanted = ["godot.html", "link/arguments.rsp", "link/emscripten.txt", "link/engine.js"]
+    missing = [name for name in wanted if name not in names]
+    if missing:
+        fail(f"{label}: {', '.join(missing)} missing")
+        return
+    arguments = [line.strip('"') for line in z.read("link/arguments.rsp").decode("utf-8").splitlines()]
+    libraries = [name for name in arguments if name.endswith((".a", ".o"))]
+    lost = [name for name in libraries if f"link/{name}" not in names]
+    if lost or not libraries:
+        fail(f"{label}: libraries missing: {', '.join(lost) or 'all'}")
+    else:
+        ok(f"{label}: {len(libraries)} libraries, Emscripten {z.read('link/emscripten.txt').decode('utf-8')}")
+
+
 def check_ios(label: str, z: zipfile.ZipFile) -> None:
     for target in ["debug", "release"]:
         for slice_ in ["ios-arm64", "ios-arm64_x86_64-simulator"]:
@@ -192,8 +209,9 @@ def expected_templates(mono: bool) -> list[str]:
         for arch in WINDOWS_ARCHES:
             files += [f"windows_{target}_{arch}.exe", f"windows_{target}_{arch}_console.exe"]
         files += [f"linux_{target}.{arch}" for arch in LINUX_ARCHES]
-        if not mono:
-            files += [f"web_{v}{target}.zip" for v in ["", "nothreads_", "dlink_", "dlink_nothreads_"]]
+        files += [f"web_{v}{target}.zip" for v in ["", "nothreads_", "dlink_", "dlink_nothreads_"]]
+    if mono:
+        files.append("web_nothreads_dotnet_release.zip")
     return files
 
 
@@ -226,6 +244,9 @@ def check_templates(path: Path, config: str, mono: bool, partial: bool) -> None:
             elif name.endswith(".apk"):
                 with zipfile.ZipFile(z.open(info)) as apk:
                     check_apk(name, apk, ANDROID_TEMPLATE_ABIS)
+            elif name.startswith("web_nothreads_dotnet_"):
+                with zipfile.ZipFile(z.open(info)) as web:
+                    check_web_dotnet(name, web)
             elif name.startswith("web_"):
                 with zipfile.ZipFile(z.open(info)) as web:
                     check_web(name, web)
