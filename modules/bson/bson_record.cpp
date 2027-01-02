@@ -169,6 +169,15 @@ bool BSONRecord::is_mark(const Dictionary &p_fields) {
 	return !_bson_is_wrapped(p_fields) && _bson_find_mark(p_fields) != nullptr;
 }
 
+String BSONRecord::open_record(Dictionary &r_fields) {
+	if (_bson_is_wrapped(r_fields)) {
+		r_fields = r_fields["$document"];
+		return String();
+	}
+	const BSONMark *mark = _bson_find_mark(r_fields);
+	return mark == nullptr ? String() : vformat("The mark \"%s\" stands for a type of MongoDB. It fits only into a Dictionary or a variable without a type.", mark->name);
+}
+
 static Dictionary _bson_make_mark(const char *p_name, const Variant &p_value) {
 	Dictionary mark;
 	mark[p_name] = p_value;

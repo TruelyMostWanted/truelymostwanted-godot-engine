@@ -4,7 +4,7 @@
 		Saves objects, lists and records as BSON, the format of MongoDB.
 	</brief_description>
 	<description>
-		[url=https://bsonspec.org/]BSON[/url] holds records as bytes. It keeps whole numbers, decimal numbers, dates and raw bytes apart: a [DateTime] stays a date, exact to the millisecond, and a [PackedByteArray] stays bytes.
+		[url=https://bsonspec.org/]BSON[/url] holds records as bytes. It keeps whole numbers, decimal numbers, dates and raw bytes apart: a [DateTime] stays a date, exact to the millisecond, and a [PackedByteArray] stays bytes. [BSONDeserializer] loads it again.
 		All calls are static. The value can be:
 		- An object or a [Dictionary]: one record, also a [Dictionary] full of items.
 		- A list of objects or records: one record per entry. An empty list gives 0 bytes.

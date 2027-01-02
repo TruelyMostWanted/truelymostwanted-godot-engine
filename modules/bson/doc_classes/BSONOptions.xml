@@ -31,7 +31,7 @@
 	</methods>
 	<members>
 		<member name="build_on_worker" type="bool" setter="set_build_on_worker" getter="is_build_on_worker" default="false">
-			If [code]true[/code], a [code]request_[/code] call that loads a file also builds the objects on the worker thread. Saving is not affected. On the web it changes nothing.
+			If [code]true[/code], a [code]request_[/code] call that loads a list, see [method BSONDeserializer.request_deserialize_from_file_into], also builds the objects on the worker thread. Nodes and classes with an own converter are always built on the main thread. Saving is not affected. On the web it changes nothing.
 		</member>
 		<member name="mapping" type="DataMapperOptions" setter="set_mapping" getter="get_mapping" default="null">
 			How objects become records: the form of enums and colors, the case of the names, and which variables are taken. Setting [code]null[/code] gives a fresh default.

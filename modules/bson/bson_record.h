@@ -71,5 +71,7 @@ Error write(const Dictionary &p_record, Report &r_report, LocalVector<uint8_t> &
 // Whether the Dictionary stands for a type Godot does not have, such as `{"$oid": "..."}`, also when its content is wrong: it is
 // a value, no record. False for `{"$document": {...}}`, a plain record that has one of these keys.
 bool is_mark(const Dictionary &p_fields);
+// For `DataMapper::Settings::open_record`: the fields of a wrapped record. A mark fits into no typed variable: the text says so.
+String open_record(Dictionary &r_fields);
 
 } // namespace BSONRecord

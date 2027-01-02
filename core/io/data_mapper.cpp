@@ -1587,17 +1587,36 @@ Variant DataMapper::_object_from_plain(const Variant &p_values, const TypeSpec &
 	return object;
 }
 
+// False: the fields do not fit, the error is set.
+bool DataMapper::_open_record(Dictionary &r_fields, Context &p_context, const String &p_path) const {
+	if (p_context.settings.open_record == nullptr) {
+		return true;
+	}
+	const String reason = p_context.settings.open_record(r_fields);
+	if (!reason.is_empty()) {
+		p_context.fail(ERR_INVALID_DATA, reason, p_path);
+	}
+	return reason.is_empty();
+}
+
 void DataMapper::_populate(Object *p_object, const Dictionary &p_values, Context &p_context, const String &p_path, const Vector<String> &p_selection) const {
+	Dictionary fields = p_values;
+	if (!_open_record(fields, p_context, p_path)) {
+		return;
+	}
 	LocalVector<PropertyInfo> properties;
 	_get_properties(p_object, properties);
 	HashMap<String, Variant> by_name;
 	HashSet<String> used;
-	for (const Variant &key : p_values.get_key_list()) {
+	for (const Variant &key : fields.get_key_list()) {
 		const String name = String(key);
 		if (name.begins_with("$")) {
+			if (p_context.settings.open_record != nullptr) {
+				p_context.warn("unknown", name);
+			}
 			continue; // Markers of 0.3.2 files.
 		}
-		by_name[name.to_snake_case()] = p_values[key];
+		by_name[name.to_snake_case()] = fields[key];
 	}
 	for (PropertyInfo info : properties) {
 		_resolve_enum_info(p_object, info, p_context.enum_class_cache);
@@ -1685,6 +1704,12 @@ Variant DataMapper::_from_plain(const Variant &p_values, const TypeSpec &p_spec,
 		const Object *object = p_values.get_validated_object();
 		if (object != nullptr && object->is_class(p_spec.class_name)) {
 			return p_values;
+		}
+	}
+	if (value_type == Variant::DICTIONARY && type != Variant::DICTIONARY && type != Variant::OBJECT) {
+		Dictionary fields = p_values;
+		if (!_open_record(fields, p_context, p_path)) {
+			return Variant();
 		}
 	}
 	switch (type) {
@@ -2240,9 +2265,10 @@ Ref<DataResult> DataMapper::_run_to_values(const Variant &p_value, const Ref<Dat
 	return result;
 }
 
-Ref<DataResult> DataMapper::_run_from_values(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options) const {
+Ref<DataResult> DataMapper::_run_from_values(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options, String (*p_open_record)(Dictionary &)) const {
 	Context context;
 	_init_context(context, p_options);
+	context.settings.open_record = p_open_record;
 	Ref<DataResult> result;
 	result.instantiate();
 	TypeSpec spec;
@@ -2268,9 +2294,10 @@ Ref<DataResult> DataMapper::try_make_object(const Variant &p_type) const {
 	return result;
 }
 
-Ref<DataResult> DataMapper::_run_from_values_into(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_options) const {
+Ref<DataResult> DataMapper::_run_from_values_into(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_options, String (*p_open_record)(Dictionary &)) const {
 	Context context;
 	_init_context(context, p_options);
+	context.settings.open_record = p_open_record;
 	Ref<DataResult> result;
 	result.instantiate();
 	switch (p_target.get_type()) {
@@ -2354,6 +2381,14 @@ Error DataMapper::from_values_into(const Variant &p_values, const Variant &p_tar
 
 Ref<DataResult> DataMapper::try_from_values_into(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_options) const {
 	return _run_from_values_into(p_values, p_target, p_options);
+}
+
+Ref<DataResult> DataMapper::from_values_for_load(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options, String (*p_open_record)(Dictionary &)) const {
+	return _run_from_values(p_values, p_type, p_options, p_open_record);
+}
+
+Ref<DataResult> DataMapper::from_values_for_load_into(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_options, String (*p_open_record)(Dictionary &)) const {
+	return _run_from_values_into(p_values, p_target, p_options, p_open_record);
 }
 
 // A value whose plain form is the value itself (#838: NodeRecords calls the two below once per variable of every node).

@@ -30,6 +30,7 @@
 
 #include "register_types.h"
 
+#include "bson_deserializer.h"
 #include "bson_options.h"
 #include "bson_serializer.h"
 
@@ -40,6 +41,7 @@ void initialize_bson_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 	GDREGISTER_CLASS(BSONOptions);
+	GDREGISTER_ABSTRACT_CLASS(BSONDeserializer);
 	GDREGISTER_ABSTRACT_CLASS(BSONSerializer);
 	BSONOptions::register_default_watch();
 }
