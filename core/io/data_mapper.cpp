@@ -1309,6 +1309,9 @@ Variant DataMapper::_to_plain(const Variant &p_value, const PropertyInfo *p_info
 					}
 				}
 				if (rest == 0) {
+					if (p_context.settings.text && names.is_empty()) {
+						return "0"; // An empty cell of a CSV file means the default of the class.
+					}
 					return p_context.settings.text ? Variant(list_to_text(names)) : Variant(names);
 				}
 				return p_value;

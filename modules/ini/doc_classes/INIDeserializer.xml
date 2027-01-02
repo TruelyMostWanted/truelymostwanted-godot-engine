@@ -5,7 +5,7 @@
 	</brief_description>
 	<description>
 		[INIDeserializer] reads INI text. It is static; the caller names the type (a class, a script, a typed array such as [code]Array[Item][/code]). Without a type ([code]null[/code]) every value is text, or typed by [member INIOptions.layout]; a layout file [code]&lt;name&gt;_data_layout.ini[/code] next to the file is used before it. A file without sections is one record: a [Dictionary], else an [Array] of records.
-		Values come from text: [code]3[/code] reads as an [int] into an [int] variable, [code]melee,metal[/code] as a list into an array variable. An empty value keeps the default of the variable. Names of 0.3.2 files ([code]$type[/code]) are unknown names.
+		Values come from text: [code]3[/code] reads as an [int] into an [int] variable, [code]melee,metal[/code] as a list into an array variable. A name that is not in the file keeps the default of the variable. An empty value is an empty text, an empty list or flags without a set bit ([code]0[/code]); in a number, a [bool], an enum or a color it is an error. Names of 0.3.2 files ([code]$type[/code]) are unknown names.
 		[codeblocks]
 		[gdscript]
 		var items = INIDeserializer.deserialize_from_file("user://items.ini", Array[Item])

@@ -98,6 +98,24 @@ public:
 	int get_rarity() const { return rarity; }
 };
 
+// Flags whose default has set bits.
+class CsvFlagged : public Resource {
+	GDCLASS(CsvFlagged, Resource);
+
+	int effects = 5;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_effects", "value"), &CsvFlagged::set_effects);
+		ClassDB::bind_method(D_METHOD("get_effects"), &CsvFlagged::get_effects);
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "effects", PROPERTY_HINT_FLAGS, "Fire,Ice,Poison"), "set_effects", "get_effects");
+	}
+
+public:
+	void set_effects(int p_value) { effects = p_value; }
+	int get_effects() const { return effects; }
+};
+
 // A list of texts in a cell: an empty list must come back empty, not null.
 class CsvTagged : public Resource {
 	GDCLASS(CsvTagged, Resource);
@@ -386,6 +404,7 @@ static void _register_test_classes() {
 	if (!registered) {
 		registered = true;
 		GDREGISTER_CLASS(CsvItem);
+		GDREGISTER_CLASS(CsvFlagged);
 		GDREGISTER_CLASS(CsvTagged);
 		GDREGISTER_CLASS(CsvBag);
 		GDREGISTER_CLASS(CsvEvent);
@@ -1430,6 +1449,23 @@ TEST_CASE("[CSV] An empty typed list loads again, flat, in an object inside a re
 	_check_empty_lists(holder_back->get_inner());
 	REQUIRE(holder_back->get_items().size() == 1);
 	_check_empty_lists(holder_back->get_items()[0]);
+}
+
+TEST_CASE("[CSV] Flags without a set bit load again as 0, an empty cell stays the default (#3391)") {
+	_register_test_classes();
+	Ref<CsvFlagged> none;
+	none.instantiate();
+	none->set_effects(0);
+	TypedArray<CsvFlagged> records;
+	records.push_back(none);
+	TypedArray<CsvFlagged> back;
+	REQUIRE(CSVDeserializer::deserialize_into(CSVSerializer::serialize(records), back) == OK);
+	REQUIRE(back.size() == 1);
+	CHECK(Ref<CsvFlagged>(back[0])->get_effects() == 0);
+
+	REQUIRE(CSVDeserializer::deserialize_into("effects\n\"\"\n", back) == OK);
+	REQUIRE(back.size() == 1);
+	CHECK(Ref<CsvFlagged>(back[0])->get_effects() == 5);
 }
 
 TEST_CASE("[CSV] Each record with an empty list gets a list of its own (#3071)") {
