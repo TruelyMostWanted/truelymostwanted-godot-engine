@@ -77,9 +77,11 @@
 			- From the light, [code]light_color[/code] (a linear [code]vec3[/code], with its energy and temperature), [code]spot_angle[/code], [code]spot_range[/code] and [code]light_projector[/code]. In the Compatibility rendering method, [code]ALBEDO[/code] is sRGB, so an own shader converts its linear result there, when [code]OUTPUT_IS_SRGB[/code] is [code]true[/code].
 			A uniform that the shader does not have is left out. The material itself is not changed, so several beams can share it. When one of its parameters changes, all of them follow.
 			[b]Note:[/b] An own look does not fade with the light ([member Light3D.distance_fade_enabled]). It goes out where the light is gone.
+			[b]Note:[/b] An own look can be lit, so the renderer keeps track of every light that reaches the beam. The node's own look is never lit and saves this work. With hundreds of moving lights, an own look therefore costs much more time on the CPU. The same applies to [member GeometryInstance3D.material_override] and [member GeometryInstance3D.material_overlay].
 		</member>
 		<member name="pattern_strength" type="float" setter="set_pattern_strength" getter="get_pattern_strength" default="1.0">
 			How strongly the pattern of the light ([member Light3D.light_projector]) shows inside the beam: [code]0[/code] is an even beam, [code]1[/code] the full pattern. The pattern on the wall stays as it is.
+			[b]Note:[/b] For soft rays the pattern needs mipmaps. Without them, fine lines are seen in the beam, most of all with [constant PATTERN_QUALITY_LOW] or when the camera stands inside. In the Import dock, turn on [b]Mipmaps &gt; Generate[/b] for the image. For an image made in code, call [method Image.generate_mipmaps].
 			A value outside this range is limited while drawing.
 		</member>
 		<member name="quality" type="int" setter="set_quality" getter="get_quality" enum="LightBeam3D.PatternQuality" default="1">
@@ -109,7 +111,7 @@
 	</members>
 	<constants>
 		<constant name="PATTERN_QUALITY_LOW" value="0" enum="PatternQuality">
-			4 steps through the beam.
+			4 steps through the beam. The rays of the pattern are the softest, for the least work.
 		</constant>
 		<constant name="PATTERN_QUALITY_MEDIUM" value="1" enum="PatternQuality">
 			8 steps through the beam.
