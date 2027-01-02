@@ -39,6 +39,7 @@
 #include "core/string/string_column.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
+#include "core/templates/safe_refcount.h"
 #include "core/variant/typed_array.h"
 
 class FileAccess;
@@ -79,6 +80,7 @@ private:
 	PackedStringArray duplicates; // Entry names found more than once by the last load from text (validate()).
 	String source_path; // Binary file the unloaded columns are read from.
 	String text_path; // Text file the catalog was loaded from, for the lines of validate().
+	mutable SafeNumeric<uint32_t> readers; // Living HeldColumns.
 	StringName channel;
 	mutable Mutex load_mutex;
 
@@ -107,6 +109,19 @@ private:
 	friend class ResourceFormatLoaderLocalizationCatalog;
 
 protected:
+	// While one lives, no locale is unloaded: a column that was loaded after it began is read without the lock. For every
+	// function that reads cells, on any thread: a rebuild of the servers unloads the locales that are not in use.
+	class HeldColumns {
+		SafeNumeric<uint32_t> &readers;
+
+	public:
+		explicit HeldColumns(const LocalizationCatalog *p_catalog) :
+				readers(p_catalog->readers) { readers.increment(); }
+		~HeldColumns() { readers.decrement(); }
+		HeldColumns(const HeldColumns &) = delete;
+		HeldColumns &operator=(const HeldColumns &) = delete;
+	};
+
 	static void _bind_methods();
 	bool _get(const StringName &p_name, Variant &r_ret) const;
 	void _get_property_list(List<PropertyInfo> *p_list) const;
@@ -120,6 +135,8 @@ protected:
 	// Column of `p_locale`, added if missing.
 	LocaleColumn *_get_or_add_column(const String &p_locale);
 	Error _load_all_columns() const;
+	// Copies a cell and its plural forms, also empty ones, on any thread. False: no such cell, or it can't be read.
+	bool _copy_cell(int p_column, uint32_t p_row, String &r_text, Vector<String> *r_forms = nullptr) const;
 	void _set_cell(LocaleColumn *p_column, uint32_t p_row, const String &p_value);
 	// Form 0 also goes into the cell; one form or none removes the plural entry.
 	void _set_plural_forms(LocaleColumn *p_column, uint32_t p_row, const PackedStringArray &p_forms);
@@ -147,8 +164,8 @@ public:
 	const StringColumn &get_id_cells() const { return ids; }
 	int find_locale(const String &p_locale) const;
 	const LocaleColumn *get_locale_column(int p_index) const;
-	// Copies a non-empty cell (and its plural forms) of any column, loading it if needed. Read under the load lock,
-	// so it is safe on any thread while the main thread unloads columns (#357).
+	// Copies a non-empty cell (and its plural forms) of any column, loading it if needed. Right on any thread, also while
+	// the main thread unloads columns (#357).
 	bool read_cell(int p_column, uint32_t p_row, String &r_text, Vector<String> *r_forms = nullptr) const;
 	// The locale channel the key of `p_row` follows (TranslationServer.get_locale_for()).
 	virtual StringName get_row_channel(int p_row) const { return channel; }

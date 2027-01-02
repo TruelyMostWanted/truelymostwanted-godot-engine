@@ -126,8 +126,8 @@ void TextLocalizationServer::_data_published(const Data *p_data, const Data *p_p
 	if (!translation_server) {
 		return;
 	}
-	// One adapter per channel domain (`interface` = the main domain; `audio` has none), only while the channel has
-	// keys: no cost for projects without catalogs.
+	// One adapter per channel domain (`interface` = the main domain; `audio` has none), from the first key of the
+	// channel on: no cost for projects without catalogs.
 	for (const StringName &channel : p_data->keys->channels) {
 		if (channel != SNAME("audio") && !adapters.has(channel)) {
 			Ref<TextLocalizationTranslation> adapter;
@@ -137,15 +137,14 @@ void TextLocalizationServer::_data_published(const Data *p_data, const Data *p_p
 		}
 	}
 	for (const KeyValue<StringName, Ref<Translation>> &E : adapters) {
-		E.value->set_locale(translation_server->get_locale_for(E.key));
+		// A thread may be in tr(): its adapter changes only with the language, and stays in the domain without keys too.
+		const String locale = translation_server->get_locale_for(E.key);
+		if (E.value->get_locale() != locale) {
+			E.value->set_locale(locale);
+		}
 		const Ref<TranslationDomain> domain = translation_server->get_or_add_domain(E.key == SNAME("interface") ? StringName() : E.key);
-		const bool needed = p_data->keys->channels.has(E.key);
-		if (needed != domain->has_translation(E.value)) {
-			if (needed) {
-				domain->add_translation(E.value);
-			} else {
-				domain->remove_translation(E.value);
-			}
+		if (!domain->has_translation(E.value)) {
+			domain->add_translation(E.value);
 		}
 	}
 }
@@ -219,16 +218,16 @@ String TextLocalizationServer::_finish(const TextData *p_data, int p_row, const 
 }
 
 String TextLocalizationServer::translate(const StringName &p_key, const StringName &p_context, int p_count, const Dictionary &p_args) const {
-	const TextData *text_data = _get_text_data();
+	const Reading<TextData> text_data(this);
 	return _finish(text_data, text_data->keys->find(p_key, p_context), p_key, p_count, p_args);
 }
 
 String TextLocalizationServer::translate_for_locale(const String &p_locale, const StringName &p_key, const StringName &p_context, int p_count, const Dictionary &p_args) const {
-	const TextData *text_data = _get_text_data();
+	const Reading<TextData> text_data(this);
 	const int row = text_data->keys->find(p_key, p_context);
-	const PackedStringArray chain = get_locale_chain(p_locale);
+	const PackedStringArray chain = build_locale_chain(p_locale, text_data->keys->locales);
 	if (row >= 0 && !chain.is_empty() && chain[0] == text_data->channels[text_data->keys->row_channels[row]].locale) {
-		return translate(p_key, p_context, p_count, p_args);
+		return _finish(text_data, row, p_key, p_count, p_args);
 	}
 	String text;
 	Vector<String> forms;
@@ -243,17 +242,18 @@ String TextLocalizationServer::translate_for_locale(const String &p_locale, cons
 }
 
 int TextLocalizationServer::get_key_id(const StringName &p_key, const StringName &p_context) const {
-	return _get_text_data()->keys->find(p_key, p_context);
+	const Reading<TextData> text_data(this);
+	return text_data->keys->find(p_key, p_context);
 }
 
 String TextLocalizationServer::translate_id(int p_id, int p_count, const Dictionary &p_args) const {
-	const TextData *text_data = _get_text_data();
+	const Reading<TextData> text_data(this);
 	ERR_FAIL_INDEX_V(p_id, (int)text_data->keys->keys.size(), String());
 	return _finish(text_data, p_id, text_data->keys->keys[p_id].key, p_count, p_args);
 }
 
 PackedStringArray TextLocalizationServer::get_translation_keys(const String &p_text) const {
-	const TextData *text_data = _get_text_data();
+	const Reading<TextData> text_data(this);
 	PackedStringArray result;
 	MutexLock lock(text_data->mutex);
 	if (!text_data->reverse_built) {
@@ -274,13 +274,13 @@ PackedStringArray TextLocalizationServer::get_translation_keys(const String &p_t
 }
 
 bool TextLocalizationServer::has_translation(const StringName &p_key, const StringName &p_context) const {
-	const TextData *text_data = _get_text_data();
+	const Reading<TextData> text_data(this);
 	const int row = text_data->keys->find(p_key, p_context);
 	return row >= 0 && !text_data->texts[row].is_empty();
 }
 
 PackedStringArray TextLocalizationServer::get_missing_keys(const String &p_locale) const {
-	const TextData *text_data = _get_text_data();
+	const Reading<TextData> text_data(this);
 	const KeyTable *table = text_data->keys;
 	// Only the locale and its parents: a key that shows another locale is missing. Without a locale, the locale of
 	// each key's channel.
@@ -299,7 +299,7 @@ PackedStringArray TextLocalizationServer::get_missing_keys(const String &p_local
 }
 
 StringName TextLocalizationServer::get_message(const StringName &p_key, const StringName &p_context, const StringName &p_channel) const {
-	const TextData *text_data = _get_text_data();
+	const Reading<TextData> text_data(this);
 	const int row = _find_channel_row(text_data, p_key, p_context, p_channel);
 	if (row < 0 || text_data->texts[row].is_empty()) {
 		return StringName();
@@ -313,7 +313,7 @@ StringName TextLocalizationServer::get_message(const StringName &p_key, const St
 }
 
 StringName TextLocalizationServer::get_plural_message(const StringName &p_key, int p_count, const StringName &p_context, const StringName &p_channel) const {
-	const TextData *text_data = _get_text_data();
+	const Reading<TextData> text_data(this);
 	const int row = _find_channel_row(text_data, p_key, p_context, p_channel);
 	if (row < 0) {
 		return StringName();
@@ -323,7 +323,7 @@ StringName TextLocalizationServer::get_plural_message(const StringName &p_key, i
 }
 
 void TextLocalizationServer::get_message_list(List<StringName> *r_messages, const StringName &p_channel) const {
-	const TextData *text_data = _get_text_data();
+	const Reading<TextData> text_data(this);
 	const int64_t channel = text_data->keys->channels.find(p_channel);
 	if (channel < 0) {
 		return;

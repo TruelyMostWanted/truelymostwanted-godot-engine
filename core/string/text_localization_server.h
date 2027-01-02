@@ -67,7 +67,6 @@ class TextLocalizationServer : public LocalizationServer {
 
 	HashMap<StringName, Ref<Translation>> adapters; // Channel -> the tr() adapter in the channel's domain.
 
-	_FORCE_INLINE_ const TextData *_get_text_data() const { return static_cast<const TextData *>(_get_data()); }
 	static int _find_channel_row(const TextData *p_data, const StringName &p_key, const StringName &p_context, const StringName &p_channel);
 	String _get_text(const TextData *p_data, uint32_t p_row, int p_count) const;
 	String _finish(const TextData *p_data, int p_row, const StringName &p_key, int p_count, const Dictionary &p_args) const;

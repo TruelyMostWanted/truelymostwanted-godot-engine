@@ -108,6 +108,16 @@ public:
 	};
 
 private:
+	// What the threads read now, for all servers. Each slot has two cache lines, which
+	// processors load in pairs: threads that read at the same time do not slow each other down.
+	struct alignas(128) ReadSlot {
+		std::atomic<const Data *> data{ nullptr };
+	};
+	static constexpr uint32_t READ_SLOT_COUNT = 64;
+	static ReadSlot read_slots[READ_SLOT_COUNT];
+	static std::atomic<uint32_t> slotless_readers; // While all slots are taken. Nothing is freed then.
+	mutable uint32_t main_readers = 0; // Readings of this server on the main thread.
+
 	struct Layer {
 		Ref<LocalizationCatalog> catalog;
 		int priority = 0;
@@ -132,7 +142,9 @@ private:
 	int _add_catalog_paths(const PackedStringArray &p_paths, int p_priority, bool p_project);
 	void _on_catalog_changed();
 	void _catalogs_changed();
+	static bool _is_read(const Data *p_data);
 	void _free_retired();
+	void _queue_free_retired();
 	void _connect_translation_server();
 	void _on_locale_changed(const StringName &p_channel, const String &p_locale, const String &p_previous_locale);
 	void _on_fallback_locale_changed(const String &p_locale);
@@ -161,6 +173,53 @@ protected:
 	// The chain walk for an explicit locale chain, on any thread (the columns are read under the catalog lock).
 	// Returns the layer of the text, or -1.
 	int _read_row(const KeyTable *p_keys, const PackedStringArray &p_chain, uint32_t p_row, String &r_text, Vector<String> *r_forms = nullptr, String *r_locale = nullptr) const;
+
+	// The current data, not freed while this lives. Takes no lock: another thread enters the data in a slot, and the last
+	// reader of replaced data has it freed. The main thread, which alone frees data, only counts its reads: a handler in the
+	// middle of one may change the catalogs and wait for a threaded load, which would free what is being read. Without a
+	// Reading, _get_data() is only for the main thread.
+	class ReadingBase {
+		const LocalizationServer *server;
+		std::atomic<const Data *> *slot = nullptr;
+		bool slotless = false;
+		const bool is_main;
+
+		void _hold();
+		void _release();
+
+	protected:
+		const Data *data;
+
+		_FORCE_INLINE_ explicit ReadingBase(const LocalizationServer *p_server) :
+				server(p_server), is_main(Thread::is_main_thread()), data(p_server->_get_data()) {
+			if (is_main) {
+				server->main_readers++;
+			} else {
+				_hold();
+			}
+		}
+		_FORCE_INLINE_ ~ReadingBase() {
+			if (is_main) {
+				if (--server->main_readers == 0 && !server->retired_data.is_empty()) {
+					const_cast<LocalizationServer *>(server)->_queue_free_retired();
+				}
+			} else if (slot || slotless) {
+				_release();
+			}
+		}
+
+	public:
+		ReadingBase(const ReadingBase &) = delete;
+		ReadingBase &operator=(const ReadingBase &) = delete;
+	};
+
+	template <typename T>
+	struct Reading : public ReadingBase {
+		_FORCE_INLINE_ explicit Reading(const LocalizationServer *p_server) :
+				ReadingBase(p_server) {}
+		_FORCE_INLINE_ operator const T *() const { return static_cast<const T *>(data); }
+		_FORCE_INLINE_ const T *operator->() const { return static_cast<const T *>(data); }
+	};
 
 	template <typename... VarArgs>
 	void _emit_on_main_thread(const StringName &p_signal, VarArgs... p_args) {

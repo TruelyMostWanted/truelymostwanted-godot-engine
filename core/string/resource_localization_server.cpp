@@ -77,7 +77,7 @@ bool ResourceLocalizationServer::_localize_path(const String &p_path, String &r_
 	if (!singleton || Engine::get_singleton()->is_editor_hint()) {
 		return false; // Like translation_remaps, the editor edits the original resources.
 	}
-	const ResourceData *resource_data = singleton->_get_resource_data();
+	const Reading<ResourceData> resource_data(singleton);
 	const String *path = resource_data ? resource_data->paths.getptr(p_path) : nullptr;
 	if (!path) {
 		return false;
@@ -176,13 +176,13 @@ Ref<LocalizationCatalog> ResourceLocalizationServer::_get_project_catalog() {
 }
 
 String ResourceLocalizationServer::get_localized_path(const String &p_path, const String &p_locale) const {
-	const ResourceData *resource_data = _get_resource_data();
+	const Reading<ResourceData> resource_data(this);
 	const String *path = resource_data->paths.getptr(p_path);
 	if (!path || p_locale.is_empty()) {
 		return path ? *path : p_path;
 	}
 	const int row = resource_data->keys->find(p_path, StringName());
-	const PackedStringArray chain = get_locale_chain(p_locale);
+	const PackedStringArray chain = build_locale_chain(p_locale, resource_data->keys->locales);
 	if (!chain.is_empty() && chain[0] == resource_data->channels[resource_data->keys->row_channels[row]].locale) {
 		return *path;
 	}
@@ -191,12 +191,14 @@ String ResourceLocalizationServer::get_localized_path(const String &p_path, cons
 }
 
 bool ResourceLocalizationServer::has_localization(const String &p_path) const {
-	return _get_resource_data()->paths.has(p_path);
+	const Reading<ResourceData> resource_data(this);
+	return resource_data->paths.has(p_path);
 }
 
 TypedDictionary<String, String> ResourceLocalizationServer::get_localized_paths(const String &p_path) const {
 	TypedDictionary<String, String> paths;
-	const KeyTable *table = _get_resource_data()->keys;
+	const Reading<ResourceData> resource_data(this);
+	const KeyTable *table = resource_data->keys;
 	const int row = table->find(p_path, StringName());
 	if (row < 0) {
 		return paths;
