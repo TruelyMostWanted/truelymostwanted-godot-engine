@@ -24,6 +24,7 @@
 		[b]Note:[/b] The beam always sits at the lamp. Its own position, rotation and scale change nothing, nor does the scale of its parents. Move the light instead.
 		[b]Note:[/b] A light with a [member SpotLight3D.spot_angle] of 90 degrees or more has no beam.
 		[b]Note:[/b] With volumetric fog, the light can be seen twice in the air. Set [member Light3D.light_volumetric_fog_energy] to [code]0[/code] to show only the beam.
+		[b]Note:[/b] In a viewport with a transparent background, the whole shape of the beam becomes opaque, as with every material that uses additive blending.
 	</description>
 	<tutorials>
 		<link title="Light beams">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Light-Beams</link>
@@ -67,7 +68,7 @@
 			The shader is drawn on a closed shape around the whole beam. Its origin is at the lamp, the beam runs along -Z, and it has no scale. Use [code]render_mode cull_front, depth_test_disabled[/code], so that the camera can stand inside.
 			The shader gets these values as uniforms, without a script:
 			- From the beam, every other property of this class under its own name, inside its limits: [code skip-lint]density[/code], [code skip-lint]length[/code], [code skip-lint]quality[/code] and so on.
-			- From the light, [code]light_color[/code] (a linear [code]vec3[/code], with its energy and temperature), [code]spot_angle[/code], [code]spot_range[/code] and [code]light_projector[/code].
+			- From the light, [code]light_color[/code] (a linear [code]vec3[/code], with its energy and temperature), [code]spot_angle[/code], [code]spot_range[/code] and [code]light_projector[/code]. In the Compatibility rendering method, [code]ALBEDO[/code] is sRGB, so an own shader converts its linear result there, when [code]OUTPUT_IS_SRGB[/code] is [code]true[/code].
 			A uniform that the shader does not have is left out. The material itself is not changed, so several beams can share it. When one of its parameters changes, all of them follow.
 			[b]Note:[/b] An own look does not fade with the light ([member Light3D.distance_fade_enabled]). It goes out where the light is gone.
 		</member>

@@ -129,6 +129,17 @@ varying flat vec3 camera_forward;
 varying flat float lamp_visibility;
 varying vec3 surface_position;
 
+// In Compatibility the colors of a texture and of ALBEDO are sRGB, in the other renderers linear. Values above 1 stay above 1.
+vec3 to_linear(vec3 color) {
+	vec3 curve = pow((max(color, vec3(0.0)) + vec3(0.055)) / 1.055, vec3(2.4));
+	return mix(curve, color / 12.92, lessThan(color, vec3(0.04045)));
+}
+
+vec3 to_srgb(vec3 color) {
+	vec3 curve = 1.055 * pow(max(color, vec3(0.0)), vec3(1.0 / 2.4)) - vec3(0.055);
+	return mix(curve, color * 12.92, lessThan(color, vec3(0.0031308)));
+}
+
 float avoid_zero(float value) {
 	return abs(value) < 0.000001 ? (value < 0.0 ? -0.000001 : 0.000001) : value;
 }
@@ -192,7 +203,7 @@ void vertex() {
 
 void fragment() {
 	// The view through this pixel. Distances count from the camera.
-	bool is_orthogonal = PROJECTION_MATRIX[3][3] != 0.0;
+	bool is_orthogonal = PROJECTION_MATRIX[2][3] == 0.0; // Not [3][3]: the offset of an eye in VR changes it.
 	vec3 ray = is_orthogonal ? camera_forward : normalize(surface_position - camera_position);
 	float surface_depth = max(EYE_OFFSET.z - VERTEX.z, 0.0001);
 	float surface_distance = is_orthogonal ? surface_depth : distance(surface_position, camera_position);
@@ -263,6 +274,9 @@ void fragment() {
 				float pixel = pixel_size * (is_orthogonal ? 1.0 : at + camera_to_origin);
 				float lod = log2(max(pattern_size * max(pixel, side_step) / width, 1.0));
 				vec4 texel = textureLod(light_projector, vec2(0.5 + point.x / width, 0.5 - point.y / width), lod);
+				if (OUTPUT_IS_SRGB) {
+					texel.rgb = to_linear(texel.rgb);
+				}
 				pattern = mix(vec3(1.0), PATTERN_BRIGHTNESS * texel.rgb * texel.a, pattern_strength);
 			}
 			sum += pattern * strength;
@@ -270,7 +284,8 @@ void fragment() {
 		sum *= step_length;
 	}
 
-	ALBEDO = light_color * sum * density * lamp_visibility * BRIGHTNESS;
+	vec3 result = light_color * sum * density * lamp_visibility * BRIGHTNESS;
+	ALBEDO = OUTPUT_IS_SRGB ? to_srgb(result) : result;
 }
 )";
 		shaders[i].instantiate();
@@ -848,6 +863,7 @@ LightBeam3D::PatternQuality LightBeam3D::get_quality() const {
 }
 
 void LightBeam3D::set_material(const Ref<ShaderMaterial> &p_material) {
+	ERR_MAIN_THREAD_GUARD;
 	if (material == p_material) {
 		return;
 	}
