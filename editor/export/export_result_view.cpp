@@ -82,7 +82,7 @@ bool ExportResultView::add_exported_files(RichTextLabel *p_log, const EditorExpo
 	const Color faint = p_log->get_theme_color(SceneStringName(font_color), EditorStringName(Editor)) * Color(1, 1, 1, 0.6);
 	p_log->push_table(3);
 	p_log->set_table_column_expand(0, false);
-	p_log->set_table_column_expand(1, true);
+	p_log->set_table_column_expand(1, true, 1, false); // The sizes stand at the right edge.
 	p_log->set_table_column_expand(2, false);
 	for (const EditorExportPlatform::ExportedFile &file : files) {
 		p_log->push_cell();

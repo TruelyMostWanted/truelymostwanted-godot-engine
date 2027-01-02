@@ -558,7 +558,7 @@ void EditorExportPlatformWeb::run_exported_files() {
 	const uint16_t bind_port = EDITOR_GET("export/web/http_port");
 	const String bind_host = EDITOR_GET("export/web/http_host");
 	const bool use_tls = EDITOR_GET("export/web/use_tls");
-	server->set_folder(ProjectSettings::get_singleton()->globalize_path(exported_page.get_base_dir()));
+	server->set_folder(exported_page.get_base_dir());
 	serving_exported_page = _start_server(bind_host, bind_port, use_tls) == OK;
 	if (serving_exported_page) {
 		_launch_browser(bind_host, bind_port, use_tls, exported_page.get_file().uri_encode());
@@ -648,6 +648,12 @@ Error EditorExportPlatformWeb::_export_dotnet_page(const Ref<EditorExportPreset>
 	return _export_finished_page(p_preset, p_debug, p_path, p_flags, template_path, program_dir, p_zip);
 }
 
+// A preset keeps its path relative to the project, the window shows where the files really lie.
+static String _get_full_path(const String &p_path) {
+	const ProjectSettings *settings = ProjectSettings::get_singleton();
+	return p_path.is_relative_path() ? settings->get_resource_path().path_join(p_path).simplify_path() : settings->globalize_path(p_path);
+}
+
 Error EditorExportPlatformWeb::_export_finished_page(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, BitField<EditorExportPlatform::DebugFlags> p_flags, const String &p_template_path, const String &p_program_dir, bool p_zip) {
 	EditorProgress progress("web_page", TTR("Exporting for Web"), 5, true);
 	const int step_count = p_zip ? 5 : 4;
@@ -692,11 +698,11 @@ Error EditorExportPlatformWeb::_export_finished_page(const Ref<EditorExportPrese
 	}
 	if (err == OK && !running_in_browser) {
 		if (!only_zip) {
-			exported_page = p_path;
-			exported_files.push_back({ TTR("Page"), p_path, WebDotNetExport::get_dir_size(page_dir) });
+			exported_page = _get_full_path(p_path);
+			exported_files.push_back({ TTR("Page"), exported_page, WebDotNetExport::get_dir_size(page_dir) });
 		}
 		if (p_zip) {
-			exported_files.push_back({ TTR("ZIP file"), zip_path, (uint64_t)FileAccess::get_size(zip_path) });
+			exported_files.push_back({ TTR("ZIP file"), _get_full_path(zip_path), (uint64_t)FileAccess::get_size(zip_path) });
 		}
 	}
 	WebDotNetExport::remove_dir(page_dir);

@@ -1542,7 +1542,7 @@ void ProjectExportDialog::_result_dialog_action(const String &p_action) {
 	}
 	const Vector<EditorExportPlatform::ExportedFile> files = platform->get_exported_files();
 	ERR_FAIL_COND(files.is_empty());
-	OS::get_singleton()->shell_show_in_file_manager(ProjectSettings::get_singleton()->globalize_path(files[0].path), true);
+	OS::get_singleton()->shell_show_in_file_manager(files[0].path, true);
 }
 
 void ProjectExportDialog::_export_project_to_path(const String &p_path) {
