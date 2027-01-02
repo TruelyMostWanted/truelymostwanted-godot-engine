@@ -60,13 +60,13 @@ on:
 # truely-godot-engine, which may have the next version already: then the name of that run stands in front.
 # A commit hash has no "-", a branch or tag of ours has one: the hash is not shown.
 run-name: >-
-  ${{ github.event_name == 'workflow_dispatch' && format('Truely{0}-Release{1} ({2})', inputs.version || '0.4.0',
+  ${{ github.event_name == 'workflow_dispatch' && format('Truely{0}-Release{1} ({2})', inputs.version || '0.5.0',
   inputs.dry_run && 'DryRun' || inputs.draft && 'Draft' || '',
   inputs.name || contains(inputs.ref, '-') && inputs.ref || inputs.ref && 'one commit' || github.ref_name)
-  || format(startsWith(github.event.workflow_run.display_title, 'Truely') && !startsWith(github.event.workflow_run.display_title, 'Truely0.4.0-')
-  && '{0}, Release{1}' || 'Truely0.4.0-Release{1} ({0})', github.event.workflow_run.display_title,
+  || format(startsWith(github.event.workflow_run.display_title, 'Truely') && !startsWith(github.event.workflow_run.display_title, 'Truely0.5.0-')
+  && '{0}, Release{1}' || 'Truely0.5.0-Release{1} ({0})', github.event.workflow_run.display_title,
   !(github.event.workflow_run.conclusion == 'success' && contains(github.event.workflow_run.display_title, '-FullCI (')
-  && (github.event.workflow_run.event == 'push' || startsWith(github.event.workflow_run.display_title, 'Truely0.4.0-FullCI ('))) && 'Skipped' || '') }}
+  && (github.event.workflow_run.event == 'push' || startsWith(github.event.workflow_run.display_title, 'Truely0.5.0-FullCI ('))) && 'Skipped' || '') }}
 
 permissions:
   contents: read
@@ -95,7 +95,7 @@ jobs:
     # any version counts; a run started by hand must start with exactly this name.
     if: >-
       github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && contains(github.event.workflow_run.display_title, '-FullCI (')
-      && (github.event.workflow_run.event == 'push' || startsWith(github.event.workflow_run.display_title, 'Truely0.4.0-FullCI (')))
+      && (github.event.workflow_run.event == 'push' || startsWith(github.event.workflow_run.display_title, 'Truely0.5.0-FullCI (')))
     runs-on: ubuntu-24.04
     outputs:
       release: ${{ steps.check.outputs.release }}
@@ -162,7 +162,7 @@ jobs:
       - name: Compute names
         id: names
         env:
-          RUN_VERSION: ${{ github.event_name == 'workflow_dispatch' && (inputs.version || '0.4.0') || '' }}
+          RUN_VERSION: ${{ github.event_name == 'workflow_dispatch' && (inputs.version || '0.5.0') || '' }}
         run: |
           python3 - <<'EOF'
           import os, re, runpy, sys

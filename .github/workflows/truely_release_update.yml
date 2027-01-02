@@ -31,7 +31,7 @@ on:
 
 # truely/PIPELINE-CONVENTIONS.md, section 6.
 run-name: >-
-  ${{ format('Truely{0}-ReleaseUpdate (run {1}{2})', inputs.version || '0.4.0', inputs.run_id,
+  ${{ format('Truely{0}-ReleaseUpdate (run {1}{2})', inputs.version || '0.5.0', inputs.run_id,
   inputs.replace_tag && format(', {0}', inputs.replace_tag) || '') }}
 
 permissions:
@@ -118,7 +118,7 @@ jobs:
 
       - name: Compute names
         env:
-          RUN_VERSION: ${{ inputs.version || '0.4.0' }}
+          RUN_VERSION: ${{ inputs.version || '0.5.0' }}
         run: |
           python3 - <<'PY'
           import os, re, runpy
