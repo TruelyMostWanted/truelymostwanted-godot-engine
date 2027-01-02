@@ -882,6 +882,7 @@ void LightBeam3D::_update_material(const Shape &p_shape) {
 			}
 		}
 		RS::get_singleton()->mesh_surface_set_material(mesh, 0, drawn_material);
+		RS::get_singleton()->instance_geometry_set_unlit(get_instance(), !is_own); // No lamp lights a beam. An own look can be lit.
 		if (old_material.is_valid()) {
 			RS::get_singleton()->free_rid(old_material);
 		}

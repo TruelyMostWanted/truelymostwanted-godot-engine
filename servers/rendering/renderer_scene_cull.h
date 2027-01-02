@@ -436,6 +436,8 @@ public:
 		bool baked_light : 1; // This flag is only to know if it actually did use baked light.
 		bool dynamic_gi : 1; // Same as above for dynamic objects.
 		bool redraw_if_visible : 1;
+		bool is_unlit : 1; // Truely (#3236): its own surfaces are not lit.
+		bool skips_lights : 1; // Truely (#3236): makes no pairs with lights. An override or an overlay can be lit, then it does.
 
 		Instance *lightmap = nullptr;
 		Rect2 lightmap_uv_scale;
@@ -577,6 +579,8 @@ public:
 			baked_light = true;
 			dynamic_gi = false;
 			redraw_if_visible = false;
+			is_unlit = false;
+			skips_lights = false;
 
 			lightmap_slice_index = 0;
 			lightmap = nullptr;
@@ -832,6 +836,10 @@ public:
 		_FORCE_INLINE_ bool operator()(void *p_data) {
 			Instance *p_instance = (Instance *)p_data;
 
+			if (p_instance->skips_lights && instance->base_type == RSE::INSTANCE_LIGHT) {
+				return false; // Truely (#3236): asked first, because many moving lamps find many of these.
+			}
+
 			if (instance != p_instance && instance->transformed_aabb.intersects(p_instance->transformed_aabb) && (pair_mask & (1 << p_instance->base_type))) {
 				//test is more coarse in indexer
 				p_instance->pair_check = pair_pass;
@@ -1062,6 +1070,8 @@ public:
 	virtual void instance_geometry_set_cast_shadows_setting(RID p_instance, RSE::ShadowCastingSetting p_shadow_casting_setting);
 	virtual void instance_geometry_set_material_override(RID p_instance, RID p_material);
 	virtual void instance_geometry_set_material_overlay(RID p_instance, RID p_material);
+	virtual void instance_geometry_set_unlit(RID p_instance, bool p_unlit);
+	void _update_light_pairing(Instance *p_instance);
 
 	virtual void instance_geometry_set_visibility_range(RID p_instance, float p_min, float p_max, float p_min_margin, float p_max_margin, RSE::VisibilityRangeFadeMode p_fade_mode);
 
