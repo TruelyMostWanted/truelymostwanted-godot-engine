@@ -32,10 +32,11 @@
 
 #include "core/config/engine.h"
 #include "core/object/class_db.h"
+#include "scene/2d/line_builder.h"
 #include "scene/2d/path_2d.h"
 #include "scene/resources/atlas_texture.h"
 
-void TexturePath2D::_prepare_draw() {
+void TexturePath2D::_update_points() {
 	Vector<Vector2> band_points;
 	bool band_closed = false;
 
@@ -59,7 +60,57 @@ void TexturePath2D::_prepare_draw() {
 
 	set_points(band_points);
 	set_closed(band_closed);
+}
+
+void TexturePath2D::_draw() {
+	const bool only_scrolled = !_shape_changed && scroll_offset != _texture_offset;
 	_texture_offset = scroll_offset;
+	if (_shape_changed || _has_new_tiles()) {
+		_free_kept();
+	}
+	if (kept) {
+		_draw_line(*kept, get_scrolled_uvs());
+		return;
+	}
+
+	_update_points();
+	_shape_changed = false; // Not before: setting the points has marked it again.
+	built_aspect = _get_tile_aspect();
+	LineBuilder builder;
+	if (!build_line(builder)) {
+		return;
+	}
+	_draw_line(builder, builder.uvs);
+	if (only_scrolled) {
+		kept = memnew(LineBuilder(builder));
+	}
+}
+
+Vector<Vector2> TexturePath2D::get_scrolled_uvs() const {
+	if (!kept) {
+		return Vector<Vector2>();
+	}
+	Vector<Vector2> uvs = kept->uvs;
+	if (kept->tile_length > 0.0) {
+		// Always from the kept ones, so nothing adds up. The same part of a tile as in LineBuilder: the texture may not repeat.
+		const real_t shift = Math::fposmod(_texture_offset / kept->tile_length, 1.0) - Math::fposmod(kept->texture_offset / kept->tile_length, 1.0);
+		for (Vector2 &uv : uvs) {
+			uv.x -= shift;
+		}
+	}
+	return uvs;
+}
+
+// The picture inside the texture can change its size.
+bool TexturePath2D::_has_new_tiles() const {
+	return get_texture_mode() == LINE_TEXTURE_TILE && _get_tile_aspect() != built_aspect;
+}
+
+void TexturePath2D::_free_kept() {
+	if (kept) {
+		memdelete(kept);
+		kept = nullptr;
+	}
 }
 
 void TexturePath2D::_update_processing() {
@@ -81,11 +132,13 @@ void TexturePath2D::_notification(int p_what) {
 
 		case NOTIFICATION_EXIT_TREE: {
 			path = nullptr;
+			_shape_changed = true;
+			_free_kept();
 		} break;
 
 		case NOTIFICATION_INTERNAL_PROCESS: {
 			scroll_offset += autoscroll * get_process_delta_time();
-			queue_redraw();
+			CanvasItem::queue_redraw();
 		} break;
 	}
 }
@@ -113,7 +166,7 @@ void TexturePath2D::set_scroll_offset(double p_offset) {
 		return;
 	}
 	scroll_offset = p_offset;
-	queue_redraw();
+	CanvasItem::queue_redraw();
 }
 
 double TexturePath2D::get_scroll_offset() const {
@@ -162,4 +215,8 @@ TexturePath2D::TexturePath2D() {
 	_fit_tiles = true;
 	set_texture_mode(LINE_TEXTURE_STRETCH);
 	set_texture_repeat(TEXTURE_REPEAT_ENABLED);
+}
+
+TexturePath2D::~TexturePath2D() {
+	_free_kept();
 }

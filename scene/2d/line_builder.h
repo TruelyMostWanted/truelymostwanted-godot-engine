@@ -59,6 +59,7 @@ public:
 	Vector<Color> colors;
 	Vector<Vector2> uvs;
 	Vector<int> indices;
+	double tile_length = 0.0; // Pixels per tile as they are drawn, 0 if the texture does not follow the line.
 
 	LineBuilder();
 

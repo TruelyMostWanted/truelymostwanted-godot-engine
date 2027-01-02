@@ -118,6 +118,9 @@ public:
 	void set_antialiased(bool p_antialiased);
 	bool get_antialiased() const;
 
+	// Hides the one of CanvasItem: everything that calls it here changes the shape or the colors of the line.
+	void queue_redraw();
+
 	// Fills `r_builder` with the triangles of the line. Returns false if there is nothing to draw.
 	bool build_line(LineBuilder &r_builder) const;
 
@@ -126,12 +129,15 @@ protected:
 	double _texture_offset = 0.0;
 	// Stretches a tiled texture, so that a closed line shows it a whole number of times. Only for subclasses.
 	bool _fit_tiles = false;
+	// Something else than the offset of the texture has changed. Only for subclasses, they set it back.
+	bool _shape_changed = true;
 
-	// Called before the line is drawn. A subclass that owns the points sets them here.
-	virtual void _prepare_draw() {}
+	float _get_tile_aspect() const;
+	void _draw_line(const LineBuilder &p_builder, const Vector<Vector2> &p_uvs);
+	// A subclass that owns the points or keeps the triangles draws here.
+	virtual void _draw();
 
 	void _notification(int p_what);
-	void _draw();
 
 	static void _bind_methods();
 
