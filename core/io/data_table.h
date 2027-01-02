@@ -110,6 +110,11 @@ private:
 		Variant get(int p_row) const;
 		void set(int p_row, const Variant &p_value);
 		Variant get_data() const;
+
+		// For find_row(), without a copy of the cell where its type allows it. The keys have the type of the column.
+		uint32_t hash_key(const Variant &p_key) const;
+		uint32_t hash_cell(int p_row) const; // hash_key() of the cell.
+		bool has_key(int p_row, const Variant &p_key) const; // If the cell is the key, as in a HashMap: no int is a float.
 	};
 
 	// The present cells of one column, kept while the column is rebuilt.
@@ -130,13 +135,15 @@ private:
 	// A matrix (create_matrix()): set_value() adds an unknown column of `matrix_type`. Not saved.
 	bool matrix = false;
 	Variant::Type matrix_type = Variant::NIL;
-	// find_row(): the row of each key, built on first use. Dropped (also with blocked signals) when a key, the rows or the columns
-	// change, kept when other cells change. Not thread-safe.
-	mutable HashMap<Variant, int> key_rows;
+	// find_row(): the first row of each key + 1, at the hash of the key or in the next free place (0: free); the key itself is
+	// read from its column. Built on first use. Dropped (also with blocked signals) when a key, the rows or the columns change,
+	// kept when other cells change. Not thread-safe.
+	mutable LocalVector<uint32_t> key_rows;
 	mutable int key_rows_column = -1; // The column whose keys it holds; -1 if there is none.
 	bool load_running = false; // A DataTableLoadTask fills the table: apply_operation() returns ERR_BUSY.
 
 	void _key_rows_changed();
+	void _build_key_rows(int p_column) const;
 	void _layout_changed();
 	void _field_changed();
 	void _watch_field(const Ref<DataLayoutColumn> &p_field, bool p_watch);

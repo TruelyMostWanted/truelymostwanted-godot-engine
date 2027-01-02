@@ -968,6 +968,77 @@ TEST_CASE("[DataTable] find_row() after an operation and its undo") {
 	CHECK(table->find_row(1) == 0);
 }
 
+TEST_CASE("[DataTable] find_row() tells number, text and untyped keys apart") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_columns(Dictionary{ { "number", Variant::INT }, { "text", Variant::STRING }, { "name", Variant::STRING_NAME }, { "any", Variant::NIL } });
+	const String umlaut = String::utf8("Gr\xc3\xb6\xc3\x9f");
+	table->add_row(Dictionary{ { "number", -1 }, { "text", "Ab" }, { "name", "Ab" }, { "any", 1 } });
+	table->add_row(Dictionary{ { "number", 0 }, { "text", "BA" }, { "name", "BA" }, { "any", 1.0 } }); // "Ab" and "BA" have the same hash.
+	table->add_row(Dictionary{ { "number", INT64_MAX }, { "text", "" }, { "name", umlaut }, { "any", "a" } });
+	table->add_row(Dictionary{ { "number", 7 }, { "text", umlaut }, { "name", "" }, { "any", StringName("a") } });
+	table->add_row(Dictionary{ { "number", 7 }, { "text", umlaut }, { "name", "A" } });
+	table->add_row(Dictionary{ { "text", String::chr(0xfeff) + "abc" } }); // The byte order mark is gone when the cell is read.
+
+	table->set_key_column("number");
+	CHECK(table->find_row(-1) == 0);
+	CHECK(table->find_row(0.0) == 1);
+	CHECK(table->find_row(0.5) == -1);
+	CHECK(table->find_row(INT64_MAX) == 2);
+	CHECK(table->find_row("7") == 3);
+
+	table->set_key_column("text");
+	CHECK(table->find_row("Ab") == 0);
+	CHECK(table->find_row(StringName("BA")) == 1);
+	CHECK(table->find_row("") == 2);
+	CHECK(table->find_row(umlaut) == 3);
+	CHECK(table->find_row("A") == -1);
+	CHECK(table->find_row("Abc") == -1);
+	CHECK(table->find_row("Gr") == -1);
+	CHECK(table->find_row("abc") == 5);
+
+	table->set_key_column("name");
+	CHECK(table->find_row("BA") == 1);
+	CHECK(table->find_row(StringName(umlaut)) == 2);
+	CHECK(table->find_row("") == 3);
+	CHECK(table->find_row("A") == 4);
+
+	table->set_key_column("any");
+	CHECK(table->find_row(1) == 0);
+	CHECK(table->find_row(1.0) == 1);
+	CHECK(table->find_row("a") == 2);
+	CHECK(table->find_row(StringName("a")) == 3);
+	CHECK(table->find_row("1") == -1);
+	CHECK(table->find_row(Variant()) == -1); // An absent cell is no key.
+}
+
+TEST_CASE("[DataTable] find_row() in a table that grows and shrinks, with one key in every row") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_columns(Dictionary{ { "id", Variant::INT }, { "kind", Variant::STRING } });
+	table->set_key_column("id");
+	CHECK(table->find_row(0) == -1); // No rows.
+	TypedArray<Dictionary> rows;
+	for (int i = 0; i < 5000; i++) {
+		rows.push_back(Dictionary{ { "id", i * 1024 }, { "kind", "same" } });
+	}
+	table->add_rows(rows);
+	int wrong = 0;
+	for (int i = 0; i < 5000; i++) {
+		wrong += table->find_row(i * 1024) == i && table->find_row(i * 1024 + 1) == -1 ? 0 : 1;
+	}
+	CHECK(wrong == 0);
+	table->set_key_column("kind");
+	CHECK(table->find_row("same") == 0);
+	CHECK(table->find_row("other") == -1);
+	table->set_key_column("id");
+	table->remove_rows(1, 4998);
+	CHECK(table->find_row(4999 * 1024) == 1);
+	CHECK(table->find_row(1024) == -1);
+	table->clear_rows();
+	CHECK(table->find_row(0) == -1);
+}
+
 TEST_CASE("[DataTable] Bad input of the column and row setters") {
 	Ref<DataTable> table = make_units();
 	ERR_PRINT_OFF;

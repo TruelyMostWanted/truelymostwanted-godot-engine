@@ -367,6 +367,71 @@ void DataTable::Column::set(int p_row, const Variant &p_value) {
 	}
 }
 
+// A byte of a text that reads as the same character. NUL and everything beyond ASCII may read differently than written (a byte
+// order mark is skipped, broken UTF-8 replaced), so these texts are compared as StringColumn::get() reads them.
+static _FORCE_INLINE_ bool _data_table_is_plain(char p_byte) {
+	return uint8_t(p_byte) - 1u < 0x7f;
+}
+
+uint32_t DataTable::Column::hash_key(const Variant &p_key) const {
+	switch (type) {
+		case Variant::INT:
+			return hash_one_uint64(p_key.operator int64_t());
+		case Variant::STRING:
+		case Variant::STRING_NAME:
+			return hash_fmix32(p_key.operator String().hash());
+		default:
+			return hash_fmix32(p_key.hash());
+	}
+}
+
+uint32_t DataTable::Column::hash_cell(int p_row) const {
+	switch (type) {
+		case Variant::INT:
+			return hash_one_uint64(ints[p_row]);
+		case Variant::STRING:
+		case Variant::STRING_NAME: {
+			const char *text = texts.get_ptr(p_row);
+			const uint32_t length = texts.get_length(p_row);
+			uint32_t hash = 5381; // As String::hash().
+			for (uint32_t i = 0; i < length; i++) {
+				if (!_data_table_is_plain(text[i])) {
+					return hash_fmix32(texts.get(p_row).hash());
+				}
+				hash = ((hash << 5) + hash) + uint8_t(text[i]);
+			}
+			return hash_fmix32(hash);
+		}
+		default:
+			return hash_fmix32(get(p_row).hash());
+	}
+}
+
+bool DataTable::Column::has_key(int p_row, const Variant &p_key) const {
+	switch (type) {
+		case Variant::INT:
+			return ints[p_row] == p_key.operator int64_t();
+		case Variant::STRING:
+		case Variant::STRING_NAME: {
+			const String key = p_key;
+			const char32_t *chars = key.get_data();
+			const char *text = texts.get_ptr(p_row);
+			const uint32_t length = texts.get_length(p_row);
+			for (uint32_t i = 0; i < length; i++) {
+				if (!_data_table_is_plain(text[i])) {
+					return texts.get(p_row) == key;
+				}
+				if (chars[i] != char32_t(text[i])) { // Also at the end of a shorter key, its last character is 0.
+					return false;
+				}
+			}
+			return length == uint32_t(key.length());
+		}
+		default:
+			return get(p_row).hash_compare(p_key);
+	}
+}
+
 Variant DataTable::Column::get_data() const {
 	switch (type) {
 		case Variant::INT:
@@ -422,7 +487,7 @@ void DataTable::_set_cell(int p_row, int p_column, const Variant &p_value) {
 	if (p_column == key_rows_column) {
 		// The same key again (set_row() writes the whole row) changes nothing. Only for the types of a key: an Array can be
 		// the same one with other content.
-		if (!is_key_type(p_value.get_type()) || !_has_cell(p_row, p_column) || !_get_cell(p_row, p_column).hash_compare(p_value)) {
+		if (!is_key_type(p_value.get_type()) || !_has_cell(p_row, p_column) || !columns[p_column].has_key(p_row, p_value)) {
 			_key_rows_changed();
 		}
 	}
@@ -502,10 +567,37 @@ void DataTable::_compact_texts() {
 // Columns.
 
 void DataTable::_key_rows_changed() {
-	if (key_rows_column != -1) {
-		key_rows_column = -1;
-		key_rows.clear();
+	key_rows_column = -1; // The memory stays for the next search table.
+}
+
+void DataTable::_build_key_rows(int p_column) const {
+	const Column &column = columns[p_column];
+	// At most half of the places are taken, so a search ends after a few.
+	const uint64_t needed = uint64_t(row_count - column.absent_count) * 2;
+	uint32_t capacity = 16;
+	while (capacity < needed && capacity < (1u << 31)) {
+		capacity <<= 1;
 	}
+	if (key_rows.get_capacity() > capacity) {
+		key_rows.reset();
+	}
+	key_rows.clear();
+	key_rows.resize_initialized(capacity);
+	const uint32_t mask = capacity - 1;
+	for (int row = 0; row < row_count; row++) {
+		if (!_has_cell(row, p_column)) {
+			continue;
+		}
+		uint32_t place = column.hash_cell(row) & mask;
+		// A key that is there already keeps its first row.
+		while (key_rows[place] != 0 && !column.has_key(key_rows[place] - 1, column.get(row))) {
+			place = (place + 1) & mask;
+		}
+		if (key_rows[place] == 0) {
+			key_rows[place] = row + 1;
+		}
+	}
+	key_rows_column = p_column;
 }
 
 void DataTable::_layout_changed() {
@@ -1240,17 +1332,16 @@ int DataTable::find_row(const Variant &p_key) const {
 		return -1;
 	}
 	if (key_rows_column != key_column) {
-		key_rows.clear();
-		const int rows = get_row_count();
-		for (int row = rows - 1; row >= 0; row--) {
-			if (_has_cell(row, key_column)) {
-				key_rows[_get_cell(row, key_column)] = row; // Backwards: the first row of a repeated key wins.
-			}
-		}
-		key_rows_column = key_column;
+		_build_key_rows(key_column);
 	}
-	const int *row = key_rows.getptr(typed);
-	return row ? *row : -1;
+	const Column &column = columns[key_column];
+	const uint32_t mask = key_rows.size() - 1;
+	for (uint32_t place = column.hash_key(typed) & mask; key_rows[place] != 0; place = (place + 1) & mask) {
+		if (column.has_key(key_rows[place] - 1, typed)) {
+			return key_rows[place] - 1;
+		}
+	}
+	return -1;
 }
 
 void DataTable::_own_layout() {
