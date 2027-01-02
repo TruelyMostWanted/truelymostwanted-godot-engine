@@ -279,6 +279,44 @@ TEST_CASE("[DataMapper] An object that holds itself is a cycle") {
 	item->set_child(Ref<DmItem>());
 }
 
+TEST_CASE("[DataMapper] A list and a Dictionary that hold themselves are an error, and so is a value nested too deep (#3221)") {
+	DataMapper *mapper = DataMapper::get_singleton();
+	Array list;
+	list.push_back(1);
+	list.push_back(list);
+	Ref<DataResult> result = mapper->try_to_values(list);
+	CHECK(result->get_error() == ERR_INVALID_DATA);
+	CHECK(result->get_error_variable() == "[1]");
+	list.clear();
+
+	Dictionary inner;
+	Dictionary outer;
+	outer["inner"] = inner;
+	inner["outer"] = outer;
+	result = mapper->try_to_values(outer);
+	CHECK(result->get_error() == ERR_INVALID_DATA);
+	CHECK(result->get_error_variable() == "[inner][outer]");
+	inner.clear();
+
+	// The same list twice beside each other is no cycle.
+	list.push_back(1);
+	Array twice = { list, list };
+	CHECK(mapper->try_to_values(twice)->get_value() == Variant(twice));
+
+	Array deep;
+	for (int i = 1; i < Variant::MAX_RECURSION_DEPTH; i++) {
+		Array around;
+		around.push_back(deep);
+		deep = around;
+	}
+	CHECK(mapper->try_to_values(deep)->is_ok());
+	Array too_deep;
+	too_deep.push_back(deep);
+	result = mapper->try_to_values(too_deep);
+	CHECK(result->get_error() == ERR_INVALID_DATA);
+	CHECK(result->get_error_variable().length() < 200);
+}
+
 TEST_CASE("[DataMapper] A variable named value is accepted outside the flat tables") {
 	register_test_classes();
 	const Dictionary values = DataMapper::get_singleton()->try_to_values(make_item("a", 1, 0))->get_value();

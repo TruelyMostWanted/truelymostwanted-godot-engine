@@ -45,6 +45,7 @@ DataMapper::NodeToPathHook DataMapper::node_to_path = nullptr;
 DataMapper::PathToNodeHook DataMapper::path_to_node = nullptr;
 
 static constexpr int MAX_WARNINGS = 100;
+static constexpr int MAX_PLACE_LENGTH = 100; // Of the path in an error about the nesting, which can have a part per level.
 
 typedef Pair<String, int64_t> EnumValue;
 
@@ -52,6 +53,23 @@ struct EnumValueValueLess {
 	_FORCE_INLINE_ bool operator()(const EnumValue &p_a, const EnumValue &p_b) const {
 		return p_a.second < p_b.second;
 	}
+};
+
+// A list, dictionary or object that `_to_plain()` is inside of, linked to the one around it. It lives on the stack.
+struct OpenValue {
+	const OpenValue *&innermost;
+	const OpenValue *outer = nullptr;
+	const void *id = nullptr; // Of a list or dictionary. Null for an object: `Context::stack` finds the cycles through it.
+	int depth = 1;
+
+	OpenValue(const OpenValue *&r_innermost, const void *p_id) :
+			innermost(r_innermost), outer(r_innermost), id(p_id) {
+		if (outer != nullptr) {
+			depth = outer->depth + 1;
+		}
+		innermost = this;
+	}
+	~OpenValue() { innermost = outer; }
 };
 
 struct DataMapper::Context {
@@ -62,8 +80,9 @@ struct DataMapper::Context {
 	String variable;
 	bool converters = true; // False: an object is made without the converter of its class.
 	bool needs_copy = false; // See `to_values_for_save()`.
-	int depth = 0; // Of `_to_plain()`.
+	const OpenValue *innermost = nullptr; // Of `_to_plain()`.
 	const Object *owner = nullptr; // Only for `Settings::forms`: the object whose variables are mapped.
+	Variant formed; // Of the last `_write_form()`: as a variable of `_to_plain()` it would cost stack on every level.
 	LocalVector<ObjectID> stack;
 	HashMap<String, int> warning_counts;
 	LocalVector<String> warning_order;
@@ -78,6 +97,35 @@ struct DataMapper::Context {
 			message = p_message;
 			variable = p_path;
 		}
+	}
+
+	// The path of a value in such a nesting can have a part per level: only its start is named.
+	void fail_nesting(const String &p_message, const String &p_path) {
+		const String place = p_path.length() > MAX_PLACE_LENGTH ? p_path.left(MAX_PLACE_LENGTH) + "..." : p_path;
+		fail(ERR_INVALID_DATA, vformat("%s, at \"%s\".", p_message, place), place);
+	}
+
+	// False: the opened value holds itself or is nested too deep, the error is set. Never inlined: `_to_plain()` calls itself up
+	// to `Variant::MAX_RECURSION_DEPTH` times, and a thread may have only 1 MB of stack.
+	_NO_INLINE_ bool can_open(const OpenValue &p_open, const String &p_path) {
+		if (p_open.id != nullptr) {
+			for (const OpenValue *open = p_open.outer; open != nullptr && open->id != nullptr; open = open->outer) {
+				if (open->id == p_open.id) {
+					fail_nesting("A list or dictionary holds itself", p_path);
+					return false;
+				}
+			}
+		}
+		if (p_open.depth > Variant::MAX_RECURSION_DEPTH) {
+			fail_nesting(vformat("The value is nested deeper than %d levels", int(Variant::MAX_RECURSION_DEPTH)), p_path);
+			return false;
+		}
+		// Close to the limit the values are copied for a save in the background: the copy refuses what is nested too deep.
+		// The parts of a Transform3D are up to three levels more.
+		if (p_open.depth > Variant::MAX_RECURSION_DEPTH - 4) {
+			needs_copy = true;
+		}
+		return true;
 	}
 
 	void warn(const String &p_kind, const String &p_name) {
@@ -116,19 +164,6 @@ struct DataMapper::Context {
 	}
 };
 
-// One level of `_to_plain()`. Close to the limit the values are copied: the copy refuses what is nested too deep.
-struct ToPlainLevel {
-	int &depth;
-
-	ToPlainLevel(int &r_depth, bool &r_needs_copy) :
-			depth(r_depth) {
-		if (++depth > Variant::MAX_RECURSION_DEPTH - 3) { // The parts of a Transform3D are up to three levels.
-			r_needs_copy = true;
-		}
-	}
-	~ToPlainLevel() { depth--; }
-};
-
 struct DataMapper::TypeSpec {
 	Variant::Type type = Variant::NIL;
 	const PropertyInfo *declaration = nullptr; // Only for `Settings::forms`.
@@ -165,12 +200,16 @@ String DataMapper::convert_name(const String &p_name, DataMapperOptions::NameSty
 	}
 }
 
-static String _join_path(const String &p_path, const String &p_name) {
+static _NO_INLINE_ String _join_path(const String &p_path, const String &p_name) {
 	return p_path.is_empty() ? p_name : p_path + "." + p_name;
 }
 
-static String _index_path(const String &p_path, int64_t p_index) {
+static _NO_INLINE_ String _index_path(const String &p_path, int64_t p_index) {
 	return vformat("%s[%d]", p_path, p_index);
+}
+
+static _NO_INLINE_ String _key_path(const String &p_path, const Variant &p_key) {
+	return vformat("%s[%s]", p_path, String(p_key));
 }
 
 static String _normalize_entry(const String &p_entry) {
@@ -395,6 +434,11 @@ static PropertyInfo _dm_get_element_info(const PropertyInfo *p_info, int p_part,
 		element.class_name = hint.replace("::", ".");
 	}
 	return element;
+}
+
+// Never inlined: see `Context::can_open()`.
+static _NO_INLINE_ void _dm_add_element_info(const PropertyInfo *p_info, int p_part, uint32_t p_type, LocalVector<PropertyInfo> &r_infos) {
+	r_infos.push_back(_dm_get_element_info(p_info, p_part, p_type));
 }
 
 // ---- List text ----
@@ -1232,12 +1276,13 @@ bool DataMapper::get_enum_names(const PropertyInfo &p_info, PackedStringArray &r
 
 // ---- Values to plain ----
 
-Variant DataMapper::_object_to_plain(Object *p_object, Context &p_context, const String &p_path, const Vector<String> &p_selection) const {
+// True: the object is no record of its variables. It is a path, the result of a converter, or an error.
+_NO_INLINE_ bool DataMapper::_object_as_value(Object *p_object, Context &p_context, const String &p_path, Variant &r_plain) const {
 	const ObjectID id = p_object->get_instance_id();
 	for (const ObjectID &open : p_context.stack) {
 		if (open == id) {
 			p_context.fail(ERR_CYCLIC_LINK, "An object holds itself.", p_path);
-			return Variant();
+			return true;
 		}
 	}
 	// A node below the top-level object is written as a path (the top-level node of a call is mapped like any object).
@@ -1247,50 +1292,73 @@ Variant DataMapper::_object_to_plain(Object *p_object, Context &p_context, const
 			if (path.is_empty()) {
 				p_context.warn("is a node without an anchor", p_path.get_slicec('.', p_path.get_slice_count(".") - 1));
 			}
-			return path;
+			r_plain = path;
+			return true;
 		}
 		p_context.warn("is a node and has no path hook", p_path.get_slicec('.', p_path.get_slice_count(".") - 1));
-		return String();
+		r_plain = String();
+		return true;
 	}
 	Converter converter;
 	if (_find_object_converter(p_object, converter)) {
 		p_context.needs_copy = true; // It may return a dictionary the game still uses.
 		p_context.stack.push_back(id);
-		Variant result = _call_converter(converter.to_values, Variant(p_object), p_context, p_path);
+		r_plain = _call_converter(converter.to_values, Variant(p_object), p_context, p_path);
 		p_context.stack.resize(p_context.stack.size() - 1);
-		return result;
+		return true;
 	}
 	// A resource with a file below the top-level object is written as its path (#836).
 	if (!p_context.stack.is_empty()) {
 		const Resource *resource = Object::cast_to<Resource>(p_object);
 		if (resource != nullptr && !resource->is_built_in()) {
-			return resource->get_path();
+			r_plain = resource->get_path();
+			return true;
 		}
 	}
-	p_context.stack.push_back(id);
+	return false;
+}
+
+// False: the variable is not selected, or its name is taken (an error).
+_NO_INLINE_ bool DataMapper::_open_variable(const Object *p_object, PropertyInfo &r_info, const Dictionary &p_record, Context &p_context, String &r_path, const Vector<String> &p_selection, String &r_name, Vector<String> &r_child) const {
+	_resolve_enum_info(p_object, r_info, p_context.enum_class_cache);
+	if (!_select(p_selection, String(r_info.name).to_snake_case(), r_child)) {
+		return false;
+	}
+	r_name = convert_name(r_info.name, p_context.settings.name_case);
+	r_path = _join_path(r_path, r_name);
+	if (p_record.has(r_name)) {
+		p_context.fail(ERR_DUPLICATE_SYMBOL, vformat("The variable name \"%s\" collides with another variable.", r_name), r_path);
+		return false;
+	}
+	return true;
+}
+
+Variant DataMapper::_object_to_plain(Object *p_object, Context &p_context, const String &p_path, const Vector<String> &p_selection) const {
+	Variant plain;
+	if (_object_as_value(p_object, p_context, p_path, plain)) {
+		return plain;
+	}
+	const OpenValue open(p_context.innermost, nullptr);
+	if (!p_context.can_open(open, p_path)) {
+		return Variant();
+	}
+	p_context.stack.push_back(p_object->get_instance_id());
 	const Object *outer_owner = p_context.owner;
 	p_context.owner = p_object;
 	LocalVector<PropertyInfo> properties;
 	_get_properties(p_object, properties);
 	Dictionary out;
-	HashSet<String> names;
-	for (PropertyInfo info : properties) {
-		_resolve_enum_info(p_object, info, p_context.enum_class_cache);
+	for (PropertyInfo &info : properties) {
+		String name;
+		String path = p_path;
 		Vector<String> child;
-		if (!_select(p_selection, String(info.name).to_snake_case(), child)) {
-			continue;
+		if (_open_variable(p_object, info, out, p_context, path, p_selection, name, child)) {
+			plain = _to_plain(p_object->get(info.name), &info, p_context, path, child);
+			out[name] = plain;
 		}
-		const String name = convert_name(info.name, p_context.settings.name_case);
-		if (names.has(name)) {
-			p_context.fail(ERR_DUPLICATE_SYMBOL, vformat("The variable name \"%s\" collides with another variable.", name), _join_path(p_path, name));
-			break;
-		}
-		names.insert(name);
-		const Variant plain = _to_plain(p_object->get(info.name), &info, p_context, _join_path(p_path, name), child);
 		if (p_context.failed()) {
 			break;
 		}
-		out[name] = plain;
 	}
 	if (p_context.settings.forms != nullptr) {
 		p_context.settings.forms->write_object(p_object, p_path, out);
@@ -1339,31 +1407,120 @@ static bool _dm_is_simple_list(const Array &p_list) {
 	return true;
 }
 
-// Only with `Settings::forms`. True: `r_value` is finished, or the call failed.
-bool DataMapper::_write_form(const PropertyInfo *p_info, Context &p_context, const String &p_path, Variant &r_value) const {
+// Only with `Settings::forms`. True: `Context::formed` is finished, or the call failed.
+_NO_INLINE_ bool DataMapper::_write_form(const Variant &p_value, const PropertyInfo *p_info, Context &p_context, const String &p_path) const {
+	p_context.formed = p_value;
 	ValueForms::Variable variable;
 	if (p_info != nullptr) {
 		_dm_set_declaration(*p_info, variable);
 	}
 	variable.owner = p_context.owner;
-	variable.depth = p_context.depth;
+	variable.depth = p_context.innermost != nullptr ? p_context.innermost->depth + 1 : 1; // The value itself counts too.
 	String error;
-	const bool finished = p_context.settings.forms->write_value(r_value, variable, error);
+	const bool finished = p_context.settings.forms->write_value(p_context.formed, variable, error);
 	if (!error.is_empty()) {
 		p_context.fail(ERR_INVALID_DATA, error, p_path);
 	}
 	return finished || p_context.failed();
 }
 
+static _NO_INLINE_ String _dm_bytes_text(const PackedByteArray &p_bytes) {
+	return CryptoCore::b64_encode_str(p_bytes.ptr(), p_bytes.size());
+}
+
+// A list in a format that holds no lists: one text, if all elements are simple or all have parts.
+static _NO_INLINE_ Variant _dm_list_or_text(const Array &p_source, const Array &p_plain) {
+	String parts_text;
+	if (_dm_parts_list_text(p_source, parts_text)) {
+		return parts_text;
+	}
+	return _dm_is_simple_list(p_plain) ? Variant(DataMapper::list_to_text(p_plain)) : Variant(p_plain);
+}
+
+// The steps of the recursion are small functions of their own: each level of the value costs their stack.
 Variant DataMapper::_to_plain(const Variant &p_value, const PropertyInfo *p_info, Context &p_context, const String &p_path, const Vector<String> &p_selection) const {
-	const ToPlainLevel level(p_context.depth, p_context.needs_copy);
-	const bool has_forms = p_context.settings.forms != nullptr;
-	if (has_forms) {
-		Variant formed = p_value;
-		if (_write_form(p_info, p_context, p_path, formed)) {
-			return formed;
+	if (p_context.settings.forms != nullptr && _write_form(p_value, p_info, p_context, p_path)) {
+		return p_context.formed;
+	}
+	switch (p_value.get_type()) {
+		case Variant::ARRAY:
+			return _list_to_plain(p_value, p_info, p_context, p_path, p_selection);
+		case Variant::DICTIONARY:
+			return _dictionary_to_plain(p_value, p_info, p_context, p_path, p_selection);
+		case Variant::OBJECT: {
+			Object *object = p_value;
+			if (object == nullptr) {
+				return Variant();
+			}
+			return _object_to_plain(object, p_context, p_path, p_selection);
+		}
+		default:
+			return _simple_to_plain(p_value, p_info, p_context, p_path, p_selection);
+	}
+}
+
+_NO_INLINE_ Variant DataMapper::_list_to_plain(const Array &p_source, const PropertyInfo *p_info, Context &p_context, const String &p_path, const Vector<String> &p_selection) const {
+	const OpenValue open(p_context.innermost, p_source.id());
+	if (!p_context.can_open(open, p_path)) {
+		return Variant();
+	}
+	LocalVector<PropertyInfo> infos; // Only with `Settings::forms`: of the elements.
+	if (p_context.settings.forms != nullptr) {
+		_dm_add_element_info(p_info, 0, p_source.get_typed_builtin(), infos);
+	}
+	Array out;
+	for (int i = 0; i < p_source.size(); i++) {
+		if (p_context.settings.table && p_source[i].get_type() == Variant::PACKED_BYTE_ARRAY) {
+			out.push_back(_dm_bytes_text(p_source[i])); // The list is one text.
+			continue;
+		}
+		out.push_back(_to_plain(p_source[i], infos.ptr(), p_context, _index_path(p_path, i), p_selection));
+		if (p_context.failed()) {
+			return Variant();
 		}
 	}
+	if (p_context.settings.forms != nullptr) {
+		p_context.settings.forms->write_list(out, p_path);
+	}
+	return p_context.settings.text ? _dm_list_or_text(p_source, out) : Variant(out);
+}
+
+_NO_INLINE_ Variant DataMapper::_dictionary_to_plain(const Dictionary &p_source, const PropertyInfo *p_info, Context &p_context, const String &p_path, const Vector<String> &p_selection) const {
+	const OpenValue open(p_context.innermost, p_source.id());
+	if (!p_context.can_open(open, p_path)) {
+		return Variant();
+	}
+	LocalVector<PropertyInfo> infos; // Only with `Settings::forms`: of the keys and of the values.
+	if (p_context.settings.forms != nullptr) {
+		_dm_add_element_info(p_info, 0, p_source.get_typed_key_builtin(), infos);
+		_dm_add_element_info(p_info, 1, p_source.get_typed_value_builtin(), infos);
+	}
+	Dictionary out;
+	for (const Variant &key : p_source.get_key_list()) {
+		const String key_path = _key_path(p_path, key);
+		const Variant plain_key = infos.is_empty() && (key.get_type() == Variant::STRING || key.get_type() == Variant::INT) ? key : _key_to_plain(key, infos.ptr(), p_context, key_path, p_selection);
+		out[plain_key] = _to_plain(p_source[key], infos.is_empty() ? nullptr : &infos[1], p_context, key_path, p_selection);
+		if (p_context.failed()) {
+			return Variant();
+		}
+	}
+	return out;
+}
+
+_NO_INLINE_ Variant DataMapper::_key_to_plain(const Variant &p_key, const PropertyInfo *p_info, Context &p_context, const String &p_path, const Vector<String> &p_selection) const {
+	if (p_context.settings.forms != nullptr) { // A key keeps its kind.
+		return _to_plain(p_key, p_info, p_context, p_path, p_selection);
+	}
+	const Settings settings = p_context.settings;
+	p_context.settings.keep_bytes = false; // A key is text in every format.
+	p_context.settings.keep_dates = false;
+	const Variant plain = _to_plain(p_key, nullptr, p_context, p_path, p_selection);
+	p_context.settings = settings;
+	return plain.get_type() == Variant::STRING || plain.get_type() == Variant::INT ? plain : Variant(String(p_key));
+}
+
+// Everything but a list, a dictionary and an object.
+_NO_INLINE_ Variant DataMapper::_simple_to_plain(const Variant &p_value, const PropertyInfo *p_info, Context &p_context, const String &p_path, const Vector<String> &p_selection) const {
 	const Variant::Type type = p_value.get_type();
 	switch (type) {
 		case Variant::NIL:
@@ -1421,67 +1578,6 @@ Variant DataMapper::_to_plain(const Variant &p_value, const PropertyInfo *p_info
 				return p_value;
 			}
 			return DateTime(p_value).to_text(DateTime::UTC); // The same text on every device.
-		case Variant::ARRAY: {
-			const Array source = p_value;
-			const PropertyInfo element_info = has_forms ? _dm_get_element_info(p_info, 0, source.get_typed_builtin()) : PropertyInfo();
-			Array out;
-			for (int i = 0; i < source.size(); i++) {
-				if (p_context.settings.table && source[i].get_type() == Variant::PACKED_BYTE_ARRAY) {
-					const PackedByteArray bytes = source[i];
-					out.push_back(CryptoCore::b64_encode_str(bytes.ptr(), bytes.size())); // The list is one text.
-					continue;
-				}
-				out.push_back(_to_plain(source[i], has_forms ? &element_info : nullptr, p_context, _index_path(p_path, i), p_selection));
-				if (p_context.failed()) {
-					return Variant();
-				}
-			}
-			if (has_forms) {
-				p_context.settings.forms->write_list(out, p_path);
-			}
-			String parts_text;
-			if (p_context.settings.text && _dm_parts_list_text(source, parts_text)) {
-				return parts_text;
-			}
-			if (p_context.settings.text && _dm_is_simple_list(out)) {
-				return list_to_text(out);
-			}
-			return out;
-		}
-		case Variant::DICTIONARY: {
-			const Dictionary source = p_value;
-			const PropertyInfo key_info = has_forms ? _dm_get_element_info(p_info, 0, source.get_typed_key_builtin()) : PropertyInfo();
-			const PropertyInfo value_info = has_forms ? _dm_get_element_info(p_info, 1, source.get_typed_value_builtin()) : PropertyInfo();
-			Dictionary out;
-			for (const Variant &key : source.get_key_list()) {
-				const String key_path = vformat("%s[%s]", p_path, String(key));
-				Variant plain_key = key;
-				if (has_forms) { // A key keeps its kind.
-					plain_key = _to_plain(key, &key_info, p_context, key_path, p_selection);
-				} else if (key.get_type() != Variant::STRING && key.get_type() != Variant::INT) {
-					const Settings settings = p_context.settings;
-					p_context.settings.keep_bytes = false; // A key is text in every format.
-					p_context.settings.keep_dates = false;
-					plain_key = _to_plain(key, nullptr, p_context, key_path, p_selection);
-					p_context.settings = settings;
-					if (plain_key.get_type() != Variant::STRING && plain_key.get_type() != Variant::INT) {
-						plain_key = String(key);
-					}
-				}
-				out[plain_key] = _to_plain(source[key], has_forms ? &value_info : nullptr, p_context, key_path, p_selection);
-				if (p_context.failed()) {
-					return Variant();
-				}
-			}
-			return out;
-		}
-		case Variant::OBJECT: {
-			Object *object = p_value;
-			if (object == nullptr) {
-				return Variant();
-			}
-			return _object_to_plain(object, p_context, p_path, p_selection);
-		}
 		default:
 			break;
 	}

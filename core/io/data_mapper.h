@@ -171,10 +171,16 @@ private:
 	Error _get_converter_key(const Variant &p_type, Ref<Script> &r_script, StringName &r_native) const;
 
 	Variant _to_plain(const Variant &p_value, const PropertyInfo *p_info, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
-	bool _write_form(const PropertyInfo *p_info, Context &p_context, const String &p_path, Variant &r_value) const;
+	bool _write_form(const Variant &p_value, const PropertyInfo *p_info, Context &p_context, const String &p_path) const;
+	Variant _list_to_plain(const Array &p_source, const PropertyInfo *p_info, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
+	Variant _dictionary_to_plain(const Dictionary &p_source, const PropertyInfo *p_info, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
+	Variant _key_to_plain(const Variant &p_key, const PropertyInfo *p_info, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
+	Variant _simple_to_plain(const Variant &p_value, const PropertyInfo *p_info, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
 	Variant _from_plain(const Variant &p_values, const TypeSpec &p_spec, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
 	Variant _convert_plain(const Variant &p_values, const TypeSpec &p_spec, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
 	void _populate(Object *p_object, const Dictionary &p_values, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
+	bool _object_as_value(Object *p_object, Context &p_context, const String &p_path, Variant &r_plain) const;
+	bool _open_variable(const Object *p_object, PropertyInfo &r_info, const Dictionary &p_record, Context &p_context, String &r_path, const Vector<String> &p_selection, String &r_name, Vector<String> &r_child) const;
 	Variant _object_to_plain(Object *p_object, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
 	Variant _object_from_plain(const Variant &p_values, const TypeSpec &p_spec, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
 	Variant _shape(const TypeSpec &p_spec, Context &p_context, HashSet<String> &r_open, const Vector<String> &p_selection, bool p_top) const;

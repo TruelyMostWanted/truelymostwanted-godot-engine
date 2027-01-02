@@ -8,7 +8,7 @@
 		[b]One record or a list:[/b] The type you pass decides, never the number of records in the file.
 		- No type or [code]{}[/code]: one record as a [Dictionary].
 		- A script or the name of a class: one object.
-		- [code][][/code] or a typed [Array]: a list with one entry per record, also when there is only one. 0 bytes are an empty list, with a warning.
+		- [code][][/code] or a typed [Array]: a list with one entry per record, also when there is only one. [constant TYPE_ARRAY] is the same as [code][][/code]; a packed array is no type. 0 bytes are an empty list, with a warning.
 		- The [code]_into[/code] calls fill a list, a [Dictionary] or an object you already have. Any list takes all records.
 		When you ask for one record and the file has none or more than one, it is an error.
 		[b]Plain values:[/b] A list such as [code][5, 7][/code] is saved as records with the one field [code]value[/code]. [code][][/code] gives the values back when every record is like that. A record whose [code]value[/code] is a plain [Dictionary] keeps all records as they are, so that saving again gives the same file. A typed [Array] of simple values gives the values back, [code]Array[Dictionary][/code] always gives the records.
@@ -17,8 +17,11 @@
 		[b]Errors:[/b] The target stays as it was. The message names the record and the field, for broken bytes also the byte. [method DataResult.get_error_line] is the number of the record, the first is 1.
 		- [constant @GlobalScope.ERR_FILE_NOT_FOUND]: the file does not exist.
 		- [constant @GlobalScope.ERR_FILE_CORRUPT]: the bytes are no BSON, or the file breaks off.
-		- [constant @GlobalScope.ERR_INVALID_DATA]: a value does not fit its variable, or the number of records does not fit the type.
-		A call without [code]try_[/code] prints errors, and one warning when 0 bytes are loaded as a list or a field stands twice in a record. The last one counts then.
+		- [constant @GlobalScope.ERR_INVALID_DATA]: a value does not fit its variable, or the number of records does not fit the type. Raw bytes and dates do not fit a [String], [StringName] or [NodePath].
+		- [constant @GlobalScope.ERR_INVALID_PARAMETER]: the type or the target is not valid.
+		- [constant @GlobalScope.ERR_UNAVAILABLE]: an [code]_into[/code] call on an object whose class has a converter, see [method DataMapper.register_converter].
+		- [constant @GlobalScope.ERR_FILE_CANT_OPEN], [constant @GlobalScope.ERR_FILE_CANT_READ], [constant @GlobalScope.ERR_OUT_OF_MEMORY]: the file cannot be opened or read, or there is not enough memory.
+		A call without [code]try_[/code] prints errors, and one warning when 0 bytes are loaded as a list or a field stands twice in a record. The last one counts then. A background load prints no warning, it stands in [method LoadRequest.get_result].
 		[b]Threads:[/b] [method request_deserialize_from_file_into] can only be called on the main thread. On the web it works in small steps.
 		[codeblocks]
 		[gdscript]
@@ -81,7 +84,7 @@
 			<param index="1" name="target" type="Variant" />
 			<param index="2" name="options" type="BSONOptions" default="null" />
 			<description>
-				Like [method deserialize_from_file_into], in the background. Returns the running [LoadRequest] with progress and [method LoadRequest.cancel]. The file is read on a worker thread and the objects are built on the main thread, see [member BSONOptions.build_on_worker]. The target is filled in the last step: after an error or [method LoadRequest.cancel] it is as it was. On invalid input the request fails, and [method LoadRequest.get_result] has the reason.
+				Like [method deserialize_from_file_into], in the background. Returns the running [LoadRequest] with progress and [method LoadRequest.cancel]. The file is read on a worker thread and the objects are built on the main thread, see [member BSONOptions.build_on_worker]. The target is filled in the last step: after an error or [method LoadRequest.cancel] it is as it was. On invalid input the request fails, and [method LoadRequest.get_result] has the reason. Outside the main thread: prints an error and returns [code]null[/code].
 			</description>
 		</method>
 		<method name="try_deserialize" qualifiers="static">
