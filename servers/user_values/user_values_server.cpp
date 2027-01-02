@@ -160,7 +160,7 @@ bool UserValuesServer::_is_allowed_unencrypted(const String &p_path) const {
 	bool allowed = DEFAULT_ALLOW_UNENCRYPTED_FILE;
 	const ProjectSettings *settings = ProjectSettings::get_singleton();
 	if (settings && settings->has_setting(SETTING_ALLOW_UNENCRYPTED_FILE)) {
-		allowed = settings->get_setting(SETTING_ALLOW_UNENCRYPTED_FILE);
+		allowed = settings->get_setting_with_override(SETTING_ALLOW_UNENCRYPTED_FILE);
 	}
 	if (!allowed) {
 		return false;
