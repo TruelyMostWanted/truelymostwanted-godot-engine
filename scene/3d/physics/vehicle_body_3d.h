@@ -145,6 +145,14 @@ private:
 	real_t m_engineForce = 0.0;
 	real_t m_brake = 0.0;
 
+	// truely-godot-engine (#3388): whether the value came from the car without anybody setting it, so the switch takes it back.
+	bool is_engine_force_taken = false;
+	bool is_steering_taken = false;
+
+	void _take_engine_force(const VehicleBody3D *p_body, real_t p_old_engine_force = 0.0);
+	void _take_brake(const VehicleBody3D *p_body, real_t p_old_brake = 0.0);
+	void _take_steering(const VehicleBody3D *p_body, real_t p_old_steering = 0.0);
+
 	real_t m_clippedInvContactDotSuspension = 1.0;
 	real_t m_suspensionRelativeVelocity = 0.0;
 	//calculated by suspension
@@ -264,6 +272,8 @@ class VehicleBody3D : public RigidBody3D {
 	real_t m_currentVehicleSpeedKmHour = 0.0;
 
 	HashSet<RID> exclude;
+
+	Vector<VehicleWheel3D *> _get_waiting_wheels() const;
 
 	Vector<Vector3> m_forwardWS;
 	Vector<Vector3> m_axle;
