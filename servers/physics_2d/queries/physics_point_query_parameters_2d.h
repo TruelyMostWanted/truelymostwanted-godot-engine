@@ -50,8 +50,8 @@ public:
 	void set_canvas_instance_id(ObjectID p_canvas_instance_id) { parameters.canvas_instance_id = p_canvas_instance_id; }
 	ObjectID get_canvas_instance_id() const { return parameters.canvas_instance_id; }
 
-	void set_collision_mask(uint32_t p_mask) { parameters.collision_mask = p_mask; }
-	uint32_t get_collision_mask() const { return parameters.collision_mask; }
+	void set_collision_mask(uint64_t p_mask) { parameters.collision_mask = p_mask; }
+	uint64_t get_collision_mask() const { return parameters.collision_mask; }
 
 	void set_collide_with_bodies(bool p_enable) { parameters.collide_with_bodies = p_enable; }
 	bool is_collide_with_bodies_enabled() const { return parameters.collide_with_bodies; }

@@ -81,11 +81,11 @@ public:
 	virtual void set_sleep_state(bool p_enable) override {}
 	virtual bool is_sleeping() const override { return false; }
 
-	virtual void set_collision_layer(uint32_t p_layer) override {}
-	virtual uint32_t get_collision_layer() const override { return 0; }
+	virtual void set_collision_layer(uint64_t p_layer) override {}
+	virtual uint64_t get_collision_layer() const override { return 0; }
 
-	virtual void set_collision_mask(uint32_t p_mask) override {}
-	virtual uint32_t get_collision_mask() const override { return 0; }
+	virtual void set_collision_mask(uint64_t p_mask) override {}
+	virtual uint64_t get_collision_mask() const override { return 0; }
 
 	virtual int get_contact_count() const override { return 0; }
 
@@ -198,11 +198,11 @@ public:
 	virtual Variant area_get_param(RID p_parea, PS2DE::AreaParameter p_param) const override { return Variant(); }
 	virtual Transform2D area_get_transform(RID p_area) const override { return Transform2D(); }
 
-	virtual void area_set_collision_layer(RID p_area, uint32_t p_layer) override {}
-	virtual uint32_t area_get_collision_layer(RID p_area) const override { return 0; }
+	virtual void area_set_collision_layer(RID p_area, uint64_t p_layer) override {}
+	virtual uint64_t area_get_collision_layer(RID p_area) const override { return 0; }
 
-	virtual void area_set_collision_mask(RID p_area, uint32_t p_mask) override {}
-	virtual uint32_t area_get_collision_mask(RID p_area) const override { return 0; }
+	virtual void area_set_collision_mask(RID p_area, uint64_t p_mask) override {}
+	virtual uint64_t area_get_collision_mask(RID p_area) const override { return 0; }
 
 	virtual void area_set_monitorable(RID p_area, bool p_monitorable) override {}
 	virtual void area_set_pickable(RID p_area, bool p_pickable) override {}
@@ -243,11 +243,11 @@ public:
 	virtual void body_set_continuous_collision_detection_mode(RID p_body, PS2DE::CCDMode p_mode) override {}
 	virtual PS2DE::CCDMode body_get_continuous_collision_detection_mode(RID p_body) const override { return PS2DE::CCDMode::CCD_MODE_DISABLED; }
 
-	virtual void body_set_collision_layer(RID p_body, uint32_t p_layer) override {}
-	virtual uint32_t body_get_collision_layer(RID p_body) const override { return 0; }
+	virtual void body_set_collision_layer(RID p_body, uint64_t p_layer) override {}
+	virtual uint64_t body_get_collision_layer(RID p_body) const override { return 0; }
 
-	virtual void body_set_collision_mask(RID p_body, uint32_t p_mask) override {}
-	virtual uint32_t body_get_collision_mask(RID p_body) const override { return 0; }
+	virtual void body_set_collision_mask(RID p_body, uint64_t p_mask) override {}
+	virtual uint64_t body_get_collision_mask(RID p_body) const override { return 0; }
 
 	virtual void body_set_collision_priority(RID p_body, real_t p_priority) override {}
 	virtual real_t body_get_collision_priority(RID p_body) const override { return 0; }

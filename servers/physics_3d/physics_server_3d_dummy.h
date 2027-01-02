@@ -81,11 +81,11 @@ public:
 	virtual void set_sleep_state(bool p_sleep) override {}
 	virtual bool is_sleeping() const override { return false; }
 
-	virtual void set_collision_layer(uint32_t p_layer) override {}
-	virtual uint32_t get_collision_layer() const override { return 0; }
+	virtual void set_collision_layer(uint64_t p_layer) override {}
+	virtual uint64_t get_collision_layer() const override { return 0; }
 
-	virtual void set_collision_mask(uint32_t p_mask) override {}
-	virtual uint32_t get_collision_mask() const override { return 0; }
+	virtual void set_collision_mask(uint64_t p_mask) override {}
+	virtual uint64_t get_collision_mask() const override { return 0; }
 
 	virtual int get_contact_count() const override { return 0; }
 
@@ -201,11 +201,11 @@ public:
 	virtual Variant area_get_param(RID p_parea, PS3DE::AreaParameter p_param) const override { return Variant(); }
 	virtual Transform3D area_get_transform(RID p_area) const override { return Transform3D(); }
 
-	virtual void area_set_collision_layer(RID p_area, uint32_t p_layer) override {}
-	virtual uint32_t area_get_collision_layer(RID p_area) const override { return 0; }
+	virtual void area_set_collision_layer(RID p_area, uint64_t p_layer) override {}
+	virtual uint64_t area_get_collision_layer(RID p_area) const override { return 0; }
 
-	virtual void area_set_collision_mask(RID p_area, uint32_t p_mask) override {}
-	virtual uint32_t area_get_collision_mask(RID p_area) const override { return 0; }
+	virtual void area_set_collision_mask(RID p_area, uint64_t p_mask) override {}
+	virtual uint64_t area_get_collision_mask(RID p_area) const override { return 0; }
 
 	virtual void area_set_monitorable(RID p_area, bool p_monitorable) override {}
 
@@ -243,11 +243,11 @@ public:
 	virtual void body_set_enable_continuous_collision_detection(RID p_body, bool p_enable) override {}
 	virtual bool body_is_continuous_collision_detection_enabled(RID p_body) const override { return false; }
 
-	virtual void body_set_collision_layer(RID p_body, uint32_t p_layer) override {}
-	virtual uint32_t body_get_collision_layer(RID p_body) const override { return 0; }
+	virtual void body_set_collision_layer(RID p_body, uint64_t p_layer) override {}
+	virtual uint64_t body_get_collision_layer(RID p_body) const override { return 0; }
 
-	virtual void body_set_collision_mask(RID p_body, uint32_t p_mask) override {}
-	virtual uint32_t body_get_collision_mask(RID p_body) const override { return 0; }
+	virtual void body_set_collision_mask(RID p_body, uint64_t p_mask) override {}
+	virtual uint64_t body_get_collision_mask(RID p_body) const override { return 0; }
 
 	virtual void body_set_collision_priority(RID p_body, real_t p_priority) override {}
 	virtual real_t body_get_collision_priority(RID p_body) const override { return 0; }
@@ -321,11 +321,11 @@ public:
 
 	virtual AABB soft_body_get_bounds(RID p_body) const override { return AABB(); }
 
-	virtual void soft_body_set_collision_layer(RID p_body, uint32_t p_layer) override {}
-	virtual uint32_t soft_body_get_collision_layer(RID p_body) const override { return 0; }
+	virtual void soft_body_set_collision_layer(RID p_body, uint64_t p_layer) override {}
+	virtual uint64_t soft_body_get_collision_layer(RID p_body) const override { return 0; }
 
-	virtual void soft_body_set_collision_mask(RID p_body, uint32_t p_mask) override {}
-	virtual uint32_t soft_body_get_collision_mask(RID p_body) const override { return 0; }
+	virtual void soft_body_set_collision_mask(RID p_body, uint64_t p_mask) override {}
+	virtual uint64_t soft_body_get_collision_mask(RID p_body) const override { return 0; }
 
 	virtual void soft_body_add_collision_exception(RID p_body, RID p_body_b) override {}
 	virtual void soft_body_remove_collision_exception(RID p_body, RID p_body_b) override {}

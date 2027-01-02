@@ -159,11 +159,11 @@ public:
 	FUNC2RC(Variant, area_get_param, RID, PS2DE::AreaParameter);
 	FUNC1RC(Transform2D, area_get_transform, RID);
 
-	FUNC2(area_set_collision_layer, RID, uint32_t);
-	FUNC1RC(uint32_t, area_get_collision_layer, RID);
+	FUNC2(area_set_collision_layer, RID, uint64_t);
+	FUNC1RC(uint64_t, area_get_collision_layer, RID);
 
-	FUNC2(area_set_collision_mask, RID, uint32_t);
-	FUNC1RC(uint32_t, area_get_collision_mask, RID);
+	FUNC2(area_set_collision_mask, RID, uint64_t);
+	FUNC1RC(uint64_t, area_get_collision_mask, RID);
 
 	FUNC2(area_set_monitorable, RID, bool);
 	FUNC2(area_set_pickable, RID, bool);
@@ -205,11 +205,11 @@ public:
 	FUNC2(body_set_continuous_collision_detection_mode, RID, PS2DE::CCDMode);
 	FUNC1RC(PS2DE::CCDMode, body_get_continuous_collision_detection_mode, RID);
 
-	FUNC2(body_set_collision_layer, RID, uint32_t);
-	FUNC1RC(uint32_t, body_get_collision_layer, RID);
+	FUNC2(body_set_collision_layer, RID, uint64_t);
+	FUNC1RC(uint64_t, body_get_collision_layer, RID);
 
-	FUNC2(body_set_collision_mask, RID, uint32_t);
-	FUNC1RC(uint32_t, body_get_collision_mask, RID);
+	FUNC2(body_set_collision_mask, RID, uint64_t);
+	FUNC1RC(uint64_t, body_get_collision_mask, RID);
 
 	FUNC2(body_set_collision_priority, RID, real_t);
 	FUNC1RC(real_t, body_get_collision_priority, RID);

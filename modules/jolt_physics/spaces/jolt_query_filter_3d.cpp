@@ -35,7 +35,7 @@
 #include "jolt_physics_direct_space_state_3d.h"
 #include "jolt_space_3d.h"
 
-JoltQueryFilter3D::JoltQueryFilter3D(const JoltPhysicsDirectSpaceState3D &p_space_state, uint32_t p_collision_mask, bool p_collide_with_bodies, bool p_collide_with_areas, const HashSet<RID> &p_excluded, bool p_picking) :
+JoltQueryFilter3D::JoltQueryFilter3D(const JoltPhysicsDirectSpaceState3D &p_space_state, uint64_t p_collision_mask, bool p_collide_with_bodies, bool p_collide_with_areas, const HashSet<RID> &p_excluded, bool p_picking) :
 		space(p_space_state.get_space()),
 		excluded(p_excluded),
 		collision_mask(p_collision_mask),
@@ -65,8 +65,8 @@ bool JoltQueryFilter3D::ShouldCollide(JPH::BroadPhaseLayer p_broad_phase_layer) 
 
 bool JoltQueryFilter3D::ShouldCollide(JPH::ObjectLayer p_object_layer) const {
 	JPH::BroadPhaseLayer object_broad_phase_layer = JoltBroadPhaseLayer::BODY_STATIC;
-	uint32_t object_collision_layer = 0;
-	uint32_t object_collision_mask = 0;
+	uint64_t object_collision_layer = 0;
+	uint64_t object_collision_mask = 0;
 
 	space.map_from_object_layer(p_object_layer, object_broad_phase_layer, object_collision_layer, object_collision_mask);
 

@@ -121,8 +121,8 @@ public:
 	const JPH::BroadPhaseQuery &get_broad_phase_query() const;
 	const JPH::NarrowPhaseQuery &get_narrow_phase_query() const;
 
-	JPH::ObjectLayer map_to_object_layer(JPH::BroadPhaseLayer p_broad_phase_layer, uint32_t p_collision_layer, uint32_t p_collision_mask);
-	void map_from_object_layer(JPH::ObjectLayer p_object_layer, JPH::BroadPhaseLayer &r_broad_phase_layer, uint32_t &r_collision_layer, uint32_t &r_collision_mask) const;
+	JPH::ObjectLayer map_to_object_layer(JPH::BroadPhaseLayer p_broad_phase_layer, uint64_t p_collision_layer, uint64_t p_collision_mask);
+	void map_from_object_layer(JPH::ObjectLayer p_object_layer, JPH::BroadPhaseLayer &r_broad_phase_layer, uint64_t &r_collision_layer, uint64_t &r_collision_mask) const;
 
 	JPH::Body *try_get_jolt_body(const JPH::BodyID &p_body_id) const;
 	JoltObject3D *try_get_object(const JPH::BodyID &p_body_id) const;

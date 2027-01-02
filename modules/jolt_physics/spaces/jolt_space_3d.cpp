@@ -316,11 +316,11 @@ const JPH::NarrowPhaseQuery &JoltSpace3D::get_narrow_phase_query() const {
 	return physics_system->GetNarrowPhaseQueryNoLock();
 }
 
-JPH::ObjectLayer JoltSpace3D::map_to_object_layer(JPH::BroadPhaseLayer p_broad_phase_layer, uint32_t p_collision_layer, uint32_t p_collision_mask) {
+JPH::ObjectLayer JoltSpace3D::map_to_object_layer(JPH::BroadPhaseLayer p_broad_phase_layer, uint64_t p_collision_layer, uint64_t p_collision_mask) {
 	return layers->to_object_layer(p_broad_phase_layer, p_collision_layer, p_collision_mask);
 }
 
-void JoltSpace3D::map_from_object_layer(JPH::ObjectLayer p_object_layer, JPH::BroadPhaseLayer &r_broad_phase_layer, uint32_t &r_collision_layer, uint32_t &r_collision_mask) const {
+void JoltSpace3D::map_from_object_layer(JPH::ObjectLayer p_object_layer, JPH::BroadPhaseLayer &r_broad_phase_layer, uint64_t &r_collision_layer, uint64_t &r_collision_mask) const {
 	layers->from_object_layer(p_object_layer, r_broad_phase_layer, r_collision_layer, r_collision_mask);
 }
 

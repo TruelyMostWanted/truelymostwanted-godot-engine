@@ -81,11 +81,11 @@ public:
 	virtual void set_sleep_state(bool p_enable) override;
 	virtual bool is_sleeping() const override;
 
-	virtual void set_collision_layer(uint32_t p_layer) override;
-	virtual uint32_t get_collision_layer() const override;
+	virtual void set_collision_layer(uint64_t p_layer) override;
+	virtual uint64_t get_collision_layer() const override;
 
-	virtual void set_collision_mask(uint32_t p_mask) override;
-	virtual uint32_t get_collision_mask() const override;
+	virtual void set_collision_mask(uint64_t p_mask) override;
+	virtual uint64_t get_collision_mask() const override;
 
 	virtual int get_contact_count() const override;
 

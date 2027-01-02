@@ -42,8 +42,17 @@ class JoltLayers final
 		: public JPH::BroadPhaseLayerInterface,
 		  public JPH::ObjectLayerPairFilter,
 		  public JPH::ObjectVsBroadPhaseLayerFilter {
-	LocalVector<uint64_t> collisions_by_layer;
-	HashMap<uint64_t, JPH::ObjectLayer> layers_by_collision;
+	// Throwaway (#1097): 128 bits, because layer and mask hold 64 bits each.
+	struct Collision {
+		uint64_t layer = 0;
+		uint64_t mask = 0;
+
+		bool operator==(const Collision &p_other) const { return layer == p_other.layer && mask == p_other.mask; }
+		uint32_t hash() const { return hash_fmix32(hash_murmur3_one_64(mask, hash_murmur3_one_64(layer))); }
+	};
+
+	LocalVector<Collision> collisions_by_layer;
+	HashMap<Collision, JPH::ObjectLayer> layers_by_collision;
 	JPH::ObjectLayer next_object_layer = 0;
 
 	virtual uint32_t GetNumBroadPhaseLayers() const override;
@@ -56,12 +65,12 @@ class JoltLayers final
 	virtual bool ShouldCollide(JPH::ObjectLayer p_encoded_layer1, JPH::ObjectLayer p_encoded_layer2) const override;
 	virtual bool ShouldCollide(JPH::ObjectLayer p_encoded_layer1, JPH::BroadPhaseLayer p_broad_phase_layer2) const override;
 
-	JPH::ObjectLayer _allocate_object_layer(uint64_t p_collision);
+	JPH::ObjectLayer _allocate_object_layer(const Collision &p_collision);
 
 public:
 	JoltLayers();
 	virtual ~JoltLayers();
 
-	JPH::ObjectLayer to_object_layer(JPH::BroadPhaseLayer p_broad_phase_layer, uint32_t p_collision_layer, uint32_t p_collision_mask);
-	void from_object_layer(JPH::ObjectLayer p_encoded_layer, JPH::BroadPhaseLayer &r_broad_phase_layer, uint32_t &r_collision_layer, uint32_t &r_collision_mask) const;
+	JPH::ObjectLayer to_object_layer(JPH::BroadPhaseLayer p_broad_phase_layer, uint64_t p_collision_layer, uint64_t p_collision_mask);
+	void from_object_layer(JPH::ObjectLayer p_encoded_layer, JPH::BroadPhaseLayer &r_broad_phase_layer, uint64_t &r_collision_layer, uint64_t &r_collision_mask) const;
 };

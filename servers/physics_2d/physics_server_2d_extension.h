@@ -86,11 +86,11 @@ public:
 	EXBIND1(set_sleep_state, bool)
 	EXBIND0RC(bool, is_sleeping)
 
-	EXBIND1(set_collision_layer, uint32_t);
-	EXBIND0RC(uint32_t, get_collision_layer);
+	EXBIND1(set_collision_layer, uint64_t);
+	EXBIND0RC(uint64_t, get_collision_layer);
 
-	EXBIND1(set_collision_mask, uint32_t);
-	EXBIND0RC(uint32_t, get_collision_mask);
+	EXBIND1(set_collision_mask, uint64_t);
+	EXBIND0RC(uint64_t, get_collision_mask);
 
 	EXBIND0RC(int, get_contact_count)
 
@@ -277,11 +277,11 @@ public:
 	EXBIND2RC(Variant, area_get_param, RID, PS2DE::AreaParameter)
 	EXBIND1RC(Transform2D, area_get_transform, RID)
 
-	EXBIND2(area_set_collision_layer, RID, uint32_t)
-	EXBIND1RC(uint32_t, area_get_collision_layer, RID)
+	EXBIND2(area_set_collision_layer, RID, uint64_t)
+	EXBIND1RC(uint64_t, area_get_collision_layer, RID)
 
-	EXBIND2(area_set_collision_mask, RID, uint32_t)
-	EXBIND1RC(uint32_t, area_get_collision_mask, RID)
+	EXBIND2(area_set_collision_mask, RID, uint64_t)
+	EXBIND1RC(uint64_t, area_get_collision_mask, RID)
 
 	EXBIND2(area_set_monitorable, RID, bool)
 	EXBIND2(area_set_pickable, RID, bool)
@@ -323,11 +323,11 @@ public:
 	EXBIND2(body_set_continuous_collision_detection_mode, RID, PS2DE::CCDMode)
 	EXBIND1RC(PS2DE::CCDMode, body_get_continuous_collision_detection_mode, RID)
 
-	EXBIND2(body_set_collision_layer, RID, uint32_t)
-	EXBIND1RC(uint32_t, body_get_collision_layer, RID)
+	EXBIND2(body_set_collision_layer, RID, uint64_t)
+	EXBIND1RC(uint64_t, body_get_collision_layer, RID)
 
-	EXBIND2(body_set_collision_mask, RID, uint32_t)
-	EXBIND1RC(uint32_t, body_get_collision_mask, RID)
+	EXBIND2(body_set_collision_mask, RID, uint64_t)
+	EXBIND1RC(uint64_t, body_get_collision_mask, RID)
 
 	EXBIND2(body_set_collision_priority, RID, real_t)
 	EXBIND1RC(real_t, body_get_collision_priority, RID)

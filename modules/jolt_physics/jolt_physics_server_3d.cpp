@@ -471,28 +471,28 @@ Transform3D JoltPhysicsServer3D::area_get_transform(RID p_area) const {
 	return area->get_transform_scaled();
 }
 
-void JoltPhysicsServer3D::area_set_collision_mask(RID p_area, uint32_t p_mask) {
+void JoltPhysicsServer3D::area_set_collision_mask(RID p_area, uint64_t p_mask) {
 	JoltArea3D *area = area_owner.get_or_null(p_area);
 	ERR_FAIL_NULL(area);
 
 	area->set_collision_mask(p_mask);
 }
 
-uint32_t JoltPhysicsServer3D::area_get_collision_mask(RID p_area) const {
+uint64_t JoltPhysicsServer3D::area_get_collision_mask(RID p_area) const {
 	const JoltArea3D *area = area_owner.get_or_null(p_area);
 	ERR_FAIL_NULL_V(area, 0);
 
 	return area->get_collision_mask();
 }
 
-void JoltPhysicsServer3D::area_set_collision_layer(RID p_area, uint32_t p_layer) {
+void JoltPhysicsServer3D::area_set_collision_layer(RID p_area, uint64_t p_layer) {
 	JoltArea3D *area = area_owner.get_or_null(p_area);
 	ERR_FAIL_NULL(area);
 
 	area->set_collision_layer(p_layer);
 }
 
-uint32_t JoltPhysicsServer3D::area_get_collision_layer(RID p_area) const {
+uint64_t JoltPhysicsServer3D::area_get_collision_layer(RID p_area) const {
 	const JoltArea3D *area = area_owner.get_or_null(p_area);
 	ERR_FAIL_NULL_V(area, 0);
 
@@ -678,28 +678,28 @@ bool JoltPhysicsServer3D::body_is_continuous_collision_detection_enabled(RID p_b
 	return body->is_ccd_enabled();
 }
 
-void JoltPhysicsServer3D::body_set_collision_layer(RID p_body, uint32_t p_layer) {
+void JoltPhysicsServer3D::body_set_collision_layer(RID p_body, uint64_t p_layer) {
 	JoltBody3D *body = body_owner.get_or_null(p_body);
 	ERR_FAIL_NULL(body);
 
 	body->set_collision_layer(p_layer);
 }
 
-uint32_t JoltPhysicsServer3D::body_get_collision_layer(RID p_body) const {
+uint64_t JoltPhysicsServer3D::body_get_collision_layer(RID p_body) const {
 	const JoltBody3D *body = body_owner.get_or_null(p_body);
 	ERR_FAIL_NULL_V(body, 0);
 
 	return body->get_collision_layer();
 }
 
-void JoltPhysicsServer3D::body_set_collision_mask(RID p_body, uint32_t p_mask) {
+void JoltPhysicsServer3D::body_set_collision_mask(RID p_body, uint64_t p_mask) {
 	JoltBody3D *body = body_owner.get_or_null(p_body);
 	ERR_FAIL_NULL(body);
 
 	body->set_collision_mask(p_mask);
 }
 
-uint32_t JoltPhysicsServer3D::body_get_collision_mask(RID p_body) const {
+uint64_t JoltPhysicsServer3D::body_get_collision_mask(RID p_body) const {
 	const JoltBody3D *body = body_owner.get_or_null(p_body);
 	ERR_FAIL_NULL_V(body, 0);
 
@@ -1034,28 +1034,28 @@ AABB JoltPhysicsServer3D::soft_body_get_bounds(RID p_body) const {
 	return body->get_bounds();
 }
 
-void JoltPhysicsServer3D::soft_body_set_collision_layer(RID p_body, uint32_t p_layer) {
+void JoltPhysicsServer3D::soft_body_set_collision_layer(RID p_body, uint64_t p_layer) {
 	JoltSoftBody3D *body = soft_body_owner.get_or_null(p_body);
 	ERR_FAIL_NULL(body);
 
 	body->set_collision_layer(p_layer);
 }
 
-uint32_t JoltPhysicsServer3D::soft_body_get_collision_layer(RID p_body) const {
+uint64_t JoltPhysicsServer3D::soft_body_get_collision_layer(RID p_body) const {
 	const JoltSoftBody3D *body = soft_body_owner.get_or_null(p_body);
 	ERR_FAIL_NULL_V(body, 0);
 
 	return body->get_collision_layer();
 }
 
-void JoltPhysicsServer3D::soft_body_set_collision_mask(RID p_body, uint32_t p_mask) {
+void JoltPhysicsServer3D::soft_body_set_collision_mask(RID p_body, uint64_t p_mask) {
 	JoltSoftBody3D *body = soft_body_owner.get_or_null(p_body);
 	ERR_FAIL_NULL(body);
 
 	body->set_collision_mask(p_mask);
 }
 
-uint32_t JoltPhysicsServer3D::soft_body_get_collision_mask(RID p_body) const {
+uint64_t JoltPhysicsServer3D::soft_body_get_collision_mask(RID p_body) const {
 	const JoltSoftBody3D *body = soft_body_owner.get_or_null(p_body);
 	ERR_FAIL_NULL_V(body, 0);
 

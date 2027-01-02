@@ -41,7 +41,7 @@ struct RayParameters {
 	Vector3 from;
 	Vector3 to;
 	HashSet<RID> exclude;
-	uint32_t collision_mask = UINT32_MAX;
+	uint64_t collision_mask = UINT64_MAX;
 
 	bool collide_with_bodies = true;
 	bool collide_with_areas = false;
@@ -104,7 +104,7 @@ GODOT_POP_IGNORE_DEPRECATION()
 struct PointParameters {
 	Vector3 position;
 	HashSet<RID> exclude;
-	uint32_t collision_mask = UINT32_MAX;
+	uint64_t collision_mask = UINT64_MAX;
 
 	bool collide_with_bodies = true;
 	bool collide_with_areas = false;
@@ -116,7 +116,7 @@ struct ShapeParameters {
 	Vector3 motion;
 	real_t margin = 0.0;
 	HashSet<RID> exclude;
-	uint32_t collision_mask = UINT32_MAX;
+	uint64_t collision_mask = UINT64_MAX;
 
 	bool collide_with_bodies = true;
 	bool collide_with_areas = false;

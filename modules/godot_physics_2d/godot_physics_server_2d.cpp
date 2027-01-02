@@ -484,28 +484,28 @@ void GodotPhysicsServer2D::area_set_monitorable(RID p_area, bool p_monitorable) 
 	area->set_monitorable(p_monitorable);
 }
 
-void GodotPhysicsServer2D::area_set_collision_layer(RID p_area, uint32_t p_layer) {
+void GodotPhysicsServer2D::area_set_collision_layer(RID p_area, uint64_t p_layer) {
 	GodotArea2D *area = area_owner.get_or_null(p_area);
 	ERR_FAIL_NULL(area);
 
 	area->set_collision_layer(p_layer);
 }
 
-uint32_t GodotPhysicsServer2D::area_get_collision_layer(RID p_area) const {
+uint64_t GodotPhysicsServer2D::area_get_collision_layer(RID p_area) const {
 	GodotArea2D *area = area_owner.get_or_null(p_area);
 	ERR_FAIL_NULL_V(area, 0);
 
 	return area->get_collision_layer();
 }
 
-void GodotPhysicsServer2D::area_set_collision_mask(RID p_area, uint32_t p_mask) {
+void GodotPhysicsServer2D::area_set_collision_mask(RID p_area, uint64_t p_mask) {
 	GodotArea2D *area = area_owner.get_or_null(p_area);
 	ERR_FAIL_NULL(area);
 
 	area->set_collision_mask(p_mask);
 }
 
-uint32_t GodotPhysicsServer2D::area_get_collision_mask(RID p_area) const {
+uint64_t GodotPhysicsServer2D::area_get_collision_mask(RID p_area) const {
 	GodotArea2D *area = area_owner.get_or_null(p_area);
 	ERR_FAIL_NULL_V(area, 0);
 
@@ -705,26 +705,26 @@ ObjectID GodotPhysicsServer2D::body_get_canvas_instance_id(RID p_body) const {
 	return body->get_canvas_instance_id();
 }
 
-void GodotPhysicsServer2D::body_set_collision_layer(RID p_body, uint32_t p_layer) {
+void GodotPhysicsServer2D::body_set_collision_layer(RID p_body, uint64_t p_layer) {
 	GodotBody2D *body = body_owner.get_or_null(p_body);
 	ERR_FAIL_NULL(body);
 	body->set_collision_layer(p_layer);
 }
 
-uint32_t GodotPhysicsServer2D::body_get_collision_layer(RID p_body) const {
+uint64_t GodotPhysicsServer2D::body_get_collision_layer(RID p_body) const {
 	GodotBody2D *body = body_owner.get_or_null(p_body);
 	ERR_FAIL_NULL_V(body, 0);
 
 	return body->get_collision_layer();
 }
 
-void GodotPhysicsServer2D::body_set_collision_mask(RID p_body, uint32_t p_mask) {
+void GodotPhysicsServer2D::body_set_collision_mask(RID p_body, uint64_t p_mask) {
 	GodotBody2D *body = body_owner.get_or_null(p_body);
 	ERR_FAIL_NULL(body);
 	body->set_collision_mask(p_mask);
 }
 
-uint32_t GodotPhysicsServer2D::body_get_collision_mask(RID p_body) const {
+uint64_t GodotPhysicsServer2D::body_get_collision_mask(RID p_body) const {
 	GodotBody2D *body = body_owner.get_or_null(p_body);
 	ERR_FAIL_NULL_V(body, 0);
 

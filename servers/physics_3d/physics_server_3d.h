@@ -141,11 +141,11 @@ public:
 	virtual Variant area_get_param(RID p_parea, PS3DE::AreaParameter p_param) const = 0;
 	virtual Transform3D area_get_transform(RID p_area) const = 0;
 
-	virtual void area_set_collision_layer(RID p_area, uint32_t p_layer) = 0;
-	virtual uint32_t area_get_collision_layer(RID p_area) const = 0;
+	virtual void area_set_collision_layer(RID p_area, uint64_t p_layer) = 0;
+	virtual uint64_t area_get_collision_layer(RID p_area) const = 0;
 
-	virtual void area_set_collision_mask(RID p_area, uint32_t p_mask) = 0;
-	virtual uint32_t area_get_collision_mask(RID p_area) const = 0;
+	virtual void area_set_collision_mask(RID p_area, uint64_t p_mask) = 0;
+	virtual uint64_t area_get_collision_mask(RID p_area) const = 0;
 
 	virtual void area_set_monitorable(RID p_area, bool p_monitorable) = 0;
 
@@ -185,11 +185,11 @@ public:
 	virtual void body_set_enable_continuous_collision_detection(RID p_body, bool p_enable) = 0;
 	virtual bool body_is_continuous_collision_detection_enabled(RID p_body) const = 0;
 
-	virtual void body_set_collision_layer(RID p_body, uint32_t p_layer) = 0;
-	virtual uint32_t body_get_collision_layer(RID p_body) const = 0;
+	virtual void body_set_collision_layer(RID p_body, uint64_t p_layer) = 0;
+	virtual uint64_t body_get_collision_layer(RID p_body) const = 0;
 
-	virtual void body_set_collision_mask(RID p_body, uint32_t p_mask) = 0;
-	virtual uint32_t body_get_collision_mask(RID p_body) const = 0;
+	virtual void body_set_collision_mask(RID p_body, uint64_t p_mask) = 0;
+	virtual uint64_t body_get_collision_mask(RID p_body) const = 0;
 
 	virtual void body_set_collision_priority(RID p_body, real_t p_priority) = 0;
 	virtual real_t body_get_collision_priority(RID p_body) const = 0;
@@ -270,11 +270,11 @@ public:
 
 	virtual AABB soft_body_get_bounds(RID p_body) const = 0;
 
-	virtual void soft_body_set_collision_layer(RID p_body, uint32_t p_layer) = 0;
-	virtual uint32_t soft_body_get_collision_layer(RID p_body) const = 0;
+	virtual void soft_body_set_collision_layer(RID p_body, uint64_t p_layer) = 0;
+	virtual uint64_t soft_body_get_collision_layer(RID p_body) const = 0;
 
-	virtual void soft_body_set_collision_mask(RID p_body, uint32_t p_mask) = 0;
-	virtual uint32_t soft_body_get_collision_mask(RID p_body) const = 0;
+	virtual void soft_body_set_collision_mask(RID p_body, uint64_t p_mask) = 0;
+	virtual uint64_t soft_body_get_collision_mask(RID p_body) const = 0;
 
 	virtual void soft_body_add_collision_exception(RID p_body, RID p_body_b) = 0;
 	virtual void soft_body_remove_collision_exception(RID p_body, RID p_body_b) = 0;

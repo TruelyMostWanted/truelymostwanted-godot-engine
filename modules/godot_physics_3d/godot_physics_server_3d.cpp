@@ -380,28 +380,28 @@ Transform3D GodotPhysicsServer3D::area_get_transform(RID p_area) const {
 	return area->get_transform();
 }
 
-void GodotPhysicsServer3D::area_set_collision_layer(RID p_area, uint32_t p_layer) {
+void GodotPhysicsServer3D::area_set_collision_layer(RID p_area, uint64_t p_layer) {
 	GodotArea3D *area = area_owner.get_or_null(p_area);
 	ERR_FAIL_NULL(area);
 
 	area->set_collision_layer(p_layer);
 }
 
-uint32_t GodotPhysicsServer3D::area_get_collision_layer(RID p_area) const {
+uint64_t GodotPhysicsServer3D::area_get_collision_layer(RID p_area) const {
 	GodotArea3D *area = area_owner.get_or_null(p_area);
 	ERR_FAIL_NULL_V(area, 0);
 
 	return area->get_collision_layer();
 }
 
-void GodotPhysicsServer3D::area_set_collision_mask(RID p_area, uint32_t p_mask) {
+void GodotPhysicsServer3D::area_set_collision_mask(RID p_area, uint64_t p_mask) {
 	GodotArea3D *area = area_owner.get_or_null(p_area);
 	ERR_FAIL_NULL(area);
 
 	area->set_collision_mask(p_mask);
 }
 
-uint32_t GodotPhysicsServer3D::area_get_collision_mask(RID p_area) const {
+uint64_t GodotPhysicsServer3D::area_get_collision_mask(RID p_area) const {
 	GodotArea3D *area = area_owner.get_or_null(p_area);
 	ERR_FAIL_NULL_V(area, 0);
 
@@ -579,28 +579,28 @@ bool GodotPhysicsServer3D::body_is_continuous_collision_detection_enabled(RID p_
 	return body->is_continuous_collision_detection_enabled();
 }
 
-void GodotPhysicsServer3D::body_set_collision_layer(RID p_body, uint32_t p_layer) {
+void GodotPhysicsServer3D::body_set_collision_layer(RID p_body, uint64_t p_layer) {
 	GodotBody3D *body = body_owner.get_or_null(p_body);
 	ERR_FAIL_NULL(body);
 
 	body->set_collision_layer(p_layer);
 }
 
-uint32_t GodotPhysicsServer3D::body_get_collision_layer(RID p_body) const {
+uint64_t GodotPhysicsServer3D::body_get_collision_layer(RID p_body) const {
 	const GodotBody3D *body = body_owner.get_or_null(p_body);
 	ERR_FAIL_NULL_V(body, 0);
 
 	return body->get_collision_layer();
 }
 
-void GodotPhysicsServer3D::body_set_collision_mask(RID p_body, uint32_t p_mask) {
+void GodotPhysicsServer3D::body_set_collision_mask(RID p_body, uint64_t p_mask) {
 	GodotBody3D *body = body_owner.get_or_null(p_body);
 	ERR_FAIL_NULL(body);
 
 	body->set_collision_mask(p_mask);
 }
 
-uint32_t GodotPhysicsServer3D::body_get_collision_mask(RID p_body) const {
+uint64_t GodotPhysicsServer3D::body_get_collision_mask(RID p_body) const {
 	const GodotBody3D *body = body_owner.get_or_null(p_body);
 	ERR_FAIL_NULL_V(body, 0);
 
@@ -1012,28 +1012,28 @@ RID GodotPhysicsServer3D::soft_body_get_space(RID p_body) const {
 	return space->get_self();
 }
 
-void GodotPhysicsServer3D::soft_body_set_collision_layer(RID p_body, uint32_t p_layer) {
+void GodotPhysicsServer3D::soft_body_set_collision_layer(RID p_body, uint64_t p_layer) {
 	GodotSoftBody3D *soft_body = soft_body_owner.get_or_null(p_body);
 	ERR_FAIL_NULL(soft_body);
 
 	soft_body->set_collision_layer(p_layer);
 }
 
-uint32_t GodotPhysicsServer3D::soft_body_get_collision_layer(RID p_body) const {
+uint64_t GodotPhysicsServer3D::soft_body_get_collision_layer(RID p_body) const {
 	GodotSoftBody3D *soft_body = soft_body_owner.get_or_null(p_body);
 	ERR_FAIL_NULL_V(soft_body, 0);
 
 	return soft_body->get_collision_layer();
 }
 
-void GodotPhysicsServer3D::soft_body_set_collision_mask(RID p_body, uint32_t p_mask) {
+void GodotPhysicsServer3D::soft_body_set_collision_mask(RID p_body, uint64_t p_mask) {
 	GodotSoftBody3D *soft_body = soft_body_owner.get_or_null(p_body);
 	ERR_FAIL_NULL(soft_body);
 
 	soft_body->set_collision_mask(p_mask);
 }
 
-uint32_t GodotPhysicsServer3D::soft_body_get_collision_mask(RID p_body) const {
+uint64_t GodotPhysicsServer3D::soft_body_get_collision_mask(RID p_body) const {
 	GodotSoftBody3D *soft_body = soft_body_owner.get_or_null(p_body);
 	ERR_FAIL_NULL_V(soft_body, 0);
 

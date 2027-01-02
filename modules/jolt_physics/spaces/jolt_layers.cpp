@@ -93,17 +93,6 @@ constexpr void decode_layers(JPH::ObjectLayer p_encoded_layers, JPH::BroadPhaseL
 	r_object_layer = JPH::ObjectLayer(p_encoded_layers & 0b0001'1111'1111'1111U);
 }
 
-constexpr uint64_t encode_collision(uint32_t p_collision_layer, uint32_t p_collision_mask) {
-	const uint64_t upper_bits = (uint64_t)p_collision_layer << 32U;
-	const uint64_t lower_bits = (uint64_t)p_collision_mask;
-	return upper_bits | lower_bits;
-}
-
-constexpr void decode_collision(uint64_t p_collision, uint32_t &r_collision_layer, uint32_t &r_collision_mask) {
-	r_collision_layer = uint32_t(p_collision >> 32U);
-	r_collision_mask = uint32_t(p_collision & 0xFFFFFFFFU);
-}
-
 } // namespace
 
 uint32_t JoltLayers::GetNumBroadPhaseLayers() const {
@@ -147,13 +136,13 @@ const char *JoltLayers::GetBroadPhaseLayerName(JPH::BroadPhaseLayer p_layer) con
 
 bool JoltLayers::ShouldCollide(JPH::ObjectLayer p_encoded_layer1, JPH::ObjectLayer p_encoded_layer2) const {
 	JPH::BroadPhaseLayer broad_phase_layer1 = JoltBroadPhaseLayer::BODY_STATIC;
-	uint32_t collision_layer1 = 0;
-	uint32_t collision_mask1 = 0;
+	uint64_t collision_layer1 = 0;
+	uint64_t collision_mask1 = 0;
 	from_object_layer(p_encoded_layer1, broad_phase_layer1, collision_layer1, collision_mask1);
 
 	JPH::BroadPhaseLayer broad_phase_layer2 = JoltBroadPhaseLayer::BODY_STATIC;
-	uint32_t collision_layer2 = 0;
-	uint32_t collision_mask2 = 0;
+	uint64_t collision_layer2 = 0;
+	uint64_t collision_mask2 = 0;
 	from_object_layer(p_encoded_layer2, broad_phase_layer2, collision_layer2, collision_mask2);
 
 	const bool first_scans_second = (collision_mask1 & collision_layer2) != 0;
@@ -172,7 +161,7 @@ bool JoltLayers::ShouldCollide(JPH::ObjectLayer p_encoded_layer1, JPH::BroadPhas
 	return matrix.should_collide(broad_phase_layer1, p_broad_phase_layer2);
 }
 
-JPH::ObjectLayer JoltLayers::_allocate_object_layer(uint64_t p_collision) {
+JPH::ObjectLayer JoltLayers::_allocate_object_layer(const Collision &p_collision) {
 	const JPH::ObjectLayer new_object_layer = next_object_layer++;
 
 	collisions_by_layer.resize(new_object_layer + 1);
@@ -184,19 +173,19 @@ JPH::ObjectLayer JoltLayers::_allocate_object_layer(uint64_t p_collision) {
 }
 
 JoltLayers::JoltLayers() {
-	_allocate_object_layer(0);
+	_allocate_object_layer(Collision());
 }
 
 // MinGW GCC using LTO will emit errors during linking if this is defined in the header file, implicitly or otherwise.
 // Likely caused by this GCC bug: https://gcc.gnu.org/bugzilla/show_bug.cgi?id=94156
 JoltLayers::~JoltLayers() = default;
 
-JPH::ObjectLayer JoltLayers::to_object_layer(JPH::BroadPhaseLayer p_broad_phase_layer, uint32_t p_collision_layer, uint32_t p_collision_mask) {
-	const uint64_t collision = encode_collision(p_collision_layer, p_collision_mask);
+JPH::ObjectLayer JoltLayers::to_object_layer(JPH::BroadPhaseLayer p_broad_phase_layer, uint64_t p_collision_layer, uint64_t p_collision_mask) {
+	const Collision collision = { p_collision_layer, p_collision_mask };
 
 	JPH::ObjectLayer object_layer = 0;
 
-	HashMap<uint64_t, JPH::ObjectLayer>::Iterator iter = layers_by_collision.find(collision);
+	HashMap<Collision, JPH::ObjectLayer>::Iterator iter = layers_by_collision.find(collision);
 	if (iter != layers_by_collision.end()) {
 		object_layer = iter->value;
 	} else {
@@ -214,10 +203,11 @@ JPH::ObjectLayer JoltLayers::to_object_layer(JPH::BroadPhaseLayer p_broad_phase_
 	return encode_layers(p_broad_phase_layer, object_layer);
 }
 
-void JoltLayers::from_object_layer(JPH::ObjectLayer p_encoded_layer, JPH::BroadPhaseLayer &r_broad_phase_layer, uint32_t &r_collision_layer, uint32_t &r_collision_mask) const {
+void JoltLayers::from_object_layer(JPH::ObjectLayer p_encoded_layer, JPH::BroadPhaseLayer &r_broad_phase_layer, uint64_t &r_collision_layer, uint64_t &r_collision_mask) const {
 	JPH::ObjectLayer object_layer = 0;
 	decode_layers(p_encoded_layer, r_broad_phase_layer, object_layer);
 
-	const uint64_t collision = collisions_by_layer[object_layer];
-	decode_collision(collision, r_collision_layer, r_collision_mask);
+	const Collision &collision = collisions_by_layer[object_layer];
+	r_collision_layer = collision.layer;
+	r_collision_mask = collision.mask;
 }

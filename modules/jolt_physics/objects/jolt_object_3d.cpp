@@ -94,7 +94,7 @@ void JoltObject3D::set_space(JoltSpace3D *p_space) {
 	_space_changed();
 }
 
-void JoltObject3D::set_collision_layer(uint32_t p_layer) {
+void JoltObject3D::set_collision_layer(uint64_t p_layer) {
 	if (p_layer == collision_layer) {
 		return;
 	}
@@ -104,7 +104,7 @@ void JoltObject3D::set_collision_layer(uint32_t p_layer) {
 	_collision_layer_changed();
 }
 
-void JoltObject3D::set_collision_mask(uint32_t p_mask) {
+void JoltObject3D::set_collision_mask(uint64_t p_mask) {
 	if (p_mask == collision_mask) {
 		return;
 	}

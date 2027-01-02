@@ -162,19 +162,19 @@ void JoltPhysicsDirectBodyState3D::set_sleep_state(bool p_enabled) {
 	body->set_is_sleeping(p_enabled);
 }
 
-void JoltPhysicsDirectBodyState3D::set_collision_layer(uint32_t p_layer) {
+void JoltPhysicsDirectBodyState3D::set_collision_layer(uint64_t p_layer) {
 	body->set_collision_layer(p_layer);
 }
 
-uint32_t JoltPhysicsDirectBodyState3D::get_collision_layer() const {
+uint64_t JoltPhysicsDirectBodyState3D::get_collision_layer() const {
 	return body->get_collision_layer();
 }
 
-void JoltPhysicsDirectBodyState3D::set_collision_mask(uint32_t p_mask) {
+void JoltPhysicsDirectBodyState3D::set_collision_mask(uint64_t p_mask) {
 	body->set_collision_mask(p_mask);
 }
 
-uint32_t JoltPhysicsDirectBodyState3D::get_collision_mask() const {
+uint64_t JoltPhysicsDirectBodyState3D::get_collision_mask() const {
 	return body->get_collision_mask();
 }
 

@@ -151,11 +151,11 @@ public:
 	virtual Transform2D area_get_transform(RID p_area) const override;
 	virtual void area_set_monitorable(RID p_area, bool p_monitorable) override;
 
-	virtual void area_set_collision_layer(RID p_area, uint32_t p_layer) override;
-	virtual uint32_t area_get_collision_layer(RID p_area) const override;
+	virtual void area_set_collision_layer(RID p_area, uint64_t p_layer) override;
+	virtual uint64_t area_get_collision_layer(RID p_area) const override;
 
-	virtual void area_set_collision_mask(RID p_area, uint32_t p_mask) override;
-	virtual uint32_t area_get_collision_mask(RID p_area) const override;
+	virtual void area_set_collision_mask(RID p_area, uint64_t p_mask) override;
+	virtual uint64_t area_get_collision_mask(RID p_area) const override;
 
 	virtual void area_set_monitor_callback(RID p_area, const Callable &p_callback) override;
 	virtual void area_set_area_monitor_callback(RID p_area, const Callable &p_callback) override;
@@ -196,11 +196,11 @@ public:
 	virtual void body_set_continuous_collision_detection_mode(RID p_body, PS2DE::CCDMode p_mode) override;
 	virtual PS2DE::CCDMode body_get_continuous_collision_detection_mode(RID p_body) const override;
 
-	virtual void body_set_collision_layer(RID p_body, uint32_t p_layer) override;
-	virtual uint32_t body_get_collision_layer(RID p_body) const override;
+	virtual void body_set_collision_layer(RID p_body, uint64_t p_layer) override;
+	virtual uint64_t body_get_collision_layer(RID p_body) const override;
 
-	virtual void body_set_collision_mask(RID p_body, uint32_t p_mask) override;
-	virtual uint32_t body_get_collision_mask(RID p_body) const override;
+	virtual void body_set_collision_mask(RID p_body, uint64_t p_mask) override;
+	virtual uint64_t body_get_collision_mask(RID p_body) const override;
 
 	virtual void body_set_collision_priority(RID p_body, real_t p_priority) override;
 	virtual real_t body_get_collision_priority(RID p_body) const override;

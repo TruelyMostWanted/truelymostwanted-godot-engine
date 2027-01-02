@@ -68,8 +68,8 @@ private:
 	GodotSpace2D *space = nullptr;
 	Transform2D transform;
 	Transform2D inv_transform;
-	uint32_t collision_mask = 1;
-	uint32_t collision_layer = 1;
+	uint64_t collision_mask = 1;
+	uint64_t collision_layer = 1;
 	real_t collision_priority = 1.0;
 	bool _static = true;
 
@@ -161,17 +161,17 @@ public:
 		return shapes[p_idx].one_way_collision_direction;
 	}
 
-	void set_collision_mask(uint32_t p_mask) {
+	void set_collision_mask(uint64_t p_mask) {
 		collision_mask = p_mask;
 		_shape_changed();
 	}
-	_FORCE_INLINE_ uint32_t get_collision_mask() const { return collision_mask; }
+	_FORCE_INLINE_ uint64_t get_collision_mask() const { return collision_mask; }
 
-	void set_collision_layer(uint32_t p_layer) {
+	void set_collision_layer(uint64_t p_layer) {
 		collision_layer = p_layer;
 		_shape_changed();
 	}
-	_FORCE_INLINE_ uint32_t get_collision_layer() const { return collision_layer; }
+	_FORCE_INLINE_ uint64_t get_collision_layer() const { return collision_layer; }
 
 	_FORCE_INLINE_ void set_collision_priority(real_t p_priority) {
 		ERR_FAIL_COND_MSG(p_priority <= 0, "Priority must be greater than 0.");

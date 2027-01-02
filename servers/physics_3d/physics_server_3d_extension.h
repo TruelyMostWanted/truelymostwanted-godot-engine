@@ -88,11 +88,11 @@ public:
 	EXBIND1(set_sleep_state, bool)
 	EXBIND0RC(bool, is_sleeping)
 
-	EXBIND1(set_collision_layer, uint32_t);
-	EXBIND0RC(uint32_t, get_collision_layer);
+	EXBIND1(set_collision_layer, uint64_t);
+	EXBIND0RC(uint64_t, get_collision_layer);
 
-	EXBIND1(set_collision_mask, uint32_t);
-	EXBIND0RC(uint32_t, get_collision_mask);
+	EXBIND1(set_collision_mask, uint64_t);
+	EXBIND0RC(uint64_t, get_collision_mask);
 
 	EXBIND0RC(int, get_contact_count)
 
@@ -276,11 +276,11 @@ public:
 	EXBIND2RC(Variant, area_get_param, RID, PS3DE::AreaParameter)
 	EXBIND1RC(Transform3D, area_get_transform, RID)
 
-	EXBIND2(area_set_collision_layer, RID, uint32_t)
-	EXBIND1RC(uint32_t, area_get_collision_layer, RID)
+	EXBIND2(area_set_collision_layer, RID, uint64_t)
+	EXBIND1RC(uint64_t, area_get_collision_layer, RID)
 
-	EXBIND2(area_set_collision_mask, RID, uint32_t)
-	EXBIND1RC(uint32_t, area_get_collision_mask, RID)
+	EXBIND2(area_set_collision_mask, RID, uint64_t)
+	EXBIND1RC(uint64_t, area_get_collision_mask, RID)
 
 	EXBIND2(area_set_monitorable, RID, bool)
 	EXBIND2(area_set_ray_pickable, RID, bool)
@@ -317,11 +317,11 @@ public:
 	EXBIND2(body_set_enable_continuous_collision_detection, RID, bool)
 	EXBIND1RC(bool, body_is_continuous_collision_detection_enabled, RID)
 
-	EXBIND2(body_set_collision_layer, RID, uint32_t)
-	EXBIND1RC(uint32_t, body_get_collision_layer, RID)
+	EXBIND2(body_set_collision_layer, RID, uint64_t)
+	EXBIND1RC(uint64_t, body_get_collision_layer, RID)
 
-	EXBIND2(body_set_collision_mask, RID, uint32_t)
-	EXBIND1RC(uint32_t, body_get_collision_mask, RID)
+	EXBIND2(body_set_collision_mask, RID, uint64_t)
+	EXBIND1RC(uint64_t, body_get_collision_mask, RID)
 
 	EXBIND2(body_set_collision_priority, RID, real_t)
 	EXBIND1RC(real_t, body_get_collision_priority, RID)
@@ -418,11 +418,11 @@ public:
 
 	EXBIND2(soft_body_set_ray_pickable, RID, bool)
 
-	EXBIND2(soft_body_set_collision_layer, RID, uint32_t)
-	EXBIND1RC(uint32_t, soft_body_get_collision_layer, RID)
+	EXBIND2(soft_body_set_collision_layer, RID, uint64_t)
+	EXBIND1RC(uint64_t, soft_body_get_collision_layer, RID)
 
-	EXBIND2(soft_body_set_collision_mask, RID, uint32_t)
-	EXBIND1RC(uint32_t, soft_body_get_collision_mask, RID)
+	EXBIND2(soft_body_set_collision_mask, RID, uint64_t)
+	EXBIND1RC(uint64_t, soft_body_get_collision_mask, RID)
 
 	EXBIND2(soft_body_add_collision_exception, RID, RID)
 	EXBIND2(soft_body_remove_collision_exception, RID, RID)

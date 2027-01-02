@@ -42,7 +42,7 @@ protected:
 	static void _bind_methods();
 
 public:
-	static Ref<PhysicsRayQueryParameters3D> create(Vector3 p_from, Vector3 p_to, uint32_t p_mask, const TypedArray<RID> &p_exclude);
+	static Ref<PhysicsRayQueryParameters3D> create(Vector3 p_from, Vector3 p_to, uint64_t p_mask, const TypedArray<RID> &p_exclude);
 	const PS3DT::RayParameters &get_parameters() const { return parameters; }
 
 	void set_from(const Vector3 &p_from) { parameters.from = p_from; }
@@ -51,8 +51,8 @@ public:
 	void set_to(const Vector3 &p_to) { parameters.to = p_to; }
 	const Vector3 &get_to() const { return parameters.to; }
 
-	void set_collision_mask(uint32_t p_mask) { parameters.collision_mask = p_mask; }
-	uint32_t get_collision_mask() const { return parameters.collision_mask; }
+	void set_collision_mask(uint64_t p_mask) { parameters.collision_mask = p_mask; }
+	uint64_t get_collision_mask() const { return parameters.collision_mask; }
 
 	void set_collide_with_bodies(bool p_enable) { parameters.collide_with_bodies = p_enable; }
 	bool is_collide_with_bodies_enabled() const { return parameters.collide_with_bodies; }

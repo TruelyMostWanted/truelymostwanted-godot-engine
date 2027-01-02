@@ -65,8 +65,8 @@ protected:
 	JoltSpace3D *space = nullptr;
 	JPH::Body *jolt_body = nullptr;
 
-	uint32_t collision_layer = 1;
-	uint32_t collision_mask = 1;
+	uint64_t collision_layer = 1;
+	uint64_t collision_mask = 1;
 
 	ObjectType object_type = OBJECT_TYPE_INVALID;
 
@@ -124,11 +124,11 @@ public:
 	void set_space(JoltSpace3D *p_space);
 	bool in_space() const { return space != nullptr && jolt_body != nullptr; }
 
-	uint32_t get_collision_layer() const { return collision_layer; }
-	void set_collision_layer(uint32_t p_layer);
+	uint64_t get_collision_layer() const { return collision_layer; }
+	void set_collision_layer(uint64_t p_layer);
 
-	uint32_t get_collision_mask() const { return collision_mask; }
-	void set_collision_mask(uint32_t p_mask);
+	uint64_t get_collision_mask() const { return collision_mask; }
+	void set_collision_mask(uint64_t p_mask);
 
 	virtual Vector3 get_velocity_at_position(const Vector3 &p_position) const = 0;
 
