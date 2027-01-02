@@ -36,6 +36,7 @@
 #include "core/variant/typed_array.h"
 #include "scene/2d/node_2d.h"
 #include "scene/resources/2d/placed_sprites.h"
+#include "scene/resources/2d/sprite_pages.h"
 #include "scene/resources/2d/sprite_set.h"
 
 // Draws the sprites of a PlacedSprites. All sprites whose feet are in the same row of pixels share one canvas item, so
@@ -51,6 +52,8 @@ public:
 	};
 
 private:
+	static constexpr int32_t NO_ROW = INT32_MAX; // Rows end at 2^30, see floor_to_int().
+
 	struct Row {
 		LocalVector<RID> canvas_items; // More than one where the material changes.
 		LocalVector<int32_t> sprites; // May still hold sprites that left, filling the row removes them.
@@ -59,40 +62,6 @@ private:
 		uint32_t sprite_count = 0; // Only the sprites that are still here.
 		bool dirty = false;
 		bool undrawn = false; // Changed while the layer was hidden.
-	};
-
-	// What the layer knows of a sprite of the list.
-	struct SpriteState {
-		static constexpr uint32_t NOT_ANIMATED = UINT32_MAX;
-
-		Row *row = nullptr; // Null while it is not drawn.
-		uint32_t animated = NOT_ANIMATED; // The place in `animated_sprites`.
-	};
-
-	// The states by the number of the sprite, in pages of 4 KB. Numbers are never given twice, so a plain list would grow
-	// with every sprite that ever existed. Here a page is freed with its last sprite, and 8 bytes per 256 numbers stay.
-	class SpriteStates {
-		static constexpr uint32_t STATES_SHIFT = 8;
-		static constexpr uint32_t STATES_PER_PAGE = 1 << STATES_SHIFT;
-
-		struct Page {
-			SpriteState states[STATES_PER_PAGE];
-			uint32_t uses = 0; // A row and an animation are one each.
-		};
-		LocalVector<Page *> pages;
-
-	public:
-		// Null if nothing near this number is in use.
-		_FORCE_INLINE_ SpriteState *find(int32_t p_sprite) const {
-			const uint32_t page = (uint32_t)p_sprite >> STATES_SHIFT;
-			return page < pages.size() && pages[page] ? &pages[page]->states[(uint32_t)p_sprite & (STATES_PER_PAGE - 1)] : nullptr;
-		}
-		// Before a state gets a row or an animation, and after it lost one. The last release frees the page.
-		SpriteState &hold(int32_t p_sprite);
-		void release(int32_t p_sprite);
-		void clear();
-
-		~SpriteStates() { clear(); }
 	};
 
 	// An animation of an entry, so a sprite does not search its pictures by name in every frame.
@@ -120,10 +89,10 @@ private:
 	};
 
 	// What an animated sprite shows, and when that changes. So a tick looks only at the sprites that are due.
-	struct AnimatedSprite {
+	struct Animation {
 		double next_time = Math::INF; // On the clock of the layer.
-		int32_t id = 0;
 		int32_t frame = 0;
+		int32_t row = NO_ROW; // Would be padding otherwise, so an animated sprite is not in `sprite_rows`.
 	};
 
 	// What _update_frame() found.
@@ -159,7 +128,8 @@ private:
 	Ref<PlacedSprites> placed_sprites;
 
 	HashMap<int32_t, Row> rows;
-	SpriteStates sprite_states;
+	SpritePages<int32_t> sprite_rows; // The row of every sprite that is drawn and not animated. See _get_row().
+	SpritePages<Animation> animations; // Every animated sprite, drawn or not.
 	HashMap<int32_t, Look> looks;
 	LocalVector<Row *> dirty_rows;
 	LocalVector<RID> spare_items; // Canvas items that rows no longer need. Only filled during _update().
@@ -168,7 +138,6 @@ private:
 	uint64_t filled_rows = 0;
 
 	double animation_time = 0.0;
-	LocalVector<AnimatedSprite> animated_sprites; // In any order.
 
 	Rect2 first_quadrant = Rect2(0, 0, 1024, 1024);
 	LocalVector<QuadrantBlock> quadrant_blocks; // The last one that has a quadrant counts.
@@ -202,6 +171,8 @@ private:
 	void _clear_rows();
 	void _place(int32_t p_id, const PlacedSprites::Sprite &p_sprite);
 	void _take_out(int32_t p_sprite);
+	int32_t _get_row(int32_t p_sprite) const; // NO_ROW while it is not drawn.
+	void _set_row(int32_t p_sprite, int32_t p_row);
 	void _set_row_dirty(Row &r_row);
 	// Leaves the sprites of the row in `row_sprites`, from back to front. _fill_row() draws them from there.
 	void _sort_row(Row &r_row);
@@ -211,7 +182,7 @@ private:
 
 	void _track_animation(int32_t p_id, const PlacedSprites::Sprite &p_sprite, const Look *p_look);
 	void _untrack_animation(int32_t p_sprite);
-	uint32_t _update_frame(AnimatedSprite &r_animated, const PlacedSprites::Sprite &p_sprite, const Look &p_look) const;
+	uint32_t _update_frame(Animation &r_animation, const PlacedSprites::Sprite &p_sprite, const Look &p_look) const;
 	void _advance_animations(double p_delta);
 	double _get_played_time(const PlacedSprites::Sprite &p_sprite) const;
 
