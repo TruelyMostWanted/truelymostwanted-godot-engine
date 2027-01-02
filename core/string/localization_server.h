@@ -168,6 +168,12 @@ protected:
 	// For the main thread only: no other thread frees data. Every reader that can run on another thread uses Reading.
 	_FORCE_INLINE_ const Data *_get_data() const { return data.load(std::memory_order_acquire); }
 
+	// Builds and publishes new data; `p_keys` also rebuilds the key table, `p_dirty` limits it to some channels.
+	void _rebuild(bool p_keys, const LocalVector<uint8_t> *p_dirty = nullptr);
+	// The chain walk for an explicit locale chain, on any thread (the columns are read under the catalog lock).
+	// Returns the layer of the text, or -1.
+	int _read_row(const KeyTable *p_keys, const PackedStringArray &p_chain, uint32_t p_row, String &r_text, Vector<String> *r_forms = nullptr, String *r_locale = nullptr) const;
+
 	// The current data, not freed while this lives. Takes no lock: another thread enters the data in a slot, and the last
 	// reader of replaced data has it freed. The main thread needs no slot.
 	class ReadingBase {
@@ -205,12 +211,6 @@ protected:
 		_FORCE_INLINE_ operator const T *() const { return static_cast<const T *>(data); }
 		_FORCE_INLINE_ const T *operator->() const { return static_cast<const T *>(data); }
 	};
-
-	// Builds and publishes new data; `p_keys` also rebuilds the key table, `p_dirty` limits it to some channels.
-	void _rebuild(bool p_keys, const LocalVector<uint8_t> *p_dirty = nullptr);
-	// The chain walk for an explicit locale chain, on any thread (the columns are read under the catalog lock).
-	// Returns the layer of the text, or -1.
-	int _read_row(const KeyTable *p_keys, const PackedStringArray &p_chain, uint32_t p_row, String &r_text, Vector<String> *r_forms = nullptr, String *r_locale = nullptr) const;
 
 	template <typename... VarArgs>
 	void _emit_on_main_thread(const StringName &p_signal, VarArgs... p_args) {
