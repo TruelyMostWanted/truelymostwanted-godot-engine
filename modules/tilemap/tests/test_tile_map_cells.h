@@ -47,6 +47,7 @@
 #include "core/object/message_queue.h"
 #include "core/os/os.h"
 #include "core/os/thread.h"
+#include "core/variant/typed_dictionary.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/resources/packed_scene.h"
@@ -368,6 +369,14 @@ TEST_CASE("[SceneTree][TileMapCells] The exits keep their order and tell what ch
 	MessageQueue::get_singleton()->flush();
 	SIGNAL_CHECK("changed", make_one_emission());
 	CHECK(cells->get_path_graph_neighbors() == exits);
+
+	// An empty dictionary removes them all without an error, whatever the type of its keys.
+	ErrorDetector errors;
+	cells->set_path_graph_neighbors(TypedDictionary<String, int>());
+	CHECK_FALSE(errors.has_error);
+	MessageQueue::get_singleton()->flush();
+	SIGNAL_CHECK("changed", make_one_emission());
+	CHECK(cells->get_path_graph_neighbors().is_empty());
 	SIGNAL_UNWATCH(*cells, "changed");
 }
 

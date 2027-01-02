@@ -367,10 +367,11 @@ void TileMapCells::set_path_graph_neighbors(const Dictionary &p_value) {
 		if (!mask || *mask != E.mask) {
 			changed_cells.push_back(coords);
 		}
+		old_masks.erase(coords); // What is left at the end is gone.
 	}
 	for (const PathGraphNeighbors &E : path_graph_neighbors) {
 		const Vector2i coords(E.x, E.y);
-		if (!p_value.has(coords)) {
+		if (old_masks.has(coords)) {
 			changed_cells.push_back(coords);
 		}
 	}
