@@ -33,6 +33,7 @@
 
 TEST_FORCE_LINK(test_data_table)
 
+#include "core/io/data_operation.h"
 #include "core/io/data_table.h"
 #include "core/io/dir_access.h"
 #include "core/io/resource_format_binary.h"
@@ -902,6 +903,69 @@ TEST_CASE("[DataTable] find_row() sees every kind of change, also without signal
 	other->set_key_column("name");
 	table->set_layout(other);
 	CHECK(table->find_row("Page") == 0);
+}
+
+TEST_CASE("[DataTable] find_row() after changes inside and outside the key column") {
+	Ref<DataTable> table = make_units();
+	table->set_key_column("id");
+	table->add_row(Dictionary{ { "id", 2 }, { "name", "Second" }, { "hp", 5 } });
+	CHECK(table->find_row(2) == 1); // The first row of a repeated key.
+
+	// Other cells leave the keys as they are.
+	table->set_value(2, "hp", 9);
+	table->erase_cell(0, 2);
+	table->set_column_values(2, PackedInt64Array{ 1, 2, 3, 4 });
+	table->set_row(1, Dictionary{ { "id", 2 }, { "name", "Knight" } });
+	CHECK(table->find_row(1) == 0);
+	CHECK(table->find_row(2) == 1);
+	CHECK(table->get_value(3, "hp") == Variant(3));
+
+	// A repeated key that changes: the next row with it is the first one, and back.
+	table->set_cell(1, 0, 20);
+	CHECK(table->find_row(2) == 3);
+	CHECK(table->find_row(20) == 1);
+	table->set_cell(0, 0, 2);
+	CHECK(table->find_row(2) == 0);
+	CHECK(table->find_row(1) == -1);
+	table->erase_cell(0, 0);
+	CHECK(table->find_row(2) == 3);
+	table->set_cell(0, 0, 0); // An absent cell holds 0 inside, but is no key before.
+	CHECK(table->find_row(0) == 0);
+
+	// Moved, new and removed rows.
+	table->sort_rows(0, DataTable::SORT_ORDER_DESCENDING); // 20, 3, 2, 0
+	CHECK(table->find_row(20) == 0);
+	CHECK(table->find_row(0) == 3);
+	table->insert_row(0, Dictionary{ { "id", 3 } });
+	CHECK(table->find_row(3) == 0);
+	table->remove_rows(0);
+	CHECK(table->find_row(3) == 1);
+	table->set_column_values(0, PackedInt64Array{ 7, 8, 7, 9 });
+	CHECK(table->find_row(7) == 0);
+	CHECK(table->find_row(3) == -1);
+
+	// A new column before the key column moves it, another key column has other keys.
+	table->add_column("level", Variant::INT, 0);
+	table->set_cell(3, 0, 7);
+	CHECK(table->find_row(7) == 0);
+	table->get_layout()->set_block_signals(true);
+	table->get_layout()->set_key_column("level");
+	table->get_layout()->set_block_signals(false);
+	CHECK(table->find_row(7) == 3);
+}
+
+TEST_CASE("[DataTable] find_row() after an operation and its undo") {
+	Ref<DataTable> table = make_units();
+	table->set_key_column("id");
+	CHECK(table->find_row(3) == 2);
+
+	const Ref<DataOperation> keys = DataOperation::set_cells(PackedInt32Array{ 0, 2 }, PackedInt32Array{ 0, 0 }, Array{ 3, 1 });
+	CHECK(table->apply_operation(keys) == OK);
+	CHECK(table->find_row(3) == 0);
+	CHECK(table->find_row(1) == 2);
+	CHECK(table->revert_operation(keys) == OK);
+	CHECK(table->find_row(3) == 2);
+	CHECK(table->find_row(1) == 0);
 }
 
 TEST_CASE("[DataTable] Bad input of the column and row setters") {

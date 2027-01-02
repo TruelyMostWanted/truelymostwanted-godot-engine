@@ -130,9 +130,10 @@ private:
 	// A matrix (create_matrix()): set_value() adds an unknown column of `matrix_type`. Not saved.
 	bool matrix = false;
 	Variant::Type matrix_type = Variant::NIL;
-	// find_row(): the row of each key, built on first use and dropped by every mutator (also with blocked signals) and by every change signal. Not thread-safe.
+	// find_row(): the row of each key, built on first use. Dropped (also with blocked signals) when a key, the rows or the columns
+	// change, kept when other cells change. Not thread-safe.
 	mutable HashMap<Variant, int> key_rows;
-	mutable bool key_rows_valid = false;
+	mutable int key_rows_column = -1; // The column whose keys it holds; -1 if there is none.
 	bool load_running = false; // A DataTableLoadTask fills the table: apply_operation() returns ERR_BUSY.
 
 	void _key_rows_changed();

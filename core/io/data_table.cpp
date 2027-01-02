@@ -419,7 +419,13 @@ bool DataTable::_has_cell(int p_row, int p_column) const {
 }
 
 void DataTable::_set_cell(int p_row, int p_column, const Variant &p_value) {
-	_key_rows_changed();
+	if (p_column == key_rows_column) {
+		// The same key again (set_row() writes the whole row) changes nothing. Only for the types of a key: an Array can be
+		// the same one with other content.
+		if (!is_key_type(p_value.get_type()) || !_has_cell(p_row, p_column) || !_get_cell(p_row, p_column).hash_compare(p_value)) {
+			_key_rows_changed();
+		}
+	}
 	Column &column = columns[p_column];
 	column.set(p_row, p_value);
 	if (column.absent_count > 0 && _data_table_get_bit(column.absent_bits, p_row)) {
@@ -429,7 +435,9 @@ void DataTable::_set_cell(int p_row, int p_column, const Variant &p_value) {
 }
 
 void DataTable::_erase_cell(int p_row, int p_column) {
-	_key_rows_changed();
+	if (p_column == key_rows_column) {
+		_key_rows_changed();
+	}
 	Column &column = columns[p_column];
 	column.visit([&](auto &r_data) { _data_table_reset_cell(r_data, p_row); });
 	_data_table_reserve_bits(column.absent_bits, row_count);
@@ -494,8 +502,8 @@ void DataTable::_compact_texts() {
 // Columns.
 
 void DataTable::_key_rows_changed() {
-	if (key_rows_valid) {
-		key_rows_valid = false;
+	if (key_rows_column != -1) {
+		key_rows_column = -1;
 		key_rows.clear();
 	}
 }
@@ -1148,7 +1156,9 @@ Error DataTable::set_column_values(int p_column, const Variant &p_values, const 
 		_insert_rows(0, count);
 		ERR_FAIL_COND_V(row_count != count, ERR_UNAVAILABLE);
 	}
-	_key_rows_changed();
+	if (p_column == key_rows_column) {
+		_key_rows_changed();
+	}
 	switch (column.type) {
 		case Variant::INT:
 			column.ints = PackedInt64Array(p_values);
@@ -1229,14 +1239,15 @@ int DataTable::find_row(const Variant &p_key) const {
 	if (!_data_table_convert(columns[key_column].type, p_key, typed)) {
 		return -1;
 	}
-	if (!key_rows_valid) {
+	if (key_rows_column != key_column) {
+		key_rows.clear();
 		const int rows = get_row_count();
 		for (int row = rows - 1; row >= 0; row--) {
 			if (_has_cell(row, key_column)) {
 				key_rows[_get_cell(row, key_column)] = row; // Backwards: the first row of a repeated key wins.
 			}
 		}
-		key_rows_valid = true;
+		key_rows_column = key_column;
 	}
 	const int *row = key_rows.getptr(typed);
 	return row ? *row : -1;
@@ -1883,9 +1894,9 @@ void DataTable::_bind_methods() {
 }
 
 DataTable::DataTable() {
-	// Every change of rows, cells or columns announces itself through these signals.
+	// Every change of rows or columns announces itself through these signals. Not cells_changed: it also comes when no key
+	// changed, and the functions that write cells check the key column themselves.
 	const Callable changed = callable_mp(this, &DataTable::_key_rows_changed);
-	connect(SNAME("cells_changed"), changed.unbind(4));
 	connect(SNAME("rows_inserted"), changed.unbind(2));
 	connect(SNAME("rows_removed"), changed.unbind(2));
 	connect(SNAME("columns_changed"), changed);
