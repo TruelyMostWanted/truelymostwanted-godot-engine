@@ -26,7 +26,7 @@ RUNTIME_LIBRARIES = [
 EXPORT_PRESET = """
 [preset.{index}]
 
-name="Web"
+name="{name}"
 platform="Web"
 runnable=true
 custom_features="dotnet"
@@ -83,16 +83,21 @@ class GameBuilder:
                 raise StepError("Turn off Thread Support and Extensions Support in the export preset for the web.")
             name = re.search(r'^name="(.*)"', section, re.MULTILINE)
             assert name
+            # The editor takes the first preset with a name.
+            if text.find(f"\n{name[0]}\n") < text.find(section):
+                raise StepError(f'Rename the export preset "{name[1]}" for the web, another one has the same name.')
             features = re.search(r'^custom_features="(.*)"', section, re.MULTILINE)
             names = [feature.strip() for feature in features[1].split(",")] if features else []
             if "dotnet" not in names and not list(self.game.glob("*.sln*")):
                 raise StepError(f'Write `dotnet` into the Custom Features of the export preset "{name[1]}".')
             return name[1]
         used = [int(number) for number in re.findall(r"^\[preset\.(\d+)\]", text, re.MULTILINE)]
+        names = re.findall(r'^name="(.*)"', text, re.MULTILINE)
+        new_name = next(name for name in ("Web", *(f"Web {i}" for i in range(2, len(names) + 3))) if name not in names)
         with open(path, "a", encoding="utf-8", newline="\n") as file:
-            file.write(EXPORT_PRESET.format(index=max(used, default=-1) + 1))
-        print('  Added the export preset "Web" to the game')
-        return "Web"
+            file.write(EXPORT_PRESET.format(index=max(used, default=-1) + 1, name=new_name))
+        print(f'  Added the export preset "{new_name}" to the game')
+        return new_name
 
     def compile(self) -> Path:
         """Turns the C# code into a static library. The project file of the game is not changed."""
