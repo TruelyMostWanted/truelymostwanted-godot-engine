@@ -31,8 +31,10 @@
 #include "export_section.h"
 
 #include "editor/editor_string_names.h"
+#include "editor/themes/editor_scale.h"
 #include "scene/gui/box_container.h"
 #include "scene/gui/label.h"
+#include "scene/gui/option_button.h"
 #include "scene/resources/style_box_flat.h"
 
 void ExportSection::_notification(int p_what) {
@@ -84,9 +86,23 @@ ExportSection::Option *ExportSection::_find_option(const Control *p_control) {
 	ERR_FAIL_V_MSG(nullptr, "The control is no option of this section.");
 }
 
+// No text decides how narrow the window can get.
+void ExportSection::_wrap(Label *p_label) {
+	if (p_label) {
+		p_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+		p_label->set_custom_minimum_size(Size2(240 * EDSCALE, 0)); // Without it the text is as high as it has letters.
+	}
+}
+
 VBoxContainer *ExportSection::add_option(const String &p_label, Control *p_control) {
 	VBoxContainer *row = memnew(VBoxContainer);
 	row->add_margin_child(p_label, p_control);
+	_wrap(Object::cast_to<Label>(row->get_child(0)));
+	OptionButton *list = Object::cast_to<OptionButton>(p_control);
+	if (list) {
+		list->set_fit_to_longest_item(false);
+		list->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_ELLIPSIS);
+	}
 	_add(p_control, row, { p_label }, false);
 	return row;
 }
@@ -96,6 +112,7 @@ void ExportSection::add_control(Control *p_control, const Vector<String> &p_word
 }
 
 void ExportSection::add_note(Control *p_control) {
+	_wrap(Object::cast_to<Label>(p_control));
 	_add(p_control, p_control, Vector<String>(), true);
 }
 

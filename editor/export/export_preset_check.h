@@ -83,6 +83,7 @@ private:
 	void _add_texture_formats(const Ref<EditorExportPreset> &p_preset);
 	void _finish();
 
+	static bool _can_do_without(const Ref<EditorExportPreset> &p_preset, const Vector<String> &p_lines, const StringName &p_option, bool p_templates_missing);
 	static bool _texture_format_blocks(const Ref<EditorExportPreset> &p_preset, bool p_mobile);
 
 public:

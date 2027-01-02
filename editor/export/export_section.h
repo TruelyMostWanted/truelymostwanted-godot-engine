@@ -63,6 +63,7 @@ class ExportSection : public FoldableContainer {
 	void _update_summary(const String &p_text, bool p_is_error);
 	void _add(Control *p_control, Control *p_row, const Vector<String> &p_words, bool p_note);
 	Option *_find_option(const Control *p_control);
+	static void _wrap(Label *p_label);
 
 protected:
 	void _notification(int p_what);
