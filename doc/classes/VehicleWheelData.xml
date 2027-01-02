@@ -29,7 +29,7 @@
 		</member>
 		<member name="wheel_friction_slip" type="float" setter="set_wheel_friction_slip" getter="get_wheel_friction_slip" default="1.0">
 			How much grip the wheel has. Start with 1.0: a tight corner makes it slide. [code]0.0[/code] is no grip, 10.5 hardly ever slides. For a drift car, set the rear wheels slightly lower than the front wheels.
-			[b]Note:[/b] The friction of the ground is not used. For ice, lower this value while the wheel stands on it, see [method VehicleWheel3D.get_contact_body].
+			[b]Note:[/b] The friction of the ground is not used. For ice, give the wheel a set of its own in [member VehicleWheel3D.wheel_data] with a lower value while it stands on it, see [method VehicleWheel3D.get_contact_body]. Lowering the value here makes every wheel slide that uses this set, also those of other vehicles.
 		</member>
 		<member name="wheel_rest_length" type="float" setter="set_wheel_rest_length" getter="get_wheel_rest_length" default="0.15">
 			How far the wheel hangs below its origin without a load, in meters. Do not set it to [code]0.0[/code]: put the origin where the wheel is when it is pressed in fully.

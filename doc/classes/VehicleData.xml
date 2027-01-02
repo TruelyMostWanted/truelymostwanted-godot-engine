@@ -37,6 +37,7 @@
 	<members>
 		<member name="rear_wheels" type="VehicleWheelData" setter="set_rear_wheels" getter="get_rear_wheels">
 			The values of the rear wheels, only for a rear that differs. If [code]null[/code], the rear wheels use [member wheels]. Which wheels are at the rear, see [member VehicleWheel3D.wheel_axle].
+			[b]Note:[/b] If this set is saved in a file of its own and the file is missing, the whole tuning does not load, not only the rear.
 		</member>
 		<member name="wheels" type="VehicleWheelData" setter="set_wheels" getter="get_wheels">
 			The values of all wheels. If [code]null[/code], each wheel uses its own values, except for the rear wheels when [member rear_wheels] is set.
