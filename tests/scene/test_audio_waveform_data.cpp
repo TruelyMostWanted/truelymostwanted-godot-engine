@@ -193,6 +193,43 @@ TEST_CASE("[Audio][AudioWaveformData] The data lives until generated is emitted,
 	CHECK_MESSAGE(ObjectDB::get_instance(data_id) == nullptr, "The queue does not keep it any longer.");
 }
 
+// Another value in each peak, and another one in each channel.
+class VariedPlayback : public AudioStreamPlayback {
+	GDSOFTCLASS(VariedPlayback, AudioStreamPlayback);
+
+	int frame = 0;
+
+public:
+	virtual void start(double p_from_pos = 0.0) override {}
+	virtual void stop() override {}
+	virtual int mix(AudioFrame *p_buffer, float p_rate_scale, int p_frames) override {
+		for (int i = 0; i < p_frames; i++) {
+			p_buffer[i] = AudioFrame(0.8f * Math::sin(frame * 0.013f), 0.6f * Math::cos(frame * 0.031f));
+			frame++;
+		}
+		return p_frames;
+	}
+};
+
+TEST_CASE("[Audio][AudioWaveformData] One walk gives the same as get_min() and get_max()") {
+	const Ref<AudioStream> stream = memnew(PlaybackStream<VariedPlayback>(0.1));
+	const Ref<AudioWaveformData> data = AudioWaveformData::create(stream);
+	REQUIRE(data.is_valid());
+	REQUIRE(_spin_until_ready(data));
+	REQUIRE(data->get_min(0.0, 0.1) < -0.5f);
+	REQUIRE(data->get_max(0.0, 0.1) > 0.5f);
+
+	// All, a part, less than one peak, backwards, over the end, behind the end (no peaks).
+	const Vector2 ranges[] = { Vector2(0.0, 0.1), Vector2(0.02, 0.023), Vector2(0.05, 0.05001), Vector2(0.06, 0.03), Vector2(0.09, 5.0), Vector2(1.0, 2.0) };
+	for (const Vector2 &range : ranges) {
+		int8_t min_peak = 1;
+		int8_t max_peak = 1;
+		data->get_peak_range_values(range.x, range.y, min_peak, max_peak);
+		CHECK(min_peak / 127.0f == data->get_min(range.x, range.y));
+		CHECK(max_peak / 127.0f == data->get_max(range.x, range.y));
+	}
+}
+
 #ifdef THREADS_ENABLED
 TEST_CASE("[Audio][AudioWaveformData] Dropping the last reference stops the generation") {
 	const Ref<AudioStream> stream = memnew(PlaybackStream<SlowPlayback>(600.0));

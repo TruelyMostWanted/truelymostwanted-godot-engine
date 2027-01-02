@@ -102,6 +102,8 @@ public:
 	// C++ only: what the data was generated from.
 	Ref<AudioStream> get_stream() const;
 	int get_frames_per_peak() const;
+	// C++ only: the results of `get_min()` and `get_max()` in one walk, not yet divided by 127.
+	void get_peak_range_values(float p_from, float p_to, int8_t &r_min, int8_t &r_max) const;
 	// C++ only: p_channel 0 = left, 1 = right, -1 = both channels mixed.
 	float get_channel_min(int p_channel, float p_from, float p_to) const;
 	float get_channel_max(int p_channel, float p_from, float p_to) const;

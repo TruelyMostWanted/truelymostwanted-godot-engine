@@ -210,8 +210,11 @@ void AudioWaveform::_draw_waveform() {
 	for (int x = 0; x < columns; x++) {
 		const float column_from = from + x * time_per_column;
 		const float column_to = column_from + time_per_column;
-		float min_value = waveform_data->get_min(column_from, column_to);
-		float max_value = waveform_data->get_max(column_from, column_to);
+		int8_t min_peak = 0;
+		int8_t max_peak = 0;
+		waveform_data->get_peak_range_values(column_from, column_to, min_peak, max_peak);
+		float min_value = min_peak / 127.0f;
+		float max_value = max_peak / 127.0f;
 		if (mirror) {
 			const float amplitude = MAX(Math::abs(min_value), Math::abs(max_value));
 			min_value = -amplitude;
