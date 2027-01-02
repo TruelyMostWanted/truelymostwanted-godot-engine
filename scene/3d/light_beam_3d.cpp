@@ -170,7 +170,6 @@ const float PATTERN_BRIGHTNESS = 1.9; // The dark parts of a pattern take light 
 const int EVEN_STEPS = 8; // With numbers only the light changes slowly, so these are enough.
 // A pattern changes fast, so it is read more often than the rest: this often per step where the view crosses all of it.
 const float PATTERN_READS = 10.0;
-const float MIN_PATTERN_READS = 64.0; // In all steps together: with fewer, Low shows each of them.
 const float INSIDE_PATTERN_READS = 2.5; // Times as many when the camera stands inside, as the pattern is large on the screen then.
 
 // The space of the lamp, in meters: the lamp at zero, the beam along -Z.
@@ -313,7 +312,7 @@ void fragment() {
 			vec3 first = lamp_place + lamp_move * inside.x;
 			vec3 last = lamp_place + lamp_move * inside.y;
 			float way = distance(first.xy / max(first.z, 0.0001), last.xy / max(last.z, 0.0001)); // 1 is the whole pattern.
-			float full_reads = max(PATTERN_READS, MIN_PATTERN_READS / float(steps)) * (inside.x <= -camera_to_origin ? INSIDE_PATTERN_READS : 1.0);
+			float full_reads = PATTERN_READS * (inside.x <= -camera_to_origin ? INSIDE_PATTERN_READS : 1.0);
 			reads = int(ceil(clamp(way, 0.1, 1.0) * full_reads));
 			pattern_move = lamp_move * step_length / float(reads);
 			pattern_size = float(textureSize(light_projector, 0).y);
