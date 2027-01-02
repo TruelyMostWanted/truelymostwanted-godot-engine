@@ -916,7 +916,7 @@ TEST_CASE("[SceneTree][SpriteLayer] The right sprites stay when many others are 
 	}
 	end_frame();
 
-	// The last sprites of the list fill the gaps of the first ones, and moved ones find their rows.
+	// Nearly all pages of the first sprites are freed, one stays between them, and moved ones find their rows.
 	for (int i = 0; i < 990; i++) {
 		if (i != 300) {
 			sprites->remove_sprite(i);
@@ -942,6 +942,85 @@ TEST_CASE("[SceneTree][SpriteLayer] The right sprites stay when many others are 
 	CHECK(layer->get_sprite_frame(-1) == -1);
 	memdelete(layer);
 	memdelete(shadow);
+}
+
+// Stands for a texture with a script that changes the sprites and asks the layer, once, while it is drawn.
+class ChangingTexture : public Texture2D {
+public:
+	enum Step {
+		NOTHING,
+		MOVE_OTHERS,
+		STOP_SORTING,
+		CLEAR,
+	};
+	SpriteLayer *layer = nullptr;
+	mutable Step next = NOTHING;
+	mutable int found = -1;
+
+	virtual int get_width() const override { return 16; }
+	virtual int get_height() const override { return 32; }
+	virtual void draw_rect(RID p_canvas_item, const Rect2 &p_rect, bool p_tile, const Color &p_modulate, bool p_transpose) const override {
+		const Step step = next;
+		next = NOTHING;
+		const Ref<PlacedSprites> sprites = layer->get_placed_sprites();
+		if (step == MOVE_OTHERS) {
+			for (int i = 1; i <= 200; i++) {
+				sprites->set_sprite_position(i, Vector2(0, 1000 + i));
+			}
+			found = layer->get_sprite_at(Vector2(0, 1199));
+		} else if (step == STOP_SORTING) {
+			layer->set_y_sort_enabled(false);
+		} else if (step == CLEAR) {
+			sprites->clear();
+			const int late = sprites->add_sprite(Vector2(0, 300), 1);
+			found = layer->get_sprite_at(Vector2(0, 290)) == late ? 1 : -1;
+		}
+	}
+};
+
+TEST_CASE("[SceneTree][SpriteLayer] A texture that changes sprites and asks the layer while it is drawn") {
+	const Ref<SpriteSet> set = make_set(2);
+	Ref<ChangingTexture> texture;
+	texture.instantiate();
+	set->get_entry(0)->set_texture(texture);
+	SpriteLayer *layer = add_layer(set);
+	texture->layer = layer;
+	const Ref<PlacedSprites> sprites = layer->get_placed_sprites();
+	sprites->add_sprite(Vector2(0, 10), 0);
+	for (int i = 1; i <= 200; i++) {
+		sprites->add_sprite(Vector2(0, 100 + i), 1);
+	}
+	end_frame();
+	CHECK(layer->get_row_numbers().size() == 201);
+
+	// Twice as many rows change as in the frame before, so a list that is walked would move in memory.
+	texture->next = ChangingTexture::MOVE_OTHERS;
+	sprites->set_sprite_position(0, Vector2(1, 10));
+	end_frame();
+	CHECK(texture->found == 200);
+	CHECK(layer->get_row_numbers().size() == 201);
+	int drawn = 0;
+	for (int i = 1; i <= 200; i++) {
+		drawn += layer->get_row_canvas_item_count(1000 + i);
+	}
+	CHECK(drawn == 200);
+
+	// All rows are freed while one of them is drawn.
+	texture->next = ChangingTexture::STOP_SORTING;
+	sprites->set_sprite_position(0, Vector2(2, 10));
+	end_frame();
+	CHECK(layer->get_row_numbers().size() == 1);
+	CHECK(row_sprites(layer, 0).size() == 201);
+	CHECK(layer->get_row_canvas_item_count(0) == 1);
+
+	texture->found = -1;
+	texture->next = ChangingTexture::CLEAR;
+	sprites->set_sprite_position(0, Vector2(3, 10));
+	end_frame();
+	CHECK(texture->found == 1);
+	CHECK(row_sprites(layer, 0).size() == 1);
+	CHECK(layer->get_row_canvas_item_count(0) == 1);
+	memdelete(layer);
 }
 
 TEST_CASE("[SceneTree][SpriteLayer] A row that begins where another one ends has its own canvas items") {

@@ -132,6 +132,7 @@ private:
 	SpritePages<Animation> animations; // Every animated sprite, drawn or not.
 	HashMap<int32_t, Look> looks;
 	LocalVector<Row *> dirty_rows;
+	LocalVector<Row *> drawn_rows; // Only filled during _update(), and emptied there when all rows are freed.
 	LocalVector<RID> spare_items; // Canvas items that rows no longer need. Only filled during _update().
 	LocalVector<RowSprite> row_sprites; // Only used from sorting a row to filling it.
 	LocalVector<RowSprite> found_sprites; // Of _find_drawn_sprites().

@@ -93,9 +93,21 @@ void SpriteLayer::_update() {
 
 	// The rows of a hidden layer are kept in order, but only filled when it is shown.
 	const bool shown = is_visible_in_tree();
+	if (shown && has_undrawn_rows) {
+		has_undrawn_rows = false;
+		for (KeyValue<int32_t, Row> &kv : rows) {
+			if (kv.value.undrawn) {
+				_set_row_dirty(kv.value);
+			}
+		}
+	}
+	// A list of its own: a texture with a script may change sprites and ask this layer while it is drawn. The rows of these
+	// changes go into `dirty_rows`, for the next call.
+	SWAP(drawn_rows, dirty_rows);
 	// First the rows without a sprite, so the rows that are filled after them can take over their canvas items. In a thin
 	// crowd that walks, nearly every sprite leaves a row empty and begins a new one.
-	for (Row *&row : dirty_rows) {
+	for (Row *&row : drawn_rows) {
+		row->dirty = false; // Before the first row is drawn, so a change meanwhile makes any of them dirty again.
 		if (row->sprite_count > 0) {
 			continue;
 		}
@@ -109,11 +121,11 @@ void SpriteLayer::_update() {
 		rows.erase(number);
 		row = nullptr;
 	}
-	for (Row *row : dirty_rows) {
+	for (uint32_t i = 0; i < drawn_rows.size() && !rebuild; i++) { // Ends early if such a texture makes all rows old.
+		Row *row = drawn_rows[i];
 		if (!row) {
 			continue;
 		}
-		row->dirty = false;
 		_sort_row(*row);
 		if (shown) {
 			_fill_row(*row);
@@ -122,16 +134,7 @@ void SpriteLayer::_update() {
 			has_undrawn_rows = true;
 		}
 	}
-	dirty_rows.clear();
-	if (shown && has_undrawn_rows) {
-		has_undrawn_rows = false;
-		for (KeyValue<int32_t, Row> &kv : rows) {
-			if (kv.value.undrawn) {
-				_sort_row(kv.value);
-				_fill_row(kv.value);
-			}
-		}
-	}
+	drawn_rows.clear();
 	for (const RID &item : spare_items) {
 		RenderingServer::get_singleton()->free_rid(item);
 	}
@@ -209,6 +212,7 @@ void SpriteLayer::_clear_rows() {
 	sprite_rows.clear();
 	animations.clear();
 	dirty_rows.clear();
+	drawn_rows.clear();
 	has_undrawn_rows = false;
 }
 
@@ -379,6 +383,9 @@ void SpriteLayer::_fill_row(Row &r_row) {
 		}
 		drawn.rect.position -= row_position;
 		drawn.texture->draw_rect(item, drawn.rect, false, Color::hex(sprite.modulate));
+		if (unlikely(rebuild || drawn_rows.is_empty())) {
+			return; // Such a texture changed everything, so this row is old or already freed.
+		}
 	}
 
 	for (uint32_t i = used_items; i < r_row.canvas_items.size(); i++) {
@@ -389,7 +396,11 @@ void SpriteLayer::_fill_row(Row &r_row) {
 
 void SpriteLayer::_free_row(Row &r_row) {
 	for (const RID &item : r_row.canvas_items) {
-		RenderingServer::get_singleton()->free_rid(item);
+		if (drawn_rows.is_empty()) {
+			RenderingServer::get_singleton()->free_rid(item);
+		} else {
+			spare_items.push_back(item); // A texture with a script may still draw on it. _update() frees it.
+		}
 	}
 	r_row.canvas_items.clear();
 }
