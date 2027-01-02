@@ -463,6 +463,7 @@ TEST_CASE("[TextLocalizationServer] Catalog manifests, mods and on-demand locale
 
 #ifdef THREADS_ENABLED
 struct ThreadedReads {
+	Ref<TextLocalizationCatalog> catalog;
 	PackedStringArray missing; // Keys of other tests keep their rows.
 	SafeFlag stop;
 	SafeNumeric<uint32_t> reads;
@@ -474,6 +475,12 @@ static void read_texts(void *p_userdata) {
 	const TextLocalizationServer *server = TextLocalizationServer::get_singleton();
 	while (!state->stop.is_set()) {
 		if (server->translate("READ_7") != "READ_7 en" || server->translate_for_locale("fr", "READ_7") != "READ_7 fr" || server->get_missing_keys("fr") != state->missing) {
+			state->wrong.increment();
+		}
+		if (String(TranslationServer::get_singleton()->translate("READ_7")) != "READ_7 en") {
+			state->wrong.increment(); // tr() goes through an adapter of its own.
+		}
+		if (state->catalog->get_entry("READ_7").get("fr", "") != Variant("READ_7 fr") || !server->has_catalog(state->catalog)) {
 			state->wrong.increment();
 		}
 		state->reads.increment();
@@ -497,8 +504,10 @@ TEST_CASE("[TextLocalizationServer] A thread reads while catalogs are added and 
 	server->add_catalog(catalog);
 
 	ThreadedReads reads;
+	reads.catalog = catalog;
 	reads.missing = server->get_missing_keys("fr");
 	CHECK_FALSE(reads.missing.has("READ_7"));
+	CHECK(server->translate_for_locale("fr", "READ_7") == "READ_7 fr"); // Godot's cache of compared locales has no lock: filled here.
 	Thread thread;
 	thread.start(&read_texts, &reads);
 	Ref<TextLocalizationCatalog> other;
