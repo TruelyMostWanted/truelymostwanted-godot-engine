@@ -135,7 +135,12 @@ private:
 	mutable LocalVector<ColumnView> column_views;
 	// Column edges in content coordinates (prefix sums), see _update_layout().
 	mutable LocalVector<int> column_edges;
+	// The width of the row header, -1: not measured. widest_row: the table row whose key gives it, -1: the title or
+	// no key; WIDEST_ROW_GONE: that key was removed or changed, the header is at most as wide as before.
+	static constexpr int WIDEST_ROW_GONE = -2;
 	mutable int row_number_width = -1;
+	mutable int widest_row = -1;
+	mutable int measured_rows = 0; // Rows measured one by one since the last layout, see _update_row_header().
 	mutable float layout_width = -1;
 	mutable bool layout_dirty = true;
 	// View row -> table row and back (-1: hidden row); not used while the view is neither sorted nor filtered
@@ -174,6 +179,7 @@ private:
 
 	// The open cell editor.
 	Control *cell_editor = nullptr;
+	int editor_header_width = 0; // The width of the row header when the editor was placed.
 	int edit_row = -1;
 	int edit_column = -1;
 	Variant edit_value;
@@ -184,6 +190,7 @@ private:
 	// retype that loses cells.
 	LineEdit *title_editor = nullptr;
 	int title_edit_column = -1;
+	int title_header_width = 0; // The width of the row header when the name editor was placed.
 	StringName inserted_column_name;
 	PopupMenu *column_menu = nullptr;
 	PopupMenu *type_menu = nullptr; // Opened by the type in a title.
@@ -265,6 +272,7 @@ private:
 	// The first view row of the page and one past its last row (see row_offset and row_limit).
 	int _get_page_first() const;
 	int _get_page_end() const;
+	bool _is_page() const { return row_offset != 0 || row_limit != 0; }
 	void _row_range_changed();
 	void _update_scrollbars();
 	void _scroll_changed(double p_value);
@@ -273,6 +281,8 @@ private:
 	int _get_row_height() const;
 	int _get_title_height() const;
 	int _get_row_number_width() const;
+	bool _measure_row_header(int p_row, int p_count) const;
+	void _update_row_header(int p_row, int p_count);
 	// The table column the gutter shows (ROW_HEADER_KEY, or AUTO with a key column), or -1 for numbers or nothing.
 	int _get_row_header_column() const;
 	String _get_row_header_text(int p_row, int p_header_column) const;
@@ -304,6 +314,7 @@ private:
 	void _title_editor_submitted(const String &p_text);
 	void _begin_rename_inserted(int p_column, const StringName &p_name);
 	void _title_editor_focus_exited();
+	void _place_title_editor();
 	void _close_title_editor();
 	void _apply_filter();
 	void _draw_cell(int p_row, int p_column, const Rect2 &p_rect, const Color &p_color);

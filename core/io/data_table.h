@@ -140,7 +140,7 @@ private:
 	void _field_changed();
 	void _watch_field(const Ref<DataLayoutColumn> &p_field, bool p_watch);
 	void _insert_field(int p_column, const Ref<DataLayoutColumn> &p_field);
-	Ref<DataResult> _sync_columns();
+	Ref<DataResult> _sync_columns(bool p_layout_changed = false);
 	ColumnCells _take_cells(int p_column) const;
 	void _restore_cells(int p_column, const ColumnCells &p_cells, PackedStringArray &r_misfits);
 	bool _write_row(int p_row, const Dictionary &p_values, bool p_erase_missing);

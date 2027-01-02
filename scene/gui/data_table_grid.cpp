@@ -118,6 +118,13 @@ static bool _data_table_grid_is_number(Variant::Type p_type) {
 
 void DataTableGrid::_table_cells_changed(int p_row, int p_column, int p_row_count, int p_column_count) {
 	_invalidate_text(p_row, p_row_count);
+	const int header_column = _get_row_header_column();
+	if (header_column >= p_column && header_column < p_column + p_column_count) {
+		if (widest_row >= p_row && widest_row < p_row + p_row_count) {
+			widest_row = WIDEST_ROW_GONE;
+		}
+		_update_row_header(p_row, p_row_count);
+	}
 	queue_redraw();
 	queue_accessibility_update();
 }
@@ -138,6 +145,8 @@ void DataTableGrid::_table_rows_inserted(int p_row, int p_count) {
 	}
 	cursor_row = cursor_row >= p_row ? cursor_row + p_count : cursor_row;
 	anchor_row = anchor_row >= p_row ? anchor_row + p_count : anchor_row;
+	widest_row = widest_row >= p_row ? widest_row + p_count : widest_row;
+	_update_row_header(p_row, p_count);
 	_rows_changed();
 }
 
@@ -166,13 +175,19 @@ void DataTableGrid::_table_rows_removed(int p_row, int p_count) {
 	};
 	shift(cursor_row);
 	shift(anchor_row);
+	if (widest_row >= end) {
+		widest_row -= end - p_row;
+	} else if (widest_row >= p_row) {
+		widest_row = WIDEST_ROW_GONE;
+	}
+	_update_row_header(0, 0);
 	_rows_changed();
 	if (selection_changed) {
 		_emit_selection_changed();
 	}
 }
 
-// Row indices moved: mapping, text, hover, layout (row number width) and accessibility rows are stale.
+// Row indices moved: mapping, text, hover, column edges and accessibility rows are stale.
 void DataTableGrid::_rows_changed() {
 	sort_dirty = true;
 	extent_first = -1;
@@ -185,7 +200,7 @@ void DataTableGrid::_rows_changed() {
 	}
 	hovered_view_row = -1;
 	_free_accessibility_rows();
-	_queue_layout();
+	layout_dirty = true;
 	_update_scrollbars();
 	queue_redraw();
 	queue_accessibility_update();
@@ -351,6 +366,7 @@ void DataTableGrid::_row_range_changed() {
 	cancel_cell_edit();
 	hovered_view_row = -1;
 	_free_accessibility_rows();
+	_queue_layout(); // Other keys in the row header.
 	v_scroll->set_value(0);
 	_update_scrollbars();
 	queue_redraw();
@@ -396,7 +412,7 @@ void DataTableGrid::set_row_number_offset(int p_offset) {
 		return;
 	}
 	row_number_offset = p_offset;
-	row_number_width = -1;
+	_queue_layout();
 	queue_redraw();
 }
 
@@ -432,6 +448,7 @@ void DataTableGrid::_set_rows_hidden(const LocalVector<uint8_t> &p_hidden) {
 		anchor_column = cursor_column;
 		selection_changed = true;
 	}
+	_queue_layout(); // Other keys in the row header.
 	_rows_changed();
 	if (selection_changed) {
 		_emit_selection_changed();
@@ -570,31 +587,59 @@ int DataTableGrid::_get_title_height() const {
 	return int(Math::ceil(theme_cache.title_button_font->get_height(theme_cache.title_button_font_size))) + style_height + theme_cache.v_separation;
 }
 
+// Widens the row header to the keys of these table rows (row -1: the corner title as drawn, e.g. "Order" for "order").
+// False once it has the largest width of the theme.
+bool DataTableGrid::_measure_row_header(int p_row, int p_count) const {
+	const int max_width = theme_cache.row_header_max_width > 0 ? theme_cache.row_header_max_width : INT32_MAX;
+	const int header_column = _get_row_header_column();
+	const int end = MIN(p_row + p_count, table->get_row_count());
+	for (int row = p_row; row < end && (row_number_width < max_width || widest_row == WIDEST_ROW_GONE); row++) {
+		if (row >= 0 && row < int(row_hidden.size()) && row_hidden[row]) {
+			continue;
+		}
+		const String text = row < 0 ? _get_column_title(header_column) : _get_row_header_text(row, header_column);
+		const float text_width = theme_cache.title_button_font->get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, theme_cache.title_button_font_size).x;
+		const int width = MIN(int(Math::ceil(text_width)) + theme_cache.h_separation * 2, max_width);
+		if (width >= row_number_width) {
+			row_number_width = width;
+			widest_row = row;
+		}
+	}
+	return row_number_width < max_width;
+}
+
+// After rows were added or removed or keys changed: while all rows are shown, only the given ones are measured. A page,
+// row numbers and a change of many rows (in one or in several steps) wait for the next layout, which measures once.
+void DataTableGrid::_update_row_header(int p_row, int p_count) {
+	layout_dirty = true;
+	if (row_number_width <= 0 || measured_rows + p_count > table->get_row_count() / 8 || _is_page() || _get_row_header_column() == -1) {
+		row_number_width = -1;
+		return;
+	}
+	measured_rows += p_count;
+	_measure_row_header(p_row, p_count);
+}
+
 int DataTableGrid::_get_row_number_width() const {
-	if (row_number_width >= 0) {
+	if (row_number_width >= 0 && widest_row != WIDEST_ROW_GONE) {
 		return row_number_width;
 	}
+	// Without its widest key the header only gets narrower: the first key as wide as before ends the search.
+	const int old_width = row_number_width >= 0 ? row_number_width : INT32_MAX;
 	row_number_width = 0;
+	widest_row = -1;
 	if (row_header == ROW_HEADER_NONE || table.is_null() || theme_cache.font.is_null()) {
 		return row_number_width;
 	}
-	const int header_column = _get_row_header_column();
-	if (header_column == -1) {
+	if (_get_row_header_column() == -1) {
 		const String widest = String("0").repeat(itos(MAX(1, table->get_row_count() + row_number_offset)).length());
 		row_number_width = int(Math::ceil(theme_cache.font->get_string_size(widest, HORIZONTAL_ALIGNMENT_LEFT, -1, theme_cache.font_size).x)) + theme_cache.h_separation * 2;
 		return row_number_width;
 	}
-	// The widest key of the page (and the corner title as drawn, e.g. "Order" for "order"), measured once per layout change, capped by the theme.
-	const Ref<Font> &font = theme_cache.title_button_font;
-	const int font_size = theme_cache.title_button_font_size;
-	float widest = font->get_string_size(_get_column_title(header_column), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x;
+	bool can_widen = _measure_row_header(-1, 1);
 	const int page_end = _get_page_end();
-	for (int view_row = _get_page_first(); view_row < page_end; view_row++) {
-		widest = MAX(widest, font->get_string_size(_get_row_header_text(get_table_row(view_row), header_column), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x);
-	}
-	row_number_width = int(Math::ceil(widest)) + theme_cache.h_separation * 2;
-	if (theme_cache.row_header_max_width > 0) {
-		row_number_width = MIN(row_number_width, theme_cache.row_header_max_width);
+	for (int view_row = _get_page_first(); view_row < page_end && can_widen && row_number_width < old_width; view_row++) {
+		can_widen = _measure_row_header(get_table_row(view_row), 1);
 	}
 	return row_number_width;
 }
@@ -709,7 +754,7 @@ int DataTableGrid::_get_columns_width() const {
 	return width;
 }
 
-// Left edge of a column in content coordinates before scrolling; expanding columns share the free width.
+// The column edges and the row header are stale; a column width alone sets only layout_dirty.
 void DataTableGrid::_queue_layout() {
 	layout_dirty = true;
 	row_number_width = -1;
@@ -723,6 +768,7 @@ void DataTableGrid::_update_layout() const {
 		return;
 	}
 	layout_dirty = false;
+	measured_rows = 0;
 	layout_width = width;
 	const int numbers = _get_row_number_width();
 	const int columns = column_views.size();
@@ -1035,6 +1081,10 @@ void DataTableGrid::_notification(int p_what) {
 			queue_redraw();
 		} break;
 
+		case NOTIFICATION_TRANSLATION_CHANGED: {
+			_queue_layout(); // Another title in the corner.
+		} break;
+
 		case NOTIFICATION_RESIZED: {
 			_update_scrollbars();
 			_place_cell_editor();
@@ -1116,6 +1166,12 @@ void DataTableGrid::_notification(int p_what) {
 			const int row_height = _get_row_height();
 			const int title_height = _get_title_height();
 			const int number_width = _get_row_number_width();
+			if (cell_editor && number_width != editor_header_width) {
+				_place_cell_editor(); // The row header got wider or narrower, the cell moved.
+			}
+			if (title_editor && number_width != title_header_width) {
+				_place_title_editor();
+			}
 			const float scroll_x = h_scroll->get_value();
 			const float scroll_y = v_scroll->get_value();
 			const bool focused = has_focus(true);
@@ -2030,6 +2086,7 @@ void DataTableGrid::_place_cell_editor() {
 		size.y = MAX(size.y, rect.size.y * 4);
 	}
 	// Out of view the editor stays open with its focus (clipped by the grid), so the keys still reach it.
+	editor_header_width = _get_row_number_width();
 	cell_editor->set_position(rect.position);
 	cell_editor->set_size(size);
 }
@@ -2500,15 +2557,20 @@ bool DataTableGrid::begin_rename_column(int p_column) {
 	title_editor = memnew(LineEdit);
 	title_editor->set_text(table->get_column_name(p_column));
 	add_child(title_editor, false, INTERNAL_MODE_FRONT);
-	const Rect2 rect = corner ? _get_corner_rect() : _get_title_rect(p_column);
-	title_editor->set_position(rect.position);
-	title_editor->set_size(Size2(rect.size.x, MAX(rect.size.y, title_editor->get_combined_minimum_size().y)));
+	_place_title_editor();
 	title_editor->connect("text_submitted", callable_mp(this, &DataTableGrid::_title_editor_submitted));
 	title_editor->connect(SceneStringName(focus_exited), callable_mp(this, &DataTableGrid::_title_editor_focus_exited));
 	title_editor->grab_focus();
 	title_editor->select_all();
 	set_process_input(true);
 	return true;
+}
+
+void DataTableGrid::_place_title_editor() {
+	const Rect2 rect = title_edit_column == _get_row_header_column() ? _get_corner_rect() : _get_title_rect(title_edit_column);
+	title_header_width = _get_row_number_width();
+	title_editor->set_position(rect.position);
+	title_editor->set_size(Size2(rect.size.x, MAX(rect.size.y, title_editor->get_combined_minimum_size().y)));
 }
 
 // Enter on a name that is empty or taken keeps the editor open and explains it; leaving the editor cancels then.
@@ -3186,6 +3248,7 @@ void DataTableGrid::set_table(const Ref<DataTable> &p_table) {
 		row_total = table->get_row_count();
 	}
 	extent_first = -1;
+	sort_dirty = true; // The order of the old table ends before a page is measured.
 	_clamp_row_range();
 	v_scroll->set_value(0);
 	h_scroll->set_value(0);
@@ -3272,6 +3335,9 @@ void DataTableGrid::set_sort_column(int p_column) {
 	const bool changed = sort_column != p_column;
 	sort_column = p_column;
 	sort_dirty = true;
+	if (_is_page()) {
+		_queue_layout(); // Other keys in the row header.
+	}
 	extent_first = -1;
 	queue_accessibility_update();
 	text_cache.clear();
@@ -3287,6 +3353,9 @@ void DataTableGrid::set_sort_order(DataTable::SortOrder p_order) {
 	const bool changed = sort_order != p_order;
 	sort_order = p_order;
 	sort_dirty = true;
+	if (_is_page()) {
+		_queue_layout(); // Other keys in the row header.
+	}
 	extent_first = -1;
 	queue_accessibility_update();
 	queue_redraw();
@@ -3306,7 +3375,7 @@ void DataTableGrid::set_column_edit(BitField<ColumnPermission> p_edit) {
 void DataTableGrid::set_column_width(int p_column, int p_width) {
 	ERR_FAIL_INDEX(p_column, int(column_views.size()));
 	column_views[p_column].width = MAX(0, p_width);
-	_queue_layout();
+	layout_dirty = true;
 	_update_scrollbars();
 	_place_cell_editor();
 	queue_redraw();
@@ -3315,7 +3384,7 @@ void DataTableGrid::set_column_width(int p_column, int p_width) {
 void DataTableGrid::set_column_expand(int p_column, bool p_expand) {
 	ERR_FAIL_INDEX(p_column, int(column_views.size()));
 	column_views[p_column].expand = p_expand;
-	_queue_layout();
+	layout_dirty = true;
 	_place_cell_editor();
 	queue_redraw();
 }
