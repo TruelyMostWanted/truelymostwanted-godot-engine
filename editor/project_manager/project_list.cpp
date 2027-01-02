@@ -819,6 +819,11 @@ ProjectList::Item ProjectList::load_project_data(const String &p_path, bool p_fa
 	}
 
 	PackedStringArray project_features = cf->get_value("application", "config/features", PackedStringArray());
+	// Truely (#3294): the C# project file may have come or gone since the project was saved.
+	project_features.erase("C#");
+	if (ProjectSettings::has_csharp_project(p_path, cf->get_value("dotnet", "project/assembly_name", String()), cf->get_value("application", "config/name", String()))) {
+		project_features.push_back("C#");
+	}
 	PackedStringArray unsupported_features = ProjectSettings::get_unsupported_features(project_features);
 
 	String project_version = "?";

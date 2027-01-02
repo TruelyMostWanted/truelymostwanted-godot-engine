@@ -1255,22 +1255,6 @@ bool ProjectSettings::has_csharp_project(const String &p_folder, const String &p
 	// Not file_exists(): on Windows and macOS it also finds a name with other capital letters.
 	return dir.is_valid() && dir->get_files().has(get_csharp_project_name(p_assembly_name, p_project_name) + ".csproj");
 }
-
-bool _csproj_exists(const String &p_root_dir) {
-	Ref<DirAccess> dir = DirAccess::open(p_root_dir);
-	ERR_FAIL_COND_V(dir.is_null(), false);
-
-	dir->list_dir_begin();
-	String file_name = dir->_get_next();
-	while (file_name != "") {
-		if (!dir->current_is_dir() && file_name.get_extension() == "csproj") {
-			return true;
-		}
-		file_name = dir->_get_next();
-	}
-
-	return false;
-}
 #endif // TOOLS_ENABLED
 
 Error ProjectSettings::save_custom(const String &p_path, const CustomMap &p_custom, const Vector<String> &p_custom_features, bool p_merge_with_current) {
@@ -1290,8 +1274,9 @@ Error ProjectSettings::save_custom(const String &p_path, const CustomMap &p_cust
 			project_features.append(rendering_api);
 		}
 	}
-	// Check for the existence of a csproj file.
-	if (_csproj_exists(get_resource_path())) {
+	// Truely (#3294): only the C# project file of this project counts, as for the editor itself.
+	const String assembly_name = has_setting("dotnet/project/assembly_name") ? (String)get_setting("dotnet/project/assembly_name") : String();
+	if (has_csharp_project(get_resource_path(), assembly_name, get_setting("application/config/name"))) {
 		// If there is a csproj file, add the C# feature if it doesn't already exist.
 		if (!project_features.has("C#")) {
 			project_features.append("C#");
