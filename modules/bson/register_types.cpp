@@ -30,8 +30,23 @@
 
 #include "register_types.h"
 
+#include "bson_options.h"
+#include "bson_serializer.h"
+
+#include "core/object/class_db.h"
+
 void initialize_bson_module(ModuleInitializationLevel p_level) {
+	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
+		return;
+	}
+	GDREGISTER_CLASS(BSONOptions);
+	GDREGISTER_ABSTRACT_CLASS(BSONSerializer);
+	BSONOptions::register_default_watch();
 }
 
 void uninitialize_bson_module(ModuleInitializationLevel p_level) {
+	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
+		return;
+	}
+	BSONOptions::unregister_default_watch();
 }
