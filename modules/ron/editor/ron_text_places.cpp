@@ -139,17 +139,23 @@ bool RONTextPlaces::scan(int p_from, int p_to, RONPlace &r_place) {
 	return true;
 }
 
-// The member that the docks call `p_segment`. Of a key that stands twice the last one, which counts.
-int RONTextPlaces::_find_member(const RONPlace &p_place, const String &p_segment) const {
+// The member that the docks call `p_segment`. Of a key that stands twice the last one, which counts. -1 without one, with an error
+// when two keys have this text (`1` and `"1"`).
+int RONTextPlaces::_find_member(const RONPlace &p_place, const String &p_segment) {
 	if (p_place.kind == RONPlace::LIST || p_place.kind == RONPlace::TUPLE) {
 		return DataTextEdit::index_of(p_segment, p_place.members.size());
 	}
 	int found = -1;
 	for (uint32_t i = 0; i < p_place.members.size(); i++) {
 		const Variant &key = p_place.members[i].key;
-		if (found < 0 ? String(key) == p_segment : is_same(key, p_place.members[found].key)) {
-			found = i;
+		if (String(key) != p_segment) {
+			continue;
 		}
+		if (found >= 0 && !is_same(key, p_place.members[found].key)) {
+			fail(ERR_ALREADY_EXISTS, "A key stands twice in this map. Change the text of the file.");
+			return -1;
+		}
+		found = i;
 	}
 	return found;
 }
@@ -201,7 +207,7 @@ bool RONTextPlaces::locate(const PackedStringArray &p_path, int p_from, int p_to
 			index = _find_member(place, p_path[i]);
 		}
 		if (index < 0) {
-			return fail(ERR_DOES_NOT_EXIST, vformat("There is no \"%s\" in this value.", p_path[i]));
+			return error != OK ? false : fail(ERR_DOES_NOT_EXIST, vformat("There is no \"%s\" in this value.", p_path[i]));
 		}
 		r_target.has_parent = true;
 		r_target.from = place.members[index].value_from;
@@ -229,8 +235,11 @@ String RONTextPlaces::indent_of(int p_at) const {
 }
 
 bool RONTextPlaces::is_first_on_line(int p_at) const {
-	const int start = line_start(p_at);
-	return start > 0 && start + indent_of(p_at).length() == p_at;
+	int at = p_at; // Not from the start of the line: that can be the whole file, and this runs for each row.
+	while (at > 0 && (text[at - 1] == ' ' || text[at - 1] == '\t')) {
+		at--;
+	}
+	return at > 0 && text[at - 1] == '\n';
 }
 
 // The end of the line when only white space and a comment follow on it, else -1.
@@ -244,11 +253,15 @@ int RONTextPlaces::line_end_behind(int p_at) const {
 			break;
 		}
 		if (text[at] == '/' && at + 1 < text.length() && text[at + 1] == '*') {
-			const int end = text.find("*/", at + 2);
-			const int inner = text.find("/*", at + 2);
-			const int line = text.find_char('\n', at);
-			if (end < 0 || (line >= 0 && line < end) || (inner >= 0 && inner < end)) {
-				return -1; // Over several lines, or one in another: left alone.
+			int end = at + 2;
+			while (end + 1 < text.length() && (text[end] != '*' || text[end + 1] != '/')) {
+				if (text[end] == '\n' || (text[end] == '/' && text[end + 1] == '*')) {
+					return -1; // Over several lines, or one in another: left alone.
+				}
+				end++;
+			}
+			if (end + 1 >= text.length()) {
+				return -1;
 			}
 			at = end + 2;
 			continue;

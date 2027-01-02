@@ -81,7 +81,7 @@ class RONTextPlaces {
 	String top; // The extensions of the file, for a part of it that is read alone.
 	RONScanner scanner;
 
-	int _find_member(const RONPlace &p_place, const String &p_segment) const;
+	int _find_member(const RONPlace &p_place, const String &p_segment);
 
 protected:
 	String text;

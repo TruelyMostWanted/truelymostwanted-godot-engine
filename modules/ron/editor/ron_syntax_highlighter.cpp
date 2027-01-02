@@ -182,7 +182,7 @@ static Ref<DataSyntaxHighlighter> _create_ron_highlighter() {
 	return highlighter;
 }
 
-static void _add_to_script_editor() {
+static void _ron_add_to_script_editor() {
 	Ref<EditorRONSyntaxHighlighter> highlighter;
 	highlighter.instantiate();
 	ScriptEditor::get_singleton()->register_syntax_highlighter(highlighter);
@@ -191,7 +191,7 @@ static void _add_to_script_editor() {
 void EditorRONSyntaxHighlighter::register_highlighters() {
 	GDREGISTER_INTERNAL_CLASS(RONSyntaxHighlighter);
 	DataSyntaxHighlighter::register_factory(DataTable::FORMAT_RON, &_create_ron_highlighter);
-	EditorNode::add_init_callback(&_add_to_script_editor);
+	EditorNode::add_init_callback(&_ron_add_to_script_editor);
 }
 
 void EditorRONSyntaxHighlighter::unregister_highlighters() {
