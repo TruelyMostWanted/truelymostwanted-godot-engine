@@ -31,9 +31,9 @@
 #pragma once
 
 #include "core/io/resource.h"
-#include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
 #include "core/templates/safe_refcount.h"
+#include "scene/resources/2d/sprite_pages.h"
 
 // The list of what stands where: every sprite has a number that is never given to a second one.
 // Layers in the scene tree register themselves and get all changes of one frame in one call.
@@ -59,7 +59,6 @@ public:
 	struct Sprite {
 		double start_time = 0.0;
 		Vector2 position;
-		int32_t id = 0;
 		int32_t entry = 0;
 		uint32_t modulate = 0xffffffff; // Red in the highest byte, as in Color::to_rgba32().
 		float animation_speed = 1.0f;
@@ -67,10 +66,10 @@ public:
 		uint8_t flags = 0;
 		uint8_t changes = 0; // Not saved, see Change. In the padding, so it costs no memory.
 	};
+	using Sprites = SpritePages<Sprite>;
 
 private:
-	LocalVector<Sprite> sprites; // In any order: the last one fills the gap of a removed one.
-	HashMap<int32_t, uint32_t> slots; // The place of each number in `sprites`.
+	Sprites sprites;
 	LocalVector<StringName> animation_names;
 	int32_t next_id = 0; // Only grows.
 
@@ -81,10 +80,9 @@ private:
 	uint64_t version = 0;
 	SafeFlag change_queued;
 
-	Sprite *_find(int p_sprite);
 	bool _find_or_add_animation(const StringName &p_animation, uint16_t &r_index);
-	int32_t _append(const Vector2 &p_position, int p_entry);
-	void _record_change(Sprite &r_sprite, uint8_t p_change);
+	Sprite &_append(const Vector2 &p_position, int p_entry);
+	void _record_change(int32_t p_id, Sprite &r_sprite, uint8_t p_change);
 	void _record_all_changed();
 	void _queue_changed();
 	void _flush_changes();
@@ -134,10 +132,10 @@ public:
 	void remove_layer(const Callable &p_on_changes);
 	bool are_all_changed() const { return all_changed; }
 	const LocalVector<int32_t> &get_changed_sprites() const { return changed_sprites; }
-	const LocalVector<Sprite> &get_sprites() const { return sprites; }
+	const Sprites &get_sprites() const { return sprites; }
 	// Grows with every change, so a layer sees at once that it is up to date.
 	uint64_t get_version() const { return version; }
-	const Sprite *find_sprite(int p_sprite) const;
+	const Sprite *find_sprite(int p_sprite) const { return sprites.find(p_sprite); }
 	StringName get_animation_name(uint16_t p_index) const;
 
 	PlacedSprites();

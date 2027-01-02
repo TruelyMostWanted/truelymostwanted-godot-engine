@@ -541,9 +541,9 @@ void SpriteLayerDock::_update_tiles() {
 		}
 		if (placed_sprites.is_valid()) {
 			HashMap<int32_t, int> missing;
-			for (const PlacedSprites::Sprite &sprite : placed_sprites->get_sprites()) {
-				if (!sprite_set->has_entry(sprite.entry)) {
-					missing[sprite.entry]++;
+			for (const PlacedSprites::Sprites::ConstItem item : placed_sprites->get_sprites()) {
+				if (!sprite_set->has_entry(item.value.entry)) {
+					missing[item.value.entry]++;
 				}
 			}
 			for (const KeyValue<int32_t, int> &kv : missing) {

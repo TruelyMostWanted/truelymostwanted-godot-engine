@@ -168,10 +168,10 @@ void SpriteLayer::_follow_set() {
 	if (rebuild || placed_sprites.is_null()) {
 		return;
 	}
-	for (const PlacedSprites::Sprite &sprite : placed_sprites->get_sprites()) {
-		if (changed.has(sprite.entry)) {
-			_track_animation(sprite, _find_look(sprite.entry));
-			_place(sprite);
+	for (const PlacedSprites::Sprites::ConstItem item : placed_sprites->get_sprites()) {
+		if (changed.has(item.value.entry)) {
+			_track_animation(item.sprite, item.value, _find_look(item.value.entry));
+			_place(item.sprite, item.value);
 		}
 	}
 }
@@ -186,16 +186,16 @@ void SpriteLayer::_follow_sprites() {
 	}
 	seen_sprites_version = placed_sprites->get_version();
 	for (const int32_t id : placed_sprites->get_changed_sprites()) {
-		const PlacedSprites::Sprite *sprite = _find_sprite(id);
+		const PlacedSprites::Sprite *sprite = placed_sprites->find_sprite(id);
 		if (!sprite) {
 			_untrack_animation(id);
 			_take_out(id);
 			continue;
 		}
 		if (sprite->changes != PlacedSprites::CHANGE_MOVED) {
-			_track_animation(*sprite, _find_look(sprite->entry));
+			_track_animation(id, *sprite, _find_look(sprite->entry));
 		}
-		_place(*sprite);
+		_place(id, *sprite);
 	}
 }
 
@@ -231,19 +231,6 @@ void SpriteLayer::SpriteStates::clear() {
 	pages.reset();
 }
 
-const PlacedSprites::Sprite *SpriteLayer::_find_sprite(int32_t p_sprite) const {
-	const LocalVector<PlacedSprites::Sprite> &sprites = placed_sprites->get_sprites();
-	SpriteState *state = sprite_states.find(p_sprite);
-	if (state && state->place < sprites.size() && sprites[state->place].id == p_sprite) {
-		return &sprites[state->place];
-	}
-	const PlacedSprites::Sprite *sprite = placed_sprites->find_sprite(p_sprite);
-	if (state && sprite) {
-		state->place = (uint32_t)(sprite - sprites.ptr());
-	}
-	return sprite;
-}
-
 /////////////////////////////// Rows /////////////////////////////////////////////
 
 void SpriteLayer::_clear_rows() {
@@ -267,22 +254,22 @@ void SpriteLayer::_place_all() {
 	if (sprite_set.is_null() || placed_sprites.is_null()) {
 		return;
 	}
-	for (const PlacedSprites::Sprite &sprite : placed_sprites->get_sprites()) {
-		_track_animation(sprite, _find_look(sprite.entry));
-		_place(sprite);
+	for (const PlacedSprites::Sprites::ConstItem item : placed_sprites->get_sprites()) {
+		_track_animation(item.sprite, item.value, _find_look(item.value.entry));
+		_place(item.sprite, item.value);
 	}
 }
 
-void SpriteLayer::_place(const PlacedSprites::Sprite &p_sprite) {
+void SpriteLayer::_place(int32_t p_id, const PlacedSprites::Sprite &p_sprite) {
 	const Look *look = _find_look(p_sprite.entry);
 	if (!look || _is_quadrant_off(_get_quadrant_at(p_sprite.position))) {
-		_take_out(p_sprite.id); // It stays in the list and comes back with its entry or its quadrant.
+		_take_out(p_id); // It stays in the list and comes back with its entry or its quadrant.
 		return;
 	}
 
 	// Without sorting, all sprites are in one row.
 	const int32_t number = is_y_sort_enabled() ? floor_to_int(_get_sort_y(p_sprite, *look)) : 0;
-	SpriteState *state = sprite_states.find(p_sprite.id);
+	SpriteState *state = sprite_states.find(p_id);
 	if (state && state->row) {
 		_set_row_dirty(*state->row);
 		if (state->row->number == number) {
@@ -290,15 +277,14 @@ void SpriteLayer::_place(const PlacedSprites::Sprite &p_sprite) {
 		}
 		state->row->sprite_count--;
 	} else {
-		state = &sprite_states.hold(p_sprite.id);
+		state = &sprite_states.hold(p_id);
 	}
 	Row &row = rows[number];
 	row.number = number;
 	row.sprite_count++;
-	row.sprites.push_back(p_sprite.id);
+	row.sprites.push_back(p_id);
 	_set_row_dirty(row);
 	state->row = &row; // It stays at this address until the row is erased, and then it has no sprites.
-	state->place = (uint32_t)(&p_sprite - placed_sprites->get_sprites().ptr());
 }
 
 void SpriteLayer::_take_out(int32_t p_sprite) {
@@ -328,7 +314,7 @@ void SpriteLayer::_sort_row(Row &r_row) {
 		}
 		RowSprite row_sprite;
 		row_sprite.id = id;
-		row_sprite.sprite = _find_sprite(id);
+		row_sprite.sprite = placed_sprites->find_sprite(id);
 		ERR_CONTINUE(!row_sprite.sprite);
 		row_sprite.look = _find_look(row_sprite.sprite->entry);
 		if (is_y_sort_enabled()) {
@@ -368,7 +354,7 @@ void SpriteLayer::_fill_row(Row &r_row) {
 	for (RowSprite &row_sprite : row_sprites) {
 		// A texture with a script of its own may change the lists while it draws.
 		if (unlikely(placed_sprites->get_version() != sprites_version || sprite_set->get_version() != set_version)) {
-			row_sprite.sprite = _find_sprite(row_sprite.id);
+			row_sprite.sprite = placed_sprites->find_sprite(row_sprite.id);
 			row_sprite.look = row_sprite.sprite ? _find_look(row_sprite.sprite->entry) : nullptr;
 			if (!row_sprite.look) {
 				continue;
@@ -377,7 +363,7 @@ void SpriteLayer::_fill_row(Row &r_row) {
 		const PlacedSprites::Sprite &sprite = *row_sprite.sprite;
 		const Look &look = *row_sprite.look;
 		Drawing drawn;
-		if (!_get_drawing(sprite, look, drawn)) {
+		if (!_get_drawing(row_sprite.id, sprite, look, drawn)) {
 			continue;
 		}
 		if (used_items == 0 || item_material != look.material) {
@@ -445,17 +431,17 @@ double SpriteLayer::_get_played_time(const PlacedSprites::Sprite &p_sprite) cons
 	return p_sprite.animation_speed == 0 ? p_sprite.start_time : (animation_time - p_sprite.start_time) * p_sprite.animation_speed;
 }
 
-void SpriteLayer::_track_animation(const PlacedSprites::Sprite &p_sprite, const Look *p_look) {
+void SpriteLayer::_track_animation(int32_t p_id, const PlacedSprites::Sprite &p_sprite, const Look *p_look) {
 	if (!p_look || !p_look->animated) {
-		_untrack_animation(p_sprite.id);
+		_untrack_animation(p_id);
 		return;
 	}
-	SpriteState *state = sprite_states.find(p_sprite.id);
+	SpriteState *state = sprite_states.find(p_id);
 	if (!state || state->animated == SpriteState::NOT_ANIMATED) {
-		state = &sprite_states.hold(p_sprite.id);
+		state = &sprite_states.hold(p_id);
 		state->animated = animated_sprites.size();
 		AnimatedSprite animated;
-		animated.id = p_sprite.id;
+		animated.id = p_id;
 		animated_sprites.push_back(animated);
 	}
 	_update_frame(animated_sprites[state->animated], p_sprite, *p_look);
@@ -550,7 +536,7 @@ void SpriteLayer::_advance_animations(double p_delta) {
 		if (animation_time < animated.next_time) {
 			continue;
 		}
-		const PlacedSprites::Sprite &sprite = *_find_sprite(animated.id);
+		const PlacedSprites::Sprite &sprite = *placed_sprites->find_sprite(animated.id);
 		const uint32_t update = _update_frame(animated, sprite, *_find_look(sprite.entry));
 		if (update & FRAME_CHANGED) {
 			Row *row = sprite_states.find(animated.id)->row;
@@ -585,7 +571,7 @@ void SpriteLayer::set_animation_time(double p_value) {
 	_follow();
 	animation_time = p_value;
 	for (AnimatedSprite &animated : animated_sprites) {
-		const PlacedSprites::Sprite &sprite = *_find_sprite(animated.id);
+		const PlacedSprites::Sprite &sprite = *placed_sprites->find_sprite(animated.id);
 		if (_update_frame(animated, sprite, *_find_look(sprite.entry)) & FRAME_CHANGED) {
 			Row *row = sprite_states.find(animated.id)->row;
 			if (row) {
@@ -680,9 +666,9 @@ real_t SpriteLayer::_get_sort_y(const PlacedSprites::Sprite &p_sprite, const Loo
 	return _get_drawn_position(p_sprite).y + p_look.y_sort_origin;
 }
 
-bool SpriteLayer::_get_drawing(const PlacedSprites::Sprite &p_sprite, const Look &p_look, Drawing &r_drawing) const {
+bool SpriteLayer::_get_drawing(int32_t p_id, const PlacedSprites::Sprite &p_sprite, const Look &p_look, Drawing &r_drawing) const {
 	if (p_look.animated) {
-		const SpriteState *state = sprite_states.find(p_sprite.id);
+		const SpriteState *state = sprite_states.find(p_id);
 		const bool tracked = state && state->animated != SpriteState::NOT_ANIMATED;
 		const Clip &clip = _get_clip(p_look, p_sprite.animation);
 		const uint32_t frame = tracked ? animated_sprites[state->animated].frame : 0;
@@ -766,11 +752,11 @@ void SpriteLayer::_update_quadrants() {
 		return;
 	}
 	_follow();
-	for (const PlacedSprites::Sprite &sprite : placed_sprites->get_sprites()) {
+	for (const PlacedSprites::Sprites::ConstItem item : placed_sprites->get_sprites()) {
 		// Only what is shown and must go, or the other way round.
-		const SpriteState *state = sprite_states.find(sprite.id);
-		if (_is_quadrant_off(_get_quadrant_at(sprite.position)) == (state && state->row)) {
-			_place(sprite);
+		const SpriteState *state = sprite_states.find(item.sprite);
+		if (_is_quadrant_off(_get_quadrant_at(item.value.position)) == (state && state->row)) {
+			_place(item.sprite, item.value);
 		}
 	}
 	_queue_update();
@@ -846,8 +832,8 @@ TypedArray<Vector2i> SpriteLayer::get_disabled_quadrants() const {
 	}
 	if (!quadrant_blocks.is_empty() && placed_sprites.is_valid()) {
 		// No array can hold a whole block, so only its quadrants with sprites are listed.
-		for (const PlacedSprites::Sprite &sprite : placed_sprites->get_sprites()) {
-			const Vector2i quadrant = _get_quadrant_at(sprite.position);
+		for (const PlacedSprites::Sprites::ConstItem item : placed_sprites->get_sprites()) {
+			const Vector2i quadrant = _get_quadrant_at(item.value.position);
 			if (_is_quadrant_off(quadrant)) {
 				disabled.insert(quadrant);
 			}
@@ -1005,10 +991,10 @@ void SpriteLayer::_find_drawn_sprites(const Rect2 &p_rect, bool p_only_position)
 			}
 			RowSprite found;
 			found.id = id;
-			found.sprite = _find_sprite(id);
+			found.sprite = placed_sprites->find_sprite(id);
 			const Look &look = *_find_look(found.sprite->entry);
 			Drawing drawn;
-			if (!_get_drawing(*found.sprite, look, drawn)) {
+			if (!_get_drawing(id, *found.sprite, look, drawn)) {
 				continue;
 			}
 			const Rect2 rect(drawn.rect.position, drawn.rect.size.abs());
@@ -1029,7 +1015,7 @@ Rect2 SpriteLayer::get_sprite_rect(int p_sprite) const {
 	const Look *look = self->_find_look(sprite->entry);
 	ERR_FAIL_NULL_V_MSG(look, Rect2(), vformat("The SpriteSet has no entry %d for sprite %d.", sprite->entry, p_sprite));
 	Drawing drawn;
-	_get_drawing(*sprite, *look, drawn);
+	_get_drawing(p_sprite, *sprite, *look, drawn);
 	return Rect2(drawn.rect.position, drawn.rect.size.abs());
 }
 
@@ -1185,9 +1171,9 @@ PackedStringArray SpriteLayer::get_configuration_warnings() const {
 		warnings.push_back(RTR("This layer has no SpriteSet. Create or load one in the Inspector, field Sprite Set."));
 	} else if (placed_sprites.is_valid()) {
 		HashMap<int32_t, int> counts;
-		for (const PlacedSprites::Sprite &sprite : placed_sprites->get_sprites()) {
-			if (!sprite_set->has_entry(sprite.entry)) {
-				counts[sprite.entry]++;
+		for (const PlacedSprites::Sprites::ConstItem item : placed_sprites->get_sprites()) {
+			if (!sprite_set->has_entry(item.value.entry)) {
+				counts[item.value.entry]++;
 			}
 		}
 		LocalVector<int32_t> missing;
@@ -1238,7 +1224,7 @@ bool SpriteLayer::get_drawing(int p_sprite, Drawing &r_drawing) {
 	}
 	_follow();
 	const Look *look = _find_look(sprite->entry);
-	return look && _get_drawing(*sprite, *look, r_drawing);
+	return look && _get_drawing(p_sprite, *sprite, *look, r_drawing);
 }
 
 int SpriteLayer::get_sprite_frame(int p_sprite) {

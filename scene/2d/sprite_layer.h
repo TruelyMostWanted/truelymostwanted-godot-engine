@@ -66,7 +66,6 @@ private:
 		static constexpr uint32_t NOT_ANIMATED = UINT32_MAX;
 
 		Row *row = nullptr; // Null while it is not drawn.
-		uint32_t place = 0; // In PlacedSprites::get_sprites(), only a hint: the last sprite fills the gap of a removed one.
 		uint32_t animated = NOT_ANIMATED; // The place in `animated_sprites`.
 	};
 
@@ -201,7 +200,7 @@ private:
 	void _follow_sprites();
 	void _place_all();
 	void _clear_rows();
-	void _place(const PlacedSprites::Sprite &p_sprite);
+	void _place(int32_t p_id, const PlacedSprites::Sprite &p_sprite);
 	void _take_out(int32_t p_sprite);
 	void _set_row_dirty(Row &r_row);
 	// Leaves the sprites of the row in `row_sprites`, from back to front. _fill_row() draws them from there.
@@ -210,7 +209,7 @@ private:
 	void _free_row(Row &r_row);
 	void _update_draw_order();
 
-	void _track_animation(const PlacedSprites::Sprite &p_sprite, const Look *p_look);
+	void _track_animation(int32_t p_id, const PlacedSprites::Sprite &p_sprite, const Look *p_look);
 	void _untrack_animation(int32_t p_sprite);
 	uint32_t _update_frame(AnimatedSprite &r_animated, const PlacedSprites::Sprite &p_sprite, const Look &p_look) const;
 	void _advance_animations(double p_delta);
@@ -225,12 +224,11 @@ private:
 	// Fills `found_sprites` with what is drawn in the rectangle, or under its position, from back to front.
 	void _find_drawn_sprites(const Rect2 &p_rect, bool p_only_position);
 
-	const PlacedSprites::Sprite *_find_sprite(int32_t p_sprite) const;
 	const Look *_find_look(int32_t p_entry);
 	const Clip &_get_clip(const Look &p_look, uint16_t p_animation) const;
 	Vector2 _get_drawn_position(const PlacedSprites::Sprite &p_sprite) const;
 	real_t _get_sort_y(const PlacedSprites::Sprite &p_sprite, const Look &p_look) const;
-	bool _get_drawing(const PlacedSprites::Sprite &p_sprite, const Look &p_look, Drawing &r_drawing) const;
+	bool _get_drawing(int32_t p_id, const PlacedSprites::Sprite &p_sprite, const Look &p_look, Drawing &r_drawing) const;
 
 	void _apply_item_settings(RID p_canvas_item) const;
 	void _apply_item_settings_to_all() const;
