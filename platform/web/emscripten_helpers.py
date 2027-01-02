@@ -1,8 +1,10 @@
 import json
 import os
+import zipfile
 
 from SCons.Util import WhereIs
 
+from methods import get_compiler_version
 from platform_methods import get_build_version
 
 
@@ -37,11 +39,51 @@ def create_engine_file(env, target, source, externs, threads_enabled):
     return env.Substfile(target=target, source=[env.File(s) for s in source], SUBST_DICT=subst_dict)
 
 
-def write_link_arguments(target, source, env):
-    """Writes all arguments of the link into a response file, one in each line, so a game can be linked later."""
-    arguments = env.subst_list("$LINKFLAGS $SOURCES $_LIBDIRFLAGS $_LIBFLAGS", target=target, source=source)[0]
-    with open(str(target[0]), "w", encoding="utf-8", newline="\n") as file:
-        file.writelines('"{}"\n'.format(str(argument).replace("\\", "/")) for argument in arguments)
+def write_dotnet_template(target, source, env):
+    """Packs all that the link of a C# game needs. Every path is relative to the unpacked folder `link`."""
+    root = env.Dir("#").abspath.replace("\\", "/") + "/"
+    arguments = []
+    files = {}
+    objects = [file for file in source if str(file).endswith(env["OBJSUFFIX"])]
+    for argument in env.subst_list("$LINKFLAGS $SOURCES $_LIBFLAGS", target=target, source=objects)[0]:
+        text = str(argument).replace("\\", "/").removeprefix(root)
+        path = os.path.join(root, text)
+        if os.path.isfile(path):
+            text = text.removeprefix("bin/")
+            files["link/" + text] = path
+        elif root in text:
+            raise ValueError(f"The argument {text} would only work on this machine.")
+        arguments.append(f'"{text}"\n')
+
+    dist = os.path.join(root, "misc/dist/html")
+    worklets = os.path.join(root, "platform/web/js/libs")
+    files["godot.html"] = os.path.join(dist, "full-size.html")
+    files["godot.service.worker.js"] = os.path.join(dist, "service-worker.js")
+    files["godot.offline.html"] = os.path.join(dist, "offline-export.html")
+    files["godot.audio.worklet.js"] = os.path.join(worklets, "audio.worklet.js")
+    files["godot.audio.position.worklet.js"] = os.path.join(worklets, "audio.position.worklet.js")
+    files["link/engine.js"] = next(str(file) for file in source if str(file).endswith(".engine.js"))
+
+    # Objects of one version of Emscripten are not linked with another one.
+    version = get_compiler_version(env)
+    with zipfile.ZipFile(str(target[0]), "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("link/arguments.rsp", "".join(arguments))
+        archive.writestr("link/emscripten.txt", "{major}.{minor}.{patch}".format(**version))
+        for name, path in files.items():
+            archive.write(path, name)
+
+
+def create_dotnet_template(env, objects, js_engine):
+    """The export template of a build with .NET. It has no `.wasm`, the export of a game makes it."""
+    template = env.CommandNoCache("#bin/godot${PROGSUFFIX}.zip", [*objects, js_engine], env.Run(write_dotnet_template))
+    env.Depends(template, [lib for lib in env["LIBS"] if not isinstance(lib, str)])
+    env.Depends(template, [*env["JS_LIBS"], *env["JS_PRE"], *env["JS_POST"]])
+    env.Depends(template, env.Value(env.subst("$LINKFLAGS")))
+    env.Depends(template, ["#platform/web/emscripten_helpers.py"])
+    html = ["full-size.html", "service-worker.js", "offline-export.html"]
+    env.Depends(template, ["#misc/dist/html/" + file for file in html])
+    env.Depends(template, ["#platform/web/js/libs/audio.worklet.js", "#platform/web/js/libs/audio.position.worklet.js"])
+    return template
 
 
 def create_template_zip(env, js, wasm, side):

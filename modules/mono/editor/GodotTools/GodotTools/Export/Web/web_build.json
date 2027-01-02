@@ -1,0 +1,24 @@
+{
+  "dotnet_version": "12.0.100-alpha.1.26631.108",
+  "dotnet_url": "https://ci.dot.net/public",
+  "dotnet_checksum_url": "https://ci.dot.net/public-checksums",
+  "workload": "wasm-tools",
+  "renamed_symbol": ["_ZTV6Object", "_ZTV6ObjecX"],
+  "runtime_libraries": [
+    "libbootstrapperdll.o",
+    "libRuntime.WorkstationGC.a",
+    "libeventpipe-disabled.a",
+    "libstandalonegc-disabled.a",
+    "libaotminipal.a",
+    "libSystem.Native.a",
+    "libSystem.IO.Compression.Native.a",
+    "libSystem.Native.Browser.a",
+    "libSystem.Native.TimeZoneData.Invariant.a",
+    "libz.a",
+    "libzstd.a"
+  ],
+  "quick_link": {
+    "leave_out": ["-Os", "-Wl,-s"],
+    "add": ["-O1", "--profiling-funcs"]
+  }
+}

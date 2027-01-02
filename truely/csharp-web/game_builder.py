@@ -4,24 +4,10 @@ from __future__ import annotations
 
 import re
 import shutil
+import zipfile
 from pathlib import Path
 
-from workspace import EDITOR, ENGINE, KIT, WEB_PARTS, StepError, Workspace
-
-# The libraries of .NET that every game needs, from the package of the runtime.
-RUNTIME_LIBRARIES = [
-    "libbootstrapperdll.o",
-    "libRuntime.WorkstationGC.a",
-    "libeventpipe-disabled.a",
-    "libstandalonegc-disabled.a",
-    "libaotminipal.a",
-    "libSystem.Native.a",
-    "libSystem.IO.Compression.Native.a",
-    "libSystem.Native.Browser.a",
-    "libSystem.Native.TimeZoneData.Invariant.a",
-    "libz.a",
-    "libzstd.a",
-]
+from workspace import EDITOR, KIT, SHARED, WEB_BUILD, WEB_TEMPLATE, StepError, Workspace
 
 EXPORT_PRESET = """
 [preset.{index}]
@@ -54,16 +40,15 @@ class GameBuilder:
 
     def build(self, small: bool) -> None:
         """Compiles the C# code, links it with the engine and packs the data of the game."""
-        if not WEB_PARTS.with_name(WEB_PARTS.name + ".link.rsp").exists():
+        if not WEB_TEMPLATE.exists():
             raise StepError("The web parts of the engine are missing. Run `engine` first.")
         self.site.mkdir(parents=True, exist_ok=True)
         preset = self.ensure_web_preset()
         library = self.compile()
         self.link(library, small)
         self.pack(preset)
-        worklets = ENGINE / "platform/web/js/libs"
-        shutil.copy(worklets / "audio.worklet.js", self.site / "index.audio.worklet.js")
-        shutil.copy(worklets / "audio.position.worklet.js", self.site / "index.audio.position.worklet.js")
+        for worklet in ("audio.worklet.js", "audio.position.worklet.js"):
+            shutil.copy(self.work.web_parts / f"godot.{worklet}", self.site / f"index.{worklet}")
         shutil.copy(KIT / "index.html", self.site / "index.html")
 
     def make_archive(self) -> Path:
@@ -96,7 +81,7 @@ class GameBuilder:
         command += [
             "-p:GodotTargetPlatform=web",
             f"-p:RestoreConfigFile={self.work.nuget_config}",
-            f"-p:BeforeTargetFrameworkInferenceTargets={KIT / 'web.targets'}",
+            f"-p:BeforeTargetFrameworkInferenceTargets={SHARED / 'web.targets'}",
         ]
         output = self.work.run("Compile the C# code", command, self.game, self.work.web_environment())
         for warning in sorted(set(re.findall(r"^(.*warning IL\d+: .*?)(?: \[.*\])?$", output, re.MULTILINE))):
@@ -110,7 +95,8 @@ class GameBuilder:
         # .NET and Godot both make a table with the name `_ZTV6Object`, for their class `Object`.
         # The table of .NET gets another name of the same length: https://github.com/dotnet/runtime/issues/140166
         renamed = self.work.folder / "libGame.a"
-        renamed.write_bytes(library.read_bytes().replace(b"\x0b_ZTV6Object", b"\x0b_ZTV6ObjecX"))
+        old, new = (bytes([len(name)]) + name.encode() for name in WEB_BUILD["renamed_symbol"])
+        renamed.write_bytes(library.read_bytes().replace(old, new))
         return renamed
 
     def link(self, library: Path, small: bool) -> None:
@@ -118,24 +104,39 @@ class GameBuilder:
         runtime = self.work.find(
             self.work.packages, "microsoft.netcore.app.runtime.nativeaot.browser-wasm/*/runtimes/browser-wasm/native"
         )
-        arguments = WEB_PARTS.with_name(WEB_PARTS.name + ".link.rsp").read_text(encoding="utf-8").splitlines()
+        self.unpack_web_parts()
+        link_folder = self.work.web_parts / "link"
+        arguments = (link_folder / "arguments.rsp").read_text(encoding="utf-8").splitlines()
         if not small:
             # Without the long optimization at the end, and with the names of the functions for a profiler.
-            arguments = [argument for argument in arguments if argument not in ('"-Os"', '"-Wl,-s"')]
-            arguments += ["-O1", "--profiling-funcs"]
+            quick = WEB_BUILD["quick_link"]
+            arguments = [argument for argument in arguments if argument.strip('"') not in quick["leave_out"]]
+            arguments += quick["add"]
         program = self.site / "program.js"
-        arguments += [f'"{path.as_posix()}"' for path in [library, *(runtime / name for name in RUNTIME_LIBRARIES)]]
+        libraries = [library, *(runtime / name for name in WEB_BUILD["runtime_libraries"])]
+        arguments += [f'"{path.as_posix()}"' for path in libraries]
         arguments += ["-o", f'"{program.as_posix()}"']
         response_file = self.work.folder / "link.rsp"
         response_file.write_text("\n".join(arguments), encoding="utf-8")
         title = "Link engine and game, small version" if small else "Link engine and game, quick version"
-        self.work.run(title, ["em++", f"@{response_file.as_posix()}"], ENGINE, self.work.web_environment())
+        self.work.run(title, ["em++", f"@{response_file.as_posix()}"], link_folder, self.work.web_environment())
 
-        loader = WEB_PARTS.with_name(WEB_PARTS.name + ".engine.js")
-        scripts = [path.read_text(encoding="utf-8") for path in (program, loader)]
+        scripts = [path.read_text(encoding="utf-8") for path in (program, link_folder / "engine.js")]
         (self.site / "index.js").write_text("\n".join(scripts), encoding="utf-8", newline="\n")
         program.unlink()
         program.with_suffix(".wasm").replace(self.site / "index.wasm")
+
+    def unpack_web_parts(self) -> None:
+        """Unpacks the export template, when it was built again since the last time."""
+        folder = self.work.web_parts
+        stamp = folder / "built.txt"
+        built = str(WEB_TEMPLATE.stat().st_mtime_ns)
+        if stamp.exists() and stamp.read_text() == built:
+            return
+        shutil.rmtree(folder, ignore_errors=True)
+        with zipfile.ZipFile(WEB_TEMPLATE) as archive:
+            archive.extractall(folder)
+        stamp.write_text(built)
 
     def pack(self, preset: str) -> None:
         """Puts scenes, images and scripts into `index.pck`."""

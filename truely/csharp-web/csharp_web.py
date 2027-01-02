@@ -3,6 +3,7 @@
 
     python csharp_web.py setup            once: .NET 12 with its web tools
     python csharp_web.py engine           once: the editor, the C# packages and the web parts of the engine
+    python csharp_web.py template         only the web parts, as the export template of the editor
     python csharp_web.py game <folder>    after every change: the game becomes a web page
     python csharp_web.py serve <folder>   shows the page in the browser
 
@@ -22,7 +23,7 @@ from dotnet_installer import DotNetInstaller
 from engine_builder import EngineBuilder
 from game_builder import GameBuilder
 from web_server import serve
-from workspace import ENGINE, StepError, Workspace
+from workspace import ENGINE, WINDOWS, StepError, Workspace
 
 
 def main() -> int:
@@ -31,7 +32,9 @@ def main() -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("setup", help="get .NET 12 with its web tools")
     engine = commands.add_parser("engine", help="build what every game shares")
-    engine.add_argument("-j", "--jobs", type=int, default=max(1, (os.cpu_count() or 4) * 3 // 4))
+    template = commands.add_parser("template", help="build only the web parts, as an export template")
+    for build in (engine, template):
+        build.add_argument("-j", "--jobs", type=int, default=max(1, (os.cpu_count() or 4) * 3 // 4))
     game = commands.add_parser("game", help="build one game")
     game.add_argument("folder", type=Path, help="the folder with `project.godot`")
     game.add_argument("--small", action="store_true", help="a small file for players, takes minutes")
@@ -41,8 +44,8 @@ def main() -> int:
     page.add_argument("--port", type=int, default=8125)
     arguments = parser.parse_args()
 
-    if sys.platform != "win32":
-        print("This was only tried on Windows. The download and the editor are those of Windows.")
+    if not WINDOWS and arguments.command not in ("setup", "template"):
+        print("This was only tried on Windows, and the editor is the one of Windows.")
         return 1
     work = Workspace(arguments.work.resolve())
     try:
@@ -50,6 +53,8 @@ def main() -> int:
             DotNetInstaller(work).install()
         elif arguments.command == "engine":
             EngineBuilder(work, arguments.jobs).build()
+        elif arguments.command == "template":
+            EngineBuilder(work, arguments.jobs).build_template()
         else:
             folder = arguments.folder.resolve()
             site = work.folder / "sites" / folder.name
