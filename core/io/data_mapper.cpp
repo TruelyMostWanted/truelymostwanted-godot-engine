@@ -205,11 +205,17 @@ static bool _is_mapped_property(const PropertyInfo &p_info) {
 	return p_info.name != "script" && p_info.name != "resource_path" && p_info.name != "resource_name" && p_info.name != "resource_local_to_scene" && !p_info.name.begins_with("metadata/") && !p_info.name.begins_with("__editor");
 }
 
-static void _get_properties(const Object *p_object, LocalVector<PropertyInfo> &r_properties) {
+// An entry of a list in the editor (`popup/item_0/text`, `theme_override_colors/font_color`): many classes store it only
+// while it differs from its default.
+static bool _is_unstored_entry(const PropertyInfo &p_info) {
+	return (p_info.usage & PROPERTY_USAGE_EDITOR) && !(p_info.usage & (PROPERTY_USAGE_STORAGE | PROPERTY_USAGE_READ_ONLY)) && p_info.name.contains_char('/');
+}
+
+static void _get_properties(const Object *p_object, LocalVector<PropertyInfo> &r_properties, bool p_with_unstored = false) {
 	List<PropertyInfo> list;
 	p_object->get_property_list(&list);
 	for (const PropertyInfo &info : list) {
-		if (_is_mapped_property(info)) {
+		if (_is_mapped_property(info) || (p_with_unstored && _is_unstored_entry(info))) {
 			r_properties.push_back(info);
 		}
 	}
@@ -1589,15 +1595,49 @@ void DataMapper::_populate(Object *p_object, const Dictionary &p_values, Context
 		}
 		by_name[name.to_snake_case()] = p_values[key];
 	}
-	for (PropertyInfo info : properties) {
+	// A value such as `shader` or `item_count` brings variables that were not there before: the list is taken again while
+	// values are left and the last look set one. Names with a `/` wait for the second look, their type may change too.
+	HashMap<String, Variant::Type> waiting;
+	int values_left = by_name.size();
+	bool first_look = true;
+	bool changed = false;
+	for (uint32_t i = 0;; i++) {
+		if (i == properties.size()) {
+			if (first_look ? (values_left <= 0 && waiting.is_empty()) : (values_left <= 0 || !changed)) {
+				break;
+			}
+			first_look = false;
+			changed = false;
+			properties.clear();
+			_get_properties(p_object, properties, true);
+			if (properties.is_empty()) {
+				break;
+			}
+			i = 0;
+		}
+		PropertyInfo info = properties[i];
 		_resolve_enum_info(p_object, info, p_context.enum_class_cache);
 		const String snake = String(info.name).to_snake_case();
 		Vector<String> child;
 		if (!_select(p_selection, snake, child)) {
+			if (first_look && by_name.has(snake)) {
+				values_left--;
+			}
+			continue;
+		}
+		if (first_look && snake.contains_char('/')) {
+			waiting[snake] = info.type;
+			continue;
+		}
+		if (!first_look && used.has(snake)) {
 			continue;
 		}
 		const Variant *found = by_name.getptr(snake);
 		if (found == nullptr) {
+			if (!(info.usage & PROPERTY_USAGE_STORAGE)) {
+				continue;
+			}
+			used.insert(snake); // Warned about once, not once per look.
 			// A null variable stays null: YAML, TOML and XML have no null and leave the variable out (#879).
 			const Variant current = p_object->get(info.name);
 			if (current.get_type() != Variant::NIL && !(current.get_type() == Variant::OBJECT && current.get_validated_object() == nullptr)) {
@@ -1606,6 +1646,7 @@ void DataMapper::_populate(Object *p_object, const Dictionary &p_values, Context
 			continue;
 		}
 		used.insert(snake);
+		values_left--;
 		TypeSpec spec;
 		_make_spec(info, p_object->get(info.name), spec.type, spec.class_name, spec.script, spec.enum_values, spec.flag_values, spec.element_type, spec.element_class, spec.element_script, spec.key_type, spec.key_class, spec.key_script);
 		const bool node_variable = (info.type == Variant::OBJECT && info.hint == PROPERTY_HINT_NODE_TYPE) || (info.type == Variant::ARRAY && spec.element_type == Variant::OBJECT && _is_node_class(spec.element_class));
@@ -1615,9 +1656,19 @@ void DataMapper::_populate(Object *p_object, const Dictionary &p_values, Context
 		}
 		const Variant converted = _from_plain(*found, spec, p_context, _join_path(p_path, snake), child);
 		if (p_context.failed()) {
-			return;
+			const Variant::Type *type_before = waiting.getptr(snake);
+			if (first_look || (type_before != nullptr && *type_before == info.type)) {
+				return;
+			}
+			// The variable is new or has another type now: only its value is lost, never the object.
+			p_context.error = OK;
+			p_context.message = String();
+			p_context.variable = String();
+			p_context.warn("does not fit its type", snake);
+			continue;
 		}
 		p_object->set(info.name, converted);
+		changed = true;
 	}
 	for (const KeyValue<String, Variant> &entry : by_name) {
 		if (!used.has(entry.key)) {
