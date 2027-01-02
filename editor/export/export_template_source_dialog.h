@@ -44,9 +44,6 @@ class ExportTemplateSourceDialog : public AcceptDialog {
 	void _action_pressed(const String &p_action);
 	void _install(const String &p_file);
 
-protected:
-	void _notification(int p_what);
-
 public:
 	// `p_installed` is called after an installation.
 	static void popup_for(const String &p_template_name, const Callable &p_installed);

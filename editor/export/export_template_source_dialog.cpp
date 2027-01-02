@@ -46,23 +46,19 @@ void ExportTemplateSourceDialog::_action_pressed(const String &p_action) {
 }
 
 void ExportTemplateSourceDialog::_install(const String &p_file) {
+	hide(); // First, or a warning would lie inside of this window.
 	EditorNode::get_singleton()->install_export_templates_from_file(p_file);
-	hide();
 	installed.call_deferred();
-}
-
-void ExportTemplateSourceDialog::_notification(int p_what) {
-	if (p_what == NOTIFICATION_VISIBILITY_CHANGED && !is_visible()) {
-		queue_free();
-	}
+	// Not earlier: unpacking draws frames, and a window that is freed in one of them still sends its signal.
+	queue_free();
 }
 
 void ExportTemplateSourceDialog::popup_for(const String &p_template_name, const Callable &p_installed) {
 	ExportTemplateSourceDialog *dialog = memnew(ExportTemplateSourceDialog);
 	dialog->installed = p_installed;
 	dialog->set_text(vformat(TTR("The template \"%s\" is in the .NET export templates of this engine (.tpz file).\n\n1. Open the download page and load the file that ends with \"_export-templates_dotnet.tpz\".\n2. Click Install from File and choose it."), p_template_name));
-	EditorNode::get_singleton()->get_gui_base()->add_child(dialog);
-	dialog->popup_centered();
+	// Over the export window, which is exclusive.
+	dialog->popup_exclusive_centered(EditorNode::get_singleton()->get_gui_base());
 }
 
 ExportTemplateSourceDialog::ExportTemplateSourceDialog() {
@@ -71,6 +67,8 @@ ExportTemplateSourceDialog::ExportTemplateSourceDialog() {
 	add_button(TTRC("Open Download Page"), true, "download");
 	add_button(TTRC("Install from File..."), true, "install");
 	connect("custom_action", callable_mp(this, &ExportTemplateSourceDialog::_action_pressed));
+	connect(SceneStringName(confirmed), callable_mp((Node *)this, &Node::queue_free));
+	connect(SNAME("canceled"), callable_mp((Node *)this, &Node::queue_free));
 
 	file_dialog = memnew(EditorFileDialog);
 	file_dialog->set_title(TTRC("Select Template File"));
