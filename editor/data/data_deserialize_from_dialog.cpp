@@ -484,6 +484,29 @@ Ref<DataResult> DataDeserializeFromDialog::read_resource(const DataSerializeBack
 	return DataSerializeBackend::read_file(p_format, p_path, p_type, p_options, p_binary_layout);
 }
 
+// The line of a row of a TOON table at the top of the file, 1-based; 0 when the records are no such table.
+static int _get_toon_row_line(const String &p_text, const String &p_list, int p_record) {
+	const Vector<String> lines = p_text.split("\n");
+	int row = -1; // -1: the header is not found yet.
+	for (int i = 0; i < lines.size(); i++) {
+		const String line = lines[i].strip_edges();
+		if (row < 0) {
+			if (lines[i].begins_with(p_list.is_empty() ? line : p_list + "[") && line.contains("]{") && line.ends_with("}:")) {
+				row = 0;
+			}
+		} else if (!line.is_empty() && !line.begins_with("#")) {
+			if (!lines[i].begins_with(" ")) {
+				break;
+			}
+			if (row == p_record) {
+				return i + 1;
+			}
+			row++;
+		}
+	}
+	return 0;
+}
+
 void DataDeserializeFromDialog::_list_selected(int p_index) {
 	chosen_list = list_choice->get_item_text(p_index);
 	_load();
@@ -584,7 +607,10 @@ void DataDeserializeFromDialog::_load_collection(const Ref<Resource> &p_options)
 			return;
 		}
 		for (int i = 0; i < bad.size(); i++) {
-			int line = get_bad_line(format.flat, text, records, bad[i].record, bad[i].variable, list_name);
+			int line = format.name == "TOON" ? _get_toon_row_line(text, list_name, bad[i].record) : 0;
+			if (line == 0) {
+				line = get_bad_line(format.flat, text, records, bad[i].record, bad[i].variable, list_name);
+			}
 			if (line == 0 && i == 0 && format.name == "TOON") {
 				line = result->get_error_line(); // A row of a table has no keys to find; the result names the first wrong record.
 			}

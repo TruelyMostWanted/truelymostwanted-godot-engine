@@ -381,7 +381,7 @@ private:
 	void _catalog_column_menu_id_pressed(int p_id);
 	void _scene_saved(const String &p_path);
 	bool _is_edit_mode() const;
-	bool _can_edit(const Callable &p_replay = Callable()); // p_replay: the edit, run again after "Edit Anyway".
+	bool _can_edit(const Callable &p_replay = Callable(), bool p_values_only = false); // p_replay: the edit, run again after "Edit Anyway".
 	Callable comment_replay;
 	void _comment_loss_accepted();
 	void _set_message(const String &p_message);

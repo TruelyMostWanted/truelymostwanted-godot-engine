@@ -68,8 +68,8 @@ public:
 				return writer->get_error() == OK ? Ref<DataResult>() : writer->get_result();
 			}
 		}
-		if (writer->write_next(r_records_done, r_last) == OK && r_last) {
-			writer->close_temp();
+		if (writer->write_next(r_records_done, r_last) == OK && r_last && writer->close_temp() == OK) {
+			writer->print_lost("TOONSerializer"); // A request prints the line of a call without `try_`.
 		}
 		return writer->get_error() != OK || r_last ? writer->get_result() : Ref<DataResult>();
 	}

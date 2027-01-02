@@ -874,7 +874,7 @@ void FileDataTablesDock::_set_message(const String &p_message) {
 	_update_status();
 }
 
-bool FileDataTablesDock::_can_edit(const Callable &p_replay) {
+bool FileDataTablesDock::_can_edit(const Callable &p_replay, bool p_values_only) {
 	OpenFile *file = _get_file();
 	if (!file || !_is_edit_mode() || _get_table().is_null()) {
 		return false;
@@ -899,7 +899,9 @@ bool FileDataTablesDock::_can_edit(const Callable &p_replay) {
 		_set_message(vformat(TTR("Fix the text first: %s"), error));
 		return false;
 	}
-	const int comments = file->document->get_comments_lost_by_dock_edit();
+	// TOON puts a new value into its place, so no comment goes; if one ever did, the notice of the table says it (#3191).
+	const bool keeps_comments = p_values_only && file->document->get_file()->get_path().get_extension().to_lower() == "toon";
+	const int comments = keeps_comments ? 0 : file->document->get_comments_lost_by_dock_edit();
 	if (comments > 0) {
 		// The writer of this format rewrites the file: ask once per file before its comments go (never a silent loss).
 		comment_dialog->set_text(vformat(TTR("This edit rewrites %s. %d comments will be removed."), file->document->get_file()->get_path().get_file(), comments));
@@ -2407,7 +2409,7 @@ void FileDataTablesDock::_update() {
 // Edits
 
 void FileDataTablesDock::_cell_edited(int p_row, int p_column, const Variant &p_value) {
-	if (!_can_edit(callable_mp(this, &FileDataTablesDock::_cell_edited).bind(p_row, p_column, p_value))) {
+	if (!_can_edit(callable_mp(this, &FileDataTablesDock::_cell_edited).bind(p_row, p_column, p_value), true)) {
 		return;
 	}
 	const OpenFile *file = _get_file();
@@ -2455,7 +2457,7 @@ void FileDataTablesDock::_cells_refused(const PackedInt32Array &p_rows, const Pa
 }
 
 void FileDataTablesDock::_cells_pasted(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values) {
-	if (!_can_edit(callable_mp(this, &FileDataTablesDock::_cells_pasted).bind(p_rows, p_columns, p_values))) {
+	if (!_can_edit(callable_mp(this, &FileDataTablesDock::_cells_pasted).bind(p_rows, p_columns, p_values), true)) {
 		return;
 	}
 	const OpenFile *file = _get_file();

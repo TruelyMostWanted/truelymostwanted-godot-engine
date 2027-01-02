@@ -33,7 +33,7 @@
 	</methods>
 	<members>
 		<member name="build_on_worker" type="bool" setter="set_build_on_worker" getter="is_build_on_worker" default="false">
-			If [code]true[/code], [method TOONDeserializer.request_deserialize_from_file_into] builds the objects in the background too. If [code]false[/code], only the file is read there. Ignored without threads (Web).
+			If [code]true[/code], [method TOONDeserializer.request_deserialize_from_file_into] builds the objects in the background too. If [code]false[/code], only the file is read there. Ignored without threads (Web). Nodes and classes with a converter of their own are still built on the main thread.
 		</member>
 		<member name="check_counts" type="bool" setter="set_check_counts" getter="is_checking_counts" default="true">
 			If [code]true[/code], a number in brackets that does not fit is an error, with the line of that number. If [code]false[/code], it is a warning, and all that is there is loaded, also more than announced. This holds for rows, lists and tables with a key per row. The number of values in one row is always checked.
@@ -42,7 +42,7 @@
 			The spaces of one level when writing, [code]1[/code] to [code]8[/code]. Other values are refused with an error. Reading takes the width from the file, and a write with a [member name] keeps the width of the old file.
 		</member>
 		<member name="layout" type="DataLayout" setter="set_layout" getter="get_layout">
-			The names and types for a load without a type. A type given to the call wins. A whole number comes back as [int], also with a layout.
+			The names and types for a load without a type. A type given to the call wins. A whole number comes back as [int], also with a layout. It has no effect in calls that load into an existing object, and none when the list stands under a name and the call gives no [member name].
 		</member>
 		<member name="mapping" type="DataMapperOptions" setter="set_mapping" getter="get_mapping" default="null">
 			How enums, colors and names are written. Setting [code]null[/code] gives a new [DataMapperOptions] with the defaults.

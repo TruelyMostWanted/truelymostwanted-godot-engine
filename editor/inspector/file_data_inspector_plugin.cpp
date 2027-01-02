@@ -100,11 +100,15 @@ FileDataInspectorPlugin::Summary FileDataInspectorPlugin::summarize(const String
 		summary.content = vformat(TTR("\"%s\" is not valid UTF-8."), p_path); // Said once, not for every wrong byte.
 		return summary;
 	}
+	Ref<Resource> options = serializer ? DataSerializeBackend::create_options(*serializer) : Ref<Resource>();
+	if (serializer && serializer->name == "TOON") {
+		DataSerializeBackend::set_field(options, "check_counts", true); // As the script editor and the docks (#3191).
+	}
 	Ref<DataResult> result;
 	if (serializer && p_unsaved) {
-		result = DataSerializeBackend::read_plain_text(*serializer, p_unsaved_text, DataSerializeBackend::create_options(*serializer));
+		result = DataSerializeBackend::read_plain_text(*serializer, p_unsaved_text, options);
 	} else if (serializer) {
-		result = DataSerializeBackend::read_plain(*serializer, p_path, DataSerializeBackend::create_options(*serializer));
+		result = DataSerializeBackend::read_plain(*serializer, p_path, options);
 	} else if (format.is_valid()) {
 		result = format->read_file(p_path);
 	} else {

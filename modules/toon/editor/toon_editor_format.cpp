@@ -520,10 +520,12 @@ bool TOONTextPatcher::_add(const Node &p_node, const DataTextEdit::Edit &p_edit)
 			if (count == 0) {
 				return false; // It gets another form.
 			}
-			// The printer writes whole lists: one with a number behind the item is always a list of items.
+			// The printer writes whole lists: one with a list behind the item is always a list of items.
+			Array inner;
+			inner.push_back(0);
 			Array list;
 			list.push_back(p_edit.value);
-			list.push_back(0);
+			list.push_back(inner);
 			printer.write_value(list);
 			const int from = printer.text.find_char('\n') + 1 + indent_width;
 			const String item = printer.text.substr(from, printer.text.rfind_char('\n') - from);
