@@ -139,6 +139,9 @@ String DataDeserializeFromDialog::_get_member() const {
 	return created.is_valid() ? String(request.property).capitalize() : request.get_member();
 }
 
+// RON: the name of a group of fields, beside them in the plain values. The mapper never gets it: it is no variable.
+static constexpr const char *GROUP_NAME_KEY = "$struct";
+
 static String _unknown_name(const String &p_warning) {
 	if (!p_warning.contains(" unknown in ")) {
 		return String();
@@ -424,8 +427,9 @@ bool DataDeserializeFromDialog::has_no_known_variable(const Variant &p_plain, co
 			return false;
 		}
 		for (const Variant &key : Dictionary(record).get_key_list()) {
-			has_keys = true;
-			if (!unknown.has(String(key).to_snake_case())) { // The mapper names them so.
+			if (unknown.has(String(key).to_snake_case())) { // The mapper names them so.
+				has_keys = true;
+			} else if (String(key) != GROUP_NAME_KEY) {
 				return false;
 			}
 		}
@@ -548,6 +552,13 @@ void DataDeserializeFromDialog::_load_collection(const Ref<Resource> &p_options)
 	Array records;
 	if (plain_result.is_valid() && plain_result->is_ok()) {
 		records = _plain_rows(plain_result->get_value());
+		for (int i = 0; i < records.size() && format.name == "RON"; i++) {
+			if (records[i].get_type() == Variant::DICTIONARY && Dictionary(records[i]).has(GROUP_NAME_KEY)) {
+				Dictionary record = Dictionary(records[i]).duplicate();
+				record.erase(GROUP_NAME_KEY);
+				records[i] = record;
+			}
+		}
 	}
 	const String record_class = DataSerializeBackend::get_record_class(current);
 

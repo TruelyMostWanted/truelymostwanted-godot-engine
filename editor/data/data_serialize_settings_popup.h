@@ -83,6 +83,7 @@ class DataSerializeSettingsPopup : public ConfirmationDialog {
 	void _add_selection_row(const Ref<Resource> &p_mapping);
 	void _update_selection_text();
 	void _selection_pressed(int p_index);
+	void _flag_pressed(int p_item, int p_index);
 	void _defaults_toggled(bool p_on);
 	void _field_changed(const Variant &p_signal_value, int p_index);
 	// The error line shows the message and names a refused value; OK waits until that one is corrected.

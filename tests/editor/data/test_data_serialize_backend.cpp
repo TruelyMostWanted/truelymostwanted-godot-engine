@@ -1387,6 +1387,8 @@ static void change_control(Control *p_control) {
 		const int index = (option->get_selected() + 1) % option->get_item_count();
 		option->select(index);
 		option->emit_signal(SceneStringName(item_selected), index);
+	} else if (MenuButton *flags = Object::cast_to<MenuButton>(p_control)) {
+		flags->get_popup()->emit_signal(SceneStringName(id_pressed), 0); // A tick at the first flag.
 	} else if (SpinBox *spin = Object::cast_to<SpinBox>(p_control)) {
 		spin->set_value(spin->get_value() < spin->get_max() ? spin->get_value() + 1 : spin->get_min());
 	} else if (LineEdit *edit = Object::cast_to<LineEdit>(p_control)) {
