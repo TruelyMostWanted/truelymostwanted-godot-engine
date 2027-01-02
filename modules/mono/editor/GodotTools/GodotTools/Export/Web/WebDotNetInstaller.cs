@@ -55,12 +55,11 @@ namespace GodotTools.Export.Web
                 if (error != null)
                     GodotSharpEditor.Instance.ShowErrorDialog(error, Title.TTR());
                 finished();
+                // Not earlier: the installation draws frames, and a window that is freed in one of them still
+                // sends its signal.
+                dialog.QueueFree();
             };
-            dialog.VisibilityChanged += () =>
-            {
-                if (!dialog.Visible)
-                    dialog.QueueFree();
-            };
+            dialog.Canceled += dialog.QueueFree;
             EditorInterface.Singleton.PopupDialogCentered(dialog);
         }
 
@@ -177,7 +176,8 @@ namespace GodotTools.Export.Web
                 {
                     long all = Volatile.Read(ref total);
                     long now = Interlocked.Read(ref received);
-                    progress.Update($"{now / 1_000_000} / {all / 1_000_000} MB",
+                    progress.Update("{0} of {1} MB".TTR().Replace("{0}", (now / 1_000_000).ToString())
+                            .Replace("{1}", (all / 1_000_000).ToString()),
                         all > 0 ? (int)(50 * now / all) : 0);
                 }
             }
