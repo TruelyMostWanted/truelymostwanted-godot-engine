@@ -70,6 +70,87 @@ void ResourceLocalizationServer::_resolve(Data *p_data, const Data *p_previous, 
 			resource_data->paths[key] = path;
 		}
 	}
+	_resolve_contexts(resource_data, p_previous);
+}
+
+// A path is asked for without a context, but each of its contexts has a row of its own: all of them give one path here.
+void ResourceLocalizationServer::_resolve_contexts(ResourceData *p_data, const Data *p_previous) const {
+	const KeyTable *table = p_data->keys;
+	if (p_previous) {
+		p_data->context_rows = static_cast<const ResourceData *>(p_previous)->context_rows;
+	} else {
+		for (const Key &key : table->keys) {
+			if (!key.context.is_empty()) {
+				p_data->context_rows[key.key];
+			}
+		}
+		if (!p_data->context_rows.is_empty()) {
+			for (uint32_t row = 0; row < table->keys.size(); row++) {
+				LocalVector<uint32_t> *rows = p_data->context_rows.getptr(table->keys[row].key);
+				if (rows) {
+					rows->push_back(row);
+				}
+			}
+		}
+	}
+	for (const KeyValue<StringName, LocalVector<uint32_t>> &entry : p_data->context_rows) {
+		const uint32_t channel = table->row_channels[_get_leading_row(table, entry.value)];
+		p_data->paths[entry.key] = _read_path(table, p_data->channels[channel].chain, entry.value, entry.key);
+	}
+}
+
+LocalVector<uint32_t> ResourceLocalizationServer::_get_rows(const ResourceData *p_data, const String &p_path) {
+	const LocalVector<uint32_t> *context_rows = p_data->context_rows.getptr(p_path);
+	if (context_rows) {
+		return LocalVector<uint32_t>(*context_rows);
+	}
+	LocalVector<uint32_t> rows;
+	const int row = p_data->keys->find(p_path, StringName());
+	if (row >= 0) {
+		rows.push_back(row);
+	}
+	return rows;
+}
+
+uint32_t ResourceLocalizationServer::_get_leading_row(const KeyTable *p_keys, const LocalVector<uint32_t> &p_rows) {
+	for (uint32_t layer = p_keys->layers.size(); layer-- > 0;) {
+		uint32_t leading = p_rows[0];
+		int32_t last = -1;
+		for (const uint32_t row : p_rows) {
+			const int32_t catalog_row = p_keys->get_catalog_row(layer, row);
+			if (catalog_row > last) {
+				last = catalog_row;
+				leading = row;
+			}
+		}
+		if (last >= 0) {
+			return leading;
+		}
+	}
+	return p_rows[0]; // Only removed catalogs had the path.
+}
+
+// The order of _read_row(), over several rows: the locale first, then the layer, then the key added last to its catalog.
+// The catalog row says which one that is: the rows of the table keep the order in which the server first saw the keys.
+String ResourceLocalizationServer::_read_path(const KeyTable *p_keys, const PackedStringArray &p_chain, const LocalVector<uint32_t> &p_rows, const String &p_path) {
+	String localized;
+	for (const String &locale : p_chain) {
+		for (uint32_t layer = p_keys->layers.size(); layer-- > 0;) {
+			const LocalizationCatalog *catalog = p_keys->layers[layer].ptr();
+			const int column = catalog->find_locale(locale);
+			int32_t last = -1; // read_cell() only writes `localized` if the cell has a file.
+			for (const uint32_t row : p_rows) {
+				const int32_t catalog_row = p_keys->get_catalog_row(layer, row);
+				if (catalog_row > last && catalog->read_cell(column, catalog_row, localized)) {
+					last = catalog_row;
+				}
+			}
+			if (last >= 0) {
+				return localized;
+			}
+		}
+	}
+	return p_path;
 }
 
 // ResourceLoader::path_localizer, called from any thread on every load.
@@ -181,37 +262,51 @@ String ResourceLocalizationServer::get_localized_path(const String &p_path, cons
 	if (!path || p_locale.is_empty()) {
 		return path ? *path : p_path;
 	}
-	const int row = resource_data->keys->find(p_path, StringName());
+	const LocalVector<uint32_t> rows = _get_rows(resource_data, p_path);
+	const uint32_t row = _get_leading_row(resource_data->keys, rows);
 	const PackedStringArray chain = get_locale_chain(p_locale);
 	if (!chain.is_empty() && chain[0] == resource_data->channels[resource_data->keys->row_channels[row]].locale) {
 		return *path;
 	}
-	String localized;
-	return _read_row(resource_data->keys, chain, row, localized) >= 0 ? localized : p_path;
+	return _read_path(resource_data->keys, chain, rows, p_path);
 }
 
 bool ResourceLocalizationServer::has_localization(const String &p_path) const {
-	return _get_resource_data()->paths.has(p_path);
+	// `paths` keeps the paths of removed catalogs: load() does not go back to `translation_remaps` for them.
+	const ResourceData *resource_data = _get_resource_data();
+	const LocalVector<uint32_t> rows = _get_rows(resource_data, p_path);
+	for (uint32_t layer = 0; layer < resource_data->keys->layers.size(); layer++) {
+		for (const uint32_t row : rows) {
+			if (resource_data->keys->get_catalog_row(layer, row) >= 0) {
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 TypedDictionary<String, String> ResourceLocalizationServer::get_localized_paths(const String &p_path) const {
 	TypedDictionary<String, String> paths;
-	const KeyTable *table = _get_resource_data()->keys;
-	const int row = table->find(p_path, StringName());
-	if (row < 0) {
-		return paths;
-	}
+	const ResourceData *resource_data = _get_resource_data();
+	const KeyTable *table = resource_data->keys;
+	const LocalVector<uint32_t> rows = _get_rows(resource_data, p_path);
 	for (uint32_t layer = 0; layer < table->layers.size(); layer++) {
-		const int32_t catalog_row = table->get_catalog_row(layer, row);
-		if (catalog_row < 0) {
-			continue;
-		}
 		const LocalizationCatalog *catalog = table->layers[layer].ptr();
 		const PackedStringArray locales = catalog->get_locales();
 		String localized;
-		for (int column = 0; column < locales.size(); column++) {
-			if (catalog->read_cell(column, catalog_row, localized)) {
-				paths[locales[column]] = localized; // A later layer overrides.
+		LocalVector<int32_t> catalog_rows;
+		for (const uint32_t row : rows) {
+			const int32_t catalog_row = table->get_catalog_row(layer, row);
+			if (catalog_row >= 0) {
+				catalog_rows.push_back(catalog_row);
+			}
+		}
+		catalog_rows.sort(); // The key added last to the catalog comes last.
+		for (const int32_t catalog_row : catalog_rows) {
+			for (int column = 0; column < locales.size(); column++) {
+				if (catalog->read_cell(column, catalog_row, localized)) {
+					paths[locales[column]] = localized; // A later layer overrides, then a key added later.
+				}
 			}
 		}
 	}

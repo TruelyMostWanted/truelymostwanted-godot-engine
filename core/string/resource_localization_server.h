@@ -47,6 +47,7 @@ class ResourceLocalizationServer : public LocalizationServer {
 
 	struct ResourceData : public Data {
 		HashMap<String, String> paths; // Every key -> its path for the active locale (the key itself if none).
+		HashMap<StringName, LocalVector<uint32_t>> context_rows; // Only paths with a context -> all their rows.
 	};
 
 	struct Relocalization {
@@ -60,6 +61,11 @@ class ResourceLocalizationServer : public LocalizationServer {
 	PackedStringArray pending_paths;
 
 	_FORCE_INLINE_ const ResourceData *_get_resource_data() const { return static_cast<const ResourceData *>(_get_data()); }
+	void _resolve_contexts(ResourceData *p_data, const Data *p_previous) const;
+	static LocalVector<uint32_t> _get_rows(const ResourceData *p_data, const String &p_path);
+	// The row whose channel the path follows: of the highest layer that has it.
+	static uint32_t _get_leading_row(const KeyTable *p_keys, const LocalVector<uint32_t> &p_rows);
+	static String _read_path(const KeyTable *p_keys, const PackedStringArray &p_chain, const LocalVector<uint32_t> &p_rows, const String &p_path);
 	static bool _localize_path(const String &p_path, String &r_path);
 	static void _relocalize_resource(void *p_userdata, uint32_t p_index);
 	void _relocalize(const PackedStringArray &p_paths);
