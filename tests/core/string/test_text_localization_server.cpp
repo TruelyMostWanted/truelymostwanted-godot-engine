@@ -388,6 +388,27 @@ TEST_CASE("[TextLocalizationServer] Signals") {
 	SIGNAL_UNWATCH(server, SNAME("locale_loaded"));
 }
 
+TEST_CASE("[TextLocalizationServer] Keys removed and moved in the frame of a locale change") {
+	ServerState state;
+	TextLocalizationServer *server = state.server;
+	state.translation_server->set_locale("en");
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	for (const String &key : { String("ROW_A"), String("ROW_B"), String("ROW_C") }) {
+		catalog->set_text(key, "en", key + " en");
+		catalog->set_text(key, "de", key + " de");
+	}
+	server->add_catalog(catalog);
+
+	// Nothing is flushed: the rebuild for the changed catalog still waits.
+	catalog->move_key("ROW_C", 0);
+	CHECK(server->translate_for_locale("de", "ROW_B") == "ROW_B de");
+	catalog->remove_key("ROW_C");
+	catalog->remove_key("ROW_A");
+	state.translation_server->set_locale("de"); // Crashed: the row of ROW_B was past the end.
+	CHECK(server->translate("ROW_B") == "ROW_B de");
+}
+
 TEST_CASE("[TextLocalizationServer] Catalog manifests, mods and on-demand locales") {
 	ServerState state;
 	TextLocalizationServer *server = state.server;

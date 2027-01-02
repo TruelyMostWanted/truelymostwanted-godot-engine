@@ -239,6 +239,9 @@ void LocalizationServer::_update_locales(bool p_all) {
 void LocalizationServer::_rebuild(bool p_keys, const LocalVector<uint8_t> *p_dirty) {
 	_connect_translation_server();
 	const Data *previous_data = _get_data();
+	for (uint32_t layer = 0; keys && !p_keys && layer < keys->layers.size(); layer++) {
+		p_keys = keys->is_outdated(layer); // The rebuild for the changed catalog still waits for the next idle frame.
+	}
 	if (p_keys || !keys) {
 		p_dirty = nullptr;
 		KeyTable *table = memnew(KeyTable);
@@ -251,6 +254,7 @@ void LocalizationServer::_rebuild(bool p_keys, const LocalVector<uint8_t> *p_dir
 		LocalVector<uint32_t> found;
 		for (const Layer &layer : layers) {
 			table->layers.push_back(layer.catalog);
+			table->layer_versions.push_back(layer.catalog->get_rows_version());
 			for (const String &locale : layer.catalog->get_locales()) {
 				if (!table->locales.has(locale)) {
 					table->locales.push_back(locale);
@@ -394,7 +398,7 @@ void LocalizationServer::_rebuild(bool p_keys, const LocalVector<uint8_t> *p_dir
 int LocalizationServer::_read_row(const KeyTable *p_keys, const PackedStringArray &p_chain, uint32_t p_row, String &r_text, Vector<String> *r_forms, String *r_locale) const {
 	for (const String &locale : p_chain) {
 		for (uint32_t layer = p_keys->layers.size(); layer-- > 0;) {
-			const int32_t catalog_row = p_keys->get_catalog_row(layer, p_row);
+			const int32_t catalog_row = p_keys->find_catalog_row(layer, p_row);
 			const LocalizationCatalog *catalog = p_keys->layers[layer].ptr();
 			if (catalog_row >= 0 && catalog->read_cell(catalog->find_locale(locale), catalog_row, r_text, r_forms)) {
 				if (r_locale) {

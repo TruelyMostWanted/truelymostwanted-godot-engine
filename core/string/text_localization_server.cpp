@@ -230,6 +230,7 @@ String TextLocalizationServer::translate_for_locale(const String &p_locale, cons
 	if (row >= 0 && !chain.is_empty() && chain[0] == text_data->channels[text_data->keys->row_channels[row]].locale) {
 		return translate(p_key, p_context, p_count, p_args);
 	}
+	LocalizationCatalog::HeldReports held;
 	String text;
 	Vector<String> forms;
 	String locale;
@@ -239,6 +240,7 @@ String TextLocalizationServer::translate_for_locale(const String &p_locale, cons
 		text = forms[CLAMP(catalog->get_plural_form(locale, p_count), 0, (int)forms.size() - 1)];
 	}
 	const String result = layer < 0 ? String(p_key) : text;
+	held.report(); // Before the arguments: they may call scripts.
 	return p_args.is_empty() ? result : TextInsertionServer::get_singleton()->insert(result, p_args);
 }
 
@@ -288,6 +290,7 @@ PackedStringArray TextLocalizationServer::get_missing_keys(const String &p_local
 	for (const Channel &channel : text_data->channels) {
 		chains.push_back(build_locale_chain(p_locale.is_empty() ? channel.locale : p_locale, PackedStringArray(), false));
 	}
+	LocalizationCatalog::HeldReports held;
 	PackedStringArray missing;
 	String text;
 	for (uint32_t row = 0; row < table->keys.size(); row++) {

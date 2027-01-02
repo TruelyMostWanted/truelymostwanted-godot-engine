@@ -341,7 +341,7 @@
 		<signal name="locale_loaded">
 			<param index="0" name="locale" type="String" />
 			<description>
-				Emitted on the main thread after the texts of [param locale] were read from the [code].lcat[/code] file.
+				Emitted on the main thread after the texts of [param locale] were read from the [code].lcat[/code] file. On the main thread it is emitted within the call that read them, after the result of that call is taken: what a handler changes in the catalog stays.
 			</description>
 		</signal>
 	</signals>

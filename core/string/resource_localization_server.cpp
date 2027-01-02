@@ -186,6 +186,7 @@ String ResourceLocalizationServer::get_localized_path(const String &p_path, cons
 	if (!chain.is_empty() && chain[0] == resource_data->channels[resource_data->keys->row_channels[row]].locale) {
 		return *path;
 	}
+	LocalizationCatalog::HeldReports held;
 	String localized;
 	return _read_row(resource_data->keys, chain, row, localized) >= 0 ? localized : p_path;
 }
@@ -195,6 +196,7 @@ bool ResourceLocalizationServer::has_localization(const String &p_path) const {
 }
 
 TypedDictionary<String, String> ResourceLocalizationServer::get_localized_paths(const String &p_path) const {
+	LocalizationCatalog::HeldReports held;
 	TypedDictionary<String, String> paths;
 	const KeyTable *table = _get_resource_data()->keys;
 	const int row = table->find(p_path, StringName());
@@ -202,7 +204,7 @@ TypedDictionary<String, String> ResourceLocalizationServer::get_localized_paths(
 		return paths;
 	}
 	for (uint32_t layer = 0; layer < table->layers.size(); layer++) {
-		const int32_t catalog_row = table->get_catalog_row(layer, row);
+		const int32_t catalog_row = table->find_catalog_row(layer, row);
 		if (catalog_row < 0) {
 			continue;
 		}
