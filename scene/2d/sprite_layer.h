@@ -146,6 +146,7 @@ private:
 		real_t y = 0;
 		int32_t id = 0;
 		const PlacedSprites::Sprite *sprite = nullptr;
+		const Look *look = nullptr;
 
 		_FORCE_INLINE_ bool operator<(const RowSprite &p_other) const {
 			return y == p_other.y ? id < p_other.id : y < p_other.y;
@@ -159,7 +160,8 @@ private:
 	SpriteStates sprite_states;
 	HashMap<int32_t, Look> looks;
 	LocalVector<Row *> dirty_rows;
-	LocalVector<RowSprite> row_sprites; // Only used while a row is filled.
+	LocalVector<RowSprite> row_sprites; // Only used from sorting a row to filling it.
+	LocalVector<RowSprite> found_sprites; // Of _find_drawn_sprites().
 	uint64_t filled_rows = 0;
 
 	double animation_time = 0.0;
@@ -198,6 +200,7 @@ private:
 	void _place(const PlacedSprites::Sprite &p_sprite);
 	void _take_out(int32_t p_sprite);
 	void _set_row_dirty(Row &r_row);
+	// Leaves the sprites of the row in `row_sprites`, from back to front. _fill_row() draws them from there.
 	void _sort_row(Row &r_row);
 	void _fill_row(Row &r_row);
 	void _free_row(Row &r_row);
@@ -215,7 +218,7 @@ private:
 	Vector2i _get_quadrant_at(const Vector2 &p_position) const;
 
 	real_t _get_image_reach();
-	// Fills `row_sprites` with what is drawn in the rectangle, or under its position, from back to front.
+	// Fills `found_sprites` with what is drawn in the rectangle, or under its position, from back to front.
 	void _find_drawn_sprites(const Rect2 &p_rect, bool p_only_position);
 
 	const PlacedSprites::Sprite *_find_sprite(int32_t p_sprite) const;

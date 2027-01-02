@@ -113,6 +113,7 @@ void SpriteLayer::_update() {
 		has_undrawn_rows = false;
 		for (KeyValue<int32_t, Row> &kv : rows) {
 			if (kv.value.undrawn) {
+				_sort_row(kv.value);
 				_fill_row(kv.value);
 			}
 		}
@@ -310,20 +311,25 @@ void SpriteLayer::_sort_row(Row &r_row) {
 		row_sprite.id = id;
 		row_sprite.sprite = _find_sprite(id);
 		ERR_CONTINUE(!row_sprite.sprite);
+		row_sprite.look = _find_look(row_sprite.sprite->entry);
 		if (is_y_sort_enabled()) {
-			row_sprite.y = _get_sort_y(*row_sprite.sprite, *_find_look(row_sprite.sprite->entry));
+			row_sprite.y = _get_sort_y(*row_sprite.sprite, *row_sprite.look);
 		}
 		row_sprites.push_back(row_sprite);
 	}
 	row_sprites.sort();
 
 	r_row.sprites.clear();
+	uint32_t count = 0;
 	for (const RowSprite &row_sprite : row_sprites) {
 		// Twice if it left the row and came back in the same frame.
-		if (r_row.sprites.is_empty() || r_row.sprites[r_row.sprites.size() - 1] != row_sprite.id) {
+		if (count == 0 || row_sprites[count - 1].id != row_sprite.id) {
 			r_row.sprites.push_back(row_sprite.id);
+			row_sprites[count] = row_sprite;
+			count++;
 		}
 	}
+	row_sprites.resize(count);
 }
 
 void SpriteLayer::_fill_row(Row &r_row) {
@@ -335,9 +341,19 @@ void SpriteLayer::_fill_row(Row &r_row) {
 	uint32_t used_items = 0;
 	RID item;
 	Ref<Material> item_material;
-	for (const int32_t id : r_row.sprites) {
-		const PlacedSprites::Sprite &sprite = *_find_sprite(id);
-		const Look &look = *_find_look(sprite.entry);
+	const uint64_t sprites_version = placed_sprites->get_version();
+	const uint64_t set_version = sprite_set->get_version();
+	for (RowSprite &row_sprite : row_sprites) {
+		// A texture with a script of its own may change the lists while it draws.
+		if (unlikely(placed_sprites->get_version() != sprites_version || sprite_set->get_version() != set_version)) {
+			row_sprite.sprite = _find_sprite(row_sprite.id);
+			row_sprite.look = row_sprite.sprite ? _find_look(row_sprite.sprite->entry) : nullptr;
+			if (!row_sprite.look) {
+				continue;
+			}
+		}
+		const PlacedSprites::Sprite &sprite = *row_sprite.sprite;
+		const Look &look = *row_sprite.look;
 		Drawing drawn;
 		if (!_get_drawing(sprite, look, drawn)) {
 			continue;
@@ -924,7 +940,7 @@ real_t SpriteLayer::_get_image_reach() {
 }
 
 void SpriteLayer::_find_drawn_sprites(const Rect2 &p_rect, bool p_only_position) {
-	row_sprites.clear();
+	found_sprites.clear();
 	if (!is_visible_in_tree()) {
 		return;
 	}
@@ -971,11 +987,11 @@ void SpriteLayer::_find_drawn_sprites(const Rect2 &p_rect, bool p_only_position)
 			const Rect2 rect(drawn.rect.position, drawn.rect.size.abs());
 			if (p_only_position ? rect.has_point(p_rect.position) : rect.intersects(p_rect)) {
 				found.y = is_y_sort_enabled() ? _get_sort_y(*found.sprite, look) : 0;
-				row_sprites.push_back(found);
+				found_sprites.push_back(found);
 			}
 		}
 	}
-	row_sprites.sort();
+	found_sprites.sort();
 }
 
 Rect2 SpriteLayer::get_sprite_rect(int p_sprite) const {
@@ -993,14 +1009,14 @@ Rect2 SpriteLayer::get_sprite_rect(int p_sprite) const {
 int SpriteLayer::get_sprite_at(const Vector2 &p_position) const {
 	ERR_FAIL_COND_V_MSG(!p_position.is_finite(), -1, vformat("The position must be finite, but it is %s.", p_position));
 	const_cast<SpriteLayer *>(this)->_find_drawn_sprites(Rect2(p_position, Size2()), true);
-	return row_sprites.is_empty() ? -1 : row_sprites[row_sprites.size() - 1].id;
+	return found_sprites.is_empty() ? -1 : found_sprites[found_sprites.size() - 1].id;
 }
 
 PackedInt32Array SpriteLayer::get_sprites_in_rect(const Rect2 &p_rect) const {
 	PackedInt32Array ids;
 	ERR_FAIL_COND_V_MSG(!p_rect.is_finite(), ids, vformat("The rectangle must be finite, but it is %s.", p_rect));
 	const_cast<SpriteLayer *>(this)->_find_drawn_sprites(p_rect.abs(), false);
-	for (const RowSprite &found : row_sprites) {
+	for (const RowSprite &found : found_sprites) {
 		// Twice if it left its row and came back in this frame.
 		if (ids.is_empty() || ids[ids.size() - 1] != found.id) {
 			ids.push_back(found.id);
