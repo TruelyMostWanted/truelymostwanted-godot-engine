@@ -115,6 +115,21 @@ private:
 		LocalVector<RID> cells; // RID() for columns out of view.
 	};
 
+	// The cell a function works on while its signals run. A handler may change everything: go on only while this holds.
+	struct CellGuard {
+		DataTableGrid *grid = nullptr;
+		CellGuard *outer = nullptr; // Signals nest.
+		StringName column_name;
+		int row = -1; // -1: a whole column.
+		int column = -1;
+		bool moved = false; // See _cells_moved().
+
+		bool holds() const;
+		CellGuard(DataTableGrid *p_grid, int p_row, int p_column);
+		~CellGuard() { grid->cell_guard = outer; }
+	};
+	CellGuard *cell_guard = nullptr;
+
 	Ref<DataTable> table;
 	bool editable = true;
 	SelectionKind select_mode = SELECTION_KIND_ROWS;
@@ -339,6 +354,8 @@ private:
 	void _place_cell_editor();
 	void _close_cell_editor();
 	void _close_editors();
+	void _cells_moved(int p_from_row);
+	bool _can_edit_cell(int p_row, int p_column) const;
 	void _viewport_focus_changed(Control *p_control);
 	void _option_selected(int p_index);
 	void _editor_popup_closed();

@@ -833,6 +833,49 @@ TEST_CASE("[SceneTree][DataTableGrid] Another table while a column name is edite
 		send_click(grid, grid->get_cell_rect(0, 1).get_center());
 		CHECK(grid->get_table().is_null());
 	}
+	const Ref<DataTable> table = grid->get_table();
+	const Callable no_table = callable_mp(grid, &DataTableGrid::set_table).bind(Ref<DataTable>());
+	SUBCASE("row_range_changed takes the table away from edit_cell()") {
+		grid->set_row_limit(2);
+		grid->select_cell(4, 1);
+		grid->set_row_offset(0);
+		grid->connect("row_range_changed", no_table);
+		CHECK_FALSE(grid->edit_cell(4, 1));
+	}
+	SUBCASE("focus_entered takes the table away from an applied edit") {
+		REQUIRE(grid->edit_cell(0, 1));
+		grid->connect(SceneStringName(focus_entered), no_table);
+		grid->submit_cell_edit(99);
+		CHECK(table->get_cell(0, 1) == Variant(40));
+	}
+	SUBCASE("A signal takes the table away from a paste") {
+		grid->grab_focus();
+		grid->select_cell(4, 0);
+		SUBCASE("cells_changed") {
+			table->connect("cells_changed", no_table.unbind(4));
+			DisplayServer::get_singleton()->clipboard_set("Bard\t61");
+		}
+		SUBCASE("cells_pasted") {
+			grid->connect("cells_pasted", no_table.unbind(3));
+			DisplayServer::get_singleton()->clipboard_set("Bard\tabc");
+		}
+		SEND_GUI_KEY_EVENT(Key::V | KeyModifierMask::CMD_OR_CTRL);
+		CHECK(table->get_cell(4, 0) == Variant("Bard"));
+		CHECK(table->get_cell(4, 1) == Variant(50));
+	}
+	SUBCASE("cell_edited takes the grid out of the tree on Enter") {
+		REQUIRE(grid->edit_cell(0, 0));
+		grid->set_cell_edit_value("Bard");
+		grid->connect("cell_edited", callable_mp(grid->get_parent(), &Node::remove_child).bind(grid).unbind(3));
+		SEND_GUI_KEY_EVENT(Key::ENTER);
+		CHECK_FALSE(grid->is_inside_tree());
+		CHECK(table->get_cell(0, 0) == Variant("Bard"));
+	}
+	SUBCASE("Another cell at the same place is not edited") {
+		grid->connect("selection_changed", callable_mp(table.ptr(), &DataTable::remove_column).bind(0));
+		CHECK_FALSE(grid->edit_cell(0, 1));
+		CHECK(table->get_cell(0, 1) == Variant(true)); // "alive" moved there.
+	}
 	memdelete(grid);
 }
 

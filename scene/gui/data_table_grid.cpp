@@ -123,6 +123,7 @@ void DataTableGrid::_table_cells_changed(int p_row, int p_column, int p_row_coun
 }
 
 void DataTableGrid::_table_rows_inserted(int p_row, int p_count) {
+	_cells_moved(p_row);
 	cancel_cell_edit();
 	const int old_count = row_total;
 	row_total += p_count;
@@ -142,6 +143,7 @@ void DataTableGrid::_table_rows_inserted(int p_row, int p_count) {
 }
 
 void DataTableGrid::_table_rows_removed(int p_row, int p_count) {
+	_cells_moved(p_row);
 	cancel_cell_edit();
 	const int old_count = row_total;
 	const int end = MIN(p_row + p_count, old_count);
@@ -1750,6 +1752,30 @@ void DataTableGrid::deselect_all() {
 
 // Editing.
 
+DataTableGrid::CellGuard::CellGuard(DataTableGrid *p_grid, int p_row, int p_column) :
+		grid(p_grid), outer(p_grid->cell_guard), row(p_row), column(p_column) {
+	if (column >= 0 && column < int(grid->column_views.size())) {
+		column_name = grid->column_views[column].name;
+	}
+	grid->cell_guard = this;
+}
+
+// The same table, and the same cell at this row and column.
+bool DataTableGrid::CellGuard::holds() const {
+	return !moved && column >= 0 && column < int(grid->column_views.size()) && grid->column_views[column].name == column_name && row < grid->table->get_row_count();
+}
+
+// Rows from this one on are other rows now; -1: another table.
+void DataTableGrid::_cells_moved(int p_from_row) {
+	for (CellGuard *guard = cell_guard; guard; guard = guard->outer) {
+		guard->moved = guard->moved || guard->row >= p_from_row;
+	}
+}
+
+bool DataTableGrid::_can_edit_cell(int p_row, int p_column) const {
+	return !closing_editors && editable && column_views[p_column].editable && get_view_row(p_row) >= 0 && _is_cell_editable(p_row, p_column);
+}
+
 void DataTableGrid::_write_cell(int p_row, int p_column, const Variant &p_value) {
 	Variant value = p_value;
 	const Variant::Type type = table->get_column_type(p_column);
@@ -1925,10 +1951,10 @@ bool DataTableGrid::edit_cell(int p_row, int p_column) {
 	ERR_FAIL_COND_V(table.is_null(), false);
 	ERR_FAIL_INDEX_V(p_row, table->get_row_count(), false);
 	ERR_FAIL_INDEX_V(p_column, int(column_views.size()), false);
-	if (closing_editors || !editable || !column_views[p_column].editable || get_view_row(p_row) < 0 || !_is_cell_editable(p_row, p_column)) {
+	if (!_can_edit_cell(p_row, p_column)) {
 		return false;
 	}
-	const Ref<DataTable> edited_table = table;
+	const CellGuard guard(this, p_row, p_column);
 	if (cell_editor) {
 		finish_cell_edit();
 	}
@@ -1942,10 +1968,15 @@ bool DataTableGrid::edit_cell(int p_row, int p_column) {
 	} else if (cursor_row != p_row || cursor_column != p_column) {
 		select_cell(p_row, p_column);
 	}
-	if (table != edited_table || p_row >= table->get_row_count() || p_column >= int(column_views.size())) {
-		return false; // A signal sent by the selection or the edit before changed the table.
+	if (guard.holds()) {
+		ensure_cell_visible(p_row, p_column);
 	}
-	ensure_cell_visible(p_row, p_column);
+	if (!guard.holds() || !_can_edit_cell(p_row, p_column)) {
+		return false; // A signal sent by the edit before, the selection or the page changed the grid.
+	}
+	if (cell_editor) {
+		return edit_row == p_row && edit_column == p_column; // A signal opened an editor already.
+	}
 	if (table->get_column_type(p_column) == Variant::BOOL) {
 		_write_cell(p_row, p_column, !(table->has_cell(p_row, p_column) && table->get_cell(p_row, p_column).operator bool()));
 		return true;
@@ -1999,11 +2030,7 @@ void DataTableGrid::_close_cell_editor() {
 	Control *focus = is_inside_tree() ? get_viewport()->gui_get_focus_owner() : nullptr;
 	const bool had_focus = focus && (focus == editor || editor->is_ancestor_of(focus));
 	editor->hide();
-	if (editor->is_inside_tree()) {
-		editor->queue_free(); // May be inside a signal of the editor.
-	} else {
-		memdelete(editor);
-	}
+	editor->queue_free(); // May be inside a signal or the focus change of the editor, also when it left the tree.
 	if (had_focus) {
 		grab_focus();
 	}
@@ -2016,8 +2043,11 @@ void DataTableGrid::submit_cell_edit(const Variant &p_value) {
 	const Variant value = p_value;
 	const int row = edit_row;
 	const int column = edit_column;
+	const CellGuard guard(this, row, column);
 	_close_cell_editor();
-	_write_cell(row, column, value);
+	if (guard.holds()) { // The grid got the focus back, a signal.
+		_write_cell(row, column, value);
+	}
 }
 
 void DataTableGrid::cancel_cell_edit() {
@@ -2063,9 +2093,10 @@ void DataTableGrid::_refuse_cell_edit() {
 	const int row = edit_row;
 	const int column = edit_column;
 	const String text = edit_text;
+	const CellGuard guard(this, row, column);
 	cancel_cell_edit();
 	Variant value;
-	if (!text.is_empty() && row >= 0 && column >= 0 && !_text_to_cell_value(row, column, text, value)) {
+	if (!text.is_empty() && guard.holds() && !_text_to_cell_value(row, column, text, value)) {
 		const PackedInt32Array columns = { column };
 		const PackedStringArray texts = { text };
 		emit_signal(SNAME("cells_refused"), PackedInt32Array({ row }), columns, texts, _describe_refused(columns, texts));
@@ -2547,8 +2578,9 @@ void DataTableGrid::_title_editor_submitted(const String &p_text) {
 			return;
 		}
 	}
+	const CellGuard guard(this, -1, column);
 	_close_title_editor();
-	if (column >= 0) {
+	if (guard.holds()) {
 		apply_column_edit(column, COLUMN_ACTION_RENAME, p_text);
 	}
 }
@@ -2575,11 +2607,7 @@ void DataTableGrid::_close_title_editor() {
 	set_process_input(cell_editor != nullptr);
 	const bool had_focus = editor->has_focus();
 	editor->hide();
-	if (editor->is_inside_tree()) {
-		editor->queue_free(); // May be inside a signal of the editor.
-	} else {
-		memdelete(editor);
-	}
+	editor->queue_free(); // May be inside a signal or the focus change of the editor, also when it left the tree.
 	if (had_focus && is_inside_tree()) {
 		grab_focus();
 	}
@@ -2692,6 +2720,8 @@ void DataTableGrid::_paste() {
 	PackedInt32Array refused_rows;
 	PackedInt32Array refused_columns;
 	PackedStringArray refused_texts;
+	int last_row = -1;
+	int last_column = -1;
 	const int row_count = _get_view_row_count();
 	for (int i = 0; i < csv_rows.size() && first_view_row + i < row_count; i++) {
 		const PackedStringArray cells = csv_rows[i];
@@ -2716,18 +2746,26 @@ void DataTableGrid::_paste() {
 			rows.push_back(row);
 			columns.push_back(column);
 			values.push_back(value);
+			last_row = MAX(last_row, row);
+			last_column = MAX(last_column, column);
 		}
 	}
+	// Before the first signal, which may take the table away.
+	const String refused_message = refused_rows.is_empty() ? String() : _describe_refused(refused_columns, refused_texts);
 	if (!rows.is_empty()) {
 		if (commit_edits) {
+			const CellGuard guard(this, last_row, last_column);
 			for (int i = 0; i < rows.size(); i++) {
+				if (!guard.holds()) {
+					return; // The rest would land in other cells.
+				}
 				table->set_cell(rows[i], columns[i], values[i]);
 			}
 		}
 		emit_signal(SNAME("cells_pasted"), rows, columns, values);
 	}
 	if (!refused_rows.is_empty()) {
-		emit_signal(SNAME("cells_refused"), refused_rows, refused_columns, refused_texts, _describe_refused(refused_columns, refused_texts));
+		emit_signal(SNAME("cells_refused"), refused_rows, refused_columns, refused_texts, refused_message);
 	}
 }
 
@@ -2753,8 +2791,8 @@ void DataTableGrid::input(const Ref<InputEvent> &p_event) {
 	}
 	if (title_editor) {
 		if (key->get_keycode() == Key::ESCAPE && get_viewport()->gui_get_focus_owner() == title_editor) {
-			_close_title_editor();
 			get_viewport()->set_input_as_handled();
+			_close_title_editor();
 		}
 		return;
 	}
@@ -2767,8 +2805,8 @@ void DataTableGrid::input(const Ref<InputEvent> &p_event) {
 	}
 	const Key code = key->get_keycode();
 	if (code == Key::ESCAPE) {
-		cancel_cell_edit();
 		get_viewport()->set_input_as_handled();
+		cancel_cell_edit();
 		return;
 	}
 	const bool enter = code == Key::ENTER || code == Key::KP_ENTER;
@@ -2778,20 +2816,23 @@ void DataTableGrid::input(const Ref<InputEvent> &p_event) {
 	if (!enter && code != Key::TAB) {
 		return;
 	}
+	get_viewport()->set_input_as_handled(); // First: a signal may take the grid out of the tree.
+	const int row = edit_row;
+	const int column = edit_column;
+	const CellGuard guard(this, row, column);
 	// Editors that apply typed text on submit or focus loss (SpinBox, EditorSpinSlider, script editors) report
 	// it now, before the grid reads the value.
 	if (SpinBox *spin = Object::cast_to<SpinBox>(cell_editor)) {
 		spin->apply();
 	}
 	focus->release_focus();
-	const int row = edit_row;
-	const int column = edit_column;
 	if (cell_editor) { // Unless the editor submitted itself on focus loss.
 		finish_cell_edit();
 	}
-	grab_focus();
-	get_viewport()->set_input_as_handled();
-	if (code == Key::TAB) {
+	if (is_inside_tree()) {
+		grab_focus();
+	}
+	if (code == Key::TAB && is_inside_tree() && guard.holds()) {
 		const int step = key->is_shift_pressed() ? -1 : 1;
 		for (int next = column + step; next >= 0 && next < int(column_views.size()); next += step) {
 			if (column_views[next].editable) {
@@ -2867,7 +2908,7 @@ bool DataTableGrid::_press_at(const Ref<InputEventMouseButton> &p_button) {
 		}
 		return true;
 	}
-	const Ref<DataTable> pressed_table = table;
+	const CellGuard guard(this, row, column);
 	if (index != MouseButton::LEFT && is_row_selected(row)) {
 		if (cursor_row != row || cursor_column != column) {
 			cursor_row = row;
@@ -2877,7 +2918,7 @@ bool DataTableGrid::_press_at(const Ref<InputEventMouseButton> &p_button) {
 	} else {
 		_move_cursor(view_row, column, p_button->is_shift_pressed(), p_button->is_command_or_control_pressed());
 	}
-	if (table != pressed_table || row >= table->get_row_count() || column >= int(column_views.size())) {
+	if (!guard.holds()) {
 		return true; // A signal sent by the selection changed the table.
 	}
 	// A click on the box of a bool cell toggles it.
@@ -3184,6 +3225,7 @@ void DataTableGrid::set_table(const Ref<DataTable> &p_table) {
 	if (table == p_table) {
 		return;
 	}
+	_cells_moved(-1);
 	_close_editors();
 	if (table.is_valid()) {
 		table->disconnect(SNAME("cells_changed"), callable_mp(this, &DataTableGrid::_table_cells_changed));
