@@ -70,6 +70,7 @@
 #ifdef TOOLS_ENABLED
 #include "core/os/keyboard.h"
 #include "editor/editor_node.h"
+#include "editor/export/editor_export_platform.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/settings/editor_settings.h"
 
@@ -593,6 +594,9 @@ void CSharpLanguage::reload_tool_script(const Ref<Script> &p_script) {
 	CRASH_COND(!Engine::get_singleton()->is_editor_hint());
 
 #ifdef TOOLS_ENABLED
+	if (get_godotsharp_editor() == nullptr) {
+		return; // C# does not run.
+	}
 	get_godotsharp_editor()->get_node(NodePath("HotReloadAssemblyWatcher"))->call("RestartTimer");
 #endif
 
@@ -606,7 +610,7 @@ void CSharpLanguage::reload_tool_script(const Ref<Script> &p_script) {
 #ifdef GD_MONO_HOT_RELOAD
 bool CSharpLanguage::is_assembly_reloading_needed() {
 	ERR_FAIL_NULL_V(gdmono, false);
-	if (!gdmono->is_runtime_initialized()) {
+	if (!gdmono->is_runtime_initialized() || !GDMonoCache::godot_api_cache_updated) {
 		return false;
 	}
 
@@ -637,7 +641,7 @@ bool CSharpLanguage::is_assembly_reloading_needed() {
 
 void CSharpLanguage::reload_assemblies() {
 	ERR_FAIL_NULL(gdmono);
-	if (!gdmono->is_runtime_initialized()) {
+	if (!gdmono->is_runtime_initialized() || !GDMonoCache::godot_api_cache_updated) {
 		return;
 	}
 
@@ -1043,11 +1047,14 @@ void CSharpLanguage::reload_assemblies() {
 
 #ifdef TOOLS_ENABLED
 Error CSharpLanguage::open_in_external_editor(const Ref<Script> &p_script, int p_line, int p_col) {
+	if (get_godotsharp_editor() == nullptr) {
+		return ERR_UNAVAILABLE;
+	}
 	return (Error)(int)get_godotsharp_editor()->call("OpenInExternalEditor", p_script, p_line, p_col);
 }
 
 bool CSharpLanguage::overrides_external_editor() {
-	return get_godotsharp_editor()->call("OverridesExternalEditor");
+	return get_godotsharp_editor() != nullptr && get_godotsharp_editor()->call("OverridesExternalEditor").operator bool();
 }
 #endif
 
@@ -1078,6 +1085,10 @@ bool CSharpLanguage::debug_break(const String &p_error, bool p_allow_continue) {
 
 #ifdef TOOLS_ENABLED
 void CSharpLanguage::_editor_init_callback() {
+	if (!GDMonoCache::godot_api_cache_updated) {
+		return; // C# sleeps, or .NET is missing.
+	}
+
 	// Load GodotTools and initialize GodotSharpEditor
 
 	int32_t interop_funcs_size = 0;
@@ -1086,10 +1097,8 @@ void CSharpLanguage::_editor_init_callback() {
 	Object *editor_plugin_obj = GDMono::get_singleton()->get_plugin_callbacks().LoadToolsAssemblyCallback(
 			GodotSharpDirs::get_data_editor_tools_dir().path_join("GodotTools.dll").utf16().get_data(),
 			interop_funcs, interop_funcs_size);
-	CRASH_COND(editor_plugin_obj == nullptr);
-
 	EditorPlugin *godotsharp_editor = Object::cast_to<EditorPlugin>(editor_plugin_obj);
-	CRASH_COND(godotsharp_editor == nullptr);
+	ERR_FAIL_NULL_MSG(godotsharp_editor, ".NET: The C# part of the editor could not be loaded.");
 
 	// Add plugin to EditorNode and enable it
 	EditorNode::add_editor_plugin(godotsharp_editor);
@@ -2565,6 +2574,24 @@ bool CSharpScript::can_instantiate() const {
 	bool extra_cond = true;
 #endif
 
+	if (!GDMonoCache::godot_api_cache_updated) {
+#ifdef TOOLS_ENABLED
+		if (extra_cond) {
+			// Only while playing. Said once, not for each script: it is no fault of the script.
+			if (!EditorExportPlatform::is_csharp_project()) {
+				WARN_PRINT_ONCE("C# does not run: this project has C# files, but C# is not set up.");
+			} else if (!DirAccess::exists(GodotSharpDirs::get_api_assemblies_dir())) {
+				WARN_PRINT_ONCE("C# does not run: the folder GodotSharp was not found beside the editor.");
+			} else {
+				WARN_PRINT_ONCE("C# does not run: .NET SDK 10.0 or later was not found.");
+			}
+		}
+#else
+		ERR_PRINT_ONCE("C# scripts do not run: C# is not part of this game, or it could not be started.");
+#endif
+		return false;
+	}
+
 	// FIXME Need to think this through better.
 	// For tool scripts, this will never fire if the class is not found. That's because we
 	// don't know if it's a tool script if we can't find the class to access the attributes.
@@ -2630,6 +2657,10 @@ CSharpInstance *CSharpScript::_create_instance(const Variant **p_args, int p_arg
 
 	//@TODO make thread safe
 	return instance;
+}
+
+bool CSharpScript::is_language_running() const {
+	return GDMonoCache::godot_api_cache_updated;
 }
 
 Variant CSharpScript::_new(const Variant **p_args, int p_argcount, Callable::CallError &r_error) {
@@ -2847,6 +2878,10 @@ Error CSharpScript::reload(bool p_keep_state) {
 	// In the case of C#, reload doesn't really do any script reloading.
 	// That's done separately via domain reloading.
 	reload_invalidated = false;
+
+	if (!GDMonoCache::godot_api_cache_updated) {
+		return OK; // Stays invalid, so each placeholder keeps its saved values.
+	}
 
 	String script_path = get_path();
 

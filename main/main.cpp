@@ -4928,6 +4928,9 @@ int Main::start() {
 
 						Ref<Script> script_res = res;
 						if (script_res.is_valid()) {
+							if (!script_res->is_language_running() && !script_res->can_instantiate()) {
+								continue; // Said once why, for all its scripts.
+							}
 							StringName ibt = script_res->get_instance_base_type();
 							bool valid_type = ClassDB::is_parent_class(ibt, "Node");
 							ERR_CONTINUE_MSG(!valid_type, vformat("Failed to instantiate an autoload, script '%s' does not inherit from 'Node'.", info.path));

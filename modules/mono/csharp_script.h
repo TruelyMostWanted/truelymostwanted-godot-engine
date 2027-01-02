@@ -336,6 +336,7 @@ public:
 	bool is_abstract() const override {
 		return type_info.is_abstract;
 	}
+	bool is_language_running() const override;
 
 	bool inherits_script(const Ref<Script> &p_script) const override;
 
