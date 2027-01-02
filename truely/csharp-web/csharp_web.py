@@ -6,8 +6,9 @@
     python csharp_web.py game <folder>    after every change: the game becomes a web page
     python csharp_web.py serve <folder>   shows the page in the browser
 
-Everything that is downloaded or made lies in one folder beside the engine, `csharp-web`.
-Delete it, and all is gone. The .NET of the computer and the files of the game stay as they are,
+Tools and pages lie in one folder beside the engine, `csharp-web`. Delete it, and they are gone.
+`engine` builds inside the engine: it replaces an editor that is already in `bin` with a simpler one,
+without D3D12, ANGLE and AccessKit. The .NET of the computer and the files of the game stay as they are,
 except for the export preset "Web", which is added when it is missing.
 """
 
@@ -52,9 +53,10 @@ def main() -> int:
             EngineBuilder(work, arguments.jobs).build()
         else:
             folder = arguments.folder.resolve()
-            site = work.folder / "sites" / folder.name
+            site = work.site(folder)
             if arguments.command == "game":
                 builder = GameBuilder(work, folder, site)
+                work.claim_site(site, folder)
                 builder.build(arguments.small)
                 print(f"  Done: {site}, index.wasm has {(site / 'index.wasm').stat().st_size // 1_000_000} MB")
                 if arguments.zip:
@@ -63,6 +65,9 @@ def main() -> int:
                 serve(site, arguments.port)
     except StepError as error:
         print(f"\n{error}", file=sys.stderr)
+        return 1
+    except OSError as error:
+        print(f"\n{error}\nIs the file open in another program, or the disk full?", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         print()

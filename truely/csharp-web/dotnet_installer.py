@@ -7,10 +7,8 @@ import shutil
 import urllib.request
 import zipfile
 
-from workspace import KIT, StepError, Workspace
+from workspace import DOTNET_VERSION, KIT, StepError, Workspace
 
-# .NET 12 is an alpha version. Another one brings another Emscripten, so both are tried together.
-DOTNET_VERSION = "12.0.100-alpha.1.26631.108"
 DOTNET_URL = "https://ci.dot.net/public"
 
 
@@ -28,15 +26,23 @@ class DotNetInstaller:
             name = f"dotnet-sdk-{DOTNET_VERSION}-win-x64.zip"
             archive = self.work.folder / name
             print(f"  Download .NET {DOTNET_VERSION} ...", end="", flush=True)
-            urllib.request.urlretrieve(f"{DOTNET_URL}/Sdk/{DOTNET_VERSION}/{name}", archive)
+            try:
+                urllib.request.urlretrieve(f"{DOTNET_URL}/Sdk/{DOTNET_VERSION}/{name}", archive)
+                with urllib.request.urlopen(f"{DOTNET_URL}-checksums/Sdk/{DOTNET_VERSION}/{name}.sha512") as response:
+                    expected = response.read().decode().split()[0].lower()
+            except OSError as error:
+                print(" failed")
+                raise StepError(
+                    f".NET could not be downloaded from {DOTNET_URL}: {error}\n"
+                    "Check your internet connection, then start `setup` again."
+                ) from None
             print(f" {archive.stat().st_size // 1_000_000} MB")
-            with urllib.request.urlopen(f"{DOTNET_URL}-checksums/Sdk/{DOTNET_VERSION}/{name}.sha512") as response:
-                expected = response.read().decode().split()[0].lower()
             if hashlib.sha512(archive.read_bytes()).hexdigest() != expected:
                 archive.unlink()
                 raise StepError("The download of .NET is damaged. Start `setup` again.")
             with zipfile.ZipFile(archive) as file:
-                file.extractall(self.work.dotnet)
+                file.extractall(self.work.start_folder())
+            self.work.finish_folder(self.work.dotnet)
             archive.unlink()
 
         dotnet = self.work.dotnet / "dotnet.exe"
@@ -56,4 +62,5 @@ class DotNetInstaller:
             tools = self.work.find(
                 self.work.dotnet / "packs", "Microsoft.NET.Runtime.Emscripten.*.Cache.*/*/tools/emscripten/cache"
             )
-            shutil.copytree(tools, self.work.cache)
+            shutil.copytree(tools, self.work.start_folder())
+            self.work.finish_folder(self.work.cache)
