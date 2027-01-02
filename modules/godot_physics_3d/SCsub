@@ -3,6 +3,10 @@ from misc.utility.scons_hints import *
 
 Import("env")
 
-env.add_source_files(env.modules_sources, "*.cpp")
+env_moved = env.Clone()
+if env.msvc:
+    env_moved.Append(CCFLAGS=["/FImodules/jolt_physics/throwaway_moved_code.h"])  # Throwaway (#1097).
+
+env_moved.add_source_files(env.modules_sources, "*.cpp")
 
 SConscript("joints/SCsub")

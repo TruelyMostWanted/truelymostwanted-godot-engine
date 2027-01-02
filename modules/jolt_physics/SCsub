@@ -156,6 +156,9 @@ if env.editor_build:
 if env["precision"] == "double":
     env_jolt.Append(CPPDEFINES=["JPH_DOUBLE_PRECISION"])
 
+if env.msvc:
+    env_jolt.Append(CCFLAGS=["/FImodules/jolt_physics/throwaway_moved_code.h"])  # Throwaway (#1097).
+
 env_thirdparty = env_jolt.Clone()
 env_thirdparty.disable_warnings()
 
