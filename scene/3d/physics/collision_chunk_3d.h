@@ -131,7 +131,7 @@ private:
 		Transform3D to_area; // From global space.
 	};
 
-	Callable body_hook; // One for all walls. Made for each wall, it would take 64 bytes every time.
+	Callable body_hook; // One for all walls, because each `callable_mp()` is an allocation.
 	LocalVector<ChunkBody> bodies;
 	Walls merged;
 	HashMap<ObjectID, Skip> skipped;
