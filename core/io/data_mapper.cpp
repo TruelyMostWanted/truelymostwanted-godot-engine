@@ -1304,6 +1304,9 @@ Variant DataMapper::_to_plain(const Variant &p_value, const PropertyInfo *p_info
 				Array names;
 				for (const EnumValue &flag : flags) {
 					if (flag.second != 0 && (rest & flag.second) == flag.second) {
+						if (flag.first.is_valid_int()) {
+							return p_context.settings.text ? Variant(String::num_int64(p_value)) : p_value; // "3" alone is read as the value 3, not as the flag named 3.
+						}
 						names.push_back(flag.first);
 						rest &= ~flag.second;
 					}
@@ -1709,10 +1712,6 @@ Variant DataMapper::_from_plain(const Variant &p_values, const TypeSpec &p_spec,
 						continue;
 					}
 					const String name = String(names[i]).strip_edges();
-					if (name.is_valid_int()) {
-						number |= name.to_int();
-						continue;
-					}
 					bool found = false;
 					for (const EnumValue &flag : p_spec.flag_values) {
 						if (flag.first == name.to_lower() || flag.first.to_snake_case() == name.to_snake_case()) {
@@ -1720,6 +1719,10 @@ Variant DataMapper::_from_plain(const Variant &p_values, const TypeSpec &p_spec,
 							found = true;
 							break;
 						}
+					}
+					if (!found && name.is_valid_int()) { // After the names: 0.3.3 wrote `["3"]` for a flag named 3.
+						number |= name.to_int();
+						found = true;
 					}
 					if (!found) {
 						p_context.fail(ERR_INVALID_DATA, vformat("\"%s\" is not a name of the flags.", name), p_path);

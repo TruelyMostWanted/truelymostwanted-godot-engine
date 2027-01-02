@@ -32,7 +32,7 @@
 	</members>
 	<constants>
 		<constant name="ENUM_FORM_NAME" value="0" enum="EnumStyle">
-			The name of the constant: [code]"RARE"[/code].
+			The name of the constant: [code]"RARE"[/code]. Flags are written as the names of their set bits. If one of these names is a number, as in [code]@export_flags("1", "2", "3")[/code], the whole value is written as a number: [code]4[/code] for the flag named 3. A single number in flags is always read as the value, never as a name.
 		</constant>
 		<constant name="ENUM_FORM_NUMBER" value="1" enum="EnumStyle">
 			The number of the constant.

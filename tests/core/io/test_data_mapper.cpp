@@ -572,6 +572,31 @@ TEST_CASE("[DataMapper] Flags are a list of names, or one text in formats withou
 	CHECK_FALSE(result->is_ok());
 }
 
+TEST_CASE("[DataMapper] Flags whose names are numbers load again as the same value (#3401)") {
+	DataMapper *mapper = DataMapper::get_singleton();
+	DataMapper::Settings settings = mapper->get_project_settings();
+	settings.enum_form = DataMapperOptions::ENUM_FORM_NAME;
+	for (const String &hint : { String("0,1,2"), String("1,2,3"), String("Fire,2,+1"), String("8:1,Ice:2,01:4") }) {
+		const PropertyInfo info(Variant::INT, "digits", PROPERTY_HINT_FLAGS, hint);
+		for (const bool is_text : { false, true }) {
+			settings.text = is_text;
+			for (int64_t value = 0; value < 8; value++) {
+				CAPTURE(hint);
+				CAPTURE(is_text);
+				CAPTURE(value);
+				const Variant plain = mapper->value_to_plain(value, info, settings, "digits", nullptr);
+				CHECK(int64_t(mapper->plain_to_value(plain, info, settings, "digits", nullptr)) == value);
+			}
+		}
+	}
+	const PropertyInfo info(Variant::INT, "digits", PROPERTY_HINT_FLAGS, "1,2,3");
+	CHECK(mapper->value_to_plain(4, info, settings, "digits", nullptr) == Variant("4"));
+	CHECK(int64_t(mapper->plain_to_value("3", info, settings, "digits", nullptr)) == 3);
+	// As 0.3.3 wrote them: a list holds names.
+	CHECK(int64_t(mapper->plain_to_value(Array({ "3" }), info, settings, "digits", nullptr)) == 4);
+	CHECK(int64_t(mapper->plain_to_value("1,3", info, settings, "digits", nullptr)) == 5);
+}
+
 TEST_CASE("[DataMapper] A list of values with parts is one text with the parts joined by a space") {
 	DataMapper *mapper = DataMapper::get_singleton();
 	DataMapper::Settings settings = mapper->get_project_settings();
