@@ -10,6 +10,8 @@
 # Needs git (full history with tags) and gh (GH_TOKEN or GITHUB_TOKEN in CI). The repository comes
 # from GITHUB_REPOSITORY, else from the origin remote.
 #
+# NO_DOTNET_WEB=1: a commit from before #3234, C# has no Web export there (see package-release.sh).
+#
 # The Truely version comes from truely/version.txt at <sha> (and at the previous release).
 #
 # Head: truely/release-head.md of the checkout (intro, banner, highlights) goes in front, and the
@@ -285,6 +287,13 @@ if [ -n "$WITH_HEAD" ]; then
 	version_facts
 fi
 
+DOTNET_TEMPLATES="the same, and Web for C# games (experimental)"
+DOTNET_WEB="The Web export of C# games is experimental and needs .NET 12 (alpha), which the editor can install."
+if [ -n "${NO_DOTNET_WEB:-}" ]; then
+	DOTNET_TEMPLATES="the same without Web"
+	DOTNET_WEB="The Web export has no C# support."
+fi
+
 cat <<EOF
 ## Downloads
 
@@ -297,7 +306,7 @@ The same set of files as a Godot release. \`*\` stands for the release name (\`T
 | macOS (Intel and Apple Silicon) | \`*_macos-universal.zip\` | \`*_macos-universal_dotnet.zip\` |
 | Android, Horizon OS, PICO OS | \`*_android-editor.apk\`, \`*_android-editor-horizonos.apk\`, \`*_android-editor-picoos.apk\` | – |
 | Web | \`*_web-editor.zip\` | – |
-| **Export templates** | \`*_export-templates.tpz\`: Windows and Linux (all architectures), macOS, Android (APKs and \`android_source.zip\`), iOS, Web (with and without threads and GDExtension) | \`*_export-templates_dotnet.tpz\`: the same without Web |
+| **Export templates** | \`*_export-templates.tpz\`: Windows and Linux (all architectures), macOS, Android (APKs and \`android_source.zip\`), iOS, Web (with and without threads and GDExtension) | \`*_export-templates_dotnet.tpz\`: $DOTNET_TEMPLATES |
 | **Checksums** | \`SHA512-SUMS.txt\` (\`sha512sum -c SHA512-SUMS.txt\`) | |
 
 ## Install
@@ -306,7 +315,7 @@ The same set of files as a Godot release. \`*\` stands for the release name (\`T
 - **Self-contained:** every desktop editor folder contains a \`._sc_\` file. Settings, caches and export templates stay in that folder, so this build and the official Godot of the same version never overwrite each other's templates.
 - **Export templates:** in the editor: Editor → Manage Export Templates → Install from File, then pick the \`.tpz\` of the same variant as the editor.
 - **Unsigned:** no file is signed for a store. macOS: first start with right-click Godot.app → Open; for the self-contained mode, run \`xattr -dr com.apple.quarantine <folder>\` once, otherwise macOS starts the app from a random path and does not find \`._sc_\`. Android: the editor APKs carry a debug key; allow installing from unknown sources. iOS: sign the exported Xcode project with your own team.
-- **.NET (C#):** needs the .NET SDK 10 or newer. The editor brings its own Godot NuGet packages (\`GodotSharp/Tools/nupkgs\`). The Web export has no C# support.
+- **.NET (C#):** needs the .NET SDK 10 or newer. The editor brings its own Godot NuGet packages (\`GodotSharp/Tools/nupkgs\`). $DOTNET_WEB
 
 EOF
 if [ -n "$PREV" ]; then
