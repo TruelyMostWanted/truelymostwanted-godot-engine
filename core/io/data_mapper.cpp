@@ -1299,11 +1299,14 @@ Variant DataMapper::_to_plain(const Variant &p_value, const PropertyInfo *p_info
 		case Variant::INT: {
 			LocalVector<EnumValue> flags;
 			if (p_info != nullptr && p_context.settings.enum_form == DataMapperOptions::ENUM_FORM_NAME && _dm_get_flag_values(*p_info, flags)) {
-				// Flags: the names of the set bits; a bit without a name keeps the number.
+				// Flags: the names of the set bits; a bit without a name, or with a number as its name, keeps the number.
 				int64_t rest = p_value;
 				Array names;
 				for (const EnumValue &flag : flags) {
 					if (flag.second != 0 && (rest & flag.second) == flag.second) {
+						if (flag.first.is_valid_int()) {
+							return p_context.settings.text ? Variant(String::num_int64(p_value)) : p_value; // A single number is read as the value.
+						}
 						names.push_back(flag.first);
 						rest &= ~flag.second;
 					}
@@ -1709,10 +1712,6 @@ Variant DataMapper::_from_plain(const Variant &p_values, const TypeSpec &p_spec,
 						continue;
 					}
 					const String name = String(names[i]).strip_edges();
-					if (name.is_valid_int()) {
-						number |= name.to_int();
-						continue;
-					}
 					bool found = false;
 					for (const EnumValue &flag : p_spec.flag_values) {
 						if (flag.first == name.to_lower() || flag.first.to_snake_case() == name.to_snake_case()) {
@@ -1720,6 +1719,10 @@ Variant DataMapper::_from_plain(const Variant &p_values, const TypeSpec &p_spec,
 							found = true;
 							break;
 						}
+					}
+					if (!found && name.is_valid_int()) { // After the names: 0.3.3 wrote `["3"]` for a flag named 3.
+						number |= name.to_int();
+						found = true;
 					}
 					if (!found) {
 						p_context.fail(ERR_INVALID_DATA, vformat("\"%s\" is not a name of the flags.", name), p_path);
