@@ -271,6 +271,33 @@ TEST_CASE("[UserValuesServer] A failed save leaves the old file") {
 	DirAccess::remove_absolute(path);
 }
 
+TEST_CASE("[UserValuesServer] Loads the temporary file when the file is missing") {
+	const String path = make_file_path("restored");
+	UserValuesServer *server = make_server(path);
+	CHECK(server->set_value("slot", 1) == OK);
+	REQUIRE(server->save() == OK);
+	Vector<uint8_t> bytes = FileAccess::get_file_as_bytes(path);
+	// What a failed move on Windows can leave: only the temporary file.
+	REQUIRE(DirAccess::rename_absolute(path, path + ".tmp") == OK);
+	CHECK(server->reload() == OK);
+	CHECK(server->get_value("slot") == Variant(1));
+	CHECK(FileAccess::exists(path));
+	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+	DirAccess::remove_absolute(path);
+
+	// Cut off: the values start empty.
+	bytes.resize(bytes.size() - 1);
+	{
+		Ref<FileAccess> file = FileAccess::open(path + ".tmp", FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_buffer(bytes);
+	}
+	CHECK(server->reload() == OK);
+	CHECK_FALSE(server->has_value("slot"));
+	memdelete(server);
+	DirAccess::remove_absolute(path + ".tmp");
+}
+
 TEST_CASE("[UserValuesServer] Encryption round trip and wrong key") {
 	const String path = make_file_path("encrypted");
 	const Variant old_key = GLOBAL_GET(UserValuesServer::SETTING_ENCRYPTION_KEY);

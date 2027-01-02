@@ -507,12 +507,10 @@ Error FileDataTableTextSave::commit() {
 		_fail(ERR_FILE_CANT_WRITE, vformat(TTR("\"%s\" cannot be written."), temp_path.get_file()));
 	} else if (error == OK) {
 		const Error err = FileAccess::replace_with_temp(temp_path, path);
+		temp_path = String(); // Moved, removed, or kept as the last copy.
 		if (err != OK) {
 			_fail(err, TTR("the file cannot be replaced."));
 		}
-	}
-	if (error == OK) {
-		temp_path = String();
 	}
 	return error;
 }

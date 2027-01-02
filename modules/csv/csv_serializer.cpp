@@ -256,17 +256,18 @@ Error CSVSerializer::write_files(const String &p_path, const Dictionary &p_table
 		err = OK;
 	}
 	if (err == OK) {
-		for (const Pair<String, String> &file : files) {
+		for (Pair<String, String> &file : files) {
 			if (FileAccess::replace_with_temp(file.first, file.second) != OK) {
 				r_message = vformat("Cannot rename \"%s\" to \"%s\".", file.first, file.second);
 				err = ERR_FILE_CANT_WRITE;
+				file.first = String(); // Removed already, or kept as the last copy.
 				break;
 			}
 		}
 	}
 	if (err != OK) {
 		for (const Pair<String, String> &file : files) {
-			if (FileAccess::exists(file.first)) {
+			if (!file.first.is_empty() && FileAccess::exists(file.first)) {
 				DirAccess::remove_absolute(file.first);
 			}
 		}

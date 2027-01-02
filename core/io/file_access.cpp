@@ -786,8 +786,12 @@ Error FileAccess::replace_with_temp(const String &p_temp, const String &p_target
 	// On the file system like DirAccess::rename_absolute(): with a mounted pack the access for `res://` cannot replace files.
 	const Ref<DirAccess> dir = DirAccess::create(DirAccess::ACCESS_FILESYSTEM);
 	const ProjectSettings *settings = ProjectSettings::get_singleton();
-	Error err = dir.is_valid() ? dir->replace_file(settings->globalize_path(p_temp), settings->globalize_path(p_target)) : ERR_CANT_CREATE;
+	const String target = settings->globalize_path(p_target);
+	const bool had_target = dir.is_valid() && dir->file_exists(target);
+	Error err = dir.is_valid() ? dir->replace_file(settings->globalize_path(p_temp), target) : ERR_CANT_CREATE;
 	if (err != OK) {
+		// On Windows a failed move can leave the old file gone: the temporary file is then the last copy.
+		ERR_FAIL_COND_V_MSG(had_target && !dir->file_exists(target), err == FAILED ? ERR_FILE_CANT_WRITE : err, vformat("\"%s\" is gone after a failed move; its content is in \"%s\".", p_target, p_temp));
 		err = get_replace_error(p_target, err == FAILED ? ERR_FILE_CANT_WRITE : err);
 		DirAccess::remove_absolute(p_temp);
 	}

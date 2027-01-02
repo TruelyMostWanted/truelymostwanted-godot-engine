@@ -92,11 +92,14 @@ private:
 	// Same type, same container element types and same content.
 	static bool _is_same_value(const Variant &p_a, const Variant &p_b, int p_depth);
 	Ref<FileAccess> _open_file(const String &p_path, FileAccess::ModeFlags p_mode, Error &r_error) const;
-	// Reads <file>.tmp back: complete, with the header of a payload of p_length bytes.
-	bool _is_written(const String &p_temp_path, int p_length) const;
+	// Reads <file>.tmp back: complete, with the header of a payload of p_length bytes (-1: of any length).
+	bool _is_written(const String &p_temp_path, int p_length = -1) const;
+	// Moves a complete <file>.tmp to a missing <file>: the last copy after a failed move.
+	// Returns false if such a <file>.tmp cannot be moved.
+	bool _restore_temp_file() const;
 	static int _get_encoded_size(const Variant &p_value);
 	// Reads the file into `entries`; the caller has emptied them.
-	Error _read_file();
+	Error _read_file(const String &p_path);
 	// Empties the values and reads the file. A file that fails to load is moved to `<file>.bad` (an older one is
 	// replaced), so a later save never overwrites it silently; the values then start empty.
 	Error _load_file();

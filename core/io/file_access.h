@@ -264,7 +264,8 @@ public:
 	// that a save can write all its files before it replaces the first one. On an error the target stays as it was, `p_temp` is removed.
 	// Closes the file. ERR_FILE_CANT_WRITE, or the cause, also if the disk does not hold the `p_written` bytes: a full disk loses the last ones silently.
 	static Error close_temp(Ref<FileAccess> &r_file, const String &p_temp, uint64_t p_written);
-	// `p_temp` becomes `p_target`, in one step where the platform can (DirAccess::replace_file()).
+	// `p_temp` becomes `p_target`, in one step where the platform can (DirAccess::replace_file()). If a failed move leaves the
+	// old target gone, `p_temp` stays as the last copy: the caller never removes it after this call.
 	static Error replace_with_temp(const String &p_temp, const String &p_target);
 
 	static CreateFunc get_create_func(AccessType p_access);

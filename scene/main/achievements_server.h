@@ -103,6 +103,9 @@ private:
 	void _check_all();
 	Error _unlock(const StringName &p_id, int64_t p_time, bool p_from_sync);
 	Error _load_achievements(const String &p_path, StringName *r_id, bool p_skip_loaded);
+	// Moves <file>.tmp to a missing <file> when every line in it is whole: the last copy after a failed move.
+	// Returns false if such a <file>.tmp cannot be moved.
+	static bool _restore_temp_file(const String &p_path);
 
 	void _statistic_changed(const StringName &p_id, const Variant &p_old_value, const Variant &p_new_value, bool p_from_sync);
 	void _statistics_loaded();
