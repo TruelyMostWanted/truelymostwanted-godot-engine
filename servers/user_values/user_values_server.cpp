@@ -153,6 +153,23 @@ String UserValuesServer::_get_encryption_key() const {
 	return settings->get_setting(SETTING_ENCRYPTION_KEY);
 }
 
+bool UserValuesServer::_is_allowed_unencrypted(const String &p_path) const {
+	if (_get_encryption_key().is_empty()) {
+		return false;
+	}
+	bool allowed = DEFAULT_ALLOW_UNENCRYPTED_FILE;
+	const ProjectSettings *settings = ProjectSettings::get_singleton();
+	if (settings && settings->has_setting(SETTING_ALLOW_UNENCRYPTED_FILE)) {
+		allowed = settings->get_setting(SETTING_ALLOW_UNENCRYPTED_FILE);
+	}
+	if (!allowed) {
+		return false;
+	}
+	// An encrypted file starts with the magic of FileAccessEncrypted instead.
+	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ);
+	return file.is_valid() && file->get_32() == FILE_MAGIC;
+}
+
 Dictionary UserValuesServer::_to_dictionary() const {
 	Dictionary dictionary;
 	for (const KeyValue<String, Entry> &kv : entries) {
@@ -198,6 +215,12 @@ Error UserValuesServer::_load_file() {
 	}
 	const Error error = _read_file(source_path);
 	if (error == OK) {
+		if (_is_allowed_unencrypted(file_path)) {
+			print_line(vformat("UserValuesServer: \"%s\" was not encrypted. Its values are loaded, and it is saved encrypted now.", file_path));
+			// A failed save keeps the old file and the values; `dirty` tries it again after the next change and on quit.
+			dirty = true;
+			save();
+		}
 		return OK;
 	}
 	entries.clear();
@@ -216,7 +239,7 @@ Error UserValuesServer::_load_file() {
 
 Ref<FileAccess> UserValuesServer::_open_file(const String &p_path, FileAccess::ModeFlags p_mode, Error &r_error) const {
 	const String key = _get_encryption_key();
-	if (key.is_empty()) {
+	if (key.is_empty() || (p_mode == FileAccess::READ && _is_allowed_unencrypted(p_path))) {
 		return FileAccess::open(p_path, p_mode, &r_error);
 	}
 	Ref<FileAccess> file = FileAccess::open_encrypted_pass(p_path, p_mode, key);
@@ -505,6 +528,7 @@ UserValuesServer::UserValuesServer() {
 	}
 	GLOBAL_DEF(PropertyInfo(Variant::INT, SETTING_MAX_SIZE_KB, PROPERTY_HINT_RANGE, "1,65536,1,or_greater,suffix:KB"), DEFAULT_MAX_SIZE_KB);
 	GLOBAL_DEF(PropertyInfo(Variant::STRING, SETTING_ENCRYPTION_KEY, PROPERTY_HINT_PASSWORD), "");
+	GLOBAL_DEF(SETTING_ALLOW_UNENCRYPTED_FILE, DEFAULT_ALLOW_UNENCRYPTED_FILE);
 }
 
 UserValuesServer::~UserValuesServer() {
