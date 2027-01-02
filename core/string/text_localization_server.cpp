@@ -85,11 +85,12 @@ void TextLocalizationServer::_resolve(Data *p_data, const Data *p_previous, cons
 		text_data->texts.resize(table->keys.size());
 	}
 	text_data->names.resize(table->keys.size());
+	const LocalVector<LocalVector<uint32_t>> channel_rows = table->list_channel_rows(p_dirty);
 	for (uint32_t channel = 0; channel < table->channels.size(); channel++) {
 		if (p_dirty && !(*p_dirty)[channel]) {
 			continue;
 		}
-		const LocalVector<uint32_t> &rows = table->channel_rows[channel];
+		const LocalVector<uint32_t> &rows = channel_rows[channel];
 		if (p_previous) {
 			for (const uint32_t row : rows) {
 				text_data->texts[row] = String();
@@ -161,7 +162,7 @@ bool TextLocalizationServer::is_adapter(const Ref<Translation> &p_translation) c
 
 int TextLocalizationServer::_find_channel_row(const TextData *p_data, const StringName &p_key, const StringName &p_context, const StringName &p_channel) {
 	const int row = p_data->keys->find(p_key, p_context);
-	return row >= 0 && p_data->keys->channels[p_data->keys->row_channels[row]] == p_channel ? row : -1;
+	return row >= 0 && p_data->keys->channels[p_data->keys->get_channel(row)] == p_channel ? row : -1;
 }
 
 String TextLocalizationServer::_get_text(const TextData *p_data, uint32_t p_row, int p_count) const {
@@ -188,7 +189,7 @@ String TextLocalizationServer::_finish(const TextData *p_data, int p_row, const 
 			}
 		}
 		if (first) {
-			const String locale = p_row < 0 ? TranslationServer::get_singleton()->get_locale_for(SNAME("interface")) : p_data->channels[p_data->keys->row_channels[p_row]].locale;
+			const String locale = p_row < 0 ? TranslationServer::get_singleton()->get_locale_for(SNAME("interface")) : p_data->channels[p_data->keys->get_channel(p_row)].locale;
 			const_cast<TextLocalizationServer *>(this)->_emit_on_main_thread(SNAME("key_missing"), p_key, locale);
 		}
 #endif
@@ -227,7 +228,7 @@ String TextLocalizationServer::translate_for_locale(const String &p_locale, cons
 	const TextData *text_data = _get_text_data();
 	const int row = text_data->keys->find(p_key, p_context);
 	const PackedStringArray chain = get_locale_chain(p_locale);
-	if (row >= 0 && !chain.is_empty() && chain[0] == text_data->channels[text_data->keys->row_channels[row]].locale) {
+	if (row >= 0 && !chain.is_empty() && chain[0] == text_data->channels[text_data->keys->get_channel(row)].locale) {
 		return translate(p_key, p_context, p_count, p_args);
 	}
 	String text;
@@ -291,7 +292,7 @@ PackedStringArray TextLocalizationServer::get_missing_keys(const String &p_local
 	PackedStringArray missing;
 	String text;
 	for (uint32_t row = 0; row < table->keys.size(); row++) {
-		if (_read_row(table, chains[table->row_channels[row]], row, text) < 0) {
+		if (_read_row(table, chains[table->get_channel(row)], row, text) < 0) {
 			missing.push_back(table->keys[row].key);
 		}
 	}
@@ -328,8 +329,8 @@ void TextLocalizationServer::get_message_list(List<StringName> *r_messages, cons
 	if (channel < 0) {
 		return;
 	}
-	for (const uint32_t row : text_data->keys->channel_rows[channel]) {
-		if (!text_data->texts[row].is_empty()) {
+	for (uint32_t row = 0; row < text_data->keys->keys.size(); row++) {
+		if (text_data->keys->get_channel(row) == channel && !text_data->texts[row].is_empty()) {
 			r_messages->push_back(text_data->keys->keys[row].key);
 		}
 	}

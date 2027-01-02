@@ -41,6 +41,8 @@
 #include "core/templates/local_vector.h"
 #include "core/variant/typed_array.h"
 
+#include <atomic>
+
 class FileAccess;
 class PluralRules;
 class Translation;
@@ -71,7 +73,9 @@ private:
 	};
 
 	StringColumn ids; // "key" or "context\x04key" per row.
-	LocalVector<uint32_t> index; // Open addressing: row + 1 per slot, 0 = empty.
+	// Built by the first _find_row() on any thread: a game that only shows texts never needs it.
+	mutable LocalVector<uint32_t> index; // Open addressing: row + 1 per slot, 0 = empty.
+	mutable std::atomic<bool> index_built{ false };
 	LocalVector<LocaleColumn *> columns;
 	HashMap<uint32_t, String> row_extras; // Sparse: plural key (text) or expected type (resource) per row.
 	LocalVector<NoteColumn> note_columns; // Never in `.lcat`.
@@ -83,8 +87,10 @@ private:
 	mutable Mutex load_mutex;
 
 	static CharString _make_id(const StringName &p_key, const StringName &p_context);
-	void _index_insert(uint32_t p_row);
-	void _rebuild_index();
+	void _index_insert(uint32_t p_row) const;
+	void _rebuild_index() const;
+	// The rows changed, or a load from text is done: the next _find_row() builds the index again.
+	void _drop_index();
 	int _find_row(const CharString &p_id) const;
 	Error _load_column(uint32_t p_column) const;
 	// Loads every column and drops the link to the file (rows change).
