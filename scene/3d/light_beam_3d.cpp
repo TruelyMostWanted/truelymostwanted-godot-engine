@@ -58,9 +58,13 @@ const char *const LightBeam3D::uniform_names[UNIFORM_MAX] = {
 	"density",
 	"length",
 	"start_radius",
-	"edge_softness",
-	"falloff",
 	"pattern_strength",
+	"length_falloff",
+	"length_falloff_curve",
+	"length_color_gradient",
+	"radial_falloff",
+	"radial_falloff_curve",
+	"radial_color_gradient",
 	"dust_amount",
 	"dust_scale",
 	"dust_velocity",
@@ -72,6 +76,9 @@ const char *const LightBeam3D::uniform_names[UNIFORM_MAX] = {
 	"use_pattern",
 	"light_fade",
 	"dust_noise",
+	"length_shape",
+	"radial_shape",
+	"radius_offset",
 };
 
 // A number that is not finite counts as the lowest one.
@@ -79,15 +86,46 @@ static float _light_beam_limit(float p_value, float p_min, float p_max = FLT_MAX
 	return Math::is_finite(p_value) ? CLAMP(p_value, p_min, p_max) : p_min;
 }
 
+// The same light in a wider beam is weaker. This makes it less steep close to the lamp.
+static constexpr float LIGHT_BEAM_RADIUS_OFFSET = 0.35;
+
+// Draws one value per pixel, from 0 to 1. The texture stays the same one, so the material needs no new one.
+template <typename F>
+static void _light_beam_draw_line(Ref<ImageTexture> &r_texture, Image::Format p_format, bool p_mipmaps, F p_get_color) {
+	constexpr int SIZE = 256; // As in the shader.
+	constexpr float HALF_MAX = 65504.0;
+	Ref<Image> image = Image::create_empty(SIZE, 1, false, p_format);
+	for (int i = 0; i < SIZE; i++) {
+		const Color color = p_get_color((i + 0.5f) / SIZE);
+		image->set_pixel(i, 0, Color(_light_beam_limit(color.r, 0.0, HALF_MAX), _light_beam_limit(color.g, 0.0, HALF_MAX), _light_beam_limit(color.b, 0.0, HALF_MAX), _light_beam_limit(color.a, 0.0, HALF_MAX)));
+	}
+	if (p_mipmaps) {
+		image->generate_mipmaps();
+	}
+	if (r_texture.is_null()) {
+		r_texture = ImageTexture::create_from_image(image);
+	} else {
+		r_texture->update(image);
+	}
+}
+
 static RID _light_beam_get_rid(const Ref<Material> &p_material) {
 	return p_material.is_valid() ? p_material->get_rid() : RID();
 }
 
+static Variant _light_beam_get_texture(const Ref<Texture2D> &p_texture) {
+	const RID texture = p_texture.is_valid() ? p_texture->get_rid() : RID();
+	return texture.is_valid() ? Variant(texture) : Variant();
+}
+
 void LightBeam3D::init_shaders() {
-	for (int i = 0; i < 2; i++) {
+	for (int i = 0; i < 4; i++) {
 		String code = "shader_type spatial;\n";
-		if (i == 1) {
+		if (i & 1) {
 			code += "#define USE_DUST\n";
+		}
+		if (i & 2) {
+			code += "#define USE_SHAPE\n";
 		}
 		code += R"(
 // Only the far side of the shape is drawn, so the camera can stand inside. The shape only says which pixels may see the
@@ -98,8 +136,6 @@ uniform vec3 light_color = vec3(1.0); // Linear, times the energy.
 uniform sampler2D light_projector : source_color, hint_default_white, repeat_disable, filter_linear_mipmap;
 uniform float density = 0.3;
 uniform float start_radius = 0.05;
-uniform float edge_softness = 0.5;
-uniform float falloff = 1.0;
 uniform float pattern_strength = 1.0;
 uniform float camera_fade_distance = 0.5;
 uniform float wall_fade_distance = 0.5;
@@ -109,6 +145,16 @@ uniform float beam_length = 5.0;
 uniform float beam_slope = 0.5; // How much the radius grows per meter.
 uniform bool use_pattern = false;
 uniform vec2 light_fade = vec2(-1.0, 0.0); // Where the lamp starts to fade out, and over how many meters. Negative: never.
+
+#ifdef USE_SHAPE
+// Strength and color along the beam and from its middle to its side: from curves, gradients and numbers.
+uniform sampler2D length_shape : hint_default_white, repeat_disable, filter_linear_mipmap;
+uniform sampler2D radial_shape : hint_default_white, repeat_disable, filter_linear_mipmap;
+uniform float radius_offset = 0.35;
+#else
+uniform float length_falloff = 1.0;
+uniform float radial_falloff = 0.5;
+#endif
 
 #ifdef USE_DUST
 uniform float dust_amount = 0.0;
@@ -121,7 +167,11 @@ uniform sampler2D depth_texture : hint_depth_texture, repeat_disable, filter_nea
 
 const float BRIGHTNESS = 0.2;
 const float PATTERN_BRIGHTNESS = 1.9; // The dark parts of a pattern take light away.
-const int EVEN_STEPS = 8; // Without a pattern the light changes slowly, so these are enough.
+const int EVEN_STEPS = 8; // With numbers only the light changes slowly, so these are enough.
+// A pattern changes fast, so it is read more often than the rest: this often per step where the view crosses all of it.
+const float PATTERN_READS = 10.0;
+const float MIN_PATTERN_READS = 64.0; // In all steps together: with fewer, Low shows each of them.
+const float INSIDE_PATTERN_READS = 2.5; // Times as many when the camera stands inside, as the pattern is large on the screen then.
 
 // The space of the lamp, in meters: the lamp at zero, the beam along -Z.
 varying flat vec3 camera_position;
@@ -176,6 +226,23 @@ vec2 get_part_inside(vec3 origin, vec3 ray) {
 	return inside;
 }
 
+// Where a point lies in the beam. x: 0 at the lamp, 1 at the end. y: 0 in the middle, 1 at the side. z: the radius there.
+vec3 get_place(vec3 point) {
+	float along = -point.z;
+	float radius = max(start_radius + along * beam_slope, 0.0001);
+	float across = length(point.xy) / radius;
+	float slope = across * beam_slope; // The light goes straight from the lamp to this point.
+	return vec3(along * sqrt(1.0 + slope * slope) / beam_length, across, radius);
+}
+
+#ifdef USE_SHAPE
+// The average of a part. So a steep curve shows no steps, and a narrow one is not missed.
+vec3 read_shape(sampler2D shape, float from, float to) {
+	float lod = log2(max((to - from) * 128.0, 1.0)); // 256 pixels, each half as wide as the part.
+	return textureLod(shape, vec2(0.5 * (from + to), 0.5), lod).rgb;
+}
+#endif
+
 #ifdef USE_DUST
 float get_noise(vec3 point) {
 	vec3 cell = floor(point);
@@ -226,36 +293,60 @@ void fragment() {
 
 	vec3 sum = vec3(0.0);
 	if (inside.y > inside.x) {
-		int steps = use_pattern ? (4 << quality) : EVEN_STEPS;
-		float step_length = (inside.y - inside.x) / float(steps);
-		float offset = 0.5;
-#ifdef USE_DUST
-		bool is_even = false;
+#ifdef USE_SHAPE
+		int steps = 4 << quality;
+		vec3 from = get_place(origin + ray * inside.x);
 #else
-		bool is_even = !use_pattern;
+		int steps = use_pattern ? (4 << quality) : EVEN_STEPS;
 #endif
-		if (!is_even) {
-			// Each pixel starts a little later than its neighbor. That hides the steps.
-			offset = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
+		float step_length = (inside.y - inside.x) / float(steps);
+
+		// The place in the pattern times the width of the beam, and that width. Both grow evenly along the view.
+		vec3 pattern_place = vec3(0.0);
+		vec3 pattern_move = vec3(0.0);
+		int reads = 0;
+		float read_size = 0.0; // How far two of them lie apart, in meters.
+		float pattern_size = 0.0;
+		float pixel_size = 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y); // At a distance of 1 m.
+		if (use_pattern) {
+			vec3 lamp_place = vec3(origin.x, -origin.y, 2.0 * (start_radius - origin.z * beam_slope));
+			vec3 lamp_move = vec3(ray.x, -ray.y, -2.0 * ray.z * beam_slope);
+			vec3 first = lamp_place + lamp_move * inside.x;
+			vec3 last = lamp_place + lamp_move * inside.y;
+			float way = distance(first.xy / max(first.z, 0.0001), last.xy / max(last.z, 0.0001)); // 1 is the whole pattern.
+			float full_reads = max(PATTERN_READS, MIN_PATTERN_READS / float(steps));
+			if (inside.x <= -camera_to_origin) {
+				full_reads *= INSIDE_PATTERN_READS;
+			}
+			reads = int(ceil(clamp(way, 0.1, 1.0) * full_reads));
+			pattern_move = lamp_move * step_length / float(reads);
+			read_size = step_length * length(ray.xy) / float(reads);
+			pattern_size = float(textureSize(light_projector, 0).y);
+			// The same places in every pixel, so nothing can flicker between neighbors. The reads are close enough to hide them.
+			pattern_place = first + pattern_move * 0.5;
 		}
 
-		float pattern_size = float(textureSize(light_projector, 0).y);
-		float pixel_size = 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y); // At a distance of 1 m.
-		float side_step = 0.4 * step_length * length(ray.xy);
-
 		for (int i = 0; i < steps; i++) {
-			float at = inside.x + (float(i) + offset) * step_length;
+			float at = inside.x + (float(i) + 0.5) * step_length;
 			vec3 point = origin + ray * at;
-			float along = -point.z;
-			float radius = max(start_radius + along * beam_slope, 0.0001);
-			float across = length(point.xy) / radius; // 0 in the middle, 1 at the side.
-			// The light goes straight from the lamp to this point.
-			float slope = across * beam_slope;
-			float rest = 1.0 - along * sqrt(1.0 + slope * slope) / beam_length;
+			vec3 place = get_place(point);
 
-			float strength = 1.0 - smoothstep(0.98 - 0.95 * edge_softness, 1.0, across);
-			strength *= pow(max(rest, 0.0001), falloff) * clamp(rest * 10.0, 0.0, 1.0);
-			strength /= radius + 0.35; // The same light in a wider beam.
+#ifdef USE_SHAPE
+			vec3 to = get_place(origin + ray * (inside.x + float(i + 1) * step_length));
+			vec3 low = min(min(from, to), place);
+			vec3 high = max(max(from, to), place);
+			vec3 color = read_shape(length_shape, low.x, high.x) * read_shape(radial_shape, low.y, high.y);
+			// The same light in a wider beam: 1 / radius, the exact average of this step. Close to the lamp it is steep.
+			float middle = 0.5 * (from.z + to.z) + radius_offset;
+			float growth = to.z - from.z;
+			float strength = abs(growth) < 0.01 * middle ? 1.0 / middle : log((to.z + radius_offset) / (from.z + radius_offset)) / growth;
+			from = to;
+#else
+			float rest = 1.0 - place.x;
+			float strength = 1.0 - smoothstep(0.98 - 0.95 * radial_falloff, 1.0, place.y);
+			strength *= pow(max(rest, 0.0001), length_falloff) * clamp(rest * 10.0, 0.0, 1.0);
+			strength /= place.z + 0.35; // The same light in a wider beam.
+#endif
 			strength *= clamp((at + camera_to_origin) / max(camera_fade_distance, 0.0001), 0.0, 1.0);
 			strength *= clamp((wall_distance - at) / max(wall_fade_distance, 0.0001), 0.0, 1.0);
 
@@ -269,16 +360,20 @@ void fragment() {
 
 			vec3 pattern = vec3(1.0);
 			if (use_pattern) {
-				float width = 2.0 * radius;
-				// As blurred as a pixel is wide, or as a part of a step: fewer steps give a softer pattern, no grain.
+				// As blurred as a pixel is wide, or as half of the way to the next read. Needs a texture with mipmaps.
 				float pixel = pixel_size * (is_orthogonal ? 1.0 : at + camera_to_origin);
-				float lod = log2(max(pattern_size * max(pixel, side_step) / width, 1.0));
-				vec4 texel = textureLod(light_projector, vec2(0.5 + point.x / width, 0.5 - point.y / width), lod);
-				if (OUTPUT_IS_SRGB) {
-					texel.rgb = to_linear(texel.rgb);
+				float lod = log2(max(pattern_size * max(pixel, 0.5 * read_size) / (2.0 * place.z), 1.0));
+				vec3 light = vec3(0.0);
+				for (int j = 0; j < reads; j++) {
+					vec4 texel = textureLod(light_projector, pattern_place.xy / max(pattern_place.z, 0.0001) + 0.5, lod);
+					light += (OUTPUT_IS_SRGB ? to_linear(texel.rgb) : texel.rgb) * texel.a;
+					pattern_place += pattern_move;
 				}
-				pattern = mix(vec3(1.0), PATTERN_BRIGHTNESS * texel.rgb * texel.a, pattern_strength);
+				pattern = mix(vec3(1.0), PATTERN_BRIGHTNESS * light / float(reads), pattern_strength);
 			}
+#ifdef USE_SHAPE
+			pattern *= color;
+#endif
 			sum += pattern * strength;
 		}
 		sum *= step_length;
@@ -534,8 +629,7 @@ Variant LightBeam3D::_get_uniform(Uniform p_uniform, const Shape &p_shape) const
 			return light->get_param(Light3D::PARAM_RANGE);
 		case UNIFORM_LIGHT_PROJECTOR: {
 			const Ref<Texture2D> projector = light->get_projector();
-			const RID texture = projector.is_valid() ? projector->get_rid() : RID();
-			return texture.is_valid() ? Variant(texture) : Variant();
+			return _light_beam_get_texture(projector);
 		}
 		case UNIFORM_DENSITY:
 			return _light_beam_limit(density, 0.0);
@@ -543,12 +637,20 @@ Variant LightBeam3D::_get_uniform(Uniform p_uniform, const Shape &p_shape) const
 			return _light_beam_limit(length, 0.0, light->get_param(Light3D::PARAM_RANGE));
 		case UNIFORM_START_RADIUS:
 			return p_shape.start_radius;
-		case UNIFORM_EDGE_SOFTNESS:
-			return _light_beam_limit(edge_softness, 0.0, 1.0);
-		case UNIFORM_FALLOFF:
-			return _light_beam_limit(falloff, 0.0, 8.0);
 		case UNIFORM_PATTERN_STRENGTH:
 			return _light_beam_limit(pattern_strength, 0.0, 1.0);
+		case UNIFORM_LENGTH_FALLOFF:
+			return falloffs[DIRECTION_LENGTH].has_curve() ? 0.0f : _get_falloff_value(DIRECTION_LENGTH);
+		case UNIFORM_LENGTH_FALLOFF_CURVE:
+			return _light_beam_get_texture(falloffs[DIRECTION_LENGTH].curve_texture);
+		case UNIFORM_LENGTH_COLOR_GRADIENT:
+			return _light_beam_get_texture(falloffs[DIRECTION_LENGTH].gradient_texture);
+		case UNIFORM_RADIAL_FALLOFF:
+			return falloffs[DIRECTION_RADIAL].has_curve() ? 0.0f : _get_falloff_value(DIRECTION_RADIAL);
+		case UNIFORM_RADIAL_FALLOFF_CURVE:
+			return _light_beam_get_texture(falloffs[DIRECTION_RADIAL].curve_texture);
+		case UNIFORM_RADIAL_COLOR_GRADIENT:
+			return _light_beam_get_texture(falloffs[DIRECTION_RADIAL].gradient_texture);
 		case UNIFORM_DUST_AMOUNT:
 			return _light_beam_limit(dust_amount, 0.0, 1.0);
 		case UNIFORM_DUST_SCALE:
@@ -571,6 +673,12 @@ Variant LightBeam3D::_get_uniform(Uniform p_uniform, const Shape &p_shape) const
 			return light->is_distance_fade_enabled() ? Vector2(MAX(light->get_distance_fade_begin(), (real_t)0.0), light->get_distance_fade_length()) : Vector2(-1, 0);
 		case UNIFORM_DUST_NOISE:
 			return dust_amount > 0.0f ? Variant(_get_dust_noise()->get_rid()) : Variant();
+		case UNIFORM_LENGTH_SHAPE:
+			return _light_beam_get_texture(falloffs[DIRECTION_LENGTH].shape);
+		case UNIFORM_RADIAL_SHAPE:
+			return _light_beam_get_texture(falloffs[DIRECTION_RADIAL].shape);
+		case UNIFORM_RADIUS_OFFSET:
+			return falloffs[DIRECTION_LENGTH].has_curve() ? 0.0f : LIGHT_BEAM_RADIUS_OFFSET; // With a curve, one sees what is drawn.
 		case UNIFORM_MAX:
 			break;
 	}
@@ -606,6 +714,101 @@ void LightBeam3D::light_moved() {
 void LightBeam3D::fti_update_servers_xform() {
 	if (light) {
 		RS::get_singleton()->instance_set_transform(get_instance(), light->get_global_transform_interpolated().orthonormalized());
+	}
+}
+
+float LightBeam3D::_get_falloff_value(Direction p_direction) const {
+	return _light_beam_limit(falloffs[p_direction].value, 0.0, p_direction == DIRECTION_LENGTH ? 8.0 : 1.0);
+}
+
+// For the shader of the node. The numbers give the same as in the shader without curves and gradients.
+float LightBeam3D::_get_falloff_strength(Direction p_direction, float p_place) const {
+	const Falloff &falloff = falloffs[p_direction];
+	if (falloff.has_curve()) {
+		// A curve can end above 0. Then the last bit takes the hardness out of the edge.
+		return _light_beam_limit(falloff.curve->sample(p_place), 0.0) * (1.0 - Math::smoothstep(0.98f, 1.0f, p_place));
+	}
+	const float value = _get_falloff_value(p_direction);
+	if (p_direction == DIRECTION_LENGTH) {
+		const float rest = 1.0 - p_place;
+		return Math::pow(rest, value) * MIN(rest * 10.0f, 1.0f);
+	}
+	return 1.0 - Math::smoothstep(0.98f - 0.95f * value, 1.0f, p_place);
+}
+
+bool LightBeam3D::_has_shape() const {
+	for (const Falloff &falloff : falloffs) {
+		if (falloff.has_curve() || falloff.has_gradient()) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void LightBeam3D::_falloff_changed() {
+	are_falloffs_drawn = false;
+	bool is_list_changed = false;
+	for (Falloff &falloff : falloffs) {
+		if (falloff.is_value_replaced != falloff.has_curve()) {
+			falloff.is_value_replaced = !falloff.is_value_replaced;
+			is_list_changed = true;
+		}
+	}
+	if (is_list_changed) {
+		notify_property_list_changed(); // The value gets gray, or can be changed again.
+	}
+	_queue_update();
+}
+
+template <typename T>
+void LightBeam3D::_set_falloff_field(Ref<T> &r_field, const Ref<T> &p_field) {
+	if (r_field == p_field) {
+		return;
+	}
+	// Counted, because both directions can have the same one.
+	const Callable changed = callable_mp(this, &LightBeam3D::_falloff_changed);
+	if (r_field.is_valid()) {
+		r_field->disconnect_changed(changed);
+	}
+	r_field = p_field;
+	if (r_field.is_valid()) {
+		r_field->connect_changed(changed, CONNECT_REFERENCE_COUNTED);
+	}
+	_falloff_changed();
+}
+
+void LightBeam3D::_update_falloffs(bool p_is_own) {
+	if (are_falloffs_drawn) {
+		return;
+	}
+	are_falloffs_drawn = true;
+
+	const bool has_shape = _has_shape();
+	for (int i = 0; i < DIRECTION_MAX; i++) {
+		Falloff &falloff = falloffs[i];
+		if (!p_is_own && has_shape) {
+			_light_beam_draw_line(falloff.shape, Image::FORMAT_RGBAH, true, [&](float p_place) {
+				const float strength = _get_falloff_strength(Direction(i), p_place);
+				const Color color = falloff.has_gradient() ? falloff.gradient->get_color_at_offset(p_place).srgb_to_linear() : Color(1, 1, 1);
+				return Color(color.r, color.g, color.b) * (strength * color.a);
+			});
+		} else {
+			falloff.shape.unref();
+		}
+		if (p_is_own && falloff.has_curve()) {
+			_light_beam_draw_line(falloff.curve_texture, Image::FORMAT_RH, false, [&](float p_place) {
+				return Color(falloff.curve->sample(p_place), 0, 0);
+			});
+		} else {
+			falloff.curve_texture.unref();
+		}
+		if (p_is_own && falloff.has_gradient()) {
+			_light_beam_draw_line(falloff.gradient_texture, Image::FORMAT_RGBAH, false, [&](float p_place) {
+				return falloff.gradient->get_color_at_offset(p_place).srgb_to_linear();
+			});
+		} else {
+			falloff.gradient_texture.unref();
+		}
 	}
 }
 
@@ -661,11 +864,12 @@ void LightBeam3D::_update_mesh(const Shape &p_shape) {
 
 void LightBeam3D::_update_material(const Shape &p_shape) {
 	const bool is_own = own_look && own_look->shader.is_valid(); // Without a shader the normal look stays.
-	const RID shader = is_own ? own_look->shader->get_rid() : shaders[dust_amount > 0.0f]->get_rid();
+	const RID shader = is_own ? own_look->shader->get_rid() : shaders[(dust_amount > 0.0f ? 1 : 0) + (_has_shape() ? 2 : 0)]->get_rid();
 
 	if (drawn_material.is_null() || shader != drawn_shader) {
 		const RID old_material = drawn_material;
 		drawn_shader = shader;
+		are_falloffs_drawn = false; // An own shader gets other textures.
 		drawn_material = RS::get_singleton()->material_create();
 		RS::get_singleton()->material_set_shader(drawn_material, shader);
 		if (is_own) {
@@ -686,6 +890,7 @@ void LightBeam3D::_update_material(const Shape &p_shape) {
 		}
 	}
 
+	_update_falloffs(is_own);
 	for (int i = 0; i < (is_own ? UNIFORM_PUBLIC_MAX : UNIFORM_MAX); i++) {
 		const Variant value = _get_uniform(Uniform(i), p_shape);
 		if (value.get_type() != drawn_uniforms[i].get_type() || value != drawn_uniforms[i]) {
@@ -780,24 +985,6 @@ float LightBeam3D::get_start_radius() const {
 	return start_radius;
 }
 
-void LightBeam3D::set_edge_softness(float p_softness) {
-	edge_softness = p_softness;
-	_queue_update();
-}
-
-float LightBeam3D::get_edge_softness() const {
-	return edge_softness;
-}
-
-void LightBeam3D::set_falloff(float p_falloff) {
-	falloff = p_falloff;
-	_queue_update();
-}
-
-float LightBeam3D::get_falloff() const {
-	return falloff;
-}
-
 void LightBeam3D::set_pattern_strength(float p_strength) {
 	pattern_strength = p_strength;
 	_queue_update();
@@ -805,6 +992,56 @@ void LightBeam3D::set_pattern_strength(float p_strength) {
 
 float LightBeam3D::get_pattern_strength() const {
 	return pattern_strength;
+}
+
+void LightBeam3D::set_length_falloff(float p_falloff) {
+	falloffs[DIRECTION_LENGTH].value = p_falloff;
+	_falloff_changed();
+}
+
+float LightBeam3D::get_length_falloff() const {
+	return falloffs[DIRECTION_LENGTH].value;
+}
+
+void LightBeam3D::set_length_falloff_curve(const Ref<Curve> &p_curve) {
+	_set_falloff_field(falloffs[DIRECTION_LENGTH].curve, p_curve);
+}
+
+Ref<Curve> LightBeam3D::get_length_falloff_curve() const {
+	return falloffs[DIRECTION_LENGTH].curve;
+}
+
+void LightBeam3D::set_length_color_gradient(const Ref<Gradient> &p_gradient) {
+	_set_falloff_field(falloffs[DIRECTION_LENGTH].gradient, p_gradient);
+}
+
+Ref<Gradient> LightBeam3D::get_length_color_gradient() const {
+	return falloffs[DIRECTION_LENGTH].gradient;
+}
+
+void LightBeam3D::set_radial_falloff(float p_falloff) {
+	falloffs[DIRECTION_RADIAL].value = p_falloff;
+	_falloff_changed();
+}
+
+float LightBeam3D::get_radial_falloff() const {
+	return falloffs[DIRECTION_RADIAL].value;
+}
+
+void LightBeam3D::set_radial_falloff_curve(const Ref<Curve> &p_curve) {
+	_set_falloff_field(falloffs[DIRECTION_RADIAL].curve, p_curve);
+}
+
+Ref<Curve> LightBeam3D::get_radial_falloff_curve() const {
+	return falloffs[DIRECTION_RADIAL].curve;
+}
+
+void LightBeam3D::set_radial_color_gradient(const Ref<Gradient> &p_gradient) {
+	_set_falloff_field(falloffs[DIRECTION_RADIAL].gradient, p_gradient);
+}
+
+Ref<Gradient> LightBeam3D::get_radial_color_gradient() const {
+	return falloffs[DIRECTION_RADIAL].gradient;
 }
 
 void LightBeam3D::set_dust_amount(float p_amount) {
@@ -901,6 +1138,12 @@ PackedStringArray LightBeam3D::get_configuration_warnings() const {
 	return warnings;
 }
 
+void LightBeam3D::_validate_property(PropertyInfo &p_property) const {
+	if ((p_property.name == "length_falloff" && falloffs[DIRECTION_LENGTH].has_curve()) || (p_property.name == "radial_falloff" && falloffs[DIRECTION_RADIAL].has_curve())) {
+		p_property.usage |= PROPERTY_USAGE_READ_ONLY; // The curve takes its place. It is kept and counts again without the curve.
+	}
+}
+
 void LightBeam3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_density", "density"), &LightBeam3D::set_density);
 	ClassDB::bind_method(D_METHOD("get_density"), &LightBeam3D::get_density);
@@ -911,14 +1154,26 @@ void LightBeam3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_start_radius", "radius"), &LightBeam3D::set_start_radius);
 	ClassDB::bind_method(D_METHOD("get_start_radius"), &LightBeam3D::get_start_radius);
 
-	ClassDB::bind_method(D_METHOD("set_edge_softness", "softness"), &LightBeam3D::set_edge_softness);
-	ClassDB::bind_method(D_METHOD("get_edge_softness"), &LightBeam3D::get_edge_softness);
-
-	ClassDB::bind_method(D_METHOD("set_falloff", "falloff"), &LightBeam3D::set_falloff);
-	ClassDB::bind_method(D_METHOD("get_falloff"), &LightBeam3D::get_falloff);
-
 	ClassDB::bind_method(D_METHOD("set_pattern_strength", "strength"), &LightBeam3D::set_pattern_strength);
 	ClassDB::bind_method(D_METHOD("get_pattern_strength"), &LightBeam3D::get_pattern_strength);
+
+	ClassDB::bind_method(D_METHOD("set_length_falloff", "falloff"), &LightBeam3D::set_length_falloff);
+	ClassDB::bind_method(D_METHOD("get_length_falloff"), &LightBeam3D::get_length_falloff);
+
+	ClassDB::bind_method(D_METHOD("set_length_falloff_curve", "curve"), &LightBeam3D::set_length_falloff_curve);
+	ClassDB::bind_method(D_METHOD("get_length_falloff_curve"), &LightBeam3D::get_length_falloff_curve);
+
+	ClassDB::bind_method(D_METHOD("set_length_color_gradient", "gradient"), &LightBeam3D::set_length_color_gradient);
+	ClassDB::bind_method(D_METHOD("get_length_color_gradient"), &LightBeam3D::get_length_color_gradient);
+
+	ClassDB::bind_method(D_METHOD("set_radial_falloff", "falloff"), &LightBeam3D::set_radial_falloff);
+	ClassDB::bind_method(D_METHOD("get_radial_falloff"), &LightBeam3D::get_radial_falloff);
+
+	ClassDB::bind_method(D_METHOD("set_radial_falloff_curve", "curve"), &LightBeam3D::set_radial_falloff_curve);
+	ClassDB::bind_method(D_METHOD("get_radial_falloff_curve"), &LightBeam3D::get_radial_falloff_curve);
+
+	ClassDB::bind_method(D_METHOD("set_radial_color_gradient", "gradient"), &LightBeam3D::set_radial_color_gradient);
+	ClassDB::bind_method(D_METHOD("get_radial_color_gradient"), &LightBeam3D::get_radial_color_gradient);
 
 	ClassDB::bind_method(D_METHOD("set_dust_amount", "amount"), &LightBeam3D::set_dust_amount);
 	ClassDB::bind_method(D_METHOD("get_dust_amount"), &LightBeam3D::get_dust_amount);
@@ -944,9 +1199,15 @@ void LightBeam3D::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "density", PROPERTY_HINT_RANGE, "0,1,0.01,or_greater"), "set_density", "get_density");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "length", PROPERTY_HINT_RANGE, "0,100,0.01,or_greater,suffix:m"), "set_length", "get_length");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "start_radius", PROPERTY_HINT_RANGE, "0,1,0.001,or_greater,suffix:m"), "set_start_radius", "get_start_radius");
-	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "edge_softness", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_edge_softness", "get_edge_softness");
-	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "falloff", PROPERTY_HINT_RANGE, "0,8,0.01"), "set_falloff", "get_falloff");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "pattern_strength", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_pattern_strength", "get_pattern_strength");
+
+	ADD_GROUP("Falloff", "");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "length_falloff", PROPERTY_HINT_RANGE, "0,8,0.01"), "set_length_falloff", "get_length_falloff");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "length_falloff_curve", PROPERTY_HINT_RESOURCE_TYPE, Curve::get_class_static()), "set_length_falloff_curve", "get_length_falloff_curve");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "length_color_gradient", PROPERTY_HINT_RESOURCE_TYPE, Gradient::get_class_static()), "set_length_color_gradient", "get_length_color_gradient");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "radial_falloff", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_radial_falloff", "get_radial_falloff");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "radial_falloff_curve", PROPERTY_HINT_RESOURCE_TYPE, Curve::get_class_static()), "set_radial_falloff_curve", "get_radial_falloff_curve");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "radial_color_gradient", PROPERTY_HINT_RESOURCE_TYPE, Gradient::get_class_static()), "set_radial_color_gradient", "get_radial_color_gradient");
 
 	ADD_GROUP("Dust", "");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "dust_amount", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_dust_amount", "get_dust_amount");
@@ -967,6 +1228,8 @@ void LightBeam3D::_bind_methods() {
 }
 
 LightBeam3D::LightBeam3D() {
+	falloffs[DIRECTION_LENGTH].value = 1.0;
+	falloffs[DIRECTION_RADIAL].value = 0.5;
 	set_instance_use_identity_transform(true); // Only the place of the lamp counts, see light_moved().
 	set_cast_shadows_setting(SHADOW_CASTING_SETTING_OFF);
 	set_gi_mode(GI_MODE_DISABLED);

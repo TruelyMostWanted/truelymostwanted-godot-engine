@@ -50,24 +50,30 @@
 		<member name="dust_velocity" type="Vector3" setter="set_dust_velocity" getter="get_dust_velocity" default="Vector3(0, 0.05, 0)">
 			How the dust drifts, in meters per second and in the directions of the world. By default, it rises slowly. The clouds jump when this value changes while the game runs.
 		</member>
-		<member name="edge_softness" type="float" setter="set_edge_softness" getter="get_edge_softness" default="0.5">
-			How soft the side of the beam is: [code]0[/code] is a hard edge, [code]1[/code] the softest.
-			A value outside this range is limited while drawing.
-		</member>
-		<member name="falloff" type="float" setter="set_falloff" getter="get_falloff" default="1.0">
-			How fast the beam gets weaker with the distance from the lamp, from [code]0[/code] to [code]8[/code]. A higher value is faster.
-			A value outside this range is limited while drawing.
-		</member>
 		<member name="gi_mode" type="int" setter="set_gi_mode" getter="get_gi_mode" overrides="GeometryInstance3D" enum="GeometryInstance3D.GIMode" default="0" />
 		<member name="length" type="float" setter="set_length" getter="get_length" default="0.0">
 			The length of the beam in meters. [code]0[/code] takes the range of the light ([member SpotLight3D.spot_range]). A shorter beam helps when it would shine through a pillar or into the next room.
 			A negative value is drawn as [code]0[/code]. A beam never gets longer than the range, but the value stays: a length of 30 counts again when the range grows.
+		</member>
+		<member name="length_color_gradient" type="Gradient" setter="set_length_color_gradient" getter="get_length_color_gradient">
+			The color on the way from the lamp (left) to the end of the beam (right). It is multiplied with the color of the light: white keeps it, black is no light. Its alpha makes the beam weaker. The wall keeps the color of the light.
+			A gradient without points counts as empty.
+		</member>
+		<member name="length_falloff" type="float" setter="set_length_falloff" getter="get_length_falloff" default="1.0">
+			How fast the beam gets weaker with the distance from the lamp, from [code]0[/code] to [code]8[/code]. A higher value is faster. Does not count while [member length_falloff_curve] is set, but is kept.
+			A value outside this range is limited while drawing.
+		</member>
+		<member name="length_falloff_curve" type="Curve" setter="set_length_falloff_curve" getter="get_length_falloff_curve">
+			The strength on the way from the lamp (left) to the end of the beam (right). It takes the place of [member length_falloff]. [code]1[/code] is full strength, [code]0[/code] is no light, and above [code]1[/code] is brighter. Where the curve is level, the beam looks equally bright from the side, although it gets wider.
+			It changes only the beam: the light and its pattern on the wall stay as they are. Let the curve go down to [code]0[/code] on the right for a soft end.
+			A value below [code]0[/code] counts as [code]0[/code]. A curve without points counts as empty.
 		</member>
 		<member name="material" type="ShaderMaterial" setter="set_material" getter="get_material">
 			An own look: the shader of this material replaces the one of the node. If [code]null[/code], or as long as the material has no shader, the node uses its own.
 			The shader is drawn on a closed shape around the whole beam. Its origin is at the lamp, the beam runs along -Z, and it has no scale. Use [code]render_mode cull_front, depth_test_disabled[/code], so that the camera can stand inside.
 			The shader gets these values as uniforms, without a script:
 			- From the beam, every other property of this class under its own name, inside its limits: [code skip-lint]density[/code], [code skip-lint]length[/code], [code skip-lint]quality[/code] and so on.
+			- The curves and gradients of this class, each as a [code]sampler2D[/code] to read from left to right. A curve stands in red. A gradient has linear colors, so leave out [code]source_color[/code]. With [code]hint_default_white[/code], an empty field changes nothing. While a curve is set, its number ([code skip-lint]length_falloff[/code] or [code skip-lint]radial_falloff[/code]) is [code]0[/code].
 			- From the light, [code]light_color[/code] (a linear [code]vec3[/code], with its energy and temperature), [code]spot_angle[/code], [code]spot_range[/code] and [code]light_projector[/code]. In the Compatibility rendering method, [code]ALBEDO[/code] is sRGB, so an own shader converts its linear result there, when [code]OUTPUT_IS_SRGB[/code] is [code]true[/code].
 			A uniform that the shader does not have is left out. The material itself is not changed, so several beams can share it. When one of its parameters changes, all of them follow.
 			[b]Note:[/b] An own look does not fade with the light ([member Light3D.distance_fade_enabled]). It goes out where the light is gone.
@@ -77,8 +83,20 @@
 			A value outside this range is limited while drawing.
 		</member>
 		<member name="quality" type="int" setter="set_quality" getter="get_quality" enum="LightBeam3D.PatternQuality" default="1">
-			How finely the pattern is drawn inside the beam. More steps are more work for the graphics card. Without a pattern, this changes nothing.
+			How finely the pattern, the curves and the gradients are drawn inside the beam. More steps are more work for the graphics card. Without a pattern, a curve and a gradient, this changes nothing.
 			An unknown number gives an error, and the old value stays.
+		</member>
+		<member name="radial_color_gradient" type="Gradient" setter="set_radial_color_gradient" getter="get_radial_color_gradient">
+			The color from the middle of the beam (left) to its side (right). It is multiplied with the color of the light and with [member length_color_gradient]: white keeps the color, black is no light. Its alpha makes the beam weaker.
+			A gradient without points counts as empty.
+		</member>
+		<member name="radial_falloff" type="float" setter="set_radial_falloff" getter="get_radial_falloff" default="0.5">
+			How soft the side of the beam is: [code]0[/code] is a hard edge, [code]1[/code] the softest. Does not count while [member radial_falloff_curve] is set, but is kept.
+			A value outside this range is limited while drawing.
+		</member>
+		<member name="radial_falloff_curve" type="Curve" setter="set_radial_falloff_curve" getter="get_radial_falloff_curve">
+			The strength from the middle of the beam (left) to its side (right). It takes the place of [member radial_falloff]. Let the curve go down to [code]0[/code] on the right for a soft side. A curve that falls quickly and then stays low gives a bright core.
+			A value below [code]0[/code] counts as [code]0[/code]. A curve without points counts as empty.
 		</member>
 		<member name="start_radius" type="float" setter="set_start_radius" getter="get_start_radius" default="0.05">
 			The radius of the lamp in meters, where the beam starts.

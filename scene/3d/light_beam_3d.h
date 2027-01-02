@@ -33,6 +33,8 @@
 #include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
 #include "scene/3d/visual_instance_3d.h"
+#include "scene/resources/curve.h"
+#include "scene/resources/gradient.h"
 #include "scene/resources/image_texture.h"
 #include "scene/resources/material.h"
 
@@ -60,9 +62,13 @@ private:
 		UNIFORM_DENSITY,
 		UNIFORM_LENGTH,
 		UNIFORM_START_RADIUS,
-		UNIFORM_EDGE_SOFTNESS,
-		UNIFORM_FALLOFF,
 		UNIFORM_PATTERN_STRENGTH,
+		UNIFORM_LENGTH_FALLOFF,
+		UNIFORM_LENGTH_FALLOFF_CURVE,
+		UNIFORM_LENGTH_COLOR_GRADIENT,
+		UNIFORM_RADIAL_FALLOFF,
+		UNIFORM_RADIAL_FALLOFF_CURVE,
+		UNIFORM_RADIAL_COLOR_GRADIENT,
 		UNIFORM_DUST_AMOUNT,
 		UNIFORM_DUST_SCALE,
 		UNIFORM_DUST_VELOCITY,
@@ -76,6 +82,9 @@ private:
 		UNIFORM_USE_PATTERN,
 		UNIFORM_LIGHT_FADE,
 		UNIFORM_DUST_NOISE,
+		UNIFORM_LENGTH_SHAPE,
+		UNIFORM_RADIAL_SHAPE,
+		UNIFORM_RADIUS_OFFSET,
 		UNIFORM_MAX,
 	};
 
@@ -92,20 +101,43 @@ private:
 		}
 	};
 
+	enum Direction {
+		DIRECTION_LENGTH, // From the lamp to the end.
+		DIRECTION_RADIAL, // From the middle to the side.
+		DIRECTION_MAX,
+	};
+
+	// The shape of the light in one direction.
+	struct Falloff {
+		float value = 0.0;
+		Ref<Curve> curve; // With points, it takes the place of the value.
+		Ref<Gradient> gradient;
+		bool is_value_replaced = false; // As the Inspector knows it.
+
+		// For the shader of the node: strength and color in one.
+		Ref<ImageTexture> shape;
+		// For an own shader: each on its own.
+		Ref<ImageTexture> curve_texture;
+		Ref<ImageTexture> gradient_texture;
+
+		// Without points, both count as empty.
+		bool has_curve() const { return curve.is_valid() && curve->get_point_count() > 0; }
+		bool has_gradient() const { return gradient.is_valid() && gradient->get_point_count() > 0; }
+	};
+
 	// What one own material looked like in the last frame. All beams with this material share it.
 	struct OwnLook;
 
 	static const char *const uniform_names[UNIFORM_MAX];
-	static inline Ref<Shader> shaders[2]; // Index: with dust. Only the one with dust uses TIME, so clear air needs no new frame.
+	static inline Ref<Shader> shaders[4]; // Index: 1 with dust, plus 2 with a curve or a gradient. Only dust uses TIME, so clear air needs no new frame.
 	static inline Ref<ImageTexture3D> dust_noise;
 	static inline HashMap<ShaderMaterial *, OwnLook *> own_looks;
 
 	float density = 0.3;
 	float length = 0.0;
 	float start_radius = 0.05;
-	float edge_softness = 0.5;
-	float falloff = 1.0;
 	float pattern_strength = 1.0;
+	Falloff falloffs[DIRECTION_MAX];
 	float dust_amount = 0.0;
 	float dust_scale = 1.0;
 	Vector3 dust_velocity = Vector3(0, 0.05, 0);
@@ -123,6 +155,7 @@ private:
 	Variant drawn_uniforms[UNIFORM_MAX];
 	bool mesh_is_centered = false;
 	bool has_light_range = false;
+	bool are_falloffs_drawn = false;
 	bool dirty = false;
 
 	static Ref<ImageTexture3D> _get_dust_noise();
@@ -137,6 +170,14 @@ private:
 	Array _build_arrays(const Shape &p_shape) const;
 	Variant _get_uniform(Uniform p_uniform, const Shape &p_shape) const;
 
+	float _get_falloff_value(Direction p_direction) const;
+	float _get_falloff_strength(Direction p_direction, float p_place) const;
+	bool _has_shape() const;
+	void _falloff_changed();
+	template <typename T>
+	void _set_falloff_field(Ref<T> &r_field, const Ref<T> &p_field);
+	void _update_falloffs(bool p_is_own);
+
 	void _queue_update();
 	void _update();
 	void _update_material(const Shape &p_shape);
@@ -146,6 +187,7 @@ private:
 protected:
 	void _notification(int p_what);
 	static void _bind_methods();
+	void _validate_property(PropertyInfo &p_property) const;
 
 	virtual void fti_update_servers_xform() override;
 
@@ -171,14 +213,26 @@ public:
 	void set_start_radius(float p_radius);
 	float get_start_radius() const;
 
-	void set_edge_softness(float p_softness);
-	float get_edge_softness() const;
-
-	void set_falloff(float p_falloff);
-	float get_falloff() const;
-
 	void set_pattern_strength(float p_strength);
 	float get_pattern_strength() const;
+
+	void set_length_falloff(float p_falloff);
+	float get_length_falloff() const;
+
+	void set_length_falloff_curve(const Ref<Curve> &p_curve);
+	Ref<Curve> get_length_falloff_curve() const;
+
+	void set_length_color_gradient(const Ref<Gradient> &p_gradient);
+	Ref<Gradient> get_length_color_gradient() const;
+
+	void set_radial_falloff(float p_falloff);
+	float get_radial_falloff() const;
+
+	void set_radial_falloff_curve(const Ref<Curve> &p_curve);
+	Ref<Curve> get_radial_falloff_curve() const;
+
+	void set_radial_color_gradient(const Ref<Gradient> &p_gradient);
+	Ref<Gradient> get_radial_color_gradient() const;
 
 	void set_dust_amount(float p_amount);
 	float get_dust_amount() const;

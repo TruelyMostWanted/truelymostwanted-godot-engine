@@ -39,6 +39,7 @@ TEST_FORCE_LINK(test_light_beam_3d)
 #include "scene/3d/light_beam_3d.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "scene/resources/curve.h"
 #include "servers/rendering/rendering_server.h"
 
 namespace TestLightBeam3D {
@@ -79,17 +80,17 @@ TEST_CASE("[SceneTree][LightBeam3D] Numbers outside their range are limited only
 
 	beam->set_dust_amount(3.0);
 	beam->set_dust_scale(0.0);
-	beam->set_edge_softness(-1.0);
-	beam->set_falloff(20.0);
+	beam->set_radial_falloff(-1.0);
+	beam->set_length_falloff(20.0);
 	beam->set_start_radius(-2.0);
 	beam->set_wall_fade_distance(Math::NaN);
 	scene.draw();
 	CHECK(beam->get_dust_amount() == doctest::Approx(3.0));
-	CHECK(beam->get_falloff() == doctest::Approx(20.0));
+	CHECK(beam->get_length_falloff() == doctest::Approx(20.0));
 	CHECK(float(beam->get_uniform("dust_amount")) == doctest::Approx(1.0));
 	CHECK(float(beam->get_uniform("dust_scale")) == doctest::Approx(0.01));
-	CHECK(float(beam->get_uniform("edge_softness")) == doctest::Approx(0.0));
-	CHECK(float(beam->get_uniform("falloff")) == doctest::Approx(8.0));
+	CHECK(float(beam->get_uniform("radial_falloff")) == doctest::Approx(0.0));
+	CHECK(float(beam->get_uniform("length_falloff")) == doctest::Approx(8.0));
 	CHECK(float(beam->get_uniform("start_radius")) == doctest::Approx(0.0));
 	CHECK(float(beam->get_uniform("wall_fade_distance")) == doctest::Approx(0.0));
 }
@@ -209,6 +210,24 @@ TEST_CASE("[SceneTree][LightBeam3D] Beams share an own material without changing
 		CHECK(float(second.beam->get_uniform("density")) == doctest::Approx(0.3));
 		CHECK(float(material->get_shader_parameter("density")) == doctest::Approx(0.9));
 		CHECK(material->get_shader_parameter("light_color").get_type() == Variant::NIL);
+
+		// An own shader can multiply the number and the curve: only one of them counts.
+		Ref<Curve> curve;
+		curve.instantiate();
+		first.beam->set_length_falloff(3.0);
+		first.beam->set_length_falloff_curve(curve);
+		CHECK(float(first.beam->get_uniform("length_falloff")) == doctest::Approx(3.0)); // No points, as if empty.
+		curve->add_point(Vector2(0.0, 1.0));
+		curve->add_point(Vector2(1.0, 0.0));
+		first.draw();
+		CHECK(first.beam->get_length_falloff() == doctest::Approx(3.0));
+		CHECK(float(first.beam->get_uniform("length_falloff")) == doctest::Approx(0.0));
+		CHECK(first.beam->get_uniform("length_falloff_curve").get_type() == Variant::RID);
+		CHECK(float(first.beam->get_uniform("radial_falloff")) == doctest::Approx(0.5));
+		first.beam->set_length_falloff_curve(Ref<Curve>());
+		first.draw();
+		CHECK(float(first.beam->get_uniform("length_falloff")) == doctest::Approx(3.0));
+		CHECK(first.beam->get_uniform("length_falloff_curve").get_type() == Variant::NIL);
 
 		// The shader is taken away, one beam leaves, the other one goes on.
 		material->set_shader(Ref<Shader>());
