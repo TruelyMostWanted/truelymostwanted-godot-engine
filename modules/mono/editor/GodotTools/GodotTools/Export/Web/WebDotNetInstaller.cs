@@ -232,7 +232,7 @@ namespace GodotTools.Export.Web
                 "workload", "install", WebBuildSettings.Instance.Workload, "--skip-manifest-update",
                 "--configfile", configuration,
             };
-            var (exitCode, output) = WebProcess.Run(program, arguments, WebDotNet.HomeFolder,
+            var (exitCode, output) = WebProcess.Run(program, arguments, Path.GetDirectoryName(configuration)!,
                 WebDotNet.GetBaseEnvironment(folder), progress);
             if (exitCode != 0)
                 throw new WebExportException(WebProgramBuilder.GetLastLines(output));
