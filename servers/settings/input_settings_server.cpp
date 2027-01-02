@@ -127,58 +127,50 @@ void InputSettingsServer::_on_value_changed(const StringName &p_name, const Vari
 /////////////////////////////////////////////////////////////////////////////
 // Typed API.
 
-const char *InputSettingsServer::_get_device_prefix(Device p_device) {
-	switch (p_device) {
-		case DEVICE_KEYBOARD:
-			return "keyboard";
-		case DEVICE_MOUSE:
-			return "mouse";
-		case DEVICE_GAMEPAD:
-			return "gamepad";
-		default:
-			return nullptr;
-	}
-}
-
-StringName InputSettingsServer::_get_device_value(Device p_device, const char *p_suffix) {
-	const char *prefix = _get_device_prefix(p_device);
-	ERR_FAIL_NULL_V_MSG(prefix, StringName(), vformat("Invalid input settings device: %d.", int(p_device)));
-	return StringName(String(prefix) + "_" + p_suffix);
+StringName InputSettingsServer::_get_device_value(Device p_device, DeviceValue p_value) {
+	// Made once: get_look_direction() asks for three names per mouse motion.
+	static const StringName names[DEVICE_MAX][DEVICE_VALUE_MAX] = {
+		{ StringName("keyboard_sensitivity", true), StringName("keyboard_x_inverted", true), StringName("keyboard_y_inverted", true) },
+		{ StringName("mouse_sensitivity", true), StringName("mouse_x_inverted", true), StringName("mouse_y_inverted", true) },
+		{ StringName("gamepad_sensitivity", true), StringName("gamepad_x_inverted", true), StringName("gamepad_y_inverted", true) },
+	};
+	ERR_FAIL_COND_V_MSG(int(p_device) < 0 || int(p_device) >= int(DEVICE_MAX), StringName(), vformat("Invalid input settings device: %d.", int(p_device)));
+	return names[p_device][p_value];
 }
 
 void InputSettingsServer::set_sensitivity(Device p_device, float p_sensitivity) {
-	const StringName name = _get_device_value(p_device, "sensitivity");
+	const StringName name = _get_device_value(p_device, DEVICE_VALUE_SENSITIVITY);
 	if (name != StringName()) {
 		set_value(name, p_sensitivity);
 	}
 }
 
 float InputSettingsServer::get_sensitivity(Device p_device) const {
-	const StringName name = _get_device_value(p_device, "sensitivity");
+	const StringName name = _get_device_value(p_device, DEVICE_VALUE_SENSITIVITY);
 	return name != StringName() ? float(get_value(name)) : 1.0f;
 }
 
 void InputSettingsServer::set_x_inverted(Device p_device, bool p_inverted) {
-	const StringName name = _get_device_value(p_device, "x_inverted");
+	const StringName name = _get_device_value(p_device, DEVICE_VALUE_X_INVERTED);
 	if (name != StringName()) {
 		set_value(name, p_inverted);
 	}
 }
 
 bool InputSettingsServer::is_x_inverted(Device p_device) const {
-	const StringName name = _get_device_value(p_device, "x_inverted");
+	const StringName name = _get_device_value(p_device, DEVICE_VALUE_X_INVERTED);
 	return name != StringName() && bool(get_value(name));
 }
 
 void InputSettingsServer::set_y_inverted(Device p_device, bool p_inverted) {
-	const StringName name = _get_device_value(p_device, "y_inverted");
+	const StringName name = _get_device_value(p_device, DEVICE_VALUE_Y_INVERTED);
 	if (name != StringName()) {
 		set_value(name, p_inverted);
 	}
 }
 
 bool InputSettingsServer::is_y_inverted(Device p_device) const {
-	const StringName name = _get_device_value(p_device, "y_inverted");
+	const StringName name = _get_device_value(p_device, DEVICE_VALUE_Y_INVERTED);
 	return name != StringName() && bool(get_value(name));
 }
 
