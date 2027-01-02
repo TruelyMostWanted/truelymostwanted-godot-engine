@@ -305,6 +305,17 @@ TEST_CASE("[Audio][AudioStreamAIFF] Wrong files give one message with path and r
 		DirAccess::remove_absolute(path);
 	}
 
+	// load_info() does not take it for MP3.
+	{
+		const String path = _write("wrong.aiff", _text("This is no sound."));
+		Messages messages;
+		CHECK(AudioStream::load_info(path).is_null());
+		CHECK(messages.count == 1);
+		CHECK(messages.last.contains(path));
+		CHECK(messages.last.contains("no AIFF"));
+		DirAccess::remove_absolute(path);
+	}
+
 	// AIFF in a WAV file is refused by load() too.
 	{
 		const String path = _write("wrong.wav", _make_aiff(PCM_16, 1));
@@ -371,6 +382,22 @@ TEST_CASE("[Audio][AudioStreamAIFF] Texts, load() and load_info()") {
 		DirAccess::remove_absolute(wav_path);
 		DirAccess::remove_absolute(path);
 	}
+
+	// Very many comments: the rest is left out.
+	Bytes comments;
+	for (int i = 0; i < 50000; i++) {
+		_add_chunk(comments, "ANNO", _text("ab"));
+	}
+	const String path = _write("comments.aiff", _make_aiff(PCM_16, 1, comments));
+	const Ref<AudioStreamWAV> stream = AudioStreamWAV::load_from_file(path, Dictionary());
+	const Ref<AudioStream> info = AudioStream::load_info(path);
+	REQUIRE(stream.is_valid());
+	REQUIRE(info.is_valid());
+	CHECK(stream->get_comment().begins_with("ab\nab\nab"));
+	CHECK(stream->get_comment().length() >= 65536);
+	CHECK(stream->get_comment().length() < 65536 + 3);
+	CHECK(info->get_comment() == stream->get_comment());
+	DirAccess::remove_absolute(path);
 }
 
 #ifdef TOOLS_ENABLED

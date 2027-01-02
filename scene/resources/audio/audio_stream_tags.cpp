@@ -585,7 +585,7 @@ bool is_number_field(int p_index) {
 
 // Reads the track information of an open source file; null for an unknown or corrupt file, without an error.
 // `r_reason` says why, where it is known.
-Ref<AudioStream> load_file_info(const Ref<FileAccess> &p_file, String &r_reason) {
+Ref<AudioStream> load_file_info(const Ref<FileAccess> &p_file, const String &p_path, String &r_reason) {
 	const uint64_t size = p_file->get_length();
 	const Vector<uint8_t> head = read_at(p_file, 0, 12);
 	if (head.size() >= 12 && memcmp(head.ptr(), "RIFF", 4) == 0) {
@@ -599,6 +599,9 @@ Ref<AudioStream> load_file_info(const Ref<FileAccess> &p_file, String &r_reason)
 			return Ref<AudioStream>();
 		}
 		return load_aiff_info(p_file, size, is_aifc, r_reason);
+	} else if (AudioFileReaderAIFF::is_aiff_extension(p_path)) {
+		r_reason = "it is no AIFF file";
+		return Ref<AudioStream>();
 	}
 	return load_mp3_info(p_file, size);
 }
@@ -629,7 +632,7 @@ Vector<String> get_info_placeholders(const String &p_path) {
 	entry.modified_time = modified_time;
 	const Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ);
 	String reason; // The import itself prints it.
-	const Ref<AudioStream> info = file.is_valid() ? load_file_info(file, reason) : Ref<AudioStream>();
+	const Ref<AudioStream> info = file.is_valid() ? load_file_info(file, p_path, reason) : Ref<AudioStream>();
 	if (info.is_valid()) {
 		for (int i = 0; i < int(sizeof(info_fields) / sizeof(info_fields[0])); i++) {
 			const Variant value = info->get(info_fields[i]);
@@ -813,19 +816,27 @@ void AudioStreamTags::read_aiff(AudioStream *p_stream, const uint8_t *p_data, in
 
 void AudioStreamTags::add_aiff_text(Dictionary &r_tags, const uint8_t *p_id, const uint8_t *p_data, int64_t p_size) {
 	static const char *const ids[][2] = { { "NAME", "title" }, { "AUTH", "artist" }, { "(c) ", "copyright" }, { "ANNO", "comment" } };
+	constexpr int COMMENT_LENGTH_MAX = 65536; // From here on further `ANNO` chunks are left out.
 	for (const auto &id : ids) {
 		if (memcmp(p_id, id[0], 4) != 0) {
 			continue;
 		}
+		String before = r_tags.get(id[1], String());
+		if (before.length() >= COMMENT_LENGTH_MAX) {
+			return;
+		}
 		const String text = decode(0, p_data, string_length(0, p_data, p_size));
-		const String before = r_tags.get(id[1], String());
 		if (text.is_empty()) {
 			return;
 		}
 		if (before.is_empty()) {
 			r_tags[id[1]] = text;
 		} else if (memcmp(p_id, "ANNO", 4) == 0) {
-			r_tags[id[1]] = before + "\n" + text; // Only this one may come more than once.
+			// Only this one may come more than once. Released first, so the text grows in place and is not copied each time.
+			r_tags[id[1]] = Variant();
+			before += "\n";
+			before += text;
+			r_tags[id[1]] = before;
 		}
 		return;
 	}
@@ -956,7 +967,7 @@ Ref<AudioStream> AudioStreamTags::load_info(const String &p_path) {
 	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ);
 	ERR_FAIL_COND_V_MSG(file.is_null(), Ref<AudioStream>(), vformat("Cannot open audio file \"%s\".", p_path));
 	String reason;
-	const Ref<AudioStream> stream = load_file_info(file, reason);
+	const Ref<AudioStream> stream = load_file_info(file, p_path, reason);
 	ERR_FAIL_COND_V_MSG(stream.is_null(), stream, vformat("Cannot read audio info of \"%s\"%s.", p_path, reason.is_empty() ? String() : ": " + reason));
 	return stream;
 }
