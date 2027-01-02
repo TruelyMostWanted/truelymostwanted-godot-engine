@@ -70,6 +70,24 @@ void Command::get_enum_items(const DataLayoutColumn *p_column, PackedStringArray
 	}
 }
 
+int Command::find_enum_item(const PackedStringArray &p_names, const String &p_text) {
+	bool has_number = false;
+	for (int i = 0; i < p_names.size(); i++) {
+		if (p_names[i].nocasecmp_to(p_text) == 0) {
+			return i;
+		}
+		has_number = has_number || p_names[i].is_valid_int();
+	}
+	int found = -1;
+	for (int i = 0; has_number && i < p_names.size(); i++) {
+		// The longest name wins: `level_armor_2` is `armor_2`, not `2`.
+		if (p_text.to_lower().ends_with("_" + p_names[i].to_lower()) && (found < 0 || p_names[i].length() > p_names[found].length())) {
+			found = i;
+		}
+	}
+	return found;
+}
+
 void Command::set_domain(const String &p_domain) {
 	domain = p_domain.strip_edges();
 	emit_changed();

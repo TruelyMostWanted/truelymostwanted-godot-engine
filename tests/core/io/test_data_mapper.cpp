@@ -37,6 +37,7 @@ TEST_FORCE_LINK(test_data_mapper)
 #include "core/io/resource.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/object/command.h"
 #include "tests/core/io/test_data_time_item.h"
 #include "tests/test_tools.h"
 
@@ -246,15 +247,26 @@ TEST_CASE("[DataMapper] Enum values whose names are numbers load again as the sa
 	settings.untyped = false;
 	CHECK(int64_t(mapper->plain_to_value("2", levels, settings, "level", nullptr)) == 1);
 
-	// A layout has the full names, and reads the short names of older files with them.
+	// A layout has the short names, as in 0.3.3, and reads the full ones of a file with them.
 	PackedStringArray names;
 	PackedInt64Array numbers;
 	CHECK(DataMapper::get_enum_names(PropertyInfo(Variant::INT, "level", PROPERTY_HINT_ENUM, "LEVEL_1,LEVEL_BOSS"), names, numbers));
-	CHECK(names == PackedStringArray({ "level_1", "level_boss" }));
+	CHECK(names == PackedStringArray({ "1", "boss" }));
 	const PropertyInfo column(Variant::INT, "level", PROPERTY_HINT_ENUM, String(",").join(names));
 	settings.enum_form = DataMapperOptions::ENUM_FORM_NAME;
 	CHECK(int64_t(mapper->plain_to_value("1", column, settings, "level", nullptr)) == 0);
 	CHECK(int64_t(mapper->plain_to_value("boss", column, settings, "level", nullptr)) == 1);
+	CHECK(int64_t(mapper->plain_to_value("level_1", column, settings, "level", nullptr)) == 0);
+
+	SUBCASE("A command takes the short and the full names") {
+		const PackedStringArray items = { "1", "2", "boss" };
+		CHECK(Command::find_enum_item(items, "2") == 1);
+		CHECK(Command::find_enum_item(items, "Boss") == 2);
+		CHECK(Command::find_enum_item(items, "level_2") == 1);
+		CHECK(Command::find_enum_item(items, "LEVEL_BOSS") == 2);
+		CHECK(Command::find_enum_item(items, "3") == -1);
+		CHECK(Command::find_enum_item({ "potion" }, "red_potion") == -1);
+	}
 }
 
 TEST_CASE("[DataMapper] A bad value gives a DataResult with the variable") {

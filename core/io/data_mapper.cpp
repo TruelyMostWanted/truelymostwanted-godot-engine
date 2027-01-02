@@ -338,6 +338,15 @@ static bool _dm_find_enum_value(const LocalVector<EnumValue> &p_values, const Lo
 			return true;
 		}
 	}
+	// A layout knows only the short name `2`, and files hold `level_2` for it.
+	const int underscore = lower.rfind_char('_');
+	const String number = lower.substr(underscore + 1);
+	for (uint32_t i = 0; underscore >= 0 && number.is_valid_int() && i < p_values.size(); i++) {
+		if (_dm_full_name(p_values[i]) == number) {
+			r_value = p_values[i].second;
+			return true;
+		}
+	}
 	return false;
 }
 
@@ -1212,13 +1221,8 @@ bool DataMapper::get_enum_names(const PropertyInfo &p_info, PackedStringArray &r
 	}
 	LocalVector<String> names;
 	_dm_short_names(values, names);
-	bool has_number = false;
-	for (const String &name : names) {
-		has_number = has_number || name.is_valid_int();
-	}
 	for (uint32_t i = 0; i < values.size(); i++) {
-		// All full or none: a reader of the layout cuts the shared prefix off again, so it knows both forms.
-		r_names.push_back(has_number ? _dm_full_name(values[i]) : names[i]);
+		r_names.push_back(names[i]);
 		r_values.push_back(values[i].second);
 	}
 	return true;

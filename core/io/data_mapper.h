@@ -80,8 +80,8 @@ public:
 	// variables without the enum, then the enum of one of them; `r_cache` is kept across the calls of one run.
 	static void get_stored_properties(const Object *p_object, LocalVector<PropertyInfo> &r_properties);
 	static void resolve_enum_info(const Object *p_owner, PropertyInfo &r_info, HashMap<String, String> &r_cache);
-	// The enum of an integer variable: the names as the mapper writes them (lower case, without the shared prefix) and the values.
-	// All names keep the prefix if one would only be a number without it.
+	// The enum of an integer variable: the short names (lower case, without the shared prefix) and the values. The mapper writes
+	// these names, but `level_2` for a name that is only the number `2`; a layout with the short names reads that too.
 	// False if the variable is no enum. `p_hint_flags` also reads PROPERTY_HINT_FLAGS.
 	static bool get_enum_names(const PropertyInfo &p_info, PackedStringArray &r_names, PackedInt64Array &r_values);
 	// Column names the flat tables reserve; a variable with one of these names collides.
