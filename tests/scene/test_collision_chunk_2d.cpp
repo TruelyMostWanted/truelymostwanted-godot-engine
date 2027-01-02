@@ -274,7 +274,7 @@ TEST_CASE("[SceneTree][CollisionChunk2D] The shapes of a painted outline stay kn
 	wall->set_chunk_shapes({ painted });
 	wall->set_chunk_shapes({ painted, painted }); // Exchanged: the hook is empty for a moment.
 	CHECK(_count_owners(wall) == 1);
-	CHECK(wall->shape_find_owner(2) != 0);
+	CHECK(wall->shape_find_owner(2) == 1);
 	wall->set_collision_layer(2);
 	CHECK_MESSAGE(_take_calls() == 1, "The hook is still there, and the exchange did not call it.");
 
