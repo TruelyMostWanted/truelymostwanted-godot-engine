@@ -91,6 +91,15 @@ struct DataMapper::Context {
 		}
 	}
 
+	// A node that cannot be saved: a warning, with `Settings::forms` an error, because its path would be lost.
+	void warn_node(const String &p_kind, const String &p_reason, const String &p_path) {
+		if (settings.forms != nullptr) {
+			fail(ERR_INVALID_DATA, p_reason + ". Set the variable to null, or leave it out with DataMapperOptions.selection.", p_path);
+		} else {
+			warn(p_kind, p_path.get_slicec('.', p_path.get_slice_count(".") - 1));
+		}
+	}
+
 	// The variable stays empty: a warning, with `Settings::forms` an error, because the next save would lose the value.
 	void warn_empty(const String &p_kind, const String &p_name, const String &p_value, const String &p_path) {
 		if (settings.forms != nullptr) {
@@ -1245,11 +1254,11 @@ Variant DataMapper::_object_to_plain(Object *p_object, Context &p_context, const
 		if (_node_hooks_ready(p_context)) {
 			const String path = node_to_path(p_context.settings.holder, p_object);
 			if (path.is_empty()) {
-				p_context.warn("is a node without an anchor", p_path.get_slicec('.', p_path.get_slice_count(".") - 1));
+				p_context.warn_node("is a node without an anchor", "This node has no path from the saved node, such as a node outside of the scene tree", p_path);
 			}
 			return path;
 		}
-		p_context.warn("is a node and has no path hook", p_path.get_slicec('.', p_path.get_slice_count(".") - 1));
+		p_context.warn_node("is a node and has no path hook", "The path of this node has no start: only a node that is saved on its own gives one, not one in a list or another object", p_path);
 		return String();
 	}
 	Converter converter;
@@ -1468,6 +1477,10 @@ Variant DataMapper::_to_plain(const Variant &p_value, const PropertyInfo *p_info
 						plain_key = String(key);
 					}
 				}
+				if (has_forms && out.has(plain_key)) {
+					p_context.fail(ERR_INVALID_DATA, "Two keys of the map become the same key.", key_path);
+					return Variant();
+				}
 				out[plain_key] = _to_plain(source[key], has_forms ? &value_info : nullptr, p_context, key_path, p_selection);
 				if (p_context.failed()) {
 					return Variant();
@@ -1591,9 +1604,13 @@ Variant DataMapper::_object_from_plain(const Variant &p_values, const TypeSpec &
 			return Variant();
 		}
 		if (!node->is_class(p_spec.class_name)) {
-			p_context.warn("is a node of another class", p_path.get_slicec('.', p_path.get_slice_count(".") - 1));
+			p_context.warn_empty("is a node of another class", p_path.get_slicec('.', p_path.get_slice_count(".") - 1), p_values, p_path);
 		}
 		return node;
+	}
+	if (p_context.settings.forms != nullptr && p_values.get_type() == Variant::STRING && _is_node_class(p_spec.class_name)) {
+		p_context.fail(ERR_INVALID_DATA, "The path of a node has no start here: only a node that is loaded on its own gives one, not one in a list or another object. Leave the variable out with DataMapperOptions.selection.", p_path);
+		return Variant();
 	}
 	Converter converter;
 	if (p_context.converters && _find_spec_converter(p_spec, converter)) {
@@ -1707,7 +1724,7 @@ void DataMapper::_populate(Object *p_object, const Dictionary &p_values, Context
 		spec.declaration = &info;
 		_make_spec(info, p_object->get(info.name), spec.type, spec.class_name, spec.script, spec.enum_values, spec.flag_values, spec.element_type, spec.element_class, spec.element_script, spec.key_type, spec.key_class, spec.key_script);
 		const bool node_variable = (info.type == Variant::OBJECT && info.hint == PROPERTY_HINT_NODE_TYPE) || (info.type == Variant::ARRAY && spec.element_type == Variant::OBJECT && _is_node_class(spec.element_class));
-		if (node_variable && !_node_hooks_ready(p_context)) {
+		if (forms == nullptr && node_variable && !_node_hooks_ready(p_context)) {
 			p_context.warn("is a node and has no path hook", snake);
 			continue; // Left unchanged.
 		}

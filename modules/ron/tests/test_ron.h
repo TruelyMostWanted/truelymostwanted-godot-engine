@@ -42,6 +42,7 @@
 #include "core/object/message_queue.h"
 #include "core/os/os.h"
 #include "scene/main/scene_tree.h"
+#include "scene/main/timer.h"
 #include "tests/core/io/test_failed_saves.h"
 #include "tests/test_macros.h"
 #include "tests/test_utils.h"
@@ -132,6 +133,36 @@ class RonTestPet : public RonTestEnemy {
 
 protected:
 	static void _bind_methods() {}
+};
+
+// A node with a variable for another node.
+class RonTestNode : public Node {
+	GDCLASS(RonTestNode, Node);
+
+	Variant target;
+
+protected:
+	static void _bind_methods() {}
+
+	bool _set(const StringName &p_name, const Variant &p_value) {
+		if (p_name != StringName("target")) {
+			return false;
+		}
+		target = p_value;
+		return true;
+	}
+
+	bool _get(const StringName &p_name, Variant &r_value) const {
+		if (p_name != StringName("target")) {
+			return false;
+		}
+		r_value = target;
+		return true;
+	}
+
+	void _get_property_list(List<PropertyInfo> *p_list) const {
+		p_list->push_back(PropertyInfo(Variant::OBJECT, "target", PROPERTY_HINT_NODE_TYPE, "Timer"));
+	}
 };
 
 static Ref<RONOptions> select_variable(const String &p_variable) {
@@ -455,11 +486,23 @@ TEST_CASE("[SceneTree][RON] A save that fails leaves the old file, a save over a
 	CHECK(target.size() == 2);
 	DirAccess::remove_file_or_error(path);
 	CHECK(RONDeserializer::try_deserialize_from_file(path)->get_error() == ERR_FILE_NOT_FOUND);
+
+	// Two saves in the background right after each other: the second keeps the top of the first. Its value needs the mapper.
+	Ref<RONOptions> options;
+	options.instantiate();
+	options->set_extensions(RONOptions::EXTENSION_UNWRAP_NEWTYPES);
+	const Ref<LoadRequest> first = RONSerializer::request_serialize_to_file(path, 5, options);
+	const Ref<LoadRequest> second = RONSerializer::request_serialize_to_file(path, Vector2i(4, 2));
+	wait_for_request(first);
+	wait_for_request(second);
+	CHECK(TestFailedSaves::has_text(path, "#![enable(unwrap_newtypes)]\n(4, 2)"));
+	DirAccess::remove_file_or_error(path);
 }
 
 TEST_CASE("[RON] An own class comes back in its form, what it cannot give back is an error with the variable") {
 	GDREGISTER_CLASS(RonTestEnemy);
 	GDREGISTER_CLASS(RonTestPet);
+	GDREGISTER_CLASS(RonTestNode);
 	constexpr DataMapperOptions::NameStyle IN_PASCAL = DataMapperOptions::NAME_CASE_PASCAL;
 	constexpr DataMapperOptions::NameStyle AS_DECLARED = DataMapperOptions::NAME_CASE_AS_DECLARED;
 	constexpr uint32_t UNWRAP_VARIANTS = RONMarks::UNWRAP_VARIANT_NEWTYPES;
@@ -504,6 +547,9 @@ TEST_CASE("[RON] An own class comes back in its form, what it cannot give back i
 		{ "pet", "Some(Wolf(hp: 3))", "Wolf(\n        hp: 3,\n    )" },
 		{ "pet", "Some(hp: 3)", "(\n        hp: 3,\n    )", "", IN_PASCAL, false, false, UNWRAP_VARIANTS },
 		{ "hp", "(5)", "5", "", IN_PASCAL, false, false, RONMarks::UNWRAP_NEWTYPES },
+		// An object without fields.
+		{ "pet", "Wolf()", "Wolf(\n        hp: 1,\n    )" },
+		{ "pet", "()", "" },
 		// Errors.
 		{ "hp", "None", "", "None" },
 		{ "hp", "Fire(5)", "", "Fire(5)" },
@@ -530,27 +576,33 @@ TEST_CASE("[RON] An own class comes back in its form, what it cannot give back i
 		{ "state", "Up", "", "ENUM_FORM_NAME", IN_PASCAL, false, true },
 		{ "pet", "{\"hp\": 12}", "", "map" },
 		{ "pet", "Up", "", "Up" },
+		{ "target", "\"Label\"", "", "another class" },
 	};
+	RonTestNode *node = memnew(RonTestNode);
+	Node *label = memnew(Node);
+	label->set_name("Label");
+	node->add_child(label);
 	for (const auto &c : cases) {
 		CAPTURE(c.variable);
 		CAPTURE(c.text);
 		const String variable = c.variable;
-		const Ref<RONOptions> options = select_variable(variable == "pet" ? "pet.hp" : variable);
+		const Ref<RONOptions> options = select_variable(variable == "pet" ? (c.text == "()" ? "pet.nothing" : "pet.hp") : variable);
 		options->set_enum_case(c.enum_case);
 		options->set_vector_form(c.is_vector_fields ? RONOptions::VECTOR_FORM_FIELDS : RONOptions::VECTOR_FORM_TUPLE);
 		options->set_extensions(int64_t(c.extensions));
 		options->get_mapping()->set_enum_form(c.is_enum_number ? DataMapperOptions::ENUM_FORM_NUMBER : DataMapperOptions::ENUM_FORM_NAME);
-		Ref<RonTestEnemy> enemy;
-		enemy.instantiate();
-		const String before = RONSerializer::serialize(enemy);
+		const bool is_node = variable == "target";
+		const Variant enemy = is_node ? Variant(node) : Variant(Ref<RonTestEnemy>(memnew(RonTestEnemy)));
+		const Ref<RONOptions> shown = is_node ? options : Ref<RONOptions>();
+		const String before = RONSerializer::serialize(enemy, shown);
 		const Ref<DataResult> read = RONDeserializer::try_deserialize_into(RONEmitter::get_extension_lines(c.extensions) + "(" + variable + ": " + c.text + ")", enemy, options);
 		CAPTURE(read->get_error_message());
 		if (!c.error.is_empty()) {
 			CHECK(read->get_error() == ERR_INVALID_DATA);
 			CHECK(read->get_error_variable() == variable);
 			CHECK(read->get_error_message().contains(c.error));
-			CHECK(RONSerializer::serialize(enemy) == before);
-			CHECK_FALSE(enemy->has_meta("ron_name"));
+			CHECK(RONSerializer::serialize(enemy, shown) == before);
+			CHECK_FALSE(enemy.get_validated_object()->has_meta("ron_name"));
 			continue;
 		}
 		CHECK(read->is_ok());
@@ -582,6 +634,9 @@ TEST_CASE("[RON] An own class comes back in its form, what it cannot give back i
 	const Variant fresh_pet = make(true, Variant());
 	const Variant named = make(false, "Fire");
 	const Variant unnamed = make(false, "");
+	Timer *outside = memnew(Timer);
+	node->set("target", outside);
+	options->get_mapping()->get_selection()->set_properties({ "hp", "target" });
 	const struct {
 		Variant value;
 		uint32_t extensions;
@@ -598,6 +653,12 @@ TEST_CASE("[RON] An own class comes back in its form, what it cannot give back i
 		{ Dictionary{ { "a", fresh_pet }, { "b", enemies[0] } }, 0, 1, "" },
 		{ Array{ named, enemies[0] }, 0, 1, "" }, // It may lack `armor`.
 		{ Array{ fresh, fresh_pet }, 0, 0, "" },
+		// Nodes without a path, and two keys that are written the same way.
+		{ node, 0, -1, "target" },
+		{ Array{ node }, 0, -1, "[0].target" },
+		{ Dictionary{ { "a", 1 }, { NodePath("a"), 2 } }, 0, -1, "[a]" },
+		{ Dictionary{ { Vector2(1, 2), 1 }, { Vector2i(1, 2), 2 } }, 0, -1, "[(1, 2)]" },
+		{ Dictionary{ { 5, 1 }, { Dictionary{ { RONMarks::BIG_INT, "5" } }, 2 } }, 0, -1, "" },
 	};
 	const String path = TestUtils::get_temp_path("names.ron");
 	for (const auto &row : rows) {
@@ -610,6 +671,9 @@ TEST_CASE("[RON] An own class comes back in its form, what it cannot give back i
 		CHECK(saved->get_warnings().size() == MAX(row.warnings, 0));
 		CHECK(TestFailedSaves::has_text(path, "old") == (row.warnings < 0));
 	}
+
+	memdelete(outside);
+	memdelete(node);
 
 	// explicit_struct_names, also from the file that is saved over: a vector with fields has no name.
 	options->set_extensions(0);

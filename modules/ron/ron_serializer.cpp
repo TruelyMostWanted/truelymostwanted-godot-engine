@@ -167,8 +167,8 @@ static void _ron_keep_old_top(const String &p_path, RONTop &r_top, String &r_los
 struct RONPrepared {
 	Variant values; // Plain data.
 	bool needs_copy = true; // The game may hold a part of it, so another thread needs a copy.
-	RONTop top;
-	bool has_top = false; // False: the top of the old file is still to be read.
+	RONTop top; // Of the options, and of the old file when objects are saved. The writer adds it again.
+	String lost; // The warning about the top of the old file.
 	PackedStringArray doubts; // What may be missing in the new file. The calls without `try_` print it.
 };
 
@@ -181,10 +181,8 @@ static Ref<DataResult> _ron_prepare(const Variant &p_value, const String &p_path
 		return DataResult::create(Variant(), OK);
 	}
 	// What the old file switches on decides whether an object may go without a name.
-	r_prepared.has_top = true;
-	String lost;
 	if (!p_path.is_empty()) {
-		_ron_keep_old_top(p_path, r_prepared.top, lost);
+		_ron_keep_old_top(p_path, r_prepared.top, r_prepared.lost);
 	}
 	RONForms forms(p_options, r_prepared.top.extensions);
 	r_prepared.needs_copy = false;
@@ -200,8 +198,8 @@ static Ref<DataResult> _ron_prepare(const Variant &p_value, const String &p_path
 	if (!forms.get_names().is_empty()) {
 		r_prepared.top.extensions |= RONMarks::IMPLICIT_SOME; // A variable with 5 may stand for Some(5) in Rust.
 	}
-	if (!lost.is_empty()) {
-		r_prepared.doubts.push_back(lost);
+	if (!r_prepared.lost.is_empty()) {
+		r_prepared.doubts.push_back(r_prepared.lost);
 	}
 	r_prepared.values = plain->get_value();
 	PackedStringArray warnings = plain->get_warnings();
@@ -219,7 +217,7 @@ class RONFileWriter {
 	String buffer;
 	RONEmitter emitter;
 	RONTop top;
-	bool has_top = false;
+	String known_lost; // Was a warning before.
 	String lost;
 
 	bool _flush() {
@@ -234,8 +232,10 @@ class RONFileWriter {
 	}
 
 	Ref<DataResult> _open(const String &p_path, const String &p_temp_path) {
-		if (!has_top) {
-			_ron_keep_old_top(p_path, top, lost);
+		// Only now: an earlier save in the background may have written the file since the call.
+		_ron_keep_old_top(p_path, top, lost);
+		if (lost == known_lost) {
+			lost = String();
 		}
 		emitter = RONEmitter(top.extensions);
 		buffer = top.get_text();
@@ -251,7 +251,7 @@ class RONFileWriter {
 public:
 	void set_top(const RONPrepared &p_prepared) {
 		top = p_prepared.top;
-		has_top = p_prepared.has_top;
+		known_lost = p_prepared.lost;
 	}
 
 	// Writes the next entry of a list, or any other value at once. Null: it went well.

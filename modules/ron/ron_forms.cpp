@@ -526,6 +526,14 @@ void RONForms::_read_variable(Variant &r_value, const Variable &p_variable, Stri
 	if (!r_error.is_empty()) {
 		return;
 	}
+	if (type == Variant::OBJECT) { // `()` and `Wolf()`: what the save writes for an object without fields.
+		const Variant *unit = _ron_get_marked(r_value, RONMarks::UNIT);
+		const Variant *tuple = _ron_get_marked(r_value, RONMarks::TUPLE);
+		if ((unit != nullptr && String(*unit).is_empty()) || (tuple != nullptr && Array(Dictionary(r_value)[RONMarks::VALUES]).is_empty())) {
+			const String name = unit != nullptr ? String() : String(*tuple);
+			r_value = Dictionary{ { RONMarks::STRUCT, name } };
+		}
+	}
 	const Variant::Type value_type = r_value.get_type();
 	Array values;
 	if (!DataMapper::has_parts(type) && _ron_get_tuple(r_value, values) && values.size() == 1) {
