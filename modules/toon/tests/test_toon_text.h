@@ -161,6 +161,12 @@ TEST_CASE("[TOONText] Cases of the standard give the right values") {
 	CHECK(list[1] == Variant(INT64_MIN));
 	CHECK(list[2].get_type() == Variant::FLOAT);
 	CHECK(numbers.warning_count == 1);
+
+	// No digit is lost in the first three, as our own writer gives them; the last one is rounded.
+	const TOONText::ParseResult large = parse_text("[4]: 100000000000000000000,-150000000000000000000,1000000000000000000000,100000000000000000001");
+	REQUIRE(large.error == OK);
+	CHECK(Array(large.data)[0] == Variant(1e20));
+	CHECK(large.warning_count == 1);
 }
 
 TEST_CASE("[TOONText] A broken text gives an error with its line, never a crash") {

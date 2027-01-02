@@ -33,6 +33,7 @@
 #include "core/io/file_access.h"
 #include "core/io/key_cache.h"
 #include "core/io/number_text.h"
+#include "core/math/math_funcs.h"
 #include "core/string/char_utils.h"
 #include "core/templates/hash_set.h"
 #include "core/variant/array.h"
@@ -451,6 +452,13 @@ static bool _toon_is_number(const char32_t *p_src, int p_from, int p_to, bool &r
 	return at == p_to;
 }
 
+// Whether a whole number above 64 bits comes back with other digits when its float is written again. Our own writer gives such
+// numbers too: `100000000000000000000` is the float 1e20.
+static bool _toon_loses_digits(const String &p_number, double p_value) {
+	const String digits = String::num_scientific(Math::abs(p_value)).get_slicec('e', 0).replace(".", "");
+	return p_number.trim_prefix("-").rstrip("0") != digits.rstrip("0");
+}
+
 bool TOONTextParser::read_number(int p_from, int p_to, bool p_whole, Variant &r_value) {
 	if (p_whole) {
 		const bool negative = src[p_from] == '-';
@@ -472,7 +480,7 @@ bool TOONTextParser::read_number(int p_from, int p_to, bool p_whole, Variant &r_
 	if (!NumberText::to_float(number, value)) {
 		return fail("The number is too large for a float.", p_from);
 	}
-	if (p_whole) {
+	if (p_whole && _toon_loses_digits(number, value)) {
 		warn(vformat("The whole number %s is too large for 64 bits, it was rounded.", number), line.number);
 	}
 	r_value = value == 0.0 ? 0.0 : value; // `-0.0` is 0.
