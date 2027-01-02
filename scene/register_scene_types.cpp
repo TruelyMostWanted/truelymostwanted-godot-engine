@@ -394,6 +394,7 @@
 #include "scene/3d/jacobian_ik_3d.h"
 #include "scene/3d/label_3d.h"
 #include "scene/3d/light_3d.h"
+#include "scene/3d/light_beam_3d.h"
 #include "scene/3d/lightmap_gi.h"
 #include "scene/3d/lightmap_probe.h"
 #include "scene/3d/limit_angular_velocity_modifier_3d.h"
@@ -979,6 +980,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(OmniLight3D);
 	GDREGISTER_CLASS(SpotLight3D);
 	GDREGISTER_CLASS(AreaLight3D);
+	GDREGISTER_CLASS(LightBeam3D);
 	GDREGISTER_CLASS(ReflectionProbe);
 	GDREGISTER_CLASS(Decal);
 	GDREGISTER_CLASS(VoxelGI);
@@ -1729,6 +1731,7 @@ void register_scene_types() {
 #ifndef _3D_DISABLED
 		Trail3D::init_shaders();
 		TexturePath3D::init_shaders();
+		LightBeam3D::init_shaders();
 #endif //_3D_DISABLED
 	}
 
@@ -1895,6 +1898,7 @@ void unregister_scene_types() {
 	Trail3D::finish_shaders();
 	EnvironmentBlend::clear_rules();
 	TexturePath3D::finish_shaders();
+	LightBeam3D::finish_shaders();
 #endif // _3D_DISABLED
 
 	ParticleProcessMaterial::finish_shaders();
