@@ -110,6 +110,10 @@ private:
 		Variant get(int p_row) const;
 		void set(int p_row, const Variant &p_value);
 		Variant get_data() const;
+
+		// For find_row(), without a copy of the cell where its type allows it. The keys have the type of the column.
+		uint32_t hash_key(const Variant &p_key) const;
+		bool has_key(int p_row, const Variant &p_key) const; // If the cell is the key, as in a HashMap: no int is a float.
 	};
 
 	// The present cells of one column, kept while the column is rebuilt.
@@ -130,12 +134,21 @@ private:
 	// A matrix (create_matrix()): set_value() adds an unknown column of `matrix_type`. Not saved.
 	bool matrix = false;
 	Variant::Type matrix_type = Variant::NIL;
-	// find_row(): the row of each key, built on first use and dropped by every mutator (also with blocked signals) and by every change signal. Not thread-safe.
-	mutable HashMap<Variant, int> key_rows;
-	mutable bool key_rows_valid = false;
+	// find_row(): the first row of each key + 1, at the hash of the key or in the next free place (0: free, -1: a removed row);
+	// the key itself is read from its column. The next search enters new rows at the end, removed ones are taken out. Dropped
+	// (also with blocked signals) when an entered key, the order or the columns change, kept when other cells change. Not
+	// thread-safe.
+	mutable LocalVector<int32_t> key_rows;
+	mutable int key_rows_column = -1; // The column whose keys it holds; -1 if there is none.
+	mutable int key_rows_count = 0; // The rows before this one are entered.
+	mutable int key_rows_straight = 0; // The rows before this one have int keys without a gap (first key + row) and no place.
+	mutable uint32_t key_rows_used = 0; // The places that are not free, those of removed rows too.
+	mutable bool key_rows_repeated = false; // A key was there twice: a removed row can make a later one the first.
 	bool load_running = false; // A DataTableLoadTask fills the table: apply_operation() returns ERR_BUSY.
 
-	void _key_rows_changed();
+	void _key_rows_changed() const;
+	int _find_key(const Column &p_column, const Variant &p_key, uint32_t &r_place) const;
+	void _enter_keys(int p_column) const;
 	void _layout_changed();
 	void _field_changed();
 	void _watch_field(const Ref<DataLayoutColumn> &p_field, bool p_watch);

@@ -367,6 +367,49 @@ void DataTable::Column::set(int p_row, const Variant &p_value) {
 	}
 }
 
+// A byte of a text that reads as the same character. NUL and everything beyond ASCII may read differently than written (a byte
+// order mark is skipped, broken UTF-8 replaced), so these texts are compared as StringColumn::get() reads them.
+static _FORCE_INLINE_ bool _data_table_is_plain(char p_byte) {
+	return uint8_t(p_byte) - 1u < 0x7f;
+}
+
+uint32_t DataTable::Column::hash_key(const Variant &p_key) const {
+	switch (type) {
+		case Variant::INT:
+			return hash_one_uint64(p_key.operator int64_t());
+		case Variant::STRING:
+		case Variant::STRING_NAME:
+			return hash_fmix32(p_key.operator String().hash());
+		default:
+			return hash_fmix32(p_key.hash());
+	}
+}
+
+bool DataTable::Column::has_key(int p_row, const Variant &p_key) const {
+	switch (type) {
+		case Variant::INT:
+			return ints[p_row] == p_key.operator int64_t();
+		case Variant::STRING:
+		case Variant::STRING_NAME: {
+			const String key = p_key;
+			const char32_t *chars = key.get_data();
+			const char *text = texts.get_ptr(p_row);
+			const uint32_t length = texts.get_length(p_row);
+			for (uint32_t i = 0; i < length; i++) {
+				if (!_data_table_is_plain(text[i])) {
+					return texts.get(p_row) == key;
+				}
+				if (chars[i] != char32_t(text[i])) { // Also at the end of a shorter key, its last character is 0.
+					return false;
+				}
+			}
+			return length == uint32_t(key.length());
+		}
+		default:
+			return get(p_row).hash_compare(p_key);
+	}
+}
+
 Variant DataTable::Column::get_data() const {
 	switch (type) {
 		case Variant::INT:
@@ -419,7 +462,13 @@ bool DataTable::_has_cell(int p_row, int p_column) const {
 }
 
 void DataTable::_set_cell(int p_row, int p_column, const Variant &p_value) {
-	_key_rows_changed();
+	if (p_column == key_rows_column && p_row < key_rows_count) {
+		// The same key again (set_row() writes the whole row) changes nothing. Only for the types of a key: an Array can be
+		// the same one with other content.
+		if (!is_key_type(p_value.get_type()) || !_has_cell(p_row, p_column) || !columns[p_column].has_key(p_row, p_value)) {
+			_key_rows_changed();
+		}
+	}
 	Column &column = columns[p_column];
 	column.set(p_row, p_value);
 	if (column.absent_count > 0 && _data_table_get_bit(column.absent_bits, p_row)) {
@@ -429,7 +478,9 @@ void DataTable::_set_cell(int p_row, int p_column, const Variant &p_value) {
 }
 
 void DataTable::_erase_cell(int p_row, int p_column) {
-	_key_rows_changed();
+	if (p_column == key_rows_column && p_row < key_rows_count) {
+		_key_rows_changed();
+	}
 	Column &column = columns[p_column];
 	column.visit([&](auto &r_data) { _data_table_reset_cell(r_data, p_row); });
 	_data_table_reserve_bits(column.absent_bits, row_count);
@@ -440,7 +491,9 @@ void DataTable::_erase_cell(int p_row, int p_column) {
 }
 
 void DataTable::_insert_rows(int p_row, int p_count) {
-	_key_rows_changed();
+	if (p_row < key_rows_count) {
+		_key_rows_changed(); // Rows at the end change no number: the next search enters them.
+	}
 	for (Column &column : columns) {
 		column.visit([&](auto &r_data) { _data_table_insert_cells(r_data, p_row, p_count); });
 		_data_table_insert_absent(column.absent_bits, column.absent_count, p_row, p_count, row_count);
@@ -449,7 +502,24 @@ void DataTable::_insert_rows(int p_row, int p_count) {
 }
 
 void DataTable::_remove_rows(int p_row, int p_count) {
-	_key_rows_changed();
+	if (p_row < key_rows_count) {
+		const int left = MAX(p_row, key_rows_count - p_count); // The entered rows that stay.
+		const bool gap = p_row > 0 && p_row + p_count < key_rows_straight; // Straight rows before and behind: these need places now.
+		// Repeated: the next row with a removed key becomes the first one. Or no row is left, or far too few for the list.
+		if (gap || key_rows_repeated || left == 0 || uint64_t(left) * 8 < key_rows.size()) {
+			_key_rows_changed();
+		} else {
+			// The removed rows become -1, the later ones move up. Without a branch, so the compiler can do several at once.
+			const int32_t first = p_row + 1;
+			const int32_t last = p_row + p_count;
+			for (int32_t &row : key_rows) {
+				row = (row - (p_count & -int32_t(row > last))) | -int32_t(int(row >= first) & int(row <= last));
+			}
+			key_rows_count = left;
+			// Removed from the front, the other straight rows stay straight: their first key goes up as their rows go down.
+			key_rows_straight = p_row == 0 ? MAX(0, key_rows_straight - p_count) : MIN(key_rows_straight, p_row);
+		}
+	}
 	for (Column &column : columns) {
 		column.visit([&](auto &r_data) { _data_table_remove_cells(r_data, p_row, p_count); });
 		_data_table_remove_absent(column.absent_bits, column.absent_count, p_row, p_count, row_count);
@@ -493,10 +563,79 @@ void DataTable::_compact_texts() {
 
 // Columns.
 
-void DataTable::_key_rows_changed() {
-	if (key_rows_valid) {
-		key_rows_valid = false;
-		key_rows.clear();
+void DataTable::_key_rows_changed() const {
+	key_rows.reset(); // Rarely dropped, so a table nobody searches again keeps no memory.
+	key_rows_column = -1;
+	key_rows_count = 0;
+	key_rows_straight = 0;
+	key_rows_used = 0;
+	key_rows_repeated = false;
+}
+
+// The row of a key, or -1 and the free place for it.
+int DataTable::_find_key(const Column &p_column, const Variant &p_key, uint32_t &r_place) const {
+	if (key_rows_straight > 0) {
+		// Only an int column has such rows. Unsigned: the distance of two far keys does not overflow.
+		const uint64_t row = uint64_t(p_key.operator int64_t()) - uint64_t(p_column.ints[0]);
+		if (row < uint64_t(key_rows_straight)) {
+			return int(row);
+		}
+	}
+	const uint32_t size = key_rows.size();
+	if (size == 0) {
+		return -1;
+	}
+	// The upper bits of the product: any size works, not only a power of two.
+	r_place = (uint64_t(p_column.hash_key(p_key)) * size) >> 32;
+	while (key_rows[r_place] != 0) {
+		const int row = key_rows[r_place] - 1;
+		if (row >= 0 && p_column.has_key(row, p_key)) {
+			return row;
+		}
+		r_place = r_place + 1 == size ? 0 : r_place + 1;
+	}
+	return -1;
+}
+
+// Enters the rows that came since the last search, all of them if the column is another one.
+void DataTable::_enter_keys(int p_column) const {
+	if (key_rows_column != p_column) {
+		_key_rows_changed();
+		key_rows_column = p_column;
+	}
+	const Column &column = columns[p_column];
+	while (key_rows_count < row_count) {
+		const int row = key_rows_count;
+		if (!_has_cell(row, p_column)) {
+			key_rows_count++;
+			continue;
+		}
+		// The key is the first one + the row: it needs no place. Only in an int column, others can hold anything.
+		if (row == key_rows_straight && column.type == Variant::INT && uint64_t(column.ints[row]) - uint64_t(column.ints[0]) == uint64_t(row)) {
+			key_rows_straight++;
+			key_rows_count++;
+			continue;
+		}
+		if ((uint64_t(key_rows_used) + 1) * 4 > uint64_t(key_rows.size()) * 3) {
+			// Three of four places are taken, also by removed rows: a new list with 1.5 places per key, and all keys but the
+			// straight ones again.
+			const uint64_t keys = row_count - key_rows_straight - column.absent_count;
+			key_rows.reset();
+			key_rows.resize_initialized(MAX(keys + keys / 2, uint64_t(16)));
+			key_rows_used = 0;
+			key_rows_count = key_rows_straight;
+			key_rows_repeated = false;
+			continue;
+		}
+		const Variant key = column.get(row);
+		uint32_t place = 0;
+		if (_find_key(column, key, place) == -1) {
+			key_rows[place] = row + 1;
+			key_rows_used++;
+		} else {
+			key_rows_repeated = true; // The key keeps its first row.
+		}
+		key_rows_count++;
 	}
 }
 
@@ -1148,7 +1287,9 @@ Error DataTable::set_column_values(int p_column, const Variant &p_values, const 
 		_insert_rows(0, count);
 		ERR_FAIL_COND_V(row_count != count, ERR_UNAVAILABLE);
 	}
-	_key_rows_changed();
+	if (p_column == key_rows_column) {
+		_key_rows_changed();
+	}
 	switch (column.type) {
 		case Variant::INT:
 			column.ints = PackedInt64Array(p_values);
@@ -1229,17 +1370,11 @@ int DataTable::find_row(const Variant &p_key) const {
 	if (!_data_table_convert(columns[key_column].type, p_key, typed)) {
 		return -1;
 	}
-	if (!key_rows_valid) {
-		const int rows = get_row_count();
-		for (int row = rows - 1; row >= 0; row--) {
-			if (_has_cell(row, key_column)) {
-				key_rows[_get_cell(row, key_column)] = row; // Backwards: the first row of a repeated key wins.
-			}
-		}
-		key_rows_valid = true;
+	if (key_rows_column != key_column || key_rows_count < row_count) {
+		_enter_keys(key_column);
 	}
-	const int *row = key_rows.getptr(typed);
-	return row ? *row : -1;
+	uint32_t place = 0;
+	return _find_key(columns[key_column], typed, place);
 }
 
 void DataTable::_own_layout() {
@@ -1883,10 +2018,8 @@ void DataTable::_bind_methods() {
 }
 
 DataTable::DataTable() {
-	// Every change of rows, cells or columns announces itself through these signals.
-	const Callable changed = callable_mp(this, &DataTable::_key_rows_changed);
-	connect(SNAME("cells_changed"), changed.unbind(4));
-	connect(SNAME("rows_inserted"), changed.unbind(2));
-	connect(SNAME("rows_removed"), changed.unbind(2));
-	connect(SNAME("columns_changed"), changed);
+	// Every change of columns announces itself through this signal. Not cells_changed: it also comes when no key changed, and
+	// the functions that write cells check the key column themselves, as _insert_rows() and _remove_rows()
+	// do for rows.
+	connect(SNAME("columns_changed"), callable_mp(this, &DataTable::_key_rows_changed));
 }
