@@ -453,8 +453,26 @@ String AchievementsServer::get_save_path() const {
 	return save_path.is_empty() ? String(GLOBAL_GET(SETTING_STATES)) : save_path;
 }
 
+bool AchievementsServer::_restore_temp_file(const String &p_path) {
+	const String temp_path = p_path + ".tmp";
+	if (FileAccess::exists(p_path) || !FileAccess::exists(temp_path)) {
+		return true;
+	}
+	// The text has no length. A file cut off inside a line never comes out the same again; one cut off between two
+	// lines does: its values are right, the rest was never in a finished save.
+	const String text = FileAccess::get_file_as_string(temp_path);
+	Ref<ConfigFile> file;
+	file.instantiate();
+	if (!text.ends_with("\n") || file->parse(text) != OK || file->encode_to_text() != text) {
+		return true;
+	}
+	Ref<DirAccess> dir = DirAccess::create_for_path(p_path);
+	return dir.is_valid() && dir->replace_file(temp_path, p_path) == OK;
+}
+
 Error AchievementsServer::save() {
 	ACHIEVEMENTS_MAIN_THREAD_V(ERR_UNAVAILABLE);
+	last_save_msec = OS::get_singleton()->get_ticks_msec(); // A failed save waits for the next interval too.
 	const String path = get_save_path();
 	ERR_FAIL_COND_V_MSG(path.is_empty(), ERR_FILE_BAD_PATH, "AchievementsServer.save(): the save path is empty.");
 #ifdef WEB_ENABLED
@@ -470,10 +488,28 @@ Error AchievementsServer::save() {
 	for (const KeyValue<StringName, Unlock> &kv : unlocks) {
 		file->set_value(SAVE_SECTION, kv.key, kv.value.time);
 	}
-	const Error error = file->save(path);
-	ERR_FAIL_COND_V_MSG(error != OK, error, vformat("AchievementsServer.save(): could not write \"%s\".", path));
+	// Written whole to <file>.tmp and moved over the old file: a failed save leaves the old file as it was.
+	const String temp_path = path + ".tmp";
+	ERR_FAIL_COND_V_MSG(!_restore_temp_file(path), ERR_FILE_CANT_WRITE, vformat("AchievementsServer.save(): \"%s\" is missing and its last copy \"%s\" could not be moved there; the copy is not overwritten.", path, temp_path));
+	const bool had_file = FileAccess::exists(path);
+	Error error = file->save(temp_path);
+	// Read back before the move: a short or broken <file>.tmp (disk full) never replaces the good file.
+	if (error == OK && FileAccess::get_file_as_string(temp_path) != file->encode_to_text()) {
+		error = ERR_FILE_CANT_WRITE;
+	}
+	if (error == OK) {
+		Ref<DirAccess> dir = DirAccess::create_for_path(path);
+		error = dir.is_valid() ? dir->replace_file(temp_path, path) : ERR_CANT_CREATE;
+	}
+	if (error != OK) {
+		// On Windows a failed move can leave the old file gone: <file>.tmp is then the last copy.
+		ERR_FAIL_COND_V_MSG(had_file && !FileAccess::exists(path), error, vformat("AchievementsServer.save(): \"%s\" is gone after a failed move; the values are in \"%s\".", path, temp_path));
+		if (FileAccess::exists(temp_path)) {
+			DirAccess::remove_absolute(temp_path);
+		}
+		ERR_FAIL_V_MSG(error, vformat("AchievementsServer.save(): could not write \"%s\".", path));
+	}
 	dirty = false;
-	last_save_msec = OS::get_singleton()->get_ticks_msec();
 	emit_signal(SNAME("saved"));
 	return OK;
 }
@@ -485,9 +521,10 @@ Error AchievementsServer::load() {
 	Ref<ConfigFile> file;
 	file.instantiate();
 	Error result = ERR_FILE_NOT_FOUND;
-	if (FileAccess::exists(path)) {
-		result = file->load(path);
-		ERR_FAIL_COND_V_MSG(result != OK, result, vformat("AchievementsServer.load(): could not read \"%s\".", path));
+	const String source_path = _restore_temp_file(path) ? path : path + ".tmp";
+	if (FileAccess::exists(source_path)) {
+		result = file->load(source_path);
+		ERR_FAIL_COND_V_MSG(result != OK, result, vformat("AchievementsServer.load(): could not read \"%s\".", source_path));
 	}
 	// The file replaces the unlock state.
 	unlocks.clear();

@@ -103,6 +103,9 @@ private:
 	Error _change(const StringName &p_id, const Variant &p_value, ChangeMode p_mode);
 	void _statistic_changed(const StringName &p_id);
 	void _rebuild();
+	// Moves <file>.tmp to a missing <file> when every line in it is whole: the last copy after a failed move.
+	// Returns false if such a <file>.tmp cannot be moved.
+	static bool _restore_temp_file(const String &p_path);
 	Error _load_statistics(const String &p_path, StringName *r_id, bool p_skip_loaded);
 	void _pack_mounted(const String &p_path, const Ref<PCKMountResult> &p_result);
 	void _pack_unmounted(const String &p_path, const Ref<PCKMountResult> &p_result);

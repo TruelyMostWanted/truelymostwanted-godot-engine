@@ -1486,7 +1486,7 @@ public:
 		return err == OK ? Ref<DataResult>() : _fail(err, message, String(), plan.warnings);
 	}
 
-	virtual Ref<DataResult> commit_write(const DataJob &p_job) override {
+	virtual Ref<DataResult> commit_write(DataJob &r_job) override {
 		String message;
 		const Error err = connection.commit(message);
 		return _fail(err, message, String(), plan.warnings); // Also the result with OK.
