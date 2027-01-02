@@ -42,12 +42,6 @@
 				A value between 0.0 and 1.0: 0.0 is a wheel that has lost its grip, 1.0 one with full grip.
 			</description>
 		</method>
-		<method name="get_used_wheel_data" qualifiers="const">
-			<return type="VehicleWheelData" />
-			<description>
-				Returns the set of values this wheel drives with: [member wheel_data], or a set of [member VehicleBody3D.vehicle_data]. Returns [code]null[/code] if the wheel drives with its own values.
-			</description>
-		</method>
 		<method name="is_in_contact" qualifiers="const">
 			<return type="bool" />
 			<description>
@@ -89,12 +83,6 @@
 		<member name="use_as_traction" type="bool" setter="set_use_as_traction" getter="is_used_as_traction" default="false">
 			If [code]true[/code], the wheel gets [member VehicleBody3D.engine_force], from the next time it is set.
 		</member>
-		<member name="wheel_axle" type="int" setter="set_wheel_axle" getter="get_wheel_axle" enum="VehicleWheel3D.Axle" default="0">
-			Whether the wheel is in front or at the rear, which decides between [member VehicleData.wheels] and [member VehicleData.rear_wheels]. Only needed when the place of the wheel is misleading.
-		</member>
-		<member name="wheel_data" type="VehicleWheelData" setter="set_wheel_data" getter="get_wheel_data">
-			A set of values only for this wheel, for example for a flat or for the middle axle of a truck. It counts instead of [member VehicleBody3D.vehicle_data] and instead of the values of this node. These stay stored, without effect.
-		</member>
 		<member name="wheel_friction_slip" type="float" setter="set_friction_slip" getter="get_friction_slip" default="10.5">
 			How much grip the wheel has. Start with 1.0: a tight corner makes it slide. 0.0 is no grip, the default hardly ever slides. For a drift car, set the rear wheels slightly lower than the front wheels: 0.9 against 1.0 swings the tail out, 0.8 spins the car round.
 			[b]Note:[/b] The friction of the ground is not used. For ice, lower this value while the wheel stands on it, see [method get_contact_body].
@@ -109,15 +97,4 @@
 			How much the vehicle leans in a corner: 0.0 the least, 1.0 the most, and then it also drifts outward. A high center of gravity makes it lean even at 0.0.
 		</member>
 	</members>
-	<constants>
-		<constant name="AXLE_AUTO" value="0" enum="Axle">
-			The place of the wheel decides. The wheel is in front when it stands 10% of the wheelbase or more in front of the middle between the first and the last wheel, toward [constant Vector3.MODEL_FRONT]. All others are at the rear. If all wheels stand on one axle, they are in front. A wheel keeps its side when another one is removed, until a wheel is added.
-		</constant>
-		<constant name="AXLE_FRONT" value="1" enum="Axle">
-			The wheel is always in front.
-		</constant>
-		<constant name="AXLE_REAR" value="2" enum="Axle">
-			The wheel is always at the rear.
-		</constant>
-	</constants>
 </class>

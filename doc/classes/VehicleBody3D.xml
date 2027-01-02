@@ -42,15 +42,6 @@
 		<link title="Troubleshooting physics issues">$DOCS_URL/tutorials/physics/troubleshooting_physics_issues.html</link>
 		<link title="3D Truck Town Demo">https://store.godotengine.org/asset/godot-foundation/truck-town-demo/</link>
 	</tutorials>
-	<methods>
-		<method name="create_vehicle_data" qualifiers="const">
-			<return type="VehicleData" />
-			<description>
-				Returns new data with the values the wheels use now. It is not assigned to [member vehicle_data]. If the wheels differ, the first one in front and the first one at the rear count, and [member VehicleData.rear_wheels] is only filled when these two differ. A wheel with [member VehicleWheel3D.wheel_data] only counts when there is no other one on its side.
-				Without a wheel, the data hold the defaults of [VehicleWheelData].
-			</description>
-		</method>
-	</methods>
 	<members>
 		<member name="brake" type="float" setter="set_brake" getter="get_brake" default="0.0">
 			Slows down all wheels, in newton-seconds (N⋅s) per physics tick: twice the ticks per second brake twice as hard, until the wheels lose their grip. For hard braking with four wheels at 60 ticks, try 0.025 to 0.04 times the mass. Do not use negative values, they push the vehicle.
@@ -67,10 +58,6 @@
 			The angle of all wheels with [member VehicleWheel3D.use_as_steering]. A positive value turns left. Try 30° for parking, 5° at 50 km/h and 1° at 100 km/h. With too much, the wheels slide and the vehicle turns less than they point.
 			[b]Note:[/b] In the Inspector in degrees, in code in radians: 30° is 0.52.
 			[b]Note:[/b] Set it from a script. Typed in the Inspector, it may not reach the wheels.
-		</member>
-		<member name="vehicle_data" type="VehicleData" setter="set_vehicle_data" getter="get_vehicle_data">
-			The tuning of the vehicle, which other vehicles can use too. If [code]null[/code], each wheel uses its own values. A change counts from the next physics step and wakes a parked vehicle.
-			For each wheel the first one of these counts, always as a whole: [member VehicleWheel3D.wheel_data], [member VehicleData.rear_wheels] for a rear wheel, [member VehicleData.wheels], the values of the wheel itself.
 		</member>
 	</members>
 </class>

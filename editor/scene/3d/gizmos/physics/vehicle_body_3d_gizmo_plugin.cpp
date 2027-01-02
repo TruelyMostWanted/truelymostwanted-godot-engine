@@ -58,7 +58,6 @@ void VehicleWheel3DGizmoPlugin::redraw(EditorNode3DGizmo *p_gizmo) {
 	Vector<Vector3> points;
 
 	float r = car_wheel->get_radius();
-	const float rest_length = car_wheel->get_used_values().rest_length; // Of the set that counts.
 	const int skip = 10;
 	for (int i = 0; i <= 360; i += skip) {
 		float ra = Math::deg_to_rad((float)i);
@@ -72,7 +71,7 @@ void VehicleWheel3DGizmoPlugin::redraw(EditorNode3DGizmo *p_gizmo) {
 		const int springsec = 4;
 
 		for (int j = 0; j < springsec; j++) {
-			float t = rest_length * 5;
+			float t = car_wheel->get_suspension_rest_length() * 5;
 			points.push_back(Vector3(a.x, i / 360.0 * t / springsec + j * (t / springsec), a.y) * 0.2);
 			points.push_back(Vector3(b.x, (i + skip) / 360.0 * t / springsec + j * (t / springsec), b.y) * 0.2);
 		}
@@ -80,11 +79,11 @@ void VehicleWheel3DGizmoPlugin::redraw(EditorNode3DGizmo *p_gizmo) {
 
 	//travel
 	points.push_back(Vector3(0, 0, 0));
-	points.push_back(Vector3(0, rest_length, 0));
+	points.push_back(Vector3(0, car_wheel->get_suspension_rest_length(), 0));
 
 	//axis
-	points.push_back(Vector3(r * 0.2, rest_length, 0));
-	points.push_back(Vector3(-r * 0.2, rest_length, 0));
+	points.push_back(Vector3(r * 0.2, car_wheel->get_suspension_rest_length(), 0));
+	points.push_back(Vector3(-r * 0.2, car_wheel->get_suspension_rest_length(), 0));
 	//axis
 	points.push_back(Vector3(r * 0.2, 0, 0));
 	points.push_back(Vector3(-r * 0.2, 0, 0));
