@@ -135,7 +135,11 @@ private:
 	mutable LocalVector<ColumnView> column_views;
 	// Column edges in content coordinates (prefix sums), see _update_layout().
 	mutable LocalVector<int> column_edges;
+	// The width of the row header, -1: not measured. widest_row: the table row whose key gives it, -1: the title or
+	// no key; WIDEST_ROW_GONE: that key was removed or changed, the header is at most as wide as before.
+	static constexpr int WIDEST_ROW_GONE = -2;
 	mutable int row_number_width = -1;
+	mutable int widest_row = -1;
 	mutable float layout_width = -1;
 	mutable bool layout_dirty = true;
 	// View row -> table row and back (-1: hidden row); not used while the view is neither sorted nor filtered
@@ -265,6 +269,7 @@ private:
 	// The first view row of the page and one past its last row (see row_offset and row_limit).
 	int _get_page_first() const;
 	int _get_page_end() const;
+	bool _is_page() const { return row_offset != 0 || row_limit != 0; }
 	void _row_range_changed();
 	void _update_scrollbars();
 	void _scroll_changed(double p_value);
@@ -273,6 +278,8 @@ private:
 	int _get_row_height() const;
 	int _get_title_height() const;
 	int _get_row_number_width() const;
+	bool _measure_row_header(int p_row, int p_count) const;
+	void _update_row_header(int p_row, int p_count);
 	// The table column the gutter shows (ROW_HEADER_KEY, or AUTO with a key column), or -1 for numbers or nothing.
 	int _get_row_header_column() const;
 	String _get_row_header_text(int p_row, int p_header_column) const;
