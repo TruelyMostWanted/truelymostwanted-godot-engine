@@ -54,3 +54,5 @@ scene/theme/icons/undo.svg	picture	2d-artist	made here, after MOCKUP #1283	own (
 scene/theme/icons/visibility_hidden.svg	picture	2d-artist	made here, after MOCKUP #1283	own (MIT, as the engine)
 editor/icons/ClipRecordingOptions.svg	picture	2d-artist	made here (#2593), after MOCKUP #1717	own (MIT, as the engine)
 editor/icons/VideoStreamPlaylist.svg	picture	2d-artist	made here, after MOCKUP #1569	own (MIT, as the engine)
+editor/icons/VehicleData.svg	picture	developer	the icon of `VehicleBody3D` of Godot in the gray of a resource	MIT, as the engine
+editor/icons/VehicleWheelData.svg	picture	developer	the icon of `VehicleWheel3D` of Godot in the gray of a resource	MIT, as the engine

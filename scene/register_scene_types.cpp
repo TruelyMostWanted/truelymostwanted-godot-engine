@@ -1069,6 +1069,8 @@ void register_scene_types() {
 #endif
 
 #ifndef PHYSICS_3D_DISABLED
+	GDREGISTER_CLASS(VehicleWheelData);
+	GDREGISTER_CLASS(VehicleData);
 	GDREGISTER_CLASS(VehicleBody3D);
 	GDREGISTER_CLASS(VehicleWheel3D);
 	GDREGISTER_CLASS(Area3D);
