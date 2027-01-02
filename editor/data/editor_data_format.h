@@ -87,6 +87,15 @@ public:
 	static const char *const ACTION_REMOVE; // "remove": removes the node at `path`.
 	static const char *const ACTION_MOVE; // "move": the node at `path` goes to `index` among its siblings.
 
+	// One row of a container as it has to stand after patch_rows().
+	struct RowPatch {
+		int from = -1; // Its place in the text, -1 for a new one.
+		bool renames = false; // `key` is the new key of an old row; a new row of a mapping has its key there too.
+		String key;
+		Variant value; // Of a new row.
+		Vector<Dictionary> edits; // Of an old row, each as from make_edit(), the path counts from the row.
+	};
+
 	// The name shown in menus (`JSON`); unique in the registry.
 	virtual String get_format_name() const;
 	// The file endings without the dot, lower case (`json`, `yml`).
@@ -144,6 +153,11 @@ public:
 	// one of a record (the path is `p_container`, the record and, but for an added value, the key), in the order of the records.
 	// The text is the one that the edits give one after the other. False: the format cannot, the caller makes them one by one.
 	virtual bool patch_records(const String &p_text, const PackedStringArray &p_container, const Vector<Dictionary> &p_edits, const Ref<Resource> &p_options, String &r_text, PackedStringArray &r_warnings) const { return false; }
+	// C++ only: all rows of a container in their new order, with their edits, as one change; a row that `p_rows` does not name is
+	// removed. Everything beside the changes stays as it is written. False: `r_message` says why it cannot be done.
+	virtual bool patch_rows(const String &p_text, const PackedStringArray &p_container, const LocalVector<RowPatch> &p_rows, const Ref<Resource> &p_options, String &r_text, String &r_message) const { return false; }
+	// C++ only: equal values give the same number, whatever the order of their keys.
+	static uint32_t hash_value(const Variant &p_value);
 	// Applies `p_edit` (see make_edit()) to `p_text`; the value of the result is the new text.
 	Ref<DataResult> edit_text(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options = Ref<Resource>()) const;
 	static Dictionary make_edit(const String &p_action, const PackedStringArray &p_path, const String &p_key = String(), const Variant &p_value = Variant(), int p_index = -1);

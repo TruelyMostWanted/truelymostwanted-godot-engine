@@ -189,8 +189,6 @@ private:
 public:
 	static constexpr int MAX_FIND_DEPTH = 8;
 	static constexpr const char *GROUP_COLUMN = "$struct"; // RON: the name of the group that a row is.
-	static constexpr int64_t MAX_PATCH_WORK = 16 * 1024 * 1024; // Edits times characters of the text, see _patch_rows().
-	static constexpr int MAX_COMPARED_ROWS = 100000; // To find the moved ones.
 
 	// The tables of a file (the containers of its tree that are lists of records).
 	static Vector<Location> find(const Ref<Resource> &p_resource);
@@ -297,6 +295,8 @@ public:
 	String get_column_kind(int p_column) const { return _get_column_kind(p_column).word; }
 	// Whether the format reads what is typed or pasted: a cell with such a value, or an empty one in a column with a word of the format.
 	bool takes_cell_text(int p_row, int p_column) const;
+	// Whether null is a value of the cell (RON writes `None`). In every other cell null means that there is no cell.
+	bool keeps_null(int p_row, int p_column) const;
 	CellState get_cell_state(int p_row, int p_column) const;
 	String get_cell_message(int p_row, int p_column) const;
 	// A cell that does not fit its column, shown as an invalid cell with its message.

@@ -962,7 +962,7 @@ void FileDataTreeDock::_node_action(int p_action) {
 		} break;
 		case NODE_RENAME: {
 			if (_is_editing() && !file->node.is_empty()) {
-				_name_dialog_requested(NAME_RENAME_NODE, FileDataTreeModel::join_path(file->node), segment);
+				_name_dialog_requested(NAME_RENAME_NODE, FileDataTreeModel::join_path(file->node), file->model.get_shown_name(file->node));
 			}
 		} break;
 		case NODE_DELETE: {
@@ -1001,7 +1001,11 @@ void FileDataTreeDock::_node_action(int p_action) {
 					duplicate_path.set(duplicate_path.size() - 1, itos(segment.to_int() + 1));
 				}
 			} else {
-				const String key = file->model.get_unique_name(parent, segment);
+				const String key = file->model.get_copy_name(file->node);
+				if (key.is_empty()) {
+					_show_message(vformat(TTR("\"%s\" has no free key for a copy. Add a node and type its key."), file->model.get_shown_name(file->node)));
+					return;
+				}
 				duplicate_path.push_back(file->model.get_new_segment(parent, key));
 				edits.push_back(file->model.make_add_value(parent, key, copy));
 			}
@@ -1062,7 +1066,7 @@ void FileDataTreeDock::_attribute_action(int p_action) {
 		} break;
 		case ATTRIBUTE_RENAME: {
 			if (_is_editing() && !segment.is_empty()) {
-				_name_dialog_requested(NAME_RENAME_ATTRIBUTE, FileDataTreeModel::join_path(path), segment);
+				_name_dialog_requested(NAME_RENAME_ATTRIBUTE, FileDataTreeModel::join_path(path), file->model.get_shown_name(path));
 			}
 		} break;
 		case ATTRIBUTE_DELETE: {
@@ -1167,7 +1171,7 @@ void FileDataTreeDock::_name_text_changed(const String &p_text) {
 					break;
 				}
 			}
-			if (renames && note.is_empty() && text == target[target.size() - 1]) {
+			if (renames && note.is_empty() && text == file->model.get_shown_name(target)) {
 				note = TTR("This is the name already.");
 			}
 		}

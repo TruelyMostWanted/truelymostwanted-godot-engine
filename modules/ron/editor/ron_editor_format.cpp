@@ -138,6 +138,27 @@ Ref<DataResult> RONEditorFormat::patch_text(const String &p_text, const Dictiona
 	return DataResult::create(text, OK);
 }
 
+bool RONEditorFormat::patch_rows(const String &p_text, const PackedStringArray &p_container, const LocalVector<RowPatch> &p_rows, const Ref<Resource> &p_options, String &r_text, String &r_message) const {
+	RONParser::ParseResult result;
+	RONParser::parse(p_text, result);
+	if (result.error != OK) {
+		r_message = result.message;
+		return false;
+	}
+	RONTextEdit change(p_text, result.extensions);
+	if (!change.set_rows(p_container, p_rows, result.value_from, result.value_to)) {
+		r_message = change.get_error_message();
+		return false;
+	}
+	int from = 0;
+	int to = 0;
+	r_text = change.get_result(from, to);
+	RONParser::ParseResult after; // For example too deep together with what is around it.
+	RONParser::parse(r_text, after);
+	r_message = after.message;
+	return after.error == OK;
+}
+
 /////////////////////////////////////////////////////////////////////////////
 // Cells.
 
@@ -185,20 +206,7 @@ String RONEditorFormat::get_cell_text(const Variant &p_value) const {
 	if (emitter.write(p_value, written) != OK) {
 		return String(); // Built wrong: its rows show what is there.
 	}
-	// On one line: `(hp: 1, mp: 2)`. Line breaks inside of texts are written as `\n`.
-	const Vector<String> lines = written.split("\n");
-	String cell = lines[0];
-	for (int i = 1; i < lines.size(); i++) {
-		const String line = lines[i].strip_edges(true, false);
-		const char32_t last = cell[cell.length() - 1];
-		if (line[0] == ')' || line[0] == ']' || line[0] == '}') {
-			cell = cell.trim_suffix(",");
-		} else if (last != '(' && last != '[' && last != '{') {
-			cell += " ";
-		}
-		cell += line;
-	}
-	return cell;
+	return RONTextEdit::join_lines(written);
 }
 
 String RONEditorFormat::get_cell_type(const Variant &p_value) const {

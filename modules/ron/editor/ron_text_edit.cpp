@@ -33,12 +33,13 @@
 #include "../ron_emitter.h"
 #include "../ron_marks.h"
 
+#include "core/string/string_builder.h"
 #include "core/variant/array.h"
 #include "core/variant/dictionary.h"
 #include "editor/data/editor_data_format.h"
 
 RONTextEdit::RONTextEdit(const String &p_text, uint32_t p_extensions) :
-		RONTextPlaces(p_text, p_extensions), unit("    ") {
+		RONTextPlaces(p_text, p_extensions), extensions(p_extensions), unit("    "), crlf(p_text.contains("\r\n")) {
 	// The first indented line that is no blank one.
 	for (int at = text.find_char('\n'); at >= 0; at = text.find_char('\n', at + 1)) {
 		int end = at + 1;
@@ -63,6 +64,28 @@ Variant RONTextEdit::_content_of(const Variant &p_map) {
 
 /////////////////////////////////////////////////////////////////////////////
 // Values and their text.
+
+bool RONTextEdit::_is_on_one_line(int p_from, int p_to) const {
+	const int line = text.find_char('\n', p_from);
+	return line < 0 || line >= p_to;
+}
+
+// Line breaks inside of texts are written as `\n`, so each one here is one of the emitter.
+String RONTextEdit::join_lines(const String &p_text) {
+	const Vector<String> lines = p_text.split("\n");
+	String joined = lines[0];
+	for (int i = 1; i < lines.size(); i++) {
+		const String line = lines[i].strip_edges(true, false);
+		const char32_t last = joined[joined.length() - 1];
+		if (line[0] == ')' || line[0] == ']' || line[0] == '}') {
+			joined = joined.trim_suffix(",");
+		} else if (last != '(' && last != '[' && last != '{') {
+			joined += " ";
+		}
+		joined += line;
+	}
+	return joined;
+}
 
 // The text of a value whose first line is indented with `p_indent`.
 bool RONTextEdit::_write(const Variant &p_value, const String &p_indent, String &r_text) {
@@ -177,7 +200,7 @@ bool RONTextEdit::_replace(int p_from, int p_to, const Variant &p_old, const Var
 		if (!_write(p_new, indent_of(p_from), written)) {
 			return false;
 		}
-		_splice(p_from, p_to, written);
+		_splice(p_from, p_to, _is_on_one_line(p_from, p_to) ? join_lines(written) : written); // As long as the old one.
 		return true;
 	}
 	if (name != place.name) {
@@ -247,14 +270,14 @@ bool RONTextEdit::_make_key(const RONPlace &p_place, const String &p_key, const 
 }
 
 // A new row of a table comes as a dictionary without a mark. Among groups it becomes one, with the name of the row beside it.
-Variant RONTextEdit::_shape_like_neighbor(const RONPlace &p_place, int p_index, const Variant &p_value) {
+Variant RONTextEdit::_shape_like_neighbor(const RONPlace &p_place, int p_beside, const Variant &p_value) {
 	const bool is_row = p_value.get_type() == Variant::DICTIONARY && !RONMarks::has_mark(p_value);
 	const bool is_list = p_value.get_type() == Variant::ARRAY && !Array(p_value).is_empty();
 	RONPlace neighbor;
-	if ((!is_row && !is_list) || p_place.kind == RONPlace::GROUP || p_place.members.is_empty()) {
+	if ((!is_row && !is_list) || p_place.kind == RONPlace::GROUP || p_beside < 0) {
 		return p_value;
 	}
-	const RONMember &member = p_place.members[MAX(p_index - 1, 0)];
+	const RONMember &member = p_place.members[p_beside];
 	if (!scan(member.value_from, member.to, neighbor)) {
 		return p_value;
 	}
@@ -272,7 +295,71 @@ Variant RONTextEdit::_shape_like_neighbor(const RONPlace &p_place, int p_index, 
 	return p_value;
 }
 
-void RONTextEdit::_insert_member(const RONPlace &p_place, int p_index, const String &p_entry) {
+// The member with this value, first `p_beside`; -1 without one.
+int RONTextEdit::_find_same(const RONPlace &p_place, int p_beside, const Variant &p_value) {
+	const auto read_member = [&](int p_index, Variant &r_value) {
+		const RONMember &member = p_place.members[p_index];
+		return read(text.substr(member.value_from, member.to - member.value_from), r_value) && _canonize(r_value);
+	};
+	if (member_hashes.is_empty()) {
+		for (uint32_t i = 0; i < p_place.members.size(); i++) {
+			Variant value;
+			member_hashes.push_back(read_member(i, value) ? EditorDataFormat::hash_value(value) : 0);
+		}
+	}
+	const uint32_t hash = EditorDataFormat::hash_value(p_value);
+	for (int i = -1; i < int(member_hashes.size()); i++) {
+		const int index = i < 0 ? p_beside : i;
+		Variant value;
+		if (index >= 0 && member_hashes[index] == hash && read_member(index, value) && is_same(value, p_value)) {
+			return index;
+		}
+	}
+	return -1;
+}
+
+// The text of a new entry. It has the form of the entry `p_beside` (-1: the first one); a duplicate has the text of its source.
+bool RONTextEdit::_write_entry(const RONPlace &p_place, int p_beside, const String &p_indent, Variant &r_value, String &r_text) {
+	r_value = _shape_like_neighbor(p_place, p_beside, r_value);
+	if (!_canonize(r_value)) {
+		return false;
+	}
+	if (!_write(r_value, p_indent, r_text)) {
+		return false;
+	}
+	// Two fields with the same number have nothing to do with each other, and `Enemy()` has no spelling to keep.
+	const bool is_container = r_value.get_type() == Variant::DICTIONARY || r_value.get_type() == Variant::ARRAY;
+	const bool is_empty = r_text.ends_with("()") || r_text.ends_with("[]") || r_text.ends_with("{}");
+	const int same = !is_empty && (is_container || p_place.kind != RONPlace::GROUP) ? _find_same(p_place, p_beside, r_value) : -1;
+	if (same >= 0) {
+		const RONMember &source = p_place.members[same];
+		r_text = text.substr(source.value_from, source.to - source.value_from);
+		return true;
+	}
+	if (p_beside < 0 || _is_on_one_line(p_place.members[p_beside].from, p_place.members[p_beside].to)) {
+		r_text = join_lines(r_text);
+	}
+	return true;
+}
+
+// Whether the first member of an empty value stays on its line: the first field of an entry whose neighbor has one line, and
+// everything in a value that does not begin a line itself.
+bool RONTextEdit::_grows_on_one_line(const RONTarget &p_target, const RONPlace &p_place) const {
+	if (p_place.kind == RONPlace::TUPLE) {
+		return true;
+	}
+	if (!p_target.has_parent) {
+		return is_part && (p_place.kind != RONPlace::GROUP || is_part_short);
+	}
+	const LocalVector<RONMember> &members = p_target.parent.members;
+	if (p_place.kind != RONPlace::GROUP) {
+		return !is_first_on_line(members[p_target.index].from);
+	}
+	const int beside = p_target.index > 0 ? p_target.index - 1 : 1;
+	return beside >= int(members.size()) || _is_on_one_line(members[beside].from, members[beside].to);
+}
+
+void RONTextEdit::_insert_member(const RONPlace &p_place, int p_index, const String &p_entry, bool p_on_one_line) {
 	const int count = p_place.members.size();
 	if (count == 0) {
 		const String inside = text.substr(p_place.open + 1, p_place.close - p_place.open - 1);
@@ -283,7 +370,7 @@ void RONTextEdit::_insert_member(const RONPlace &p_place, int p_index, const Str
 			} else {
 				_splice(p_place.close, p_place.close, p_entry);
 			}
-		} else if (p_place.kind == RONPlace::TUPLE) {
+		} else if (p_on_one_line) {
 			_splice(p_place.open + 1, p_place.close, p_entry);
 		} else {
 			_splice(p_place.open + 1, p_place.close, "\n" + indent + unit + p_entry + ",\n" + indent);
@@ -447,10 +534,9 @@ bool RONTextEdit::_add(const RONTarget &p_target, const DataTextEdit::Edit &p_ed
 		index = MAX(index - 1, 0); // The docks count `$struct` too.
 	}
 	index = index < 0 ? count : MIN(index, count);
-	value = _shape_like_neighbor(place, index, value);
 	const String indent = count > 0 ? indent_of(place.members[MAX(index - 1, 0)].from) : indent_of(place.open) + (place.kind == RONPlace::TUPLE ? String() : unit);
 	String entry;
-	if (!_canonize(value) || !_write(value, indent, entry)) {
+	if (!_write_entry(place, count > 0 ? MAX(index - 1, 0) : -1, indent, value, entry)) {
 		return false;
 	}
 
@@ -467,7 +553,7 @@ bool RONTextEdit::_add(const RONTarget &p_target, const DataTextEdit::Edit &p_ed
 		dictionary[key] = value;
 		entry = key_text + ": " + entry;
 	}
-	_insert_member(place, index, entry);
+	_insert_member(place, index, entry, _grows_on_one_line(p_target, place));
 	return _finish(place, box);
 }
 
@@ -567,6 +653,291 @@ bool RONTextEdit::apply(const DataTextEdit::Edit &p_edit, int p_from, int p_to) 
 	return _change_member(target, p_edit);
 }
 
+/////////////////////////////////////////////////////////////////////////////
+// All rows of a container at once.
+
+// The value of a row with its edits. It is taken out of the text, so an edit costs the length of the row and not of the file.
+bool RONTextEdit::_edit_part(const String &p_indent, int p_from, int p_to, const Vector<Dictionary> &p_edits, bool p_is_row_short, String &r_text) {
+	String part = p_indent + text.substr(p_from, p_to - p_from);
+	for (const Dictionary &row_edit : p_edits) {
+		DataTextEdit::Edit edit;
+		RONTextEdit change(part, extensions);
+		change.unit = unit;
+		change.crlf = crlf;
+		change.is_part = true;
+		change.is_part_short = p_is_row_short;
+		if (!DataTextEdit::parse(row_edit, edit) || !change.apply(edit, p_indent.length(), part.length())) {
+			return change.error != OK ? fail(change.error, change.message) : fail_edit();
+		}
+		int from = 0;
+		int to = 0;
+		part = change.get_result(from, to);
+	}
+	r_text = part.substr(p_indent.length());
+	return true;
+}
+
+// Each row with the comments above and behind it, when every row ends its line. `p_ends` are these ends, first the one behind the
+// bracket. The comments above a removed row stay where they are.
+String RONTextEdit::_join_row_lines(const RONPlace &p_place, const LocalVector<Row> &p_rows, const LocalVector<int> &p_ends) const {
+	const LocalVector<RONMember> &members = p_place.members;
+	LocalVector<bool> is_kept;
+	is_kept.resize_initialized(members.size());
+	for (const Row &row : p_rows) {
+		if (row.from >= 0) {
+			is_kept[row.from] = true;
+		}
+	}
+	LocalVector<String> left; // Behind the row that stood in front of the removed one, first the bracket.
+	left.resize(members.size() + 1);
+	int owner = 0;
+	for (uint32_t i = 0; i < members.size(); i++) {
+		if (is_kept[i]) {
+			owner = i + 1;
+			continue;
+		}
+		int end = members[i].from;
+		if (is_first_on_line(end)) {
+			end = line_start(end) - 1;
+			end -= end > 0 && text[end - 1] == '\r' ? 1 : 0;
+		}
+		left[owner] += text.substr(p_ends[i], MAX(end - p_ends[i], 0));
+	}
+	StringBuilder joined;
+	joined += left[0];
+	for (uint32_t i = 0; i < p_rows.size(); i++) {
+		const Row &row = p_rows[i];
+		if (row.from < 0) {
+			joined += _end_lines("\n" + row.indent + row.text + ",");
+			continue;
+		}
+		const RONMember &member = members[row.from];
+		joined += text.substr(p_ends[row.from], member.from - p_ends[row.from]);
+		joined += row.text;
+		if (member.comma_to < 0 && i + 1 < p_rows.size()) {
+			joined += ",";
+		}
+		joined += text.substr(member.to, p_ends[row.from + 1] - member.to);
+		joined += left[row.from + 1];
+	}
+	const int last_end = p_ends[members.size()];
+	joined += text.substr(last_end, p_place.close - last_end);
+	const String inside = joined.as_string();
+	return p_rows.is_empty() && inside.strip_edges().is_empty() ? String() : inside;
+}
+
+// The text between the brackets with these rows. What stands between two rows stays there when they change their places.
+String RONTextEdit::_join_rows(const RONPlace &p_place, const LocalVector<Row> &p_rows, bool p_on_one_line) const {
+	const LocalVector<RONMember> &members = p_place.members;
+	const int count = members.size();
+	LocalVector<int> ends;
+	ends.push_back(line_end_behind(p_place.open + 1));
+	bool has_lines = ends[0] >= 0;
+	for (int i = 0; i < count && has_lines; i++) {
+		ends.push_back(line_end_behind(members[i].comma_to >= 0 ? members[i].comma_to : members[i].to));
+		has_lines = ends[i + 1] >= 0;
+	}
+	if (has_lines) {
+		return _join_row_lines(p_place, p_rows, ends);
+	}
+
+	StringBuilder joined;
+	if (count == 0) {
+		const bool is_blank = _is_blank(p_place.open + 1, p_place.close);
+		const bool on_lines = is_blank && !p_on_one_line && !p_rows.is_empty();
+		if (!is_blank) {
+			joined += text.substr(p_place.open + 1, p_place.close - p_place.open - 1); // A comment.
+		}
+		for (uint32_t i = 0; i < p_rows.size(); i++) {
+			if (on_lines) {
+				joined += _end_lines("\n" + p_rows[i].indent + p_rows[i].text + ",");
+			} else {
+				joined += (i > 0 ? ", " : "") + _end_lines(p_rows[i].text);
+			}
+		}
+		if (on_lines) {
+			joined += _end_lines("\n" + indent_of(p_place.open));
+		}
+		return joined.as_string();
+	}
+
+	// What stands behind a member up to the next one or the bracket, without its comma.
+	const auto rest_behind = [&](int p_index) {
+		const RONMember &member = members[p_index];
+		const int end = p_index + 1 < count ? members[p_index + 1].from : p_place.close;
+		const String rest = member.comma_to < 0 ? text.substr(member.to, end - member.to) : text.substr(member.to, member.comma_to - 1 - member.to) + text.substr(member.comma_to, end - member.comma_to);
+		return rest.strip_edges().is_empty() ? String() : rest;
+	};
+	LocalVector<int> kept;
+	for (const Row &row : p_rows) {
+		if (row.from >= 0) {
+			kept.push_back(row.from);
+		}
+	}
+	kept.sort(); // The places that are left: the rows take them in their new order.
+	String head = text.substr(p_place.open + 1, members[0].from - p_place.open - 1);
+	for (int i = 0; i < (kept.is_empty() ? count : kept[0]); i++) {
+		head += rest_behind(i);
+	}
+	if (p_rows.is_empty()) {
+		return head.strip_edges().is_empty() ? String() : head;
+	}
+	joined += head;
+
+	uint32_t place = 0; // Of the next row that was there.
+	for (uint32_t i = 0; i < p_rows.size(); i++) {
+		const Row &row = p_rows[i];
+		const String own_text = row.from < 0 ? _end_lines(row.text) : row.text;
+		if (row.from < 0 && place == kept.size()) {
+			joined += (i > 0 ? ", " : "") + own_text;
+			continue;
+		}
+		joined += own_text;
+		if (row.from < 0) {
+			joined += is_first_on_line(members[kept[place]].from) ? _end_lines(",\n" + row.indent) : String(", ");
+			continue;
+		}
+		const int at = kept[place++];
+		if (place < kept.size()) {
+			joined += text.substr(members[at].to, members[at + 1].from - members[at].to);
+			for (int j = at + 1; j < kept[place]; j++) {
+				joined += rest_behind(j);
+			}
+			continue;
+		}
+		// The last one that was there. New ones behind it come on lines of their own when it has one.
+		const int own_end = members[at].comma_to >= 0 ? members[at].comma_to : members[at].to;
+		const int line_end = at + 1 == count && is_first_on_line(members[at].from) ? line_end_behind(own_end) : -1;
+		if (line_end >= 0 && i + 1 < p_rows.size()) {
+			joined += (members[at].comma_to < 0 ? "," : "") + text.substr(members[at].to, line_end - members[at].to);
+			for (i++; i < p_rows.size(); i++) {
+				joined += _end_lines("\n" + p_rows[i].indent + p_rows[i].text + ",");
+			}
+			joined += text.substr(line_end, p_place.close - line_end);
+			return joined.as_string();
+		}
+	}
+	if (kept.is_empty()) {
+		return joined.as_string();
+	}
+	const int last = kept[kept.size() - 1];
+	for (int i = last; i < count - 1; i++) {
+		joined += rest_behind(i);
+	}
+	joined += text.substr(members[count - 1].to, p_place.close - members[count - 1].to);
+	return joined.as_string();
+}
+
+bool RONTextEdit::set_rows(const PackedStringArray &p_path, const LocalVector<EditorDataFormat::RowPatch> &p_rows, int p_from, int p_to) {
+	RONTarget target;
+	RONPlace place;
+	if (!locate(p_path, p_from, p_to, target) || !scan(target.from, target.to, place)) {
+		return false;
+	}
+	const String behind = target.row.is_empty() ? String() : target.row[0];
+	const bool fits = (place.kind == RONPlace::TUPLE && behind == RONMarks::VALUES) || (place.kind == RONPlace::MAP && (behind.is_empty() || behind == RONMarks::MAP)) || ((place.kind == RONPlace::LIST || place.kind == RONPlace::GROUP) && behind.is_empty());
+	if (!fits || target.row.size() > 1) {
+		return fail_edit();
+	}
+	const LocalVector<RONMember> &members = place.members;
+	const int count = members.size();
+	const bool has_keys = place.kind == RONPlace::MAP || place.kind == RONPlace::GROUP;
+	const int first = place.kind == RONPlace::GROUP ? 1 : 0; // The docks count `$struct` too.
+	if (place.kind == RONPlace::MAP) {
+		Dictionary keys;
+		for (const RONMember &member : members) {
+			if (keys.has(member.key)) {
+				return fail(ERR_ALREADY_EXISTS, "A key stands twice in this map. Change the text of the file.");
+			}
+			keys[member.key] = true;
+		}
+	}
+
+	LocalVector<String> indents; // Of the line of each member.
+	String indent = indent_of(place.open);
+	for (int i = 0; i < count; i++) {
+		const int before = i > 0 ? members[i - 1].from : place.open;
+		int line = members[i].from;
+		while (line > before && text[line] != '\n') {
+			line--;
+		}
+		if (line > before) {
+			indent = indent_of(line + 1);
+		}
+		indents.push_back(indent);
+	}
+	int first_kept = -1;
+	for (const EditorDataFormat::RowPatch &patch : p_rows) {
+		if (patch.from >= count + first) {
+			return fail_edit();
+		}
+		if (first_kept < 0 && patch.from >= first) {
+			first_kept = patch.from - first;
+		}
+	}
+
+	bool has_name = first == 0;
+	int beside = first_kept >= 0 || count == 0 ? first_kept : 0;
+	LocalVector<Row> rows;
+	for (const EditorDataFormat::RowPatch &patch : p_rows) {
+		if (patch.from >= 0 && patch.from < first) {
+			has_name = !patch.renames;
+			for (const Dictionary &edit : patch.edits) {
+				String name = edit["value"];
+				if (!name.is_empty() && !_write_name(name, name)) {
+					return false;
+				}
+				_splice(place.from, place.name_to, name);
+			}
+			continue;
+		}
+		Row row;
+		Variant key;
+		if (patch.from < 0) {
+			row.indent = beside >= 0 ? indents[beside] : indent_of(place.open) + unit;
+			Variant value = patch.value;
+			String key_text;
+			if ((has_keys && !_make_key(place, patch.key, nullptr, key, key_text)) || !_write_entry(place, beside, row.indent, value, row.text)) {
+				return false;
+			}
+			row.text = has_keys ? key_text + ": " + row.text : row.text;
+			rows.push_back(row);
+			continue;
+		}
+		row.from = patch.from - first;
+		beside = row.from;
+		const RONMember &member = members[row.from];
+		const int neighbor = row.from > 0 ? row.from - 1 : 1;
+		const bool is_short = neighbor >= count || _is_on_one_line(members[neighbor].from, members[neighbor].to);
+		String value_text = text.substr(member.value_from, member.to - member.value_from);
+		if (!patch.edits.is_empty() && !_edit_part(indents[row.from], member.value_from, member.to, patch.edits, is_short, value_text)) {
+			return false;
+		}
+		if (patch.renames) {
+			String key_text;
+			if (!has_keys || !_make_key(place, patch.key, &member.key, key, key_text)) {
+				return error != OK ? false : fail_edit();
+			}
+			row.text = key_text + text.substr(member.key_to, member.value_from - member.key_to) + value_text;
+		} else {
+			row.text = text.substr(member.from, member.value_from - member.from) + value_text;
+		}
+		rows.push_back(row);
+	}
+	if (!has_name) {
+		return fail(ERR_INVALID_PARAMETER, "The name of the group cannot be removed or renamed here. Change its value.");
+	}
+	splices.push_back({ place.open + 1, place.close, _join_rows(place, rows, _grows_on_one_line(target, place)) });
+
+	// Each row was checked on its own. In the whole no comment may swallow one of them.
+	int from = 0;
+	int to = 0;
+	const String result = get_result(from, to);
+	RONTextEdit check(result, extensions);
+	RONPlace after;
+	return (check.scan(place.from, place.to + result.length() - text.length(), after) && after.members.size() == rows.size()) || fail_edit();
+}
+
 // The text with all changes; `r_from` and `r_to` are the part of it that is new.
 String RONTextEdit::get_result(int &r_from, int &r_to) {
 	// In the order of their places. Two at one place keep their order, and most are in order already.
@@ -575,16 +946,16 @@ String RONTextEdit::get_result(int &r_from, int &r_to) {
 			SWAP(splices[j], splices[j - 1]);
 		}
 	}
-	const bool crlf = text.contains("\r\n");
-	String result;
+	StringBuilder result;
 	int at = 0;
 	r_from = splices.is_empty() ? 0 : splices[0].from;
 	r_to = r_from;
 	for (const Splice &change : splices) {
 		result += text.substr(at, change.from - at);
-		result += crlf ? change.text.replace("\r\n", "\n").replace("\n", "\r\n") : change.text;
-		r_to = result.length();
+		result += change.text;
+		r_to = result.get_string_length();
 		at = change.to;
 	}
-	return result + text.substr(at);
+	result += text.substr(at);
+	return result.as_string();
 }

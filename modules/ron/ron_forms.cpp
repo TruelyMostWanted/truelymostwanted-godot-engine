@@ -51,8 +51,10 @@ static String _ron_describe(const Variant &p_value) {
 	return text.substr(0, line_end < 0 ? MAX_LENGTH : MIN(line_end, MAX_LENGTH)) + "...";
 }
 
+static constexpr const char *RON_UNTYPED_VARIABLE = "A variable without a type takes it.";
+
 static String _ron_refuse(const Variant &p_value, Variant::Type p_type) {
-	return vformat("%s does not fit into the type %s: a save could not write it back. A variable without a type takes it.", _ron_describe(p_value), Variant::get_type_name(p_type));
+	return vformat("%s does not fit into the type %s: a save could not write it back. ", _ron_describe(p_value), Variant::get_type_name(p_type)) + RON_UNTYPED_VARIABLE;
 }
 
 static String _ron_refuse_spelling(const String &p_text, const String &p_written, const String &p_way_out) {
@@ -490,6 +492,21 @@ void RONForms::_read_option(Variant &r_value, const Variable &p_variable, String
 }
 
 void RONForms::read_value(Variant &r_value, const Variable &p_variable, String &r_error) {
+	const bool is_whole = is_whole_value;
+	is_whole_value = false; // Everything inside it is a variable or an element.
+	const bool is_list = r_value.get_type() == Variant::ARRAY;
+	_read_variable(r_value, p_variable, r_error);
+	if (!is_whole || !r_error.ends_with(RON_UNTYPED_VARIABLE)) {
+		return;
+	}
+	if (is_list && p_variable.type < Variant::PACKED_BYTE_ARRAY) { // The packed arrays are lists too.
+		r_error = "The file holds a list, the target takes one value. Read it into a typed Array.";
+	} else {
+		r_error = r_error.trim_suffix(RON_UNTYPED_VARIABLE) + "Read it without a type.";
+	}
+}
+
+void RONForms::_read_variable(Variant &r_value, const Variable &p_variable, String &r_error) const {
 	const Variant::Type type = p_variable.type;
 	const bool is_any_dictionary = type == Variant::DICTIONARY && p_variable.element_type == Variant::NIL &&
 			(p_variable.key_type == Variant::NIL || p_variable.key_type == Variant::STRING || p_variable.key_type == Variant::STRING_NAME);
@@ -553,7 +570,7 @@ void RONForms::read_value(Variant &r_value, const Variable &p_variable, String &
 			break;
 		case Variant::OBJECT:
 			if (value_type == Variant::DICTIONARY && !RONMarks::has_mark(r_value)) {
-				r_error = "A map in { } does not become an object: the save would write a struct in ( ), and Rust refuses it there. A variable without a type takes it.";
+				r_error = String("A map in { } does not become an object: the save would write a struct in ( ), and Rust refuses it there. ") + RON_UNTYPED_VARIABLE;
 			}
 			fits = value_type == Variant::NIL || (value_type == Variant::STRING && !String(r_value).is_empty()) || _ron_get_marked(r_value, RONMarks::STRUCT) != nullptr;
 			break;

@@ -46,6 +46,7 @@ class RONForms : public DataMapper::ValueForms {
 	DataMapperOptions::ColorStyle color_form = DataMapperOptions::COLOR_FORM_HEX;
 	DataMapperOptions::NameStyle name_case = DataMapperOptions::NAME_CASE_SNAKE;
 	RONNames names;
+	bool is_whole_value = false;
 
 	bool _write_parts(const Dictionary &p_parts, bool p_single, Variant &r_value, String &r_error) const;
 	void _read_parts(Variant &r_value, const Variant &p_default, String &r_error) const;
@@ -53,6 +54,7 @@ class RONForms : public DataMapper::ValueForms {
 	void _read_enum(Variant &r_value, const Variable &p_variable, String &r_error) const;
 	void _read_flags(Variant &r_value, const Variable &p_variable, String &r_error) const;
 	void _read_option(Variant &r_value, const Variable &p_variable, String &r_error) const;
+	void _read_variable(Variant &r_value, const Variable &p_variable, String &r_error) const;
 
 public:
 	virtual bool write_value(Variant &r_value, const Variable &p_variable, String &r_error) override;
@@ -62,6 +64,9 @@ public:
 	virtual void read_object(Object *p_object, const Dictionary &p_values, const Dictionary &p_unknown, String &r_error) override;
 
 	const RONNames &get_names() const { return names; }
+
+	// The next value read is the whole text, not a variable: an error then says what the call can do.
+	void expect_whole_value() { is_whole_value = true; }
 
 	// `p_extensions`: when saving, what the top of the text switches on.
 	RONForms(const Ref<RONOptions> &p_options, uint32_t p_extensions);

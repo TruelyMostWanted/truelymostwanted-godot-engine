@@ -326,10 +326,25 @@ TEST_CASE("[RON] A wrong text gives its line and changes nothing, extreme nestin
 		}
 	}
 	// A right text with another value than the target takes.
-	for (const char *text : { "\n(1, 2)", "\n\"a,b\"", "\nNone" }) {
-		const Ref<DataResult> result = RONDeserializer::try_deserialize_into(text, target);
-		CHECK(result->get_error() == ERR_INVALID_DATA);
-		CHECK(result->get_error_line() == 2);
+	const struct {
+		String text;
+		Variant target;
+		Variant type;
+		String message; // Empty: not compared.
+	} misfits[] = {
+		{ "\n(1, 2)", target, Variant::ARRAY, "" },
+		{ "\n\"a,b\"", target, Variant::ARRAY, "" },
+		{ "\nNone", target, Variant::ARRAY, "" },
+		{ "\n[(hp: 1)]", Ref<Resource>(memnew(Resource)), "Resource", "The file holds a list, the target takes one value. Read it into a typed Array." },
+	};
+	for (const auto &c : misfits) {
+		CAPTURE(c.text);
+		const Ref<DataResult> results[] = { RONDeserializer::try_deserialize_into(c.text, c.target), RONDeserializer::try_deserialize(c.text, c.type) };
+		for (const Ref<DataResult> &result : results) {
+			CHECK(result->get_error() == ERR_INVALID_DATA);
+			CHECK(result->get_error_line() == 2);
+			CHECK((c.message.is_empty() || result->get_error_message() == c.message));
+		}
 	}
 	CHECK(target.size() == 1);
 	CHECK(target[0] == Variant("old"));

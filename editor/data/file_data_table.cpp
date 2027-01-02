@@ -395,6 +395,60 @@ static bool _table_is_container(const Variant &p_value) {
 	return p_value.get_type() == Variant::DICTIONARY || p_value.get_type() == Variant::ARRAY;
 }
 
+// Whether the key of a row, a text in the table, is the one of the file, which can be a number or a choice.
+static bool _is_key(const Variant &p_file_key, const Variant &p_key) {
+	return String(p_file_key) == String(p_key) || DataTable::value_to_text(p_file_key) == DataTable::value_to_text(p_key);
+}
+
+// The first row of an emptied RON table is `Enemy()`, which alone reads as a choice. The table knows that its rows are groups: as
+// long as none of them has a field they get the name of the group as a row with fields has it. `r_node` is shared, so it is
+// copied where it changes.
+static void _name_empty_rows(Variant &r_node, const PackedStringArray &p_path, int p_depth = 0) {
+	const bool is_map = r_node.get_type() == Variant::DICTIONARY;
+	if (!is_map && r_node.get_type() != Variant::ARRAY) {
+		return;
+	}
+	const Variant copy = r_node.duplicate(); // One level.
+	const Array keys = is_map ? Dictionary(copy).keys() : Array();
+	const int count = is_map ? keys.size() : Array(copy).size();
+	Dictionary map = is_map ? Dictionary(copy) : Dictionary();
+	Array list = is_map ? Array() : Array(copy);
+	const auto get_child = [&](int p_index) {
+		return is_map ? map[keys[p_index]] : list[p_index];
+	};
+	const auto set_child = [&](int p_index, const Variant &p_value) {
+		if (is_map) {
+			map[keys[p_index]] = p_value;
+		} else {
+			list[p_index] = p_value;
+		}
+	};
+	if (p_depth < p_path.size()) {
+		for (int i = 0; i < count; i++) {
+			if ((is_map ? String(keys[i]) : itos(i)) == p_path[p_depth]) {
+				Variant child = get_child(i);
+				_name_empty_rows(child, p_path, p_depth + 1);
+				set_child(i, child);
+				r_node = copy;
+				return;
+			}
+		}
+		return;
+	}
+	for (int i = 0; i < count; i++) {
+		const Variant row = get_child(i);
+		const Dictionary choice = row.get_type() == Variant::DICTIONARY ? Dictionary(row) : Dictionary();
+		const bool is_named = choice.has("$tuple") && Array(choice.get("values", Array())).is_empty();
+		if (!is_named && !(choice.has("$unit") && String(choice["$unit"]).is_empty())) {
+			return;
+		}
+		Dictionary group;
+		group[FileDataTable::GROUP_COLUMN] = is_named ? choice["$tuple"] : Variant(String());
+		set_child(i, group);
+	}
+	r_node = copy;
+}
+
 static int _container_size(const Variant &p_value) {
 	return p_value.get_type() == Variant::DICTIONARY ? Dictionary(p_value).size() : (p_value.get_type() == Variant::ARRAY ? Array(p_value).size() : 0);
 }
@@ -446,7 +500,16 @@ static void _find_in(const Variant &p_node, const PackedStringArray &p_path, boo
 	// The rows of a dictionary of records are no tables, but a list inside them may be.
 	const bool rows = found_here && is_map;
 	if (is_map) {
+		const bool is_tuple = p_format->get_format_name() == "RON" && Dictionary(p_node).has("$tuple");
 		for (const KeyValue<Variant, Variant> &kv : Dictionary(p_node)) {
+			if (is_tuple && kv.value.get_type() == Variant::ARRAY) {
+				// The values of one choice are no list of the file, but one of them can be a list.
+				const Array values = kv.value;
+				for (int i = 0; i < values.size(); i++) {
+					_find_in(values[i], _child_path(_child_path(p_path, String(kv.key)), itos(i)), p_allow_map, p_format, r_locations);
+				}
+				continue;
+			}
 			if (kv.value.get_type() == Variant::ARRAY || (kv.value.get_type() == Variant::DICTIONARY && !rows)) {
 				_find_in(kv.value, _child_path(p_path, String(kv.key)), p_allow_map, p_format, r_locations);
 			}
@@ -760,6 +823,9 @@ void FileDataTable::_load() {
 		}
 	}
 	tree = _tree_of(_get_text());
+	if (ron && group_name.get_type() != Variant::NIL) {
+		_name_empty_rows(tree, path);
+	}
 	const Variant xml_element = xml ? _container_of(tree, path) : Variant();
 	const Variant container = xml ? Variant(_xml_is_list(xml_element) ? _xml_records(xml_element) : Array()) : _container_of(tree, path);
 	// A single record stays one row; an XML element is never one.
@@ -1057,6 +1123,9 @@ bool FileDataTable::_apply_collected() {
 bool FileDataTable::_apply_edit(const Dictionary &p_edit) {
 	const Ref<DataResult> result = format->edit_text(pending_text, p_edit, format_options);
 	if (result.is_null() || !result->is_ok() || result->get_value().get_type() != Variant::STRING) {
+		if (ron && result.is_valid()) {
+			last_error_message = result->get_error_message();
+		}
 		return false;
 	}
 	pending_text = result->get_value();
@@ -1123,7 +1192,8 @@ void FileDataTable::_commit() {
 	if (err == OK && pending_text != _get_text()) {
 		// A format that writes the changed line again can drop the comment of that line: the notice says it (#581).
 		const String ending = format->get_format_name().to_lower();
-		const bool lost_comments = EditorDataDocument::count_comments(pending_text, ending) < EditorDataDocument::count_comments(_get_text(), ending);
+		// RON writes nothing again: a comment goes only with the entry it stands in.
+		const bool lost_comments = !ron && EditorDataDocument::count_comments(pending_text, ending) < EditorDataDocument::count_comments(_get_text(), ending);
 		writing = true;
 		err = EditorDataDocument::set_text_of(resource, pending_text); // Emits `changed`.
 		writing = false;
@@ -1135,6 +1205,9 @@ void FileDataTable::_commit() {
 		last_error = err;
 	}
 	tree = _tree_of(_get_text());
+	if (ron && group_name.get_type() != Variant::NIL) {
+		_name_empty_rows(tree, path);
+	}
 	// A Dictionary keeps its order in the file by key: the rows are read again.
 	reload_after_commit = reload_after_commit || keyed || err != OK;
 }
@@ -1257,7 +1330,20 @@ Error FileDataTable::_commit_rows(const Variant &p_data) {
 		return _write_elements(list, rows_origin) ? OK : ERR_INVALID_DATA;
 	}
 	const Variant container = keyed ? Variant(map) : Variant(list);
-	if (ron ? _patch_rows(container, rows_origin) : _append_row(container, rows_origin)) {
+	if (ron) {
+		if (_patch_rows(container, rows_origin)) {
+			return OK;
+		}
+		// An empty container has nothing to lose. With rows in it the edit is refused: written again, the file would lose the
+		// comments and the spelling of its numbers.
+		const Variant old_data = _container_of(tree, path);
+		if (_container_size(old_data) > 0 || EditorDataDocument::count_comments(pending_text, "ron") > 0) {
+			return ERR_INVALID_DATA;
+		}
+		last_error_message = String();
+		return _apply(EditorDataFormat::ACTION_SET_VALUE, path, String(), container) ? OK : ERR_INVALID_DATA;
+	}
+	if (_append_row(container, rows_origin)) {
 		return OK;
 	}
 	if (_patch_cells(container, rows_origin)) {
@@ -1361,7 +1447,7 @@ bool FileDataTable::_write_elements(const Array &p_records, const PackedInt32Arr
 }
 
 // RON: rows are removed, moved, added and changed each at its place in the text, so all others keep their spelling and comments.
-// Every edit reads the file, so many of them in a large one write the container at once. False: not applicable.
+// All of them are one pass over the text, whatever the size of the file. False: `last_error_message` can say why.
 bool FileDataTable::_patch_rows(const Variant &p_data, const PackedInt32Array &p_origin) {
 	const Variant old_data = _container_of(tree, path);
 	if (old_data.get_type() != p_data.get_type() || !_table_is_container(old_data)) {
@@ -1382,7 +1468,7 @@ bool FileDataTable::_patch_rows(const Variant &p_data, const PackedInt32Array &p
 		open = true;
 	}
 	const auto is_row = [&](int p_old_row, int p_row) {
-		return is_map ? String(old_keys[p_old_row]) == String(keys[p_row]) : old_rows[p_old_row] == rows[p_row];
+		return is_map ? _is_key(old_keys[p_old_row], keys[p_row]) : old_rows[p_old_row] == rows[p_row];
 	};
 	for (int row = 0; row < rows.size(); row++) {
 		from.push_back(p_origin[row] < old_rows.size() ? p_origin[row] : -1);
@@ -1392,21 +1478,22 @@ bool FileDataTable::_patch_rows(const Variant &p_data, const PackedInt32Array &p
 			open_rows.push_back(row);
 		}
 	}
-	LocalVector<int> open_old_rows;
-	for (int i = 0; i < old_rows.size(); i++) {
+	struct SameRows {
+		LocalVector<int> rows;
+		uint32_t next = 0;
+	};
+	HashMap<uint32_t, SameRows> by_hash; // The old rows that no row has taken.
+	for (int i = 0; i < old_rows.size() && !open_rows.is_empty(); i++) {
 		if (is_open[i]) {
-			open_old_rows.push_back(i);
+			by_hash[is_map ? DataTable::value_to_text(old_keys[i]).hash() : EditorDataFormat::hash_value(old_rows[i])].rows.push_back(i);
 		}
 	}
-	int compared = 0;
 	for (int &row : open_rows) {
-		for (uint32_t i = 0; i < open_old_rows.size() && compared < MAX_COMPARED_ROWS; i++, compared++) {
-			if (is_open[open_old_rows[i]] && is_row(open_old_rows[i], row)) {
-				from[row] = open_old_rows[i];
-				is_open[from[row]] = false;
-				row = -1;
-				break;
-			}
+		SameRows *same = by_hash.getptr(is_map ? DataTable::value_to_text(keys[row]).hash() : EditorDataFormat::hash_value(rows[row]));
+		if (same && same->next < same->rows.size() && is_row(same->rows[same->next], row)) {
+			from[row] = same->rows[same->next++];
+			is_open[from[row]] = false;
+			row = -1;
 		}
 	}
 	for (const int row : open_rows) {
@@ -1418,56 +1505,35 @@ bool FileDataTable::_patch_rows(const Variant &p_data, const PackedInt32Array &p
 		}
 	}
 
-	const auto segment_of = [&](int p_old_row, int p_index) {
-		return _child_path(path, is_map ? String(old_keys[p_old_row]) : itos(p_index));
-	};
-	LocalVector<int> now; // The old row of each row, after the edits so far.
-	for (int i = 0; i < old_rows.size(); i++) {
-		now.push_back(i);
-	}
-	const String text_before = pending_text;
-	collecting = true;
-	for (int i = old_rows.size() - 1; i >= 0; i--) {
-		if (is_open[i]) {
-			_apply(EditorDataFormat::ACTION_REMOVE, segment_of(i, i), String(), Variant());
-			now.remove_at(i);
-		}
-	}
+	LocalVector<EditorDataFormat::RowPatch> patches;
 	bool has_new = false;
 	for (int row = 0; row < rows.size(); row++) {
+		EditorDataFormat::RowPatch patch;
+		patch.from = from[row];
+		patch.key = is_map ? DataTable::value_to_text(keys[row]) : String();
 		if (from[row] < 0) {
-			_apply(EditorDataFormat::ACTION_ADD_VALUE, path, is_map ? String(keys[row]) : String(), rows[row], row);
-			now.insert(row, -1);
+			patch.value = rows[row];
 			has_new = true;
-			continue;
+		} else {
+			patch.renames = is_map && !_is_key(old_keys[from[row]], keys[row]);
+			const Variant &before = old_rows[from[row]];
+			collecting = true; // The edits of the row, their path counts from it.
+			if (before.get_type() == Variant::DICTIONARY && rows[row].get_type() == Variant::DICTIONARY) {
+				_patch_record(PackedStringArray(), before, rows[row]);
+			} else if (before != rows[row]) {
+				_apply(EditorDataFormat::ACTION_SET_VALUE, PackedStringArray(), String(), rows[row]);
+			}
+			collecting = false;
+			patch.edits = collected;
+			collected.clear();
 		}
-		if (now[row] != from[row]) {
-			const int64_t at = now.find(from[row]);
-			_apply(EditorDataFormat::ACTION_MOVE, segment_of(from[row], at), String(), Variant(), row);
-			now.remove_at(at);
-			now.insert(row, from[row]);
-		}
-		PackedStringArray row_path = segment_of(from[row], row);
-		if (is_map && String(old_keys[from[row]]) != String(keys[row])) {
-			_apply(EditorDataFormat::ACTION_RENAME, row_path, String(keys[row]), Variant());
-			row_path = _child_path(path, String(keys[row]));
-		}
-		const Variant &before = old_rows[from[row]];
-		if (before.get_type() == Variant::DICTIONARY && rows[row].get_type() == Variant::DICTIONARY) {
-			_patch_record(row_path, before, rows[row]);
-		} else if (before != rows[row]) {
-			_apply(EditorDataFormat::ACTION_SET_VALUE, row_path, String(), rows[row]);
-		}
+		patches.push_back(patch);
 	}
-	const bool too_many = collected.size() > 1 && int64_t(collected.size()) * pending_text.length() > MAX_PATCH_WORK;
-	if (too_many) {
-		collected.clear();
-		collecting = false;
+	String text;
+	if (!format->patch_rows(pending_text, path, patches, format_options, text, last_error_message)) {
+		return false;
 	}
-	if (too_many || !_apply_collected()) {
-		pending_text = text_before;
-		return false; // The whole container is written instead.
-	}
+	pending_text = text;
 	reload_after_commit = reload_after_commit || has_new; // The name the new row took.
 	return true;
 }
@@ -1635,7 +1701,7 @@ Error FileDataTable::_commit_single(const Variant &p_data) {
 			pending_text = text_before;
 		}
 	}
-	if (!done) {
+	if (!done && !ron) { // RON refuses the edit, as in _commit_rows().
 		done = _apply(EditorDataFormat::ACTION_SET_VALUE, path, String(), record);
 	}
 	reload_after_commit = reload_after_commit || !done || Dictionary(old_data).keys() != record.keys();
@@ -2289,6 +2355,10 @@ String FileDataTable::get_cell_text(int p_row, int p_column) const {
 Ref<DataResult> FileDataTable::parse_cell_text(const String &p_text) const {
 	ERR_FAIL_COND_V(format.is_null(), DataResult::create(Variant(), ERR_UNAVAILABLE));
 	return format->parse_cell_text(p_text);
+}
+
+bool FileDataTable::keeps_null(int p_row, int p_column) const {
+	return ron && takes_cell_text(p_row, p_column);
 }
 
 bool FileDataTable::takes_cell_text(int p_row, int p_column) const {

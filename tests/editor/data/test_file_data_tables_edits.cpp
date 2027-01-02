@@ -48,7 +48,7 @@ TEST_FORCE_LINK(test_file_data_tables_edits)
 #include "tests/editor/data/large_text_dock.h"
 #include "tests/test_utils.h"
 
-#include "modules/modules_enabled.gen.h" // For csv, ini, json, xml.
+#include "modules/modules_enabled.gen.h" // For csv, ini, json, ron, xml.
 
 #if defined(MODULE_JSON_ENABLED) && defined(MODULE_CSV_ENABLED) && defined(MODULE_INI_ENABLED) && defined(MODULE_XML_ENABLED)
 namespace TestFileDataTablesEdits {
@@ -164,6 +164,31 @@ TEST_CASE("[FileDataTablesDock] Text sources are undone with their exact text") 
 	EditorDataDocument::test_undo_redo = nullptr;
 	memdelete(undo_redo);
 }
+
+#ifdef MODULE_RON_ENABLED
+TEST_CASE("[FileDataTablesDock] RON keeps the spelling and the comments of 1,000 rows when a column is renamed") {
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	EditorDataDocument::test_undo_redo = undo_redo;
+	String text = "[\n";
+	for (int i = 0; i < 1000; i++) {
+		text += vformat("    Enemy(name: \"e%d\", hp: 0xFF), // c%d\n", i, i);
+	}
+	text += "]\n";
+	const Ref<TextFile> ron = Ref<TextFile>(Object::cast_to<TextFile>(ClassDB::instantiate("RON")));
+	REQUIRE(ron.is_valid());
+	ron->set_text(text);
+	const Ref<FileDataTable> table = open_table(ron);
+	REQUIRE(table.is_valid());
+
+	FileDataTablesDock::edit_rename_column(0, table, table->get_table()->find_column("hp"), "health");
+	CHECK(EditorDataDocument::get_text_of(ron.ptr()) == text.replace("hp:", "health:"));
+	undo_redo->undo();
+	CHECK(EditorDataDocument::get_text_of(ron.ptr()) == text);
+
+	EditorDataDocument::test_undo_redo = nullptr;
+	memdelete(undo_redo);
+}
+#endif // MODULE_RON_ENABLED
 
 TEST_CASE("[FileDataTablesDock] XML column edits keep the attributes of the elements") {
 	UndoRedo *undo_redo = memnew(UndoRedo);
