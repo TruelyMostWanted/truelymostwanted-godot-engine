@@ -54,6 +54,12 @@ struct EnumValueValueLess {
 	}
 };
 
+// A variable name in the two forms the mapper needs.
+struct WrittenName {
+	String snake;
+	String written; // As `Settings::name_case` wants it.
+};
+
 struct DataMapper::Context {
 	Settings settings;
 	Ref<DataMapperOptions> options;
@@ -68,8 +74,19 @@ struct DataMapper::Context {
 	LocalVector<String> warning_order;
 	Vector<String> root_selection;
 	HashMap<String, String> enum_class_cache; // class.variable -> enum of the getter, "" = none
+	HashMap<String, WrittenName> written_names; // By the declared name: a list of objects has the same ones in each.
 
 	bool failed() const { return error != OK; }
+
+	// The reference stays valid until the end of the call.
+	const WrittenName &get_name(const String &p_name) {
+		WrittenName &name = written_names[p_name];
+		if (name.snake.is_empty()) {
+			name.snake = p_name.to_snake_case();
+			name.written = settings.name_case == DataMapperOptions::NAME_CASE_SNAKE ? name.snake : convert_name(p_name, settings.name_case);
+		}
+		return name;
+	}
 
 	void fail(Error p_error, const String &p_message, const String &p_path) {
 		if (error == OK) {
@@ -1229,10 +1246,11 @@ Variant DataMapper::_object_to_plain(Object *p_object, Context &p_context, const
 	for (PropertyInfo info : properties) {
 		_resolve_enum_info(p_object, info, p_context.enum_class_cache);
 		Vector<String> child;
-		if (!_select(p_selection, String(info.name).to_snake_case(), child)) {
+		const WrittenName &written_name = p_context.get_name(info.name);
+		if (!_select(p_selection, written_name.snake, child)) {
 			continue;
 		}
-		const String name = convert_name(info.name, p_context.settings.name_case);
+		const String &name = written_name.written;
 		if (names.has(name)) {
 			p_context.fail(ERR_DUPLICATE_SYMBOL, vformat("The variable name \"%s\" collides with another variable.", name), _join_path(p_path, name));
 			break;
@@ -1587,11 +1605,11 @@ void DataMapper::_populate(Object *p_object, const Dictionary &p_values, Context
 		if (name.begins_with("$")) {
 			continue; // Markers of 0.3.2 files.
 		}
-		by_name[name.to_snake_case()] = p_values[key];
+		by_name[p_context.get_name(name).snake] = p_values[key];
 	}
 	for (PropertyInfo info : properties) {
 		_resolve_enum_info(p_object, info, p_context.enum_class_cache);
-		const String snake = String(info.name).to_snake_case();
+		const String &snake = p_context.get_name(info.name).snake;
 		Vector<String> child;
 		if (!_select(p_selection, snake, child)) {
 			continue;
@@ -1975,12 +1993,13 @@ Dictionary DataMapper::_object_shape(const Object *p_object, Context &p_context,
 	for (PropertyInfo info : properties) {
 		_resolve_enum_info(p_object, info, p_context.enum_class_cache);
 		Vector<String> child;
-		if (!_select(p_selection, String(info.name).to_snake_case(), child)) {
+		const WrittenName &name = p_context.get_name(info.name);
+		if (!_select(p_selection, name.snake, child)) {
 			continue;
 		}
 		TypeSpec variable;
 		_make_spec(info, p_object->get(info.name), variable.type, variable.class_name, variable.script, variable.enum_values, variable.flag_values, variable.element_type, variable.element_class, variable.element_script, variable.key_type, variable.key_class, variable.key_script);
-		shape[convert_name(info.name, p_context.settings.name_case)] = _shape(variable, p_context, r_open, child, false);
+		shape[name.written] = _shape(variable, p_context, r_open, child, false);
 	}
 	return shape;
 }
