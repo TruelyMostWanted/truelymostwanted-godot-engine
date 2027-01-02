@@ -39,7 +39,7 @@
 		<method name="get_skidinfo" qualifiers="const">
 			<return type="float" />
 			<description>
-				Returns a value between 0.0 and 1.0 that indicates whether this wheel is skidding. 0.0 is skidding (the wheel has lost grip, e.g. icy terrain), 1.0 means not skidding (the wheel has full grip, e.g. dry asphalt road).
+				A value between 0.0 and 1.0: 0.0 is a wheel that has lost its grip, 1.0 one with full grip.
 			</description>
 		</method>
 		<method name="get_used_wheel_data" qualifiers="const">
@@ -57,37 +57,37 @@
 	</methods>
 	<members>
 		<member name="brake" type="float" setter="set_brake" getter="get_brake" default="0.0">
-			Slows down the wheel by applying a braking force. The wheel is only slowed down if it is in contact with a surface. The force you need to apply to adequately slow down your vehicle depends on the [member RigidBody3D.mass] of the vehicle. For a vehicle with a mass set to 1000, try a value in the 25 - 30 range for hard braking.
+			The brake of this wheel, in newton-seconds (N⋅s) per physics tick, see [member VehicleBody3D.brake]. This is the value that counts.
 		</member>
 		<member name="damping_compression" type="float" setter="set_damping_compression" getter="get_damping_compression" default="0.83">
-			The damping applied to the suspension spring when being compressed, meaning when the wheel is moving up relative to the vehicle. It is measured in Newton-seconds per millimeter (N⋅s/mm), or megagrams per second (Mg/s). This value should be between 0.0 (no damping) and 1.0, but may be more. A value of 0.0 means the car will keep bouncing as the spring keeps its energy. A good value for this is around 0.3 for a normal car, 0.5 for a race car.
+			How strongly the swinging is slowed while the wheel moves up, in newton-seconds per meter for each kilogram of the vehicle, N⋅s/(m⋅kg). For a [member suspension_stiffness] of 40, 1.3 is soft and 3.2 is hard. If both dampings are 0.0, the vehicle keeps swinging. See the table in [VehicleBody3D].
 		</member>
 		<member name="damping_relaxation" type="float" setter="set_damping_relaxation" getter="get_damping_relaxation" default="0.88">
-			The damping applied to the suspension spring when rebounding or extending, meaning when the wheel is moving down relative to the vehicle. It is measured in Newton-seconds per millimeter (N⋅s/mm), or megagrams per second (Mg/s). This value should be between 0.0 (no damping) and 1.0, but may be more. This value should always be slightly higher than the [member damping_compression] property. For a [member damping_compression] value of 0.3, try a relaxation value of 0.5.
+			The same while the wheel moves down. Set it slightly higher than [member damping_compression].
 		</member>
 		<member name="engine_force" type="float" setter="set_engine_force" getter="get_engine_force" default="0.0">
-			Accelerates the wheel by applying an engine force. The wheel is only sped up if it is in contact with a surface. The [member RigidBody3D.mass] of the vehicle has an effect on the acceleration of the vehicle. For a vehicle with a mass set to 1000, try a value in the 25 - 50 range for acceleration.
-			[b]Note:[/b] The simulation does not take the effect of gears into account, you will need to add logic for this if you wish to simulate gears.
-			A negative value will result in the wheel reversing.
+			The force of this wheel, in newtons (N), see [member VehicleBody3D.engine_force]. This is the value that counts. It also works without [member use_as_traction].
 		</member>
 		<member name="physics_interpolation_mode" type="int" setter="set_physics_interpolation_mode" getter="get_physics_interpolation_mode" overrides="Node" enum="Node.PhysicsInterpolationMode" default="2" />
 		<member name="steering" type="float" setter="set_steering" getter="get_steering" default="0.0">
-			The steering angle for the wheel, in radians. Setting this to a non-zero value will result in the vehicle turning when it's moving.
+			The angle of this wheel, see [member VehicleBody3D.steering]. This is the value that counts.
+			[b]Note:[/b] In the Inspector in degrees, in code in radians.
 		</member>
 		<member name="suspension_max_force" type="float" setter="set_suspension_max_force" getter="get_suspension_max_force" default="6000.0">
-			The maximum force the spring can resist. This value should be higher than a quarter of the [member RigidBody3D.mass] of the [VehicleBody3D] or the spring will not carry the weight of the vehicle. Good results are often obtained by a value that is about 3× to 4× this number.
+			The largest force of the spring, in newtons (N). With four wheels, try 7 to 10 times the mass. Below 2.5 times the mass the vehicle falls on its body.
 		</member>
 		<member name="suspension_stiffness" type="float" setter="set_suspension_stiffness" getter="get_suspension_stiffness" default="5.88">
-			The stiffness of the suspension, measured in Newtons per millimeter (N/mm), or megagrams per second squared (Mg/s²). Use a value lower than 50 for an off-road car, a value between 50 and 100 for a race car and try something around 200 for something like a Formula 1 car.
+			How hard the spring is: 20 for a soft family car, 40 for a firm road car, 100 for a race car. In newtons per meter for each kilogram of the vehicle, N/(m⋅kg), so a heavy and a light vehicle swing the same.
+			[b]Note:[/b] With four wheels it must be higher than 2.5 / [member suspension_travel], otherwise the vehicle lies on its body. The default is too low. See the table in [VehicleBody3D].
 		</member>
 		<member name="suspension_travel" type="float" setter="set_suspension_travel" getter="get_suspension_travel" default="0.2">
-			This is the distance the suspension can travel. As Godot units are equivalent to meters, keep this setting relatively low. Try a value between 0.1 and 0.3 depending on the type of car.
+			How far the wheel can be pressed up from [member wheel_rest_length], in meters. Try 0.2. It never hangs lower than [member wheel_rest_length].
 		</member>
 		<member name="use_as_steering" type="bool" setter="set_use_as_steering" getter="is_used_as_steering" default="false">
-			If [code]true[/code], this wheel will be turned when the car steers. This value is used in conjunction with [member VehicleBody3D.steering] and ignored if you are using the per-wheel [member steering] value instead.
+			If [code]true[/code], the wheel gets [member VehicleBody3D.steering], from the next time it is set.
 		</member>
 		<member name="use_as_traction" type="bool" setter="set_use_as_traction" getter="is_used_as_traction" default="false">
-			If [code]true[/code], this wheel transfers engine force to the ground to propel the vehicle forward. This value is used in conjunction with [member VehicleBody3D.engine_force] and ignored if you are using the per-wheel [member engine_force] value instead.
+			If [code]true[/code], the wheel gets [member VehicleBody3D.engine_force], from the next time it is set.
 		</member>
 		<member name="wheel_axle" type="int" setter="set_wheel_axle" getter="get_wheel_axle" enum="VehicleWheel3D.Axle" default="0">
 			Whether the wheel is in front or at the rear, which decides between [member VehicleData.wheels] and [member VehicleData.rear_wheels]. Only needed when the place of the wheel is misleading.
@@ -96,17 +96,17 @@
 			A set of values only for this wheel, for example for a flat or for the middle axle of a truck. It counts instead of [member VehicleBody3D.vehicle_data] and instead of the values of this node. These stay stored, without effect.
 		</member>
 		<member name="wheel_friction_slip" type="float" setter="set_friction_slip" getter="get_friction_slip" default="10.5">
-			This determines how much grip this wheel has. It is combined with the friction setting of the surface the wheel is in contact with. 0.0 means no grip, 1.0 is normal grip. For a drift car setup, try setting the grip of the rear wheels slightly lower than the front wheels, or use a lower value to simulate tire wear.
-			It's best to set this to 1.0 when starting out.
+			How much grip the wheel has. Start with 1.0: a tight corner makes it slide. 0.0 is no grip, the default hardly ever slides. For a drift car, set the rear wheels slightly lower than the front wheels: 0.9 against 1.0 swings the tail out, 0.8 spins the car round.
+			[b]Note:[/b] The friction of the ground is not used. For ice, lower this value while the wheel stands on it, see [method get_contact_body].
 		</member>
 		<member name="wheel_radius" type="float" setter="set_radius" getter="get_radius" default="0.5">
-			The radius of the wheel in meters.
+			The radius of the wheel in meters. It does not change the acceleration.
 		</member>
 		<member name="wheel_rest_length" type="float" setter="set_suspension_rest_length" getter="get_suspension_rest_length" default="0.15">
-			This is the distance in meters the wheel is lowered from its origin point. Don't set this to 0.0 and move the wheel into position, instead move the origin point of your wheel (the gizmo in Godot) to the position the wheel will take when bottoming out, then use the rest length to move the wheel down to the position it should be in when the car is in rest.
+			How far the wheel hangs below its origin without a load, in meters. Do not set it to 0.0. If it equals [member suspension_travel], the origin is where the wheel is when it is pressed in fully.
 		</member>
 		<member name="wheel_roll_influence" type="float" setter="set_roll_influence" getter="get_roll_influence" default="0.1">
-			This value affects the roll of your vehicle. If set to 1.0 for all wheels, your vehicle will resist body roll, while a value of 0.0 will be prone to rolling over.
+			How much the vehicle leans in a corner: 0.0 the least, 1.0 the most, and then it also drifts outward. A high center of gravity makes it lean even at 0.0.
 		</member>
 	</members>
 	<constants>
