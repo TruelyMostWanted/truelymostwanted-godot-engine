@@ -634,6 +634,15 @@
 		<member name="data_files/mapping/name_case" type="int" setter="" getter="" default="0">
 			The case of variable names written by [DataMapper] and the data files when a call has no options: [code]0[/code] snake_case, [code]1[/code] as declared, [code]2[/code] camelCase, [code]3[/code] PascalCase. See [enum DataMapperOptions.NameStyle]. Reading accepts every form.
 		</member>
+		<member name="data_files/ron/enum_case" type="int" setter="" getter="" default="3">
+			How [RONSerializer] writes the name of an enum constant when a call has no options: [code]0[/code] snake_case, [code]1[/code] as declared, [code]2[/code] camelCase, [code]3[/code] PascalCase, the usual form in Rust. See [member RONOptions.enum_case].
+		</member>
+		<member name="data_files/ron/extensions" type="int" setter="" getter="" default="0">
+			The extensions [RONSerializer] writes at the top of every text when a call has no options, as a sum: [code]1[/code] unwrap_newtypes, [code]2[/code] implicit_some, [code]4[/code] unwrap_variant_newtypes, [code]8[/code] explicit_struct_names. See [member RONOptions.extensions].
+		</member>
+		<member name="data_files/ron/vector_form" type="int" setter="" getter="" default="0">
+			How [RONSerializer] writes a vector when a call has no options: [code]0[/code] [code](4, 2)[/code], [code]1[/code] [code](x: 4, y: 2)[/code]. See [member RONOptions.vector_form].
+		</member>
 		<member name="data_files/toml/blank_line" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], [TOMLWriter] and [TOMLSerializer] write an empty line before every table header except at the start of the file when a call has no options. Reading ignores empty lines either way. See [member TOMLOptions.blank_line].
 		</member>

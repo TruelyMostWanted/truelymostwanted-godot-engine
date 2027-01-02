@@ -166,6 +166,8 @@ Color FileDataTreeDock::_get_kind_color(const String &p_path) const {
 		return _get_color(SNAME("kind_xml"));
 	} else if (extension == "toml") {
 		return _get_color(SNAME("kind_toml"));
+	} else if (extension == "ron") {
+		return _get_color(SNAME("kind_ron"));
 	} else if (extension == "yaml" || extension == "yml") {
 		return _get_color(SNAME("kind_yaml"));
 	}
@@ -476,7 +478,7 @@ void FileDataTreeDock::_update_attributes() {
 	const String select = search_attribute.is_empty() ? selected : search_attribute;
 	search_attribute = String();
 	for (const FileDataTreeModel::Attribute &attribute : attributes) {
-		const String value_text = FileDataTreeModel::get_value_text(attribute.value);
+		const String value_text = FileDataTreeModel::get_attribute_text(attribute);
 		if (any_match && !FileDataTreeModel::attribute_matches(attribute, query)) {
 			continue;
 		}
@@ -490,15 +492,18 @@ void FileDataTreeDock::_update_attributes() {
 		}
 		item->set_metadata(0, attribute.segment);
 		item->set_text(0, attribute.name);
-		item->set_text(1, FileDataTreeModel::get_type_name(attribute.type));
+		item->set_text(1, FileDataTreeModel::get_attribute_type_name(attribute));
 		item->set_text(2, value_text);
 		item->set_tooltip_text(2, value_text);
-		if (attribute.type == Variant::INT || attribute.type == Variant::FLOAT) {
-			item->set_custom_color(2, _get_color(SNAME("number")));
-		} else if (attribute.type == Variant::NIL) {
+		const bool own_text = !attribute.cell_text.is_empty();
+		if (attribute.type == Variant::NIL) {
 			item->set_custom_color(2, _get_color(SNAME("text_dim")));
+		} else if (own_text) {
+			item->set_custom_color(2, _get_color(SNAME("type_name")));
+		} else if (attribute.type == Variant::INT || attribute.type == Variant::FLOAT) {
+			item->set_custom_color(2, _get_color(SNAME("number")));
 		}
-		item->set_editable(2, editing && attribute.type != Variant::BOOL);
+		item->set_editable(2, editing && (own_text || attribute.type != Variant::BOOL));
 		if (attribute.segment == select) {
 			item->select(2);
 			attribute_tree->scroll_to_item(item);
@@ -517,7 +522,8 @@ void FileDataTreeDock::_attribute_edited() {
 	const Variant old_value = file->model.get_value(path);
 	Variant value;
 	// A value that does not fit the type (of the DataLayout of the node, #810 L3a) is refused; nothing is written.
-	const String refusal = FileDataTreeModel::read_typed_value(_get_layout(*file, file->node), item->get_text(0), old_value, item->get_text(2), value);
+	// A value of the format is read by the format.
+	const String refusal = file->model.get_cell_text(path).is_empty() ? FileDataTreeModel::read_typed_value(_get_layout(*file, file->node), item->get_text(0), old_value, item->get_text(2), value) : file->model.read_cell_text(item->get_text(2), value);
 	if (!refusal.is_empty()) {
 		_show_message(refusal);
 		_queue_update();
@@ -558,7 +564,7 @@ void FileDataTreeDock::_attribute_activated() {
 	PackedStringArray path = file->node;
 	path.push_back(segment);
 	const int column = attribute_tree->get_selected_column();
-	if (column == 2 && file->model.get_value(path).get_type() == Variant::BOOL) {
+	if (column == 2 && file->model.get_value(path).get_type() == Variant::BOOL && file->model.get_cell_text(path).is_empty()) {
 		_toggle_bool(segment);
 	} else if (column == 1) {
 		type_menu->clear();
@@ -954,7 +960,7 @@ void FileDataTreeDock::_node_action(int p_action) {
 		} break;
 		case NODE_RENAME: {
 			if (_is_editing() && !file->node.is_empty()) {
-				_name_dialog_requested(NAME_RENAME_NODE, FileDataTreeModel::join_path(file->node), segment);
+				_name_dialog_requested(NAME_RENAME_NODE, FileDataTreeModel::join_path(file->node), file->model.get_shown_name(file->node));
 			}
 		} break;
 		case NODE_DELETE: {
@@ -993,7 +999,11 @@ void FileDataTreeDock::_node_action(int p_action) {
 					duplicate_path.set(duplicate_path.size() - 1, itos(segment.to_int() + 1));
 				}
 			} else {
-				const String key = file->model.get_unique_name(parent, segment);
+				const String key = file->model.get_copy_name(file->node);
+				if (key.is_empty()) {
+					_show_message(vformat(TTR("\"%s\" has no free key for a copy. Add a node and type its key."), file->model.get_shown_name(file->node)));
+					return;
+				}
 				duplicate_path.push_back(file->model.get_new_segment(parent, key));
 				edits.push_back(file->model.make_add_value(parent, key, copy));
 			}
@@ -1041,7 +1051,8 @@ void FileDataTreeDock::_attribute_action(int p_action) {
 		case ATTRIBUTE_COPY_VALUE: {
 			if (!segment.is_empty()) {
 				const Variant value = file->model.get_value(path);
-				DisplayServer::get_singleton()->clipboard_set(value.get_type() == Variant::ARRAY ? JSON::stringify(value) : String(value));
+				const String cell_text = file->model.get_cell_text(path);
+				DisplayServer::get_singleton()->clipboard_set(!cell_text.is_empty() ? cell_text : (value.get_type() == Variant::ARRAY ? JSON::stringify(value) : String(value)));
 				_show_message(TTR("Value copied."));
 			}
 		} break;
@@ -1053,7 +1064,7 @@ void FileDataTreeDock::_attribute_action(int p_action) {
 		} break;
 		case ATTRIBUTE_RENAME: {
 			if (_is_editing() && !segment.is_empty()) {
-				_name_dialog_requested(NAME_RENAME_ATTRIBUTE, FileDataTreeModel::join_path(path), segment);
+				_name_dialog_requested(NAME_RENAME_ATTRIBUTE, FileDataTreeModel::join_path(path), file->model.get_shown_name(path));
 			}
 		} break;
 		case ATTRIBUTE_DELETE: {
@@ -1083,8 +1094,11 @@ void FileDataTreeDock::_set_attribute_type(const String &p_segment, Variant::Typ
 		return;
 	}
 	Variant value;
-	if (!FileDataTreeModel::convert_value(old_value, p_type, value)) {
-		_show_message(vformat(TTR("\"%s\" cannot become a %s."), FileDataTreeModel::get_value_text(old_value), FileDataTreeModel::get_type_name(p_type)));
+	const String cell_text = file->model.get_cell_text(path);
+	if (p_type == Variant::STRING && old_value.get_type() != Variant::NIL && !cell_text.is_empty()) {
+		value = cell_text; // The text that was shown, not the one of its Dictionary.
+	} else if (!FileDataTreeModel::convert_value(old_value, p_type, value)) {
+		_show_message(vformat(TTR("\"%s\" cannot become a %s."), cell_text.is_empty() ? FileDataTreeModel::get_value_text(old_value) : cell_text, FileDataTreeModel::get_type_name(p_type)));
 		return;
 	}
 	_run_edits(TTR("Change Attribute Type"), { file->model.make_set_value(path, value) }, true);
@@ -1155,7 +1169,7 @@ void FileDataTreeDock::_name_text_changed(const String &p_text) {
 					break;
 				}
 			}
-			if (renames && note.is_empty() && text == target[target.size() - 1]) {
+			if (renames && note.is_empty() && text == file->model.get_shown_name(target)) {
 				note = TTR("This is the name already.");
 			}
 		}
@@ -1621,7 +1635,7 @@ FileDataTreeDock::FileDataTreeDock() {
 	right->add_child(empty_box);
 	empty_label = memnew(Label);
 	empty_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
-	empty_label->set_text(TTR("Select a JSON, INI, XML, YAML or TOML file to see its tree."));
+	empty_label->set_text(TTR("Select a JSON, INI, XML, YAML, TOML or RON file to see its tree."));
 	empty_box->add_child(empty_label);
 
 	// Menus and the name dialog.

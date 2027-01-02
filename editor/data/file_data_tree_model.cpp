@@ -171,7 +171,10 @@ bool FileDataTreeModel::_is_leaf_element(const Variant &p_element) const {
 	return true;
 }
 
-FileDataTreeModel::NodeKind FileDataTreeModel::_get_kind(const Variant &p_node) const {
+FileDataTreeModel::NodeKind FileDataTreeModel::_get_kind(const Variant &p_node, const Variant &p_parent) const {
+	if ((p_node.get_type() == Variant::DICTIONARY || p_node.get_type() == Variant::ARRAY) && format.is_valid() && !format->get_child_cell_text(p_parent, p_node).is_empty()) {
+		return NODE_KIND_VALUE;
+	}
 	if (p_node.get_type() == Variant::DICTIONARY) {
 		// An empty element (`<gear/>`) can get children, so it is a node too; get_attributes() lists it as well.
 		return xml && _is_leaf_element(p_node) && !Array(Dictionary(p_node).get(XML_CHILDREN, Array())).is_empty() ? NODE_KIND_VALUE : NODE_KIND_NAMED;
@@ -193,6 +196,24 @@ Variant FileDataTreeModel::_get_root() const {
 	return root;
 }
 
+String FileDataTreeModel::_get_key_text(const Variant &p_key) const {
+	const bool is_value = p_key.get_type() == Variant::DICTIONARY || p_key.get_type() == Variant::ARRAY;
+	const String text = is_value && format.is_valid() ? format->get_cell_text(p_key) : String();
+	return text.is_empty() ? String(p_key) : text;
+}
+
+String FileDataTreeModel::_get_typed_segment(const Variant &p_node, const String &p_key) const {
+	const Dictionary node = !xml && p_node.get_type() == Variant::DICTIONARY ? Dictionary(p_node) : Dictionary();
+	for (const KeyValue<Variant, Variant> &entry : node) {
+		if (entry.key.get_type() != Variant::DICTIONARY) {
+			return p_key;
+		}
+	}
+	// Among choices a typed name becomes one.
+	const Ref<DataResult> typed = node.is_empty() ? Ref<DataResult>() : format->parse_cell_text(p_key);
+	return typed.is_valid() && typed->is_ok() && typed->get_value().get_type() == Variant::DICTIONARY ? String(typed->get_value()) : p_key;
+}
+
 void FileDataTreeModel::_get_children(const Variant &p_node, LocalVector<Child> &r_children, bool p_list_items) const {
 	if (xml && p_node.get_type() == Variant::DICTIONARY) {
 		const Dictionary element = p_node;
@@ -210,7 +231,7 @@ void FileDataTreeModel::_get_children(const Variant &p_node, LocalVector<Child> 
 			child.segment = itos(i);
 			child.node = children[i];
 			child.key = child.node.get_type() == Variant::DICTIONARY ? String(Dictionary(child.node).get(XML_NAME, String())) : String("#text");
-			child.kind = _get_kind(child.node);
+			child.kind = _get_kind(child.node, p_node);
 			r_children.push_back(child);
 		}
 		return;
@@ -220,9 +241,9 @@ void FileDataTreeModel::_get_children(const Variant &p_node, LocalVector<Child> 
 		for (const Variant &key : dictionary.get_key_list()) {
 			Child child;
 			child.segment = String(key);
-			child.key = child.segment;
+			child.key = _get_key_text(key);
 			child.node = dictionary[key];
-			child.kind = _get_kind(child.node);
+			child.kind = _get_kind(child.node, p_node);
 			r_children.push_back(child);
 		}
 	} else if (p_node.get_type() == Variant::ARRAY && (p_list_items || _is_container(p_node))) {
@@ -232,7 +253,7 @@ void FileDataTreeModel::_get_children(const Variant &p_node, LocalVector<Child> 
 			child.segment = itos(i);
 			child.key = child.segment;
 			child.node = array[i];
-			child.kind = _get_kind(child.node);
+			child.kind = _get_kind(child.node, p_node);
 			r_children.push_back(child);
 		}
 	}
@@ -274,7 +295,7 @@ bool FileDataTreeModel::_get_child(const Variant &p_node, const String &p_segmen
 	return true;
 }
 
-bool FileDataTreeModel::_resolve(const PackedStringArray &p_path, Variant &r_node) const {
+bool FileDataTreeModel::_resolve(const PackedStringArray &p_path, Variant &r_node, Variant *r_parent) const {
 	if (tree.get_type() == Variant::NIL) {
 		return false;
 	}
@@ -284,6 +305,9 @@ bool FileDataTreeModel::_resolve(const PackedStringArray &p_path, Variant &r_nod
 		if (!_get_child(r_node, p_path[i], i == 0, child)) {
 			return false;
 		}
+		if (r_parent) {
+			*r_parent = r_node;
+		}
 		r_node = child;
 	}
 	return true;
@@ -291,10 +315,14 @@ bool FileDataTreeModel::_resolve(const PackedStringArray &p_path, Variant &r_nod
 
 FileDataTreeModel::NodeKind FileDataTreeModel::get_kind(const PackedStringArray &p_path) const {
 	Variant node;
-	if (!_resolve(p_path, node)) {
+	Variant parent;
+	if (!_resolve(p_path, node, &parent)) {
 		return NODE_KIND_VALUE;
 	}
-	return p_path.is_empty() && (xml || node.get_type() == Variant::DICTIONARY) ? NODE_KIND_NAMED : _get_kind(node);
+	if (p_path.is_empty()) {
+		return xml || node.get_type() == Variant::DICTIONARY ? NODE_KIND_NAMED : _get_kind(node, parent);
+	}
+	return _get_kind(node, parent);
 }
 
 bool FileDataTreeModel::get_entry(const PackedStringArray &p_path, Entry &r_entry) const {
@@ -303,7 +331,7 @@ bool FileDataTreeModel::get_entry(const PackedStringArray &p_path, Entry &r_entr
 		return false;
 	}
 	r_entry.segment = p_path.is_empty() ? String() : p_path[p_path.size() - 1];
-	r_entry.key = r_entry.segment;
+	r_entry.key = get_shown_name(p_path);
 	r_entry.kind = get_kind(p_path);
 	r_entry.child_count = get_child_count(p_path);
 	if (xml && !p_path.is_empty() && node.get_type() == Variant::DICTIONARY) {
@@ -314,7 +342,8 @@ bool FileDataTreeModel::get_entry(const PackedStringArray &p_path, Entry &r_entr
 
 int FileDataTreeModel::get_child_count(const PackedStringArray &p_path) const {
 	Variant node;
-	if (!_resolve(p_path, node) || (!p_path.is_empty() && _get_kind(node) == NODE_KIND_VALUE)) {
+	Variant parent;
+	if (!_resolve(p_path, node, &parent) || (!p_path.is_empty() && _get_kind(node, parent) == NODE_KIND_VALUE)) {
 		return 0;
 	}
 	LocalVector<Child> children;
@@ -324,7 +353,8 @@ int FileDataTreeModel::get_child_count(const PackedStringArray &p_path) const {
 
 void FileDataTreeModel::get_children(const PackedStringArray &p_path, int p_from, int p_count, LocalVector<Entry> &r_entries) const {
 	Variant node;
-	if (!_resolve(p_path, node) || (!p_path.is_empty() && _get_kind(node) == NODE_KIND_VALUE)) {
+	Variant parent;
+	if (!_resolve(p_path, node, &parent) || (!p_path.is_empty() && _get_kind(node, parent) == NODE_KIND_VALUE)) {
 		return;
 	}
 	LocalVector<Child> children;
@@ -393,6 +423,12 @@ Variant FileDataTreeModel::get_value(const PackedStringArray &p_path) const {
 	return node;
 }
 
+String FileDataTreeModel::get_cell_text(const PackedStringArray &p_path) const {
+	Variant node;
+	Variant parent;
+	return format.is_valid() && !p_path.is_empty() && _resolve(p_path, node, &parent) ? format->get_child_cell_text(parent, node) : String();
+}
+
 Variant FileDataTreeModel::get_container(const PackedStringArray &p_path) const {
 	Variant node;
 	if (!_resolve(p_path, node) || node.get_type() == Variant::NIL) {
@@ -456,7 +492,11 @@ String FileDataTreeModel::format_path(const PackedStringArray &p_path) const {
 		}
 		return kind == NODE_KIND_INDEXED ? "[[" + _dotted_path(p_path, true) + "]]" : _dotted_path(p_path, true);
 	}
-	return _dotted_path(p_path);
+	PackedStringArray names;
+	for (int i = 0; i < p_path.size(); i++) {
+		names.push_back(get_shown_name(p_path.slice(0, i + 1)));
+	}
+	return _dotted_path(names);
 }
 
 String FileDataTreeModel::_dotted_path(const PackedStringArray &p_path, bool p_toml) {
@@ -484,7 +524,8 @@ void FileDataTreeModel::_find_in(const Variant &p_node, const String &p_query, i
 		bool matches = child.key.to_lower().contains(p_query);
 		if (!matches && child.kind == NODE_KIND_VALUE) {
 			PackedStringArray path = r_path;
-			matches = get_value_text(get_value(path)).to_lower().contains(p_query);
+			const String cell_text = get_cell_text(path);
+			matches = (cell_text.is_empty() ? get_value_text(get_value(path)) : cell_text).to_lower().contains(p_query);
 		}
 		if (matches) {
 			r_paths.push_back(r_path);
@@ -525,6 +566,12 @@ void FileDataTreeModel::get_attributes(const PackedStringArray &p_path, Vector<A
 		attribute.name = entry.key;
 		attribute.value = get_value(path);
 		attribute.type = attribute.value.get_type();
+		attribute.cell_text = get_cell_text(path);
+		if (!attribute.cell_text.is_empty()) {
+			attribute.cell_type = format->get_cell_type(attribute.value);
+			r_attributes.push_back(attribute); // The format reads what is typed here, not the DataLayout.
+			continue;
+		}
 		const Ref<DataLayoutColumn> column = p_layout.is_valid() ? p_layout->get_column(entry.key) : Ref<DataLayoutColumn>();
 		if (column.is_valid() && column->get_value_type() != Variant::NIL) {
 			attribute.type = column->get_value_type();
@@ -574,7 +621,8 @@ int FileDataTreeModel::_count_nodes(const Variant &p_node, bool p_list_items) co
 
 int FileDataTreeModel::count_nodes(const PackedStringArray &p_path) const {
 	Variant node;
-	if (!_resolve(p_path, node) || (!p_path.is_empty() && _get_kind(node) == NODE_KIND_VALUE)) {
+	Variant parent;
+	if (!_resolve(p_path, node, &parent) || (!p_path.is_empty() && _get_kind(node, parent) == NODE_KIND_VALUE)) {
 		return 0;
 	}
 	return _count_nodes(node, p_path.is_empty());
@@ -628,7 +676,7 @@ String FileDataTreeModel::get_delete_question(const PackedStringArray &p_path) c
 	if (count == 0) {
 		return String();
 	}
-	return vformat(TTR("Delete \"%s\" and the %d entries in it?"), p_path[p_path.size() - 1], count);
+	return vformat(TTR("Delete \"%s\" and the %d entries in it?"), get_shown_name(p_path), count);
 }
 
 String FileDataTreeModel::get_unique_name(const PackedStringArray &p_path, const String &p_base) const {
@@ -644,6 +692,68 @@ String FileDataTreeModel::get_unique_name(const PackedStringArray &p_path, const
 		name = vformat("%s_%d", p_base, index);
 	}
 	return name;
+}
+
+String FileDataTreeModel::get_shown_name(const PackedStringArray &p_path) const {
+	const String segment = p_path.is_empty() ? String() : p_path[p_path.size() - 1];
+	Variant parent;
+	if (xml || p_path.is_empty() || !_resolve(p_path.slice(0, p_path.size() - 1), parent) || parent.get_type() != Variant::DICTIONARY || Dictionary(parent).has(segment)) {
+		return segment;
+	}
+	for (const KeyValue<Variant, Variant> &entry : Dictionary(parent)) {
+		if (String(entry.key) == segment) {
+			return _get_key_text(entry.key);
+		}
+	}
+	return segment;
+}
+
+String FileDataTreeModel::get_copy_name(const PackedStringArray &p_path) const {
+	const PackedStringArray parent_path = p_path.slice(0, p_path.size() - 1);
+	const String segment = p_path[p_path.size() - 1];
+	Variant parent;
+	if (format.is_null() || format->get_format_name() != "RON" || !_resolve(parent_path, parent) || parent.get_type() != Variant::DICTIONARY || Dictionary(parent).has(segment)) {
+		return get_unique_name(parent_path, segment);
+	}
+	HashSet<String> names;
+	Variant key;
+	bool has_text = false;
+	for (const KeyValue<Variant, Variant> &entry : Dictionary(parent)) {
+		names.insert(_get_key_text(entry.key));
+		key = String(entry.key) == segment ? entry.key : key;
+		has_text = has_text || entry.key.is_string();
+	}
+	if (has_text) {
+		return String(); // Beside a text the new key would become one too.
+	}
+	if (key.get_type() == Variant::INT) {
+		int64_t number = key;
+		while (names.has(itos(number))) {
+			if (number == INT64_MAX) {
+				return String();
+			}
+			number++;
+		}
+		return itos(number);
+	}
+	const Dictionary choice = key.get_type() == Variant::DICTIONARY ? Dictionary(key) : Dictionary();
+	const String mark = choice.has("$unit") ? "$unit" : "$tuple"; // `Down`, `Fire(5)`
+	const String name = choice.get(mark, String());
+	if (name.is_empty()) {
+		return String();
+	}
+	int digits = name.length();
+	while (digits > 1 && is_digit(name[digits - 1])) {
+		digits--;
+	}
+	Dictionary copy = choice.duplicate();
+	String text;
+	int64_t number = MAX(name.substr(digits).to_int(), 1);
+	do {
+		copy[mark] = name.substr(0, digits) + itos(++number);
+		text = format->get_cell_text(copy);
+	} while (names.has(text));
+	return text;
 }
 
 // Edits
@@ -676,14 +786,15 @@ String FileDataTreeModel::get_new_segment(const PackedStringArray &p_path, const
 	if (xml && node.get_type() == Variant::DICTIONARY) {
 		return itos(Array(Dictionary(node).get(XML_CHILDREN, Array())).size());
 	}
-	return get_kind(p_path) == NODE_KIND_INDEXED ? itos(get_child_count(p_path)) : p_key;
+	return get_kind(p_path) == NODE_KIND_INDEXED ? itos(get_child_count(p_path)) : _get_typed_segment(node, p_key);
 }
 
 String FileDataTreeModel::get_renamed_segment(const PackedStringArray &p_path, const String &p_key) const {
 	if (xml && !p_path.is_empty()) {
 		return p_path[p_path.size() - 1].begins_with("@") ? "@" + p_key.trim_prefix("@") : p_path[p_path.size() - 1];
 	}
-	return p_key;
+	Variant parent;
+	return !p_path.is_empty() && _resolve(p_path.slice(0, p_path.size() - 1), parent) ? _get_typed_segment(parent, p_key) : p_key;
 }
 
 String FileDataTreeModel::get_refusal(const PackedStringArray &p_path, bool p_remove) const {
@@ -773,6 +884,16 @@ String FileDataTreeModel::read_typed_value(const Ref<DataLayout> &p_layout, cons
 	return vformat(TTR("\"%s\" is not a valid %s."), p_text, get_type_name(type));
 }
 
+String FileDataTreeModel::read_cell_text(const String &p_text, Variant &r_value) const {
+	const Ref<DataResult> result = format->parse_cell_text(p_text);
+	if (result->is_ok()) {
+		r_value = result->get_value();
+		return String();
+	}
+	const String error = result->get_error_message();
+	return error.is_empty() ? vformat(TTR("\"%s\" is not a valid value. The old value stays."), p_text) : error;
+}
+
 Dictionary FileDataTreeModel::make_record(const Ref<DataLayout> &p_layout) {
 	Dictionary record;
 	if (p_layout.is_null()) {
@@ -795,7 +916,7 @@ Dictionary FileDataTreeModel::make_record(const Ref<DataLayout> &p_layout) {
 }
 
 bool FileDataTreeModel::attribute_matches(const Attribute &p_attribute, const String &p_query) {
-	return p_query.is_empty() || p_attribute.name.to_lower().contains(p_query) || get_value_text(p_attribute.value).to_lower().contains(p_query);
+	return p_query.is_empty() || p_attribute.name.to_lower().contains(p_query) || get_attribute_text(p_attribute).to_lower().contains(p_query);
 }
 
 String FileDataTreeModel::get_type_name(Variant::Type p_type) {

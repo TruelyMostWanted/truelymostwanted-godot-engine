@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="RON" inherits="TextFile" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A RON file as a resource, with its text and its values.
+	</brief_description>
+	<description>
+		RON (Rusty Object Notation) is the data format of Rust programs. A [code].ron[/code] file loads as a [RON] resource. [member text] is the text of the file with its comments, and [member data] gives its values, read-only. To load a file into your own classes use [RONDeserializer].
+		A value that only RON has is a small [Dictionary] with a mark that begins with [code]$[/code]: [code]Fire(5)[/code] is [code]{"$tuple": "Fire", "values": [5]}[/code], and [code]Enemy(hp: 12)[/code] is [code]{"$struct": "Enemy", "hp": 12}[/code].
+		To change a value, change a deep copy of [member data] and write it with [RONSerializer]. The new file has no comments. To keep them, change [member text] and call [method TextFile.save].
+		[codeblocks]
+		[gdscript]
+		@export var enemies: RON # Accepts only RON files.
+
+		func _ready():
+			# The file holds [Enemy(name: "Orc", hp: 12, attack: Fire(5))]
+			print(enemies.data[0]["name"]) # Prints Orc
+			print(enemies.data[0]["attack"]["values"][0]) # Prints 5
+
+			var values = enemies.data.duplicate(true)
+			values[0]["hp"] = 15
+			var options = RONOptions.create_from_project_settings()
+			options.extensions = enemies.extensions
+			RONSerializer.serialize_to_file("user://enemies.ron", values, options)
+		[/gdscript]
+		[csharp]
+		[Export]
+		public Ron Enemies { get; set; } // Accepts only RON files.
+
+		public override void _Ready()
+		{
+			// The file holds [Enemy(name: "Orc", hp: 12, attack: Fire(5))]
+			var orc = Enemies.Data.AsGodotArray()[0].AsGodotDictionary();
+			GD.Print(orc["name"]); // Prints Orc
+			GD.Print(orc["attack"].AsGodotDictionary()["values"].AsGodotArray()[0]); // Prints 5
+
+			var values = Enemies.Data.AsGodotArray().Duplicate(deep: true);
+			values[0].AsGodotDictionary()["hp"] = 15;
+			RonOptions options = RonOptions.CreateFromProjectSettings();
+			options.Extensions = Enemies.Extensions;
+			RonSerializer.SerializeToFile(path: "user://enemies.ron", value: values, options: options);
+		}
+		[/csharp]
+		[/codeblocks]
+		A file that is not valid RON, or is empty, does not load: [method @GDScript.load] prints the error with its line and returns [code]null[/code].
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="data" type="Variant" setter="" getter="get_data">
+			The values of the file: a [Dictionary], an [Array] or a plain value, read-only at every level. It is [code]null[/code] when the text is empty or not valid, and for the value [code]None[/code]. Use [method Dictionary.duplicate] or [method Array.duplicate] for a copy that can be changed.
+		</member>
+		<member name="extensions" type="int" setter="" getter="get_extensions" enum="RONOptions.Extension" is_bitfield="true">
+			What the file switches on at its top with [code]#![enable(...)][/code], [code]0[/code] without such a line. A save over the same file keeps them. To save to another path, set [member RONOptions.extensions] to this value.
+		</member>
+		<member name="text" type="String" setter="set_text" getter="get_text" default="&quot;&quot;">
+			The text with its comments. Setting it reads the text into [member data] and emits [signal Resource.changed]. When the text is not valid, [method TextFile.get_error_message], [method TextFile.get_error_line] and [method TextFile.get_error_column] tell why.
+		</member>
+	</members>
+</class>

@@ -32,6 +32,20 @@
 				Applies [param edit] (see [method make_edit]) to [param text]. The value of the result is the new text. The text outside the edit (comments, indentation) stays as it is.
 			</description>
 		</method>
+		<method name="_get_cell_text" qualifiers="virtual const">
+			<return type="String" />
+			<param index="0" name="value" type="Variant" />
+			<description>
+				Override it when your format has values that are one cell in the data docks. Return the text of such a value, and an empty text for every other one. See [method get_cell_text].
+			</description>
+		</method>
+		<method name="_get_cell_type" qualifiers="virtual const">
+			<return type="String" />
+			<param index="0" name="value" type="Variant" />
+			<description>
+				Override it to give such a value a word of its own in the column Type. Return an empty text for every other one. See [method get_cell_type].
+			</description>
+		</method>
 		<method name="_get_file_endings" qualifiers="virtual const">
 			<return type="PackedStringArray" />
 			<description>
@@ -81,6 +95,13 @@
 				Return [code]true[/code] if the format holds nested values, [code]false[/code] if only flat tables.
 			</description>
 		</method>
+		<method name="_parse_cell_text" qualifiers="virtual const">
+			<return type="DataResult" />
+			<param index="0" name="text" type="String" />
+			<description>
+				Override it together with [method _get_cell_text]. Return a [DataResult] with the value of the typed text. On an invalid text return one with the error; the dock shows its message.
+			</description>
+		</method>
 		<method name="_read_file" qualifiers="virtual const">
 			<return type="DataResult" />
 			<param index="0" name="path" type="String" />
@@ -121,6 +142,20 @@
 			<param index="2" name="options" type="Resource" default="null" />
 			<description>
 				Applies one edit to [param text] and returns the new text in the value of the result. Comments and formatting outside the edit stay as they are. Returns [constant ERR_UNAVAILABLE] if the format has no text edits.
+			</description>
+		</method>
+		<method name="get_cell_text" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="value" type="Variant" />
+			<description>
+				Returns the text of a value that is shown as one cell in the data docks: a value that is one thing in the file, but a small [Dictionary] in the game. An empty text means: the value is shown as before. No value is invalid. A format that does not override [method _get_cell_text] returns an empty text for all.
+			</description>
+		</method>
+		<method name="get_cell_type" qualifiers="const">
+			<return type="String" />
+			<param index="0" name="value" type="Variant" />
+			<description>
+				Returns the word that the column Type shows for a value that is one cell. An empty text means: the type is shown as before. No value is invalid. A format that does not override [method _get_cell_type] returns an empty text for all.
 			</description>
 		</method>
 		<method name="get_file_endings" qualifiers="const">
@@ -188,6 +223,13 @@
 			<return type="bool" />
 			<description>
 				Returns [code]true[/code] if the format holds nested values.
+			</description>
+		</method>
+		<method name="parse_cell_text" qualifiers="const">
+			<return type="DataResult" />
+			<param index="0" name="text" type="String" />
+			<description>
+				Turns the text typed into such a cell back into a value, which stands in the [DataResult]. On an invalid text the result holds the error that the dock shows, and the old value stays. Returns a result with [constant ERR_UNAVAILABLE] if the format does not override [method _parse_cell_text].
 			</description>
 		</method>
 		<method name="read_file" qualifiers="const">

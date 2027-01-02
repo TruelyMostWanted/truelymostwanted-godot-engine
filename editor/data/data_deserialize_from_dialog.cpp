@@ -39,6 +39,7 @@
 #include "core/string/translation_server.h"
 #include "editor/data/data_transfer_style.h"
 #include "editor/data/editor_data_document.h"
+#include "editor/data/editor_data_formats.h"
 #include "editor/docks/node_records_dialog.h"
 #include "editor/editor_node.h"
 #include "editor/editor_undo_redo_manager.h"
@@ -53,6 +54,17 @@ static String _cell_text(const Variant &p_value) {
 	String text = p_value.get_type() == Variant::STRING || p_value.get_type() == Variant::STRING_NAME ? String(p_value) : p_value.get_construct_string();
 	text = text.replace("\n", " ");
 	return text.length() > 48 ? text.left(45) + "..." : text;
+}
+
+Ref<EditorDataFormat> DataDeserializeFromDialog::_get_editor_format() const {
+	const EditorDataFormats *formats = EditorDataFormats::get_singleton();
+	return formats ? formats->get_format(format.name) : Ref<EditorDataFormat>();
+}
+
+String DataDeserializeFromDialog::_get_cell_text(const Variant &p_value) const {
+	const Ref<EditorDataFormat> editor_format = _get_editor_format();
+	const String text = editor_format.is_valid() ? editor_format->get_cell_text(p_value) : String();
+	return _cell_text(text.is_empty() ? p_value : Variant(text));
 }
 
 void DataDeserializeFromDialog::_add_note(int p_line, const String &p_where, const String &p_note, bool p_bad) {
@@ -138,6 +150,9 @@ Object *DataDeserializeFromDialog::_get_holder() const {
 String DataDeserializeFromDialog::_get_member() const {
 	return created.is_valid() ? String(request.property).capitalize() : request.get_member();
 }
+
+// RON: the name of a group of fields, beside them in the plain values. The mapper never gets it: it is no variable.
+static constexpr const char *GROUP_NAME_KEY = "$struct";
 
 static String _unknown_name(const String &p_warning) {
 	if (!p_warning.contains(" unknown in ")) {
@@ -380,6 +395,32 @@ Vector<NodeRecords::Change> DataDeserializeFromDialog::get_resource_changes(Obje
 	return changes;
 }
 
+Vector<NodeRecords::Change> DataDeserializeFromDialog::get_metadata_changes(Object *p_holder, const Object *p_loaded, const Object *p_new) {
+	Vector<NodeRecords::Change> changes;
+	ERR_FAIL_NULL_V(p_holder, changes);
+	if (!p_loaded) {
+		return changes;
+	}
+	List<StringName> names;
+	p_loaded->get_meta_list(&names);
+	for (const StringName &name : names) {
+		const Variant now = p_holder->has_meta(name) ? p_holder->get_meta(name) : Variant(); // Null on undo removes it.
+		const Variant in_file = p_loaded->get_meta(name);
+		if (p_new && p_new->has_meta(name) && p_new->get_meta(name) == in_file) {
+			continue; // A script set it in `_init()`.
+		}
+		if (now != in_file) {
+			NodeRecords::Change change;
+			change.object = p_holder->get_instance_id();
+			change.property = "metadata/" + String(name);
+			change.old_value = now;
+			change.new_value = in_file;
+			changes.push_back(change);
+		}
+	}
+	return changes;
+}
+
 void DataDeserializeFromDialog::_pick_list(const Ref<Resource> &p_options) {
 	list_label->get_parent_control()->hide(); // The whole row, so it leaves no gap.
 	list_choice->clear();
@@ -424,8 +465,9 @@ bool DataDeserializeFromDialog::has_no_known_variable(const Variant &p_plain, co
 			return false;
 		}
 		for (const Variant &key : Dictionary(record).get_key_list()) {
-			has_keys = true;
-			if (!unknown.has(String(key).to_snake_case())) { // The mapper names them so.
+			if (unknown.has(String(key).to_snake_case())) { // The mapper names them so.
+				has_keys = true;
+			} else if (String(key) != GROUP_NAME_KEY) {
 				return false;
 			}
 		}
@@ -473,7 +515,7 @@ void DataDeserializeFromDialog::_list_selected(int p_index) {
 	_load();
 }
 
-void DataDeserializeFromDialog::collect_bad(const Array &p_records, const Variant &p_type, const Ref<Resource> &p_options, Vector<BadValue> &r_bad, HashSet<String> &r_unknown) {
+void DataDeserializeFromDialog::collect_bad(const Array &p_records, const Variant &p_type, const Ref<Resource> &p_options, Vector<BadValue> &r_bad, HashSet<String> &r_unknown, const Ref<EditorDataFormat> &p_editor_format) {
 	Ref<DataMapperOptions> mapping;
 	if (p_options.is_valid() && DataSerializeBackend::has_property(p_options.ptr(), "mapping")) {
 		mapping = p_options->get("mapping");
@@ -488,7 +530,10 @@ void DataDeserializeFromDialog::collect_bad(const Array &p_records, const Varian
 		for (int attempt = 0; attempt < 8; attempt++) {
 			Array one;
 			one.push_back(record);
-			const Ref<DataResult> result = DataMapper::get_singleton()->try_from_values(one, p_type, mapping);
+			Ref<DataResult> result = p_editor_format.is_valid() ? p_editor_format->read_values(one, p_type, p_options) : Ref<DataResult>();
+			if (result.is_null()) {
+				result = DataMapper::get_singleton()->try_from_values(one, p_type, mapping);
+			}
 			if (result.is_null()) {
 				break;
 			}
@@ -558,7 +603,7 @@ void DataDeserializeFromDialog::_load_collection(const Ref<Resource> &p_options)
 		const String text = format.binary ? String() : FileAccess::get_file_as_string(path);
 		const String list_name = p_options.is_valid() && DataSerializeBackend::has_property(p_options.ptr(), "name") ? String(p_options->get("name")) : String();
 		if (current.get_type() == Variant::ARRAY) {
-			collect_bad(records, current, p_options, bad, unknown);
+			collect_bad(records, current, p_options, bad, unknown, _get_editor_format());
 		}
 		if (bad.is_empty()) {
 			_show_failure(result->get_error_message(), result->get_error_line(), result->get_error_variable());
@@ -586,6 +631,15 @@ void DataDeserializeFromDialog::_load_collection(const Ref<Resource> &p_options)
 	}
 	for (const String &name : unknown) {
 		_add_note(format.flat ? 1 : 0, name, record_class.is_empty() ? TTR("Not a variable. Ignored.") : vformat(TTR("Not a variable of %s. Ignored."), record_class), false);
+	}
+
+	// The preview shows what the class gets.
+	for (int i = 0; i < records.size() && !record_class.is_empty() && !unknown.has(GROUP_NAME_KEY); i++) {
+		if (records[i].get_type() == Variant::DICTIONARY && Dictionary(records[i]).has(GROUP_NAME_KEY)) {
+			Dictionary record = Dictionary(records[i]).duplicate();
+			record.erase(GROUP_NAME_KEY);
+			records[i] = record;
+		}
 	}
 
 	const Variant loaded = result->is_ok() ? result->get_value() : Variant();
@@ -666,7 +720,8 @@ void DataDeserializeFromDialog::_show_records(const Array &p_records, int p_coun
 				cell = p_records[i];
 			}
 			const String cell_string = cell.get_type() == Variant::STRING ? String(cell) : String();
-			item->set_text(c + 1, _cell_text(cell));
+			const bool has_cell = p_records[i].get_type() != Variant::DICTIONARY || Dictionary(p_records[i]).has(columns[c]);
+			item->set_text(c + 1, has_cell ? _get_cell_text(cell) : String());
 			if (p_bad_cells.has(itos(i) + "\n" + columns[c])) {
 				item->set_custom_color(c + 1, DataTransferStyle::color(item->get_tree(), SNAME("bad_text")));
 				item->set_custom_bg_color(c + 1, DataTransferStyle::color(item->get_tree(), SNAME("bad_background")));
@@ -708,6 +763,14 @@ void DataDeserializeFromDialog::_load_resource(const Ref<Resource> &p_options) {
 	LocalVector<PropertyInfo> properties;
 	DataMapper::get_mapped_properties(holder, properties);
 	pending.changes = get_resource_changes(holder, loaded);
+	List<StringName> meta_names;
+	if (loaded) {
+		loaded->get_meta_list(&meta_names);
+	}
+	if (!meta_names.is_empty()) {
+		const Ref<DataResult> made = DataMapper::get_singleton()->try_make_object(type);
+		pending.metadata_changes = get_metadata_changes(holder, loaded, made->get_value().get_validated_object());
+	}
 	if (format.typed_bytes) {
 		_show_columns(loaded);
 	} else {
@@ -724,7 +787,7 @@ void DataDeserializeFromDialog::_load_resource(const Ref<Resource> &p_options) {
 	if (created.is_valid()) {
 		footer_label->set_text(vformat(TTR("Creates a new %s in %s with the values of the file."), DataSerializeBackend::get_record_class(created), _get_member()));
 	}
-	get_ok_button()->set_disabled(created.is_null() && pending.changes.is_empty());
+	get_ok_button()->set_disabled(created.is_null() && pending.changes.is_empty() && pending.metadata_changes.is_empty());
 }
 
 void DataDeserializeFromDialog::_show_changes(const Object *p_holder, const Object *p_loaded, const LocalVector<PropertyInfo> &p_properties) {
@@ -739,8 +802,8 @@ void DataDeserializeFromDialog::_show_changes(const Object *p_holder, const Obje
 		const Variant in_file = p_loaded ? p_loaded->get(info.name) : Variant();
 		TreeItem *item = preview_tree->create_item(root);
 		item->set_text(0, info.name);
-		item->set_text(1, created.is_valid() ? String() : _cell_text(now)); // There is no value yet.
-		item->set_text(2, _cell_text(in_file));
+		item->set_text(1, created.is_valid() || now.get_type() == Variant::NIL ? String() : _get_cell_text(now)); // There is no value yet.
+		item->set_text(2, in_file.get_type() == Variant::NIL ? String() : _get_cell_text(in_file));
 		if (now != in_file) {
 			item->set_custom_color(2, DataTransferStyle::color(item->get_tree(), SNAME("number")));
 		}
@@ -961,10 +1024,14 @@ void DataDeserializeFromDialog::_confirmed() {
 		for (const NodeRecords::Change &change : pending.changes) {
 			created->set(change.property, change.new_value);
 		}
+		for (const NodeRecords::Change &change : pending.metadata_changes) {
+			created->set(change.property, change.new_value);
+		}
 		undo_redo->add_do_property(holder, request.property, created);
 		undo_redo->add_undo_property(holder, request.property, Variant());
 	} else {
 		NodeRecordsDialog::add_apply_changes(pending.changes, undo_redo);
+		NodeRecordsDialog::add_apply_changes(pending.metadata_changes, undo_redo);
 	}
 	undo_redo->commit_action();
 	created.unref();

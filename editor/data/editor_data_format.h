@@ -59,6 +59,9 @@ protected:
 	GDVIRTUAL0RC(StringName, _get_layout_class)
 	GDVIRTUAL3RC(Ref<DataResult>, _edit_text, String, Dictionary, Ref<Resource>)
 	GDVIRTUAL0RC(Ref<Resource>, _create_options)
+	GDVIRTUAL1RC(String, _get_cell_text, Variant)
+	GDVIRTUAL1RC(String, _get_cell_type, Variant)
+	GDVIRTUAL1RC(Ref<DataResult>, _parse_cell_text, String)
 
 	struct SharedTree {
 		ObjectID format;
@@ -84,11 +87,20 @@ public:
 	static const char *const ACTION_REMOVE; // "remove": removes the node at `path`.
 	static const char *const ACTION_MOVE; // "move": the node at `path` goes to `index` among its siblings.
 
+	// One row of a container as it has to stand after patch_rows().
+	struct RowPatch {
+		int from = -1; // Its place in the text, -1 for a new one.
+		bool renames = false; // `key` is the new key of an old row; a new row of a mapping has its key there too.
+		String key;
+		Variant value; // Of a new row.
+		Vector<Dictionary> edits; // Of an old row, each as from make_edit(), the path counts from the row.
+	};
+
 	// The name shown in menus (`JSON`); unique in the registry.
 	virtual String get_format_name() const;
 	// The file endings without the dot, lower case (`json`, `yml`).
 	virtual PackedStringArray get_file_endings() const;
-	// Whether the format holds nested values (JSON, YAML, TOML, XML) or only flat tables (CSV, INI, SQLite).
+	// Whether the format holds nested values (JSON, YAML, TOML, RON, XML) or only flat tables (CSV, INI, SQLite).
 	virtual bool nests() const;
 	// Whether the ending of `p_path` is one of the file endings.
 	bool handles_file(const String &p_path) const;
@@ -121,6 +133,19 @@ public:
 	// C++ only: the options that the ending of `p_path` needs for the calls that take a text (a tab for `.tsv`). Null: none.
 	virtual Ref<Resource> create_file_options(const String &p_path) const { return Ref<Resource>(); }
 
+	// A value that is one thing in the file but a small Dictionary in the game is one cell of the data docks: its text, the word for
+	// its type, and the value of a typed text (or the error that the dock shows). An empty text: the value is shown as before.
+	virtual String get_cell_text(const Variant &p_value) const;
+	virtual String get_cell_type(const Variant &p_value) const;
+	virtual Ref<DataResult> parse_cell_text(const String &p_text) const;
+	// C++ only: get_cell_text() of a value in the container `p_parent`. A Dictionary under the only key of its parent has none when that
+	// key begins with `$`: so a format wraps a plain map that looks like one of its own values.
+	String get_child_cell_text(const Variant &p_parent, const Variant &p_value) const;
+
+	// C++ only: objects of `p_type` from plain values of the file, by the rules that the Deserializer of the format adds to those of
+	// DataMapper (a choice is an enum). Null: it adds none.
+	virtual Ref<DataResult> read_values(const Variant &p_values, const Variant &p_type, const Ref<Resource> &p_options) const { return Ref<DataResult>(); }
+
 	// C++ only: how many documents `p_text` holds (YAML separates them with `---`). With more than one the Tables dock shows no
 	// table: its edit would write the first one only.
 	virtual int get_document_count(const String &p_text) const { return 1; }
@@ -132,6 +157,11 @@ public:
 	// one of a record (the path is `p_container`, the record and, but for an added value, the key), in the order of the records.
 	// The text is the one that the edits give one after the other. False: the format cannot, the caller makes them one by one.
 	virtual bool patch_records(const String &p_text, const PackedStringArray &p_container, const Vector<Dictionary> &p_edits, const Ref<Resource> &p_options, String &r_text, PackedStringArray &r_warnings) const { return false; }
+	// C++ only: all rows of a container in their new order, with their edits, as one change; a row that `p_rows` does not name is
+	// removed. Everything beside the changes stays as it is written. False: `r_message` says why it cannot be done.
+	virtual bool patch_rows(const String &p_text, const PackedStringArray &p_container, const LocalVector<RowPatch> &p_rows, const Ref<Resource> &p_options, String &r_text, String &r_message) const { return false; }
+	// C++ only: equal values give the same number, whatever the order of their keys.
+	static uint32_t hash_value(const Variant &p_value);
 	// Applies `p_edit` (see make_edit()) to `p_text`; the value of the result is the new text.
 	Ref<DataResult> edit_text(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options = Ref<Resource>()) const;
 	static Dictionary make_edit(const String &p_action, const PackedStringArray &p_path, const String &p_key = String(), const Variant &p_value = Variant(), int p_index = -1);

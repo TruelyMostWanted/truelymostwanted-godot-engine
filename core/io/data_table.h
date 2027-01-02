@@ -59,7 +59,7 @@ public:
 	};
 
 	// The file formats of table data, such as for DataSyntaxHighlighter. The numbers of the others stayed when 6, the .gdtable
-	// format, was removed (#915).
+	// format, was removed (#915). 8 is for TOON (#3191).
 	enum Format {
 		FORMAT_JSON,
 		FORMAT_CSV,
@@ -68,6 +68,7 @@ public:
 		FORMAT_YAML,
 		FORMAT_TOML,
 		FORMAT_SQLITE = 7,
+		FORMAT_RON = 9,
 		FORMAT_MAX,
 	};
 

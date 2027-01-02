@@ -76,16 +76,18 @@ const Vector<DataSerializeBackend::Format> &DataSerializeBackend::get_formats() 
 			bool flat;
 			bool binary;
 			bool typed_bytes;
+			bool has_layout_file;
 		};
 		static const Spec specs[] = {
-			{ "JSON", "JSON", "json", true, false, false, false, false },
-			{ "YAML", "YAML", "yaml", true, false, false, false, false },
-			{ "TOML", "TOML", "toml", true, false, false, false, false },
-			{ "XML", "XML", "xml", true, true, false, false, false },
-			{ "INI", "INI", "ini", true, false, false, false, false },
-			{ "CSV", "CSV", "csv", false, false, true, false, false },
-			{ "Binary Layout", "BinaryRecord", "bin", false, false, true, true, false },
-			{ "Parquet", "Parquet", "parquet", false, false, false, false, true },
+			{ "JSON", "JSON", "json", true, false, false, false, false, true },
+			{ "YAML", "YAML", "yaml", true, false, false, false, false, true },
+			{ "TOML", "TOML", "toml", true, false, false, false, false, true },
+			{ "RON", "RON", "ron", false, false, false, false, false, false },
+			{ "XML", "XML", "xml", true, true, false, false, false, true },
+			{ "INI", "INI", "ini", true, false, false, false, false, true },
+			{ "CSV", "CSV", "csv", false, false, true, false, false, true },
+			{ "Binary Layout", "BinaryRecord", "bin", false, false, true, true, false, true },
+			{ "Parquet", "Parquet", "parquet", false, false, false, false, true, false },
 		};
 		for (const Spec &spec : specs) {
 			if (!ClassDB::class_exists(String(spec.prefix) + "Serializer")) {
@@ -100,6 +102,7 @@ const Vector<DataSerializeBackend::Format> &DataSerializeBackend::get_formats() 
 			format.flat = spec.flat;
 			format.binary = spec.binary;
 			format.typed_bytes = spec.typed_bytes;
+			format.has_layout_file = spec.has_layout_file;
 			formats.push_back(format);
 		}
 	}
@@ -528,7 +531,7 @@ Error DataSerializeBackend::plan_files(const Format &p_format, const String &p_p
 			}
 			r_files.push_back(file);
 		}
-		if (p_layout) {
+		if (p_layout && p_format.has_layout_file) {
 			PlannedFile file;
 			file.path = _layout_path(p_format, p_path);
 			file.content = vformat(TTR("%d columns with their types"), columns);
@@ -718,7 +721,7 @@ Error DataSerializeBackend::write_files(const Format &p_format, const String &p_
 			return result->get_error();
 		}
 	}
-	if (p_layout && !p_format.typed_bytes) {
+	if (p_layout && p_format.has_layout_file) {
 		const Ref<DataLayout> layout = make_layout(p_value);
 		if (p_format.binary) {
 			Ref<Resource> binary = p_binary_layout;

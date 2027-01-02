@@ -364,8 +364,8 @@ static bool _has_shared_key(const Array &p_records) {
 }
 
 // A list of records with a shared key anywhere in the data. The rows of a list are not searched; a dictionary of records is not
-// a list, but a list inside its rows may be one.
-static bool _has_record_list(const Variant &p_value, int p_depth) {
+// a list, but a list inside its rows may be one. A value that the format shows as one cell is no record.
+static bool _has_record_list(const Variant &p_value, int p_depth, const Ref<EditorDataFormat> &p_format) {
 	if (p_depth > 8) {
 		return false;
 	}
@@ -374,14 +374,14 @@ static bool _has_record_list(const Variant &p_value, int p_depth) {
 		bool records = !list.is_empty();
 		bool filled = false;
 		for (const Variant &element : list) {
-			records = records && element.get_type() == Variant::DICTIONARY;
+			records = records && element.get_type() == Variant::DICTIONARY && p_format->get_cell_text(element).is_empty();
 			filled = filled || (element.get_type() == Variant::DICTIONARY && !Dictionary(element).is_empty());
 		}
 		if (records && filled) {
 			return _has_shared_key(list);
 		}
 		for (const Variant &element : list) {
-			if (_has_record_list(element, p_depth + 1)) {
+			if (_has_record_list(element, p_depth + 1, p_format)) {
 				return true;
 			}
 		}
@@ -398,9 +398,18 @@ static bool _has_record_list(const Variant &p_value, int p_depth) {
 		filled = filled || (kv.value.get_type() == Variant::DICTIONARY && !Dictionary(kv.value).is_empty());
 	}
 	rows = rows && filled;
+	const bool is_tuple = p_format->get_format_name() == "RON" && map.has("$tuple");
 	for (const KeyValue<Variant, Variant> &kv : map) {
+		if (is_tuple && kv.value.get_type() == Variant::ARRAY) {
+			for (const Variant &value : Array(kv.value)) { // The values of one choice are no list of the file.
+				if (_has_record_list(value, p_depth + 2, p_format)) {
+					return true;
+				}
+			}
+			continue;
+		}
 		if (kv.value.get_type() == Variant::ARRAY || (!rows && kv.value.get_type() == Variant::DICTIONARY)) {
-			if (_has_record_list(kv.value, p_depth + 1)) {
+			if (_has_record_list(kv.value, p_depth + 1, p_format)) {
 				return true;
 			}
 		}
@@ -488,7 +497,7 @@ bool EditorDataDocument::can_open_automatically(const Ref<Resource> &p_resource)
 		return data.get_type() == Variant::DICTIONARY && _has_element_list(data, 0);
 	}
 	// A single record with plain values is a table of one row (#810 decision of 2026-12-15).
-	return (data.get_type() == Variant::DICTIONARY && DataTableRecords::is_single_record(data)) || _has_record_list(data, 0);
+	return (data.get_type() == Variant::DICTIONARY && DataTableRecords::is_single_record(data) && format->get_cell_text(data).is_empty()) || _has_record_list(data, 0, format);
 }
 
 const StringName &EditorDataDocument::tables_dock() {
@@ -584,10 +593,37 @@ int EditorDataDocument::count_comments(const String &p_text, const String &p_ext
 		}
 		return count;
 	}
-	if (extension != "yaml" && extension != "yml" && extension != "toml") {
+	if (extension != "yaml" && extension != "yml" && extension != "toml" && extension != "ron") {
 		return 0;
 	}
 	int count = 0;
+	if (extension == "ron") {
+		for (int i = 0; i < p_text.length(); i++) {
+			const char32_t c = p_text[i];
+			if (c == '/' && i + 1 < p_text.length() && (p_text[i + 1] == '/' || p_text[i + 1] == '*')) {
+				count++;
+				i = p_text[i + 1] == '/' ? p_text.find_char('\n', i) : p_text.find("*/", i + 2);
+			} else if (c == '\'' && i + 2 < p_text.length() && p_text[i + 2] == '\'') {
+				i += 2; // The character `'"'` opens no text.
+			} else if (c == '"') {
+				int hashes = 0;
+				while (hashes < i && p_text[i - 1 - hashes] == '#') {
+					hashes++;
+				}
+				if (hashes > 0 || (i > 0 && p_text[i - 1] == 'r')) {
+					i = p_text.find("\"" + String("#").repeat(hashes), i + 1); // `r#"..."#`, without escapes.
+				} else {
+					for (i++; i < p_text.length() && p_text[i] != '"'; i++) {
+						i += p_text[i] == '\\' ? 1 : 0;
+					}
+				}
+			}
+			if (i < 0) {
+				break;
+			}
+		}
+		return count;
+	}
 	if (extension == "toml") {
 		// Outside a string a `#` always starts a comment, also right behind a value; a string can go over several lines.
 		for (int i = 0; i < p_text.length(); i++) {
@@ -645,7 +681,8 @@ int EditorDataDocument::get_comments_lost_by_dock_edit() const {
 	if (comment_loss_accepted) {
 		return 0;
 	}
-	return count_comments(get_text(), get_path_of(file.ptr()).get_extension());
+	const String extension = get_path_of(file.ptr()).get_extension();
+	return extension.to_lower() == "ron" ? 0 : count_comments(get_text(), extension);
 }
 
 String EditorDataDocument::can_edit() const {

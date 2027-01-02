@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="RONOptions" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		How a RON text is written and read: extensions, form of vectors, spelling of enums, layout, mapping.
+	</brief_description>
+	<description>
+		Use [RONOptions] when the types of your Rust program need another spelling than the usual one. Nothing in a file tells which one is right.
+		A call without options uses the Project Settings [code]data_files/ron/*[/code] and [code]data_files/mapping/*[/code]; [method create_from_project_settings] fills a new object with them. [code]RONOptions.new()[/code] has the defaults of this page, whatever the project says.
+		Use the same options for loading and saving: a name of an enum is only taken if the save writes it back in the same way.
+		[codeblocks]
+		[gdscript]
+		# The Rust program has a struct with x and y.
+		var options := RONOptions.create_from_project_settings()
+		options.vector_form = RONOptions.VECTOR_FORM_FIELDS
+		RONSerializer.serialize_to_file("user://orc.ron", orc, options)
+		[/gdscript]
+		[csharp]
+		// The Rust program has a struct with x and y.
+		RonOptions options = RonOptions.CreateFromProjectSettings();
+		options.VectorForm = RonOptions.VectorStyle.Fields;
+		RonSerializer.SerializeToFile(path: "user://orc.ron", value: orc, options: options);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="create_from_project_settings" qualifiers="static">
+			<return type="RONOptions" />
+			<description>
+				Returns new options with the values of the Project Settings [code]data_files/ron/*[/code] and [code]data_files/mapping/*[/code]. Use it to change one thing and keep the rest of the project.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="build_on_worker" type="bool" setter="set_build_on_worker" getter="is_build_on_worker" default="false">
+			If [code]true[/code], a load in the background builds the objects on the worker thread too, except nodes and classes with a converter of their own. If [code]false[/code], they are built on the main thread. No effect on the Web.
+		</member>
+		<member name="enum_case" type="int" setter="set_enum_case" getter="get_enum_case" enum="DataMapperOptions.NameStyle" default="3">
+			How the name of an enum constant is written. By default the constant [code]MOVE_LEFT[/code] is [code]MoveLeft[/code], the usual form in Rust. With [constant DataMapperOptions.NAME_CASE_AS_DECLARED] it is [code]MOVE_LEFT[/code]; for an enum of GDScript that always means capital letters with [code]_[/code]. Another spelling in the file is an error on loading, which names this option. The names of variables have their own setting, [member DataMapperOptions.name_case] of the [member mapping].
+		</member>
+		<member name="extensions" type="int" setter="set_extensions" getter="get_extensions" enum="RONOptions.Extension" is_bitfield="true" default="0">
+			The extensions that are always written at the top of the text. They are off by default because they change what Rust accepts. A save over a RON file also keeps those the file has switched on, and [constant EXTENSION_IMPLICIT_SOME] is added when an object is saved. When loading, [constant EXTENSION_UNWRAP_NEWTYPES] lets an [int] take [code](5)[/code].
+		</member>
+		<member name="layout" type="DataLayout" setter="set_layout" getter="get_layout">
+			Names and types for a load without a type. No effect when the call names a type or a target, or when saving.
+		</member>
+		<member name="mapping" type="DataMapperOptions" setter="set_mapping" getter="get_mapping" default="null">
+			How colors and names of variables are written, and which variables are taken, the same as in every format. Setting [code]null[/code] gives a new one with the defaults.
+		</member>
+		<member name="vector_form" type="int" setter="set_vector_form" getter="get_vector_form" enum="RONOptions.VectorStyle" default="0">
+			How a vector is written. Use [constant VECTOR_FORM_FIELDS] when your Rust program has its own struct with [code]x[/code] and [code]y[/code]. A vector in the other form is an error on loading.
+		</member>
+	</members>
+	<constants>
+		<constant name="EXTENSION_UNWRAP_NEWTYPES" value="1" enum="Extension" is_bitfield="true">
+			[code]unwrap_newtypes[/code]: Rust takes [code]5[/code] for [code](5)[/code], and no longer [code](5)[/code].
+		</constant>
+		<constant name="EXTENSION_IMPLICIT_SOME" value="2" enum="Extension" is_bitfield="true">
+			[code]implicit_some[/code]: Rust takes [code]5[/code] for [code]Some(5)[/code], and still [code]Some(5)[/code].
+		</constant>
+		<constant name="EXTENSION_UNWRAP_VARIANT_NEWTYPES" value="4" enum="Extension" is_bitfield="true">
+			[code]unwrap_variant_newtypes[/code]: Rust takes [code]A(a: 4)[/code] for [code]A(Inner(a: 4))[/code], and no longer the long form.
+		</constant>
+		<constant name="EXTENSION_EXPLICIT_STRUCT_NAMES" value="8" enum="Extension" is_bitfield="true">
+			[code]explicit_struct_names[/code]: every struct needs its name, [code]Enemy(hp: 12)[/code] and not [code](hp: 12)[/code]. It only demands names and never makes one: saving an object without a name is an error, and so is a vector with [constant VECTOR_FORM_FIELDS].
+		</constant>
+		<constant name="VECTOR_FORM_TUPLE" value="0" enum="VectorStyle">
+			[code]Vector2i(4, 2)[/code] is written as [code](4, 2)[/code].
+		</constant>
+		<constant name="VECTOR_FORM_FIELDS" value="1" enum="VectorStyle">
+			[code]Vector2i(4, 2)[/code] is written as [code](x: 4, y: 2)[/code].
+		</constant>
+	</constants>
+</class>

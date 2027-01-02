@@ -109,9 +109,14 @@ static bool _is_nested(const Variant &p_value) {
 	return p_value.get_type() == Variant::DICTIONARY || p_value.get_type() == Variant::ARRAY;
 }
 
+// A container that is no value of the format (`{…}`): it is edited in the Tree dock.
+static bool _is_nested_cell(const Ref<FileDataTable> &p_table, int p_row, int p_column) {
+	return p_table->has_cell(p_row, p_column) && _is_nested(p_table->get_cell(p_row, p_column)) && p_table->get_cell_text(p_row, p_column).is_empty();
+}
+
 String FileDataTablesGrid::_get_cell_text(int p_row, int p_column) const {
 	const Ref<DataTable> source = get_table();
-	if (source.is_valid() && source->has_cell(p_row, p_column)) {
+	if (source.is_valid() && source->has_cell(p_row, p_column) && _get_own_text(p_row, p_column).is_empty()) {
 		const Variant value = source->get_cell(p_row, p_column);
 		if (value.get_type() == Variant::DICTIONARY) {
 			return U"{…}";
@@ -128,7 +133,7 @@ String FileDataTablesGrid::_get_cell_text(int p_row, int p_column) const {
 
 bool FileDataTablesGrid::_is_cell_italic(int p_row, int p_column) const {
 	const Ref<DataTable> source = get_table();
-	return source.is_valid() && source->has_cell(p_row, p_column) && _is_nested(source->get_cell(p_row, p_column));
+	return source.is_valid() && source->has_cell(p_row, p_column) && _is_nested(source->get_cell(p_row, p_column)) && _get_own_text(p_row, p_column).is_empty();
 }
 
 Color FileDataTablesGrid::_get_cell_background_color(int p_row, int p_column) const {
@@ -164,6 +169,9 @@ Color FileDataTablesGrid::_get_cell_font_color(int p_row, int p_column) const {
 		return color;
 	}
 	const Variant value = source->get_cell(p_row, p_column);
+	if (!_get_own_text(p_row, p_column).is_empty()) {
+		return get_theme_color(value.get_type() == Variant::NIL ? SNAME("text_dim") : SNAME("type_name"), SNAME("FileData"));
+	}
 	if (_is_nested(value)) {
 		return get_theme_color(SNAME("text_dim"), SNAME("FileData"));
 	}
@@ -293,7 +301,7 @@ String FileDataTablesDock::get_no_table_reason(const Ref<Resource> &p_file, Stri
 		r_first_column = true;
 		return TTR("This CSV file is empty.");
 	}
-	r_hint = TTR("A table is a list of records: an array of objects in JSON, YAML or TOML, numbered sections in INI, or elements with attributes in XML.");
+	r_hint = TTR("A table is a list of records: an array of objects in JSON, YAML, TOML or RON, numbered sections in INI, or elements with attributes in XML.");
 	return TTR("This file holds no table.");
 }
 
@@ -655,6 +663,8 @@ static bool _edit_one_cell(int p_history_id, const String &p_name, const Ref<Fil
 		return false;
 	}
 	const Variant old_value = p_table->has_cell(p_row, p_column) ? p_table->get_cell(p_row, p_column) : Variant();
+	const bool own_value = !p_table->get_cell_text(p_row, p_column).is_empty();
+	const Variant::Type type_before = p_table->get_column_type(p_column);
 	const String text_before = p_table->get_kept_text();
 	const Error error_before = p_table->get_last_error();
 	const uint32_t shape_before = p_table->get_shape_hash();
@@ -667,7 +677,9 @@ static bool _edit_one_cell(int p_history_id, const String &p_name, const Ref<Fil
 	if (error_before == OK && p_table->get_last_error() != OK) {
 		return false; // The source refused the value (a taken Key) and read the file again: nothing to record.
 	}
-	if (!text_before.is_empty() && (p_table->get_row_count() != rows_applied || p_table->get_column_count() != columns_applied)) {
+	// The last value of the format in the column: read again, the column has a type now, which the old value does not fit.
+	const bool retyped = own_value && p_table->get_column_count() == columns_applied && p_table->get_column_type(p_column) != type_before;
+	if (!text_before.is_empty() && (retyped || p_table->get_row_count() != rows_applied || p_table->get_column_count() != columns_applied)) {
 		return _record_text(p_history_id, p_name, p_table, text_before, p_table->get_kept_text(), Callable(), Callable());
 	}
 	const String text_after = text_before.is_empty() ? String() : p_table->get_kept_text();
@@ -689,19 +701,55 @@ static bool _edit_one_cell(int p_history_id, const String &p_name, const Ref<Fil
 	return true;
 }
 
+// Cells with null beside others. A DataOperation takes a null cell away, so this step keeps the text before and after it.
+static bool _edit_null_cells(int p_history_id, const String &p_name, const Ref<FileDataTable> &p_table, const LocalVector<Vector2i> &p_null_cells, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values) {
+	p_table->flush();
+	const String text_before = p_table->get_kept_text();
+	const Error error_before = p_table->get_last_error();
+	if (!p_rows.is_empty()) {
+		const Ref<DataOperation> operation = DataOperation::set_cells(p_rows, p_columns, p_values);
+		String message;
+		if (operation->check(p_table->get_table().ptr(), &message) != OK) {
+			if (EditorToaster::get_singleton()) {
+				EditorToaster::get_singleton()->popup_str(message, EditorToaster::SEVERITY_WARNING);
+			}
+			return false;
+		}
+		p_table->get_table()->apply_operation(operation);
+	}
+	for (const Vector2i &cell : p_null_cells) {
+		p_table->get_table()->set_cell(cell.y, cell.x, Variant());
+	}
+	p_table->flush();
+	if (error_before == OK && p_table->get_last_error() != OK) {
+		return false; // The source refused the edit and read the file again: nothing to record.
+	}
+	return _record_text(p_history_id, p_name, p_table, text_before, p_table->get_kept_text(), Callable(), Callable());
+}
+
 bool FileDataTablesDock::edit_set_cells(int p_history_id, const Ref<FileDataTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values, const String &p_name) {
 	ERR_FAIL_COND_V(p_table.is_null() || p_rows.size() != p_columns.size() || p_rows.size() != p_values.size(), false);
 	// Only the cells whose value (or type) changes.
 	PackedInt32Array rows;
 	PackedInt32Array columns;
 	Array values;
+	LocalVector<Vector2i> null_cells; // See keeps_null(): the others are taken away.
 	for (int i = 0; i < p_rows.size(); i++) {
+		if (p_values[i].get_type() == Variant::NIL && p_table->keeps_null(p_rows[i], p_columns[i])) {
+			if (!p_table->has_cell(p_rows[i], p_columns[i]) || p_table->get_cell(p_rows[i], p_columns[i]).get_type() != Variant::NIL) {
+				null_cells.push_back(Vector2i(p_columns[i], p_rows[i]));
+			}
+			continue;
+		}
 		const Variant old_value = p_table->has_cell(p_rows[i], p_columns[i]) ? p_table->get_cell(p_rows[i], p_columns[i]) : Variant();
 		if (old_value.get_type() != p_values[i].get_type() || old_value != p_values[i]) {
 			rows.push_back(p_rows[i]);
 			columns.push_back(p_columns[i]);
 			values.push_back(p_values[i]);
 		}
+	}
+	if (!null_cells.is_empty()) {
+		return _edit_null_cells(p_history_id, p_name.is_empty() ? TTR("Set Cell") : p_name, p_table, null_cells, rows, columns, values);
 	}
 	if (rows.is_empty()) {
 		return false;
@@ -2057,6 +2105,11 @@ void FileDataTablesDock::_update_grid() {
 			suffixes.push_back(text_pages ? String() : TTR("not readable")); // A column of a JSON list without a value or with several types.
 			continue;
 		}
+		const String kind = view.is_valid() ? String() : table->get_column_kind(column);
+		if (!kind.is_empty()) {
+			suffixes.push_back(kind); // The word of the format for its own values.
+			continue;
+		}
 		const Ref<DataLayoutColumn> layout_column = file && file->layout.is_valid() ? file->layout->get_column(String(table->get_column_name(column))) : Ref<DataLayoutColumn>();
 		suffixes.push_back(layout_column.is_valid() ? get_type_suffix(layout_column->get_value_type(), layout_column->get_effective_kind()) : get_type_suffix(table->get_column_type(column), DataLayoutColumn::KIND_NONE));
 	}
@@ -2091,7 +2144,7 @@ void FileDataTablesDock::_update_grid() {
 		return;
 	}
 	if (!file) {
-		_show_empty(TTR("No data file open"), TTR("Select a JSON, CSV, INI, XML, YAML or TOML file that holds a table, or a localization catalog, in the FileSystem dock. It shows here."), false);
+		_show_empty(TTR("No data file open"), TTR("Select a JSON, CSV, INI, XML, YAML, TOML or RON file that holds a table, or a localization catalog, in the FileSystem dock. It shows here."), false);
 		return;
 	}
 	if (file->paged.is_valid()) {
@@ -2362,7 +2415,7 @@ void FileDataTablesDock::_cell_edited(int p_row, int p_column, const Variant &p_
 	if (p_row >= table->get_row_count() || p_column >= table->get_column_count()) {
 		return;
 	}
-	if (table->has_cell(p_row, p_column) && _is_nested(table->get_cell(p_row, p_column))) {
+	if (_is_nested_cell(table, p_row, p_column)) {
 		_set_message(TTR("A nested value is edited in the Tree dock."));
 		return;
 	}
@@ -2411,7 +2464,7 @@ void FileDataTablesDock::_cells_pasted(const PackedInt32Array &p_rows, const Pac
 	PackedInt32Array columns;
 	Array values;
 	for (int i = 0; i < p_rows.size(); i++) {
-		if (p_rows[i] < table->get_row_count() && p_columns[i] < table->get_column_count() && !table->is_cell_read_only(p_rows[i], p_columns[i]) && !(table->has_cell(p_rows[i], p_columns[i]) && _is_nested(table->get_cell(p_rows[i], p_columns[i])))) {
+		if (p_rows[i] < table->get_row_count() && p_columns[i] < table->get_column_count() && !table->is_cell_read_only(p_rows[i], p_columns[i]) && !_is_nested_cell(table, p_rows[i], p_columns[i])) {
 			rows.push_back(p_rows[i]);
 			columns.push_back(p_columns[i]);
 			values.push_back(p_values[i]);
@@ -3687,7 +3740,7 @@ void FileDataTablesDock::_build_left(VBoxContainer *p_left) {
 	files_tree->connect(SceneStringName(item_selected), callable_mp(this, &FileDataTablesDock::_files_selected));
 	files_tree->connect("item_mouse_selected", callable_mp(this, &FileDataTablesDock::_files_menu_requested));
 	files_pane->add_child(files_tree);
-	files_empty_label = memnew(Label(TTR("No data file open.\nSelect a JSON, CSV, INI, XML, YAML or TOML file with a table, or a localization catalog, in the FileSystem dock.")));
+	files_empty_label = memnew(Label(TTR("No data file open.\nSelect a JSON, CSV, INI, XML, YAML, TOML or RON file with a table, or a localization catalog, in the FileSystem dock.")));
 	files_empty_label->set_theme_type_variation(SNAME("FileDataDimLabel"));
 	files_empty_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	files_empty_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
