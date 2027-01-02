@@ -609,13 +609,14 @@ bool DataTableGrid::_measure_row_header(int p_row, int p_count) const {
 }
 
 // After rows were added or removed or keys changed: while all rows are shown, only the given ones are measured. A page,
-// row numbers and a change of every row wait for the next layout.
+// row numbers and a change of many rows (in one or in several steps) wait for the next layout, which measures once.
 void DataTableGrid::_update_row_header(int p_row, int p_count) {
 	layout_dirty = true;
-	if (row_number_width <= 0 || p_count >= table->get_row_count() || _is_page() || _get_row_header_column() == -1) {
+	if (row_number_width <= 0 || measured_rows + p_count > table->get_row_count() / 8 || _is_page() || _get_row_header_column() == -1) {
 		row_number_width = -1;
 		return;
 	}
+	measured_rows += p_count;
 	_measure_row_header(p_row, p_count);
 }
 
@@ -767,6 +768,7 @@ void DataTableGrid::_update_layout() const {
 		return;
 	}
 	layout_dirty = false;
+	measured_rows = 0;
 	layout_width = width;
 	const int numbers = _get_row_number_width();
 	const int columns = column_views.size();
@@ -1077,6 +1079,10 @@ void DataTableGrid::_notification(int p_what) {
 			_update_scrollbars();
 			update_minimum_size();
 			queue_redraw();
+		} break;
+
+		case NOTIFICATION_TRANSLATION_CHANGED: {
+			_queue_layout(); // Another title in the corner.
 		} break;
 
 		case NOTIFICATION_RESIZED: {

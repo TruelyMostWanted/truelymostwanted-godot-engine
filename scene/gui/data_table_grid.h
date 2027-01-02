@@ -140,6 +140,7 @@ private:
 	static constexpr int WIDEST_ROW_GONE = -2;
 	mutable int row_number_width = -1;
 	mutable int widest_row = -1;
+	mutable int measured_rows = 0; // Rows measured one by one since the last layout, see _update_row_header().
 	mutable float layout_width = -1;
 	mutable bool layout_dirty = true;
 	// View row -> table row and back (-1: hidden row); not used while the view is neither sorted nor filtered

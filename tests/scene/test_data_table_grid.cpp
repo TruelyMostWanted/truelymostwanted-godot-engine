@@ -1545,6 +1545,8 @@ TEST_CASE("[SceneTree][DataTableGrid] The row header fits the keys that are show
 		CHECK_EQ(get_header_width(grid), get_new_width());
 		table->set_cell(2, 0, "Mage");
 		CHECK_EQ(get_header_width(grid), short_width);
+		table->get_layout()->set_key_column("hp");
+		CHECK_EQ(get_header_width(grid), get_new_width());
 	}
 
 	SUBCASE("Added and removed rows, a new column width") {
