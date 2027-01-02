@@ -22,15 +22,15 @@ namespace GodotTools.Export
 
         private List<string> _tempFolders = new List<string>();
 
-        private static bool ProjectContainsDotNet()
+        private static bool ProjectContainsDotNet(EditorExportPlatform platform)
         {
-            return File.Exists(GodotSharpDirs.ProjectSlnPath);
+            // The web export needs no solution file, it asks like EditorExportPlatform::is_csharp_project() (#3234).
+            return File.Exists(IsWeb(platform) ? GodotSharpDirs.ProjectCsProjPath : GodotSharpDirs.ProjectSlnPath);
         }
 
         public override string[] _GetExportFeatures(EditorExportPlatform platform, bool debug)
         {
-            // The web export needs no solution file, it asks like EditorExportPlatform::is_csharp_project() (#3234).
-            if (IsWeb(platform) ? !File.Exists(GodotSharpDirs.ProjectCsProjPath) : !ProjectContainsDotNet())
+            if (!ProjectContainsDotNet(platform))
                 return Array.Empty<string>();
 
             return new string[] { "dotnet" };
@@ -130,7 +130,7 @@ namespace GodotTools.Export
                     $"Resource of type {Internal.CSharpLanguageType} has an invalid file extension: {path}",
                     nameof(path));
 
-            if (!ProjectContainsDotNet())
+            if (!ProjectContainsDotNet(GetExportPlatform()))
             {
                 GetExportPlatform().AddMessage(EditorExportPlatform.ExportMessageType.Error, "Export .NET Project", $"This project contains C# files but no solution file was found at the following path: {GodotSharpDirs.ProjectSlnPath}\n" +
                     "A solution file is required for projects with C# files. Please ensure that the solution file exists in the specified location and try again.");
@@ -172,7 +172,7 @@ namespace GodotTools.Export
         {
             _ = flags; // Unused.
 
-            if (!ProjectContainsDotNet())
+            if (!ProjectContainsDotNet(GetExportPlatform()))
                 return;
 
             string osName = GetExportPlatform().GetOsName();

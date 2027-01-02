@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.IO.Compression;
+using System.Threading;
 
 namespace GodotTools.Export.Web
 {
@@ -22,6 +23,23 @@ namespace GodotTools.Export.Web
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 Godot.GD.PushWarning($"Could not delete {folder}: {e.Message}");
+            }
+        }
+
+        /// <summary>Gives a finished folder its name. A virus scanner may still read the new files for a moment.</summary>
+        public static void MoveFolder(string from, string to)
+        {
+            for (int tries = 0; ; tries++)
+            {
+                try
+                {
+                    Directory.Move(from, to);
+                    return;
+                }
+                catch (Exception e) when (tries < 20 && e is (IOException or UnauthorizedAccessException))
+                {
+                    Thread.Sleep(500);
+                }
             }
         }
 

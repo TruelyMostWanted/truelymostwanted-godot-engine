@@ -10,10 +10,7 @@ import tarfile
 import urllib.request
 import zipfile
 
-from workspace import PROGRAM, SHARED, WEB_BUILD, WINDOWS, StepError, Workspace
-
-# .NET 12 is an alpha version. Another one brings another Emscripten, so both are tried together.
-DOTNET_VERSION = WEB_BUILD["dotnet_version"]
+from workspace import DOTNET_VERSION, PROGRAM, SHARED, WEB_BUILD, WINDOWS, StepError, Workspace
 
 
 class DotNetInstaller:
@@ -33,20 +30,28 @@ class DotNetInstaller:
             name = f"dotnet-sdk-{DOTNET_VERSION}-{system}-{processor}.{'zip' if WINDOWS else 'tar.gz'}"
             archive = self.work.folder / name
             print(f"  Download .NET {DOTNET_VERSION} ...", end="", flush=True)
-            urllib.request.urlretrieve(f"{WEB_BUILD['dotnet_url']}/Sdk/{DOTNET_VERSION}/{name}", archive)
+            try:
+                urllib.request.urlretrieve(f"{WEB_BUILD['dotnet_url']}/Sdk/{DOTNET_VERSION}/{name}", archive)
+                checksum = f"{WEB_BUILD['dotnet_checksum_url']}/Sdk/{DOTNET_VERSION}/{name}.sha512"
+                with urllib.request.urlopen(checksum) as response:
+                    expected = response.read().decode().split()[0].lower()
+            except OSError as error:
+                print(" failed")
+                raise StepError(
+                    f".NET could not be downloaded from {WEB_BUILD['dotnet_url']}: {error}\n"
+                    "Check your internet connection, then start `setup` again."
+                ) from None
             print(f" {archive.stat().st_size // 1_000_000} MB")
-            checksum = f"{WEB_BUILD['dotnet_checksum_url']}/Sdk/{DOTNET_VERSION}/{name}.sha512"
-            with urllib.request.urlopen(checksum) as response:
-                expected = response.read().decode().split()[0].lower()
             if hashlib.sha512(archive.read_bytes()).hexdigest() != expected:
                 archive.unlink()
                 raise StepError("The download of .NET is damaged. Start `setup` again.")
             if WINDOWS:
                 with zipfile.ZipFile(archive) as file:
-                    file.extractall(self.work.dotnet)
+                    file.extractall(self.work.start_folder())
             else:
-                with tarfile.open(archive) as file:
-                    file.extractall(self.work.dotnet, filter="tar")
+                with tarfile.open(archive) as tar:
+                    tar.extractall(self.work.start_folder(), filter="tar")
+            self.work.finish_folder(self.work.dotnet)
             archive.unlink()
 
         env = {**self.work.environment(), "DOTNET_ROOT": str(self.work.dotnet), "DOTNET_MULTILEVEL_LOOKUP": "0"}
@@ -65,4 +70,5 @@ class DotNetInstaller:
             tools = self.work.find(
                 self.work.dotnet / "packs", "Microsoft.NET.Runtime.Emscripten.*.Cache.*/*/tools/emscripten/cache"
             )
-            shutil.copytree(tools, self.work.cache)
+            shutil.copytree(tools, self.work.start_folder())
+            self.work.finish_folder(self.work.cache)

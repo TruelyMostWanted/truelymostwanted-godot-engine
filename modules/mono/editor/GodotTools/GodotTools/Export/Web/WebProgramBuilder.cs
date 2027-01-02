@@ -110,7 +110,7 @@ namespace GodotTools.Export.Web
                 try
                 {
                     WebFiles.Unpack(_templatePath, unfinished, progress);
-                    Directory.Move(unfinished, folder);
+                    WebFiles.MoveFolder(unfinished, folder);
                 }
                 finally
                 {

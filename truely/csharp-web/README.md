@@ -21,7 +21,9 @@ python truely/csharp-web/csharp_web.py serve truely/csharp-web/example
 | `game <folder> --zip` | for itch.io | the same, and a ZIP file of the page |
 | `serve <folder>` | to play | shows the page on this computer |
 
-Everything lies in the folder `csharp-web` beside the engine. Delete it, and all is gone.
+Tools and pages lie in the folder `csharp-web` beside the engine. Delete it, and they are gone.
+
+> `engine` builds inside the engine. It replaces an editor that is already in `bin` with a simpler one: without D3D12, ANGLE and AccessKit.
 
 | File | For |
 |---|---|
@@ -41,3 +43,10 @@ The editor and the script share three files, in `modules/mono/editor/GodotTools/
 | `web_build.json` | the version of .NET 12, its download, the libraries and options of the link |
 | `web.targets` | the settings of .NET for the web |
 | `NuGet.config.template` | where .NET finds its packages |
+
+## Origin
+
+Two pull requests for Godot were the start of this work, both under the MIT license, as Godot itself:
+
+- [A draft](https://github.com/godotengine/godot/pull/127107) by dmkk3r: the idea of linking .NET into the engine, and the functions in `platform/web/js/libs/library_godot_dotnet.js`.
+- [Another one](https://github.com/godotengine/godot/pull/123842) by NoctemCat: the layout of the shared types in `modules/mono/interop_types.h`.

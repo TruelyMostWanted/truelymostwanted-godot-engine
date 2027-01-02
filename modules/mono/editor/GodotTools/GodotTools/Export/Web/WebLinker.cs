@@ -71,7 +71,7 @@ namespace GodotTools.Export.Web
                 File.Delete(gamePath);
                 File.Delete(responseFile);
                 File.WriteAllText(Path.Combine(unfinished, CacheKeyFile), key);
-                Directory.Move(unfinished, folder);
+                WebFiles.MoveFolder(unfinished, folder);
                 return folder;
             }
             finally

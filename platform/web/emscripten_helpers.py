@@ -78,7 +78,7 @@ def create_dotnet_template(env, objects, js_engine):
     template = env.CommandNoCache("#bin/godot${PROGSUFFIX}.zip", [*objects, js_engine], env.Run(write_dotnet_template))
     env.Depends(template, [lib for lib in env["LIBS"] if not isinstance(lib, str)])
     env.Depends(template, [*env["JS_LIBS"], *env["JS_PRE"], *env["JS_POST"]])
-    env.Depends(template, env.Value(env.subst("$LINKFLAGS")))
+    env.Depends(template, env.Value(env.subst("$LINKFLAGS $_LIBDIRFLAGS $_LIBFLAGS")))
     env.Depends(template, ["#platform/web/emscripten_helpers.py"])
     html = ["full-size.html", "service-worker.js", "offline-export.html"]
     env.Depends(template, ["#misc/dist/html/" + file for file in html])

@@ -8,7 +8,12 @@
     <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
   </packageSources>
   <packageSourceMapping>
-    <packageSource key="engine"><package pattern="Godot*" /></packageSource>
+    <packageSource key="engine">
+      <package pattern="GodotSharp" />
+      <package pattern="GodotSharpEditor" />
+      <package pattern="Godot.NET.Sdk" />
+      <package pattern="Godot.SourceGenerators" />
+    </packageSource>
     <packageSource key="dotnet12"><package pattern="*" /></packageSource>
     <packageSource key="dotnet12-transport"><package pattern="*" /></packageSource>
     <packageSource key="dotnet-public"><package pattern="*" /></packageSource>

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -25,6 +26,9 @@ WEB_BUILD = json.loads((SHARED / "web_build.json").read_text(encoding="utf-8"))
 WINDOWS = sys.platform == "win32"
 PROGRAM = ".exe" if WINDOWS else ""
 
+# .NET 12 is an alpha version. Another one brings another Emscripten, so both are tried together.
+DOTNET_VERSION = WEB_BUILD["dotnet_version"]
+
 
 class StepError(Exception):
     """Something the person can repair. Its text says how."""
@@ -35,12 +39,48 @@ class Workspace:
 
     def __init__(self, folder: Path) -> None:
         self.folder = folder
-        self.dotnet = folder / "dotnet12"
+        # Another version gets another folder. Only the number of its build, because Windows limits the length of a path.
+        build = ".".join(DOTNET_VERSION.split(".")[-2:])
+        self.dotnet = folder / f"dotnet12-{build}"
         self.packages = folder / "nuget-packages"
         self.engine_packages = folder / "engine-packages"
         self.nuget_config = folder / "NuGet.config"
-        self.cache = folder / "emscripten-cache"
         self.web_parts = folder / "web-parts"
+        self.cache = folder / f"emscripten-cache-{build}"
+        self.unfinished = folder / "unfinished"
+
+    def start_folder(self) -> Path:
+        """An empty place for a folder that takes a while. What a stopped run left there is removed."""
+        if self.unfinished.exists():
+            shutil.rmtree(self.unfinished)
+        return self.unfinished
+
+    def finish_folder(self, folder: Path) -> None:
+        """Gives the complete folder its name. So a folder with this name is never a half one."""
+        for seconds in (1, 2, 4, 8):
+            try:
+                self.unfinished.replace(folder)
+                return
+            except PermissionError:
+                time.sleep(seconds)  # A virus scanner still reads the new files.
+        self.unfinished.replace(folder)
+
+    def site(self, game: Path) -> Path:
+        """The folder of the page: the name of the game, with a short code when another game has that name."""
+        site = self.folder / "sites" / game.name
+        owner = site.with_name(f"{game.name}.txt")
+        if owner.exists():
+            other = Path(owner.read_text(encoding="utf-8"))
+            if other != game and (other / "project.godot").exists():
+                code = hashlib.sha256(os.path.normcase(game).encode()).hexdigest()[:6]
+                return site.with_name(f"{game.name}-{code}")
+        return site
+
+    def claim_site(self, site: Path, game: Path) -> None:
+        """Remembers beside the page which game it belongs to."""
+        if site.name == game.name:
+            site.parent.mkdir(parents=True, exist_ok=True)
+            site.with_name(f"{game.name}.txt").write_text(str(game), encoding="utf-8")
 
     def environment(self) -> dict[str, str]:
         """The variables of a .NET that knows only this folder."""

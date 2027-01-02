@@ -15,7 +15,7 @@ EXPORT_PRESET = """
 name="Web"
 platform="Web"
 runnable=true
-custom_features="dotnet"
+custom_features=""
 export_filter="all_resources"
 include_filter=""
 exclude_filter="bin/*,obj/*"
@@ -43,6 +43,8 @@ class GameBuilder:
         if not WEB_TEMPLATE.exists():
             raise StepError("The web parts of the engine are missing. Run `engine` first.")
         self.site.mkdir(parents=True, exist_ok=True)
+        # It is written again at the very end, so `serve` never shows a page with old and new parts.
+        (self.site / "index.html").unlink(missing_ok=True)
         preset = self.ensure_web_preset()
         library = self.compile()
         self.link(library, small)
@@ -66,8 +68,6 @@ class GameBuilder:
                 raise StepError("Turn off Thread Support and Extensions Support in the export preset for the web.")
             name = re.search(r'^name="(.*)"', section, re.MULTILINE)
             assert name
-            if "dotnet" not in section and not list(self.game.glob("*.sln*")):
-                raise StepError(f'Write `dotnet` into the Custom Features of the export preset "{name[1]}".')
             return name[1]
         used = [int(number) for number in re.findall(r"^\[preset\.(\d+)\]", text, re.MULTILINE)]
         with open(path, "a", encoding="utf-8", newline="\n") as file:
