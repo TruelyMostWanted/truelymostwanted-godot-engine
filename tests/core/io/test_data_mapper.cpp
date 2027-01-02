@@ -126,12 +126,15 @@ public:
 };
 
 // Its variables come in steps: `rows` brings `row_0/columns`, which brings `row_0/cell_0`. `mode` changes the type of `slot/tint`.
+// `held` is never more than `slot/max`, which stands before it in the list.
 class DmSteps : public Resource {
 	GDCLASS(DmSteps, Resource);
 
 	LocalVector<LocalVector<int>> rows;
 	int mode = 0;
 	Variant tint;
+	int max = 10;
+	int held = 0;
 
 protected:
 	static void _bind_methods() {
@@ -147,6 +150,14 @@ protected:
 		const String path = p_name;
 		if (path == "slot/tint") {
 			tint = p_value;
+			return true;
+		}
+		if (path == "slot/max") {
+			max = p_value;
+			return true;
+		}
+		if (path == "held") {
+			held = MIN(int(p_value), max);
 			return true;
 		}
 		const uint32_t row = path.get_slicec('/', 0).trim_prefix("row_").to_int();
@@ -171,6 +182,10 @@ protected:
 			r_ret = tint;
 			return true;
 		}
+		if (path == "slot/max" || path == "held") {
+			r_ret = path == "held" ? held : max;
+			return true;
+		}
 		const uint32_t row = path.get_slicec('/', 0).trim_prefix("row_").to_int();
 		if (!path.begins_with("row_") || row >= rows.size()) {
 			return false;
@@ -190,9 +205,11 @@ protected:
 	void _get_property_list(List<PropertyInfo> *p_list) const {
 		if (mode != 0) {
 			p_list->push_back(PropertyInfo(mode == 1 ? Variant::COLOR : Variant::VECTOR4, "slot/tint"));
+			p_list->push_back(PropertyInfo(Variant::INT, "slot/max"));
+			p_list->push_back(PropertyInfo(Variant::INT, "held"));
 		}
 		for (uint32_t i = 0; i < rows.size(); i++) {
-			p_list->push_back(PropertyInfo(Variant::INT, vformat("row_%d/columns", i)));
+			p_list->push_back(PropertyInfo(Variant::INT, vformat("row_%d/columns", i), PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_CLASS_IS_ENUM, "DmSteps.Columns")); // Not registered.
 			for (uint32_t j = 0; j < rows[i].size(); j++) {
 				// Like the items of an OptionButton: a default value is not stored.
 				p_list->push_back(PropertyInfo(Variant::INT, vformat("row_%d/cell_%d", i, j), PROPERTY_HINT_NONE, "", rows[i][j] == 0 ? PROPERTY_USAGE_EDITOR : PROPERTY_USAGE_DEFAULT));
@@ -442,6 +459,7 @@ TEST_CASE("[DataMapper] Variables that come in steps are all read, an unknown on
 	steps->set("row_0/cell_1", 5);
 	steps->set("row_1/columns", 1);
 	steps->set("row_1/cell_0", 7);
+	ErrorDetector errors;
 	Dictionary values = mapper->to_values(steps);
 	values["row_0/width"] = 3; // No such variable.
 	const Ref<DataResult> result = mapper->try_from_values(values, "DmSteps");
@@ -453,6 +471,7 @@ TEST_CASE("[DataMapper] Variables that come in steps are all read, an unknown on
 	const PackedStringArray warnings = result->get_warnings();
 	REQUIRE(warnings.size() == 1);
 	CHECK(warnings[0] == "variable \"row_0/width\" unknown in 1 records");
+	CHECK_FALSE(errors.has_error);
 }
 
 TEST_CASE("[DataMapper] A value is read by the type its variable has afterwards, one that does not fit costs only itself (#3374)") {
@@ -462,12 +481,15 @@ TEST_CASE("[DataMapper] A value is read by the type its variable has afterwards,
 	values["rows"] = 1;
 	values["mode"] = 1;
 	values["slot/tint"] = "#ff0000ff";
+	values["slot/max"] = 100;
+	values["held"] = 80;
 	Ref<DmSteps> target;
 	target.instantiate();
 	target->set_mode(2); // Here `slot/tint` is a Vector4.
 	Ref<DataResult> result = mapper->try_from_values_into(values, target);
 	CHECK(result->is_ok());
 	CHECK(target->get("slot/tint") == Variant(Color(1, 0, 0, 1)));
+	CHECK(target->get("held") == Variant(80)); // `slot/max` kept its place before it.
 
 	values["mode"] = 2;
 	result = mapper->try_from_values(values, "DmSteps");

@@ -307,6 +307,11 @@ static bool _is_unstored_entry(const PropertyInfo &p_info) {
 	return (p_info.usage & PROPERTY_USAGE_EDITOR) && !(p_info.usage & (PROPERTY_USAGE_STORAGE | PROPERTY_USAGE_READ_ONLY)) && p_info.name.contains_char('/');
 }
 
+// Whether a value read for one is right for the other too. An enum gives the numbers by its names.
+static bool _is_read_alike(const PropertyInfo &p_a, const PropertyInfo &p_b) {
+	return p_a.type == p_b.type && (p_b.type != Variant::INT || p_b.hint != PROPERTY_HINT_ENUM || p_a.hint_string == p_b.hint_string);
+}
+
 static void _get_properties(const Object *p_object, LocalVector<PropertyInfo> &r_properties, bool p_with_unstored = false) {
 	List<PropertyInfo> list;
 	p_object->get_property_list(&list);
@@ -340,7 +345,8 @@ static bool _dm_load_class_enum(const String &p_class_enum, LocalVector<EnumValu
 	if (dot > 0) {
 		const StringName class_name = p_class_enum.substr(0, dot);
 		const StringName enum_name = p_class_enum.substr(dot + 1);
-		if (ClassDB::class_exists(class_name)) {
+		// A getter may name an enum that is not registered, such as Control.LayoutMode.
+		if (ClassDB::class_exists(class_name) && ClassDB::has_enum(class_name, enum_name)) {
 			List<StringName> constants;
 			ClassDB::get_enum_constants(class_name, enum_name, &constants);
 			for (const StringName &constant : constants) {
@@ -1867,14 +1873,15 @@ void DataMapper::_populate(Object *p_object, const Dictionary &p_values, Context
 		by_name[forms != nullptr ? name : p_context.get_name(name).snake] = fields[key];
 	}
 	// A value such as `shader` or `item_count` brings variables that were not there before: the list is taken again while
-	// values are left and the last look set one. Names with a `/` wait for the second look, their type may change too.
-	HashMap<String, Variant::Type> waiting;
+	// values are left and the last look set one. Names with a `/` keep their place in the order, but another value may change their type: they are
+	// read again when it did, or when they failed.
+	HashMap<String, PropertyInfo> entries;
 	int values_left = by_name.size();
 	bool first_look = true;
 	bool changed = false;
 	for (uint32_t i = 0;; i++) {
 		if (i == properties.size()) {
-			if (first_look ? (values_left <= 0 && waiting.is_empty()) : (values_left <= 0 || !changed)) {
+			if (first_look ? (values_left <= 0 && entries.is_empty()) : (values_left <= 0 || !changed)) {
 				break;
 			}
 			first_look = false;
@@ -1898,12 +1905,22 @@ void DataMapper::_populate(Object *p_object, const Dictionary &p_values, Context
 			}
 			continue;
 		}
-		if (first_look && snake.contains_char('/')) {
-			waiting[snake] = info.type;
-			continue;
-		}
-		if (!first_look && used.has(written_name)) {
-			continue;
+		const bool entry_now = first_look && snake.contains_char('/');
+		bool again = false; // Read before, by another type.
+		bool was_there = first_look;
+		if (entry_now) {
+			entries[snake] = info;
+			if (!by_name.has(written_name)) {
+				continue; // Another value may take it away, so it is not missing yet.
+			}
+		} else if (!first_look) {
+			const PropertyInfo *before = entries.getptr(snake);
+			again = used.has(written_name);
+			if (again && (before == nullptr || _is_read_alike(*before, info))) {
+				continue;
+			}
+			was_there = before != nullptr && before->type == info.type;
+			entries.erase(snake); // At most once again, so it always ends.
 		}
 		const Variant *found = by_name.getptr(written_name);
 		if (found == nullptr) {
@@ -1919,7 +1936,9 @@ void DataMapper::_populate(Object *p_object, const Dictionary &p_values, Context
 			continue;
 		}
 		used.insert(written_name);
-		values_left--;
+		if (!again) {
+			values_left--;
+		}
 		TypeSpec spec;
 		spec.declaration = &info;
 		_make_spec(info, p_object->get(info.name), spec.type, spec.class_name, spec.script, spec.element_type, spec.element_class, spec.element_script, spec.key_type, spec.key_class, spec.key_script);
@@ -1931,17 +1950,27 @@ void DataMapper::_populate(Object *p_object, const Dictionary &p_values, Context
 		}
 		const Variant converted = _from_plain(*found, spec, p_context, _join_path(p_path, snake), child);
 		if (p_context.failed()) {
-			const Variant::Type *type_before = waiting.getptr(snake);
-			if (first_look || (type_before != nullptr && *type_before == info.type)) {
+			if (was_there && !again && !entry_now) {
 				p_context.owner = outer_owner; // The object around this one may go on.
 				return;
 			}
-			// The variable is new or has another type now: only its value is lost, never the object.
 			p_context.error = OK;
 			p_context.message = String();
 			p_context.variable = String();
-			p_context.warn("does not fit its type", snake);
+			if (entry_now) {
+				used.erase(written_name); // The next look decides.
+				values_left++;
+			} else {
+				// The variable is new or has another type now: only its value is lost, never the object.
+				p_context.warn("does not fit its type", snake);
+			}
 			continue;
+		}
+		if (again) {
+			const Variant current = p_object->get(info.name);
+			if (current.get_type() == converted.get_type() && current == converted) {
+				continue;
+			}
 		}
 		p_object->set(info.name, converted);
 		changed = true;
