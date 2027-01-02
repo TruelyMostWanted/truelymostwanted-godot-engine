@@ -59,6 +59,19 @@ private:
 		bool undrawn = false; // Changed while the layer was hidden.
 	};
 
+	// An animation of an entry, so a sprite does not search its pictures by name in every frame.
+	struct Clip {
+		struct Picture {
+			Ref<Texture2D> texture;
+			float duration = 1.0f;
+		};
+		LocalVector<Picture> pictures; // Empty if there is no such animation.
+		double length = 0.0; // One time forward, as a sum of the durations.
+		double speed = 0.0;
+		SpriteFrames::LoopMode loop_mode = SpriteFrames::LOOP_NONE;
+		bool known = false;
+	};
+
 	// An entry of the set, kept until the set changes, so filling a row does not search it for every sprite.
 	struct Look {
 		Ref<SpriteSetEntry> entry;
@@ -67,6 +80,7 @@ private:
 		Rect2 texture_rect;
 		int32_t y_sort_origin = 0;
 		bool animated = false;
+		mutable LocalVector<Clip> clips; // First the one of the entry, then by Sprite::animation. Filled when needed.
 	};
 
 	// What an animated sprite shows, and when that changes. So a tick looks only at the sprites that are due.
@@ -169,6 +183,7 @@ private:
 	void _find_drawn_sprites(const Rect2 &p_rect, bool p_only_position);
 
 	const Look *_find_look(int32_t p_entry);
+	const Clip &_get_clip(const Look &p_look, uint16_t p_animation) const;
 	Vector2 _get_drawn_position(const PlacedSprites::Sprite &p_sprite) const;
 	real_t _get_sort_y(const PlacedSprites::Sprite &p_sprite, const Look &p_look) const;
 	bool _get_drawing(const PlacedSprites::Sprite &p_sprite, const Look &p_look, Drawing &r_drawing) const;

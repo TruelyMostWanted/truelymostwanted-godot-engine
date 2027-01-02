@@ -391,26 +391,18 @@ bool SpriteLayer::_update_frame(AnimatedSprite &r_animated, const PlacedSprites:
 	r_animated.next_time = Math::INF;
 	r_animated.over = false;
 
-	const SpriteFrames &frames = **p_look.entry->get_sprite_frames();
-	const StringName animation = p_look.entry->resolve_animation(placed_sprites->get_animation_name(p_sprite.animation));
-	if (!frames.has_animation(animation)) {
-		return old_frame != 0;
-	}
-	const int count = frames.get_frame_count(animation);
-	const double fps = frames.get_animation_speed(animation);
+	const Clip &clip = _get_clip(p_look, p_sprite.animation);
+	const int count = clip.pictures.size();
+	const double fps = clip.speed;
 	if (count == 0 || fps <= 0) {
 		return old_frame != 0;
 	}
 
-	double length = 0; // Of one turn, as a sum of frame durations.
-	for (int i = 0; i < count; i++) {
-		length += frames.get_frame_duration(animation, i);
-	}
+	double length = clip.length; // Of one turn.
 	const double forward_length = length;
 	const double played = _get_played_time(p_sprite) * fps;
-	const SpriteFrames::LoopMode loop_mode = frames.get_animation_loop_mode(animation);
 	double turn_start = 0;
-	if (loop_mode == SpriteFrames::LOOP_NONE) {
+	if (clip.loop_mode == SpriteFrames::LOOP_NONE) {
 		// Two ways to calculate the same moment differ in the last digits, and the end must not come twice.
 		constexpr double TOLERANCE = 1e-6;
 		if (played >= length - TOLERANCE) {
@@ -422,8 +414,8 @@ bool SpriteLayer::_update_frame(AnimatedSprite &r_animated, const PlacedSprites:
 		if (count == 1) {
 			return old_frame != 0;
 		}
-		if (loop_mode == SpriteFrames::LOOP_PINGPONG) {
-			length += length - frames.get_frame_duration(animation, 0) - frames.get_frame_duration(animation, count - 1);
+		if (clip.loop_mode == SpriteFrames::LOOP_PINGPONG) {
+			length += length - clip.pictures[0].duration - clip.pictures[count - 1].duration;
 		}
 		// Before its start, a sprite waits on the first frame.
 		turn_start = MAX(0.0, Math::floor(played / length)) * length;
@@ -433,7 +425,7 @@ bool SpriteLayer::_update_frame(AnimatedSprite &r_animated, const PlacedSprites:
 	double frame_end = 0;
 	if (in_turn < forward_length) {
 		for (int i = 0; i < count; i++) {
-			frame_end += frames.get_frame_duration(animation, i);
+			frame_end += clip.pictures[i].duration;
 			r_animated.frame = i;
 			if (in_turn < frame_end) {
 				break;
@@ -442,7 +434,7 @@ bool SpriteLayer::_update_frame(AnimatedSprite &r_animated, const PlacedSprites:
 	} else {
 		frame_end = forward_length;
 		for (int i = count - 2; i > 0; i--) {
-			frame_end += frames.get_frame_duration(animation, i);
+			frame_end += clip.pictures[i].duration;
 			r_animated.frame = i;
 			if (in_turn < frame_end) {
 				break;
@@ -558,6 +550,33 @@ const SpriteLayer::Look *SpriteLayer::_find_look(int32_t p_entry) {
 	return &looks.insert(p_entry, look)->value;
 }
 
+const SpriteLayer::Clip &SpriteLayer::_get_clip(const Look &p_look, uint16_t p_animation) const {
+	const uint32_t place = p_animation == PlacedSprites::ANIMATION_OF_ENTRY ? 0 : p_animation + 1;
+	if (place >= p_look.clips.size()) {
+		p_look.clips.resize(place + 1);
+	}
+	Clip &clip = p_look.clips[place];
+	if (clip.known) {
+		return clip;
+	}
+	clip.known = true;
+	const SpriteFrames &frames = **p_look.entry->get_sprite_frames();
+	const StringName animation = p_look.entry->resolve_animation(placed_sprites->get_animation_name(p_animation));
+	if (!frames.has_animation(animation)) {
+		return clip;
+	}
+	clip.speed = frames.get_animation_speed(animation);
+	clip.loop_mode = frames.get_animation_loop_mode(animation);
+	const int count = frames.get_frame_count(animation);
+	clip.pictures.resize(count);
+	for (int i = 0; i < count; i++) {
+		clip.pictures[i].texture = frames.get_frame_texture(animation, i);
+		clip.pictures[i].duration = frames.get_frame_duration(animation, i);
+		clip.length += clip.pictures[i].duration;
+	}
+	return clip;
+}
+
 Vector2 SpriteLayer::_get_drawn_position(const PlacedSprites::Sprite &p_sprite) const {
 	// The renderer snaps only whole canvas items, and here one item holds many sprites. Same rounding as there.
 	if (is_inside_tree() && get_viewport()->is_snap_2d_transforms_to_pixel_enabled()) {
@@ -573,13 +592,9 @@ real_t SpriteLayer::_get_sort_y(const PlacedSprites::Sprite &p_sprite, const Loo
 bool SpriteLayer::_get_drawing(const PlacedSprites::Sprite &p_sprite, const Look &p_look, Drawing &r_drawing) const {
 	if (p_look.animated) {
 		const uint32_t *slot = animated_slots.getptr(p_sprite.id);
-		const Ref<SpriteFrames> frames = p_look.entry->get_sprite_frames();
-		const StringName animation = p_look.entry->resolve_animation(placed_sprites->get_animation_name(p_sprite.animation));
-		if (slot && frames->has_animation(animation)) {
-			r_drawing.texture = frames->get_frame_texture(animation, animated_sprites[*slot].frame);
-		} else {
-			r_drawing.texture = Ref<Texture2D>();
-		}
+		const Clip &clip = _get_clip(p_look, p_sprite.animation);
+		const uint32_t frame = slot ? animated_sprites[*slot].frame : 0;
+		r_drawing.texture = slot && frame < clip.pictures.size() ? clip.pictures[frame].texture : Ref<Texture2D>();
 		r_drawing.rect = p_look.entry->get_texture_rect(r_drawing.texture);
 	} else {
 		r_drawing.texture = p_look.texture;
