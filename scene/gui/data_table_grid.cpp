@@ -1928,6 +1928,7 @@ bool DataTableGrid::edit_cell(int p_row, int p_column) {
 	if (closing_editors || !editable || !column_views[p_column].editable || get_view_row(p_row) < 0 || !_is_cell_editable(p_row, p_column)) {
 		return false;
 	}
+	const Ref<DataTable> edited_table = table;
 	if (cell_editor) {
 		finish_cell_edit();
 	}
@@ -1940,6 +1941,9 @@ bool DataTableGrid::edit_cell(int p_row, int p_column) {
 		}
 	} else if (cursor_row != p_row || cursor_column != p_column) {
 		select_cell(p_row, p_column);
+	}
+	if (table != edited_table || p_row >= table->get_row_count() || p_column >= int(column_views.size())) {
+		return false; // A signal sent by the selection or the edit before changed the table.
 	}
 	ensure_cell_visible(p_row, p_column);
 	if (table->get_column_type(p_column) == Variant::BOOL) {

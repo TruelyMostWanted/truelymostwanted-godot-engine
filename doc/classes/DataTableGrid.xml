@@ -171,7 +171,7 @@
 			<param index="0" name="row" type="int" />
 			<param index="1" name="column" type="int" />
 			<description>
-				Selects the cell and opens its editor. In [constant SELECTION_KIND_ROWS], a cell of an already selected row keeps the selection and only moves the selected cell to it. A [bool] cell toggles instead. Returns [code]false[/code] if the grid or the column is not editable (see [member editable] and [method set_column_editable]), no editor could be created, a signal closes the editor while it opens, or the grid is closing its editors because the table or its columns change or a name editor opens.
+				Selects the cell and opens its editor. In [constant SELECTION_KIND_ROWS], a cell of an already selected row keeps the selection and only moves the selected cell to it. A [bool] cell toggles instead. Returns [code]false[/code] if the grid or the column is not editable (see [member editable] and [method set_column_editable]), no editor could be created, a signal closes the editor or sets another table while it opens, or the grid is closing its editors because the table or its columns change or a name editor opens.
 			</description>
 		</method>
 		<method name="ensure_cell_visible">

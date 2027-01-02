@@ -823,6 +823,11 @@ TEST_CASE("[SceneTree][DataTableGrid] Another table while a column name is edite
 		grid->connect(SceneStringName(focus_entered), callable_mp(grid, &DataTableGrid::set_table).bind(Ref<DataTable>()));
 		CHECK_FALSE(grid->begin_rename_column(1));
 	}
+	SUBCASE("selection_changed takes the table away from edit_cell()") {
+		grid->connect("selection_changed", callable_mp(grid, &DataTableGrid::set_table).bind(Ref<DataTable>()));
+		CHECK_FALSE(grid->edit_cell(0, 1));
+		CHECK_FALSE(grid->is_editing());
+	}
 	memdelete(grid);
 }
 
