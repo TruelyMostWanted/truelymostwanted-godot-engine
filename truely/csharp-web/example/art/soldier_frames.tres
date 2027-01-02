@@ -1,0 +1,84 @@
+[gd_resource type="SpriteFrames" format=3]
+
+[ext_resource type="Texture2D" path="res://art/nature_atlas.png" id="1"]
+
+[sub_resource type="AtlasTexture" id="attack_0"]
+atlas = ExtResource("1")
+region = Rect2(2, 134, 24, 40)
+
+[sub_resource type="AtlasTexture" id="attack_1"]
+atlas = ExtResource("1")
+region = Rect2(26, 134, 24, 40)
+
+[sub_resource type="AtlasTexture" id="attack_2"]
+atlas = ExtResource("1")
+region = Rect2(50, 134, 24, 40)
+
+[sub_resource type="AtlasTexture" id="idle_0"]
+atlas = ExtResource("1")
+region = Rect2(2, 54, 24, 40)
+
+[sub_resource type="AtlasTexture" id="idle_1"]
+atlas = ExtResource("1")
+region = Rect2(26, 54, 24, 40)
+
+[sub_resource type="AtlasTexture" id="walk_0"]
+atlas = ExtResource("1")
+region = Rect2(2, 94, 24, 40)
+
+[sub_resource type="AtlasTexture" id="walk_1"]
+atlas = ExtResource("1")
+region = Rect2(26, 94, 24, 40)
+
+[sub_resource type="AtlasTexture" id="walk_2"]
+atlas = ExtResource("1")
+region = Rect2(50, 94, 24, 40)
+
+[sub_resource type="AtlasTexture" id="walk_3"]
+atlas = ExtResource("1")
+region = Rect2(74, 94, 24, 40)
+
+[resource]
+animations = [{
+"frames": [{
+"duration": 1.0,
+"texture": SubResource("attack_0")
+}, {
+"duration": 1.0,
+"texture": SubResource("attack_1")
+}, {
+"duration": 2.0,
+"texture": SubResource("attack_2")
+}],
+"loop": 0,
+"name": &"attack",
+"speed": 10.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": SubResource("idle_0")
+}, {
+"duration": 1.0,
+"texture": SubResource("idle_1")
+}],
+"loop": 1,
+"name": &"idle",
+"speed": 2.0
+}, {
+"frames": [{
+"duration": 1.0,
+"texture": SubResource("walk_0")
+}, {
+"duration": 1.0,
+"texture": SubResource("walk_1")
+}, {
+"duration": 1.0,
+"texture": SubResource("walk_2")
+}, {
+"duration": 1.0,
+"texture": SubResource("walk_3")
+}],
+"loop": 1,
+"name": &"walk",
+"speed": 8.0
+}]

@@ -560,6 +560,7 @@
 
 /truely/                                      @TruelyMostWanted
 /truely/**/*.py                               @TruelyMostWanted @godotengine/buildsystem
+/truely/**/*.sh                               @TruelyMostWanted @godotengine/buildsystem
 /.agents/                                     @TruelyMostWanted
 /servers/subtitle/                            @TruelyMostWanted
 /servers/subtitle/**/SCsub                    @TruelyMostWanted @godotengine/buildsystem
