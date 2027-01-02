@@ -351,6 +351,93 @@ TEST_CASE("[UserValuesServer] Encryption round trip and wrong key") {
 	DirAccess::remove_absolute(path + ".bad");
 }
 
+// What a game without a key left behind: a file without encryption. Returns its bytes.
+static Vector<uint8_t> make_unencrypted_file(const String &p_path) {
+	set_project_setting(UserValuesServer::SETTING_ENCRYPTION_KEY, "");
+	UserValuesServer *server = make_server(p_path);
+	CHECK(server->set_value("high_score", 1200) == OK);
+	CHECK(server->save() == OK);
+	memdelete(server);
+	return FileAccess::get_file_as_bytes(p_path);
+}
+
+TEST_CASE("[UserValuesServer] A file from before the key loads and is saved encrypted") {
+	const String path = make_file_path("late_key");
+	const Variant old_key = GLOBAL_GET(UserValuesServer::SETTING_ENCRYPTION_KEY);
+	const Variant old_allow = GLOBAL_GET(UserValuesServer::SETTING_ALLOW_UNENCRYPTED_FILE);
+	set_project_setting(UserValuesServer::SETTING_ALLOW_UNENCRYPTED_FILE, true);
+	const Vector<uint8_t> old_bytes = make_unencrypted_file(path);
+	set_project_setting(UserValuesServer::SETTING_ENCRYPTION_KEY, "late key");
+
+	// The save fails (a folder where the temporary file goes): the old file stays, the values are there.
+	REQUIRE(DirAccess::make_dir_absolute(path + ".tmp") == OK);
+	UserValuesServer *server = make_server(path);
+	ERR_PRINT_OFF;
+	CHECK(server->reload() == OK);
+	ERR_PRINT_ON;
+	CHECK(server->get_value("high_score") == Variant(1200));
+	CHECK(server->is_dirty()); // Tried again after the next change and on quit.
+	CHECK(FileAccess::get_file_as_bytes(path) == old_bytes);
+	memdelete(server);
+	DirAccess::remove_absolute(path + ".tmp");
+
+	// The next start: encrypted on load, without a change by the game.
+	server = make_server(path);
+	CHECK(server->get_value("high_score") == Variant(1200));
+	CHECK_FALSE(server->is_dirty());
+	CHECK_FALSE(FileAccess::exists(path + ".bad"));
+	memdelete(server);
+
+	// Only an encrypted file loads with the option off.
+	set_project_setting(UserValuesServer::SETTING_ALLOW_UNENCRYPTED_FILE, false);
+	server = make_server(path);
+	CHECK(server->reload() == OK);
+	CHECK(server->get_value("high_score") == Variant(1200));
+	memdelete(server);
+
+	set_project_setting(UserValuesServer::SETTING_ENCRYPTION_KEY, old_key);
+	set_project_setting(UserValuesServer::SETTING_ALLOW_UNENCRYPTED_FILE, old_allow);
+	DirAccess::remove_absolute(path);
+}
+
+TEST_CASE("[UserValuesServer] With a key, a refused or cut-off file without encryption moves to .bad") {
+	const String path = make_file_path("late_key_refused");
+	const Variant old_key = GLOBAL_GET(UserValuesServer::SETTING_ENCRYPTION_KEY);
+	const Variant old_allow = GLOBAL_GET(UserValuesServer::SETTING_ALLOW_UNENCRYPTED_FILE);
+
+	// The option is off.
+	Vector<uint8_t> bytes = make_unencrypted_file(path);
+	set_project_setting(UserValuesServer::SETTING_ENCRYPTION_KEY, "late key");
+	set_project_setting(UserValuesServer::SETTING_ALLOW_UNENCRYPTED_FILE, false);
+	UserValuesServer *server = make_server(path);
+	ERR_PRINT_OFF;
+	CHECK(server->reload() == ERR_FILE_CORRUPT);
+	ERR_PRINT_ON;
+	CHECK(server->get_keys().is_empty());
+	CHECK_FALSE(FileAccess::exists(path));
+	CHECK(FileAccess::get_file_as_bytes(path + ".bad") == bytes);
+
+	// The option is on, but the file is cut off.
+	set_project_setting(UserValuesServer::SETTING_ALLOW_UNENCRYPTED_FILE, true);
+	bytes.resize(bytes.size() - 1);
+	{
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_buffer(bytes);
+	}
+	ERR_PRINT_OFF;
+	CHECK(server->reload() == ERR_FILE_CORRUPT);
+	ERR_PRINT_ON;
+	CHECK(server->get_keys().is_empty());
+	CHECK_FALSE(FileAccess::exists(path));
+	CHECK(FileAccess::get_file_as_bytes(path + ".bad") == bytes);
+	memdelete(server);
+
+	set_project_setting(UserValuesServer::SETTING_ENCRYPTION_KEY, old_key);
+	set_project_setting(UserValuesServer::SETTING_ALLOW_UNENCRYPTED_FILE, old_allow);
+	DirAccess::remove_absolute(path + ".bad");
+}
+
 TEST_CASE("[UserValuesServer] value_changed on set, erase and clear") {
 	UserValuesServer *server = make_server(make_file_path("signal"));
 	changes.clear();
