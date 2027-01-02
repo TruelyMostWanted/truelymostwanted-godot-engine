@@ -302,6 +302,7 @@ void SpriteLayer::_set_row_dirty(Row &r_row) {
 
 void SpriteLayer::_sort_row(Row &r_row) {
 	row_sprites.clear();
+	bool sorted = true; // Often still, for example when only frames of animations changed.
 	for (const int32_t id : r_row.sprites) {
 		const SpriteState *state = sprite_states.find(id);
 		if (!state || state->row != &r_row) {
@@ -315,9 +316,12 @@ void SpriteLayer::_sort_row(Row &r_row) {
 		if (is_y_sort_enabled()) {
 			row_sprite.y = _get_sort_y(*row_sprite.sprite, *row_sprite.look);
 		}
+		sorted = sorted && (row_sprites.is_empty() || !(row_sprite < row_sprites[row_sprites.size() - 1]));
 		row_sprites.push_back(row_sprite);
 	}
-	row_sprites.sort();
+	if (!sorted) {
+		row_sprites.sort();
+	}
 
 	r_row.sprites.clear();
 	uint32_t count = 0;
