@@ -717,9 +717,14 @@ String FileDataTreeModel::get_copy_name(const PackedStringArray &p_path) const {
 	}
 	HashSet<String> names;
 	Variant key;
+	bool has_text = false;
 	for (const KeyValue<Variant, Variant> &entry : Dictionary(parent)) {
 		names.insert(_get_key_text(entry.key));
 		key = String(entry.key) == segment ? entry.key : key;
+		has_text = has_text || entry.key.is_string();
+	}
+	if (has_text) {
+		return String(); // Beside a text the new key would become one too.
 	}
 	if (key.get_type() == Variant::INT) {
 		int64_t number = key;

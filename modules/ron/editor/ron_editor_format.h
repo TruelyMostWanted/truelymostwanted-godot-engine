@@ -57,4 +57,5 @@ public:
 	virtual String get_cell_type(const Variant &p_value) const override;
 	// The value of the typed text, or the error with the message the docks show.
 	virtual Ref<DataResult> parse_cell_text(const String &p_text) const override;
+	virtual Ref<DataResult> read_values(const Variant &p_values, const Variant &p_type, const Ref<Resource> &p_options) const override;
 };

@@ -218,6 +218,10 @@ bool RONTextEdit::_replace(int p_from, int p_to, const Variant &p_old, const Var
 	return true;
 }
 
+static bool _is_choice(const Dictionary &p_key) {
+	return !String(p_key.get(RONMarks::UNIT, p_key.get(RONMarks::TUPLE, String()))).is_empty();
+}
+
 // The key for the name typed in a dock. A key that is a number or a choice stays one: `p_old` is the key that gets the new name,
 // null for a new entry, which follows the keys that are there.
 bool RONTextEdit::_make_key(const RONPlace &p_place, const String &p_key, const Variant *p_old, Variant &r_key, String &r_text) {
@@ -239,6 +243,9 @@ bool RONTextEdit::_make_key(const RONPlace &p_place, const String &p_key, const 
 			}
 			const Dictionary a = p_a;
 			const Dictionary b = p_b;
+			if (_is_choice(a) && _is_choice(b)) {
+				return true; // `Down` and `Fire(5)` are of one enum.
+			}
 			return !a.is_empty() && !b.is_empty() && is_same(a.get_key_at_index(0), b.get_key_at_index(0));
 		};
 		for (uint32_t i = 0; i < p_place.members.size() && p_old == nullptr; i++) {
