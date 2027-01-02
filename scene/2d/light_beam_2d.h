@@ -84,6 +84,7 @@ class LightBeam2D : public Node2D {
 	Ref<ShaderMaterial> ramp_look;
 	Ref<ImageTexture> ramps;
 	bool ramps_dirty = true;
+	bool was_canvas_linear = false; // While it was drawn.
 	bool is_length_curve_shown = false; // What the Inspector knows.
 	bool is_radial_curve_shown = false;
 
@@ -94,6 +95,8 @@ class LightBeam2D : public Node2D {
 	bool _has_ramps() const;
 	void _update_ramps();
 	bool _is_canvas_linear() const;
+	bool _update_color_space();
+	void _frame_pre_draw();
 
 	Light2D *_find_light() const;
 	void _set_light(Light2D *p_light);

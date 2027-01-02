@@ -362,6 +362,24 @@ bool LightBeam2D::_is_canvas_linear() const {
 	return is_inside_tree() && get_viewport()->is_using_hdr_2d() && OS::get_singleton()->get_current_rendering_method() != "gl_compatibility";
 }
 
+// The ramps and the color for an own shader are converted here, so they have to follow the canvas.
+bool LightBeam2D::_update_color_space() {
+	const bool is_linear = _is_canvas_linear();
+	if (is_linear == was_canvas_linear) {
+		return false;
+	}
+	was_canvas_linear = is_linear;
+	ramps_dirty = true;
+	return true;
+}
+
+// A viewport tells nobody that its HDR 2D was switched.
+void LightBeam2D::_frame_pre_draw() {
+	if (_update_color_space()) {
+		queue_redraw();
+	}
+}
+
 template <typename T>
 void LightBeam2D::_set_ramp(Ref<T> &r_ramp, const Ref<T> &p_ramp) {
 	if (r_ramp == p_ramp) {
@@ -406,7 +424,6 @@ void LightBeam2D::_update_ramps() {
 	ramps_dirty = false;
 	const Ref<Curve> curves[2] = { length_falloff_curve, radial_falloff_curve };
 	const Ref<Gradient> gradients[2] = { length_color_gradient, radial_color_gradient };
-	const bool is_linear = _is_canvas_linear();
 
 	Ref<Image> image = Image::create_empty(RAMP_WIDTH, 2, false, Image::FORMAT_RGBAH); // A curve can go above 1.
 	for (int y = 0; y < 2; y++) {
@@ -415,7 +432,7 @@ void LightBeam2D::_update_ramps() {
 			Color ramp = Color(1, 1, 1, 1);
 			if (_light_beam_2d_is_filled(gradients[y])) {
 				ramp = gradients[y]->get_color_at_offset(at);
-				if (is_linear) {
+				if (was_canvas_linear) {
 					ramp = ramp.srgb_to_linear();
 				}
 			}
@@ -434,6 +451,7 @@ void LightBeam2D::_update_ramps() {
 }
 
 void LightBeam2D::_draw_beam() {
+	_update_color_space();
 	if (!is_drawn()) {
 		return;
 	}
@@ -479,9 +497,11 @@ void LightBeam2D::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_CANVAS: {
 			_set_light(_find_light());
+			RS::get_singleton()->connect("frame_pre_draw", callable_mp(this, &LightBeam2D::_frame_pre_draw));
 		} break;
 
 		case NOTIFICATION_EXIT_CANVAS: {
+			RS::get_singleton()->disconnect("frame_pre_draw", callable_mp(this, &LightBeam2D::_frame_pre_draw));
 			_set_light(nullptr);
 		} break;
 
