@@ -487,6 +487,7 @@ void EditorExport::update_export_presets() {
 			// Clear the preset properties prior to reloading, keep the values to preserve options from plugins that may be currently disabled.
 			preset->properties.clear();
 			preset->update_visibility.clear();
+			preset->default_values.clear();
 
 			for (const EditorExportPlatform::ExportOption &E : options) {
 				StringName option_name = E.option.name;
@@ -495,6 +496,7 @@ void EditorExport::update_export_presets() {
 					preset->values[option_name] = E.default_value;
 				}
 				preset->update_visibility[option_name] = E.update_visibility;
+				preset->default_values[option_name] = E.default_value;
 				if (E.update_visibility) {
 					update_value_overrides = true;
 				}

@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  export_missing_tools.h                                                */
+/*  export_preset_tree.h                                                  */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -30,15 +30,50 @@
 
 #pragma once
 
-#include "scene/gui/box_container.h"
+#include "editor/export/export_preset_check.h"
+#include "scene/gui/tree.h"
 
-class EditorExportPreset;
+// The presets of the project, each with the icon of its platform, a play sign when it is runnable, and its state.
+class ExportPresetTree : public Tree {
+	GDCLASS(ExportPresetTree, Tree);
 
-// One line for each tool that is missing on this computer, with a link that installs it after a question.
-class ExportMissingTools : public VBoxContainer {
-	GDCLASS(ExportMissingTools, VBoxContainer);
+	enum Column {
+		COLUMN_NAME,
+		COLUMN_RUNNABLE,
+		COLUMN_STATE,
+		COLUMN_STATE_ICON,
+		COLUMN_MAX,
+	};
+
+	struct Entry {
+		ExportPresetCheck check;
+		bool checked = false;
+	};
+	LocalVector<Entry> entries;
+	bool selecting = false; // The selection is changed by code.
+
+	void _update_entry(int p_index);
+	void _item_selected();
+
+	Variant get_drag_data_fw(const Point2 &p_point, Control *p_from);
+	bool can_drop_data_fw(const Point2 &p_point, const Variant &p_data, Control *p_from) const;
+	void drop_data_fw(const Point2 &p_point, const Variant &p_data, Control *p_from);
+
+protected:
+	void _notification(int p_what);
+	static void _bind_methods();
 
 public:
-	// `p_installed` is called after an installation.
-	void show_for(const Ref<EditorExportPreset> &p_preset, const Callable &p_installed);
+	// Reads the presets again. Their states are unknown until they are checked.
+	void update_presets();
+	void check_preset(int p_index);
+	void check_all_presets();
+	const ExportPresetCheck &get_check(int p_index) const;
+	bool are_all_presets_ready() const;
+
+	int get_preset_count() const { return entries.size(); }
+	int get_current() const;
+	void select_preset(int p_index); // Emits no signal. -1 selects nothing.
+
+	ExportPresetTree();
 };

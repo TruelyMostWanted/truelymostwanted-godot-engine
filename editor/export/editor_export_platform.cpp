@@ -668,6 +668,7 @@ Ref<EditorExportPreset> EditorExportPlatform::create_preset() {
 		preset->properties[option_name] = E.option;
 		preset->values[option_name] = E.default_value;
 		preset->update_visibility[option_name] = E.update_visibility;
+		preset->default_values[option_name] = E.default_value;
 	}
 
 	return preset;
@@ -2567,6 +2568,21 @@ Vector<String> EditorExportPlatform::gen_export_flags(BitField<EditorExportPlatf
 	return ret;
 }
 
+Vector<String> EditorExportPlatform::get_plugin_configuration_warnings(const Ref<EditorExportPreset> &p_preset) const {
+	Vector<String> warnings;
+	const Ref<EditorExportPlatform> export_platform = Ref<EditorExportPlatform>(this);
+	for (const Ref<EditorExportPlugin> &plugin : EditorExport::get_singleton()->get_export_plugins()) {
+		if (!plugin->supports_platform(export_platform)) {
+			continue;
+		}
+		const String warning = const_cast<EditorExportPlugin *>(plugin.ptr())->_has_valid_export_configuration(export_platform, p_preset);
+		if (!warning.is_empty()) {
+			warnings.push_back(warning);
+		}
+	}
+	return warnings;
+}
+
 bool EditorExportPlatform::can_export(const Ref<EditorExportPreset> &p_preset, String &r_error, bool &r_missing_templates, bool p_debug) const {
 	bool valid = true;
 
@@ -2578,17 +2594,8 @@ bool EditorExportPlatform::can_export(const Ref<EditorExportPreset> &p_preset, S
 	}
 
 	String export_plugins_warning;
-	Vector<Ref<EditorExportPlugin>> export_plugins = EditorExport::get_singleton()->get_export_plugins();
-	for (int i = 0; i < export_plugins.size(); i++) {
-		Ref<EditorExportPlatform> export_platform = Ref<EditorExportPlatform>(this);
-		if (!export_plugins[i]->supports_platform(export_platform)) {
-			continue;
-		}
-
-		String plugin_warning = export_plugins.write[i]->_has_valid_export_configuration(export_platform, p_preset);
-		if (!plugin_warning.is_empty()) {
-			export_plugins_warning += plugin_warning;
-		}
+	for (const String &plugin_warning : get_plugin_configuration_warnings(p_preset)) {
+		export_plugins_warning += plugin_warning;
 	}
 
 	if (!export_plugins_warning.is_empty()) {

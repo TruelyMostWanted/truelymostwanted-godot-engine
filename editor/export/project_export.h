@@ -30,68 +30,58 @@
 
 #pragma once
 
-#include "core/templates/rb_set.h"
 #include "editor/export/editor_export_preset.h"
 #include "scene/gui/dialogs.h"
 
-class CheckBox;
+class AndroidSDKManager;
 class CheckButton;
-class HSplitContainer;
 class EditorFileDialog;
-class EditorFileSystemDirectory;
-class EditorInspector;
 class EditorPropertyPath;
-class ExportMissingTools;
-class ItemList;
-class LinkButton;
+class ExportFileTree;
+class ExportPresetTree;
+class ExportProblemPanel;
+class ExportSection;
+class ExportSectionPage;
 class MenuButton;
 class OptionButton;
 class PopupMenu;
-class ProjectExportDialog;
 class RichTextLabel;
+class ScrollContainer;
 class SpinBox;
-class TabContainer;
+class SplitContainer;
 class Tree;
 class TreeItem;
-
-class ProjectExportTextureFormatError : public HBoxContainer {
-	GDCLASS(ProjectExportTextureFormatError, HBoxContainer);
-
-	ProjectExportDialog *export_dialog = nullptr;
-	Label *texture_format_error_label = nullptr;
-	LinkButton *fix_texture_format_button = nullptr;
-	String setting_identifier;
-	void _on_fix_texture_format_pressed();
-
-protected:
-	static void _bind_methods();
-	void _notification(int p_what);
-
-public:
-	void show_for_texture_format(const String &p_friendly_name, const String &p_setting_identifier);
-	ProjectExportTextureFormatError(ProjectExportDialog *p_export_dialog);
-};
 
 class ProjectExportDialog : public ConfirmationDialog {
 	GDCLASS(ProjectExportDialog, ConfirmationDialog);
 
-	HSplitContainer *main_split = nullptr;
-	TabContainer *sections = nullptr;
+	SplitContainer *main_split = nullptr;
+	VBoxContainer *settings_header = nullptr; // Name, path, problems and search. Scrolls with the page when there is little room.
+	ScrollContainer *page_scroll = nullptr;
+	VBoxContainer *page_vb = nullptr;
+	ExportSectionPage *page = nullptr;
+	ExportSection *resources_section = nullptr;
+	ExportSection *patching_section = nullptr;
+	ExportSection *features_section = nullptr;
+	ExportSection *encryption_section = nullptr;
+	ExportSection *scripts_section = nullptr;
 
 	MenuButton *add_preset = nullptr;
 	Button *duplicate_preset = nullptr;
 	Button *delete_preset = nullptr;
-	ItemList *presets = nullptr;
+	ExportPresetTree *presets = nullptr;
+	ExportProblemPanel *problem_panel = nullptr;
+	bool check_pending = false;
+	Ref<EditorExportPreset> shown_preset; // The search was applied to this one.
 
 	VBoxContainer *settings_vb = nullptr;
 	LineEdit *name = nullptr;
-	LineEdit *options_filter = nullptr;
 	EditorPropertyPath *export_path = nullptr;
-	EditorInspector *parameters = nullptr;
 	CheckButton *runnable = nullptr;
-	CheckButton *advanced_options = nullptr;
 
-	Label *empty_label = nullptr;
+	VBoxContainer *empty_view = nullptr;
+	Button *first_preset_button = nullptr;
+	PopupMenu *first_preset_menu = nullptr;
 
 	bool updating = false;
 
@@ -107,18 +97,14 @@ class ProjectExportDialog : public ConfirmationDialog {
 	OptionButton *export_filter = nullptr;
 	LineEdit *include_filters = nullptr;
 	LineEdit *exclude_filters = nullptr;
-	Tree *include_files = nullptr;
+	ExportFileTree *include_files = nullptr;
 	Label *server_strip_message = nullptr;
-	PopupMenu *file_mode_popup = nullptr;
-
-	Label *include_label = nullptr;
-	MarginContainer *include_margin = nullptr;
 
 	Button *export_button = nullptr;
 	Button *export_all_button = nullptr;
 	AcceptDialog *export_all_dialog = nullptr;
 
-	RBSet<String> feature_set;
+	Ref<EditorExportPreset> default_preset; // Every setting as in a new preset, for "Not Default".
 
 	CheckButton *patch_delta_encoding = nullptr;
 	SpinBox *patch_delta_zstd_level = nullptr;
@@ -134,56 +120,46 @@ class ProjectExportDialog : public ConfirmationDialog {
 	LineEdit *custom_features = nullptr;
 	RichTextLabel *custom_feature_display = nullptr;
 
+	HBoxContainer *script_key_hb = nullptr;
 	LineEdit *script_key = nullptr;
 	Button *show_script_key = nullptr;
 	Label *script_key_error = nullptr;
 
-	ProjectExportTextureFormatError *export_texture_format_error = nullptr;
-	Label *export_error = nullptr;
-	Label *export_error2 = nullptr;
-	Label *export_warning = nullptr;
-	HBoxContainer *export_templates_error = nullptr;
-	ExportMissingTools *missing_tools = nullptr;
-
-#ifndef ANDROID_ENABLED
-	HBoxContainer *android_sdk_error_container = nullptr;
-	LinkButton *setup_android_java_sdk = nullptr;
-	void _update_android_sdk_error_container();
-#endif
+	AndroidSDKManager *android_sdk_manager = nullptr; // Not in the editor for Android.
 
 	String default_filename;
 
 	bool exporting = false;
 
-	void _advanced_options_pressed();
-	void _options_filter_changed(const String &p_filter);
 	void _runnable_pressed();
-	void _update_parameters(const String &p_edited_property);
 	void _name_changed(const String &p_string);
 	void _name_editing_finished();
 	void _export_path_changed(const StringName &p_property, const Variant &p_value, const String &p_field, bool p_changing);
+	void _fill_platform_menu(PopupMenu *p_menu);
+	void _first_preset_pressed();
 	void _add_preset(int p_platform);
+	void _move_preset(int p_from, int p_to);
 	void _edit_preset(int p_index);
 	void _duplicate_preset();
 	void _delete_preset();
 	void _delete_preset_confirm();
 	void _update_export_all();
 
-	void _force_update_current_preset_parameters();
+	void _export_presets_updated();
 	void _update_current_preset();
-	void _update_presets();
+	void _update_presets(int p_select);
+	void _queue_check();
+	void _check_all_presets();
+	void _update_check();
+	void _solve_problem(int p_index);
+
+	void _update_sections(const Ref<EditorExportPreset> &p_preset);
+	void _update_layout();
+	void _update_minimum_size();
 
 	void _export_type_changed(int p_which);
 	void _filter_changed(const String &p_filter);
-	String _get_resource_export_header(EditorExportPreset::ExportFilter p_filter) const;
-	void _fill_resource_tree();
-	void _setup_item_for_file_mode(TreeItem *p_item, EditorExportPreset::FileExportMode p_mode);
-	bool _fill_tree(EditorFileSystemDirectory *p_dir, TreeItem *p_item, Ref<EditorExportPreset> &current, EditorExportPreset::ExportFilter p_export_filter);
-	void _propagate_file_export_mode(TreeItem *p_item, EditorExportPreset::FileExportMode p_inherited_export_mode);
-	void _tree_changed();
-	void _check_propagated_to_item(Object *p_obj, int column);
-	void _tree_popup_edited(bool p_arrow_clicked);
-	void _set_file_export_mode(int p_id);
+	void _files_changed();
 
 	bool updating_patch_delta_filters = false;
 	void _patch_delta_encoding_changed(bool p_pressed);
@@ -240,8 +216,6 @@ class ProjectExportDialog : public ConfirmationDialog {
 	void _script_export_mode_changed(EditorExportPreset::ScriptExportMode p_mode);
 
 	void _open_key_help_link();
-
-	void _tab_changed(int);
 
 protected:
 	void _notification(int p_what);

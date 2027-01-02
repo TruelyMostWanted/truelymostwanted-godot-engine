@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  export_missing_tools.cpp                                              */
+/*  export_problem_panel.h                                                */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -28,38 +28,53 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "export_missing_tools.h"
+#pragma once
 
-#include "core/object/callable_mp.h"
-#include "editor/editor_node.h"
-#include "editor/editor_string_names.h"
-#include "editor/export/editor_export_platform.h"
-#include "editor/export/editor_export_preset.h"
-#include "scene/gui/label.h"
-#include "scene/gui/link_button.h"
+#include "editor/export/export_preset_check.h"
+#include "scene/gui/panel_container.h"
 
-void ExportMissingTools::show_for(const Ref<EditorExportPreset> &p_preset, const Callable &p_installed) {
-	while (get_child_count() > 0) {
-		Node *line = get_child(0);
-		remove_child(line);
-		line->queue_free();
-	}
+class Button;
+class HBoxContainer;
+class Label;
+class ScrollContainer;
+class VBoxContainer;
 
-	const Ref<EditorExportPlatform> platform = p_preset->get_platform();
-	const Color error_color = EditorNode::get_singleton()->get_editor_theme()->get_color(SNAME("error_color"), EditorStringName(Editor));
-	for (const EditorExportPlatform::MissingTool &tool : platform->get_missing_tools(p_preset)) {
-		HBoxContainer *line = memnew(HBoxContainer);
-		add_child(line);
+// What is wrong with a preset, each problem with the button that helps. Hidden when there is nothing.
+class ExportProblemPanel : public PanelContainer {
+	GDCLASS(ExportProblemPanel, PanelContainer);
 
-		Label *message = memnew(Label(String::utf8("•  ") + tool.message));
-		message->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
-		message->add_theme_color_override(SceneStringName(font_color), error_color);
-		line->add_child(message);
+	Vector<ExportProblem> problems;
+	int blocking_count = 0;
+	bool compact = false;
+	int height_limit = 0;
+	bool updating_style = false;
 
-		LinkButton *install = memnew(LinkButton(tool.action));
-		install->set_v_size_flags(Control::SIZE_SHRINK_CENTER);
-		install->connect(SceneStringName(pressed), callable_mp(platform.ptr(), &EditorExportPlatform::install_missing_tool).bind(tool.id, p_installed));
-		line->add_child(install);
-	}
-	set_visible(get_child_count() > 0);
-}
+	Label *heading = nullptr;
+	HBoxContainer *fold_row = nullptr; // Stands in for the heading when the panel is compact.
+	Button *fold_arrow = nullptr;
+	Button *fold_button = nullptr;
+	ScrollContainer *scroll_area = nullptr;
+	VBoxContainer *rows = nullptr;
+
+	void _fill();
+	void _update_style();
+	void _update_heading();
+	void _update_height();
+	void _fold_arrow_pressed();
+	void _row_pressed(int p_index);
+
+protected:
+	void _notification(int p_what);
+	static void _bind_methods();
+
+public:
+	void set_problems(const Vector<ExportProblem> &p_problems, int p_blocking_count);
+	const Vector<ExportProblem> &get_problems() const { return problems; }
+
+	// One line that opens with a click.
+	void set_compact(bool p_compact);
+	// Scrolls in itself above this height. 0: no limit.
+	void set_height_limit(int p_height);
+
+	ExportProblemPanel();
+};
