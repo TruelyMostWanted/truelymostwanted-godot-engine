@@ -38,6 +38,7 @@
 #include "core/io/text_file.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
+#include "core/object/second_property_name.h"
 #include "scene/property_utils.h"
 
 String ResourceLoaderText::_get_error_string() {
@@ -626,6 +627,7 @@ Error ResourceLoaderText::load() {
 		}
 
 		Dictionary missing_resource_properties;
+		SecondPropertyNameReader second_names;
 
 		while (true) {
 			String assign;
@@ -675,7 +677,7 @@ Error ResourceLoaderText::load() {
 						}
 					}
 
-					if (set_valid) {
+					if (set_valid && !second_names.is_left_out(res.ptr(), assign)) {
 						res->set(assign, value);
 					}
 				}
@@ -755,6 +757,7 @@ Error ResourceLoaderText::load() {
 		}
 
 		Dictionary missing_resource_properties;
+		SecondPropertyNameReader second_names;
 
 		while (true) {
 			String assign;
@@ -819,7 +822,7 @@ Error ResourceLoaderText::load() {
 					}
 				}
 
-				if (set_valid) {
+				if (set_valid && !second_names.is_left_out(resource.ptr(), assign)) {
 					resource->set(assign, value);
 				}
 				//it's assignment

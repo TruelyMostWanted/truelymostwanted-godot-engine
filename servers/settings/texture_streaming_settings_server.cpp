@@ -352,6 +352,7 @@ void TextureStreamingSettingsServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_max_lod", "lod"), &TextureStreamingSettingsServer::set_max_lod);
 	ClassDB::bind_method(D_METHOD("get_max_lod"), &TextureStreamingSettingsServer::get_max_lod);
 	ClassDB::bind_method(D_METHOD("get_memory_budget_bytes_used"), &TextureStreamingSettingsServer::get_memory_budget_bytes_used);
+	ClassDB::bind_method(D_METHOD("get_used_memory_bytes"), &TextureStreamingSettingsServer::get_memory_budget_bytes_used);
 	ClassDB::bind_method(D_METHOD("get_unsupported_setting_names"), &TextureStreamingSettingsServer::get_unsupported_setting_names);
 
 	ClassDB::bind_static_method("TextureStreamingSettingsServer", D_METHOD("is_renderer_supported"), &TextureStreamingSettingsServer::is_renderer_supported);

@@ -154,7 +154,9 @@ void ClipRecordingOptions::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_max_height", "value"), &ClipRecordingOptions::set_max_height);
 	ClassDB::bind_method(D_METHOD("get_max_height"), &ClipRecordingOptions::get_max_height);
 	ClassDB::bind_method(D_METHOD("set_max_length", "value"), &ClipRecordingOptions::set_max_length);
+	ClassDB::bind_method(D_METHOD("set_max_duration", "value"), &ClipRecordingOptions::set_max_length);
 	ClassDB::bind_method(D_METHOD("get_max_length"), &ClipRecordingOptions::get_max_length);
+	ClassDB::bind_method(D_METHOD("get_max_duration"), &ClipRecordingOptions::get_max_length);
 	ClassDB::bind_method(D_METHOD("set_quality", "value"), &ClipRecordingOptions::set_quality);
 	ClassDB::bind_method(D_METHOD("get_quality"), &ClipRecordingOptions::get_quality);
 	ClassDB::bind_method(D_METHOD("set_record_audio", "value"), &ClipRecordingOptions::set_record_audio);
@@ -163,7 +165,8 @@ void ClipRecordingOptions::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "format", PROPERTY_HINT_ENUM, HINT_FORMAT), "set_format", "get_format");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "frames_per_second", PROPERTY_HINT_RANGE, HINT_FRAMES_PER_SECOND), "set_frames_per_second", "get_frames_per_second");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_height", PROPERTY_HINT_RANGE, HINT_MAX_HEIGHT), "set_max_height", "get_max_height");
-	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "max_length", PROPERTY_HINT_RANGE, HINT_MAX_LENGTH), "set_max_length", "get_max_length");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "max_duration", PROPERTY_HINT_RANGE, HINT_MAX_LENGTH, PROPERTY_USAGE_EDITOR), "set_max_duration", "get_max_duration");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "max_length", PROPERTY_HINT_RANGE, HINT_MAX_LENGTH, PROPERTY_USAGE_NO_EDITOR), "set_max_length", "get_max_length"); // The older name, which files hold.
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "quality", PROPERTY_HINT_RANGE, HINT_QUALITY), "set_quality", "get_quality");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "record_audio"), "set_record_audio", "is_record_audio");
 

@@ -327,6 +327,12 @@
 				Returns [code]true[/code] if the domain has a setting called [param name].
 			</description>
 		</method>
+		<method name="has_unapplied_changes" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Returns [code]true[/code] if there are pending values that are not applied ([method get_dirty_setting_names] is not empty).
+			</description>
+		</method>
 		<method name="has_unsaved_changes" qualifiers="const">
 			<return type="bool" />
 			<description>
@@ -342,7 +348,7 @@
 		<method name="is_dirty" qualifiers="const">
 			<return type="bool" />
 			<description>
-				Returns [code]true[/code] if there are pending values that are not applied ([method get_dirty_setting_names] is not empty).
+				Older name of [method has_unapplied_changes]. Both do the same.
 			</description>
 		</method>
 		<method name="is_setting_bound" qualifiers="const">
@@ -400,7 +406,7 @@
 		<method name="save">
 			<return type="int" enum="Error" />
 			<description>
-				Writes the applied state to the settings file and creates the folder if needed. While a confirmation is pending, the state from before the confirmation is written. With [member ProjectSettings.settings/general/only_changed_values], only values that differ from the defaults are written (INI and JSON). Values are compared by their stored properties, like [method is_dirty]: the list of a [RecordSettingsServer] is not written while its records have the values of the default records, even though they are other resources. Emits [signal saved]. Returns an error code, prints an error and emits [signal save_failed] if the file can't be written (also when the text can't be built, the folder can't be created or the path is read-only, such as [code]res://[/code] in an exported game).
+				Writes the applied state to the settings file and creates the folder if needed. While a confirmation is pending, the state from before the confirmation is written. With [member ProjectSettings.settings/general/only_changed_values], only values that differ from the defaults are written (INI and JSON). Values are compared by their stored properties, like [method has_unapplied_changes]: the list of a [RecordSettingsServer] is not written while its records have the values of the default records, even though they are other resources. Emits [signal saved]. Returns an error code, prints an error and emits [signal save_failed] if the file can't be written (also when the text can't be built, the folder can't be created or the path is read-only, such as [code]res://[/code] in an exported game).
 				[b]Note:[/b] Pending values that are not applied are not saved. A save that was queued by autosave is cleared.
 			</description>
 		</method>

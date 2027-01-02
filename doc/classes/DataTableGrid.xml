@@ -11,7 +11,7 @@
 		[b]Header editing:[/b] with [member column_edit], the user can rename a column in place (double click on the title or [kbd]Shift + F2[/kbd]), change its type (a click on the type in the title opens a menu; a change that loses cells asks first), and use the column menu (right-click, [kbd]Menu[/kbd] or [kbd]Shift + F10[/kbd]; see [method get_column_menu]) to sort, insert and remove columns. Each edit emits [signal column_edit_requested]; with [member commit_edits] the grid also changes the table.
 		[b]Drops:[/b] data dropped on an editable cell is written to it as an edit (see [signal cell_edited]); [method _get_drop_value] decides what is written. A drop that no cell takes can add a row, see [signal row_drop_requested].
 		[b]Filter:[/b] [member filter_text] shows only the rows that match it, see [method _filter_row].
-		[b]Paging:[/b] [member row_offset] and [member row_limit] cut the view to a page: the view rows from [member row_offset] up to, not including, [code]row_offset + row_limit[/code] of the sorted and filtered order, so sorting and filtering always cover the whole table and a page change copies no rows. The selection stays in table rows across pages. [kbd]Ctrl + A[/kbd] selects every row of the table, not only the shown page (as a spreadsheet does), and [kbd]Ctrl + C[/kbd] copies all of them. [kbd]Delete[/kbd] with selected rows on other pages asks first ("Remove 100,000 rows? 99,000 of them are on other pages."). The page stays inside the shown rows when rows are removed or the filter hides rows. [kbd]Ctrl + Page Down[/kbd] and [kbd]Ctrl + Page Up[/kbd] step one page ([member row_limit] rows) and stop at the first and the last page; the arrow keys, [kbd]Page Up[/kbd], [kbd]Page Down[/kbd], [kbd]Home[/kbd] and [kbd]End[/kbd] stay on the shown page. [method ensure_cell_visible] shows the page of a row.
+		[b]Paging:[/b] [member row_offset] and [member max_row_count] cut the view to a page: the view rows from [member row_offset] up to, not including, [code]row_offset + max_row_count[/code] of the sorted and filtered order, so sorting and filtering always cover the whole table and a page change copies no rows. The selection stays in table rows across pages. [kbd]Ctrl + A[/kbd] selects every row of the table, not only the shown page (as a spreadsheet does), and [kbd]Ctrl + C[/kbd] copies all of them. [kbd]Delete[/kbd] with selected rows on other pages asks first ("Remove 100,000 rows? 99,000 of them are on other pages."). The page stays inside the shown rows when rows are removed or the filter hides rows. [kbd]Ctrl + Page Down[/kbd] and [kbd]Ctrl + Page Up[/kbd] step one page ([member max_row_count] rows) and stop at the first and the last page; the arrow keys, [kbd]Page Up[/kbd], [kbd]Page Down[/kbd], [kbd]Home[/kbd] and [kbd]End[/kbd] stay on the shown page. [method ensure_cell_visible] shows the page of a row.
 		[b]Touch and accessibility:[/b] on a touchscreen, a finger that moves more than [member ProjectSettings.gui/common/default_scroll_deadzone] (at least 8 pixels) scrolls the grid and lets it coast; a tap selects the cell and a double tap edits it. Screen readers see a table with column headers and the rows and cells in view.
 		[codeblocks]
 		[gdscript]
@@ -368,11 +368,15 @@
 			Shows only the rows that match this text (see [method _filter_row]); an empty text shows every row. The filter hides rows in the view only: selection, sorting, copy, paste and the keys use the shown rows, and the table and the table rows in the signals stay the same. Rows added later stay shown until the filter changes. When no row matches, the grid says so.
 		</member>
 		<member name="focus_mode" type="int" setter="set_focus_mode" getter="get_focus_mode" overrides="Control" enum="Control.FocusMode" default="2" />
+		<member name="max_row_count" type="int" setter="set_max_row_count" getter="get_max_row_count" default="0">
+			The number of view rows shown from [member row_offset] on. [code]0[/code] shows all rows from the offset. See [b]Paging[/b] in the description.
+			Up to 0.4.0 the name was [code skip-lint]row_limit[/code]. It still works.
+		</member>
 		<member name="row_header" type="int" setter="set_row_header" getter="get_row_header" enum="DataTableGrid.RowHeaderMode" default="0">
 			What the pinned gutter left of the rows shows; it stays while the columns scroll. A click on it selects the row. With the keys, the corner shows the name of the key column and the key column is not drawn again among the columns.
 		</member>
 		<member name="row_limit" type="int" setter="set_row_limit" getter="get_row_limit" default="0">
-			The number of view rows shown from [member row_offset] on. [code]0[/code] shows all rows from the offset. See [b]Paging[/b] in the description.
+			Older name of [member max_row_count]. Both are the same value, and files hold this name.
 		</member>
 		<member name="row_number_offset" type="int" setter="set_row_number_offset" getter="get_row_number_offset" default="0">
 			The number added to the row numbers in the row header. A [DataTableContainer] that pages a file with a [DataTableView] sets it to the first row of the page, so the rows show as [code]3073[/code] to [code]4096[/code].
@@ -482,7 +486,7 @@
 		</signal>
 		<signal name="row_range_changed">
 			<description>
-				Emitted when [member row_offset] or [member row_limit] changed.
+				Emitted when [member row_offset] or [member max_row_count] changed.
 			</description>
 		</signal>
 		<signal name="rows_removal_requested">

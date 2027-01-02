@@ -128,7 +128,7 @@
 			<return type="PerformanceSummary" />
 			<description>
 				Returns the statistics of the current (or last) recording: minimum, maximum, mean and percentiles per column, and the hitches. While recording, the summary covers the rows up to now. The data stays available after [method stop] until the next [method start].
-				The percentiles are exact while the whole run fits in the ring buffer ([member PerformanceRecordingProfile.buffer_frames]); for longer runs they are estimated from a histogram and are at most 9.05% away from the exact value (see [method PerformanceSummary.is_percentiles_exact]). Minimum, maximum and mean are always exact. Empty cells are skipped.
+				The percentiles are exact while the whole run fits in the ring buffer ([member PerformanceRecordingProfile.buffer_frames]); for longer runs they are estimated from a histogram and are at most 9.05% away from the exact value (see [method PerformanceSummary.has_exact_percentiles]). Minimum, maximum and mean are always exact. Empty cells are skipped.
 			</description>
 		</method>
 		<method name="has_metric_source" qualifiers="const">

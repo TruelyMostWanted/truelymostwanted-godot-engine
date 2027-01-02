@@ -33,6 +33,8 @@
 TEST_FORCE_LINK(test_audio_command)
 
 #include "core/config/engine.h"
+#include "core/io/data_mapper.h"
+#include "core/io/data_table.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
@@ -45,6 +47,7 @@ TEST_FORCE_LINK(test_audio_command)
 #include "scene/resources/audio/audio_mixer_channel.h"
 #include "scene/resources/audio/audio_stream_wav.h"
 #include "tests/signal_watcher.h"
+#include "tests/test_tools.h"
 #include "tests/test_utils.h"
 
 #include "modules/modules_enabled.gen.h" // For csv, ini, json.
@@ -190,13 +193,18 @@ public:
 
 // The optional fields that the Inspector shows, in the order of the properties.
 static String get_shown_fields(const Ref<AudioCommand> &p_command) {
-	static const char *fields[] = { "stream_path", "transition_path", "volume_db", "pitch_scale", "fade_time", "fade_curve", "queue_index", "position", "loop_mode", "clip_name" };
+	static const char *fields[] = { "stream_path", "transition_path", "volume_db", "pitch_scale", "fade_duration", "fade_curve", "queue_index", "position", "loop_mode", "clip_name" };
 	List<PropertyInfo> properties;
 	p_command->get_property_list(&properties);
 	PackedStringArray shown;
 	int always_shown = 0;
 	int stored = 0;
+	bool is_older_name_saved = false;
 	for (const PropertyInfo &property : properties) {
+		if (property.name == "fade_time") { // The older name of `fade_duration`: only for files.
+			is_older_name_saved = (property.usage & PROPERTY_USAGE_STORAGE) != 0;
+			CHECK_FALSE((property.usage & PROPERTY_USAGE_EDITOR));
+		}
 		if (property.name == "command_name" || property.name == "group" || property.name == "channel" || property.name == "command") {
 			always_shown += (property.usage & PROPERTY_USAGE_EDITOR) ? 1 : 0;
 		}
@@ -210,7 +218,8 @@ static String get_shown_fields(const Ref<AudioCommand> &p_command) {
 		}
 	}
 	CHECK(always_shown == 4);
-	CHECK(stored == 10);
+	CHECK(stored == 9);
+	CHECK(is_older_name_saved);
 	return String(" ").join(shown);
 }
 
@@ -218,27 +227,27 @@ TEST_CASE("[AudioCommand] REQ-20, REQ-37: The Inspector shows only the fields th
 	// The table "Properties per command" of the class reference.
 	static const char *expected[] = {
 		"stream_path position loop_mode", // Play.
-		"fade_time", // Stop.
+		"fade_duration", // Stop.
 		"", // Pause.
 		"", // Resume.
-		"stream_path fade_time position loop_mode", // Toggle.
+		"stream_path fade_duration position loop_mode", // Toggle.
 		"stream_path queue_index", // Enqueue.
 		"queue_index", // Dequeue.
 		"", // Clear.
-		"fade_time queue_index loop_mode", // Set Queue Index.
-		"fade_time loop_mode", // Play Next.
-		"fade_time loop_mode", // Play Previous.
-		"stream_path fade_time fade_curve loop_mode", // Fade In.
-		"fade_time fade_curve", // Fade Out.
-		"stream_path fade_time fade_curve loop_mode", // Cross Fade.
-		"volume_db fade_time", // Set Volume.
+		"fade_duration queue_index loop_mode", // Set Queue Index.
+		"fade_duration loop_mode", // Play Next.
+		"fade_duration loop_mode", // Play Previous.
+		"stream_path fade_duration fade_curve loop_mode", // Fade In.
+		"fade_duration fade_curve", // Fade Out.
+		"stream_path fade_duration fade_curve loop_mode", // Cross Fade.
+		"volume_db fade_duration", // Set Volume.
 		"pitch_scale", // Set Pitch.
 		"position", // Seek.
 		"stream_path volume_db pitch_scale", // Play One Shot.
 		"clip_name", // Switch To Clip.
-		"fade_time", // Stop All.
+		"fade_duration", // Stop All.
 		"loop_mode", // Restart Track.
-		"fade_time loop_mode", // Finish Track.
+		"fade_duration loop_mode", // Finish Track.
 		"stream_path transition_path", // Use Transition.
 	};
 	const EditorHint hint;
@@ -250,7 +259,7 @@ TEST_CASE("[AudioCommand] REQ-20, REQ-37: The Inspector shows only the fields th
 	}
 	// A command of a newer engine hides nothing.
 	command->set_command(AudioCommand::Command(99));
-	CHECK(get_shown_fields(command) == "stream_path transition_path volume_db pitch_scale fade_time fade_curve queue_index position loop_mode clip_name");
+	CHECK(get_shown_fields(command) == "stream_path transition_path volume_db pitch_scale fade_duration fade_curve queue_index position loop_mode clip_name");
 }
 
 TEST_CASE("[AudioCommand] REQ-20: The Inspector updates only for another command, and hidden values stay saved") {
@@ -890,6 +899,70 @@ TEST_CASE("[Audio][AudioCommand] An invalid command fails alone") {
 	CHECK_FALSE(mixer->is_playing("music"));
 
 	DirAccess::remove_absolute(song);
+}
+
+// The value of `fade_duration`, whose stored name is `fade_time`, after a read of `p_values` (#3394).
+static float read_fade(const Dictionary &p_values, int p_warnings) {
+	const Ref<DataResult> result = DataMapper::get_singleton()->try_from_values(p_values, "AudioCommand");
+	int warnings = 0;
+	for (const String &warning : result->get_warnings()) {
+		warnings += warning.contains("fade_duration") ? 1 : 0;
+	}
+	CHECK(warnings == p_warnings);
+	const Ref<AudioCommand> command = result->get_value();
+	REQUIRE(command.is_valid());
+	return command->get_fade_time();
+}
+
+TEST_CASE("[AudioCommand] second_names_data: Records are read with either name of a value and written with the older one") {
+	Dictionary both;
+	both["fade_duration"] = 2.0;
+	CHECK(read_fade(both, 0) == 2.0f);
+	both["fade_time"] = 3.0;
+	CHECK(read_fade(both, 1) == 3.0f); // The older name counts.
+
+	const Dictionary written = DataMapper::get_singleton()->to_values(make_command("fade", AudioCommand::COMMAND_FADE_OUT, "music"));
+	CHECK(written.has("fade_time"));
+	CHECK_FALSE(written.has("fade_duration"));
+}
+
+TEST_CASE("[AudioCommand] second_names_table: A table fills commands with either name of a column") {
+	Dictionary row;
+	row["fade_duration"] = 2.0;
+	TypedArray<AudioCommand> commands;
+	CHECK(DataTable::create_from_records({ row })->fill_array(commands) == OK);
+	REQUIRE(commands.size() == 1);
+	CHECK(Ref<AudioCommand>(commands[0])->get_fade_time() == 2.0f);
+
+	row["fade_time"] = 3.0;
+	ERR_PRINT_OFF;
+	ErrorDetector warning;
+	CHECK(DataTable::create_from_records({ row })->fill_array(commands) == OK);
+	ERR_PRINT_ON;
+	CHECK(warning.has_error);
+	REQUIRE(commands.size() == 1);
+	CHECK(Ref<AudioCommand>(commands[0])->get_fade_time() == 3.0f);
+}
+
+TEST_CASE("[AudioCommand] second_names_resource: A .tres is read with either name, and saved with the older one") {
+	const String path = TestUtils::get_temp_path("audio_command_second_name.tres");
+	for (const char *lines : { "fade_duration = 3.0\n", "fade_time = 3.0\nfade_duration = 2.0\n", "fade_duration = 2.0\nfade_time = 3.0\n" }) {
+		CAPTURE(lines);
+		Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string(String("[gd_resource type=\"AudioCommand\" format=3]\n\n[resource]\n") + lines);
+		file.unref();
+		ERR_PRINT_OFF;
+		const Ref<AudioCommand> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		ERR_PRINT_ON;
+		REQUIRE(loaded.is_valid());
+		CHECK(loaded->get_fade_time() == 3.0f);
+		REQUIRE(ResourceSaver::save(loaded, path) == OK);
+		const String saved = FileAccess::get_file_as_string(path);
+		CHECK(saved.contains("fade_time = 3.0"));
+		CHECK_FALSE(saved.contains("fade_duration"));
+	}
+	DirAccess::remove_absolute(path);
 }
 
 #ifndef DISABLE_DEPRECATED

@@ -33,6 +33,7 @@
 #include "core/config/engine.h"
 #include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
+#include "core/object/second_property_name.h"
 #include "scene/resources/video_stream.h"
 #include "scene/resources/video_stream_transition.h"
 
@@ -101,8 +102,9 @@ void VideoCommand::_validate_property(PropertyInfo &p_property) const {
 	}
 	// The inspector shows only what the command reads; a hidden value is still saved.
 	static const char *fields[] = { "stream_path", "transition_path", "track_index", "volume_db", "fade_time", "speed_scale", "position" };
+	const StringName stored = SecondPropertyName::get_stored(get_class_static(), p_property.name);
 	for (const char *field : fields) {
-		if (p_property.name == field && _is_known(command) && !get_command_fields(command).has(field)) {
+		if (stored == field && _is_known(command) && !get_command_fields(command).has(field)) {
 			p_property.usage &= ~PROPERTY_USAGE_EDITOR;
 		}
 	}
@@ -207,7 +209,9 @@ void VideoCommand::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_volume_db", "value"), &VideoCommand::set_volume_db);
 	ClassDB::bind_method(D_METHOD("get_volume_db"), &VideoCommand::get_volume_db);
 	ClassDB::bind_method(D_METHOD("set_fade_time", "value"), &VideoCommand::set_fade_time);
+	ClassDB::bind_method(D_METHOD("set_fade_duration", "value"), &VideoCommand::set_fade_time);
 	ClassDB::bind_method(D_METHOD("get_fade_time"), &VideoCommand::get_fade_time);
+	ClassDB::bind_method(D_METHOD("get_fade_duration"), &VideoCommand::get_fade_time);
 	ClassDB::bind_method(D_METHOD("set_speed_scale", "value"), &VideoCommand::set_speed_scale);
 	ClassDB::bind_method(D_METHOD("get_speed_scale"), &VideoCommand::get_speed_scale);
 	ClassDB::bind_method(D_METHOD("set_position", "value"), &VideoCommand::set_position);
@@ -219,7 +223,8 @@ void VideoCommand::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "transition_path", PROPERTY_HINT_FILE), "set_transition_path", "get_transition_path");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "track_index", PROPERTY_HINT_RANGE, "0,100,1,or_greater"), "set_track_index", "get_track_index");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "volume_db", PROPERTY_HINT_RANGE, "-80,24,0.01,suffix:dB"), "set_volume_db", "get_volume_db");
-	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "fade_time", PROPERTY_HINT_RANGE, "-1,10,0.01,or_greater,suffix:s"), "set_fade_time", "get_fade_time");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "fade_duration", PROPERTY_HINT_RANGE, "-1,10,0.01,or_greater,suffix:s", PROPERTY_USAGE_EDITOR), "set_fade_duration", "get_fade_duration");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "fade_time", PROPERTY_HINT_RANGE, "-1,10,0.01,or_greater,suffix:s", PROPERTY_USAGE_NO_EDITOR), "set_fade_time", "get_fade_time"); // The older name, which files hold.
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "speed_scale", PROPERTY_HINT_RANGE, "0.01,4,0.01,or_greater"), "set_speed_scale", "get_speed_scale");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "position", PROPERTY_HINT_RANGE, "0,600,0.01,or_greater,suffix:s"), "set_position", "get_position");
 

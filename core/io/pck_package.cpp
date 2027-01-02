@@ -717,6 +717,7 @@ void PCKPackage::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_base_pack", "base_pack"), &PCKPackage::set_base_pack);
 	ClassDB::bind_method(D_METHOD("get_base_pack"), &PCKPackage::get_base_pack);
 	ClassDB::bind_method(D_METHOD("is_description"), &PCKPackage::is_description);
+	ClassDB::bind_method(D_METHOD("is_planned"), &PCKPackage::is_description);
 	ClassDB::bind_method(D_METHOD("set_key", "key"), &PCKPackage::set_key);
 	ClassDB::bind_method(D_METHOD("get_format_version"), &PCKPackage::get_format_version);
 	ClassDB::bind_method(D_METHOD("get_engine_version"), &PCKPackage::get_engine_version);

@@ -1554,6 +1554,7 @@ void SettingsServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_apply_mode", "mode"), &SettingsServer::set_apply_mode);
 	ClassDB::bind_method(D_METHOD("get_apply_mode"), &SettingsServer::get_apply_mode);
 	ClassDB::bind_method(D_METHOD("is_dirty"), &SettingsServer::is_dirty);
+	ClassDB::bind_method(D_METHOD("has_unapplied_changes"), &SettingsServer::is_dirty);
 	ClassDB::bind_method(D_METHOD("get_dirty_setting_names"), &SettingsServer::get_dirty_setting_names);
 	ClassDB::bind_method(D_METHOD("get_restart_required_names"), &SettingsServer::get_restart_required_names);
 	ClassDB::bind_method(D_METHOD("revert"), &SettingsServer::revert);

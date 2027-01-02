@@ -82,10 +82,13 @@ void OSMOptions::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_size", "size"), &OSMOptions::set_size);
 	ClassDB::bind_method(D_METHOD("get_size"), &OSMOptions::get_size);
 	ClassDB::bind_method(D_METHOD("set_max_points", "max_points"), &OSMOptions::set_max_points);
+	ClassDB::bind_method(D_METHOD("set_max_point_count", "max_point_count"), &OSMOptions::set_max_points);
 	ClassDB::bind_method(D_METHOD("get_max_points"), &OSMOptions::get_max_points);
+	ClassDB::bind_method(D_METHOD("get_max_point_count"), &OSMOptions::get_max_points);
 
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "center_latitude", PROPERTY_HINT_RANGE, U"-85,85,0.000001,suffix:°"), "set_center_latitude", "get_center_latitude");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "center_longitude", PROPERTY_HINT_RANGE, U"-180,180,0.000001,suffix:°"), "set_center_longitude", "get_center_longitude");
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR2, "size", PROPERTY_HINT_NONE, "suffix:m"), "set_size", "get_size");
-	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_points", PROPERTY_HINT_RANGE, "1,20000000,1,or_greater"), "set_max_points", "get_max_points");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_point_count", PROPERTY_HINT_RANGE, "1,20000000,1,or_greater", PROPERTY_USAGE_EDITOR), "set_max_point_count", "get_max_point_count");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_points", PROPERTY_HINT_RANGE, "1,20000000,1,or_greater", PROPERTY_USAGE_NO_EDITOR), "set_max_points", "get_max_points"); // The older name, which files hold.
 }

@@ -628,6 +628,7 @@ void FlowGraph::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("connect_nodes", "from_id", "from_port", "to_id", "to_port"), &FlowGraph::connect_nodes);
 	ClassDB::bind_method(D_METHOD("disconnect_nodes", "from_id", "from_port", "to_id", "to_port"), &FlowGraph::disconnect_nodes);
 	ClassDB::bind_method(D_METHOD("is_nodes_connected", "from_id", "from_port", "to_id", "to_port"), &FlowGraph::is_nodes_connected);
+	ClassDB::bind_method(D_METHOD("is_node_connected", "from_id", "from_port", "to_id", "to_port"), &FlowGraph::is_nodes_connected);
 	ClassDB::bind_method(D_METHOD("can_connect_nodes", "from_id", "from_port", "to_id", "to_port"), &FlowGraph::can_connect_nodes);
 	ClassDB::bind_method(D_METHOD("get_connections"), &FlowGraph::get_connections);
 	ClassDB::bind_method(D_METHOD("get_output_connections", "id"), &FlowGraph::get_output_connections);

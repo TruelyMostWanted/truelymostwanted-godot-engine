@@ -8,11 +8,11 @@
 		[codeblocks]
 		[gdscript]
 		var state = StatisticsServer.get_state(&amp;"enemies_killed")
-		print(state.value, " at ", Time.get_datetime_string_from_unix_time(state.changed_time))
+		print(state.value, " at ", Time.get_datetime_string_from_unix_time(state.changed_unix_time))
 		[/gdscript]
 		[csharp]
 		StatisticState state = StatisticsServer.GetState("enemies_killed");
-		GD.Print(state.Value, " at ", Time.GetDatetimeStringFromUnixTime(state.ChangedTime));
+		GD.Print(state.Value, " at ", Time.GetDatetimeStringFromUnixTime(state.ChangedUnixTime));
 		[/csharp]
 		[/codeblocks]
 	</description>
@@ -20,6 +20,9 @@
 	</tutorials>
 	<members>
 		<member name="changed_time" type="int" setter="" getter="get_changed_time">
+			Older name of [member changed_unix_time]. Both are the same value.
+		</member>
+		<member name="changed_unix_time" type="int" setter="" getter="get_changed_unix_time">
 			Unix time in seconds of the last change of the value. It is saved in the section [code]statistics_changed_time[/code] of the save file and restored by [method StatisticsServer.load]. [code]0[/code] if the value never changed, or the file has no time for it (an older file).
 		</member>
 		<member name="from_sync" type="bool" setter="" getter="is_from_sync">

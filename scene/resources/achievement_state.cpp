@@ -44,6 +44,7 @@ void AchievementState::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_id"), &AchievementState::get_id);
 	ClassDB::bind_method(D_METHOD("is_unlocked"), &AchievementState::is_unlocked);
 	ClassDB::bind_method(D_METHOD("get_unlock_time"), &AchievementState::get_unlock_time);
+	ClassDB::bind_method(D_METHOD("get_unlock_unix_time"), &AchievementState::get_unlock_time);
 	ClassDB::bind_method(D_METHOD("get_progress"), &AchievementState::get_progress);
 	ClassDB::bind_method(D_METHOD("is_from_sync"), &AchievementState::is_from_sync);
 	ClassDB::bind_method(D_METHOD("get_condition_count"), &AchievementState::get_condition_count);
@@ -52,6 +53,7 @@ void AchievementState::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "id", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "", "get_id");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "unlocked", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "", "is_unlocked");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "unlock_time", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "", "get_unlock_time");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "unlock_unix_time", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "", "get_unlock_unix_time");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "progress", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "", "get_progress");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "from_sync", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "", "is_from_sync");
 }

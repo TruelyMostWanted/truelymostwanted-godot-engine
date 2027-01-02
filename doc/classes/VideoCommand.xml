@@ -9,7 +9,7 @@
 		Each command uses only some properties. The Inspector shows only those; the values of the others are still saved, but ignored:
 		- [constant COMMAND_PLAY]: [member stream_path] (empty: the stream that is set), [member position].
 		- [constant COMMAND_PLAY_TRACK]: [member track_index].
-		- [constant COMMAND_SET_VOLUME]: [member volume_db], [member fade_time].
+		- [constant COMMAND_SET_VOLUME]: [member volume_db], [member fade_duration].
 		- [constant COMMAND_SET_SPEED]: [member speed_scale].
 		- [constant COMMAND_SEEK]: [member position].
 		- [constant COMMAND_TRANSITION_TO]: [member stream_path] (required), [member transition_path] (empty: the lists of transitions choose).
@@ -24,7 +24,7 @@
 		var voice := VideoCommand.new()
 		voice.command = VideoCommand.COMMAND_SET_VOLUME
 		voice.volume_db = -12.0
-		voice.fade_time = 0.5
+		voice.fade_duration = 0.5
 		$TV.execute(voice)
 		[/gdscript]
 		[csharp]
@@ -37,7 +37,7 @@
 		var voice = new VideoCommand();
 		voice.Command = VideoCommand.CommandEnum.SetVolume;
 		voice.VolumeDb = -12.0f;
-		voice.FadeTime = 0.5f;
+		voice.FadeDuration = 0.5f;
 		tv.Execute(command: voice);
 		[/csharp]
 		[/codeblocks]
@@ -51,8 +51,12 @@
 		<member name="command_name" type="StringName" setter="set_command_name" getter="get_command_name" default="&amp;&quot;&quot;">
 			The name that [method VideoCommands.find_command] looks for, such as [code]&amp;"skip"[/code]. If empty, the command is found only by its place in the list. Two commands can have the same name; the first one is found.
 		</member>
-		<member name="fade_time" type="float" setter="set_fade_time" getter="get_fade_time" default="-1.0">
+		<member name="fade_duration" type="float" setter="set_fade_duration" getter="get_fade_duration" default="-1.0">
 			Seconds for [constant COMMAND_SET_VOLUME] to reach [member volume_db]. [code]0[/code] or less sets it at once. A value that is not finite gives [constant ERR_INVALID_PARAMETER].
+			Up to 0.4.0 the name was [code skip-lint]fade_time[/code]. It still works.
+		</member>
+		<member name="fade_time" type="float" setter="set_fade_time" getter="get_fade_time" default="-1.0">
+			Older name of [member fade_duration]. Both are the same value, and files hold this name.
 		</member>
 		<member name="position" type="float" setter="set_position" getter="get_position" default="0.0">
 			Seconds from the start of the film, for [constant COMMAND_PLAY] and [constant COMMAND_SEEK]. A negative value counts as [code]0[/code]. A value past the end ends the film, as at its end: the player emits [signal VideoStreamPlayer.finished] or repeats the film, and a playlist goes on. A value that is not finite gives [constant ERR_INVALID_PARAMETER].
@@ -107,7 +111,7 @@
 			See [method VideoStreamPlayer.play_previous_track].
 		</constant>
 		<constant name="COMMAND_SET_VOLUME" value="8" enum="Command">
-			Moves the volume of the player to [member volume_db], in [member fade_time] seconds.
+			Moves the volume of the player to [member volume_db], in [member fade_duration] seconds.
 			See [member VideoStreamPlayer.volume_db].
 		</constant>
 		<constant name="COMMAND_SET_SPEED" value="9" enum="Command">

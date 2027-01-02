@@ -106,7 +106,7 @@
 		<method name="has_dirty_servers" qualifiers="const">
 			<return type="bool" />
 			<description>
-				Returns [code]true[/code] if any server has pending values that are not applied (see [method SettingsServer.is_dirty]).
+				Returns [code]true[/code] if any server has pending values that are not applied (see [method SettingsServer.has_unapplied_changes]).
 			</description>
 		</method>
 		<method name="has_server" qualifiers="const">

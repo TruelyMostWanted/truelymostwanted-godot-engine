@@ -118,6 +118,12 @@
 		<method name="is_building" qualifiers="static">
 			<return type="bool" />
 			<description>
+				Older name of [method is_building_pack]. Both do the same.
+			</description>
+		</method>
+		<method name="is_building_pack" qualifiers="static">
+			<return type="bool" />
+			<description>
 				Returns [code]true[/code] while a description is built. Export plugins can use it to tell a pack build from a normal export.
 			</description>
 		</method>

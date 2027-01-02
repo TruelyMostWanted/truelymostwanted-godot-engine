@@ -36,6 +36,7 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
+#include "core/object/second_property_name.h"
 #include "core/string/translation_server.h"
 #include "editor/data/data_transfer_style.h"
 #include "editor/data/editor_data_document.h"
@@ -181,7 +182,10 @@ String DataDeserializeFromDialog::find_variable(const Variant &p_record, const S
 			}
 		}
 		if (found == StringName()) {
-			return String();
+			found = SecondPropertyName::get_stored(object, snake);
+			if (found == snake) {
+				return String();
+			}
 		}
 		path += (path.is_empty() ? String() : String(".")) + found;
 		object = object->get(found).get_validated_object();

@@ -47,7 +47,7 @@
 			<return type="void" />
 			<param index="0" name="key" type="String" />
 			<description>
-				Removes the value of [param key]. Emits [signal value_changed] with [code]null[/code] if there was one.
+				Older name of [method remove_value]. Both do the same.
 			</description>
 		</method>
 		<method name="get_keys">
@@ -77,6 +77,13 @@
 				Returns [code]true[/code] if a value is stored for [param key].
 			</description>
 		</method>
+		<method name="remove_value">
+			<return type="void" />
+			<param index="0" name="key" type="String" />
+			<description>
+				Removes the value of [param key]. Emits [signal value_changed] with [code]null[/code] if there was one.
+			</description>
+		</method>
 		<method name="save">
 			<return type="int" enum="Error" />
 			<description>
@@ -98,7 +105,7 @@
 			<param index="0" name="key" type="String" />
 			<param index="1" name="value" type="Variant" />
 			<description>
-				Emitted when the value of [param key] was set, erased or cleared. [param value] is the new value, or [code]null[/code] after [method erase] and [method clear].
+				Emitted when the value of [param key] was set, erased or cleared. [param value] is the new value, or [code]null[/code] after [method remove_value] and [method clear].
 			</description>
 		</signal>
 	</signals>

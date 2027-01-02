@@ -364,6 +364,8 @@ protected:
 	// C++ only, not exposed to scripts.
 	virtual void _begin_filter();
 	void _notification(int p_what);
+	bool _property_can_revert(const StringName &p_name) const;
+	bool _property_get_revert(const StringName &p_name, Variant &r_property) const;
 	static void _bind_methods();
 	virtual void gui_input(const Ref<InputEvent> &p_event) override;
 	virtual void input(const Ref<InputEvent> &p_event) override;
@@ -465,10 +467,13 @@ public:
 	int get_shown_row_count() const { return _get_view_row_count(); }
 	void set_row_offset(int p_offset);
 	int get_row_offset() const { return row_offset; }
-	void set_row_limit(int p_limit);
+	void set_row_limit(int p_limit); // Bound as set_max_row_count() too; scenes hold `row_limit`.
 	void set_row_number_offset(int p_offset);
 	int get_row_number_offset() const { return row_number_offset; }
 	int get_row_limit() const { return row_limit; }
+#ifdef TOOLS_ENABLED
+	virtual StringName get_property_store_alias(const StringName &p_property) const override;
+#endif
 	void set_row_range(int p_offset, int p_limit);
 
 	// Applies a header edit if column_edit allows it and the column is editable (see COLUMN_PERMISSION_*).

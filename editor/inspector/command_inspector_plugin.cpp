@@ -32,6 +32,7 @@
 
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/object/second_property_name.h"
 #include "editor/doc/editor_help.h"
 #include "editor/editor_string_names.h"
 #include "editor/inspector/editor_properties_array_dict.h"
@@ -109,7 +110,8 @@ String EditorInspectorPluginCommand::get_constant_text(const StringName &p_class
 
 String EditorInspectorPluginCommand::get_property_label(const StringName &p_class, const String &p_property) {
 	const EditorPropertyNameProcessor *processor = EditorPropertyNameProcessor::get_singleton();
-	return processor ? processor->process_name(p_property, EditorPropertyNameProcessor::get_default_inspector_style(), p_property, p_class) : p_property.capitalize();
+	const String shown = SecondPropertyName::get_shown(p_class, p_property);
+	return processor ? processor->process_name(shown, EditorPropertyNameProcessor::get_default_inspector_style(), shown, p_class) : shown.capitalize();
 }
 
 String EditorInspectorPluginCommand::get_readable_text(const StringName &p_class, const StringName &p_enum, const String &p_bbcode) {
