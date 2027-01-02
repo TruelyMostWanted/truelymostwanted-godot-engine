@@ -1220,7 +1220,7 @@ void CollisionChunk2D::_update_painted_walls() {
 		if (!E.value.is_changed) {
 			continue;
 		}
-		body->set_chunk_hook(callable_mp(this, &CollisionChunk2D::_on_body_changed), false);
+		body->set_chunk_hook(body_hook, false);
 		if (!body->is_inside_tree()) {
 			continue; // Its polygons report when they are back.
 		}
@@ -1292,7 +1292,7 @@ void CollisionChunk2D::_take_body(StaticBody2D *p_body, const Vector<Node *> &p_
 		}
 	}
 	p_body->set_chunk_shapes({});
-	p_body->set_chunk_hook(callable_mp(this, &CollisionChunk2D::_on_body_changed));
+	p_body->set_chunk_hook(body_hook);
 }
 
 // Its kind is built again without it. Only `bake()` takes it in again.
@@ -1852,5 +1852,6 @@ void CollisionChunk2D::_bind_methods() {
 }
 
 CollisionChunk2D::CollisionChunk2D() {
+	body_hook = callable_mp(this, &CollisionChunk2D::_on_body_changed);
 	set_notify_transform(true);
 }

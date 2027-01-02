@@ -260,3 +260,7 @@ void StaticBody2D::_bind_methods() {
 StaticBody2D::StaticBody2D(PS2DE::BodyMode p_mode) :
 		PhysicsBody2D(p_mode) {
 }
+
+StaticBody2D::~StaticBody2D() {
+	_free_chunk_link();
+}
