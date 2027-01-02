@@ -137,6 +137,7 @@ void AudioWaveform::_update_data() {
 	if (waveform_data.is_valid() && waveform_data->get_stream() == source && waveform_data->get_frames_per_peak() == frames_per_peak) {
 		return;
 	}
+	column_peaks.clear();
 	waveform_data = AudioWaveformData::create(source, frames_per_peak);
 	if (waveform_data.is_valid()) {
 		waveform_data->connect(SNAME("generated"), callable_mp(this, &AudioWaveform::_data_generated));
@@ -205,16 +206,32 @@ void AudioWaveform::_draw_waveform() {
 	const float center_y = rect.position.y + half_height;
 	const float time_per_column = (to - from) / columns;
 
+	// Read before the walk: peaks that arrive during it are in the next picture.
+	const uint32_t published = waveform_data->get_published_count();
+	if (column_peaks.size() != uint32_t(columns) * 2 || column_from != from || column_to != to || column_published != published) {
+		column_peaks.resize(uint32_t(columns) * 2);
+		for (int x = 0; x < columns; x++) {
+			const float time = from + x * time_per_column;
+			waveform_data->get_peak_range_values(time, time + time_per_column, column_peaks[x * 2], column_peaks[x * 2 + 1]);
+		}
+		column_from = from;
+		column_to = to;
+		column_published = published;
+	}
+
+	int played_columns = 0;
+	while (played_columns < columns && from + played_columns * time_per_column < position) {
+		played_columns++;
+	}
 	PackedVector2Array played;
 	PackedVector2Array unplayed;
+	played.resize(played_columns * 2);
+	unplayed.resize((columns - played_columns) * 2);
+	Vector2 *played_ptr = played.ptrw();
+	Vector2 *unplayed_ptr = unplayed.ptrw();
 	for (int x = 0; x < columns; x++) {
-		const float column_from = from + x * time_per_column;
-		const float column_to = column_from + time_per_column;
-		int8_t min_peak = 0;
-		int8_t max_peak = 0;
-		waveform_data->get_peak_range_values(column_from, column_to, min_peak, max_peak);
-		float min_value = min_peak / 127.0f;
-		float max_value = max_peak / 127.0f;
+		float min_value = column_peaks[x * 2] / 127.0f;
+		float max_value = column_peaks[x * 2 + 1] / 127.0f;
 		if (mirror) {
 			const float amplitude = MAX(Math::abs(min_value), Math::abs(max_value));
 			min_value = -amplitude;
@@ -223,9 +240,9 @@ void AudioWaveform::_draw_waveform() {
 		const float column_x = rect.position.x + x + 0.5f;
 		const float top = center_y - max_value * half_height;
 		const float bottom = MAX(center_y - min_value * half_height, top + 1.0f);
-		PackedVector2Array &target = column_from < position ? played : unplayed;
-		target.push_back(Vector2(column_x, top));
-		target.push_back(Vector2(column_x, bottom));
+		Vector2 *&target = x < played_columns ? played_ptr : unplayed_ptr;
+		*target++ = Vector2(column_x, top);
+		*target++ = Vector2(column_x, bottom);
 	}
 	if (!played.is_empty()) {
 		draw_multiline(played, theme_cache.played_color);

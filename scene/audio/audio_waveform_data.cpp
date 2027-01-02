@@ -329,6 +329,10 @@ int AudioWaveformData::get_frames_per_peak() const {
 	return frames_per_peak;
 }
 
+uint32_t AudioWaveformData::get_published_count() const {
+	return peaks_published.get();
+}
+
 void AudioWaveformData::_bind_methods() {
 	ClassDB::bind_static_method("AudioWaveformData", D_METHOD("create", "stream", "frames_per_peak"), &AudioWaveformData::create, DEFVAL(20));
 	ClassDB::bind_method(D_METHOD("get_length"), &AudioWaveformData::get_length);

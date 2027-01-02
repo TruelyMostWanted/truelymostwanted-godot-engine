@@ -51,6 +51,11 @@ class AudioWaveform : public Control {
 
 	Ref<AudioWaveformData> waveform_data;
 	float drawn_position = -1.0;
+	// Smallest and largest peak of each column. Valid for this window of time and number of finished peaks.
+	LocalVector<int8_t> column_peaks;
+	float column_from = 0.0;
+	float column_to = 0.0;
+	uint32_t column_published = 0;
 
 	struct ThemeCache {
 		Color waveform_color;
