@@ -211,7 +211,6 @@ void SceneTree::add_tagged_node(Node *p_node) {
 
 	p_node->data.tagged_index = tagged_nodes.size();
 	tagged_nodes.push_back(p_node);
-	tagged_nodes_changed = true;
 }
 
 void SceneTree::remove_tagged_node(Node *p_node) {
@@ -222,11 +221,71 @@ void SceneTree::remove_tagged_node(Node *p_node) {
 		return; // A node that leaves the tree is out of the list before the last signal.
 	}
 
+	if (index < tagged_nodes_sorted) {
+		tagged_nodes[index] = nullptr; // A hole keeps the order of the others.
+		tagged_nodes_holes++;
+		return;
+	}
+
 	tagged_nodes.remove_at_unordered(index); // The last node takes the place.
 	if (index < tagged_nodes.size()) {
 		tagged_nodes[index]->data.tagged_index = index;
-		tagged_nodes_changed = true;
 	}
+}
+
+// Takes the holes out and puts the new and the moved nodes between the sorted ones, which are not compared with each other again.
+void SceneTree::_update_tagged_nodes_order() {
+	if (!tagged_nodes_moved && tagged_nodes_holes == 0 && tagged_nodes_sorted == tagged_nodes.size()) {
+		return;
+	}
+
+	LocalVector<Node *> added;
+	uint32_t first_changed = tagged_nodes_sorted;
+	uint32_t count = tagged_nodes_sorted; // The sorted nodes that stay.
+	if (tagged_nodes_moved || tagged_nodes_holes > 0) {
+		count = 0;
+		for (uint32_t i = 0; i < tagged_nodes_sorted; i++) {
+			Node *node = tagged_nodes[i];
+			if (node && !(tagged_nodes_moved && node->data.tagged_moved)) {
+				tagged_nodes[count++] = node;
+				continue;
+			}
+			first_changed = MIN(first_changed, count);
+			if (node) {
+				added.push_back(node);
+			}
+		}
+	}
+	for (uint32_t i = tagged_nodes_sorted; i < tagged_nodes.size(); i++) {
+		added.push_back(tagged_nodes[i]);
+	}
+	tagged_nodes_sorted = count;
+	tagged_nodes.resize(count + added.size());
+	tagged_nodes_holes = 0;
+	tagged_nodes_moved = false;
+
+	for (uint32_t i = 1; i < added.size(); i++) {
+		if (Node::Comparator()(added[i], added[i - 1])) { // The nodes below one moved parent are still in order.
+			added.sort_custom<Node::Comparator>();
+			break;
+		}
+	}
+
+	// From the back, so every sorted node is shifted at most once.
+	Node **nodes = tagged_nodes.ptr();
+	uint32_t end = tagged_nodes_sorted;
+	for (uint32_t i = added.size(); i-- > 0;) {
+		const uint32_t place = Span<Node *>(nodes, end).bisect<Node::Comparator>(added[i], false);
+		memmove(nodes + place + i + 1, nodes + place, (end - place) * sizeof(Node *));
+		nodes[place + i] = added[i];
+		end = place;
+	}
+
+	for (uint32_t i = MIN(first_changed, end); i < tagged_nodes.size(); i++) {
+		nodes[i]->data.tagged_index = i;
+		nodes[i]->data.tagged_moved = false;
+	}
+	tagged_nodes_sorted = tagged_nodes.size();
 }
 
 void SceneTree::change_node_tags(Node *p_node, uint64_t p_tags) {
@@ -257,6 +316,7 @@ void SceneTree::flush_transform_notifications() {
 void SceneTree::set_hidden_viewport_inside_tree(SubViewport *p_viewport, bool p_inside) {
 	ERR_FAIL_NULL(p_viewport);
 	ERR_FAIL_COND(p_viewport->get_parent() != nullptr);
+	p_viewport->data.index = 0; // Its nodes come after those of the root window, which has -1. With the same index no order is right.
 	p_viewport->_set_tree(p_inside ? this : nullptr);
 }
 
@@ -1827,20 +1887,20 @@ TypedArray<Node> SceneTree::_get_nodes_with_tags(uint64_t p_mask, bool p_all) {
 		return ret;
 	}
 
-	if (tagged_nodes_changed) {
-		tagged_nodes.sort_custom<Node::Comparator>();
-		for (uint32_t i = 0; i < tagged_nodes.size(); i++) {
-			tagged_nodes[i]->data.tagged_index = i;
-		}
-		tagged_nodes_changed = false;
-	}
+	_update_tagged_nodes_order();
 
-	ret.resize(tagged_nodes.size());
+	Variant *places = nullptr; // Written directly: asking the array for every found node costs more than the walk.
+	int room = 0;
 	int count = 0;
 	for (Node *node : tagged_nodes) {
 		const uint64_t found = node->data.node_tags & p_mask;
 		if (p_all ? found == p_mask : found != 0) {
-			ret[count++] = node;
+			if (count == room) { // Few of many are wanted most of the time.
+				room = MIN(int(tagged_nodes.size()), MAX(64, count * 4));
+				ret.resize(room);
+				places = &*ret.begin();
+			}
+			memnew_placement(&places[count++], Variant(node)); // The place is still empty.
 		}
 	}
 	ret.resize(count);

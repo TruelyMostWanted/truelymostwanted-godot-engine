@@ -150,7 +150,9 @@ private:
 
 	HashMap<StringName, SceneTreeGroup> group_map;
 	LocalVector<Node *> tagged_nodes; // Every node in the tree with at least one tag.
-	bool tagged_nodes_changed = false; // The order is no longer that of the tree.
+	uint32_t tagged_nodes_sorted = 0; // The nodes before this place are in the order of the tree or `nullptr`, the new ones follow.
+	uint32_t tagged_nodes_holes = 0; // Number of `nullptr` among the sorted nodes, until the next search.
+	bool tagged_nodes_moved = false; // Some nodes have `data.tagged_moved` set.
 	bool _quit = false;
 	bool closing = false; // The root window leaves the tree for good.
 	ObjectID global_players_id;
@@ -207,6 +209,7 @@ private:
 	_FORCE_INLINE_ void _update_group_order(SceneTreeGroup &g);
 
 	TypedArray<Node> _get_nodes_in_group(const StringName &p_group);
+	void _update_tagged_nodes_order();
 	TypedArray<Node> _get_nodes_with_tags(uint64_t p_mask, bool p_all);
 
 	Node *current_scene = nullptr;

@@ -37,6 +37,7 @@ TEST_FORCE_LINK(test_node)
 #include "core/io/file_access.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
+#include "core/math/random_pcg.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
@@ -1316,6 +1317,71 @@ TEST_CASE("[SceneTree][Node][NodeTags] Lists of the scene tree") {
 		CHECK(knight->is_in_group("enemies"));
 		CHECK(join_node_names(tree->call("get_nodes_in_group", "enemies")) == "Knight,Dragon");
 		CHECK_FALSE(tree->has_group("enemy"));
+	}
+
+	memdelete(root);
+	CHECK(tree->get_nodes_with_any_tag(UINT64_MAX).is_empty());
+}
+
+// The nodes with a tag of the mask from top to bottom, found without the lists of the tree.
+static void walk_tagged_nodes(Node *p_node, uint64_t p_mask, TypedArray<Node> r_nodes) {
+	if (p_node->get_node_tags() & p_mask) {
+		r_nodes.push_back(p_node);
+	}
+	for (int i = 0; i < p_node->get_child_count(); i++) {
+		walk_tagged_nodes(p_node->get_child(i), p_mask, r_nodes);
+	}
+}
+
+static void check_tagged_nodes() {
+	SceneTree *tree = SceneTree::get_singleton();
+	TypedArray<Node> expected;
+	walk_tagged_nodes(tree->get_root(), UINT64_MAX, expected);
+	CHECK(tree->get_nodes_with_any_tag(UINT64_MAX) == expected);
+}
+
+TEST_CASE("[SceneTree][Node][NodeTags] The lists keep the order of the tree through random changes") {
+	NodeTagsScope scope;
+	SceneTree *tree = SceneTree::get_singleton();
+	RandomPCG random(3328);
+	Node *root = memnew(Node);
+	tree->get_root()->add_child(root);
+	LocalVector<Node *> nodes; // Without the root. A parent can be any of them.
+	for (int i = 0; i < 200; i++) {
+		Node *parent = i < 5 ? root : nodes[random.random(0, i - 1)];
+		nodes.push_back(add_tagged_child(parent, "Node" + itos(i), random.random(0, 3)));
+		if (i % 4 == 0) { // This one searches in the middle of a change.
+			nodes[i]->connect("child_order_changed", callable_mp_static(&check_tagged_nodes));
+		}
+	}
+
+	const int last = nodes.size() - 1;
+	for (int i = 0; i < 200; i++) {
+		INFO(i);
+		Node *node = nodes[random.random(0, last)];
+		Node *parent = node->get_parent();
+		switch (random.random(0, 3)) {
+			case 0: {
+				node->set_node_tags(random.random(0, 3));
+			} break;
+			case 1: {
+				parent->move_child(node, random.random(0, parent->get_child_count() - 1));
+			} break;
+			case 2: {
+				parent->remove_child(node);
+				parent->add_child(node);
+			} break;
+			case 3: {
+				Node *target = nodes[random.random(0, last)];
+				if (target != node && !node->is_ancestor_of(target)) {
+					node->reparent(target);
+				}
+			} break;
+		}
+		const int mask = random.random(1, 3);
+		TypedArray<Node> expected;
+		walk_tagged_nodes(root, mask, expected);
+		CHECK(tree->get_nodes_with_any_tag(mask) == expected);
 	}
 
 	memdelete(root);
