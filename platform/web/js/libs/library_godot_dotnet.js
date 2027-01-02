@@ -31,6 +31,8 @@
 /**
  * What .NET asks the browser for: random numbers, timers and a later moment for its background work.
  * In a normal .NET program its own `dotnet.js` does this. Here .NET is a part of the engine.
+ *
+ * Origin: the functions are those of https://github.com/godotengine/godot/pull/127107 by dmkk3r, with other names and comments.
  */
 /* global _SystemJS_ExecuteBackgroundJobCallback, _SystemJS_ExecuteFinalizationCallback, _SystemJS_ExecuteTimerCallback */
 

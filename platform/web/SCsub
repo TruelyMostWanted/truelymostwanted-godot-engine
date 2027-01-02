@@ -125,7 +125,8 @@ elif env["module_mono_enabled"]:
     build = sys_env.CommandNoCache(
         "#bin/godot${PROGSUFFIX}.link.rsp",
         [sys_env.Object(file) if isinstance(file, str) else file for file in web_files + ["web_runtime.cpp"]],
-        env.Run(write_link_arguments),
+        # With `varlist` the list is written again when only the arguments of the link change.
+        Action(write_link_arguments, "$GENCOMSTR", varlist=["LINKFLAGS", "_LIBDIRFLAGS", "_LIBFLAGS"]),
     )
     sys_env.Depends(build, [lib for lib in sys_env["LIBS"] if not isinstance(lib, str)])
 else:
