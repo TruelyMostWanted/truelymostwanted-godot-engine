@@ -71,14 +71,13 @@ class ShadowSettingsServer : public SettingsServer {
 	void _deliver_undelivered();
 	void _push_shadow_value(const Variant &p_value, const StringName &p_name);
 	Variant _pull_shadow_value(const StringName &p_name);
-	void _connect_tree();
 
-	void _on_node_added(Node *p_node);
 	void _on_startup_applied(ApplyPhase p_phase);
 
 protected:
 	static void _bind_methods();
 
+	virtual void _on_viewport_added(Viewport *p_viewport) override;
 	// Emits the typed `<value>_changed` signal of an applied value.
 	virtual void _notify_value_applied(const StringName &p_name, const Variant &p_value) override;
 

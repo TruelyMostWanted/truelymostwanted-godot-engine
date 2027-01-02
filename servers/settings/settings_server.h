@@ -243,6 +243,9 @@ protected:
 	static LocalVector<Viewport *> _get_target_viewports(ViewportTargetMode p_target, const StringName &p_group, LocalVector<ObjectID> &r_extra);
 	// Whether a viewport that enters the tree is a target by `p_target` alone (not as root or extra viewport).
 	static bool _is_viewport_targeted(ViewportTargetMode p_target, const StringName &p_group, const Viewport *p_viewport);
+	// From now on _on_viewport_added() gets every viewport that enters the tree. Only once per server, so each call is safe.
+	void _connect_viewport_added();
+	virtual void _on_viewport_added(Viewport *p_viewport) {}
 
 public:
 	// Stored values of a settings resource (no `resource_*`, `script` or `metadata/*`).

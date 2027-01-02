@@ -276,7 +276,7 @@ void TextureSettingsServer::_push_texture_value(const Variant &p_value, const St
 		undelivered.insert(p_name);
 	}
 	_deliver(p_name, p_value);
-	_connect_tree();
+	_connect_viewport_added();
 }
 
 Variant TextureSettingsServer::_pull_texture_value(const StringName &p_name) {
@@ -316,30 +316,17 @@ Variant TextureSettingsServer::_pull_texture_value(const StringName &p_name) {
 	return _get_current(p_name);
 }
 
-void TextureSettingsServer::_connect_tree() {
-	SceneTree *tree = SceneTree::get_singleton();
-	if (tree == nullptr) {
-		return;
+void TextureSettingsServer::_on_viewport_added(Viewport *p_viewport) {
+	if (p_viewport != _get_root() && !has_viewport(p_viewport) && _is_viewport_targeted(viewport_target, get_viewport_group(), p_viewport)) {
+		_apply_all_to_viewport(p_viewport);
 	}
-	const Callable callback = callable_mp(this, &TextureSettingsServer::_on_node_added);
-	if (!tree->is_connected(SNAME("node_added"), callback)) {
-		tree->connect(SNAME("node_added"), callback);
-	}
-}
-
-void TextureSettingsServer::_on_node_added(Node *p_node) {
-	Viewport *viewport = Object::cast_to<Viewport>(p_node);
-	if (viewport == nullptr || viewport == _get_root() || has_viewport(viewport) || !_is_viewport_targeted(viewport_target, get_viewport_group(), viewport)) {
-		return;
-	}
-	_apply_all_to_viewport(viewport);
 }
 
 void TextureSettingsServer::_on_startup_applied(ApplyPhase p_phase) {
 	if (p_phase >= APPLY_PHASE_SCENE) {
 		// After main.cpp and SceneTree have set the project values of the root viewport.
 		_deliver_undelivered();
-		_connect_tree();
+		_connect_viewport_added();
 	}
 }
 
@@ -451,7 +438,7 @@ void TextureSettingsServer::set_viewport_target(ViewportTargetMode p_target) {
 			_apply_all_to_viewport(viewport);
 		}
 	}
-	_connect_tree();
+	_connect_viewport_added();
 }
 
 SettingsServer::ViewportTargetMode TextureSettingsServer::get_viewport_target() const {

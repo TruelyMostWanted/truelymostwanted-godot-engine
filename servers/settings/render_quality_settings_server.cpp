@@ -365,7 +365,7 @@ void RenderQualitySettingsServer::_push_quality_value(const Variant &p_value, co
 		undelivered.insert(p_name);
 	}
 	_deliver(p_name, p_value);
-	_connect_tree();
+	_connect_viewport_added();
 }
 
 Variant RenderQualitySettingsServer::_pull_quality_value(const StringName &p_name) {
@@ -415,30 +415,17 @@ Variant RenderQualitySettingsServer::_pull_quality_value(const StringName &p_nam
 	return _get_current(p_name);
 }
 
-void RenderQualitySettingsServer::_connect_tree() {
-	SceneTree *tree = SceneTree::get_singleton();
-	if (tree == nullptr) {
-		return;
+void RenderQualitySettingsServer::_on_viewport_added(Viewport *p_viewport) {
+	if (p_viewport != _get_root() && !has_viewport(p_viewport) && _is_viewport_targeted(viewport_target, get_viewport_group(), p_viewport)) {
+		_apply_all_to_viewport(p_viewport);
 	}
-	const Callable callback = callable_mp(this, &RenderQualitySettingsServer::_on_node_added);
-	if (!tree->is_connected(SNAME("node_added"), callback)) {
-		tree->connect(SNAME("node_added"), callback);
-	}
-}
-
-void RenderQualitySettingsServer::_on_node_added(Node *p_node) {
-	Viewport *viewport = Object::cast_to<Viewport>(p_node);
-	if (viewport == nullptr || viewport == _get_root() || has_viewport(viewport) || !_is_viewport_targeted(viewport_target, get_viewport_group(), viewport)) {
-		return;
-	}
-	_apply_all_to_viewport(viewport);
 }
 
 void RenderQualitySettingsServer::_on_startup_applied(ApplyPhase p_phase) {
 	if (p_phase >= APPLY_PHASE_SCENE) {
 		// After SceneTree has set the project values of the root viewport.
 		_deliver_undelivered();
-		_connect_tree();
+		_connect_viewport_added();
 	}
 }
 
@@ -550,7 +537,7 @@ void RenderQualitySettingsServer::set_viewport_target(ViewportTargetMode p_targe
 			_apply_all_to_viewport(viewport);
 		}
 	}
-	_connect_tree();
+	_connect_viewport_added();
 }
 
 SettingsServer::ViewportTargetMode RenderQualitySettingsServer::get_viewport_target() const {

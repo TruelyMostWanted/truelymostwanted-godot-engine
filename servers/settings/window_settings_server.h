@@ -87,13 +87,11 @@ private:
 	void _push_window_value(const Variant &p_value, const StringName &p_name);
 	Variant _pull_window_value(const StringName &p_name);
 	void _place_main_window();
-	void _connect_tree();
 
 	Dictionary _capture_window_state(Window *p_window) const;
 	void _apply_window_state(Window *p_window, const Dictionary &p_state) const;
 	String _get_window_key(Window *p_window, const String &p_key) const;
 
-	void _on_node_added(Node *p_node);
 	void _on_loaded();
 	void _on_startup_applied(ApplyPhase p_phase);
 	void _check_stored_gpu();
@@ -101,6 +99,7 @@ private:
 protected:
 	static void _bind_methods();
 
+	virtual void _on_viewport_added(Viewport *p_viewport) override;
 	// Emits the typed `<value>_changed` signal of an applied value.
 	virtual void _notify_value_applied(const StringName &p_name, const Variant &p_value) override;
 

@@ -1526,6 +1526,20 @@ bool SettingsServer::_is_viewport_targeted(ViewportTargetMode p_target, const St
 	return p_target == VIEWPORT_TARGET_ALL_VIEWPORTS || (p_target == VIEWPORT_TARGET_GROUP && p_viewport->is_in_group(p_group));
 }
 
+void SettingsServer::_connect_viewport_added() {
+	ViewportServer *viewport_server = ViewportServer::get_singleton();
+	if (viewport_server == nullptr) {
+		return;
+	}
+	// The count makes the registry follow the current SceneTree now: at startup before the autoloads and the main
+	// scene enter it, so their viewports are heard, and a game that listens to `node_added` has the last word.
+	viewport_server->get_viewport_count();
+	const Callable callback = callable_mp(this, &SettingsServer::_on_viewport_added);
+	if (!viewport_server->is_connected(SNAME("viewport_added"), callback)) {
+		viewport_server->connect(SNAME("viewport_added"), callback);
+	}
+}
+
 void SettingsServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_domain"), &SettingsServer::get_domain);
 	ClassDB::bind_method(D_METHOD("get_format_version"), &SettingsServer::get_format_version);

@@ -80,7 +80,11 @@ void ViewportServer::_scan(Node *p_node) {
 	}
 	const int child_count = p_node->get_child_count(true);
 	for (int i = 0; i < child_count; i++) {
-		_scan(p_node->get_child(i, true));
+		// A child that has not entered yet (an autoload at startup) is registered by `node_added`, with the signal.
+		Node *child = p_node->get_child(i, true);
+		if (child->is_inside_tree()) {
+			_scan(child);
+		}
 	}
 }
 
