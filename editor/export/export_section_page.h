@@ -54,6 +54,7 @@ class ExportSectionPage : public VBoxContainer {
 	LocalVector<ExportSection *> sections; // The first one holds the Inspector.
 	PackedStringArray open_sections;
 	bool folding = false; // Sections are folded by code.
+	bool leaving_field = false;
 
 	HFlowContainer *filter_bar = nullptr;
 	LineEdit *options_filter = nullptr;
@@ -74,6 +75,7 @@ class ExportSectionPage : public VBoxContainer {
 	void _not_default_pressed();
 	void _advanced_options_pressed();
 	void _rebuild_options();
+	void _leave_field();
 	void _option_edited(const String &p_option);
 	void _section_folded(bool p_folded, ExportSection *p_section);
 	void _show_option_step(const StringName &p_option, int p_frames);

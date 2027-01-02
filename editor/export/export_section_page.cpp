@@ -106,7 +106,18 @@ void ExportSectionPage::_filter_changed() {
 	_update_preset_flags(); // The Inspector listens to the same field, and `apply_filter()` follows it.
 }
 
+void ExportSectionPage::_leave_field() {
+	// A field writes its text when it loses the focus. That has to happen before the Inspector removes it, not meanwhile.
+	Control *focused = is_inside_tree() ? get_viewport()->gui_get_focus_owner() : nullptr;
+	if (focused && parameters->is_ancestor_of(focused)) {
+		leaving_field = true;
+		focused->release_focus();
+		leaving_field = false;
+	}
+}
+
 void ExportSectionPage::_rebuild_options() {
+	_leave_field();
 	_update_preset_flags();
 	parameters->update_tree();
 	apply_filter();
@@ -202,6 +213,9 @@ void ExportSectionPage::update_summary() {
 }
 
 void ExportSectionPage::_option_edited(const String &p_option) {
+	if (leaving_field) {
+		return; // Whoever removes the field shows everything again.
+	}
 	emit_signal(SNAME("option_edited"), p_option);
 	if (!not_default->is_pressed() || preset.is_null() || !preset->is_option_default(p_option)) {
 		return;
@@ -215,6 +229,7 @@ void ExportSectionPage::_option_edited(const String &p_option) {
 
 void ExportSectionPage::edit(const Ref<EditorExportPreset> &p_preset) {
 	if (preset.is_valid() && preset != p_preset) {
+		_leave_field();
 		preset->set_options_search_active(false);
 		preset->set_only_not_default_options(false);
 	}
@@ -233,6 +248,7 @@ void ExportSectionPage::edit(const Ref<EditorExportPreset> &p_preset) {
 }
 
 void ExportSectionPage::clear_options() {
+	_leave_field();
 	parameters->edit(nullptr);
 }
 
@@ -284,7 +300,10 @@ void ExportSectionPage::_show_option_step(const StringName &p_option, int p_fram
 	}
 	ERR_FAIL_NULL_MSG(property, vformat("The export option \"%s\" is hidden.", p_option));
 	property->select();
-	property->grab_focus();
+	Control *field = property->find_next_valid_focus(); // `EditorProperty::grab_focus()` also takes a hidden button.
+	if (field && property->is_ancestor_of(field)) {
+		field->grab_focus();
+	}
 	if (scroll_area) {
 		scroll_area->ensure_control_visible(property);
 	}

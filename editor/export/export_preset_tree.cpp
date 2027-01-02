@@ -53,6 +53,12 @@ void ExportPresetTree::_notification(int p_what) {
 				_update_entry(i);
 			}
 		} break;
+
+		case NOTIFICATION_RESIZED: {
+			if (get_selected()) {
+				scroll_to_item(get_selected()); // In a small window the chosen preset stays in sight.
+			}
+		} break;
 	}
 }
 
@@ -237,7 +243,7 @@ ExportPresetTree::ExportPresetTree() {
 	set_hide_root(true);
 	set_select_mode(SELECT_ROW);
 	set_theme_type_variation("TreeSecondary");
-	set_custom_minimum_size(Size2(0, 80 * EDSCALE)); // Two presets.
+	set_custom_minimum_size(Size2(270, 80) * EDSCALE); // A name of usual length with its state, and two presets.
 	add_theme_constant_override("item_margin", 0); // No preset is below another one, the room belongs to the name.
 	set_column_clip_content(COLUMN_NAME, true);
 	for (int i = COLUMN_RUNNABLE; i < COLUMN_MAX; i++) {
