@@ -55,8 +55,45 @@ private:
 		LocalVector<RID> canvas_items; // More than one where the material changes.
 		LocalVector<int32_t> sprites; // May still hold sprites that left, filling the row removes them.
 		int64_t first_draw_index = INT64_MAX;
+		int32_t number = 0;
+		uint32_t sprite_count = 0; // Only the sprites that are still here.
 		bool dirty = false;
 		bool undrawn = false; // Changed while the layer was hidden.
+	};
+
+	// What the layer knows of a sprite of the list.
+	struct SpriteState {
+		static constexpr uint32_t NOT_ANIMATED = UINT32_MAX;
+
+		Row *row = nullptr; // Null while it is not drawn.
+		uint32_t place = 0; // In PlacedSprites::get_sprites(), only a hint: the last sprite fills the gap of a removed one.
+		uint32_t animated = NOT_ANIMATED; // The place in `animated_sprites`.
+	};
+
+	// The states by the number of the sprite, in pages of 4 KB. Numbers are never given twice, so a plain list would grow
+	// with every sprite that ever existed. Here a page is freed with its last sprite, and 8 bytes per 256 numbers stay.
+	class SpriteStates {
+		static constexpr uint32_t STATES_SHIFT = 8;
+		static constexpr uint32_t STATES_PER_PAGE = 1 << STATES_SHIFT;
+
+		struct Page {
+			SpriteState states[STATES_PER_PAGE];
+			uint32_t uses = 0; // A row and an animation are one each.
+		};
+		LocalVector<Page *> pages;
+
+	public:
+		// Null if nothing near this number is in use.
+		_FORCE_INLINE_ SpriteState *find(int32_t p_sprite) const {
+			const uint32_t page = (uint32_t)p_sprite >> STATES_SHIFT;
+			return page < pages.size() && pages[page] ? &pages[page]->states[(uint32_t)p_sprite & (STATES_PER_PAGE - 1)] : nullptr;
+		}
+		// Before a state gets a row or an animation, and after it lost one. The last release frees the page.
+		SpriteState &hold(int32_t p_sprite);
+		void release(int32_t p_sprite);
+		void clear();
+
+		~SpriteStates() { clear(); }
 	};
 
 	// An animation of an entry, so a sprite does not search its pictures by name in every frame.
@@ -119,15 +156,14 @@ private:
 	Ref<PlacedSprites> placed_sprites;
 
 	HashMap<int32_t, Row> rows;
-	HashMap<int32_t, int32_t> sprite_rows; // The row of each sprite that is in one.
+	SpriteStates sprite_states;
 	HashMap<int32_t, Look> looks;
-	LocalVector<int32_t> dirty_rows;
+	LocalVector<Row *> dirty_rows;
 	LocalVector<RowSprite> row_sprites; // Only used while a row is filled.
 	uint64_t filled_rows = 0;
 
 	double animation_time = 0.0;
 	LocalVector<AnimatedSprite> animated_sprites; // In any order.
-	HashMap<int32_t, uint32_t> animated_slots; // The place of each number in `animated_sprites`.
 
 	Rect2 first_quadrant = Rect2(0, 0, 1024, 1024);
 	LocalVector<QuadrantBlock> quadrant_blocks; // The last one that has a quadrant counts.
@@ -161,9 +197,9 @@ private:
 	void _clear_rows();
 	void _place(const PlacedSprites::Sprite &p_sprite);
 	void _take_out(int32_t p_sprite);
-	void _set_row_dirty(int32_t p_row);
-	void _sort_row(int32_t p_row, Row &r_row);
-	void _fill_row(int32_t p_row, Row &r_row);
+	void _set_row_dirty(Row &r_row);
+	void _sort_row(Row &r_row);
+	void _fill_row(Row &r_row);
 	void _free_row(Row &r_row);
 	void _update_draw_order();
 
@@ -182,6 +218,7 @@ private:
 	// Fills `row_sprites` with what is drawn in the rectangle, or under its position, from back to front.
 	void _find_drawn_sprites(const Rect2 &p_rect, bool p_only_position);
 
+	const PlacedSprites::Sprite *_find_sprite(int32_t p_sprite) const;
 	const Look *_find_look(int32_t p_entry);
 	const Clip &_get_clip(const Look &p_look, uint16_t p_animation) const;
 	Vector2 _get_drawn_position(const PlacedSprites::Sprite &p_sprite) const;

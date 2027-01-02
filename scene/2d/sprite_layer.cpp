@@ -93,18 +93,18 @@ void SpriteLayer::_update() {
 
 	// The rows of a hidden layer are kept in order, but only filled when it is shown.
 	const bool shown = is_visible_in_tree();
-	for (const int32_t number : dirty_rows) {
-		Row &row = rows[number];
-		row.dirty = false;
-		_sort_row(number, row);
+	for (Row *row : dirty_rows) {
+		row->dirty = false;
+		_sort_row(*row);
 		if (shown) {
-			_fill_row(number, row);
+			_fill_row(*row);
 		} else {
-			row.undrawn = true;
+			row->undrawn = true;
 			has_undrawn_rows = true;
 		}
-		if (row.sprites.is_empty()) {
-			_free_row(row);
+		if (row->sprite_count == 0) {
+			_free_row(*row);
+			const int32_t number = row->number;
 			rows.erase(number);
 		}
 	}
@@ -113,7 +113,7 @@ void SpriteLayer::_update() {
 		has_undrawn_rows = false;
 		for (KeyValue<int32_t, Row> &kv : rows) {
 			if (kv.value.undrawn) {
-				_fill_row(kv.key, kv.value);
+				_fill_row(kv.value);
 			}
 		}
 	}
@@ -167,7 +167,7 @@ void SpriteLayer::_follow_sprites() {
 	}
 	seen_sprites_version = placed_sprites->get_version();
 	for (const int32_t id : placed_sprites->get_changed_sprites()) {
-		const PlacedSprites::Sprite *sprite = placed_sprites->find_sprite(id);
+		const PlacedSprites::Sprite *sprite = _find_sprite(id);
 		if (!sprite) {
 			_untrack_animation(id);
 			_take_out(id);
@@ -180,6 +180,51 @@ void SpriteLayer::_follow_sprites() {
 	}
 }
 
+/////////////////////////////// What is known of a sprite ///////////////////////
+
+SpriteLayer::SpriteState &SpriteLayer::SpriteStates::hold(int32_t p_sprite) {
+	const uint32_t page = (uint32_t)p_sprite >> STATES_SHIFT;
+	if (page >= pages.size()) {
+		pages.resize_initialized(page + 1);
+	}
+	if (!pages[page]) {
+		pages[page] = memnew(Page);
+	}
+	pages[page]->uses++;
+	return pages[page]->states[(uint32_t)p_sprite & (STATES_PER_PAGE - 1)];
+}
+
+void SpriteLayer::SpriteStates::release(int32_t p_sprite) {
+	Page *&page = pages[(uint32_t)p_sprite >> STATES_SHIFT];
+	page->uses--;
+	if (page->uses == 0) {
+		memdelete(page);
+		page = nullptr;
+	}
+}
+
+void SpriteLayer::SpriteStates::clear() {
+	for (Page *page : pages) {
+		if (page) {
+			memdelete(page);
+		}
+	}
+	pages.reset();
+}
+
+const PlacedSprites::Sprite *SpriteLayer::_find_sprite(int32_t p_sprite) const {
+	const LocalVector<PlacedSprites::Sprite> &sprites = placed_sprites->get_sprites();
+	SpriteState *state = sprite_states.find(p_sprite);
+	if (state && state->place < sprites.size() && sprites[state->place].id == p_sprite) {
+		return &sprites[state->place];
+	}
+	const PlacedSprites::Sprite *sprite = placed_sprites->find_sprite(p_sprite);
+	if (state && sprite) {
+		state->place = (uint32_t)(sprite - sprites.ptr());
+	}
+	return sprite;
+}
+
 /////////////////////////////// Rows /////////////////////////////////////////////
 
 void SpriteLayer::_clear_rows() {
@@ -187,10 +232,9 @@ void SpriteLayer::_clear_rows() {
 		_free_row(kv.value);
 	}
 	rows.clear();
-	sprite_rows.clear();
+	sprite_states.clear();
 	dirty_rows.clear();
 	animated_sprites.clear();
-	animated_slots.clear();
 	has_undrawn_rows = false;
 }
 
@@ -204,7 +248,6 @@ void SpriteLayer::_place_all() {
 	if (sprite_set.is_null() || placed_sprites.is_null()) {
 		return;
 	}
-	sprite_rows.reserve(placed_sprites->get_sprite_count());
 	for (const PlacedSprites::Sprite &sprite : placed_sprites->get_sprites()) {
 		_track_animation(sprite, _find_look(sprite.entry));
 		_place(sprite);
@@ -219,47 +262,53 @@ void SpriteLayer::_place(const PlacedSprites::Sprite &p_sprite) {
 	}
 
 	// Without sorting, all sprites are in one row.
-	const int32_t row = is_y_sort_enabled() ? floor_to_int(_get_sort_y(p_sprite, *look)) : 0;
-	int32_t *old_row = sprite_rows.getptr(p_sprite.id);
-	if (!old_row) {
-		sprite_rows.insert(p_sprite.id, row);
-	} else if (*old_row != row) {
-		_set_row_dirty(*old_row);
-		*old_row = row;
+	const int32_t number = is_y_sort_enabled() ? floor_to_int(_get_sort_y(p_sprite, *look)) : 0;
+	SpriteState *state = sprite_states.find(p_sprite.id);
+	if (state && state->row) {
+		_set_row_dirty(*state->row);
+		if (state->row->number == number) {
+			return;
+		}
+		state->row->sprite_count--;
 	} else {
-		_set_row_dirty(row);
-		return;
+		state = &sprite_states.hold(p_sprite.id);
 	}
+	Row &row = rows[number];
+	row.number = number;
+	row.sprite_count++;
+	row.sprites.push_back(p_sprite.id);
 	_set_row_dirty(row);
-	rows[row].sprites.push_back(p_sprite.id);
+	state->row = &row; // It stays at this address until the row is erased, and then it has no sprites.
+	state->place = (uint32_t)(&p_sprite - placed_sprites->get_sprites().ptr());
 }
 
 void SpriteLayer::_take_out(int32_t p_sprite) {
-	const HashMap<int32_t, int32_t>::Iterator E = sprite_rows.find(p_sprite);
-	if (E) {
-		_set_row_dirty(E->value);
-		sprite_rows.remove(E);
+	SpriteState *state = sprite_states.find(p_sprite);
+	if (state && state->row) {
+		_set_row_dirty(*state->row);
+		state->row->sprite_count--;
+		state->row = nullptr;
+		sprite_states.release(p_sprite);
 	}
 }
 
-void SpriteLayer::_set_row_dirty(int32_t p_row) {
-	Row &row = rows[p_row];
-	if (!row.dirty) {
-		row.dirty = true;
-		dirty_rows.push_back(p_row);
+void SpriteLayer::_set_row_dirty(Row &r_row) {
+	if (!r_row.dirty) {
+		r_row.dirty = true;
+		dirty_rows.push_back(&r_row);
 	}
 }
 
-void SpriteLayer::_sort_row(int32_t p_row, Row &r_row) {
+void SpriteLayer::_sort_row(Row &r_row) {
 	row_sprites.clear();
 	for (const int32_t id : r_row.sprites) {
-		const int32_t *current_row = sprite_rows.getptr(id);
-		if (!current_row || *current_row != p_row) {
+		const SpriteState *state = sprite_states.find(id);
+		if (!state || state->row != &r_row) {
 			continue; // It left.
 		}
 		RowSprite row_sprite;
 		row_sprite.id = id;
-		row_sprite.sprite = placed_sprites->find_sprite(id);
+		row_sprite.sprite = _find_sprite(id);
 		ERR_CONTINUE(!row_sprite.sprite);
 		if (is_y_sort_enabled()) {
 			row_sprite.y = _get_sort_y(*row_sprite.sprite, *_find_look(row_sprite.sprite->entry));
@@ -277,17 +326,17 @@ void SpriteLayer::_sort_row(int32_t p_row, Row &r_row) {
 	}
 }
 
-void SpriteLayer::_fill_row(int32_t p_row, Row &r_row) {
+void SpriteLayer::_fill_row(Row &r_row) {
 	r_row.undrawn = false;
 	filled_rows++;
 
 	RenderingServer *rs = RenderingServer::get_singleton();
-	const Vector2 row_position(0, p_row);
+	const Vector2 row_position(0, r_row.number);
 	uint32_t used_items = 0;
 	RID item;
 	Ref<Material> item_material;
 	for (const int32_t id : r_row.sprites) {
-		const PlacedSprites::Sprite &sprite = *placed_sprites->find_sprite(id);
+		const PlacedSprites::Sprite &sprite = *_find_sprite(id);
 		const Look &look = *_find_look(sprite.entry);
 		Drawing drawn;
 		if (!_get_drawing(sprite, look, drawn)) {
@@ -357,30 +406,29 @@ void SpriteLayer::_track_animation(const PlacedSprites::Sprite &p_sprite, const 
 		_untrack_animation(p_sprite.id);
 		return;
 	}
-	uint32_t slot = animated_sprites.size();
-	const uint32_t *old_slot = animated_slots.getptr(p_sprite.id);
-	if (old_slot) {
-		slot = *old_slot;
-	} else {
+	SpriteState *state = sprite_states.find(p_sprite.id);
+	if (!state || state->animated == SpriteState::NOT_ANIMATED) {
+		state = &sprite_states.hold(p_sprite.id);
+		state->animated = animated_sprites.size();
 		AnimatedSprite animated;
 		animated.id = p_sprite.id;
 		animated_sprites.push_back(animated);
-		animated_slots.insert(p_sprite.id, slot);
 	}
-	_update_frame(animated_sprites[slot], p_sprite, *p_look);
+	_update_frame(animated_sprites[state->animated], p_sprite, *p_look);
 }
 
 void SpriteLayer::_untrack_animation(int32_t p_sprite) {
-	const HashMap<int32_t, uint32_t>::Iterator E = animated_slots.find(p_sprite);
-	if (!E) {
+	SpriteState *state = sprite_states.find(p_sprite);
+	if (!state || state->animated == SpriteState::NOT_ANIMATED) {
 		return;
 	}
-	const uint32_t slot = E->value;
-	animated_slots.remove(E);
+	const uint32_t slot = state->animated;
 	animated_sprites.remove_at_unordered(slot);
 	if (slot < animated_sprites.size()) {
-		animated_slots[animated_sprites[slot].id] = slot;
+		sprite_states.find(animated_sprites[slot].id)->animated = slot;
 	}
+	state->animated = SpriteState::NOT_ANIMATED;
+	sprite_states.release(p_sprite);
 }
 
 // Finds the frame for the current time, true if it is another one than before. The same rules as in AnimatedSprite2D: a
@@ -460,13 +508,13 @@ void SpriteLayer::_advance_animations(double p_delta) {
 		if (animation_time < animated.next_time) {
 			continue;
 		}
-		const PlacedSprites::Sprite &sprite = *placed_sprites->find_sprite(animated.id);
+		const PlacedSprites::Sprite &sprite = *_find_sprite(animated.id);
 		if (_update_frame(animated, sprite, *_find_look(sprite.entry))) {
-			const int32_t *row = sprite_rows.getptr(animated.id);
+			Row *row = sprite_states.find(animated.id)->row;
 			if (row && shown) {
 				_set_row_dirty(*row);
 			} else if (row) {
-				rows[*row].undrawn = true;
+				row->undrawn = true;
 				has_undrawn_rows = true;
 			}
 		}
@@ -494,9 +542,9 @@ void SpriteLayer::set_animation_time(double p_value) {
 	_follow();
 	animation_time = p_value;
 	for (AnimatedSprite &animated : animated_sprites) {
-		const PlacedSprites::Sprite &sprite = *placed_sprites->find_sprite(animated.id);
+		const PlacedSprites::Sprite &sprite = *_find_sprite(animated.id);
 		if (_update_frame(animated, sprite, *_find_look(sprite.entry))) {
-			const int32_t *row = sprite_rows.getptr(animated.id);
+			Row *row = sprite_states.find(animated.id)->row;
 			if (row) {
 				_set_row_dirty(*row);
 			}
@@ -591,10 +639,11 @@ real_t SpriteLayer::_get_sort_y(const PlacedSprites::Sprite &p_sprite, const Loo
 
 bool SpriteLayer::_get_drawing(const PlacedSprites::Sprite &p_sprite, const Look &p_look, Drawing &r_drawing) const {
 	if (p_look.animated) {
-		const uint32_t *slot = animated_slots.getptr(p_sprite.id);
+		const SpriteState *state = sprite_states.find(p_sprite.id);
+		const bool tracked = state && state->animated != SpriteState::NOT_ANIMATED;
 		const Clip &clip = _get_clip(p_look, p_sprite.animation);
-		const uint32_t frame = slot ? animated_sprites[*slot].frame : 0;
-		r_drawing.texture = slot && frame < clip.pictures.size() ? clip.pictures[frame].texture : Ref<Texture2D>();
+		const uint32_t frame = tracked ? animated_sprites[state->animated].frame : 0;
+		r_drawing.texture = tracked && frame < clip.pictures.size() ? clip.pictures[frame].texture : Ref<Texture2D>();
 		r_drawing.rect = p_look.entry->get_texture_rect(r_drawing.texture);
 	} else {
 		r_drawing.texture = p_look.texture;
@@ -676,7 +725,8 @@ void SpriteLayer::_update_quadrants() {
 	_follow();
 	for (const PlacedSprites::Sprite &sprite : placed_sprites->get_sprites()) {
 		// Only what is shown and must go, or the other way round.
-		if (_is_quadrant_off(_get_quadrant_at(sprite.position)) == sprite_rows.has(sprite.id)) {
+		const SpriteState *state = sprite_states.find(sprite.id);
+		if (_is_quadrant_off(_get_quadrant_at(sprite.position)) == (state && state->row)) {
 			_place(sprite);
 		}
 	}
@@ -903,15 +953,16 @@ void SpriteLayer::_find_drawn_sprites(const Rect2 &p_rect, bool p_only_position)
 	}
 
 	for (const int32_t number : numbers) {
-		for (const int32_t id : rows[number].sprites) {
+		const Row &row = rows[number];
+		for (const int32_t id : row.sprites) {
 			// A changed row still holds what left it, until it is sorted at the end of the frame.
-			const int32_t *current_row = sprite_rows.getptr(id);
-			if (!current_row || *current_row != number) {
+			const SpriteState *state = sprite_states.find(id);
+			if (!state || state->row != &row) {
 				continue;
 			}
 			RowSprite found;
 			found.id = id;
-			found.sprite = placed_sprites->find_sprite(id);
+			found.sprite = _find_sprite(id);
 			const Look &look = *_find_look(found.sprite->entry);
 			Drawing drawn;
 			if (!_get_drawing(*found.sprite, look, drawn)) {
@@ -1149,8 +1200,8 @@ bool SpriteLayer::get_drawing(int p_sprite, Drawing &r_drawing) {
 
 int SpriteLayer::get_sprite_frame(int p_sprite) {
 	_follow();
-	const uint32_t *slot = animated_slots.getptr(p_sprite);
-	return slot ? animated_sprites[*slot].frame : -1;
+	const SpriteState *state = sprite_states.find(p_sprite);
+	return state && state->animated != SpriteState::NOT_ANIMATED ? animated_sprites[state->animated].frame : -1;
 }
 
 void SpriteLayer::_bind_methods() {
