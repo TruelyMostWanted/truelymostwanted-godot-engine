@@ -53,6 +53,7 @@ class ExportFileTree : public VBoxContainer {
 	Control *height_handle = nullptr;
 	PopupMenu *file_mode_popup = nullptr;
 
+	bool outdated = false; // The files changed while the tree was hidden.
 	int files_height = 0; // Without the editor scale. 0: twelve rows.
 	bool dragging = false;
 	float drag_offset = 0;

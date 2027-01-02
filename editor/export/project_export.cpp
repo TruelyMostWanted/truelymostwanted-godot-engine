@@ -1137,21 +1137,24 @@ void ProjectExportDialog::_export_pck_zip_selected(const String &p_path) {
 	EditorSettings::get_singleton()->set_project_metadata("export_options", "export_debug", export_debug);
 	EditorSettings::get_singleton()->set_project_metadata("export_options", "export_as_patch", export_as_patch);
 
+	ERR_FAIL_COND_MSG(!p_path.ends_with(".zip") && !p_path.ends_with(".pck"), "Path must end with .pck or .zip");
+
+	exporting = true; // A check of the other presets would give the export plugins their options.
 	if (p_path.ends_with(".zip")) {
 		if (export_as_patch) {
 			platform->export_zip_patch(current, export_debug, p_path);
 		} else {
 			platform->export_zip(current, export_debug, p_path);
 		}
-	} else if (p_path.ends_with(".pck")) {
+	} else {
 		if (export_as_patch) {
 			platform->export_pack_patch(current, export_debug, p_path);
 		} else {
 			platform->export_pack(current, export_debug, p_path);
 		}
-	} else {
-		ERR_FAIL_MSG("Path must end with .pck or .zip");
 	}
+	exporting = false;
+	_queue_check(); // The one that was left out meanwhile.
 }
 
 void ProjectExportDialog::_open_export_template_manager() {

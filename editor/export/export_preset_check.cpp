@@ -134,11 +134,23 @@ void ExportPresetCheck::_add_lines(const Ref<EditorExportPreset> &p_preset, cons
 		{ TTR("Camera module enabled, but camera usage description is not set."), "privacy/camera_usage_description" },
 		{ TTR("Invalid additional PList content: ").strip_edges(), "application/additional_plist_content" },
 	};
-	// These lines never stop an export.
+	// These lines never stop an export. A placeholder stands for any text.
 	const String known_hints[] = {
 		TTR("Exporting to Android when using C#/.NET is experimental."),
 		TTR("Exporting to an Apple Embedded platform when using C#/.NET is experimental."),
 		TTR("Warning: Notarization is disabled. The exported project will be blocked by Gatekeeper if it's downloaded from an unknown source."),
+		TTR("Metal renderer require iOS 14+."),
+		TTR("Code signing is disabled. The exported project will not run on Macs with enabled Gatekeeper and Apple Silicon powered Macs."),
+		TTR("Code signing: Using ad-hoc signature. The exported project will be blocked by Gatekeeper"),
+		TTR("Export Debug Symbols is set, but no export template .debugsymbols nor .debugsymbols.zip found for: %s"),
+		TTR("Mismatching custom debug export template executable architecture: found \"%s\", expected \"%s\"."),
+		TTR("Mismatching custom release export template executable architecture: found \"%s\", expected \"%s\"."),
+		TTR("Unable to determine the C# project's TFM, it may be incompatible. The export template only supports '%s'. Make sure the project targets '%s' or consider using gradle builds instead."),
+		TTR("\"Use Gradle Build\" is required for transparent background on Android"),
+		TTR("\"Target SDK\" %d is higher than the default version %d. This may work, but wasn't tested and may be unstable."),
+		TTR("The \"%s\" renderer is designed for Desktop devices, and is not suitable for Android devices."),
+		TTR("\"Min SDK\" should be greater or equal to %d for the \"%s\" renderer."),
+		TTR("The project name does not meet the requirement for the package name format and will be updated to \"%s\". Please explicitly specify the package name if needed."),
 	};
 
 	struct OptionWarning {
@@ -176,7 +188,7 @@ void ExportPresetCheck::_add_lines(const Ref<EditorExportPreset> &p_preset, cons
 			}
 		}
 		for (const String &hint : known_hints) {
-			problem.blocking = problem.blocking && line != hint;
+			problem.blocking = problem.blocking && !line.match(hint.replace("%s", "*").replace("%d", "*"));
 		}
 		if (p_preset->get_properties().has(problem.target)) {
 			problem.action = ExportProblem::ACTION_SHOW_OPTION;

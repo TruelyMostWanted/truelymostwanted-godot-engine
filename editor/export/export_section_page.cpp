@@ -90,6 +90,12 @@ bool ExportSectionPage::_is_filtering() const {
 }
 
 void ExportSectionPage::_update_preset_flags() {
+	if (_is_filtering()) {
+		// A hidden Inspector does not build its list, and `apply_filter()` counts what is in it.
+		platform_section->show();
+		platform_section->set_folded(false);
+		platform_section->get_content()->show(); // The section itself does it later, when it sorts its children.
+	}
 	const bool searching = !options_filter->get_text().is_empty();
 	advanced_options->set_disabled(searching);
 	advanced_options->set_pressed_no_signal(searching || bool(EDITOR_GET("_export_preset_advanced_mode")));

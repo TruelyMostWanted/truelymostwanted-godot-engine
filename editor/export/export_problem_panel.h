@@ -34,6 +34,7 @@
 #include "scene/gui/panel_container.h"
 
 class Button;
+class HBoxContainer;
 class Label;
 class ScrollContainer;
 class VBoxContainer;
@@ -49,7 +50,9 @@ class ExportProblemPanel : public PanelContainer {
 	bool updating_style = false;
 
 	Label *heading = nullptr;
-	Button *fold_button = nullptr; // Stands in for the heading when the panel is compact.
+	HBoxContainer *fold_row = nullptr; // Stands in for the heading when the panel is compact.
+	Button *fold_arrow = nullptr;
+	Button *fold_button = nullptr;
 	ScrollContainer *scroll_area = nullptr;
 	VBoxContainer *rows = nullptr;
 
@@ -57,6 +60,7 @@ class ExportProblemPanel : public PanelContainer {
 	void _update_style();
 	void _update_heading();
 	void _update_height();
+	void _fold_arrow_pressed();
 	void _row_pressed(int p_index);
 
 protected:
