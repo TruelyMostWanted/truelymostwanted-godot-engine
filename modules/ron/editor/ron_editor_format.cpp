@@ -31,6 +31,7 @@
 #include "ron_editor_format.h"
 
 #include "../ron_emitter.h"
+#include "../ron_forms.h"
 #include "../ron_marks.h"
 #include "../ron_parser.h"
 #include "ron_text_edit.h"
@@ -157,6 +158,15 @@ bool RONEditorFormat::patch_rows(const String &p_text, const PackedStringArray &
 	RONParser::parse(r_text, after);
 	r_message = after.message;
 	return after.error == OK;
+}
+
+// As RONDeserializer does it with the value of a text.
+Ref<DataResult> RONEditorFormat::read_values(const Variant &p_values, const Variant &p_type, const Ref<Resource> &p_options) const {
+	const Ref<RONOptions> own_options = p_options;
+	const Ref<RONOptions> options = RONOptions::resolve(own_options);
+	RONForms forms(options, uint32_t(int64_t(options->get_extensions())));
+	forms.expect_whole_value();
+	return DataMapper::get_singleton()->try_from_forms(p_values, p_type, options->get_mapping(), forms);
 }
 
 /////////////////////////////////////////////////////////////////////////////

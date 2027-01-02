@@ -142,6 +142,10 @@ public:
 	// key begins with `$`: so a format wraps a plain map that looks like one of its own values.
 	String get_child_cell_text(const Variant &p_parent, const Variant &p_value) const;
 
+	// C++ only: objects of `p_type` from plain values of the file, by the rules that the Deserializer of the format adds to those of
+	// DataMapper (a choice is an enum). Null: it adds none.
+	virtual Ref<DataResult> read_values(const Variant &p_values, const Variant &p_type, const Ref<Resource> &p_options) const { return Ref<DataResult>(); }
+
 	// C++ only: how many documents `p_text` holds (YAML separates them with `---`). With more than one the Tables dock shows no
 	// table: its edit would write the first one only.
 	virtual int get_document_count(const String &p_text) const { return 1; }

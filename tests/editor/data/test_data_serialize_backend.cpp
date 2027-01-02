@@ -52,6 +52,8 @@ TEST_FORCE_LINK(test_data_serialize_backend)
 #include "editor/data/data_serialize_backend.h"
 #include "editor/data/data_serialize_settings_popup.h"
 #include "editor/data/data_transfer_request.h"
+#include "editor/data/editor_data_format.h"
+#include "editor/data/editor_data_formats.h"
 #include "editor/docks/node_records_dialog.h"
 #include "editor/settings/editor_settings.h"
 #include "scene/2d/node_2d.h"
@@ -118,6 +120,29 @@ static Array _make_items(int p_count) {
 	}
 	return items;
 }
+
+class SerializeBackendTestChoice : public Resource {
+	GDCLASS(SerializeBackendTestChoice, Resource);
+
+	int attack = 0;
+	int64_t hp = 10;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_attack", "value"), &SerializeBackendTestChoice::set_attack);
+		ClassDB::bind_method(D_METHOD("get_attack"), &SerializeBackendTestChoice::get_attack);
+		ClassDB::bind_method(D_METHOD("set_hp", "value"), &SerializeBackendTestChoice::set_hp);
+		ClassDB::bind_method(D_METHOD("get_hp"), &SerializeBackendTestChoice::get_hp);
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "attack", PROPERTY_HINT_ENUM, "Up,Down"), "set_attack", "get_attack");
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "hp"), "set_hp", "get_hp");
+	}
+
+public:
+	void set_attack(int p_value) { attack = p_value; }
+	int get_attack() const { return attack; }
+	void set_hp(int64_t p_value) { hp = p_value; }
+	int64_t get_hp() const { return hp; }
+};
 
 static Ref<Resource> _new_json_options() {
 	return Ref<Resource>(Object::cast_to<Resource>(ClassDB::instantiate("JSONOptions")));
@@ -942,6 +967,30 @@ TEST_CASE("[Editor][DataSerializeBackend] Serialize As writes the bytes of the c
 	memdelete(root);
 	DirAccess::remove_absolute(folder_a);
 	DirAccess::remove_absolute(folder_b);
+}
+
+TEST_CASE("[Editor][DataDeserializeFrom] Only the values that the rules of RON refuse are marked as wrong (#3288)") {
+	const DataSerializeBackend::Format *ron = DataSerializeBackend::find_format("RON");
+	if (!ron) {
+		return; // Without the ron module.
+	}
+	GDREGISTER_CLASS(SerializeBackendTestChoice);
+	const Ref<Resource> options = DataSerializeBackend::create_options(*ron);
+	const Ref<DataResult> plain = DataSerializeBackend::read_plain_text(*ron, "[(attack: Up, hp: 1), (attack: Down, hp: \"no\"), (attack: Left, hp: 2)]", options);
+	REQUIRE(plain.is_valid());
+	REQUIRE(plain->is_ok());
+	Array current;
+	current.set_typed(Variant::OBJECT, "SerializeBackendTestChoice", Variant());
+
+	Vector<DataDeserializeFromDialog::BadValue> bad;
+	HashSet<String> unknown;
+	DataDeserializeFromDialog::collect_bad(plain->get_value(), current, options, bad, unknown, EditorDataFormats::get_singleton()->get_format("RON"));
+	REQUIRE(bad.size() == 2);
+	CHECK(bad[0].record == 1);
+	CHECK(bad[0].variable == "hp");
+	CHECK(bad[1].record == 2);
+	CHECK(bad[1].variable == "attack");
+	CHECK(unknown.is_empty());
 }
 
 TEST_CASE("[Editor][DataDeserializeFrom] A single resource comes back from every format, also below its name; a foreign file is refused (#879)") {

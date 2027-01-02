@@ -33,6 +33,7 @@
 #include "core/templates/hash_set.h"
 #include "editor/data/data_serialize_backend.h"
 #include "editor/data/data_transfer_request.h"
+#include "editor/data/editor_data_format.h"
 #include "scene/gui/dialogs.h"
 
 class Button;
@@ -118,7 +119,8 @@ public:
 	// counted from line `p_from_line`; 0 if there is none.
 	static int find_key_line(const String &p_text, const String &p_key, int p_occurrence, int p_from_line = 1);
 	// The records of a file that do not fit `p_type`; one entry per failing value (`r_unknown`: names not in the class).
-	static void collect_bad(const Array &p_records, const Variant &p_type, const Ref<Resource> &p_options, Vector<BadValue> &r_bad, HashSet<String> &r_unknown);
+	// `p_editor_format` reads them by the rules of its format, null: DataMapper does.
+	static void collect_bad(const Array &p_records, const Variant &p_type, const Ref<Resource> &p_options, Vector<BadValue> &r_bad, HashSet<String> &r_unknown, const Ref<EditorDataFormat> &p_editor_format = Ref<EditorDataFormat>());
 	// The changes of a resource: each mapped property whose value in the file differs from the holder.
 	static Vector<NodeRecords::Change> get_resource_changes(Object *p_holder, Object *p_loaded);
 	// The format memory after a read: only `last_dir` is set (the directory of the file).
@@ -144,6 +146,10 @@ private:
 	void _show_records(const Array &p_records, int p_count, const HashSet<String> &p_unknown, const HashSet<String> &p_bad_cells);
 	void _show_changes(const Object *p_holder, const Object *p_loaded, const LocalVector<PropertyInfo> &p_properties);
 	void _add_warnings(const PackedStringArray &p_warnings);
+	// The format in the registry of the docks; null for one they do not know.
+	Ref<EditorDataFormat> _get_editor_format() const;
+	// The text of a preview cell: the one the docks show for a value of the format (`Up`), else the value itself.
+	String _get_cell_text(const Variant &p_value) const;
 	void _set_blocked(const String &p_message);
 	Ref<Resource> _get_binary_layout(const String &p_path) const;
 	void _file_selected(const String &p_path);
