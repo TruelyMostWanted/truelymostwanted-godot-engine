@@ -637,6 +637,15 @@
 		<member name="data_files/toml/blank_line" type="bool" setter="" getter="" default="true">
 			If [code]true[/code], [TOMLWriter] and [TOMLSerializer] write an empty line before every table header except at the start of the file when a call has no options. Reading ignores empty lines either way. See [member TOMLOptions.blank_line].
 		</member>
+		<member name="data_files/toon/check_counts" type="bool" setter="" getter="" default="true">
+			If [code]true[/code], a number in brackets that does not fit is an error when a TOON text is loaded and the call has no options. If [code]false[/code], it is a warning, and all that is there is loaded. Deserialize From in the Inspector follows this setting, the script editor and the docks always check. See [member TOONOptions.check_counts].
+		</member>
+		<member name="data_files/toon/indent_width" type="int" setter="" getter="" default="2">
+			The spaces of one level that the TOON writers use when a call has no options, [code]1[/code] to [code]8[/code]. Reading takes the width from the file. See [member TOONOptions.indent_width].
+		</member>
+		<member name="data_files/toon/separator" type="int" setter="" getter="" default="0">
+			What the TOON writers put between two values when a call has no options: [code]0[/code] a comma, [code]1[/code] a tab, [code]2[/code] a pipe. When reading, each list names its own. See [member TOONOptions.separator].
+		</member>
 		<member name="data_files/xml/indent" type="int" setter="" getter="" default="0">
 			The indent of one level that the XML writers use when a call has no options: [code]0[/code] a tab, [code]1[/code] two spaces, [code]2[/code] four spaces, [code]3[/code] none (the file is written on one line). See [member XMLOptions.indent].
 		</member>

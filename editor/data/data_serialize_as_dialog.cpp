@@ -93,7 +93,9 @@ Ref<Resource> DataSerializeAsDialog::resolve_options(const DataSerializeBackend:
 Dictionary DataSerializeAsDialog::make_file_memory(bool p_use_defaults, const Ref<Resource> &p_custom, const Dictionary &p_fields, const Ref<Resource> &p_layout, const String &p_saved_as) {
 	Dictionary file = p_fields.duplicate();
 	file["use_project_defaults"] = p_use_defaults;
-	file["options"] = DataTransferMemory::options_to_dict(p_custom); // Also while ticked: unticking brings them back (#810).
+	Dictionary options = DataTransferMemory::options_to_dict(p_custom);
+	options.erase("check_counts"); // No setting of this dialog: Deserialize From takes it from the Project Settings.
+	file["options"] = options; // Also while ticked: unticking brings them back (#810).
 	String layout;
 	if (p_layout.is_valid()) {
 		layout = p_layout->get_path().is_resource_file() ? p_layout->get_path() : p_saved_as;
@@ -415,7 +417,7 @@ void DataSerializeAsDialog::_refresh() {
 	layout_label->set_visible(format.binary);
 	layout_choice->get_parent_control()->set_visible(format.binary);
 	layout_check->set_text(format.binary ? TTR("BinaryLayout") : TTR("DataLayout"));
-	data_check->get_parent_control()->set_visible(!format.typed_bytes); // One file, nothing to choose.
+	data_check->get_parent_control()->set_visible(format.has_layout_file); // Else one file, nothing to choose.
 	_update_plan();
 }
 
