@@ -30,6 +30,9 @@
 
 #include "bson_record.h"
 
+#include "bson_decimal.h"
+
+#include "core/crypto/crypto_core.h"
 #include "core/io/marshalls.h"
 #include "core/math/date_time.h"
 #include "core/variant/array.h"
@@ -40,11 +43,22 @@ enum BSONType : uint8_t {
 	BSON_TYPE_DOCUMENT = 0x03,
 	BSON_TYPE_ARRAY = 0x04,
 	BSON_TYPE_BINARY = 0x05,
+	BSON_TYPE_UNDEFINED = 0x06,
+	BSON_TYPE_ID = 0x07,
 	BSON_TYPE_BOOL = 0x08,
 	BSON_TYPE_DATE = 0x09,
 	BSON_TYPE_NULL = 0x0A,
+	BSON_TYPE_EXPRESSION = 0x0B,
+	BSON_TYPE_POINTER = 0x0C,
+	BSON_TYPE_CODE = 0x0D,
+	BSON_TYPE_SYMBOL = 0x0E,
+	BSON_TYPE_CODE_WITH_SCOPE = 0x0F,
 	BSON_TYPE_INT32 = 0x10,
+	BSON_TYPE_TIMESTAMP = 0x11,
 	BSON_TYPE_INT64 = 0x12,
+	BSON_TYPE_DECIMAL = 0x13,
+	BSON_TYPE_MAX_KEY = 0x7F,
+	BSON_TYPE_MIN_KEY = 0xFF,
 };
 
 // Where a value stands, from the inside out. Its text is only made for an error or a warning.
@@ -100,6 +114,130 @@ PackedStringArray BSONRecord::Report::get_warnings() const {
 		warnings.push_back(vformat("%d more", double_field_count - double_fields.size()));
 	}
 	return warnings;
+}
+
+// ---- Marks ----
+
+// A type Godot does not have is a Dictionary with one of these keys, named as in MongoDB Extended JSON 2. `$document` is ours:
+// it holds a plain record that has one of these keys as a field.
+struct BSONMark {
+	const char *name;
+	uint8_t type;
+	const char *needs;
+};
+
+static constexpr BSONMark BSON_MARKS[] = {
+	{ "$oid", BSON_TYPE_ID, "a text with 24 hexadecimal digits" },
+	{ "$numberDecimal", BSON_TYPE_DECIMAL, "a number as text, with at most 34 digits" },
+	{ "$timestamp", BSON_TYPE_TIMESTAMP, "a Dictionary with \"t\" and \"i\", whole numbers from 0 to 4294967295" },
+	{ "$regularExpression", BSON_TYPE_EXPRESSION, "a Dictionary with the texts \"pattern\" and \"options\"" },
+	{ "$binary", BSON_TYPE_BINARY, "a Dictionary with \"base64\" and \"subType\", a text with two hexadecimal digits" },
+	{ "$date", BSON_TYPE_DATE, "a Dictionary with \"$numberLong\", a whole number as text" },
+	{ "$code", BSON_TYPE_CODE, "a text, and a \"$scope\" has to be a record" },
+	{ "$symbol", BSON_TYPE_SYMBOL, "a text" },
+	{ "$dbPointer", BSON_TYPE_POINTER, "a Dictionary with the text \"$ref\" and an ObjectId \"$id\"" },
+	{ "$undefined", BSON_TYPE_UNDEFINED, "true" },
+	{ "$minKey", BSON_TYPE_MIN_KEY, "the number 1" },
+	{ "$maxKey", BSON_TYPE_MAX_KEY, "the number 1" },
+	{ "$document", BSON_TYPE_DOCUMENT, "a record" },
+};
+
+static const BSONMark *_bson_find_mark(const Dictionary &p_fields) {
+	for (const KeyValue<Variant, Variant> &entry : p_fields) {
+		if (entry.key.get_type() != Variant::STRING && entry.key.get_type() != Variant::STRING_NAME) {
+			continue;
+		}
+		const String name = entry.key;
+		if (!name.begins_with("$")) {
+			continue;
+		}
+		for (const BSONMark &mark : BSON_MARKS) {
+			if (name == mark.name) {
+				return &mark;
+			}
+		}
+	}
+	return nullptr;
+}
+
+static bool _bson_is_wrapped(const Dictionary &p_fields) {
+	const Variant *record = p_fields.size() == 1 ? p_fields.getptr("$document") : nullptr;
+	return record != nullptr && record->get_type() == Variant::DICTIONARY;
+}
+
+bool BSONRecord::is_mark(const Dictionary &p_fields) {
+	return !_bson_is_wrapped(p_fields) && _bson_find_mark(p_fields) != nullptr;
+}
+
+static Dictionary _bson_make_mark(const char *p_name, const Variant &p_value) {
+	Dictionary mark;
+	mark[p_name] = p_value;
+	return mark;
+}
+
+static Dictionary _bson_make_pair(const char *p_first, const Variant &p_first_value, const char *p_second, const Variant &p_second_value) {
+	Dictionary pair;
+	pair[p_first] = p_first_value;
+	pair[p_second] = p_second_value;
+	return pair;
+}
+
+static Dictionary _bson_make_id(const uint8_t *p_bytes) {
+	return _bson_make_mark("$oid", String::hex_encode_buffer(p_bytes, 12));
+}
+
+static bool _bson_get_text(const Dictionary &p_parts, const char *p_name, String &r_text) {
+	const Variant *value = p_parts.getptr(p_name);
+	if (value == nullptr || (value->get_type() != Variant::STRING && value->get_type() != Variant::STRING_NAME)) {
+		return false;
+	}
+	r_text = *value;
+	return true;
+}
+
+// Exactly `p_count` bytes from hexadecimal digits.
+static bool _bson_get_hex(const Dictionary &p_parts, const char *p_name, int p_count, uint8_t *r_bytes) {
+	String text;
+	if (!_bson_get_text(p_parts, p_name, text) || text.length() != p_count * 2) {
+		return false;
+	}
+	for (int i = 0; i < text.length(); i++) {
+		if (!is_hex_digit(text[i])) { // `String::hex_decode()` prints.
+			return false;
+		}
+	}
+	memcpy(r_bytes, text.hex_decode().ptr(), p_count);
+	return true;
+}
+
+static bool _bson_get_uint32(const Dictionary &p_parts, const char *p_name, uint32_t &r_number) {
+	const Variant *value = p_parts.getptr(p_name);
+	if (value == nullptr || value->get_type() != Variant::INT || int64_t(*value) < 0 || int64_t(*value) > int64_t(UINT32_MAX)) {
+		return false;
+	}
+	r_number = uint32_t(int64_t(*value));
+	return true;
+}
+
+// `String::to_int()` prints when the number is too large.
+static bool _bson_get_int64(const Dictionary &p_parts, const char *p_name, int64_t &r_number) {
+	String text;
+	if (!_bson_get_text(p_parts, p_name, text)) {
+		return false;
+	}
+	const bool negative = text.begins_with("-");
+	const int start = negative ? 1 : 0;
+	const uint64_t limit = uint64_t(INT64_MAX) + start;
+	uint64_t number = 0;
+	for (int i = start; i < text.length(); i++) {
+		const uint64_t digit = uint64_t(text[i]) - '0';
+		if (digit > 9 || number > (limit - digit) / 10) {
+			return false;
+		}
+		number = number * 10 + digit;
+	}
+	r_number = int64_t(negative ? uint64_t(0) - number : number);
+	return text.length() > start;
 }
 
 // ---- Text ----
@@ -188,6 +326,7 @@ struct BSONInput {
 
 	Error read_size(int64_t p_position, int64_t p_end, const BSONPlace *p_place, int64_t &r_size);
 	Error read_document(int64_t p_position, int64_t p_end, int p_depth, const BSONPlace *p_place, bool p_is_array, Variant &r_value, int64_t &r_next);
+	Error read_name(int64_t p_position, int64_t p_end, const BSONPlace *p_place, const char *p_what, String *r_name, int64_t &r_next);
 	Error read_text(int64_t p_position, int64_t p_end, const BSONPlace *p_place, String &r_text, int64_t &r_next);
 	Error read_value(uint8_t p_type, int64_t p_position, int64_t p_end, int p_depth, const BSONPlace *p_place, Variant &r_value, int64_t &r_next);
 };
@@ -206,6 +345,28 @@ Error BSONInput::read_size(int64_t p_position, int64_t p_end, const BSONPlace *p
 		return fail(p_place, p_position, vformat("The record claims %d bytes, %d are left.", size, left));
 	}
 	r_size = size;
+	return OK;
+}
+
+// A text without a length, up to its zero byte. `r_name` may be null, then it is only checked.
+Error BSONInput::read_name(int64_t p_position, int64_t p_end, const BSONPlace *p_place, const char *p_what, String *r_name, int64_t &r_next) {
+	const void *name_end = memchr(bytes + p_position, 0, p_end - p_position);
+	if (name_end == nullptr) {
+		return fail(p_place, p_position, vformat("The %s has no end.", p_what));
+	}
+	const int64_t size = static_cast<const uint8_t *>(name_end) - (bytes + p_position);
+	int64_t characters = 0;
+	const int64_t bad = _bson_check_utf8(bytes + p_position, size, characters);
+	if (bad >= 0) {
+		return fail(p_place, p_position + bad, vformat("The %s is not valid UTF-8.", p_what));
+	}
+	if (r_name != nullptr) {
+		const Error err = _bson_decode_utf8(bytes + p_position, size, characters, *r_name);
+		if (err != OK) {
+			return fail(p_place, p_position, vformat("Not enough memory for the %s.", p_what), err);
+		}
+	}
+	r_next = p_position + size + 1;
 	return OK;
 }
 
@@ -231,24 +392,11 @@ Error BSONInput::read_document(int64_t p_position, int64_t p_end, int p_depth, c
 		if (type == 0) {
 			return fail(p_place, type_position, "The record ends before its length says.");
 		}
-		const void *name_end = memchr(bytes + position, 0, end - position);
-		if (name_end == nullptr) {
-			return fail(p_place, position, "The name of a field has no end.");
+		String name; // The names in an array are numbers, its order counts.
+		err = read_name(position, end, p_place, "name of a field", p_is_array ? nullptr : &name, position);
+		if (err != OK) {
+			return err;
 		}
-		const int64_t name_size = static_cast<const uint8_t *>(name_end) - (bytes + position);
-		int64_t characters = 0;
-		const int64_t bad = _bson_check_utf8(bytes + position, name_size, characters);
-		if (bad >= 0) {
-			return fail(p_place, position + bad, "The name of a field is not valid UTF-8.");
-		}
-		String name;
-		if (!p_is_array) { // The names in an array are numbers, its order counts.
-			err = _bson_decode_utf8(bytes + position, name_size, characters, name);
-			if (err != OK) {
-				return fail(p_place, position, "Not enough memory for the name of a field.", err);
-			}
-		}
-		position += name_size + 1;
 
 		const BSONPlace place = { p_place, p_is_array ? nullptr : &name, elements.size() };
 		Variant value;
@@ -269,7 +417,13 @@ Error BSONInput::read_document(int64_t p_position, int64_t p_end, int p_depth, c
 			report.double_field_count++;
 		}
 	}
-	r_value = p_is_array ? Variant(elements) : Variant(fields);
+	if (p_is_array) {
+		r_value = elements;
+	} else if (_bson_find_mark(fields) != nullptr) {
+		r_value = _bson_make_mark("$document", fields); // A plain record that would be taken for a mark.
+	} else {
+		r_value = fields;
+	}
 	r_next = end + 1;
 	return OK;
 }
@@ -316,7 +470,17 @@ Error BSONInput::read_value(uint8_t p_type, int64_t p_position, int64_t p_end, i
 		case BSON_TYPE_DOUBLE:
 		case BSON_TYPE_DATE:
 		case BSON_TYPE_INT64:
+		case BSON_TYPE_TIMESTAMP:
 			needed = 8;
+			break;
+		case BSON_TYPE_ID:
+			needed = 12;
+			break;
+		case BSON_TYPE_DECIMAL:
+			needed = 16;
+			break;
+		case BSON_TYPE_CODE_WITH_SCOPE:
+			needed = 4;
 			break;
 		case BSON_TYPE_BINARY:
 			needed = 5;
@@ -353,8 +517,19 @@ Error BSONInput::read_value(uint8_t p_type, int64_t p_position, int64_t p_end, i
 			if (size < 0 || size > left - needed) {
 				return fail(p_place, p_position, vformat("The raw bytes claim %d bytes, %d are left.", size, left - needed));
 			}
+			r_next = p_position + needed + size;
 			if (from[4] != 0) {
-				return fail(p_place, p_position + 4, vformat("Raw bytes of the kind 0x%02x are not supported.", from[4]), ERR_UNAVAILABLE);
+				// The old kind 2 holds its length a second time.
+				const int inner = from[4] == 2 ? 4 : 0;
+				if (size < inner || (inner > 0 && get_length(p_position + needed) != size - inner)) {
+					return fail(p_place, p_position + needed, "The second length of the raw bytes is wrong.");
+				}
+				if (size > INT32_MAX / 2) {
+					return fail(p_place, p_position, "The raw bytes are too large to become a text.", ERR_OUT_OF_MEMORY);
+				}
+				const String text = CryptoCore::b64_encode_str(from + needed + inner, size - inner);
+				r_value = _bson_make_mark("$binary", _bson_make_pair("base64", text, "subType", String::hex_encode_buffer(from + 4, 1)));
+				return OK;
 			}
 			PackedByteArray data;
 			const Error err = data.resize_uninitialized(size);
@@ -365,7 +540,6 @@ Error BSONInput::read_value(uint8_t p_type, int64_t p_position, int64_t p_end, i
 				memcpy(data.ptrw(), from + needed, size);
 			}
 			r_value = data;
-			r_next = p_position + needed + size;
 			return OK;
 		}
 		case BSON_TYPE_BOOL:
@@ -377,7 +551,8 @@ Error BSONInput::read_value(uint8_t p_type, int64_t p_position, int64_t p_end, i
 		case BSON_TYPE_DATE: {
 			const int64_t milliseconds = int64_t(decode_uint64(from));
 			if (milliseconds < DateTime::MIN_UNIX_MICROSECONDS / 1000 || milliseconds > DateTime::MAX_UNIX_MICROSECONDS / 1000) {
-				return fail(p_place, p_position, "A date outside of the years 1 to 9999 is not supported.", ERR_UNAVAILABLE);
+				r_value = _bson_make_mark("$date", _bson_make_mark("$numberLong", itos(milliseconds)));
+				return OK;
 			}
 			r_value = DateTime::from_unix_microseconds(milliseconds * 1000);
 			return OK;
@@ -391,6 +566,72 @@ Error BSONInput::read_value(uint8_t p_type, int64_t p_position, int64_t p_end, i
 		case BSON_TYPE_INT64:
 			r_value = int64_t(decode_uint64(from));
 			return OK;
+		case BSON_TYPE_ID:
+			r_value = _bson_make_id(from);
+			return OK;
+		case BSON_TYPE_DECIMAL:
+			r_value = _bson_make_mark("$numberDecimal", BSONDecimal::to_text(decode_uint64(from + 8), decode_uint64(from)));
+			return OK;
+		case BSON_TYPE_TIMESTAMP:
+			r_value = _bson_make_mark("$timestamp", _bson_make_pair("t", int64_t(decode_uint32(from + 4)), "i", int64_t(decode_uint32(from))));
+			return OK;
+		case BSON_TYPE_UNDEFINED:
+			r_value = _bson_make_mark("$undefined", true);
+			return OK;
+		case BSON_TYPE_MIN_KEY:
+		case BSON_TYPE_MAX_KEY:
+			r_value = _bson_make_mark(p_type == BSON_TYPE_MIN_KEY ? "$minKey" : "$maxKey", 1);
+			return OK;
+		case BSON_TYPE_CODE:
+		case BSON_TYPE_SYMBOL: {
+			String text;
+			const Error err = read_text(p_position, p_end, p_place, text, r_next);
+			r_value = _bson_make_mark(p_type == BSON_TYPE_CODE ? "$code" : "$symbol", text);
+			return err;
+		}
+		case BSON_TYPE_EXPRESSION: {
+			String pattern;
+			String options;
+			Error err = read_name(p_position, p_end, p_place, "regular expression", &pattern, r_next);
+			if (err == OK) {
+				err = read_name(r_next, p_end, p_place, "list of options", &options, r_next);
+			}
+			r_value = _bson_make_mark("$regularExpression", _bson_make_pair("pattern", pattern, "options", options));
+			return err;
+		}
+		case BSON_TYPE_POINTER: {
+			String text;
+			const Error err = read_text(p_position, p_end, p_place, text, r_next);
+			if (err != OK) {
+				return err;
+			}
+			if (p_end - r_next < 12) {
+				return fail(p_place, r_next, vformat("An ObjectId needs 12 bytes, %d are left.", p_end - r_next));
+			}
+			r_value = _bson_make_mark("$dbPointer", _bson_make_pair("$ref", text, "$id", _bson_make_id(bytes + r_next)));
+			r_next += 12;
+			return OK;
+		}
+		case BSON_TYPE_CODE_WITH_SCOPE: {
+			const int64_t size = get_length(p_position);
+			if (size < needed || size > left) {
+				return fail(p_place, p_position, vformat("The code claims %d bytes, %d are left.", size, left));
+			}
+			String text;
+			Error err = read_text(r_next, p_position + size, p_place, text, r_next);
+			if (err != OK) {
+				return err;
+			}
+			const String scope_name = "$scope";
+			const BSONPlace scope_place = { p_place, &scope_name, 0 };
+			Variant scope;
+			err = read_document(r_next, p_position + size, p_depth + 1, &scope_place, false, scope, r_next);
+			if (err == OK && r_next != p_position + size) {
+				return fail(p_place, r_next, "The code ends before its length says.");
+			}
+			r_value = _bson_make_pair("$code", text, "$scope", scope);
+			return err;
+		}
 		default:
 			return fail(p_place, p_position, vformat("The type 0x%02x is not known.", p_type));
 	}
@@ -426,6 +667,9 @@ struct BSONOutput {
 	Error add(int64_t p_count, const BSONPlace *p_place, uint8_t *&r_to);
 	Error write_characters(const String &p_text, bool p_with_length, const BSONPlace *p_place);
 	Error write_head(uint8_t p_type, const String &p_name, const BSONPlace *p_place);
+	Error write_bytes(uint8_t p_type, const String &p_name, const uint8_t *p_bytes, int p_count, const BSONPlace *p_place);
+	Error write_binary(const PackedByteArray &p_data, uint8_t p_kind, const String &p_name, const BSONPlace *p_place);
+	Error write_mark(const Dictionary &p_mark, const String &p_name, int p_depth, const BSONPlace *p_place);
 	Error write_value(const Variant &p_value, const String &p_name, int p_depth, const BSONPlace *p_place);
 	Error write_fields(const Dictionary &p_fields, int p_depth, const BSONPlace *p_place);
 	Error write_elements(const Array &p_elements, int p_depth, const BSONPlace *p_place);
@@ -492,6 +736,174 @@ Error BSONOutput::write_head(uint8_t p_type, const String &p_name, const BSONPla
 	return write_characters(p_name, false, p_place);
 }
 
+// A value of a fixed size.
+Error BSONOutput::write_bytes(uint8_t p_type, const String &p_name, const uint8_t *p_bytes, int p_count, const BSONPlace *p_place) {
+	Error err = write_head(p_type, p_name, p_place);
+	uint8_t *to = nullptr;
+	if (err == OK) {
+		err = add(p_count, p_place, to);
+	}
+	if (err == OK && p_count > 0) {
+		memcpy(to, p_bytes, p_count);
+	}
+	return err;
+}
+
+Error BSONOutput::write_binary(const PackedByteArray &p_data, uint8_t p_kind, const String &p_name, const BSONPlace *p_place) {
+	Error err = write_head(BSON_TYPE_BINARY, p_name, p_place);
+	if (err != OK) {
+		return err;
+	}
+	const int inner = p_kind == 2 ? 4 : 0; // The old kind 2 holds its length a second time.
+	uint8_t *to = nullptr;
+	err = add(5 + inner + int64_t(p_data.size()), p_place, to);
+	if (err != OK) {
+		return err;
+	}
+	to += encode_uint32(p_data.size() + inner, to);
+	*to++ = p_kind;
+	if (inner > 0) {
+		to += encode_uint32(p_data.size(), to);
+	}
+	if (!p_data.is_empty()) {
+		memcpy(to, p_data.ptr(), p_data.size());
+	}
+	return OK;
+}
+
+Error BSONOutput::write_mark(const Dictionary &p_mark, const String &p_name, int p_depth, const BSONPlace *p_place) {
+	const BSONMark &mark = *_bson_find_mark(p_mark);
+	const Variant &value = p_mark[mark.name];
+	const Dictionary parts = value.get_type() == Variant::DICTIONARY ? Dictionary(value) : Dictionary();
+	const Variant *scope = mark.type == BSON_TYPE_CODE ? p_mark.getptr("$scope") : nullptr;
+	String text;
+	uint8_t data[16] = {};
+	if (p_mark.size() == (scope != nullptr ? 2 : 1)) {
+		switch (mark.type) {
+			case BSON_TYPE_ID:
+				if (_bson_get_hex(p_mark, mark.name, 12, data)) {
+					return write_bytes(mark.type, p_name, data, 12, p_place);
+				}
+				break;
+			case BSON_TYPE_DECIMAL: {
+				uint64_t high = 0;
+				uint64_t low = 0;
+				if (_bson_get_text(p_mark, mark.name, text) && BSONDecimal::from_text(text, high, low)) {
+					encode_uint64(low, data);
+					encode_uint64(high, data + 8);
+					return write_bytes(mark.type, p_name, data, 16, p_place);
+				}
+			} break;
+			case BSON_TYPE_TIMESTAMP: {
+				uint32_t seconds = 0;
+				uint32_t increment = 0;
+				if (parts.size() == 2 && _bson_get_uint32(parts, "t", seconds) && _bson_get_uint32(parts, "i", increment)) {
+					encode_uint32(increment, data);
+					encode_uint32(seconds, data + 4);
+					return write_bytes(mark.type, p_name, data, 8, p_place);
+				}
+			} break;
+			case BSON_TYPE_DATE: {
+				int64_t milliseconds = 0;
+				if (parts.size() == 1 && _bson_get_int64(parts, "$numberLong", milliseconds)) {
+					encode_uint64(uint64_t(milliseconds), data);
+					return write_bytes(mark.type, p_name, data, 8, p_place);
+				}
+			} break;
+			case BSON_TYPE_UNDEFINED:
+				if (value.get_type() == Variant::BOOL && bool(value)) {
+					return write_bytes(mark.type, p_name, nullptr, 0, p_place);
+				}
+				break;
+			case BSON_TYPE_MIN_KEY:
+			case BSON_TYPE_MAX_KEY:
+				if (value.get_type() == Variant::INT && int64_t(value) == 1) {
+					return write_bytes(mark.type, p_name, nullptr, 0, p_place);
+				}
+				break;
+			case BSON_TYPE_BINARY: {
+				uint8_t kind = 0;
+				if (parts.size() != 2 || !_bson_get_text(parts, "base64", text) || !_bson_get_hex(parts, "subType", 1, &kind)) {
+					break;
+				}
+				PackedByteArray base64;
+				base64.resize_uninitialized(text.length());
+				for (int i = 0; i < text.length(); i++) {
+					base64.write[i] = text[i] < 0x80 ? uint8_t(text[i]) : 0; // A 0 is refused below. `String::utf8()` may print.
+				}
+				PackedByteArray content;
+				content.resize_uninitialized(text.length());
+				size_t length = 0;
+				if (CryptoCore::b64_decode(content.ptrw(), content.size(), &length, base64.ptr(), base64.size()) == OK) {
+					content.resize_uninitialized(length);
+					return write_binary(content, kind, p_name, p_place);
+				}
+			} break;
+			case BSON_TYPE_EXPRESSION: {
+				String options;
+				if (parts.size() != 2 || !_bson_get_text(parts, "pattern", text) || !_bson_get_text(parts, "options", options)) {
+					break;
+				}
+				Error err = write_head(mark.type, p_name, p_place);
+				if (err == OK) {
+					err = write_characters(text, false, p_place);
+				}
+				return err == OK ? write_characters(options, false, p_place) : err;
+			}
+			case BSON_TYPE_POINTER: {
+				const Variant *id = parts.getptr("$id");
+				if (parts.size() != 2 || !_bson_get_text(parts, "$ref", text) || id == nullptr || id->get_type() != Variant::DICTIONARY) {
+					break;
+				}
+				const Dictionary id_mark = *id;
+				if (id_mark.size() != 1 || !_bson_get_hex(id_mark, "$oid", 12, data)) {
+					break;
+				}
+				Error err = write_head(mark.type, p_name, p_place);
+				if (err == OK) {
+					err = write_characters(text, true, p_place);
+				}
+				uint8_t *to = nullptr;
+				if (err == OK) {
+					err = add(12, p_place, to);
+				}
+				if (err == OK) {
+					memcpy(to, data, 12);
+				}
+				return err;
+			}
+			case BSON_TYPE_CODE:
+			case BSON_TYPE_SYMBOL: {
+				if (!_bson_get_text(p_mark, mark.name, text) || (scope != nullptr && scope->get_type() != Variant::DICTIONARY)) {
+					break;
+				}
+				Error err = write_head(scope != nullptr ? uint8_t(BSON_TYPE_CODE_WITH_SCOPE) : mark.type, p_name, p_place);
+				if (err != OK || scope == nullptr) {
+					return err == OK ? write_characters(text, true, p_place) : err;
+				}
+				const uint32_t start = bytes.size();
+				uint8_t *to = nullptr;
+				err = add(4, p_place, to);
+				if (err == OK) {
+					err = write_characters(text, true, p_place);
+				}
+				if (err == OK) {
+					const String scope_name = "$scope";
+					const BSONPlace scope_place = { p_place, &scope_name, 0 };
+					err = write_document(*scope, p_depth + 1, &scope_place);
+				}
+				if (err == OK) {
+					encode_uint32(bytes.size() - start, bytes.ptr() + start);
+				}
+				return err;
+			}
+			default:
+				break;
+		}
+	}
+	return fail(p_place, vformat("The mark \"%s\" needs %s, and no other key. A plain record with this field stands in \"$document\".", mark.name, mark.needs));
+}
+
 Error BSONOutput::write_value(const Variant &p_value, const String &p_name, int p_depth, const BSONPlace *p_place) {
 	uint8_t type = BSON_TYPE_NULL;
 	int64_t size = 0; // Of a value without a length of its own.
@@ -523,9 +935,11 @@ Error BSONOutput::write_value(const Variant &p_value, const String &p_name, int 
 			type = BSON_TYPE_TEXT;
 			break;
 		case Variant::PACKED_BYTE_ARRAY:
-			type = BSON_TYPE_BINARY;
-			break;
+			return write_binary(p_value, 0, p_name, p_place);
 		case Variant::DICTIONARY:
+			if (BSONRecord::is_mark(p_value)) {
+				return write_mark(p_value, p_name, p_depth, p_place);
+			}
 			type = BSON_TYPE_DOCUMENT;
 			break;
 		case Variant::ARRAY:
@@ -543,11 +957,6 @@ Error BSONOutput::write_value(const Variant &p_value, const String &p_name, int 
 	}
 	if (type == BSON_TYPE_DOCUMENT || type == BSON_TYPE_ARRAY) {
 		return write_document(p_value, p_depth + 1, p_place);
-	}
-	PackedByteArray data;
-	if (type == BSON_TYPE_BINARY) {
-		data = p_value;
-		size = 5 + int64_t(data.size());
 	}
 	uint8_t *to = nullptr;
 	err = add(size, p_place, to);
@@ -572,13 +981,6 @@ Error BSONOutput::write_value(const Variant &p_value, const String &p_name, int 
 			const int64_t milliseconds = microseconds / 1000 - (microseconds % 1000 < 0 ? 1 : 0); // Cut, also before 1970.
 			encode_uint64(uint64_t(milliseconds), to);
 		} break;
-		case BSON_TYPE_BINARY:
-			to += encode_uint32(data.size(), to);
-			*to++ = 0; // Ordinary bytes.
-			if (!data.is_empty()) {
-				memcpy(to, data.ptr(), data.size());
-			}
-			break;
 		default:
 			break;
 	}
@@ -625,7 +1027,15 @@ Error BSONOutput::write_document(const Variant &p_value, int p_depth, const BSON
 	if (err != OK) {
 		return err;
 	}
-	err = p_value.get_type() == Variant::ARRAY ? write_elements(p_value, p_depth, p_place) : write_fields(p_value, p_depth, p_place);
+	if (p_value.get_type() == Variant::ARRAY) {
+		err = write_elements(p_value, p_depth, p_place);
+	} else if (_bson_is_wrapped(p_value)) {
+		err = write_fields(Dictionary(p_value)["$document"], p_depth, p_place); // Its marks are ordinary fields.
+	} else if (BSONRecord::is_mark(p_value)) {
+		err = fail(p_place, vformat("A record is needed here, not the mark \"%s\". A plain record with this field stands in \"$document\".", _bson_find_mark(p_value)->name));
+	} else {
+		err = write_fields(p_value, p_depth, p_place);
+	}
 	if (err != OK) {
 		return err;
 	}

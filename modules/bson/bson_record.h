@@ -68,4 +68,8 @@ Error read(const uint8_t *p_bytes, int64_t p_available, Report &r_report, Dictio
 // `p_record` holds plain values as the DataMapper gives them, with dates and bytes. `r_bytes` holds this record alone.
 Error write(const Dictionary &p_record, Report &r_report, LocalVector<uint8_t> &r_bytes);
 
+// Whether the Dictionary stands for a type Godot does not have, such as `{"$oid": "..."}`, also when its content is wrong: it is
+// a value, no record. False for `{"$document": {...}}`, a plain record that has one of these keys.
+bool is_mark(const Dictionary &p_fields);
+
 } // namespace BSONRecord

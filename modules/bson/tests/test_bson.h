@@ -190,4 +190,145 @@ TEST_CASE("[BSON] Depth, NUL while saving, and a field that stands twice (#3265)
 	CHECK(report.get_warnings()[0] == "record 1, byte 11, field \"a\" stands twice, the last one counts");
 }
 
+// One record with every type Godot does not have, written by hand from the standard. Then plain records that only look like one.
+static const char *MARKS_HEX =
+		"68010000" // The size of the record.
+		"075f69640065a1f0c2e4b0a1b2c3d4e5f6" // _id
+		"137072696365006e000000000000000000000000003c30" // price
+		"117374616d70000200000000f15365" // stamp
+		"0b66696c746572005e61006900" // filter
+		"05757569640002000000040102" // uuid
+		"056f6c64000600000002020000000102" // old
+		"096661720001c085ef0ca5ffff" // far
+		"0d636f6465000400000066282900" // code
+		"0f73636f706564001e00000004000000672829001200000010246d61784b6579000100000000" // scoped
+		"0e73796d626f6c00020000007300" // symbol
+		"0c706f696e7465720002000000630065a1f0c2e4b0a1b2c3d4e5f6" // pointer
+		"06676f6e6500" // gone
+		"ff6d696e00" // min
+		"7f6d617800" // max
+		"03706c61696e002800000002246f696400190000003635613166306332653462306131623263336434653566360000" // plain
+		"037772617070657200140000001024646f63756d656e74000500000000" // wrapper
+		"037265660022000000022472656600020000006300072469640065a1f0c2e4b0a1b2c3d4e5f600" // ref
+		"037175657279000e00000010246774000500000000" // query
+		"00";
+
+static Dictionary _make_mark(const String &p_name, const Variant &p_value) {
+	Dictionary mark;
+	mark[p_name] = p_value;
+	return mark;
+}
+
+static Dictionary _make_pair(const String &p_first, const Variant &p_first_value, const String &p_second, const Variant &p_second_value) {
+	Dictionary pair = _make_mark(p_first, p_first_value);
+	pair[p_second] = p_second_value;
+	return pair;
+}
+
+TEST_CASE("[BSON] The types Godot does not have go through a Dictionary and back, a plain record stays one (#3266)") {
+	ErrorDetector errors;
+	const String id_text = "65a1f0c2e4b0a1b2c3d4e5f6";
+	const Dictionary id = _make_mark("$oid", id_text);
+	Dictionary record;
+	record["_id"] = id;
+	record["price"] = _make_mark("$numberDecimal", "1.10");
+	record["stamp"] = _make_mark("$timestamp", _make_pair("t", 1700000000, "i", 2));
+	record["filter"] = _make_mark("$regularExpression", _make_pair("pattern", "^a", "options", "i"));
+	record["uuid"] = _make_mark("$binary", _make_pair("base64", "AQI=", "subType", "04"));
+	record["old"] = _make_mark("$binary", _make_pair("base64", "AQI=", "subType", "02"));
+	record["far"] = _make_mark("$date", _make_mark("$numberLong", "-99999999999999"));
+	record["code"] = _make_mark("$code", "f()");
+	record["scoped"] = _make_pair("$code", "g()", "$scope", _make_mark("$document", _make_mark("$maxKey", 1)));
+	record["symbol"] = _make_mark("$symbol", "s");
+	record["pointer"] = _make_mark("$dbPointer", _make_pair("$ref", "c", "$id", id));
+	record["gone"] = _make_mark("$undefined", true);
+	record["min"] = _make_mark("$minKey", 1);
+	record["max"] = _make_mark("$maxKey", 1);
+	record["plain"] = _make_mark("$document", id);
+	record["wrapper"] = _make_mark("$document", _make_mark("$document", 5));
+	record["ref"] = _make_pair("$ref", "c", "$id", id);
+	record["query"] = _make_mark("$gt", 5);
+
+	const PackedByteArray expected = _to_bytes(MARKS_HEX);
+	BSONRecord::Report report;
+	Dictionary back;
+	int64_t size = 0;
+	REQUIRE(BSONRecord::read(expected.ptr(), expected.size(), report, back, size) == OK);
+	CHECK(back.size() == record.size());
+	for (const Variant &key : record.get_key_list()) {
+		CAPTURE(String(key));
+		CHECK(back[key] == record[key]);
+	}
+	LocalVector<uint8_t> bytes;
+	REQUIRE(BSONRecord::write(back, report, bytes) == OK);
+	CHECK(String::hex_encode_buffer(bytes.ptr(), bytes.size()) == String::hex_encode_buffer(expected.ptr(), expected.size()));
+	for (int i = 0; i < expected.size(); i++) {
+		CHECK(BSONRecord::read(expected.ptr(), i, report, back, size) == ERR_FILE_CORRUPT);
+		for (const uint8_t byte : { 0x00, 0x01, 0x7F, 0x80, 0xFF }) {
+			PackedByteArray changed = expected;
+			changed.set(i, byte);
+			BSONRecord::read(changed.ptr(), changed.size(), report, back, size);
+		}
+	}
+
+	// Almost right: an error with the place, never a plain record.
+	const Dictionary wrong[] = {
+		_make_mark("$oid", "65a1"),
+		_make_mark("$oid", "+5a1f0c2e4b0a1b2c3d4e5f6"),
+		_make_mark("$oid", 5),
+		_make_pair("$oid", id_text, "hp", 3),
+		_make_mark("$numberDecimal", "1,10"),
+		_make_mark("$numberDecimal", "12345678901234567890123456789012345"), // 35 digits.
+		_make_mark("$timestamp", _make_pair("t", -1, "i", 2)),
+		_make_mark("$timestamp", _make_mark("t", 1)),
+		_make_mark("$regularExpression", _make_mark("pattern", "^a")),
+		_make_mark("$binary", _make_pair("base64", "A", "subType", "04")),
+		_make_mark("$binary", _make_pair("base64", "AQI=", "subType", "4")),
+		_make_mark("$date", "2026-12-24"),
+		_make_mark("$date", _make_mark("$numberLong", "9223372036854775808")),
+		_make_pair("$code", "f()", "$scope", 5),
+		_make_pair("$code", "f()", "$scope", id),
+		_make_mark("$dbPointer", _make_pair("$ref", "c", "$id", id_text)),
+		_make_mark("$undefined", false),
+		_make_mark("$minKey", 2),
+		_make_mark("$document", 5),
+	};
+	for (const Dictionary &mark : wrong) {
+		CAPTURE(String(Variant(mark)));
+		Dictionary outer;
+		outer["list"] = Array{ mark };
+		CHECK(BSONRecord::write(outer, report, bytes) == ERR_INVALID_DATA);
+		CHECK(report.field.begins_with("list[0]"));
+	}
+	CHECK(BSONRecord::write(id, report, bytes) == ERR_INVALID_DATA); // A file holds records, not values.
+	CHECK(BSONRecord::write(_make_mark("$document", id), report, bytes) == OK);
+
+	const struct {
+		const char *text;
+		const char *hex;
+	} decimals[] = {
+		{ "1.10", "6e000000000000000000000000003c30" },
+		{ "0", "00000000000000000000000000004030" },
+		{ "-0.00", "00000000000000000000000000003cb0" },
+		{ "1E+3", "01000000000000000000000000004630" },
+		{ "0.000001", "01000000000000000000000000003430" },
+		{ "1E-7", "01000000000000000000000000003230" },
+		{ "9999999999999999999999999999999999", "ffffffff638e8d37c087adbe09ed4130" },
+		{ "9.999999999999999999999999999999999E+6144", "ffffffff638e8d37c087adbe09edff5f" },
+		{ "1E-6176", "01000000000000000000000000000000" },
+		{ "-Infinity", "000000000000000000000000000000f8" },
+		{ "NaN", "0000000000000000000000000000007c" },
+	};
+	for (const auto &entry : decimals) {
+		CAPTURE(entry.text);
+		Dictionary price;
+		price["a"] = _make_mark("$numberDecimal", entry.text);
+		REQUIRE(BSONRecord::write(price, report, bytes) == OK);
+		CHECK(String::hex_encode_buffer(bytes.ptr() + 7, 16) == entry.hex);
+		REQUIRE(BSONRecord::read(bytes.ptr(), bytes.size(), report, back, size) == OK);
+		CHECK(back["a"] == price["a"]);
+	}
+	CHECK_FALSE(errors.has_error);
+}
+
 } // namespace TestBSON
