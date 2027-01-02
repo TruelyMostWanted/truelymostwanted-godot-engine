@@ -88,9 +88,9 @@ void EditorHTTPServer::_send_response() {
 	const int query_index = req[1].find_char('?');
 	const String path = (query_index == -1) ? req[1] : req[1].substr(0, query_index);
 
-	const String req_file = path.get_file();
+	const String req_file = path.get_file().uri_file_decode();
 	const String req_ext = path.get_extension();
-	const String cache_path = EditorPaths::get_singleton()->get_temp_dir().path_join("web");
+	const String cache_path = folder.is_empty() ? EditorPaths::get_singleton()->get_temp_dir().path_join("web") : folder;
 	const String filepath = cache_path.path_join(req_file);
 
 	if (!mimes.has(req_ext) || !FileAccess::exists(filepath)) {
@@ -205,6 +205,11 @@ void EditorHTTPServer::stop() {
 		server->stop();
 	}
 	_clear_client();
+}
+
+void EditorHTTPServer::set_folder(const String &p_folder) {
+	MutexLock lock(server_lock);
+	folder = p_folder;
 }
 
 Error EditorHTTPServer::listen(int p_port, IPAddress p_address, bool p_use_tls, String p_tls_key, String p_tls_cert) {

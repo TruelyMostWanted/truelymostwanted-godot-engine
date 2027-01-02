@@ -310,6 +310,7 @@ public:
 	static Error install_android_template_from_file(const String &p_file, const Ref<EditorExportPreset> &p_preset);
 
 	void popup_manager();
+	void install_from_file(const String &p_file); // Truely (#3234).
 	bool is_downloading() const;
 	void stop_download();
 

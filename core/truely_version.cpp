@@ -54,3 +54,22 @@ String truely_version_label() {
 #endif
 	return truely_version_format(TRUELY_VERSION_STAGE, config, GODOT_VERSION_HASH);
 }
+
+String truely_version_download_url() {
+	const String releases = "https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/releases";
+	const String stage = String(TRUELY_VERSION_STAGE).to_lower();
+	if (stage.is_empty() || stage.begins_with("dev")) {
+		return releases;
+	}
+	// The same tag as in .github/workflows/truely_release.yml: truely-0.5.0-beta1-godot4.8.
+	String tag = "truely-" TRUELY_VERSION_NUMBER;
+	if (stage != "stable") {
+		tag += "-" + stage;
+	}
+	tag += "-godot" GODOT_VERSION_NUMBER;
+	const String status = GODOT_VERSION_STATUS;
+	if (status != "stable") {
+		tag += "-" + status;
+	}
+	return releases + "/tag/" + tag;
+}

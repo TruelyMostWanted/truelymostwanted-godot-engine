@@ -44,6 +44,7 @@ private:
 	Ref<StreamPeer> peer;
 	Ref<CryptoKey> key;
 	Ref<X509Certificate> cert;
+	String folder;
 	bool use_tls = false;
 	uint64_t time = 0;
 	uint8_t req_buf[4096];
@@ -65,6 +66,8 @@ public:
 	~EditorHTTPServer();
 
 	void stop();
+	// Empty: the folder for Run in Browser.
+	void set_folder(const String &p_folder);
 	Error listen(int p_port, IPAddress p_address, bool p_use_tls, String p_tls_key, String p_tls_cert);
 	bool is_listening() const;
 };

@@ -41,6 +41,7 @@ class EditorFileDialog;
 class EditorFileSystemDirectory;
 class EditorInspector;
 class EditorPropertyPath;
+class ExportMissingTools;
 class ItemList;
 class LinkButton;
 class MenuButton;
@@ -96,6 +97,11 @@ class ProjectExportDialog : public ConfirmationDialog {
 
 	RichTextLabel *result_dialog_log = nullptr;
 	AcceptDialog *result_dialog = nullptr;
+	// Truely (#3234): what to do with the exported files.
+	Button *run_exported_button = nullptr;
+	Button *show_exported_button = nullptr;
+	void _show_result_dialog(const Ref<EditorExportPlatform> &p_platform);
+	void _result_dialog_action(const String &p_action);
 	ConfirmationDialog *delete_confirm = nullptr;
 
 	OptionButton *export_filter = nullptr;
@@ -137,6 +143,7 @@ class ProjectExportDialog : public ConfirmationDialog {
 	Label *export_error2 = nullptr;
 	Label *export_warning = nullptr;
 	HBoxContainer *export_templates_error = nullptr;
+	ExportMissingTools *missing_tools = nullptr;
 
 #ifndef ANDROID_ENABLED
 	HBoxContainer *android_sdk_error_container = nullptr;

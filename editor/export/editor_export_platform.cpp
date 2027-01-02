@@ -56,6 +56,7 @@
 #include "editor/editor_string_names.h"
 #include "editor/export/editor_export.h"
 #include "editor/export/editor_export_plugin.h"
+#include "editor/export/export_result_view.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/file_system/editor_paths.h"
 #include "editor/import/resource_importer_csv_dataset.h"
@@ -187,7 +188,8 @@ bool EditorExportPlatform::fill_log_messages(RichTextLabel *p_log, Error p_err) 
 
 			p_log->push_cell();
 			p_log->push_color(color);
-			p_log->add_text(vformat("[%s]: %s", msg.category, msg.text));
+			p_log->add_text(vformat("[%s]: ", msg.category));
+			ExportResultView::add_message_text(p_log, msg.text);
 			p_log->pop();
 			p_log->pop();
 		}
@@ -222,9 +224,22 @@ bool EditorExportPlatform::fill_log_messages(RichTextLabel *p_log, Error p_err) 
 		p_log->add_newline();
 	}
 
+	if (p_err == OK && ExportResultView::add_exported_files(p_log, this)) {
+		has_messages = true;
+	}
+
 	p_log->add_newline();
 
 	return has_messages;
+}
+
+bool EditorExportPlatform::is_csharp_project() {
+	// The C# editor writes the name when it makes the project file. Without one it is the name of the project.
+	String name = ProjectSettings::get_singleton()->get_setting("dotnet/project/assembly_name", String());
+	if (name.is_empty()) {
+		name = String(GLOBAL_GET("application/config/name")).strip_edges();
+	}
+	return !name.is_empty() && FileAccess::exists("res://" + name + ".csproj");
 }
 
 Error EditorExportPlatform::_extract_android_assets(const String &p_bundle_path, String &r_pck_path, String &r_temp_dir) {

@@ -1600,6 +1600,13 @@ void ExportTemplateManager::popup_manager() {
 	popup_centered_clamped(Vector2(640, 700) * EDSCALE);
 }
 
+void ExportTemplateManager::install_from_file(const String &p_file) {
+	if (template_data.is_empty()) {
+		_initialize_template_data();
+	}
+	_tpz_file_selected(p_file);
+}
+
 bool ExportTemplateManager::is_downloading() const {
 	return !queued_files.is_empty();
 }

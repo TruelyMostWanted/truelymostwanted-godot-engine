@@ -1,0 +1,45 @@
+using System;
+using System.IO;
+using System.IO.Compression;
+
+namespace GodotTools.Export.Web
+{
+    internal static class WebFiles
+    {
+        public static void DeleteFolder(string folder)
+        {
+            if (Directory.Exists(folder))
+                Directory.Delete(folder, recursive: true);
+        }
+
+        /// <summary>Deletes what a canceled or failed step left. A file that is still open is only a warning.</summary>
+        public static void TryDeleteFolder(string folder)
+        {
+            try
+            {
+                DeleteFolder(folder);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Godot.GD.PushWarning($"Could not delete {folder}: {e.Message}");
+            }
+        }
+
+        public static void Unpack(string archivePath, string folder, WebProgress progress)
+        {
+            string root = Path.GetFullPath(folder) + Path.DirectorySeparatorChar;
+            using ZipArchive archive = ZipFile.OpenRead(archivePath);
+            foreach (ZipArchiveEntry entry in archive.Entries)
+            {
+                string path = Path.GetFullPath(Path.Combine(root, entry.FullName));
+                if (!path.StartsWith(root, StringComparison.Ordinal))
+                    throw new InvalidDataException($"{archivePath} holds a file outside of its folder: {entry.FullName}");
+                if (entry.FullName.EndsWith('/'))
+                    continue;
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                entry.ExtractToFile(path, overwrite: true);
+                progress.Update();
+            }
+        }
+    }
+}

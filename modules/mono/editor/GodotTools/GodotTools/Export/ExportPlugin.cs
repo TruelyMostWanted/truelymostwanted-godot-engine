@@ -29,7 +29,8 @@ namespace GodotTools.Export
 
         public override string[] _GetExportFeatures(EditorExportPlatform platform, bool debug)
         {
-            if (!ProjectContainsDotNet())
+            // The web export needs no solution file, it asks like EditorExportPlatform::is_csharp_project() (#3234).
+            if (IsWeb(platform) ? !File.Exists(GodotSharpDirs.ProjectCsProjPath) : !ProjectContainsDotNet())
                 return Array.Empty<string>();
 
             return new string[] { "dotnet" };
@@ -178,6 +179,10 @@ namespace GodotTools.Export
 
             if (!TryDeterminePlatformFromOSName(osName, out string? platform))
                 throw new NotSupportedException("Target platform not supported.");
+
+            // The web export asks for its program itself, see ExportPlugin.Web.cs.
+            if (platform == OS.Platforms.Web)
+                return;
 
             if (!new[] { OS.Platforms.Windows, OS.Platforms.LinuxBSD, OS.Platforms.MacOS, OS.Platforms.Android, OS.Platforms.iOS }
                     .Contains(platform))

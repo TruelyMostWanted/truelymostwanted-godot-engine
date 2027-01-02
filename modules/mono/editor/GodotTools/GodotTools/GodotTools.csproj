@@ -49,6 +49,13 @@
     </Reference>
   </ItemGroup>
 
+  <!-- Shared with truely/csharp-web, which reads these files from here -->
+  <ItemGroup>
+    <EmbeddedResource Include="Export\Web\web_build.json" LogicalName="web_build.json" />
+    <EmbeddedResource Include="Export\Web\web.targets" LogicalName="web.targets" />
+    <EmbeddedResource Include="Export\Web\NuGet.config.template" LogicalName="NuGet.config.template" />
+  </ItemGroup>
+
   <ItemGroup>
     <ProjectReference Include="..\..\Godot.NET.Sdk\Godot.SourceGenerators\Godot.SourceGenerators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\..\..\glue\GodotSharp\Godot.SourceGenerators.Internal\Godot.SourceGenerators.Internal.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />

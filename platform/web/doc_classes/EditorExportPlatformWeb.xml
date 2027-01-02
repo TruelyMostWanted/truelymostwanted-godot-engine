@@ -18,6 +18,14 @@
 		<member name="custom_template/release" type="String" setter="" getter="">
 			File path to the custom export template used for release builds. If left empty, the default template is used.
 		</member>
+		<member name="dotnet/web_version" type="int" setter="" getter="">
+			How a game written in C# is linked with the engine. Only shown in a project with C#.
+			- [b]Quick (for testing):[/b] Ready in seconds, but a large file.
+			- [b]Small (for players):[/b] A smaller file, but linking takes minutes.
+			[b]Run in Browser[/b] always uses the quick version.
+			[b]Note:[/b] [b]Export With Debug[/b] compiles the C# code with the configuration [code]ExportDebug[/code], but it uses the release template of the engine when there is no debug template. The remote debugger is not available then.
+			[b]Note:[/b] C# games for the web need .NET 12 with its web tools. The export window offers to install both in a folder of the editor. The editor setting [code]export/web/dotnet_sdk_path[/code] names another folder. To install them during an export without a window, add [code]-- --install-dotnet-web[/code] to the end of the command.
+		</member>
 		<member name="html/canvas_resize_policy" type="int" setter="" getter="">
 			Determines how the canvas should be resized by Godot.
 			- [b]None:[/b] The canvas is not automatically resized.
@@ -40,6 +48,10 @@
 		<member name="html/head_include" type="String" setter="" getter="">
 			Additional HTML tags to include inside the [code]&lt;head&gt;[/code], such as [code]&lt;meta&gt;[/code] tags.
 			[b]Note:[/b] You do not need to add a [code]&lt;title&gt;[/code] tag, as it is automatically included based on the project's name.
+		</member>
+		<member name="html/zip_file" type="bool" setter="" getter="">
+			If [code]true[/code], a ZIP file is made beside the page. It is named after the project and holds an [code]index.html[/code] at its top. itch.io takes it as a browser game. The default is [code]true[/code] in a project with C#, and [code]false[/code] in one without.
+			[b]Note:[/b] An export path that ends with [code].zip[/code] makes only the ZIP file.
 		</member>
 		<member name="progressive_web_app/background_color" type="Color" setter="" getter="">
 			The background color used behind the web application.
