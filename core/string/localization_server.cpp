@@ -348,7 +348,10 @@ void LocalizationServer::_rebuild(bool p_keys, const LocalVector<uint8_t> *p_dir
 			}
 		}
 	}
+	LocalVector<LocalizationCatalog::LoadedLocale> loaded;
+	LocalizationCatalog::hold_reports(&loaded);
 	_resolve(new_data, p_dirty ? previous_data : nullptr, p_dirty);
+	LocalizationCatalog::hold_reports(nullptr);
 
 	Data *old_data = data.exchange(new_data, std::memory_order_acq_rel);
 	if (old_data) {
@@ -384,9 +387,16 @@ void LocalizationServer::_rebuild(bool p_keys, const LocalVector<uint8_t> *p_dir
 	}
 	const PackedStringArray previous_locales = chain_locales;
 	chain_locales = present;
+
+	// Last: a handler may change the catalogs or the locale, which builds and publishes newer data.
+	for (const LocalizationCatalog::LoadedLocale &entry : loaded) {
+		entry.catalog->report_locale_loaded(entry.locale);
+	}
 	for (const String &locale : present) {
-		if (!previous_locales.has(locale)) {
-			_emit_on_main_thread(SNAME("locale_loaded"), locale);
+		// Not if a handler has taken the locale out of the chains again.
+		if (!previous_locales.has(locale) && chain_locales.has(locale) && LocalizationCatalog::begin_report()) {
+			emit_signal(SNAME("locale_loaded"), locale);
+			LocalizationCatalog::end_report();
 		}
 	}
 }
