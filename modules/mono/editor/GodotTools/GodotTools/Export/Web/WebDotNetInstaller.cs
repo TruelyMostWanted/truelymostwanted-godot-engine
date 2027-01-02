@@ -111,17 +111,17 @@ namespace GodotTools.Export.Web
             {
                 return null;
             }
-            catch (Exception e) when (e is WebExportException or HttpRequestException or IOException
-                                          or UnauthorizedAccessException or InvalidDataException)
+            catch (Exception e)
             {
+                if (e is not WebExportException)
+                    Console.Error.WriteLine(e);
                 return ".NET 12 was not installed:".TTR() + "\n" + e.Message;
             }
             finally
             {
                 if (!isFinished)
                 {
-                    if (File.Exists(archive))
-                        File.Delete(archive);
+                    WebFiles.TryDeleteFile(archive);
                     WebFiles.TryDeleteFolder(folder);
                 }
                 WebDotNet.IsReady(useLastCheck: false);
@@ -198,18 +198,28 @@ namespace GodotTools.Export.Web
 
         private static void UnpackTar(string archive, string folder, WebProgress progress)
         {
-            string root = Path.GetFullPath(folder);
+            Directory.CreateDirectory(folder);
             using var unzipped = new GZipStream(File.OpenRead(archive), CompressionMode.Decompress);
-            using var reader = new TarReader(unzipped);
-            while (reader.GetNextEntry() is { } entry)
+            using var cancellation = new CancellationTokenSource();
+            // The archives for Linux and macOS hold symbolic links. This method makes them, keeps the permission to run
+            // a program, and refuses a file or a link that leads out of the folder.
+            Task task = Task.Run(() =>
+                TarFile.ExtractToDirectoryAsync(unzipped, folder, overwriteFiles: true, cancellation.Token));
+            try
             {
-                string path = Path.GetFullPath(Path.Combine(root, entry.Name));
-                if (!(path + "/").StartsWith(root + "/", StringComparison.Ordinal))
-                    throw new InvalidDataException($"The download holds a file outside of its folder: {entry.Name}");
-                Directory.CreateDirectory(entry.EntryType == TarEntryType.Directory ? path : Path.GetDirectoryName(path)!);
-                if (entry.EntryType != TarEntryType.Directory)
-                    entry.ExtractToFile(path, overwrite: true); // Keeps the permission to run a program.
-                progress.Update();
+                while (!task.Wait(50))
+                    progress.Update();
+            }
+            catch (OperationCanceledException)
+            {
+                cancellation.Cancel();
+                // The files have to be closed before they are deleted.
+                Task.WaitAny(new[] { task }, 5000);
+                throw;
+            }
+            catch (AggregateException e)
+            {
+                throw new WebExportException(e.GetBaseException().Message);
             }
         }
 

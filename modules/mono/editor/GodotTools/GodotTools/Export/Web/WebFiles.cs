@@ -26,6 +26,18 @@ namespace GodotTools.Export.Web
             }
         }
 
+        public static void TryDeleteFile(string path)
+        {
+            try
+            {
+                File.Delete(path);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Godot.GD.PushWarning($"Could not delete {path}: {e.Message}");
+            }
+        }
+
         /// <summary>Gives a finished folder its name. A virus scanner may still read the new files for a moment.</summary>
         public static void MoveFolder(string from, string to)
         {
