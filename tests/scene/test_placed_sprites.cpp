@@ -40,6 +40,7 @@ TEST_FORCE_LINK(test_placed_sprites)
 #include "core/object/message_queue.h"
 #include "scene/main/node.h"
 #include "scene/resources/2d/placed_sprites.h"
+#include "scene/resources/2d/sprite_pages.h"
 #include "scene/resources/packed_scene.h"
 #include "tests/signal_watcher.h"
 #include "tests/test_utils.h"
@@ -355,6 +356,87 @@ TEST_CASE("[SceneTree][PlacedSprites] Saving and loading keeps every sprite and 
 	Ref<PlacedSprites> copy = make_sprites();
 	copy->set_sprite_data(sprites->get_sprite_data());
 	CHECK(copy->add_sprite(Vector2(), 0) == added + 2);
+}
+
+TEST_CASE("[PlacedSprites] Sprites of a file in another order give the same bytes") {
+	Ref<PlacedSprites> sprites = make_sprites();
+	for (int i = 0; i < 100; i++) {
+		sprites->add_sprite(Vector2(i, -i), i % 3, i % 2 ? "walk" : "idle", i * 0.5);
+	}
+	for (int i = 20; i < 90; i++) {
+		if (i != 50) {
+			sprites->remove_sprite(i);
+		}
+	}
+	const PackedByteArray data = sprites->get_sprite_data();
+	const int count = sprites->get_sprite_count();
+	REQUIRE(count == 31);
+
+	PackedByteArray turned = data;
+	const int64_t first = data.size() - count * 35;
+	for (int i = 0; i < count; i++) {
+		memcpy(turned.ptrw() + first + i * 35, data.ptr() + first + (count - 1 - i) * 35, 35);
+	}
+	CHECK(turned != data);
+	Ref<PlacedSprites> loaded = make_sprites();
+	loaded->set_sprite_data(turned);
+	check_same(sprites, loaded);
+	CHECK(loaded->get_sprite_data() == data);
+	CHECK(loaded->add_sprite(Vector2(), 0) == 100);
+}
+
+TEST_CASE("[PlacedSprites] The pages of the sprites find every number and forget removed ones") {
+	SpritePages<int32_t> pages;
+	constexpr int32_t HIGHEST = INT32_MAX - 1;
+	CHECK(pages.find(0) == nullptr);
+	pages.add(HIGHEST) = 2;
+	pages.add(5) = 1;
+	CHECK(pages.size() == 2);
+	CHECK(pages.get_entry_count() == 2); // Nothing for the numbers between them.
+	CHECK(pages.find(-1) == nullptr);
+	CHECK(pages.find(4) == nullptr);
+	CHECK(pages.find(1000) == nullptr);
+	CHECK(pages.find(INT32_MAX) == nullptr);
+	REQUIRE(pages.find(5));
+	CHECK(*pages.find(5) == 1);
+	REQUIRE(pages.find(HIGHEST));
+	CHECK(*pages.find(HIGHEST) == 2);
+	pages.remove(6); // Not there.
+	pages.remove(HIGHEST);
+	pages.remove(5);
+	CHECK(pages.is_empty());
+	CHECK(pages.get_entry_count() == 0);
+
+	// One old sprite stays, many others come and go.
+	pages.add(0) = 0;
+	for (int i = 1; i <= 2000; i++) {
+		pages.add(i) = i;
+		if (i > 100) {
+			pages.remove(i - 100);
+		}
+	}
+	CHECK(pages.size() == 101);
+	CHECK(pages.get_entry_count() <= 20);
+	CHECK(pages.find(1900) == nullptr);
+	CHECK(pages.find(2001) == nullptr);
+
+	// Back again in the middle, then the walk is in order.
+	pages.add(1000) = 1000;
+	pages.add(500) = 500;
+	LocalVector<int32_t> expected = { 0, 500, 1000 };
+	for (int i = 1901; i <= 2000; i++) {
+		expected.push_back(i);
+	}
+	uint32_t seen = 0;
+	for (const SpritePages<int32_t>::Item item : pages) {
+		REQUIRE(seen < expected.size());
+		CHECK(item.sprite == expected[seen]);
+		CHECK(item.value == item.sprite);
+		REQUIRE(pages.find(item.sprite));
+		CHECK(pages.find(item.sprite) == &item.value);
+		seen++;
+	}
+	CHECK(seen == expected.size());
 }
 
 TEST_CASE("[SceneTree][PlacedSprites] Broken data gives an error and changes nothing") {

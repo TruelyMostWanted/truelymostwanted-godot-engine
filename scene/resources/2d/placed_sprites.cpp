@@ -43,16 +43,6 @@
 static constexpr int64_t HEAD_BYTES = 8;
 static constexpr int64_t SPRITE_BYTES = 35;
 
-PlacedSprites::Sprite *PlacedSprites::_find(int p_sprite) {
-	const HashMap<int32_t, uint32_t>::ConstIterator E = slots.find(p_sprite);
-	return E ? &sprites[E->value] : nullptr;
-}
-
-const PlacedSprites::Sprite *PlacedSprites::find_sprite(int p_sprite) const {
-	const HashMap<int32_t, uint32_t>::ConstIterator E = slots.find(p_sprite);
-	return E ? &sprites[E->value] : nullptr;
-}
-
 StringName PlacedSprites::get_animation_name(uint16_t p_index) const {
 	return p_index < animation_names.size() ? animation_names[p_index] : StringName();
 }
@@ -74,12 +64,12 @@ bool PlacedSprites::_find_or_add_animation(const StringName &p_animation, uint16
 	return true;
 }
 
-void PlacedSprites::_record_change(Sprite &r_sprite, uint8_t p_change) {
+void PlacedSprites::_record_change(int32_t p_id, Sprite &r_sprite, uint8_t p_change) {
 	if (layers.is_empty() || all_changed) {
 		return;
 	}
 	if (r_sprite.changes == 0) {
-		changed_sprites.push_back(r_sprite.id);
+		changed_sprites.push_back(p_id);
 	}
 	r_sprite.changes |= p_change;
 }
@@ -110,12 +100,15 @@ void PlacedSprites::_flush_changes() {
 		}
 		// Before the signal: what its receivers change belongs to the next call.
 		for (const int32_t id : changed_sprites) {
-			Sprite *sprite = _find(id);
+			Sprite *sprite = sprites.find(id);
 			if (sprite) {
 				sprite->changes = 0;
 			}
 		}
 		changed_sprites.clear();
+		if (changed_sprites.get_capacity() / 4 > sprites.size() + 1024) {
+			changed_sprites.reset(); // Many were removed. Else it keeps its memory, for a crowd that moves in every frame.
+		}
 		all_changed = false;
 	}
 	emit_changed();
@@ -129,23 +122,21 @@ void PlacedSprites::add_layer(const Callable &p_on_changes) {
 void PlacedSprites::remove_layer(const Callable &p_on_changes) {
 	layers.erase(p_on_changes);
 	if (layers.is_empty()) {
-		for (Sprite &sprite : sprites) {
-			sprite.changes = 0;
+		for (const Sprites::Item item : sprites) {
+			item.value.changes = 0;
 		}
 		changed_sprites.clear();
 		all_changed = false;
 	}
 }
 
-int32_t PlacedSprites::_append(const Vector2 &p_position, int p_entry) {
-	Sprite sprite;
-	sprite.id = next_id++;
+PlacedSprites::Sprite &PlacedSprites::_append(const Vector2 &p_position, int p_entry) {
+	const int32_t id = next_id++;
+	Sprite &sprite = sprites.add(id);
 	sprite.position = p_position;
 	sprite.entry = p_entry;
-	_record_change(sprite, CHANGE_ADDED);
-	slots.insert(sprite.id, sprites.size());
-	sprites.push_back(sprite);
-	return sprite.id;
+	_record_change(id, sprite, CHANGE_ADDED);
+	return sprite;
 }
 
 int PlacedSprites::add_sprite(const Vector2 &p_position, int p_entry, const StringName &p_animation, double p_start_time) {
@@ -158,8 +149,8 @@ int PlacedSprites::add_sprite(const Vector2 &p_position, int p_entry, const Stri
 		return -1;
 	}
 
-	const int32_t id = _append(p_position, p_entry);
-	Sprite &sprite = sprites[sprites.size() - 1];
+	const int32_t id = next_id;
+	Sprite &sprite = _append(p_position, p_entry);
 	sprite.animation = animation;
 	sprite.start_time = p_start_time;
 	_queue_changed();
@@ -179,24 +170,19 @@ PackedInt32Array PlacedSprites::add_sprites(const PackedVector2Array &p_position
 
 	ids.resize(p_positions.size());
 	int32_t *ids_ptr = ids.ptrw();
-	slots.reserve(sprites.size() + p_positions.size());
 	for (const Vector2 &position : p_positions) {
-		*ids_ptr++ = _append(position, p_entry);
+		*ids_ptr++ = next_id;
+		_append(position, p_entry);
 	}
 	_queue_changed();
 	return ids;
 }
 
 void PlacedSprites::remove_sprite(int p_sprite) {
-	const HashMap<int32_t, uint32_t>::ConstIterator E = slots.find(p_sprite);
-	ERR_FAIL_COND_MSG(!E, vformat("There is no sprite %d.", p_sprite));
-	const uint32_t slot = E->value;
-	_record_change(sprites[slot], CHANGE_OTHER);
-	slots.erase(p_sprite);
-	sprites.remove_at_unordered(slot);
-	if (slot < sprites.size()) {
-		slots[sprites[slot].id] = slot;
-	}
+	Sprite *sprite = sprites.find(p_sprite);
+	ERR_FAIL_NULL_MSG(sprite, vformat("There is no sprite %d.", p_sprite));
+	_record_change(p_sprite, *sprite, CHANGE_OTHER);
+	sprites.remove(p_sprite);
 	_queue_changed();
 }
 
@@ -205,14 +191,13 @@ void PlacedSprites::clear() {
 		return;
 	}
 	sprites.clear();
-	slots.clear();
 	animation_names.clear();
 	_record_all_changed();
 	_queue_changed();
 }
 
 bool PlacedSprites::has_sprite(int p_sprite) const {
-	return slots.has(p_sprite);
+	return sprites.find(p_sprite) != nullptr;
 }
 
 int PlacedSprites::get_sprite_count() const {
@@ -223,44 +208,44 @@ PackedInt32Array PlacedSprites::get_sprite_ids() const {
 	PackedInt32Array ids;
 	ids.resize(sprites.size());
 	int32_t *ids_ptr = ids.ptrw();
-	for (const Sprite &sprite : sprites) {
-		*ids_ptr++ = sprite.id;
+	// Numbers only grow, so this is the order in which they were placed.
+	for (const Sprites::ConstItem item : sprites) {
+		*ids_ptr++ = item.sprite;
 	}
-	ids.sort(); // Numbers only grow, so this is the order in which they were placed.
 	return ids;
 }
 
 void PlacedSprites::set_sprite_position(int p_sprite, const Vector2 &p_position) {
-	Sprite *sprite = _find(p_sprite);
+	Sprite *sprite = sprites.find(p_sprite);
 	ERR_FAIL_NULL_MSG(sprite, vformat("There is no sprite %d.", p_sprite));
 	ERR_FAIL_COND_MSG(!p_position.is_finite(), vformat("The position of a sprite must be finite, but it is %s.", p_position));
 	if (sprite->position == p_position) {
 		return;
 	}
 	sprite->position = p_position;
-	_record_change(*sprite, CHANGE_MOVED);
+	_record_change(p_sprite, *sprite, CHANGE_MOVED);
 	_queue_changed();
 }
 
 void PlacedSprites::set_sprite_positions(const PackedInt32Array &p_sprites, const PackedVector2Array &p_positions) {
 	ERR_FAIL_COND_MSG(p_sprites.size() != p_positions.size(), vformat("There are %d sprites, but %d positions.", p_sprites.size(), p_positions.size()));
 	// Everything is checked first: one wrong sprite moves nothing.
-	LocalVector<uint32_t> found;
+	LocalVector<Sprite *> found;
 	found.reserve(p_sprites.size());
 	for (int64_t i = 0; i < p_sprites.size(); i++) {
-		const HashMap<int32_t, uint32_t>::ConstIterator E = slots.find(p_sprites[i]);
-		ERR_FAIL_COND_MSG(!E, vformat("There is no sprite %d.", p_sprites[i]));
+		Sprite *sprite = sprites.find(p_sprites[i]);
+		ERR_FAIL_NULL_MSG(sprite, vformat("There is no sprite %d.", p_sprites[i]));
 		ERR_FAIL_COND_MSG(!p_positions[i].is_finite(), vformat("The position of a sprite must be finite, but it is %s.", p_positions[i]));
-		found.push_back(E->value);
+		found.push_back(sprite);
 	}
 
 	bool moved = false;
 	const Vector2 *positions_ptr = p_positions.ptr();
 	for (uint32_t i = 0; i < found.size(); i++) {
-		Sprite &sprite = sprites[found[i]];
+		Sprite &sprite = *found[i];
 		if (sprite.position != positions_ptr[i]) {
 			sprite.position = positions_ptr[i];
-			_record_change(sprite, CHANGE_MOVED);
+			_record_change(p_sprites[i], sprite, CHANGE_MOVED);
 			moved = true;
 		}
 	}
@@ -276,14 +261,14 @@ Vector2 PlacedSprites::get_sprite_position(int p_sprite) const {
 }
 
 void PlacedSprites::set_sprite_entry(int p_sprite, int p_entry) {
-	Sprite *sprite = _find(p_sprite);
+	Sprite *sprite = sprites.find(p_sprite);
 	ERR_FAIL_NULL_MSG(sprite, vformat("There is no sprite %d.", p_sprite));
 	ERR_FAIL_COND_MSG(p_entry < 0, vformat("The entry of a sprite must not be negative, but it is %d.", p_entry));
 	if (sprite->entry == p_entry) {
 		return;
 	}
 	sprite->entry = p_entry;
-	_record_change(*sprite, CHANGE_OTHER);
+	_record_change(p_sprite, *sprite, CHANGE_OTHER);
 	_queue_changed();
 }
 
@@ -294,7 +279,7 @@ int PlacedSprites::get_sprite_entry(int p_sprite) const {
 }
 
 void PlacedSprites::set_sprite_animation(int p_sprite, const StringName &p_animation, double p_start_time) {
-	Sprite *sprite = _find(p_sprite);
+	Sprite *sprite = sprites.find(p_sprite);
 	ERR_FAIL_NULL_MSG(sprite, vformat("There is no sprite %d.", p_sprite));
 	ERR_FAIL_COND_MSG(!Math::is_finite(p_start_time), vformat("The start time of a sprite must be finite, but it is %f.", p_start_time));
 	uint16_t animation = ANIMATION_OF_ENTRY;
@@ -306,7 +291,7 @@ void PlacedSprites::set_sprite_animation(int p_sprite, const StringName &p_anima
 	}
 	sprite->animation = animation;
 	sprite->start_time = p_start_time;
-	_record_change(*sprite, CHANGE_OTHER);
+	_record_change(p_sprite, *sprite, CHANGE_OTHER);
 	_queue_changed();
 }
 
@@ -323,7 +308,7 @@ double PlacedSprites::get_sprite_start_time(int p_sprite) const {
 }
 
 void PlacedSprites::set_sprite_animation_speed(int p_sprite, float p_speed, double p_start_time) {
-	Sprite *sprite = _find(p_sprite);
+	Sprite *sprite = sprites.find(p_sprite);
 	ERR_FAIL_NULL_MSG(sprite, vformat("There is no sprite %d.", p_sprite));
 	ERR_FAIL_COND_MSG(!Math::is_finite(p_speed) || p_speed < 0, vformat("The animation speed of a sprite must be finite and not negative, but it is %f.", p_speed));
 	ERR_FAIL_COND_MSG(!Math::is_finite(p_start_time), vformat("The start time of a sprite must be finite, but it is %f.", p_start_time));
@@ -332,7 +317,7 @@ void PlacedSprites::set_sprite_animation_speed(int p_sprite, float p_speed, doub
 	}
 	sprite->animation_speed = p_speed;
 	sprite->start_time = p_start_time;
-	_record_change(*sprite, CHANGE_OTHER);
+	_record_change(p_sprite, *sprite, CHANGE_OTHER);
 	_queue_changed();
 }
 
@@ -343,13 +328,13 @@ float PlacedSprites::get_sprite_animation_speed(int p_sprite) const {
 }
 
 void PlacedSprites::set_sprite_flip_h(int p_sprite, bool p_flip_h) {
-	Sprite *sprite = _find(p_sprite);
+	Sprite *sprite = sprites.find(p_sprite);
 	ERR_FAIL_NULL_MSG(sprite, vformat("There is no sprite %d.", p_sprite));
 	if (bool(sprite->flags & FLAG_FLIP_H) == p_flip_h) {
 		return;
 	}
 	sprite->flags ^= FLAG_FLIP_H;
-	_record_change(*sprite, CHANGE_OTHER);
+	_record_change(p_sprite, *sprite, CHANGE_OTHER);
 	_queue_changed();
 }
 
@@ -360,13 +345,13 @@ bool PlacedSprites::is_sprite_flipped_h(int p_sprite) const {
 }
 
 void PlacedSprites::set_sprite_flip_v(int p_sprite, bool p_flip_v) {
-	Sprite *sprite = _find(p_sprite);
+	Sprite *sprite = sprites.find(p_sprite);
 	ERR_FAIL_NULL_MSG(sprite, vformat("There is no sprite %d.", p_sprite));
 	if (bool(sprite->flags & FLAG_FLIP_V) == p_flip_v) {
 		return;
 	}
 	sprite->flags ^= FLAG_FLIP_V;
-	_record_change(*sprite, CHANGE_OTHER);
+	_record_change(p_sprite, *sprite, CHANGE_OTHER);
 	_queue_changed();
 }
 
@@ -377,7 +362,7 @@ bool PlacedSprites::is_sprite_flipped_v(int p_sprite) const {
 }
 
 void PlacedSprites::set_sprite_modulate(int p_sprite, const Color &p_modulate) {
-	Sprite *sprite = _find(p_sprite);
+	Sprite *sprite = sprites.find(p_sprite);
 	ERR_FAIL_NULL_MSG(sprite, vformat("There is no sprite %d.", p_sprite));
 	Color color;
 	for (int i = 0; i < 4; i++) {
@@ -388,7 +373,7 @@ void PlacedSprites::set_sprite_modulate(int p_sprite, const Color &p_modulate) {
 		return;
 	}
 	sprite->modulate = modulate;
-	_record_change(*sprite, CHANGE_OTHER);
+	_record_change(p_sprite, *sprite, CHANGE_OTHER);
 	_queue_changed();
 }
 
@@ -435,15 +420,27 @@ void PlacedSprites::set_sprite_data(const PackedByteArray &p_value) {
 	ERR_FAIL_COND_MSG(size - at < count * SPRITE_BYTES, "The data of the PlacedSprites is cut off.");
 	ERR_FAIL_COND_MSG(size - at > count * SPRITE_BYTES, "The data of the PlacedSprites is damaged: it is longer than its sprites.");
 
-	LocalVector<Sprite> new_sprites;
-	new_sprites.reserve(count);
-	HashMap<int32_t, uint32_t> new_slots;
-	new_slots.reserve(count);
-	int32_t highest = -1;
+	// By number, so every new page belongs at the end. Our own files are in order already.
+	LocalVector<const uint8_t *> sorted;
+	sorted.reserve(count);
+	bool in_order = true;
 	for (int64_t i = 0; i < count; i++) {
 		const uint8_t *bytes = ptr + at + i * SPRITE_BYTES;
+		in_order = in_order && (i == 0 || decode_uint32(sorted[i - 1]) < decode_uint32(bytes));
+		sorted.push_back(bytes);
+	}
+	if (!in_order) {
+		struct SortByNumber {
+			bool operator()(const uint8_t *p_a, const uint8_t *p_b) const { return decode_uint32(p_a) < decode_uint32(p_b); }
+		};
+		sorted.sort_custom<SortByNumber>();
+	}
+
+	Sprites new_sprites;
+	int32_t highest = -1;
+	for (const uint8_t *bytes : sorted) {
+		const int32_t id = (int32_t)decode_uint32(bytes);
 		Sprite sprite;
-		sprite.id = (int32_t)decode_uint32(bytes);
 		sprite.position = Vector2(decode_float(bytes + 4), decode_float(bytes + 8));
 		sprite.entry = (int32_t)decode_uint32(bytes + 12);
 		sprite.start_time = decode_double(bytes + 16);
@@ -452,17 +449,15 @@ void PlacedSprites::set_sprite_data(const PackedByteArray &p_value) {
 		sprite.flags = bytes[30] & (FLAG_FLIP_H | FLAG_FLIP_V);
 		sprite.animation_speed = decode_float(bytes + 31);
 
-		ERR_FAIL_COND_MSG(sprite.id < 0 || sprite.id == INT32_MAX || new_slots.has(sprite.id), vformat("The data of the PlacedSprites is damaged: the number %d is wrong or there twice.", sprite.id));
+		ERR_FAIL_COND_MSG(id < 0 || id == INT32_MAX || new_sprites.find(id), vformat("The data of the PlacedSprites is damaged: the number %d is wrong or there twice.", id));
 		ERR_FAIL_COND_MSG(sprite.entry < 0 || !sprite.position.is_finite() || !Math::is_finite(sprite.start_time) || !Math::is_finite(sprite.animation_speed) || sprite.animation_speed < 0,
-				vformat("The data of the PlacedSprites is damaged: the sprite %d has a wrong value.", sprite.id));
-		ERR_FAIL_COND_MSG(sprite.animation != ANIMATION_OF_ENTRY && sprite.animation >= name_count, vformat("The data of the PlacedSprites is damaged: the sprite %d has an unknown animation.", sprite.id));
-		highest = MAX(highest, sprite.id);
-		new_slots.insert(sprite.id, new_sprites.size());
-		new_sprites.push_back(sprite);
+				vformat("The data of the PlacedSprites is damaged: the sprite %d has a wrong value.", id));
+		ERR_FAIL_COND_MSG(sprite.animation != ANIMATION_OF_ENTRY && sprite.animation >= name_count, vformat("The data of the PlacedSprites is damaged: the sprite %d has an unknown animation.", id));
+		highest = id;
+		new_sprites.add(id) = sprite;
 	}
 
 	sprites = std::move(new_sprites);
-	slots = std::move(new_slots);
 	animation_names = std::move(new_names);
 	next_id = MAX(next_id, MAX((int32_t)new_next_id, highest + 1)); // Never lower: this list may have given higher numbers already.
 	_record_all_changed();
@@ -475,17 +470,7 @@ PackedByteArray PlacedSprites::get_sprite_data() const {
 		return data; // Nothing was ever placed.
 	}
 
-	// Sorted by number, and only the names in use: the same sprites always give the same bytes.
-	LocalVector<const Sprite *> sorted;
-	sorted.reserve(sprites.size());
-	for (const Sprite &sprite : sprites) {
-		sorted.push_back(&sprite);
-	}
-	struct SortById {
-		bool operator()(const Sprite *p_a, const Sprite *p_b) const { return p_a->id < p_b->id; }
-	};
-	sorted.sort_custom<SortById>();
-
+	// In the order of the numbers, and only the names in use: the same sprites always give the same bytes.
 	LocalVector<uint16_t> written_index;
 	written_index.resize(animation_names.size());
 	for (uint16_t &index : written_index) {
@@ -493,10 +478,11 @@ PackedByteArray PlacedSprites::get_sprite_data() const {
 	}
 	LocalVector<CharString> written_names;
 	int64_t size = HEAD_BYTES + 4 + (int64_t)sprites.size() * SPRITE_BYTES;
-	for (const Sprite *sprite : sorted) {
-		if (sprite->animation != ANIMATION_OF_ENTRY && written_index[sprite->animation] == ANIMATION_OF_ENTRY) {
-			written_index[sprite->animation] = (uint16_t)written_names.size();
-			written_names.push_back(String(animation_names[sprite->animation]).utf8());
+	for (const Sprites::ConstItem item : sprites) {
+		const uint16_t animation = item.value.animation;
+		if (animation != ANIMATION_OF_ENTRY && written_index[animation] == ANIMATION_OF_ENTRY) {
+			written_index[animation] = (uint16_t)written_names.size();
+			written_names.push_back(String(animation_names[animation]).utf8());
 			size += 2 + written_names[written_names.size() - 1].length();
 		}
 	}
@@ -512,19 +498,20 @@ PackedByteArray PlacedSprites::get_sprite_data() const {
 		ptr += animation_name.length();
 	}
 	ptr += encode_uint32(sprites.size(), ptr);
-	for (const Sprite *sprite : sorted) {
-		ptr += encode_uint32((uint32_t)sprite->id, ptr);
-		ptr += encode_float((float)sprite->position.x, ptr);
-		ptr += encode_float((float)sprite->position.y, ptr);
-		ptr += encode_uint32((uint32_t)sprite->entry, ptr);
-		ptr += encode_double(sprite->start_time, ptr);
-		*ptr++ = (uint8_t)(sprite->modulate >> 24);
-		*ptr++ = (uint8_t)(sprite->modulate >> 16);
-		*ptr++ = (uint8_t)(sprite->modulate >> 8);
-		*ptr++ = (uint8_t)sprite->modulate;
-		ptr += encode_uint16(sprite->animation == ANIMATION_OF_ENTRY ? ANIMATION_OF_ENTRY : written_index[sprite->animation], ptr);
-		*ptr++ = sprite->flags;
-		ptr += encode_float(sprite->animation_speed, ptr);
+	for (const Sprites::ConstItem item : sprites) {
+		const Sprite &sprite = item.value;
+		ptr += encode_uint32((uint32_t)item.sprite, ptr);
+		ptr += encode_float((float)sprite.position.x, ptr);
+		ptr += encode_float((float)sprite.position.y, ptr);
+		ptr += encode_uint32((uint32_t)sprite.entry, ptr);
+		ptr += encode_double(sprite.start_time, ptr);
+		*ptr++ = (uint8_t)(sprite.modulate >> 24);
+		*ptr++ = (uint8_t)(sprite.modulate >> 16);
+		*ptr++ = (uint8_t)(sprite.modulate >> 8);
+		*ptr++ = (uint8_t)sprite.modulate;
+		ptr += encode_uint16(sprite.animation == ANIMATION_OF_ENTRY ? ANIMATION_OF_ENTRY : written_index[sprite.animation], ptr);
+		*ptr++ = sprite.flags;
+		ptr += encode_float(sprite.animation_speed, ptr);
 	}
 	return data;
 }

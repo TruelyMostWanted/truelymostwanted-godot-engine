@@ -903,6 +903,263 @@ TEST_CASE("[SceneTree][SpriteLayer] The game finds sprites under a point and in 
 	memdelete(layer);
 }
 
+TEST_CASE("[SceneTree][SpriteLayer] The right sprites stay when many others are removed, in every layer") {
+	const Ref<SpriteSet> set = make_set(1);
+	SpriteLayer *layer = add_layer(set);
+	SpriteLayer *shadow = add_layer(set);
+	const Ref<PlacedSprites> sprites = layer->get_placed_sprites();
+	shadow->set_placed_sprites(sprites);
+	shadow->set_first_quadrant(Rect2(0, 0, 1000, 1000));
+	shadow->set_quadrant_enabled(Vector2i(0, 0), false); // Only what stands below 1,000.
+	for (int i = 0; i < 1000; i++) {
+		sprites->add_sprite(Vector2(i, i * 2), 0);
+	}
+	end_frame();
+
+	// Nearly all pages of the first sprites are freed, one stays between them, and moved ones find their rows.
+	for (int i = 0; i < 990; i++) {
+		if (i != 300) {
+			sprites->remove_sprite(i);
+		}
+	}
+	sprites->set_sprite_position(995, Vector2(0, 3000));
+	const int late = sprites->add_sprite(Vector2(5, 600), 0);
+	CHECK(late == 1000);
+	end_frame();
+	CHECK(layer->get_row_numbers().size() == 11);
+	CHECK(shadow->get_row_numbers().size() == 10);
+	CHECK(row_sprites(layer, 600) == PackedInt32Array({ 300, late }));
+	CHECK(row_sprites(shadow, 600).is_empty());
+	for (const SpriteLayer *shown : { layer, shadow }) {
+		CHECK(row_sprites(shown, 1990).is_empty());
+		CHECK(row_sprites(shown, 1998) == PackedInt32Array({ 999 }));
+		CHECK(row_sprites(shown, 3000) == PackedInt32Array({ 995 }));
+	}
+	SpriteLayer::Drawing drawing;
+	REQUIRE(layer->get_drawing(995, drawing));
+	CHECK(drawing.rect == Rect2(-8, 2968, 16, 32));
+	CHECK_FALSE(layer->get_drawing(995 - 1000, drawing));
+	CHECK(layer->get_sprite_frame(-1) == -1);
+	memdelete(layer);
+	memdelete(shadow);
+}
+
+// Stands for a texture with a script that changes the sprites and asks the layer, once, while it is drawn.
+class ChangingTexture : public Texture2D {
+public:
+	enum Step {
+		NOTHING,
+		MOVE_OTHERS,
+		STOP_SORTING,
+		CLEAR,
+	};
+	SpriteLayer *layer = nullptr;
+	mutable Step next = NOTHING;
+	mutable int found = -1;
+
+	virtual int get_width() const override { return 16; }
+	virtual int get_height() const override { return 32; }
+	virtual void draw_rect(RID p_canvas_item, const Rect2 &p_rect, bool p_tile, const Color &p_modulate, bool p_transpose) const override {
+		const Step step = next;
+		next = NOTHING;
+		const Ref<PlacedSprites> sprites = layer->get_placed_sprites();
+		if (step == MOVE_OTHERS) {
+			for (int i = 1; i <= 200; i++) {
+				sprites->set_sprite_position(i, Vector2(0, 1000 + i));
+			}
+			found = layer->get_sprite_at(Vector2(0, 1199));
+		} else if (step == STOP_SORTING) {
+			layer->set_y_sort_enabled(false);
+		} else if (step == CLEAR) {
+			sprites->clear();
+			const int late = sprites->add_sprite(Vector2(0, 300), 1);
+			found = layer->get_sprite_at(Vector2(0, 290)) == late ? 1 : -1;
+		}
+	}
+};
+
+TEST_CASE("[SceneTree][SpriteLayer] A texture that changes sprites and asks the layer while it is drawn") {
+	const Ref<SpriteSet> set = make_set(2);
+	Ref<ChangingTexture> texture;
+	texture.instantiate();
+	set->get_entry(0)->set_texture(texture);
+	SpriteLayer *layer = add_layer(set);
+	texture->layer = layer;
+	const Ref<PlacedSprites> sprites = layer->get_placed_sprites();
+	sprites->add_sprite(Vector2(0, 10), 0);
+	for (int i = 1; i <= 200; i++) {
+		sprites->add_sprite(Vector2(0, 100 + i), 1);
+	}
+	end_frame();
+	CHECK(layer->get_row_numbers().size() == 201);
+
+	// Twice as many rows change as in the frame before, so a list that is walked would move in memory.
+	texture->next = ChangingTexture::MOVE_OTHERS;
+	sprites->set_sprite_position(0, Vector2(1, 10));
+	end_frame();
+	CHECK(texture->found == 200);
+	CHECK(layer->get_row_numbers().size() == 201);
+	int drawn = 0;
+	for (int i = 1; i <= 200; i++) {
+		drawn += layer->get_row_canvas_item_count(1000 + i);
+	}
+	CHECK(drawn == 200);
+
+	// All rows are freed while one of them is drawn.
+	texture->next = ChangingTexture::STOP_SORTING;
+	sprites->set_sprite_position(0, Vector2(2, 10));
+	end_frame();
+	CHECK(layer->get_row_numbers().size() == 1);
+	CHECK(row_sprites(layer, 0).size() == 201);
+	CHECK(layer->get_row_canvas_item_count(0) == 1);
+
+	texture->found = -1;
+	texture->next = ChangingTexture::CLEAR;
+	sprites->set_sprite_position(0, Vector2(3, 10));
+	end_frame();
+	CHECK(texture->found == 1);
+	CHECK(row_sprites(layer, 0).size() == 1);
+	CHECK(layer->get_row_canvas_item_count(0) == 1);
+	memdelete(layer);
+}
+
+TEST_CASE("[SceneTree][SpriteLayer] A row that begins where another one ends has its own canvas items") {
+	const Ref<SpriteSet> set = make_set(2);
+	Ref<CanvasItemMaterial> material;
+	material.instantiate();
+	set->get_entry(1)->set_material(material);
+	SpriteLayer *layer = add_layer(set);
+	const Ref<PlacedSprites> sprites = layer->get_placed_sprites();
+	const int first = sprites->add_sprite(Vector2(0, 10), 0);
+	const int second = sprites->add_sprite(Vector2(5, 10), 1);
+	end_frame();
+	CHECK(layer->get_row_canvas_item_count(10) == 2);
+
+	// Two items in one row become one item in each of two rows, and back again.
+	const uint64_t filled = layer->get_filled_row_count();
+	sprites->set_sprite_position(first, Vector2(0, 20));
+	sprites->set_sprite_position(second, Vector2(5, 30));
+	end_frame();
+	CHECK(layer->get_filled_row_count() == filled + 3);
+	CHECK(layer->get_row_numbers().size() == 2);
+	CHECK(layer->get_row_canvas_item_count(10) == 0);
+	CHECK(layer->get_row_canvas_item_count(20) == 1);
+	CHECK(layer->get_row_canvas_item_count(30) == 1);
+	sprites->set_sprite_positions(PackedInt32Array({ first, second }), PackedVector2Array({ Vector2(0, 40), Vector2(5, 40) }));
+	end_frame();
+	CHECK(layer->get_row_numbers().size() == 1);
+	CHECK(layer->get_row_canvas_item_count(40) == 2);
+	memdelete(layer);
+}
+
+TEST_CASE("[SceneTree][SpriteLayer] A change of an animation is seen at once") {
+	const Ref<SpriteSet> set = make_animated_set();
+	SpriteLayer *layer = add_layer(set);
+	const Ref<PlacedSprites> sprites = layer->get_placed_sprites();
+	const int walking = sprites->add_sprite(Vector2(0, 10), 0);
+	const int swinging = sprites->add_sprite(Vector2(0, 10), 0, "swing");
+	end_frame();
+	tick(0.2);
+	SpriteLayer::Drawing drawing;
+	REQUIRE(layer->get_drawing(walking, drawing));
+	CHECK(drawing.texture->get_width() == 5);
+
+	const Ref<SpriteFrames> frames = set->get_entry(0)->get_sprite_frames();
+	frames->set_frame("walk", 1, make_texture(Size2(40, 8)), 2.0);
+	REQUIRE(layer->get_drawing(walking, drawing));
+	CHECK(drawing.texture->get_width() == 40);
+	REQUIRE(layer->get_drawing(swinging, drawing));
+	CHECK(drawing.texture->get_width() == 5);
+	frames->set_animation_speed("walk", 16.0); // 0.2 seconds are 3.2 of 4.5 then, the third picture.
+	CHECK(layer->get_sprite_frame(walking) == 2);
+	set->get_entry(0)->set_animation("swing");
+	CHECK(layer->get_sprite_frame(walking) == layer->get_sprite_frame(swinging));
+	memdelete(layer);
+}
+
+TEST_CASE("[SceneTree][SpriteLayer] A sprite stays in its row when its entry becomes an animation and back") {
+	const Ref<SpriteSet> set = make_set(2);
+	const Ref<SpriteFrames> frames = make_animated_set()->get_entry(0)->get_sprite_frames();
+	SpriteLayer *layer = add_layer(set);
+	const Ref<PlacedSprites> sprites = layer->get_placed_sprites();
+	const int changing = sprites->add_sprite(Vector2(0, 10), 1);
+	const int still = sprites->add_sprite(Vector2(5, 10), 0);
+	const int apart = sprites->add_sprite(Vector2(2000, 10), 1); // In the quadrant (1, 0).
+	end_frame();
+	const PackedInt32Array both = { changing, still };
+	const PackedInt32Array all = { changing, still, apart };
+	CHECK(row_sprites(layer, 10) == all);
+	CHECK(layer->get_sprite_frame(changing) == -1);
+
+	set->get_entry(1)->set_sprite_frames(frames);
+	set->get_entry(1)->set_animation("walk");
+	end_frame();
+	CHECK(row_sprites(layer, 10) == all);
+	CHECK(layer->get_sprite_frame(changing) == 0);
+	CHECK(layer->get_sprite_frame(still) == -1);
+
+	// Off while it is animated, a picture again while it is off.
+	layer->set_quadrant_enabled(Vector2i(1, 0), false);
+	end_frame();
+	CHECK(row_sprites(layer, 10) == both);
+	CHECK(layer->get_sprite_frame(apart) == 0);
+	set->get_entry(1)->set_sprite_frames(Ref<SpriteFrames>());
+	end_frame();
+	CHECK(row_sprites(layer, 10) == both);
+	CHECK(layer->get_sprite_frame(changing) == -1);
+	CHECK(layer->get_sprite_frame(apart) == -1);
+	layer->set_quadrant_enabled(Vector2i(1, 0), true);
+	end_frame();
+	CHECK(row_sprites(layer, 10) == all);
+
+	// An animated one is moved and removed in one frame with a change of its entry.
+	set->get_entry(1)->set_sprite_frames(frames);
+	sprites->set_sprite_position(changing, Vector2(0, 30));
+	sprites->remove_sprite(apart);
+	end_frame();
+	CHECK(row_sprites(layer, 10) == PackedInt32Array({ still }));
+	CHECK(row_sprites(layer, 30) == PackedInt32Array({ changing }));
+	sprites->remove_sprite(changing);
+	end_frame();
+	CHECK(layer->get_row_numbers().size() == 1);
+	CHECK(layer->get_sprite_frame(changing) == -1);
+	memdelete(layer);
+}
+
+TEST_CASE("[SceneTree][SpriteLayer] Still and animated sprites come back with their quadrant, in their rows") {
+	const Ref<SpriteSet> set = make_animated_set();
+	set->add_entry(make_entry(Size2(16, 32)));
+	SpriteLayer *layer = add_layer(set);
+	const Ref<PlacedSprites> sprites = layer->get_placed_sprites();
+	for (int i = 0; i < 400; i++) {
+		sprites->add_sprite(Vector2(i / 40 % 2 * 1024, i % 20), i % 3 == 0 ? 0 : 1); // 40 in one quadrant, then 40 in the next.
+	}
+	end_frame();
+	LocalVector<PackedInt32Array> before;
+	for (int row = 0; row < 20; row++) {
+		before.push_back(row_sprites(layer, row));
+		CHECK(before[row].size() == 20);
+	}
+
+	layer->set_quadrant_enabled(Vector2i(0, 0), false);
+	end_frame();
+	CHECK(row_sprites(layer, 3).size() == 10);
+	layer->set_quadrant_enabled(Vector2i(1, 0), false);
+	end_frame();
+	CHECK(layer->get_row_numbers().is_empty());
+	layer->set_quadrant_enabled(Vector2i(1, 0), true);
+	end_frame();
+	CHECK(row_sprites(layer, 3).size() == 10);
+	layer->set_quadrant_enabled(Vector2i(0, 0), true);
+	end_frame();
+	for (int row = 0; row < 20; row++) {
+		CHECK(row_sprites(layer, row) == before[row]);
+	}
+	CHECK(layer->get_sprite_frame(0) == 0);
+	CHECK(layer->get_sprite_frame(1) == -1);
+	memdelete(layer);
+}
+
 #ifdef TOOLS_ENABLED
 // What MultiNodeEdit saves for the undo of each selected node.
 TEST_CASE("[SceneTree][SpriteLayer] Undo with several layers selected brings back the quadrants that were off") {
