@@ -49,6 +49,32 @@ class DataMapper : public Object {
 	static DataMapper *singleton;
 
 public:
+	// C++ only: the rules of a format that has more kinds of values than plain data (RON), for one call. The mapper goes through
+	// the objects and lists, this decides the form of each value. A value the next save could not write back is an error.
+	class ValueForms {
+	public:
+		struct Variable {
+			Variant::Type type = Variant::NIL; // As declared; NIL: no type, or not known.
+			Variant::Type key_type = Variant::NIL; // Of a Dictionary.
+			Variant::Type element_type = Variant::NIL;
+			bool is_enum = false; // Without constants: its names are not known.
+			bool is_flags = false;
+			LocalVector<Pair<String, int64_t>> constants; // With the names as they are declared.
+			const Object *owner = nullptr; // The object that has the variable, null outside of one.
+			int depth = 0; // Only when saving.
+		};
+
+		// Saving: true when `r_value` is finished, else the mapper goes on with it.
+		virtual bool write_value(Variant &r_value, const Variable &p_variable, String &r_error) = 0;
+		virtual void write_list(const Array &p_values, const String &p_path) = 0; // After its elements.
+		virtual void write_object(const Object *p_object, const String &p_path, Dictionary &r_fields) = 0;
+		// Loading: changes the value into one the mapper takes. Not called for a class with a converter.
+		virtual void read_value(Variant &r_value, const Variable &p_variable, String &r_error) = 0;
+		// After its variables are set. `p_unknown`: the fields without a variable.
+		virtual void read_object(Object *p_object, const Dictionary &p_values, const Dictionary &p_unknown, String &r_error) = 0;
+		virtual ~ValueForms() {}
+	};
+
 	// The three enums and the selection of one call, handed down the recursion. The selection is owned by the options.
 	struct Settings {
 		DataMapperOptions::EnumStyle enum_form = DataMapperOptions::ENUM_FORM_NAME;
@@ -66,6 +92,8 @@ public:
 		// a DateTime instead of ISO text. The key of a dictionary is always text. Not for `text`, where a list is one text.
 		bool keep_bytes = false;
 		bool keep_dates = false;
+		// Null: plain data, as in every format but RON.
+		ValueForms *forms = nullptr;
 	};
 
 	// C++ only hooks for variables that hold a Node. Scene code sets them in register_scene_types() and clears them in
@@ -90,6 +118,8 @@ public:
 	// Whether a value of this type is written as a record of parts (`x`, `y`, `position.x`, ...), and whether the parts are integers.
 	static bool has_parts(Variant::Type p_type);
 	static bool has_integer_parts(Variant::Type p_type);
+	// The value as a record of its parts: `{x, y}`, `{position: {x, y}, size: {x, y}}`.
+	static Dictionary get_parts(const Variant &p_value);
 	// The values of a read as a typed Array of simple values wants them: a list of records `{value: N}` (how a table, a TOML
 	// array of tables or an INI section holds one value per row) gives the list of the values. Anything else comes back as is.
 	static Variant unwrap_value_records(const Variant &p_values, const Variant &p_type);
@@ -138,7 +168,9 @@ private:
 	Error _get_converter_key(const Variant &p_type, Ref<Script> &r_script, StringName &r_native) const;
 
 	Variant _to_plain(const Variant &p_value, const PropertyInfo *p_info, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
+	bool _write_form(const PropertyInfo *p_info, Context &p_context, const String &p_path, Variant &r_value) const;
 	Variant _from_plain(const Variant &p_values, const TypeSpec &p_spec, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
+	Variant _convert_plain(const Variant &p_values, const TypeSpec &p_spec, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
 	void _populate(Object *p_object, const Dictionary &p_values, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
 	Variant _object_to_plain(Object *p_object, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
 	Variant _object_from_plain(const Variant &p_values, const TypeSpec &p_spec, Context &p_context, const String &p_path, const Vector<String> &p_selection) const;
@@ -149,9 +181,9 @@ private:
 
 	void _init_context(Context &r_context, const Ref<DataMapperOptions> &p_options) const;
 	void _finish(Context &p_context, const Variant &p_value, DataResult *r_result) const;
-	Ref<DataResult> _run_to_values(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool *r_needs_copy = nullptr, bool p_keep_bytes = false, bool p_keep_dates = false) const;
-	Ref<DataResult> _run_from_values(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options) const;
-	Ref<DataResult> _run_from_values_into(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_options) const;
+	Ref<DataResult> _run_to_values(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool *r_needs_copy = nullptr, bool p_keep_bytes = false, bool p_keep_dates = false, ValueForms *p_forms = nullptr) const;
+	Ref<DataResult> _run_from_values(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options, ValueForms *p_forms = nullptr) const;
+	Ref<DataResult> _run_from_values_into(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_options, ValueForms *p_forms = nullptr) const;
 	bool _resolve_type(const Variant &p_type, TypeSpec &r_spec, Context &p_context) const;
 	Variant _result_or_print(const Ref<DataResult> &p_result) const;
 
@@ -192,8 +224,11 @@ public:
 	Variant get_shape(const Variant &p_type, const Settings &p_settings) const;
 	// C++ only, for a save in the background (#919): `try_to_values()` that also tells whether the values must be copied before
 	// another thread uses them. The mapper makes every list and dictionary new, only a converter may return one the game keeps.
-	// `p_keep_bytes` and `p_keep_dates`: see `Settings`.
-	Ref<DataResult> to_values_for_save(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool &r_needs_copy, bool p_keep_bytes = false, bool p_keep_dates = false) const;
+	// `p_keep_bytes`, `p_keep_dates` and `p_forms`: see `Settings`.
+	Ref<DataResult> to_values_for_save(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool &r_needs_copy, bool p_keep_bytes = false, bool p_keep_dates = false, ValueForms *p_forms = nullptr) const;
+	// C++ only: `try_from_values()` and `try_from_values_into()` with `Settings::forms`.
+	Ref<DataResult> try_from_forms(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options, ValueForms &r_forms) const;
+	Ref<DataResult> try_from_forms_into(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_options, ValueForms &r_forms) const;
 	// C++ only, for DataLayout (#919): a new object of the type with its default values. A converter of the class is not called:
 	// it reads the values of a file, and here are none.
 	Ref<DataResult> try_make_object(const Variant &p_type) const;
