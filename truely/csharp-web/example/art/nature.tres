@@ -1,0 +1,46 @@
+[gd_resource type="SpriteSet" format=3]
+
+[ext_resource type="Texture2D" path="res://art/nature_atlas.png" id="atlas"]
+[ext_resource type="SpriteFrames" path="res://art/soldier_frames.tres" id="frames"]
+
+[sub_resource type="AtlasTexture" id="oak_part"]
+atlas = ExtResource("atlas")
+region = Rect2(2, 2, 32, 48)
+
+[sub_resource type="AtlasTexture" id="pine_part"]
+atlas = ExtResource("atlas")
+region = Rect2(38, 2, 28, 48)
+
+[sub_resource type="AtlasTexture" id="stone_part"]
+atlas = ExtResource("atlas")
+region = Rect2(70, 2, 32, 20)
+
+[sub_resource type="SpriteSetEntry" id="oak"]
+resource_name = "oak"
+texture = SubResource("oak_part")
+origin_ratio = Vector2(0.5, 0.9)
+
+[sub_resource type="SpriteSetEntry" id="pine"]
+resource_name = "pine"
+texture = SubResource("pine_part")
+origin_ratio = Vector2(0.5, 0.9)
+
+[sub_resource type="SpriteSetEntry" id="stone"]
+resource_name = "stone"
+texture = SubResource("stone_part")
+origin_ratio = Vector2(0.5, 0.9)
+
+[sub_resource type="SpriteSetEntry" id="soldier"]
+resource_name = "soldier"
+sprite_frames = ExtResource("frames")
+animation = &"idle"
+origin_ratio = Vector2(0.5, 0.9)
+
+[resource]
+entries = Dictionary[int, SpriteSetEntry]({
+0: SubResource("oak"),
+1: SubResource("pine"),
+2: SubResource("stone"),
+3: SubResource("soldier")
+})
+next_id = 4

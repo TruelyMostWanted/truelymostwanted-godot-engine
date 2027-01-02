@@ -33,6 +33,62 @@ namespace Godot.NativeInterop
                 throw new ArgumentException("Unmanaged callbacks size mismatch.", nameof(unmanagedCallbacksSize));
 
             _unmanagedCallbacks = Unsafe.AsRef<UnmanagedCallbacks>((void*)unmanagedCallbacks);
+
+            CheckTypeSizes();
+        }
+
+        /// <summary>
+        /// Compares the types that C++ and C# hand to each other, before the first one is used.
+        /// The order is that of <c>interop_types</c> in 'glue/runtime_interop.cpp'.
+        /// </summary>
+        private static void CheckTypeSizes()
+        {
+            ReadOnlySpan<int> sizes =
+            [
+                sizeof(godot_array),
+                sizeof(godot_dictionary),
+                sizeof(godot_string),
+                sizeof(godot_string_name),
+                sizeof(godot_node_path),
+                sizeof(Rid),
+                sizeof(godot_packed_byte_array),
+                sizeof(godot_packed_int32_array),
+                sizeof(godot_packed_int64_array),
+                sizeof(godot_packed_float32_array),
+                sizeof(godot_packed_float64_array),
+                sizeof(godot_packed_string_array),
+                sizeof(godot_packed_vector2_array),
+                sizeof(godot_packed_vector3_array),
+                sizeof(godot_packed_vector4_array),
+                sizeof(godot_packed_color_array),
+                sizeof(godot_callable),
+                sizeof(godot_signal),
+                sizeof(TimeSpan),
+                sizeof(DateTime),
+                sizeof(Vector2),
+                sizeof(Vector2I),
+                sizeof(Rect2),
+                sizeof(Rect2I),
+                sizeof(Vector3),
+                sizeof(Vector3I),
+                sizeof(Transform2D),
+                sizeof(Vector4),
+                sizeof(Vector4I),
+                sizeof(Plane),
+                sizeof(Quaternion),
+                sizeof(Aabb),
+                sizeof(Basis),
+                sizeof(Transform3D),
+                sizeof(Projection),
+                sizeof(Color),
+                sizeof(godot_variant),
+            ];
+
+            fixed (int* sizesPtr = sizes)
+            {
+                if (godotsharp_check_type_sizes(sizesPtr, sizes.Length) != godot_bool.True)
+                    throw new InvalidOperationException("The engine and GodotSharp do not fit together.");
+            }
         }
 
         private partial struct UnmanagedCallbacks
@@ -42,6 +98,8 @@ namespace Godot.NativeInterop
         // Custom functions
 
         internal static partial godot_bool godotsharp_dotnet_module_is_initialized();
+
+        internal static partial godot_bool godotsharp_check_type_sizes(int* p_managed_sizes, int p_count);
 
         internal static partial void godotsharp_initialize_marshaling_information(out ulong r_ref_count_offset, out ulong r_capacity_offset, out ulong r_size_offset, out ulong r_data_offset);
 

@@ -35,6 +35,7 @@
 #include "godotsharp_dirs.h"
 #include "mono_gd/gd_mono_cache.h"
 #include "signal_awaiter_utils.h"
+#include "utils/interop_utils.h"
 #include "utils/macros.h"
 #include "utils/naming_utils.h"
 #include "utils/string_utils.h"
@@ -2225,8 +2226,8 @@ void GD_CLR_STDCALL CSharpScript::_add_property_info_list_callback(CSharpScript 
 	for (int i = 0; i < p_count; i++) {
 		const GDMonoCache::godotsharp_property_info &prop = props[i];
 
-		StringName name = *reinterpret_cast<const StringName *>(&prop.name);
-		String hint_string = *reinterpret_cast<const String *>(&prop.hint_string);
+		const StringName name = copy_from_interop<StringName>(prop.name);
+		const String hint_string = copy_from_interop<String>(prop.hint_string);
 
 		StringName class_name;
 		const StringName *class_name_ptr = reinterpret_cast<const StringName *>(prop.class_name);
@@ -2257,8 +2258,8 @@ void GD_CLR_STDCALL CSharpScript::_add_property_default_values_callback(CSharpSc
 	for (int i = 0; i < p_count; i++) {
 		const GDMonoCache::godotsharp_property_def_val_pair &def_val_pair = def_vals[i];
 
-		StringName name = *reinterpret_cast<const StringName *>(&def_val_pair.name);
-		Variant value = *reinterpret_cast<const Variant *>(&def_val_pair.value);
+		const StringName name = copy_from_interop<StringName>(def_val_pair.name);
+		const Variant value = copy_from_interop<Variant>(def_val_pair.value);
 
 		p_script->exported_members_defval_cache[name] = value;
 	}

@@ -1,0 +1,3 @@
+# Godot makes them again at each import.
+/.godot/
+*.import
