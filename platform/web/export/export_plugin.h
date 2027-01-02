@@ -50,8 +50,8 @@ class EditorExportPlatformWeb : public EditorExportPlatform {
 
 	Ref<ImageTexture> logo;
 	Ref<ImageTexture> run_icon;
-	Ref<ImageTexture> stop_icon;
-	Ref<ImageTexture> restart_icon;
+	Ref<Texture2D> stop_icon; // The icons of the editor are no `ImageTexture`.
+	Ref<Texture2D> restart_icon;
 	RemoteDebugState remote_debug_state = REMOTE_DEBUG_STATE_UNAVAILABLE;
 
 	Ref<EditorHTTPServer> server;

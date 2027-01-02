@@ -1153,9 +1153,6 @@ void EditorExportPlatformWeb::initialize() {
 		if (theme.is_valid()) {
 			stop_icon = theme->get_icon(SNAME("Stop"), EditorStringName(EditorIcons));
 			restart_icon = theme->get_icon(SNAME("Reload"), EditorStringName(EditorIcons));
-		} else {
-			stop_icon.instantiate();
-			restart_icon.instantiate();
 		}
 	}
 }
