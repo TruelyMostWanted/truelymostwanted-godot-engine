@@ -37,8 +37,15 @@ TEST_FORCE_LINK(test_data_mapper)
 #include "core/io/resource.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "scene/resources/material.h"
+#include "scene/resources/shader.h"
 #include "tests/core/io/test_data_time_item.h"
 #include "tests/test_tools.h"
+
+#include "modules/modules_enabled.gen.h" // For gdscript.
+#ifdef MODULE_GDSCRIPT_ENABLED
+#include "modules/gdscript/gdscript.h"
+#endif // MODULE_GDSCRIPT_ENABLED
 
 namespace TestDataMapper {
 
@@ -295,6 +302,78 @@ TEST_CASE("[DataMapper] Enum names are lower case without the shared prefix") {
 	CHECK(DataMapper::get_enum_names(PropertyInfo(Variant::INT, "category", PROPERTY_HINT_ENUM, "Category Weapon:0,Category Heavy Armor:1"), names, numbers));
 	CHECK(names == PackedStringArray({ "weapon", "heavy_armor" }));
 }
+
+#ifdef MODULE_GDSCRIPT_ENABLED
+static Ref<Resource> make_scripted(const String &p_body) {
+	Ref<GDScript> script = memnew(GDScript);
+	script->set_source_code("extends Resource\n" + p_body);
+	ERR_PRINT_OFF; // As in the tests of GDScript: a needless message comes although the script is read.
+	const Error error = script->reload();
+	ERR_PRINT_ON;
+	REQUIRE(error == OK);
+	Ref<Resource> object;
+	object.instantiate();
+	object->set_script(script);
+	return object;
+}
+
+// A list with one object of a new script, whose only variable is `kind`.
+static Array make_kinds(const String &p_names) {
+	Ref<Resource> item = make_scripted("enum Kind { " + p_names + " }\n@export var kind: Kind\n");
+	item->set("kind", 1);
+	Array items;
+	items.set_typed(Variant::OBJECT, "Resource", item->get_script());
+	items.push_back(item);
+	return items;
+}
+
+TEST_CASE("[SceneTree][DataMapper] Objects in one call keep their own variables and enums (#3308)") {
+	GDScriptLanguage::get_singleton()->init();
+	// Same class, other shader: other variables. Both scripts: same variable, same name of the enum, other values.
+	Array materials;
+	for (const char *name : { "glow", "speed" }) {
+		Ref<Shader> shader;
+		shader.instantiate();
+		shader->set_code("shader_type canvas_item;\nuniform float " + String(name) + " = 0.0;\n");
+		Ref<ShaderMaterial> material;
+		material.instantiate();
+		material->set_shader(shader);
+		material->set_shader_parameter(name, 0.5);
+		materials.push_back(material);
+	}
+	Ref<Resource> holder = make_scripted("@export var materials: Array\n@export var first: Array\n@export var second: Array\n");
+	holder->set("materials", materials);
+	holder->set("first", make_kinds("FIRE, ICE"));
+	holder->set("second", make_kinds("BOOTS, HELMET"));
+
+	Dictionary values = DataMapper::get_singleton()->to_values(holder);
+	const Array plain = values["materials"];
+	REQUIRE(plain.size() == 2);
+	const Dictionary glow = plain[0];
+	const Dictionary speed = plain[1];
+	CHECK(glow["shader_parameter/glow"] == Variant(0.5));
+	CHECK_FALSE(glow.has("shader_parameter/speed"));
+	CHECK(speed["shader_parameter/speed"] == Variant(0.5));
+	CHECK_FALSE(speed.has("shader_parameter/glow"));
+	CHECK(Dictionary(Array(values["first"])[0])["kind"] == "ice");
+	CHECK(Dictionary(Array(values["second"])[0])["kind"] == "helmet");
+
+	// A new material has no shader and so no parameters: each one is read into a material that has it.
+	for (int i = 0; i < 2; i++) {
+		const String name = i == 0 ? "glow" : "speed";
+		const Ref<ShaderMaterial> material = materials[i];
+		material->set_shader_parameter(name, 0.0);
+		CHECK(DataMapper::get_singleton()->from_values_into(plain[i], material) == OK);
+		CHECK(material->get_shader_parameter(name) == Variant(0.5));
+	}
+	values.erase("materials");
+	Ref<Resource>(Array(holder->get("first"))[0])->set("kind", 0);
+	Ref<Resource>(Array(holder->get("second"))[0])->set("kind", 0);
+	CHECK(DataMapper::get_singleton()->from_values_into(values, holder) == OK);
+	CHECK(Ref<Resource>(Array(holder->get("first"))[0])->get("kind") == Variant(1));
+	CHECK(Ref<Resource>(Array(holder->get("second"))[0])->get("kind") == Variant(1));
+}
+#endif // MODULE_GDSCRIPT_ENABLED
 
 TEST_CASE("[DataMapper] A bad value gives a DataResult with the variable") {
 	register_test_classes();

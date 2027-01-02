@@ -48,6 +48,30 @@ static constexpr int MAX_WARNINGS = 100;
 
 typedef Pair<String, int64_t> EnumValue;
 
+// A variable name in the two forms the mapper needs.
+struct WrittenName {
+	String snake;
+	String written; // As `Settings::name_case` wants it.
+};
+
+// The values of an enum or of flags.
+struct EnumEntry {
+	LocalVector<EnumValue> values; // Flags: with their written names.
+	LocalVector<String> names; // The written names of an enum, empty for flags.
+
+	bool is_flags() const { return names.is_empty(); }
+};
+
+// Two variables have the same enum if all of this is the same, whatever their names and classes are.
+struct EnumInfoHasher {
+	static uint32_t hash(const PropertyInfo &p_info) { return p_info.class_name.is_empty() ? p_info.hint_string.hash() : p_info.class_name.hash(); }
+};
+struct EnumInfoComparator {
+	static bool compare(const PropertyInfo &p_a, const PropertyInfo &p_b) {
+		return p_a.class_name == p_b.class_name && p_a.hint == p_b.hint && p_a.usage == p_b.usage && p_a.hint_string == p_b.hint_string;
+	}
+};
+
 struct EnumValueValueLess {
 	_FORCE_INLINE_ bool operator()(const EnumValue &p_a, const EnumValue &p_b) const {
 		return p_a.second < p_b.second;
@@ -68,8 +92,23 @@ struct DataMapper::Context {
 	LocalVector<String> warning_order;
 	Vector<String> root_selection;
 	HashMap<String, String> enum_class_cache; // class.variable -> enum of the getter, "" = none
+	HashMap<String, WrittenName> written_names; // By the declared name: a list of objects has the same ones in each.
+	HashMap<PropertyInfo, EnumEntry, EnumInfoHasher, EnumInfoComparator> enums;
 
 	bool failed() const { return error != OK; }
+
+	// The reference stays valid until the end of the call.
+	const WrittenName &get_name(const String &p_name) {
+		WrittenName &name = written_names[p_name];
+		if (name.snake.is_empty()) {
+			name.snake = p_name.to_snake_case();
+			name.written = settings.name_case == DataMapperOptions::NAME_CASE_SNAKE ? name.snake : convert_name(p_name, settings.name_case);
+		}
+		return name;
+	}
+
+	// The enum or the flags of an integer variable, else null. The pointer stays valid until the end of the call.
+	const EnumEntry *get_enum(const PropertyInfo &p_info);
 
 	void fail(Error p_error, const String &p_message, const String &p_path) {
 		if (error == OK) {
@@ -123,9 +162,7 @@ struct DataMapper::TypeSpec {
 	Variant::Type type = Variant::NIL;
 	StringName class_name;
 	Ref<Script> script;
-	LocalVector<EnumValue> enum_values;
-	// Flags (PROPERTY_HINT_FLAGS or a bitfield): the values with their written names (#836).
-	LocalVector<EnumValue> flag_values;
+	const EnumEntry *enum_entry = nullptr; // Of an enum or flags, kept by the context of the call.
 	// Typed Array: the elements. Typed Dictionary: the keys and the values.
 	Variant::Type element_type = Variant::NIL;
 	StringName element_class;
@@ -1169,6 +1206,17 @@ void DataMapper::resolve_enum_info(const Object *p_owner, PropertyInfo &r_info, 
 	_resolve_enum_info(p_owner, r_info, r_cache);
 }
 
+const EnumEntry *DataMapper::Context::get_enum(const PropertyInfo &p_info) {
+	if (p_info.type != Variant::INT || (!(p_info.usage & (PROPERTY_USAGE_CLASS_IS_ENUM | PROPERTY_USAGE_CLASS_IS_BITFIELD)) && p_info.hint != PROPERTY_HINT_ENUM && p_info.hint != PROPERTY_HINT_FLAGS)) {
+		return nullptr;
+	}
+	EnumEntry &entry = enums[p_info];
+	if (entry.values.is_empty() && !_dm_get_flag_values(p_info, entry.values) && _dm_get_enum_values(p_info, entry.values)) {
+		_dm_short_names(entry.values, entry.names);
+	}
+	return entry.values.is_empty() ? nullptr : &entry;
+}
+
 bool DataMapper::get_enum_names(const PropertyInfo &p_info, PackedStringArray &r_names, PackedInt64Array &r_values) {
 	LocalVector<EnumValue> values;
 	if (_dm_get_flag_values(p_info, values)) {
@@ -1235,10 +1283,11 @@ Variant DataMapper::_object_to_plain(Object *p_object, Context &p_context, const
 	for (PropertyInfo info : properties) {
 		_resolve_enum_info(p_object, info, p_context.enum_class_cache);
 		Vector<String> child;
-		if (!_select(p_selection, String(info.name).to_snake_case(), child)) {
+		const WrittenName &written_name = p_context.get_name(info.name);
+		if (!_select(p_selection, written_name.snake, child)) {
 			continue;
 		}
-		const String name = convert_name(info.name, p_context.settings.name_case);
+		const String &name = written_name.written;
 		if (names.has(name)) {
 			p_context.fail(ERR_DUPLICATE_SYMBOL, vformat("The variable name \"%s\" collides with another variable.", name), _join_path(p_path, name));
 			break;
@@ -1303,12 +1352,16 @@ Variant DataMapper::_to_plain(const Variant &p_value, const PropertyInfo *p_info
 		case Variant::STRING:
 			return p_value;
 		case Variant::INT: {
-			LocalVector<EnumValue> flags;
-			if (p_info != nullptr && p_context.settings.enum_form == DataMapperOptions::ENUM_FORM_NAME && _dm_get_flag_values(*p_info, flags)) {
+			const EnumEntry *entry = p_info != nullptr && p_context.settings.enum_form == DataMapperOptions::ENUM_FORM_NAME ? p_context.get_enum(*p_info) : nullptr;
+			if (entry == nullptr) {
+				return p_value;
+			}
+			const LocalVector<EnumValue> &values = entry->values;
+			if (entry->is_flags()) {
 				// Flags: the names of the set bits; a bit without a name keeps the number.
 				int64_t rest = p_value;
 				Array names;
-				for (const EnumValue &flag : flags) {
+				for (const EnumValue &flag : values) {
 					if (flag.second != 0 && (rest & flag.second) == flag.second) {
 						names.push_back(flag.first);
 						rest &= ~flag.second;
@@ -1319,23 +1372,17 @@ Variant DataMapper::_to_plain(const Variant &p_value, const PropertyInfo *p_info
 				}
 				return p_value;
 			}
-			if (p_info != nullptr) {
-				LocalVector<EnumValue> values;
-				if (p_context.settings.enum_form == DataMapperOptions::ENUM_FORM_NAME && _dm_get_enum_values(*p_info, values)) {
-					LocalVector<String> names;
-					_dm_short_names(values, names);
-					const int64_t number = p_value;
-					for (uint32_t i = 0; i < values.size(); i++) {
-						if (values[i].second == number) {
-							for (uint32_t j = 0; j < names.size(); j++) {
-								if (j != i && values[j].second != number && names[j] == names[i]) {
-									p_context.fail(ERR_DUPLICATE_SYMBOL, vformat("The enum names \"%s\" and \"%s\" collide.", values[i].first, values[j].first), p_path);
-									return Variant();
-								}
-							}
-							return names[i];
+			const LocalVector<String> &names = entry->names;
+			const int64_t number = p_value;
+			for (uint32_t i = 0; i < values.size(); i++) {
+				if (values[i].second == number) {
+					for (uint32_t j = 0; j < names.size(); j++) {
+						if (j != i && values[j].second != number && names[j] == names[i]) {
+							p_context.fail(ERR_DUPLICATE_SYMBOL, vformat("The enum names \"%s\" and \"%s\" collide.", values[i].first, values[j].first), p_path);
+							return Variant();
 						}
 					}
+					return names[i];
 				}
 			}
 			return p_value;
@@ -1459,16 +1506,12 @@ static void _parse_container_hint(const String &p_hint, Variant::Type &r_type, S
 }
 
 // The type of a variable: its declaration, refined by the typed container it already holds.
-static void _make_spec(const PropertyInfo &p_info, const Variant &p_current, Variant::Type &r_type, StringName &r_class, Ref<Script> &r_script, LocalVector<EnumValue> &r_enum, LocalVector<EnumValue> &r_flags, Variant::Type &r_element, StringName &r_element_class, Ref<Script> &r_element_script, Variant::Type &r_key, StringName &r_key_class, Ref<Script> &r_key_script) {
+static void _make_spec(const PropertyInfo &p_info, const Variant &p_current, Variant::Type &r_type, StringName &r_class, Ref<Script> &r_script, Variant::Type &r_element, StringName &r_element_class, Ref<Script> &r_element_script, Variant::Type &r_key, StringName &r_key_class, Ref<Script> &r_key_script) {
 	r_type = p_info.type;
 	if (r_type == Variant::OBJECT) {
 		r_class = (p_info.hint == PROPERTY_HINT_RESOURCE_TYPE || p_info.hint == PROPERTY_HINT_NODE_TYPE) ? StringName(p_info.hint_string.get_slicec(',', 0)) : p_info.class_name;
 		if (r_class == StringName()) {
 			r_class = p_info.class_name;
-		}
-	} else if (r_type == Variant::INT) {
-		if (!_dm_get_flag_values(p_info, r_flags)) {
-			_dm_get_enum_values(p_info, r_enum);
 		}
 	} else if (r_type == Variant::ARRAY) {
 		if (p_current.get_type() == Variant::ARRAY && Array(p_current).is_typed()) {
@@ -1593,7 +1636,7 @@ void DataMapper::_populate(Object *p_object, const Dictionary &p_values, Context
 		if (name.begins_with("$")) {
 			continue; // Markers of 0.3.2 files.
 		}
-		by_name[name.to_snake_case()] = p_values[key];
+		by_name[p_context.get_name(name).snake] = p_values[key];
 	}
 	// A value such as `shader` or `item_count` brings variables that were not there before: the list is taken again while
 	// values are left and the last look set one. Names with a `/` wait for the second look, their type may change too.
@@ -1617,7 +1660,7 @@ void DataMapper::_populate(Object *p_object, const Dictionary &p_values, Context
 		}
 		PropertyInfo info = properties[i];
 		_resolve_enum_info(p_object, info, p_context.enum_class_cache);
-		const String snake = String(info.name).to_snake_case();
+		const String &snake = p_context.get_name(info.name).snake;
 		Vector<String> child;
 		if (!_select(p_selection, snake, child)) {
 			if (first_look && by_name.has(snake)) {
@@ -1648,7 +1691,8 @@ void DataMapper::_populate(Object *p_object, const Dictionary &p_values, Context
 		used.insert(snake);
 		values_left--;
 		TypeSpec spec;
-		_make_spec(info, p_object->get(info.name), spec.type, spec.class_name, spec.script, spec.enum_values, spec.flag_values, spec.element_type, spec.element_class, spec.element_script, spec.key_type, spec.key_class, spec.key_script);
+		_make_spec(info, p_object->get(info.name), spec.type, spec.class_name, spec.script, spec.element_type, spec.element_class, spec.element_script, spec.key_type, spec.key_class, spec.key_script);
+		spec.enum_entry = p_context.get_enum(info);
 		const bool node_variable = (info.type == Variant::OBJECT && info.hint == PROPERTY_HINT_NODE_TYPE) || (info.type == Variant::ARRAY && spec.element_type == Variant::OBJECT && _is_node_class(spec.element_class));
 		if (node_variable && !_node_hooks_ready(p_context)) {
 			p_context.warn("is a node and has no path hook", snake);
@@ -1749,7 +1793,7 @@ Variant DataMapper::_from_plain(const Variant &p_values, const TypeSpec &p_spec,
 			break;
 		}
 		case Variant::INT: {
-			if (!p_spec.flag_values.is_empty() && (value_type == Variant::ARRAY || ((value_type == Variant::STRING || value_type == Variant::STRING_NAME) && !String(p_values).strip_edges().is_valid_int()))) {
+			if (p_spec.enum_entry != nullptr && p_spec.enum_entry->is_flags() && (value_type == Variant::ARRAY || ((value_type == Variant::STRING || value_type == Variant::STRING_NAME) && !String(p_values).strip_edges().is_valid_int()))) {
 				// Flags: a list of names (or numbers), or the same as one text.
 				const Array names = value_type == Variant::ARRAY ? Array(p_values) : text_to_list(p_values);
 				int64_t number = 0;
@@ -1765,7 +1809,7 @@ Variant DataMapper::_from_plain(const Variant &p_values, const TypeSpec &p_spec,
 						continue;
 					}
 					bool found = false;
-					for (const EnumValue &flag : p_spec.flag_values) {
+					for (const EnumValue &flag : p_spec.enum_entry->values) {
 						if (flag.first == name.to_lower() || flag.first.to_snake_case() == name.to_snake_case()) {
 							number |= flag.second;
 							found = true;
@@ -1779,25 +1823,25 @@ Variant DataMapper::_from_plain(const Variant &p_values, const TypeSpec &p_spec,
 				}
 				return number;
 			}
-			if (!p_spec.enum_values.is_empty() && (value_type == Variant::STRING || value_type == Variant::STRING_NAME)) {
+			if (p_spec.enum_entry != nullptr && !p_spec.enum_entry->is_flags() && (value_type == Variant::STRING || value_type == Variant::STRING_NAME)) {
 				const String name = String(p_values).strip_edges();
-				LocalVector<String> short_names;
-				_dm_short_names(p_spec.enum_values, short_names);
+				const LocalVector<EnumValue> &enum_values = p_spec.enum_entry->values;
+				const LocalVector<String> &short_names = p_spec.enum_entry->names;
 				const String lower = name.to_lower().replace_char(' ', '_');
-				for (uint32_t i = 0; i < p_spec.enum_values.size(); i++) {
-					if (p_spec.enum_values[i].first == name || short_names[i] == lower || p_spec.enum_values[i].first.to_lower().replace_char(' ', '_') == lower) {
-						return p_spec.enum_values[i].second;
+				for (uint32_t i = 0; i < enum_values.size(); i++) {
+					if (enum_values[i].first == name || short_names[i] == lower || enum_values[i].first.to_lower().replace_char(' ', '_') == lower) {
+						return enum_values[i].second;
 					}
 				}
 				const String normalized = name.to_snake_case();
-				for (uint32_t i = 0; i < p_spec.enum_values.size(); i++) {
+				for (uint32_t i = 0; i < enum_values.size(); i++) {
 					if (short_names[i].to_snake_case() == normalized) {
-						return p_spec.enum_values[i].second;
+						return enum_values[i].second;
 					}
 				}
 				if (lower == "max" && !name.is_valid_int()) {
 					// Count constants are never written; reading "max" gives the number of the constant, if there is one.
-					for (const EnumValue &value : p_spec.enum_values) {
+					for (const EnumValue &value : enum_values) {
 						if (value.first.to_lower().ends_with("max")) {
 							return value.second;
 						}
@@ -2026,12 +2070,14 @@ Dictionary DataMapper::_object_shape(const Object *p_object, Context &p_context,
 	for (PropertyInfo info : properties) {
 		_resolve_enum_info(p_object, info, p_context.enum_class_cache);
 		Vector<String> child;
-		if (!_select(p_selection, String(info.name).to_snake_case(), child)) {
+		const WrittenName &name = p_context.get_name(info.name);
+		if (!_select(p_selection, name.snake, child)) {
 			continue;
 		}
 		TypeSpec variable;
-		_make_spec(info, p_object->get(info.name), variable.type, variable.class_name, variable.script, variable.enum_values, variable.flag_values, variable.element_type, variable.element_class, variable.element_script, variable.key_type, variable.key_class, variable.key_script);
-		shape[convert_name(info.name, p_context.settings.name_case)] = _shape(variable, p_context, r_open, child, false);
+		_make_spec(info, p_object->get(info.name), variable.type, variable.class_name, variable.script, variable.element_type, variable.element_class, variable.element_script, variable.key_type, variable.key_class, variable.key_script);
+		variable.enum_entry = p_context.get_enum(info);
+		shape[name.written] = _shape(variable, p_context, r_open, child, false);
 	}
 	return shape;
 }
@@ -2062,7 +2108,7 @@ Variant DataMapper::_shape(const TypeSpec &p_spec, Context &p_context, HashSet<S
 			if (!p_context.settings.table) {
 				return _math_count(p_spec.type) > 0 ? Variant(_dm_parts_shape(p_spec.type)) : Variant();
 			}
-			const bool names = p_context.settings.enum_form == DataMapperOptions::ENUM_FORM_NAME && (!p_spec.enum_values.is_empty() || !p_spec.flag_values.is_empty());
+			const bool names = p_context.settings.enum_form == DataMapperOptions::ENUM_FORM_NAME && p_spec.enum_entry != nullptr;
 			return _dm_column_shape(p_context.settings, names ? Variant::STRING : get_table_type(p_spec.type));
 		}
 	}
@@ -2441,7 +2487,8 @@ Variant DataMapper::plain_to_value(const Variant &p_values, const PropertyInfo &
 		}
 	}
 	TypeSpec spec;
-	_make_spec(p_info, Variant(), spec.type, spec.class_name, spec.script, spec.enum_values, spec.flag_values, spec.element_type, spec.element_class, spec.element_script, spec.key_type, spec.key_class, spec.key_script);
+	_make_spec(p_info, Variant(), spec.type, spec.class_name, spec.script, spec.element_type, spec.element_class, spec.element_script, spec.key_type, spec.key_class, spec.key_script);
+	spec.enum_entry = context.get_enum(p_info);
 	const Variant value = _from_plain(p_values, spec, context, p_path, context.root_selection);
 	_finish(context, value, r_result);
 	return context.failed() ? Variant() : value;
