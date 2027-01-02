@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <class name="AudioStreamWAV" inherits="AudioStream" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
 	<brief_description>
-		Stores audio data loaded from WAV files.
+		Stores audio data loaded from WAV and AIFF files.
 	</brief_description>
 	<description>
-		AudioStreamWAV stores sound samples loaded from WAV files. To play the stored sound, use an [AudioStreamPlayer] (for non-positional audio) or [AudioStreamPlayer2D]/[AudioStreamPlayer3D] (for positional audio). The sound can be looped.
+		AudioStreamWAV stores sound samples loaded from WAV and AIFF files. To play the stored sound, use an [AudioStreamPlayer] (for non-positional audio) or [AudioStreamPlayer2D]/[AudioStreamPlayer3D] (for positional audio). The sound can be looped.
 		This class can also be used to store dynamically-generated PCM audio data. See also [AudioStreamGenerator] for procedural audio generation.
-		[b]Runtime loading and saving:[/b] WAV files without an import (for example in [code]user://[/code], in a mod folder, at an absolute path or in a PCK as raw files) are loaded with [method ResourceLoader.load] as [AudioStreamWAV], with the resource cache, [method ResourceLoader.load_threaded_request] and [method ResourceLoader.exists]. They use the default import options (no compression, loop points from the file); use [method load_from_file] to pass other options. WAV files under [code]res://[/code] that have a [code].import[/code] file are still loaded through their importer, unless the import mode is "Keep File" or "Skip File". [method ResourceSaver.save] writes every [AudioStreamWAV] to a [code].wav[/code] file like [method save_to_wav]; a stream without [member data] is refused with [constant ERR_INVALID_DATA]. [method ResourceSaver.save] still writes [code].tres[/code] and [code].res[/code] files; only the editor's save dialog lists [code].wav[/code] alone.
+		[b]Runtime loading and saving:[/b] WAV and AIFF files without an import (for example in [code]user://[/code], in a mod folder, at an absolute path or in a PCK as raw files) are loaded with [method ResourceLoader.load] as [AudioStreamWAV], with the resource cache, [method ResourceLoader.load_threaded_request] and [method ResourceLoader.exists]. They use the default import options (no compression, loop points from the file); use [method load_from_file] to pass other options. WAV and AIFF files under [code]res://[/code] that have a [code].import[/code] file are still loaded through their importer, unless the import mode is "Keep File" or "Skip File". [method ResourceSaver.save] writes every [AudioStreamWAV] to a [code].wav[/code] file like [method save_to_wav]; a stream without [member data] is refused with [constant ERR_INVALID_DATA]. [method ResourceSaver.save] still writes [code].tres[/code] and [code].res[/code] files; only the editor's save dialog lists [code].wav[/code] alone.
+		[b]AIFF:[/b] Files that end in [code].aif[/code], [code].aiff[/code] or [code].aifc[/code] are read with 1 or 2 channels: AIFF, and AIFF-C without compression (also with little-endian or floating-point samples). Samples with more than 16 bits are stored with 16 bits, as for WAV. The sustain loop between two marks of the file ([code]INST[/code] and [code]MARK[/code]) is taken over, a loop of a single sample is not. A file that is cut off in its samples plays up to there, and loop marks that do not fit are left out; both print a warning. An [AudioStreamWAV] cannot be saved as AIFF.
 		[codeblocks]
 		[gdscript]
 		var stream = ResourceLoader.load("user://sounds/click.wav") as AudioStreamWAV
@@ -28,7 +29,7 @@
 			<param index="0" name="stream_data" type="PackedByteArray" />
 			<param index="1" name="options" type="Dictionary" default="{}" />
 			<description>
-				Creates a new [AudioStreamWAV] instance from the given buffer. The buffer must contain WAV data.
+				Creates a new [AudioStreamWAV] instance from the given buffer. The buffer must contain WAV or AIFF data, its first bytes decide. Returns [code]null[/code] and prints an error if it cannot be read.
 				The keys and values of [param options] match the properties of [ResourceImporterWAV]. The usage of [param options] is identical to [method AudioStreamWAV.load_from_file].
 			</description>
 		</method>
@@ -37,8 +38,8 @@
 			<param index="0" name="path" type="String" />
 			<param index="1" name="options" type="Dictionary" default="{}" />
 			<description>
-				Creates a new [AudioStreamWAV] instance from the given file path. The file must be in WAV format.
-				The keys and values of [param options] match the properties of [ResourceImporterWAV].
+				Creates a new [AudioStreamWAV] instance from the given file path. The file must be in WAV or AIFF format. The content decides, not the file extension. Returns [code]null[/code] and prints an error if it cannot be read.
+				The keys and values of [param options] match the properties of [ResourceImporterWAV], for AIFF files too. An option that is missing is off or [code]0[/code].
 				[b]Example:[/b] Load the first file dropped as a WAV and play it:
 				[codeblock]
 				@onready var audio_player = $AudioStreamPlayer
@@ -92,10 +93,11 @@
 			If [code]true[/code], audio is stereo.
 		</member>
 		<member name="tags" type="Dictionary" setter="set_tags" getter="get_tags" default="{}">
-			Contains user-defined tags if found in the WAV data.
+			Contains user-defined tags if found in the WAV or AIFF data.
 			Commonly used tags include [code]title[/code], [code]artist[/code], [code]album[/code], [code]tracknumber[/code], and [code]date[/code] ([code]date[/code] does not have a standard date format).
 			[b]Note:[/b] No tag is [i]guaranteed[/i] to be present in every file, so make sure to account for the keys not always existing.
 			[b]Note:[/b] Only WAV files using a [code]LIST[/code] chunk with an identifier of [code]INFO[/code] to encode the tags are currently supported.
+			[b]Note:[/b] For AIFF files, the texts of the chunks [code]NAME[/code], [code]AUTH[/code], [code](c)[/code] and [code]ANNO[/code] are stored as [code]title[/code], [code]artist[/code], [code]copyright[/code] and [code]comment[/code]. An ID3 tag only fills the track information, such as [member AudioStream.title].
 			[b]Note:[/b] [method save_to_wav] writes the tags with a RIFF INFO id: the mapped names ([code]title[/code], [code]artist[/code], [code]album[/code], [code]comment[/code], [code]date[/code], [code]genre[/code], ...) and keys that are four-character ids themselves (for example [code]ISRC[/code]).
 		</member>
 	</members>

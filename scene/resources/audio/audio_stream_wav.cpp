@@ -33,6 +33,7 @@
 #include "core/io/file_access.h"
 #include "core/io/marshalls.h"
 #include "core/object/class_db.h"
+#include "scene/resources/audio/audio_file_reader_aiff.h"
 #include "scene/resources/audio/audio_file_reader_wav.h"
 #include "servers/audio/audio_server.h"
 
@@ -816,12 +817,20 @@ Ref<AudioSample> AudioStreamWAV::generate_sample() const {
 }
 
 Ref<AudioStreamWAV> AudioStreamWAV::load_from_buffer(const Vector<uint8_t> &p_stream_data, const Dictionary &p_options) {
+	if (AudioFileReaderAIFF::is_aiff(p_stream_data)) {
+		return AudioFileReaderAIFF::load_from_buffer(p_stream_data, p_options);
+	}
 	return AudioFileReaderWAV::load_from_buffer(p_stream_data, p_options);
 }
 
 Ref<AudioStreamWAV> AudioStreamWAV::load_from_file(const String &p_path, const Dictionary &p_options) {
 	const Vector<uint8_t> stream_data = FileAccess::get_file_as_bytes(p_path);
 	ERR_FAIL_COND_V_MSG(stream_data.is_empty(), Ref<AudioStreamWAV>(), vformat("Cannot open file '%s'.", p_path));
+	// The content counts, not the ending. Only a file that is neither WAV nor AIFF gets its message by the ending.
+	const bool is_riff = stream_data.size() >= 4 && memcmp(stream_data.ptr(), "RIFF", 4) == 0;
+	if (AudioFileReaderAIFF::is_aiff(stream_data) || (!is_riff && AudioFileReaderAIFF::is_aiff_extension(p_path))) {
+		return AudioFileReaderAIFF::load_from_buffer(stream_data, p_options, p_path);
+	}
 	return load_from_buffer(stream_data, p_options);
 }
 

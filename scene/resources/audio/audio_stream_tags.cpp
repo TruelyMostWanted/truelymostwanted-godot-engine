@@ -40,6 +40,7 @@
 #include "core/io/resource_uid.h"
 #include "core/object/class_db.h"
 #include "core/os/mutex.h"
+#include "scene/resources/audio/audio_file_reader_aiff.h"
 #include "scene/resources/image_texture.h"
 #include "servers/subtitle/subtitle.h"
 
@@ -199,6 +200,12 @@ void read_riff_chunk(AudioStream *p_stream, const uint8_t *p_id, const uint8_t *
 		read_riff_info(p_stream, p + 4, n - 4);
 	} else if (memcmp(p_id, "id3 ", 4) == 0 || memcmp(p_id, "ID3 ", 4) == 0) {
 		AudioStreamTags::read_id3v2(p_stream, p, n);
+	}
+}
+
+void set_aiff_fields(AudioStream *p_stream, const Dictionary &p_texts) {
+	for (const KeyValue<Variant, Variant> &E : p_texts) {
+		AudioStreamTags::set_field(p_stream, E.key, String(E.value).strip_edges());
 	}
 }
 
@@ -363,6 +370,61 @@ Ref<AudioStream> load_wav_info(const Ref<FileAccess> &p_file, uint64_t p_size) {
 	return stream;
 }
 
+Ref<AudioStream> load_aiff_info(const Ref<FileAccess> &p_file, uint64_t p_size, bool p_is_aifc, String &r_reason) {
+	Ref<AudioStream> stream = instantiate_stream("AudioStreamWAV");
+	if (stream.is_null()) {
+		return stream;
+	}
+	AudioFileReaderAIFF::Format format;
+	bool has_format = false;
+	int64_t samples_size = 0;
+	uint32_t samples_offset = 0;
+	Dictionary texts;
+	Vector<uint8_t> id3;
+	for (uint64_t pos = 12; pos + 8 <= p_size;) {
+		const Vector<uint8_t> header = read_at(p_file, pos, 8);
+		if (header.size() < 8) {
+			break;
+		}
+		const uint8_t *id = header.ptr();
+		const int64_t length = MIN(int64_t(be32(id + 4)), int64_t(p_size - pos - 8));
+		if (memcmp(id, "SSND", 4) == 0) {
+			if (samples_size == 0 && length >= AudioFileReaderAIFF::SSND_FIELDS_SIZE) {
+				const Vector<uint8_t> fields = p_file->get_buffer(AudioFileReaderAIFF::SSND_FIELDS_SIZE);
+				if (fields.size() == AudioFileReaderAIFF::SSND_FIELDS_SIZE) {
+					samples_size = length; // The audio itself is skipped.
+					samples_offset = be32(fields.ptr());
+				}
+			}
+		} else if (memcmp(id, "COMM", 4) == 0) {
+			if (!has_format) {
+				const Vector<uint8_t> body = p_file->get_buffer(length);
+				r_reason = AudioFileReaderAIFF::read_format(body.ptr(), body.size(), p_is_aifc, format);
+				if (!r_reason.is_empty()) {
+					return Ref<AudioStream>();
+				}
+				has_format = true;
+			}
+		} else if (memcmp(id, "ID3 ", 4) == 0 || memcmp(id, "id3 ", 4) == 0) {
+			id3 = p_file->get_buffer(length);
+		} else if (memcmp(id, "NAME", 4) == 0 || memcmp(id, "AUTH", 4) == 0 || memcmp(id, "(c) ", 4) == 0 || memcmp(id, "ANNO", 4) == 0) {
+			const Vector<uint8_t> body = p_file->get_buffer(length);
+			AudioStreamTags::add_aiff_text(texts, id, body.ptr(), body.size());
+		}
+		pos += 8 + length + (length & 1);
+	}
+	const int64_t frames = has_format ? format.count_frames(samples_size, samples_offset) : 0;
+	if (frames == 0) {
+		r_reason = has_format ? "it holds no samples" : "its chunk COMM is missing";
+		return Ref<AudioStream>();
+	}
+	set_aiff_fields(stream.ptr(), texts);
+	AudioStreamTags::read_id3v2(stream.ptr(), id3.ptr(), id3.size());
+	const int64_t bitrate = int64_t(format.mix_rate) * format.channels * format.sample_bytes * 8;
+	stream->set_format_info(double(frames) / format.mix_rate, format.mix_rate, format.channels, int(MIN(bitrate, int64_t(INT32_MAX))));
+	return stream;
+}
+
 // Header packets of the first logical stream of an Ogg file.
 void read_ogg_packets(const Ref<FileAccess> &p_file, uint64_t p_size, uint32_t p_count, LocalVector<Vector<uint8_t>> &r_packets, uint32_t &r_serial) {
 	const int64_t max_packet_size = 64 * 1024 * 1024; // Covers big embedded pictures, stops on broken files.
@@ -522,13 +584,21 @@ bool is_number_field(int p_index) {
 }
 
 // Reads the track information of an open source file; null for an unknown or corrupt file, without an error.
-Ref<AudioStream> load_file_info(const Ref<FileAccess> &p_file) {
+// `r_reason` says why, where it is known.
+Ref<AudioStream> load_file_info(const Ref<FileAccess> &p_file, String &r_reason) {
 	const uint64_t size = p_file->get_length();
 	const Vector<uint8_t> head = read_at(p_file, 0, 12);
 	if (head.size() >= 12 && memcmp(head.ptr(), "RIFF", 4) == 0) {
 		return load_wav_info(p_file, size);
 	} else if (head.size() >= 4 && memcmp(head.ptr(), "OggS", 4) == 0) {
 		return load_ogg_info(p_file, size);
+	} else if (head.size() >= 4 && memcmp(head.ptr(), "FORM", 4) == 0) {
+		const bool is_aifc = head.size() >= 12 && memcmp(head.ptr() + 8, "AIFC", 4) == 0;
+		if (!is_aifc && (head.size() < 12 || memcmp(head.ptr() + 8, "AIFF", 4) != 0)) {
+			r_reason = "it is no AIFF file";
+			return Ref<AudioStream>();
+		}
+		return load_aiff_info(p_file, size, is_aifc, r_reason);
 	}
 	return load_mp3_info(p_file, size);
 }
@@ -558,7 +628,8 @@ Vector<String> get_info_placeholders(const String &p_path) {
 	InfoPlaceholders entry;
 	entry.modified_time = modified_time;
 	const Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ);
-	const Ref<AudioStream> info = file.is_valid() ? load_file_info(file) : Ref<AudioStream>();
+	String reason; // The import itself prints it.
+	const Ref<AudioStream> info = file.is_valid() ? load_file_info(file, reason) : Ref<AudioStream>();
 	if (info.is_valid()) {
 		for (int i = 0; i < int(sizeof(info_fields) / sizeof(info_fields[0])); i++) {
 			const Variant value = info->get(info_fields[i]);
@@ -721,6 +792,45 @@ void AudioStreamTags::read_riff(AudioStream *p_stream, const uint8_t *p_data, in
 	}
 }
 
+void AudioStreamTags::read_aiff(AudioStream *p_stream, const uint8_t *p_data, int64_t p_size) {
+	Dictionary texts;
+	const uint8_t *id3 = nullptr;
+	int64_t id3_size = 0;
+	for (int64_t pos = 12; pos + 8 <= p_size;) {
+		const uint8_t *id = p_data + pos;
+		const int64_t length = MIN(int64_t(be32(id + 4)), p_size - pos - 8);
+		if (memcmp(id, "ID3 ", 4) == 0 || memcmp(id, "id3 ", 4) == 0) {
+			id3 = id + 8;
+			id3_size = length;
+		} else {
+			add_aiff_text(texts, id, id + 8, length);
+		}
+		pos += 8 + length + (length & 1);
+	}
+	set_aiff_fields(p_stream, texts);
+	read_id3v2(p_stream, id3, id3_size);
+}
+
+void AudioStreamTags::add_aiff_text(Dictionary &r_tags, const uint8_t *p_id, const uint8_t *p_data, int64_t p_size) {
+	static const char *const ids[][2] = { { "NAME", "title" }, { "AUTH", "artist" }, { "(c) ", "copyright" }, { "ANNO", "comment" } };
+	for (const auto &id : ids) {
+		if (memcmp(p_id, id[0], 4) != 0) {
+			continue;
+		}
+		const String text = decode(0, p_data, string_length(0, p_data, p_size));
+		const String before = r_tags.get(id[1], String());
+		if (text.is_empty()) {
+			return;
+		}
+		if (before.is_empty()) {
+			r_tags[id[1]] = text;
+		} else if (memcmp(p_id, "ANNO", 4) == 0) {
+			r_tags[id[1]] = before + "\n" + text; // Only this one may come more than once.
+		}
+		return;
+	}
+}
+
 void AudioStreamTags::read_comments(AudioStream *p_stream, const Dictionary &p_comments) {
 	for (const KeyValue<Variant, Variant> &E : p_comments) {
 		set_field(p_stream, String(E.key).to_lower(), E.value);
@@ -824,6 +934,8 @@ void AudioStreamTags::read_tags(AudioStream *p_stream, const Vector<uint8_t> &p_
 		read_riff(p_stream, p, n);
 	} else if (n >= 4 && memcmp(p, "OggS", 4) == 0) {
 		read_comments(p_stream, p_stream->get_tags()); // Already parsed by libvorbis / opusfile.
+	} else if (n >= 12 && memcmp(p, "FORM", 4) == 0) {
+		read_aiff(p_stream, p, n);
 	} else {
 		read_id3v1(p_stream, p, n); // ID3v2 is read last and wins.
 		read_id3v2(p_stream, p, n);
@@ -843,8 +955,9 @@ Ref<AudioStream> AudioStreamTags::load_info(const String &p_path) {
 	}
 	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::READ);
 	ERR_FAIL_COND_V_MSG(file.is_null(), Ref<AudioStream>(), vformat("Cannot open audio file \"%s\".", p_path));
-	const Ref<AudioStream> stream = load_file_info(file);
-	ERR_FAIL_COND_V_MSG(stream.is_null(), stream, vformat("Cannot read audio info of \"%s\".", p_path));
+	String reason;
+	const Ref<AudioStream> stream = load_file_info(file, reason);
+	ERR_FAIL_COND_V_MSG(stream.is_null(), stream, vformat("Cannot read audio info of \"%s\"%s.", p_path, reason.is_empty() ? String() : ": " + reason));
 	return stream;
 }
 
