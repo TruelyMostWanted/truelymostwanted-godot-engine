@@ -108,6 +108,7 @@
     <Compile Include="Core\Extensions\TomlDeserializerExtensions.cs" />
     <Compile Include="Core\Extensions\BinaryRecordDeserializerExtensions.cs" />
     <Compile Include="Core\Extensions\ParquetDeserializerExtensions.cs" />
+    <Compile Include="Core\Extensions\BsonDeserializerExtensions.cs" />
     <Compile Include="Core\Extensions\SQLiteDeserializerExtensions.cs" />
     <Compile Include="Core\Extensions\DataTableRows.cs" />
     <Compile Include="Core\Attributes\DataTableRowAttribute.cs" />

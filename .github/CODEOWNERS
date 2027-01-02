@@ -635,6 +635,11 @@
 /modules/parquet/doc_classes/                @TruelyMostWanted @godotengine/documentation
 /modules/parquet/editor/                     @TruelyMostWanted @godotengine/editor
 /modules/parquet/tests/                      @TruelyMostWanted @godotengine/tests
+/modules/bson/                               @TruelyMostWanted
+/modules/bson/doc_classes/                   @TruelyMostWanted @godotengine/documentation
+/modules/bson/**/*.py                        @TruelyMostWanted @godotengine/buildsystem
+/modules/bson/**/SCsub                       @TruelyMostWanted @godotengine/buildsystem
+/modules/bson/tests/                         @TruelyMostWanted @godotengine/tests
 
 # Truely
 

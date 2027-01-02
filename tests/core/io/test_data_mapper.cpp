@@ -488,6 +488,44 @@ TEST_CASE("[DataMapper] An object that holds itself is a cycle") {
 	item->set_child(Ref<DmItem>());
 }
 
+TEST_CASE("[DataMapper] A list and a Dictionary that hold themselves are an error, and so is a value nested too deep (#3221)") {
+	DataMapper *mapper = DataMapper::get_singleton();
+	Array list;
+	list.push_back(1);
+	list.push_back(list);
+	Ref<DataResult> result = mapper->try_to_values(list);
+	CHECK(result->get_error() == ERR_INVALID_DATA);
+	CHECK(result->get_error_variable() == "[1]");
+	list.clear();
+
+	Dictionary inner;
+	Dictionary outer;
+	outer["inner"] = inner;
+	inner["outer"] = outer;
+	result = mapper->try_to_values(outer);
+	CHECK(result->get_error() == ERR_INVALID_DATA);
+	CHECK(result->get_error_variable() == "[inner][outer]");
+	inner.clear();
+
+	// The same list twice beside each other is no cycle.
+	list.push_back(1);
+	Array twice = { list, list };
+	CHECK(mapper->try_to_values(twice)->get_value() == Variant(twice));
+
+	Array deep;
+	for (int i = 1; i < Variant::MAX_RECURSION_DEPTH; i++) {
+		Array around;
+		around.push_back(deep);
+		deep = around;
+	}
+	CHECK(mapper->try_to_values(deep)->is_ok());
+	Array too_deep;
+	too_deep.push_back(deep);
+	result = mapper->try_to_values(too_deep);
+	CHECK(result->get_error() == ERR_INVALID_DATA);
+	CHECK(result->get_error_variable().length() < 200);
+}
+
 TEST_CASE("[DataMapper] A variable named value is accepted outside the flat tables") {
 	register_test_classes();
 	const Dictionary values = DataMapper::get_singleton()->try_to_values(make_item("a", 1, 0))->get_value();
@@ -975,6 +1013,44 @@ TEST_CASE("[DataMapper] A TimeSpan and a DateTime are their fixed text and read 
 	TypedArray<DataTimeItem> back;
 	CHECK(mapper->from_values_into(values->get_value(), back) == OK);
 	CHECK(DataTimeItem::are_records(back));
+}
+
+TEST_CASE("[DataMapper] A format may keep bytes and dates as they are, each on its own (#3264)") {
+	const DataMapper *mapper = DataMapper::get_singleton();
+	const PackedByteArray bytes = { 1, 2, 255 };
+	const TypedArray<DataTimeItem> items = DataTimeItem::create_records(); // `at` is 2026-12-24T17:30:00Z.
+	const Variant date = Object::cast_to<DataTimeItem>(items[0])->get("at");
+	REQUIRE(date.get_type() == Variant::DATE_TIME);
+	Dictionary source;
+	source["list"] = Array{ bytes, date };
+	source["object"] = items[0];
+	source[date] = 1;
+
+	for (int i = 0; i < 4; i++) {
+		const bool keep_bytes = i & 1;
+		const bool keep_dates = i & 2;
+		CAPTURE(keep_bytes);
+		CAPTURE(keep_dates);
+		const Variant saved_bytes = keep_bytes ? Variant(bytes) : Variant("AQL/");
+		const Variant saved_date = keep_dates ? date : Variant("2026-12-24T17:30:00Z");
+
+		bool needs_copy = true;
+		const Ref<DataResult> result = mapper->to_values_for_save(source, Ref<DataMapperOptions>(), needs_copy, keep_bytes, keep_dates);
+		REQUIRE(result->is_ok());
+		CHECK_FALSE(needs_copy);
+		const Dictionary values = result->get_value();
+		CHECK(values["list"] == Variant(Array{ saved_bytes, saved_date }));
+		CHECK(Dictionary(values["object"])["at"] == saved_date);
+		CHECK(values.has("2026-12-24T17:30:00Z")); // A key is always text.
+
+		DataMapper::Settings settings;
+		settings.keep_bytes = keep_bytes;
+		settings.keep_dates = keep_dates;
+		CHECK(mapper->value_to_plain(source["list"], PropertyInfo(), settings, "list", nullptr) == values["list"]);
+	}
+	for (const Variant &value : { Variant(bytes), date }) { // From a format with types of its own they are no text.
+		CHECK(mapper->from_values_for_load(value, int(Variant::STRING), Ref<DataMapperOptions>(), [](Dictionary &) { return String(); })->get_error() == ERR_INVALID_DATA);
+	}
 }
 
 TEST_CASE("[DataMapper] A wrong text of a TimeSpan or DateTime is an error in the DataResult, not in the console") {

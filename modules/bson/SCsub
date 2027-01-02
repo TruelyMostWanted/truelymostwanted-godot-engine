@@ -1,0 +1,10 @@
+#!/usr/bin/env python
+from misc.utility.scons_hints import *
+
+Import("env")
+Import("env_modules")
+
+env_bson = env_modules.Clone()
+
+# BSON files: nested records as bytes, as MongoDB stores them. No third-party code.
+env_bson.add_source_files(env.modules_sources, "*.cpp")

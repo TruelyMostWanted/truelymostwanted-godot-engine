@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="BSONOptions" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		How a BSON file is written and read.
+	</brief_description>
+	<description>
+		[BSONOptions] holds what the BSON calls need beyond the value: the [member mapping] of objects to records. [code]BSONOptions.new()[/code] has the engine defaults. A call without options uses the Project Settings [code]data_files/mapping/*[/code]; [method create_from_project_settings] fills a new object with them.
+		For files of MongoDB take the names as they are declared: the other forms can change [code]playerName[/code] or [code]_id[/code].
+		[codeblocks]
+		[gdscript]
+		var options := BSONOptions.new()
+		options.mapping.name_case = DataMapperOptions.NAME_CASE_AS_DECLARED
+		BSONSerializer.serialize_to_file("user://players.bson", players, options)
+		[/gdscript]
+		[csharp]
+		var options = new BsonOptions();
+		options.Mapping.NameCase = DataMapperOptions.NameStyle.AsDeclared;
+		BsonSerializer.SerializeToFile(path: "user://players.bson", value: players, options: options);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="create_from_project_settings" qualifiers="static">
+			<return type="BSONOptions" />
+			<description>
+				Returns new options, with [member mapping] filled from the Project Settings [code]data_files/mapping/*[/code].
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="build_on_worker" type="bool" setter="set_build_on_worker" getter="is_build_on_worker" default="false">
+			If [code]true[/code], a [code]request_[/code] call that loads a list, see [method BSONDeserializer.request_deserialize_from_file_into], also builds the objects on the worker thread. Nodes and classes with an own converter are always built on the main thread. Saving is not affected. On the web it changes nothing.
+		</member>
+		<member name="mapping" type="DataMapperOptions" setter="set_mapping" getter="get_mapping" default="null">
+			How objects become records: the form of enums and colors, the case of the names, and which variables are taken. Setting [code]null[/code] gives a fresh default.
+		</member>
+	</members>
+</class>
