@@ -227,6 +227,7 @@ Error ParquetWriter::_convert_enum(Column &r_column, Variant &r_value) {
 	const DataMapper *mapper = DataMapper::get_singleton();
 	DataMapper::Settings settings;
 	settings.enum_form = enum_form;
+	settings.text = true; // A name and a number go into the same column of texts.
 	Ref<DataResult> result;
 	result.instantiate();
 	Variant stored = mapper->plain_to_value(r_value, r_column.enum_info, settings, r_column.name, result.ptr());

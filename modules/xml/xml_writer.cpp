@@ -125,7 +125,8 @@ bool XMLWriter::_to_record(const Variant &p_value, Variant &r_record) {
 		r_record = p_value;
 		return true;
 	}
-	const Ref<DataResult> result = DataMapper::get_singleton()->try_to_values(p_value, options->get_mapping());
+	bool needs_copy = false;
+	const Ref<DataResult> result = DataMapper::get_singleton()->to_values_for_save(p_value, options->get_mapping(), needs_copy, true);
 	if (!result->is_ok()) {
 		_fail(result->get_error(), result->get_error_message(), result->get_error_variable());
 		return false;

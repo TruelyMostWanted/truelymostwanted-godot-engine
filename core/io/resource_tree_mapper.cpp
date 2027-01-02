@@ -316,7 +316,11 @@ bool ResourceTreeMapper::get_enum_values(const PropertyInfo &p_info, Dictionary 
 }
 
 String ResourceTreeMapper::get_enum_key(const String &p_name) {
-	return p_name.strip_edges().to_lower().replace(" ", "").replace("_", "").replace("-", "");
+	const String name = p_name.strip_edges();
+	if (name.is_valid_int()) {
+		return name; // "-1" is not the name "1".
+	}
+	return name.to_lower().replace(" ", "").replace("_", "").replace("-", "");
 }
 
 Dictionary ResourceTreeMapper::get_enum_cell_values(const PropertyInfo &p_info) {

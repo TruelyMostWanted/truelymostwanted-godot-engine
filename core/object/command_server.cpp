@@ -537,18 +537,15 @@ Error CommandServer::_convert(const Resolved &p_resolved, const LocalVector<Toke
 			PackedStringArray names;
 			Vector<int64_t> values;
 			Command::get_enum_items(column.ptr(), names, values);
-			bool is_enum_value = false;
-			for (int j = 0; j < names.size() && !is_enum_value; j++) {
-				if (names[j].nocasecmp_to(text) == 0) {
-					is_enum_value = true;
-					if (type == Variant::INT) {
-						value = values[j];
-					} else {
-						text = names[j];
-					}
+			const int item = Command::find_enum_item(names, text);
+			if (item >= 0) {
+				if (type == Variant::INT) {
+					value = values[item];
+				} else {
+					text = names[item];
 				}
 			}
-			if (!(is_enum_value && type == Variant::INT) && !DataTable::text_to_type(type, text, value)) {
+			if (!(item >= 0 && type == Variant::INT) && !DataTable::text_to_type(type, text, value)) {
 				r_message = vformat("%s expects %s, got \"%s\".", column_name, Variant::get_type_name(type), text);
 				return ERR_INVALID_DATA;
 			}

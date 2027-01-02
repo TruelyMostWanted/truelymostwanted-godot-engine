@@ -4,7 +4,7 @@
 		How objects become plain values in every data format.
 	</brief_description>
 	<description>
-		Every format options object holds one [DataMapperOptions] as [code]mapping[/code]. [code]DataMapperOptions.new()[/code] has the defaults of the engine, the same in every project. [method create_from_project_settings] gives the values of the Project Settings [code]data_files/mapping/...[/code]; a call without options uses these. Reading accepts every enum, color and name form whatever the settings say.
+		Every format options object holds one [DataMapperOptions] as [code]mapping[/code]. [code]DataMapperOptions.new()[/code] has the defaults of the engine, the same in every project. [method create_from_project_settings] gives the values of the Project Settings [code]data_files/mapping/...[/code]; a call without options uses these. Reading accepts every enum, color and name form whatever the settings say; only an enum with names that are numbers, such as [code]"2"[/code] or [code]LEVEL_2[/code], needs the same [member enum_form] for saving and loading.
 	</description>
 	<tutorials>
 	</tutorials>
@@ -22,6 +22,8 @@
 		</member>
 		<member name="enum_form" type="int" setter="set_enum_form" getter="get_enum_form" enum="DataMapperOptions.EnumStyle" default="0">
 			How an enum variable is written. See [enum EnumStyle].
+			CSV, INI and XML files do not tell a number from a name. If names of an enum are numbers, as in [code]@export_enum("1", "2", "3")[/code], or are numbers without their shared prefix, as [code]LEVEL_1[/code], [code]LEVEL_2[/code] and [code]LEVEL_3[/code], load such a file with the [member enum_form] it was saved with: [code]2[/code] is the value 2 with [constant ENUM_FORM_NUMBER], and the name [code]2[/code] or [code]LEVEL_2[/code], here the value 1, with [constant ENUM_FORM_NAME].
+			With [constant ENUM_FORM_NAME] a name that is only a number without the shared prefix is written with the prefix: [code]level_2[/code] for [code]LEVEL_2[/code]. A file saved with [constant ENUM_FORM_NUMBER] still holds [code]2[/code] for the value 2. A value without a name is written as its number, with a zero in front if the number is also a name: [code]03[/code].
 		</member>
 		<member name="name_case" type="int" setter="set_name_case" getter="get_name_case" enum="DataMapperOptions.NameStyle" default="0">
 			The case of variable names. See [enum NameStyle].

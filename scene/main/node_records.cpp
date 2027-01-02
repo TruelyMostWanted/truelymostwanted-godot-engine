@@ -210,6 +210,33 @@ DataMapper::Settings NodeRecords::make_settings(const Ref<DataMapperOptions> &p_
 	return settings;
 }
 
+// Whether no value is a number or a bool: the records of a file that keeps no types (CSV, INI, XML).
+static bool _is_text_only(const Variant &p_value) {
+	switch (p_value.get_type()) {
+		case Variant::NIL:
+		case Variant::STRING:
+			return true;
+		case Variant::ARRAY: {
+			for (const Variant &element : Array(p_value)) {
+				if (!_is_text_only(element)) {
+					return false;
+				}
+			}
+			return true;
+		}
+		case Variant::DICTIONARY: {
+			for (const KeyValue<Variant, Variant> &entry : Dictionary(p_value)) {
+				if (!_is_text_only(entry.value)) {
+					return false;
+				}
+			}
+			return true;
+		}
+		default:
+			return false;
+	}
+}
+
 TypedArray<Dictionary> NodeRecords::collect(Node *p_node, const Ref<PropertySelection> &p_selection, Scope p_scope, const Ref<DataMapperOptions> &p_options, DataResult *r_result) {
 	TypedArray<Dictionary> records;
 	DataMapper *mapper = DataMapper::get_singleton();
@@ -282,6 +309,7 @@ TypedArray<Dictionary> NodeRecords::collect(Node *p_node, const Ref<PropertySele
 		record[key_script] = kind->script_path;
 		DataMapper::Settings variable_settings = settings;
 		variable_settings.holder = node;
+		variable_settings.untyped = true; // The format comes later, and it may keep no types (#3417).
 		for (uint32_t i = 0; i < kind->properties.size(); i++) {
 			const PropertyInfo &info = kind->properties[i];
 			const String &name = kind->names[i];
@@ -382,6 +410,7 @@ Vector<NodeRecords::Change> NodeRecords::plan_apply(Node *p_node, const Array &p
 	LocalVector<NodeRecordsItem> items;
 	LocalVector<const NodeRecordsKey *> row_keys;
 	int applied = 0;
+	const bool untyped = p_settings.enum_form == DataMapperOptions::ENUM_FORM_NUMBER && _is_text_only(p_records);
 	for (int i = 0; i < p_records.size(); i++) {
 		if (p_records[i].get_type() != Variant::DICTIONARY) {
 			warnings.push_back(vformat("records[%d] is no record", i));
@@ -511,6 +540,7 @@ Vector<NodeRecords::Change> NodeRecords::plan_apply(Node *p_node, const Array &p
 		items.sort_custom<NodeRecordsItemLess>();
 		DataMapper::Settings variable_settings = p_settings;
 		variable_settings.holder = target;
+		variable_settings.untyped = untyped;
 		for (const NodeRecordsItem &item : items) {
 			const String variable = prefix + item.snake;
 			Ref<PropertySelection> own_inner;

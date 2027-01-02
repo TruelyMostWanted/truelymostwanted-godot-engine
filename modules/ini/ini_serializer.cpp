@@ -188,7 +188,7 @@ static Ref<DataResult> _layout_for_read(const String &p_path, const Ref<INIOptio
 
 // The plain values of a call: objects mapped, ready for the writer.
 static Ref<DataResult> _to_plain(const Variant &p_value, const Ref<INIOptions> &p_options, bool &r_needs_copy) {
-	return DataMapper::get_singleton()->to_values_for_save(p_value, p_options->get_mapping(), r_needs_copy);
+	return DataMapper::get_singleton()->to_values_for_save(p_value, p_options->get_mapping(), r_needs_copy, true);
 }
 
 static Ref<DataResult> _write_failure(const Ref<INIWriter> &p_writer, Error p_error, const String &p_path) {
@@ -363,7 +363,7 @@ static Ref<DataResult> _with_type(const INIRead &p_read, const Variant &p_type, 
 		return p_read.result;
 	}
 	if (p_type.get_type() != Variant::NIL) {
-		const Ref<DataResult> typed = DataMapper::get_singleton()->try_from_values(_unwrap_records(p_read.result->get_value(), p_type), p_type, p_options->get_mapping());
+		const Ref<DataResult> typed = DataMapper::get_singleton()->try_from_untyped(_unwrap_records(p_read.result->get_value(), p_type), p_type, p_options->get_mapping());
 		PackedStringArray warnings = p_read.result->get_warnings();
 		warnings.append_array(typed->get_warnings());
 		if (!typed->is_ok()) {
@@ -403,7 +403,7 @@ static Ref<DataResult> _with_target(const INIRead &p_read, const Variant &p_targ
 			before.push_back({ info.name, object->get(info.name) });
 		}
 	}
-	const Ref<DataResult> filled = DataMapper::get_singleton()->try_from_values_into(_unwrap_records(p_read.result->get_value(), p_target), p_target, p_options->get_mapping());
+	const Ref<DataResult> filled = DataMapper::get_singleton()->try_from_untyped_into(_unwrap_records(p_read.result->get_value(), p_target), p_target, p_options->get_mapping());
 	PackedStringArray warnings = p_read.result->get_warnings();
 	warnings.append_array(filled->get_warnings());
 	if (!filled->is_ok()) {
@@ -545,7 +545,7 @@ public:
 			single.push_back(values);
 			values = single;
 		}
-		const Ref<DataResult> built = DataMapper::get_singleton()->try_from_values(values, type, options->get_mapping());
+		const Ref<DataResult> built = DataMapper::get_singleton()->try_from_untyped(values, type, options->get_mapping());
 		if (!built->is_ok()) {
 			const String variable = built->get_error_variable();
 			return DataResult::create(Variant(), built->get_error(), built->get_error_message(), source.get_line(p_record), 0, is_list ? vformat("[%d]", p_record) + variable.trim_prefix("[0]") : variable);

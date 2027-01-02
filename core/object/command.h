@@ -74,6 +74,9 @@ public:
 	static String kind_name(CommandKind p_kind);
 	// The values of an enum column (`enum_names` "laugh,cry" or "laugh:4,cry:7"); the numbers count up like a PropertyInfo enum.
 	static void get_enum_items(const DataLayoutColumn *p_column, PackedStringArray &r_names, Vector<int64_t> &r_values);
+	// The item that a typed word names, case-insensitive, or -1. If one of the names is a number (`2` for LEVEL_2), a name with its
+	// prefix (`level_2`, `level_boss`) is found too, because files hold `level_2` (#3417).
+	static int find_enum_item(const PackedStringArray &p_names, const String &p_text);
 
 	void set_domain(const String &p_domain);
 	String get_domain() const { return domain; }
