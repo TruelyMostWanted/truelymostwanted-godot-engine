@@ -47,15 +47,21 @@ class CSharpSetup : public Node {
 		QUESTION_DOTNET_MISSING,
 		QUESTION_USE_OTHER_FILE,
 		QUESTION_ENGINE_FILES_MISSING,
+		QUESTION_REMOVE,
 	};
 
 	static inline CSharpSetup *singleton = nullptr;
 
 	uint32_t asked = 0; // One bit for each question, each comes by itself only once.
 	Callable create_script; // Waits for the answer.
+	bool had_scripts = false;
+	bool removed_in_editor = false;
 
 	static void _find_scripts(EditorFileSystemDirectory *p_dir, PackedStringArray &r_addons, bool &r_outside_of_addons);
 
+	static bool _has_scripts();
+
+	void _removed_in_editor();
 	void _filesystem_changed();
 	void _ask(int p_question);
 	void _accepted(int p_question);

@@ -43,11 +43,13 @@
 #include "core/os/os.h"
 #include "core/string/char_utils.h"
 #include "core/version.h"
+#include "editor/docks/filesystem_dock.h"
 #include "editor/editor_node.h"
 #include "editor/export/editor_export_platform.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/plugins/editor_plugin.h"
 #include "editor/themes/editor_scale.h"
+#include "scene/gui/button.h"
 #include "scene/gui/dialogs.h"
 #include "scene/gui/label.h"
 #include "servers/display/display_server.h"
@@ -98,11 +100,12 @@ static String _get_namespace(const String &p_name) {
 
 static String _make_project_text(const String &p_name) {
 	const String root_namespace = _get_namespace(p_name);
-	String text = "<Project Sdk=\"Godot.NET.Sdk/" + _get_sdk_version() + "\">\n"
-																		 "  <PropertyGroup>\n"
-																		 "    <TargetFramework>net10.0</TargetFramework>\n"
-																		 "    <TargetFramework Condition=\" '$(GodotTargetPlatform)' == 'android' \">net10.0</TargetFramework>\n"
-																		 "    <EnableDynamicLoading>true</EnableDynamicLoading>\n";
+	String text;
+	text += "<Project Sdk=\"Godot.NET.Sdk/" + _get_sdk_version() + "\">\n";
+	text += "  <PropertyGroup>\n";
+	text += "    <TargetFramework>net10.0</TargetFramework>\n";
+	text += "    <TargetFramework Condition=\" '$(GodotTargetPlatform)' == 'android' \">net10.0</TargetFramework>\n";
+	text += "    <EnableDynamicLoading>true</EnableDynamicLoading>\n";
 	if (root_namespace != p_name) {
 		text += "    <RootNamespace>" + root_namespace + "</RootNamespace>\n";
 	}
@@ -132,20 +135,20 @@ static String _make_solution_text(const String &p_name, const String &p_project_
 		project_configs += "\t\t{" + guid + "}." + platform + ".ActiveCfg = " + platform + "\n";
 		project_configs += "\t\t{" + guid + "}." + platform + ".Build.0 = " + platform + "\n";
 	}
-	return String::chr(0xFEFF) + // Visual Studio wants the byte order mark.
-			"Microsoft Visual Studio Solution File, Format Version 12.00\n"
-			"# Visual Studio 2012\n"
-			"Project(\"{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}\") = \"" +
-			p_name + "\", \"" + p_project_path.replace_char('/', '\\') + "\", \"{" + guid + "}\"\n"
-																							"EndProject\n"
-																							"Global\n"
-																							"\tGlobalSection(SolutionConfigurationPlatforms) = preSolution\n" +
-			solution_configs +
-			"\tEndGlobalSection\n"
-			"\tGlobalSection(ProjectConfigurationPlatforms) = postSolution\n" +
-			project_configs +
-			"\tEndGlobalSection\n"
-			"EndGlobal\n";
+	String text = String::chr(0xFEFF); // Visual Studio wants the byte order mark.
+	text += "Microsoft Visual Studio Solution File, Format Version 12.00\n";
+	text += "# Visual Studio 2012\n";
+	text += "Project(\"{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}\") = \"" + p_name + "\", \"" + p_project_path.replace_char('/', '\\') + "\", \"{" + guid + "}\"\n";
+	text += "EndProject\n";
+	text += "Global\n";
+	text += "\tGlobalSection(SolutionConfigurationPlatforms) = preSolution\n";
+	text += solution_configs;
+	text += "\tEndGlobalSection\n";
+	text += "\tGlobalSection(ProjectConfigurationPlatforms) = postSolution\n";
+	text += project_configs;
+	text += "\tEndGlobalSection\n";
+	text += "EndGlobal\n";
+	return text;
 }
 
 // The solution file of this project, or where a new one belongs.
@@ -191,6 +194,20 @@ static bool _add_csharp() {
 	return added;
 }
 
+// What Remove C# takes away. A solution that holds more than this project stays.
+static PackedStringArray _get_removable_files() {
+	const String name = Path::get_csharp_project_name();
+	PackedStringArray files = { ProjectSettings::get_singleton()->globalize_path("res://" + name + ".csproj") };
+	const String solution_path = _get_solution_path(name);
+	if (FileAccess::exists(solution_path)) {
+		const String text = FileAccess::get_file_as_string(solution_path);
+		if (text.contains(name + ".csproj") && text.count(solution_path.has_extension("slnx") ? "<Project " : "Project(\"") == 1) {
+			files.push_back(solution_path);
+		}
+	}
+	return files;
+}
+
 static String _get_other_project_file() {
 	String file;
 	CSharpLanguage::get_project_state(&file);
@@ -215,21 +232,38 @@ void CSharpSetup::_find_scripts(EditorFileSystemDirectory *p_dir, PackedStringAr
 	}
 }
 
+bool CSharpSetup::_has_scripts() {
+	PackedStringArray addons;
+	bool outside_of_addons = false;
+	_find_scripts(EditorFileSystem::get_singleton()->get_filesystem(), addons, outside_of_addons);
+	return outside_of_addons || !addons.is_empty();
+}
+
+void CSharpSetup::_removed_in_editor() {
+	removed_in_editor = true;
+}
+
 void CSharpSetup::_filesystem_changed() {
-	if (EditorFileSystem::get_singleton()->is_scanning() || EditorNode::get_singleton()->is_exiting() || CSharpLanguage::get_singleton()->get_godotsharp_editor() != nullptr) {
+	if (EditorFileSystem::get_singleton()->is_scanning() || EditorNode::get_singleton()->is_exiting()) {
+		return;
+	}
+	if (EditorExportPlatform::is_csharp_project()) {
+		// Files that went away outside of the editor, for example by git, are no reason to ask.
+		const bool has_scripts = _has_scripts();
+		if (had_scripts && !has_scripts && removed_in_editor && !EditorNode::is_cmdline_mode()) {
+			callable_mp(this, &CSharpSetup::_ask).call_deferred(QUESTION_REMOVE);
+		}
+		had_scripts = has_scripts;
+	}
+	removed_in_editor = false;
+	if (CSharpLanguage::get_singleton()->get_godotsharp_editor() != nullptr) {
 		return;
 	}
 
 	Question question = QUESTION_ADD_FOR_FILES;
 	switch (CSharpLanguage::get_project_state()) {
 		case CSharpLanguage::ProjectState::NO_PROJECT_FILE: {
-			PackedStringArray addons;
-			bool outside_of_addons = false;
-			if (GLOBAL_GET(SETTING_LEAVE_OUT) || asked & (1 << QUESTION_ADD_FOR_FILES)) {
-				return;
-			}
-			_find_scripts(EditorFileSystem::get_singleton()->get_filesystem(), addons, outside_of_addons);
-			if (addons.is_empty() && !outside_of_addons) {
+			if (GLOBAL_GET(SETTING_LEAVE_OUT) || asked & (1 << QUESTION_ADD_FOR_FILES) || !_has_scripts()) {
 				return;
 			}
 		} break;
@@ -310,6 +344,17 @@ void CSharpSetup::_ask(int p_question) {
 			yes = TTR("OK");
 			no = String();
 		} break;
+		case QUESTION_REMOVE: {
+			const PackedStringArray files = _get_removable_files();
+			title = TTR("Remove C#");
+			text = TTR("No C# files are left. Remove C# from this project?") + "\n\n";
+			if (files.size() == 1) {
+				text += vformat(TTR("%s goes into the trash."), files[0].get_file());
+			} else {
+				text += vformat(TTR("%s and %s go into the trash."), files[0].get_file(), files[1].get_file());
+			}
+			yes = TTR("Remove");
+		} break;
 	}
 
 	if (EditorNode::is_cmdline_mode()) {
@@ -329,14 +374,15 @@ void CSharpSetup::_ask(int p_question) {
 		dialog->connect("custom_action", callable_mp(this, &CSharpSetup::_leave_out));
 		dialog->connect("custom_action", callable_mp((Node *)dialog, &Node::queue_free).unbind(1));
 	}
-	if (!no.is_empty()) {
-		dialog->add_cancel_button(no);
-	}
+	Button *no_button = no.is_empty() ? nullptr : dialog->add_cancel_button(no);
 	dialog->connect(SceneStringName(confirmed), callable_mp(this, &CSharpSetup::_accepted).bind(p_question));
 	dialog->connect(SceneStringName(confirmed), callable_mp((Node *)dialog, &Node::queue_free));
 	dialog->connect("canceled", callable_mp(this, &CSharpSetup::_canceled));
 	dialog->connect("canceled", callable_mp((Node *)dialog, &Node::queue_free));
 	dialog->popup_exclusive_centered(EditorNode::get_singleton());
+	if (p_question == QUESTION_REMOVE) {
+		no_button->grab_focus(); // Enter never throws something away.
+	}
 }
 
 void CSharpSetup::_accepted(int p_question) {
@@ -362,6 +408,18 @@ void CSharpSetup::_accepted(int p_question) {
 		}
 		case QUESTION_ENGINE_FILES_MISSING:
 			return;
+		case QUESTION_REMOVE: {
+			// C# goes on until the next start of the editor.
+			for (const String &file : _get_removable_files()) {
+				if (OS::get_singleton()->move_to_trash(file) != OK) {
+					EditorNode::get_singleton()->show_warning(vformat(TTR("%s could not be moved into the trash."), file.get_file()));
+					break;
+				}
+			}
+			ProjectSettings::get_singleton()->save(); // Its tag C# goes, too.
+			EditorFileSystem::get_singleton()->scan_changes();
+			return;
+		}
 		default:
 			break;
 	}
@@ -440,6 +498,9 @@ bool CSharpSetup::ask_before_script(const Callable &p_create_script) {
 void CSharpSetup::_notification(int p_what) {
 	if (p_what == NOTIFICATION_READY && !Engine::get_singleton()->is_recovery_mode_hint()) {
 		EditorFileSystem::get_singleton()->connect("filesystem_changed", callable_mp(this, &CSharpSetup::_filesystem_changed));
+		FileSystemDock::get_singleton()->connect("file_removed", callable_mp(this, &CSharpSetup::_removed_in_editor).unbind(1));
+		FileSystemDock::get_singleton()->connect("folder_removed", callable_mp(this, &CSharpSetup::_removed_in_editor).unbind(1));
+		FileSystemDock::get_singleton()->connect("files_moved", callable_mp(this, &CSharpSetup::_removed_in_editor).unbind(2));
 	}
 }
 
