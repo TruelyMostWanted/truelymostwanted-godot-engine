@@ -3,8 +3,8 @@
 How a feature gets into this engine fork: from the approved plan through branch, build and test to the merge.
 Read it before you start any feature or task. Branches and remotes are described in [`README.md`](README.md).
 
-> The workflow is **Full Agentic**: the person approves the plan of a feature by setting its DOCS and, with a user interface, MOCKUP to `Done` (`Done` on DOCS approves the text of the FEATURE too), the AI does the rest and reports at the end.
-> Long form: wiki page [Full-Agentic-Development](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Full-Agentic-Development). There are no approval issues and no `PATHS` issues.
+> There is one **Agentic Workflow**: the person approves the plan of a feature by setting its DOCS and, with a user interface, MOCKUP to `Done` (`Done` on DOCS approves the text of the FEATURE too), the AI does the rest and reports at the end.
+> Long form: wiki page [Agentic-Workflows](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Agentic-Workflows). There are no approval issues and no `PATHS` issues.
 
 ---
 

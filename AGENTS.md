@@ -8,7 +8,7 @@
 
 | File | Content |
 |---|---|
-| [`truely/FEATURE-WORKFLOW.md`](truely/FEATURE-WORKFLOW.md) | Full Agentic: from the approved feature to the merge; branches, Mono build, test project, wiki, CI |
+| [`truely/FEATURE-WORKFLOW.md`](truely/FEATURE-WORKFLOW.md) | From the approved feature to the merge; branches, Mono build, test project, wiki, CI |
 | [`truely/CONVENTIONS.md`](truely/CONVENTIONS.md) | Rules for code (class kinds, names, bindings, docs) and issues (types, forms, labels, titles) |
 | [`truely/ARCHITECTURE.md`](truely/ARCHITECTURE.md) | How a feature sits on Godot's architecture; checklist for new features |
 | [`truely/PIPELINE-CONVENTIONS.md`](truely/PIPELINE-CONVENTIONS.md) | CI rules MSVC does not check locally; lint `truely/pipeline_lint.py` |
@@ -31,7 +31,7 @@
 
 ## Rules for agents
 
-- **Workflow:** Full Agentic for every feature ([wiki](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Full-Agentic-Development)). The person approves the plan (DOCS and, with a user interface, MOCKUP on `Done`; `Done` on DOCS approves the text of the FEATURE too), the AI plans the tasks, builds, tests, merges and reports. No approval issues, no `PATHS` issues; the tasks are the sub-issues of the FEATURE, their order stands in its table "How do we plan it?".
+- **Workflow:** one Agentic Workflow for every feature ([wiki](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Agentic-Workflows)). The person approves the plan (DOCS and, with a user interface, MOCKUP on `Done`; `Done` on DOCS approves the text of the FEATURE too), the AI plans the tasks, builds, tests, merges and reports. No approval issues, no `PATHS` issues; the tasks are the sub-issues of the FEATURE, their order stands in its table "How do we plan it?".
 - **Public:** repository, wiki and test project are public. Never mention private repositories (names, links, paths, class names).
 - **Language:** German in the chat. English in the repository, issues, commits, code comments and the wiki.
 - **Check first, then build:** what exists and what is missing stands in RESEARCH (comment of the FEATURE), the contract in DOCS, before the plan is approved.
