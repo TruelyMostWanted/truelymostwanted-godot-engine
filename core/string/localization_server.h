@@ -34,7 +34,7 @@
 #include "core/object/object.h"
 #include "core/os/thread.h"
 #include "core/string/localization_catalog.h"
-#include "core/templates/hash_map.h"
+#include "core/templates/hashfuncs.h"
 #include "core/templates/local_vector.h"
 #include "core/variant/typed_array.h"
 
@@ -59,17 +59,12 @@ public:
 	struct Key {
 		StringName key;
 		StringName context;
-
-		bool operator==(const Key &p_other) const { return key == p_other.key && context == p_other.context; }
-	};
-
-	struct KeyHasher {
-		static _FORCE_INLINE_ uint32_t hash(const Key &p_key) { return hash_murmur3_one_32(p_key.key.hash(), p_key.context.hash()); }
 	};
 
 	// Rows of all catalogs. Rows are only appended, so a row (key id) stays valid for the lifetime of the server.
+	// Immutable once published with a Data: a change builds a new table, readers on other threads keep the old one.
 	struct KeyTable {
-		HashMap<Key, uint32_t, KeyHasher> index;
+		LocalVector<uint32_t> index; // Open addressing, at most half full: row + 1 per slot, 0 = empty.
 		LocalVector<Key> keys; // Row -> key.
 		LocalVector<Ref<LocalizationCatalog>> layers; // Lowest priority first.
 		LocalVector<int32_t> catalog_rows; // [layer * keys.size() + row] -> row in the layer's catalog, -1 = none.
@@ -80,10 +75,24 @@ public:
 		PackedStringArray locales; // Of all layers.
 
 		_FORCE_INLINE_ int32_t get_catalog_row(uint32_t p_layer, uint32_t p_row) const { return catalog_rows[p_layer * keys.size() + p_row]; }
+		// The last mixing step spreads keys that only differ in their number over the slots.
+		static _FORCE_INLINE_ uint32_t hash(const StringName &p_key, const StringName &p_context) { return hash_fmix32(hash_murmur3_one_32(p_key.hash(), p_context.hash())); }
 		int find(const StringName &p_key, const StringName &p_context) const {
-			const uint32_t *row = index.getptr(Key{ p_key, p_context });
-			return row ? int(*row) : -1;
+			if (index.is_empty()) {
+				return -1;
+			}
+			const uint32_t mask = index.size() - 1;
+			for (uint32_t slot = hash(p_key, p_context) & mask; index[slot] != 0; slot = (slot + 1) & mask) {
+				const Key &key = keys[index[slot] - 1];
+				if (key.key == p_key && key.context == p_context) {
+					return int(index[slot] - 1);
+				}
+			}
+			return -1;
 		}
+		// The row of the key, added at the end if missing. Only while the table is built.
+		uint32_t find_or_add(const Key &p_key);
+		void insert_into_index(uint32_t p_row);
 	};
 
 	// A locale column of a layer. A channel lists them in lookup order: the chain position first, then the layers

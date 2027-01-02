@@ -44,6 +44,7 @@ TEST_FORCE_LINK(test_text_localization_server)
 #include "core/string/text_localization_server.h"
 #include "core/string/translation_domain.h"
 #include "core/string/translation_server.h"
+#include "core/templates/hash_set.h"
 #include "scene/gui/label.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
@@ -334,6 +335,64 @@ TEST_CASE("[TextLocalizationServer] Key ids, plurals and arguments") {
 	Dictionary key;
 	key["k"] = "HELLO";
 	CHECK(TextInsertionServer::get_singleton()->insert("{k:t}!", key) == "Servus!");
+}
+
+// More keys than the first search table holds, each with and without a context.
+static Ref<TextLocalizationCatalog> make_numbered_catalog(const String &p_prefix, int p_count) {
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	for (int i = 0; i < p_count; i++) {
+		const String key = p_prefix + itos(i);
+		catalog->set_text(key, "de", key + " text");
+		catalog->set_text(key, "de", key + " menu", "menu");
+	}
+	return catalog;
+}
+
+TEST_CASE("[TextLocalizationServer] Many keys keep their ids when catalogs are added and removed") {
+	ServerState state;
+	TextLocalizationServer *server = state.server;
+	state.translation_server->set_locale("de");
+	constexpr int COUNT = 300;
+	Ref<TextLocalizationCatalog> first = make_numbered_catalog("MANY_A_", COUNT);
+	Ref<TextLocalizationCatalog> second = make_numbered_catalog("MANY_B_", COUNT);
+	server->add_catalog(first);
+	const int key_count = server->get_key_count();
+
+	PackedInt32Array ids;
+	HashSet<int> different_ids;
+	for (int i = 0; i < COUNT; i++) {
+		for (const char *context : { "", "menu" }) {
+			ids.push_back(server->get_key_id("MANY_A_" + itos(i), context));
+			different_ids.insert(ids[ids.size() - 1]);
+		}
+	}
+	CHECK_FALSE(different_ids.has(-1));
+	CHECK(different_ids.size() == 2 * COUNT); // The same key in two contexts is two keys.
+
+	// The ids and texts of the first catalog that are not as expected.
+	const auto count_wrong = [&](bool p_has_texts) {
+		int wrong = 0;
+		for (int i = 0; i < COUNT; i++) {
+			const String key = "MANY_A_" + itos(i);
+			wrong += server->get_key_id(key) != ids[i * 2];
+			wrong += server->get_key_id(key, "menu") != ids[i * 2 + 1];
+			wrong += server->translate_id(ids[i * 2]) != (p_has_texts ? key + " text" : key);
+			wrong += server->translate_id(ids[i * 2 + 1]) != (p_has_texts ? key + " menu" : key);
+		}
+		return wrong;
+	};
+	CHECK(count_wrong(true) == 0);
+	server->add_catalog(second, 10);
+	CHECK(server->get_key_count() == key_count + 2 * COUNT);
+	CHECK(count_wrong(true) == 0);
+	CHECK(server->translate("MANY_B_299", "menu") == "MANY_B_299 menu");
+	CHECK(server->get_key_id("MANY_B_300") == -1);
+	server->remove_catalog(first);
+	CHECK(count_wrong(false) == 0);
+	server->add_catalog(first, 20);
+	CHECK(server->get_key_count() == key_count + 2 * COUNT); // No key is added twice.
+	CHECK(count_wrong(true) == 0);
 }
 
 TEST_CASE("[TextLocalizationServer] Reverse lookup and missing keys") {

@@ -110,6 +110,34 @@ PackedStringArray LocalizationServer::get_locale_chain(const String &p_locale) c
 	return build_locale_chain(p_locale, _get_data()->keys->locales);
 }
 
+uint32_t LocalizationServer::KeyTable::find_or_add(const Key &p_key) {
+	const int known_row = find(p_key.key, p_key.context);
+	if (known_row >= 0) {
+		return (uint32_t)known_row;
+	}
+	const uint32_t row = keys.size();
+	keys.push_back(p_key);
+	if (index.size() < keys.size() * 2) {
+		const uint32_t capacity = MAX((uint32_t)16, index.size() * 2);
+		index.clear();
+		index.resize_initialized(capacity);
+		for (uint32_t i = 0; i < row; i++) {
+			insert_into_index(i);
+		}
+	}
+	insert_into_index(row);
+	return row;
+}
+
+void LocalizationServer::KeyTable::insert_into_index(uint32_t p_row) {
+	const uint32_t mask = index.size() - 1;
+	uint32_t slot = hash(keys[p_row].key, keys[p_row].context) & mask;
+	while (index[slot] != 0) {
+		slot = (slot + 1) & mask;
+	}
+	index[slot] = p_row + 1;
+}
+
 void LocalizationServer::_add_layer(const Ref<LocalizationCatalog> &p_catalog, int p_priority) {
 	uint32_t position = layers.size();
 	while (position > 0 && layers[position - 1].priority > p_priority) {
@@ -261,14 +289,7 @@ void LocalizationServer::_rebuild(bool p_keys, const LocalVector<uint8_t> *p_dir
 				const String id = ids.get(catalog_row);
 				const int separator = id.find_char(0x04);
 				const Key key = separator < 0 ? Key{ id, StringName() } : Key{ id.substr(separator + 1), id.left(separator) };
-				const uint32_t *row = table->index.getptr(key);
-				if (row) {
-					found.push_back(*row);
-				} else {
-					found.push_back(table->keys.size());
-					table->index.insert(key, table->keys.size());
-					table->keys.push_back(key);
-				}
+				found.push_back(table->find_or_add(key));
 			}
 		}
 		const uint32_t row_count = table->keys.size();
