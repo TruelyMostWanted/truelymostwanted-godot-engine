@@ -565,7 +565,10 @@ void DataDeserializeFromDialog::_load_collection(const Ref<Resource> &p_options)
 			return;
 		}
 		for (int i = 0; i < bad.size(); i++) {
-			const int line = get_bad_line(format.flat, text, records, bad[i].record, bad[i].variable, list_name);
+			int line = get_bad_line(format.flat, text, records, bad[i].record, bad[i].variable, list_name);
+			if (line == 0 && i == 0 && format.name == "TOON") {
+				line = result->get_error_line(); // A row of a table has no keys to find; the result names the first wrong record.
+			}
 			_add_note(line, bad[i].variable, bad[i].message + (bad[i].message.ends_with(".") ? String() : String(".")) + TTR(" The file is not read."), true);
 			bad_cells.insert(itos(bad[i].record) + "\n" + bad[i].variable);
 		}

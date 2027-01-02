@@ -48,7 +48,8 @@ static bool _is_shown_property(const PropertyInfo &p_info, bool p_mapping) {
 	if (!(p_info.usage & PROPERTY_USAGE_EDITOR) || p_info.type == Variant::OBJECT) {
 		return false;
 	}
-	static const char *hidden[] = { "name", "record_name", "key", "build_on_worker", "resource_local_to_scene", "resource_name", "resource_path", nullptr };
+	// `check_counts` is only for loading (TOON).
+	static const char *hidden[] = { "name", "record_name", "key", "check_counts", "build_on_worker", "resource_local_to_scene", "resource_name", "resource_path", nullptr };
 	for (int i = 0; hidden[i]; i++) {
 		if (p_info.name == hidden[i]) {
 			return false;

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TOON" inherits="TextFile" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		A TOON file as a resource, with its text and its values.
+	</brief_description>
+	<description>
+		A [code].toon[/code] file loads as a [TOON] resource. [member text] is the text of the file with its comments, and [member data] gives the whole file as values, read-only. Models often answer in this format, because it needs few tokens for a list.
+		To change a value, change a deep copy of [member data] and write it with [TOONSerializer]. The new text has no comments. To keep them, change [member text] and call [method TextFile.save].
+		[codeblocks]
+		[gdscript]
+		@export var items: TOON # Accepts only TOON files.
+
+		func _ready():
+			print(items.data["items"][0]["id"]) # Prints sword
+
+			var values = items.data.duplicate(true)
+			values["items"][0]["price"] = 90
+			TOONSerializer.serialize_to_file("user://items.toon", values)
+		[/gdscript]
+		[csharp]
+		[Export]
+		public Toon Items { get; set; } // Accepts only TOON files.
+
+		public override void _Ready()
+		{
+			var list = Items.Data.AsGodotDictionary()["items"].AsGodotArray();
+			GD.Print(list[0].AsGodotDictionary()["id"]); // Prints sword
+
+			var values = Items.Data.AsGodotDictionary().Duplicate(true);
+			values["items"].AsGodotArray()[0].AsGodotDictionary()["price"] = 90;
+			ToonSerializer.SerializeToFile("user://items.toon", values);
+		}
+		[/csharp]
+		[/codeblocks]
+		The file of this example:
+		[codeblock lang=text]
+		items[2]{id,price}:
+		  sword,120
+		  bow,80
+		[/codeblock]
+		The number in the brackets says how many rows follow. A wrong number is always an error here, only the calls of [TOONDeserializer] can allow it, with [member TOONOptions.check_counts]. A file that is not valid does not load: [method @GDScript.load] prints the error with its line and returns [code]null[/code].
+		A file nested deeper than 512 levels, or with more than 32 levels of fields in one table header, is an error.
+		[b]Note:[/b] [method TextFile.load] reads a file again in a running game, for example [code]items.load(items.resource_path)[/code]. The editor does this when the file changes on disk.
+	</description>
+	<tutorials>
+		<link title="TOON 4.4 specification">https://github.com/toon-format/spec/blob/v4.4.0/SPEC.md</link>
+	</tutorials>
+	<members>
+		<member name="data" type="Variant" setter="" getter="get_data">
+			The whole file as values, read-only at every level: a [Dictionary], an [Array] or a plain value. A file that holds only [code]items[2]{id,price}:[/code] gives a [Dictionary] with the entry [code]items[/code]. Without a text, or with comments only, it is an empty [Dictionary]. It is [code]null[/code] after an error. Use [method Dictionary.duplicate] or [method Array.duplicate] for a copy that can be changed.
+		</member>
+		<member name="text" type="String" setter="set_text" getter="get_text" default="&quot;&quot;">
+			The text with its comments. Setting it reads the text into [member data] and emits [signal Resource.changed]. When the text is not valid, it is kept, and [method TextFile.get_error_message] and [method TextFile.get_error_line] tell why.
+		</member>
+	</members>
+</class>

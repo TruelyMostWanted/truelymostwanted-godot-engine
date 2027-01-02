@@ -147,7 +147,7 @@ void DataFileStyles::populate(const Ref<EditorTheme> &p_theme, const EditorTheme
 		const HashMap<StringName, Color> kinds = {
 			{ "file_json", Color::html("e5c07b") }, { "file_ini", Color::html("98c379") }, { "file_csv", Color::html("56b6c2") },
 			{ "file_xml", Color::html("e06c75") }, { "file_yaml", Color::html("c678dd") }, { "file_toml", Color::html("d19a66") },
-			{ "file_ron", Color::html("f78fb3") },
+			{ "file_toon", Color::html("b8e04c") }, { "file_ron", Color::html("f78fb3") },
 			{ "file_db", Color::html("61afef") }, { "file_table", Color::html("8d96a5") }, { "file_binary", Color::html("abb2bf") }
 		};
 		for (const KeyValue<StringName, Color> &kv : kinds) {
@@ -161,7 +161,8 @@ void DataFileStyles::populate(const Ref<EditorTheme> &p_theme, const EditorTheme
 	// The colors of the file kinds and node kinds in the lists of the Tree dock (`tree-dock-edit.png`): one square per kind.
 	for (const KeyValue<StringName, Color> &kv : HashMap<StringName, Color>{
 				 { "kind_ini", Color::html("98c379") }, { "kind_json", Color::html("e5c07b") }, { "kind_xml", Color::html("e06c75") },
-				 { "kind_toml", Color::html("d19a66") }, { "kind_ron", Color::html("f78fb3") }, { "kind_yaml", Color::html("c678dd") }, { "kind_object", Color::html("699ce8") },
+				 { "kind_toml", Color::html("d19a66") }, { "kind_toon", Color::html("b8e04c") }, { "kind_ron", Color::html("f78fb3") },
+				 { "kind_yaml", Color::html("c678dd") }, { "kind_object", Color::html("699ce8") },
 				 { "kind_list", Color::html("c678dd") } }) {
 		p_theme->set_color(kv.key, file_data, kv.value);
 	}

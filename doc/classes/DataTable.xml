@@ -473,6 +473,9 @@
 		<constant name="FORMAT_SQLITE" value="7" enum="Format">
 			SQLite: a table of a database ([code].db[/code], [code].sqlite[/code]); as text an SQL script (module [code]sqlite[/code]).
 		</constant>
+		<constant name="FORMAT_TOON" value="8" enum="Format">
+			TOON: a list with the names of the columns in its first line (module [code]toon[/code]).
+		</constant>
 		<constant name="FORMAT_RON" value="9" enum="Format">
 			RON: a list of groups with fields, [code](hp: 12)[/code] or [code]Enemy(hp: 12)[/code] (module [code]ron[/code]).
 		</constant>

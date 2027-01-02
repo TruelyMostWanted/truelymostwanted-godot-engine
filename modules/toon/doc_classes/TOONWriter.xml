@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TOONWriter" inherits="RefCounted" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Writes a TOON file record by record.
+	</brief_description>
+	<description>
+		Take [TOONWriter] when your records come one by one, for example from a loop. Records with the same fields become a table, others a list, see [TOONSerializer].
+		Only [method close] writes the file. Until then the old file is untouched, also when the writer is freed without [method close]. It saves no memory: TOON wants the number of rows before the rows, so all records are kept until [method close].
+		Errors are printed once, by the call that finds them. After an error, every further call returns it and nothing is written.
+		[codeblocks]
+		[gdscript]
+		var writer = TOONWriter.open("user://items.toon")
+		for item in items:
+			if item.price &gt; 0:
+				writer.write_record({ "id": item.id, "price": item.price })
+		if writer.close() != OK: # Only now the file is written.
+			print("The items were not saved.")
+		[/gdscript]
+		[csharp]
+		var writer = ToonWriter.Open("user://items.toon");
+		foreach (Item item in items)
+		{
+			if (item.Price &gt; 0)
+			{
+				writer.WriteRecord(new Godot.Collections.Dictionary { ["id"] = item.Id, ["price"] = item.Price });
+			}
+		}
+		if (writer.Close() != Error.Ok) // Only now the file is written.
+		{
+			GD.Print("The items were not saved.");
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="close">
+			<return type="int" enum="Error" />
+			<description>
+				Writes the file and returns [constant @GlobalScope.OK]. It is written as [code]&lt;path&gt;.tmp[/code] and replaces the old one in the last step. With [member TOONOptions.name] only that entry is replaced. On an invalid record or path: returns the error, and the old file stays as it was.
+				Infinite numbers are saved as [code]null[/code]. One warning names the first one and how many more there are.
+			</description>
+		</method>
+		<method name="open" qualifiers="static">
+			<return type="TOONWriter" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="options" type="TOONOptions" default="null" />
+			<description>
+				Returns a writer for the file. Without [param options] the Project Settings are used. On an invalid path it returns a writer too, and [method close] returns the error: [constant @GlobalScope.ERR_FILE_CANT_WRITE] for a path that cannot be written, such as [code]res://[/code] in an exported game, [constant @GlobalScope.ERR_BUSY] while [method TOONSerializer.request_serialize_to_file] writes the same file.
+			</description>
+		</method>
+		<method name="write_record">
+			<return type="int" enum="Error" />
+			<param index="0" name="record" type="Variant" />
+			<description>
+				Adds one record to the list and returns [constant @GlobalScope.OK]. The values are taken now, later changes of [param record] are not in the file. On an invalid record: returns the error, the same ones as [TOONSerializer].
+			</description>
+		</method>
+		<method name="write_records">
+			<return type="int" enum="Error" />
+			<param index="0" name="records" type="Array" />
+			<description>
+				Adds every element as a record and returns [constant @GlobalScope.OK]. On an invalid record: returns its error.
+			</description>
+		</method>
+	</methods>
+</class>

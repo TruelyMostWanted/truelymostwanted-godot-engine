@@ -1042,8 +1042,8 @@ bool FileDataTable::_apply_collected() {
 			}
 			return true;
 		}
-		if (toml) {
-			return false;
+		if (toml || format->get_format_name() == "TOON") {
+			return false; // TOON: a new column row by row would turn the table into a list and back.
 		}
 	}
 	for (const Dictionary &edit : edits) {
@@ -1472,12 +1472,12 @@ bool FileDataTable::_patch_rows(const Variant &p_data, const PackedInt32Array &p
 	return true;
 }
 
-// JSON, YAML and TOML patch their text per value: when the rows are the rows of the file (same count, same keys, same order),
+// JSON, YAML, TOML and TOON patch their text per value: when the rows are the rows of the file (same count, same keys, same order),
 // only the cells that differ are written, so the spelling of the other cells (1.50, escapes), comments and blank lines stay
 // (#581). False: not applicable.
 bool FileDataTable::_patch_cells(const Variant &p_data, const PackedInt32Array &p_origin) {
 	const String class_name = format.is_valid() ? format->get_format_name() : String();
-	if (class_name != "JSON" && class_name != "YAML" && class_name != "TOML" && !text_cells) {
+	if (class_name != "JSON" && class_name != "YAML" && class_name != "TOML" && class_name != "TOON" && !text_cells) {
 		return false;
 	}
 	const Variant old_data = _container_of(tree, path);
@@ -1612,8 +1612,8 @@ bool FileDataTable::_patch_record(const PackedStringArray &p_path, const Diction
 	return true;
 }
 
-// A single node shown as one row: its record is the container. JSON, YAML, TOML and RON patch the values that differ, the other
-// formats take the record as one value (XML attributes).
+// A single node shown as one row: its record is the container. JSON, YAML, TOML, TOON and RON patch the values that differ,
+// the other formats take the record as one value (XML attributes).
 Error FileDataTable::_commit_single(const Variant &p_data) {
 	const Array rows = p_data;
 	const Variant old_data = _container_of(tree, path);
@@ -1624,7 +1624,7 @@ Error FileDataTable::_commit_single(const Variant &p_data) {
 	const Dictionary record = rows[0];
 	const String class_name = format.is_valid() ? format->get_format_name() : String();
 	bool done = false;
-	if (class_name == "JSON" || class_name == "YAML" || class_name == "TOML" || ron || text_cells) {
+	if (class_name == "JSON" || class_name == "YAML" || class_name == "TOML" || class_name == "TOON" || ron || text_cells) {
 		const String text_before = pending_text;
 		collecting = class_name == "TOML";
 		done = _patch_record(path, old_data, record);
