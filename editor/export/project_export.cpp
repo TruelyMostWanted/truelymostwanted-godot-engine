@@ -1313,7 +1313,7 @@ ProjectExportDialog::ProjectExportDialog() {
 	VBoxContainer *preset_vb = memnew(VBoxContainer);
 	preset_vb->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	preset_vb->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-	preset_vb->set_stretch_ratio(0.5);
+	preset_vb->set_stretch_ratio(0.55);
 	main_split->add_child(preset_vb);
 
 	Label *l = memnew(Label(TTRC("Presets")));
@@ -1380,6 +1380,7 @@ ProjectExportDialog::ProjectExportDialog() {
 	export_path = memnew(EditorPropertyPath);
 	settings_header->add_child(export_path);
 	export_path->set_label(TTRC("Export Path"));
+	export_path->set_name_split_ratio(0.2);
 	export_path->set_object_and_property(this, "export_path");
 	export_path->set_save_mode();
 	export_path->connect("property_changed", callable_mp(this, &ProjectExportDialog::_export_path_changed));
