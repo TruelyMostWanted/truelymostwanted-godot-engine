@@ -395,6 +395,65 @@ TEST_CASE("[TextLocalizationServer] Many keys keep their ids when catalogs are a
 	CHECK(count_wrong(true) == 0);
 }
 
+TEST_CASE("[TextLocalizationServer] Keys in none, one, several and all of the catalogs") {
+	ServerState state;
+	TextLocalizationServer *server = state.server;
+	state.translation_server->set_locale("de");
+	// KEY_<n> is in the catalogs whose bit is set in n: every combination of four catalogs.
+	constexpr int CATALOGS = 4;
+	const int priorities[CATALOGS] = { 0, 5, 5, 10 };
+	Ref<TextLocalizationCatalog> catalogs[CATALOGS];
+	for (int i = 0; i < CATALOGS; i++) {
+		catalogs[i].instantiate();
+		for (int key = 1; key < 1 << CATALOGS; key++) {
+			if (key & (1 << i)) {
+				catalogs[i]->set_text("KEY_" + itos(key), "de", "de " + itos(i));
+				if (i < 2) { // The two with the lower priority also have another locale.
+					catalogs[i]->set_text("KEY_" + itos(key), "fr", "fr " + itos(i));
+				}
+			}
+		}
+	}
+	// Catalogs 1 and 2 have the same priority: 2 is added later and wins.
+	for (const int i : { 3, 1, 2, 0 }) {
+		server->add_catalog(catalogs[i], priorities[i]);
+	}
+
+	// Compares every key with the highest catalog in `p_present` that has it.
+	const auto count_wrong = [&](int p_present) {
+		int wrong = 0;
+		for (int key = 1; key < 1 << CATALOGS; key++) {
+			const String name = "KEY_" + itos(key);
+			String text = name;
+			String french = name;
+			for (int i = 0; i < CATALOGS; i++) {
+				if (key & p_present & (1 << i)) {
+					text = "de " + itos(i);
+					if (i < 2) {
+						french = "fr " + itos(i);
+					}
+				}
+			}
+			wrong += server->translate(name) != text;
+			wrong += server->has_translation(name) != (text != name);
+			wrong += server->translate_for_locale("fr", name) != french;
+			wrong += server->get_missing_keys("fr").has(name) != (french == name);
+		}
+		return wrong;
+	};
+	CHECK(count_wrong(0b1111) == 0);
+	server->remove_catalog(catalogs[2]);
+	CHECK(count_wrong(0b1011) == 0);
+	server->remove_catalog(catalogs[3]);
+	CHECK(count_wrong(0b0011) == 0);
+	server->remove_catalog(catalogs[0]);
+	CHECK(count_wrong(0b0010) == 0);
+	server->add_catalog(catalogs[3], priorities[3]);
+	CHECK(count_wrong(0b1010) == 0);
+	server->clear_catalogs();
+	CHECK(count_wrong(0) == 0);
+}
+
 TEST_CASE("[TextLocalizationServer] Reverse lookup and missing keys") {
 	ServerState state;
 	TextLocalizationServer *server = state.server;

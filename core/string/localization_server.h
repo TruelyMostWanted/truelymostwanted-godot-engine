@@ -67,14 +67,38 @@ public:
 		LocalVector<uint32_t> index; // Open addressing, at most half full: row + 1 per slot, 0 = empty.
 		LocalVector<Key> keys; // Row -> key.
 		LocalVector<Ref<LocalizationCatalog>> layers; // Lowest priority first.
-		LocalVector<int32_t> catalog_rows; // [layer * keys.size() + row] -> row in the layer's catalog, -1 = none.
+		// Where the keys are. A position counts the rows of all catalogs in one line, in layer order, so it names the
+		// layer and the row in its catalog. Only keys in several catalogs need more than their entry in `positions`.
+		static constexpr uint32_t SHARED = 1u << 31; // In `positions`: the rest is the start of a list in `shared_positions`.
+		static constexpr uint32_t LAST = 1u << 31; // In `shared_positions`: the last entry of a list.
+		static constexpr uint32_t NO_POSITION = SHARED - 1; // Beyond the rows of all layers.
+		LocalVector<uint32_t> positions; // Row -> position, or SHARED and a list.
+		LocalVector<uint32_t> shared_positions; // Lists of positions, the highest layer first.
+		LocalVector<uint32_t> layer_starts; // Layer -> its first position, and the end of the last layer.
 		LocalVector<StringName> channels; // The channels of the rows.
 		LocalVector<uint32_t> row_channels; // Row -> index in `channels`.
 		LocalVector<LocalVector<uint32_t>> channel_rows; // Index in `channels` -> its rows.
 		LocalVector<PackedStringArray> channel_locales; // Index in `channels` -> locales of the layers with its rows.
 		PackedStringArray locales; // Of all layers.
 
-		_FORCE_INLINE_ int32_t get_catalog_row(uint32_t p_layer, uint32_t p_row) const { return catalog_rows[p_layer * keys.size() + p_row]; }
+		// The row in the catalog of the layer, -1 = none.
+		_FORCE_INLINE_ int32_t get_catalog_row(uint32_t p_layer, uint32_t p_row) const {
+			const uint32_t start = layer_starts[p_layer];
+			const uint32_t count = layer_starts[p_layer + 1] - start;
+			const uint32_t position = positions[p_row];
+			if (!(position & SHARED)) {
+				return position - start < count ? int32_t(position - start) : -1; // A lower position wraps around.
+			}
+			for (uint32_t i = position & ~SHARED;; i++) {
+				const uint32_t catalog_row = (shared_positions[i] & ~LAST) - start;
+				if (catalog_row < count) {
+					return int32_t(catalog_row);
+				}
+				if (shared_positions[i] & LAST) {
+					return -1;
+				}
+			}
+		}
 		// The last mixing step spreads keys that only differ in their number over the slots.
 		static _FORCE_INLINE_ uint32_t hash(const StringName &p_key, const StringName &p_context) { return hash_fmix32(hash_murmur3_one_32(p_key.hash(), p_context.hash())); }
 		int find(const StringName &p_key, const StringName &p_context) const {
@@ -93,6 +117,8 @@ public:
 		// The row of the key, added at the end if missing. Only while the table is built.
 		uint32_t find_or_add(const Key &p_key);
 		void insert_into_index(uint32_t p_row);
+		// `p_rows`: the row of every position. `layer_starts` must be filled.
+		void set_positions(const LocalVector<uint32_t> &p_rows);
 	};
 
 	// A locale column of a layer. A channel lists them in lookup order: the chain position first, then the layers
