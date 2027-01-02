@@ -333,6 +333,12 @@ def configure(env: "SConsEnvironment"):
         if env["dlink_enabled"]:
             print_error("C# on the web needs one single program. Build with `dlink_enabled=no`.")
             sys.exit(255)
+        if env.editor_build:
+            print_error("The editor in the browser cannot run C#. Build with `target=template_release`.")
+            sys.exit(255)
+        if env["threads"]:
+            print_error("C# on the web runs without threads. Build with `threads=no`.")
+            sys.exit(255)
         # The libraries of .NET use the exceptions of WebAssembly, and a program knows only one kind.
         env.Append(CCFLAGS=["-fwasm-exceptions", "-sWASM_LEGACY_EXCEPTIONS=0"])
         env.Append(LINKFLAGS=["-fwasm-exceptions", "-sWASM_LEGACY_EXCEPTIONS=0"])

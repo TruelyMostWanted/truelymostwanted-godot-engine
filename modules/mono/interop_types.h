@@ -43,7 +43,11 @@ extern "C" {
 // a struct with a single member as that member and every other struct by its address.
 // So the number of members has to be the same on both sides. This counts for unions too:
 // Array and Dictionary have a second member in C#, so they have one here.
-// The sizes are checked in glue/runtime_interop.cpp.
+// 64-bit members after or before smaller ones need `alignas(8)`: 32-bit Linux and Android on x86
+// would align them to 4 bytes.
+// The sizes are checked in glue/runtime_interop.cpp, with C++ in the build and with C# at the start.
+//
+// Origin: the layout goes back to https://github.com/godotengine/godot/pull/123842 by NoctemCat.
 
 typedef struct {
 	int32_t type;
@@ -106,12 +110,12 @@ typedef struct {
 } godot_signal;
 
 typedef struct {
-	int64_t ticks;
+	int64_t total_microseconds;
 } godot_time_span;
 
 typedef struct {
-	int64_t ticks;
-	uint8_t kind;
+	alignas(8) int64_t unix_microseconds;
+	uint8_t is_set;
 } godot_date_time;
 
 typedef struct {

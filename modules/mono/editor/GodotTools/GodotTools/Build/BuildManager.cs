@@ -216,6 +216,34 @@ namespace GodotTools.Build
             }
         }
 
+        /// <summary>
+        /// Shows a build that another class runs in the panel MSBuild, with its output and its problems.
+        /// </summary>
+        /// <param name="configuration">The configuration of the build.</param>
+        /// <param name="run">Runs it. Gets the options for the log and the receiver of each line, returns the exit code.</param>
+        public static int RunWithPanel(string configuration, Func<string, Action<string?>, int> run)
+        {
+            if (_buildInProgress != null)
+                throw new InvalidOperationException("A build is already in progress.");
+
+            var buildInfo = CreateBuildInfo(configuration, "web");
+            _buildInProgress = buildInfo;
+            var result = BuildResult.Error;
+            try
+            {
+                BuildStarted?.Invoke(buildInfo);
+                RemoveOldIssuesFile(buildInfo);
+                int exitCode = run(BuildSystem.GetLoggerArgument(buildInfo), line => StdOutputReceived?.Invoke(line));
+                result = exitCode == 0 ? BuildResult.Success : BuildResult.Error;
+                return exitCode;
+            }
+            finally
+            {
+                _buildInProgress = null;
+                BuildFinished?.Invoke(result);
+            }
+        }
+
         private static bool BuildProjectBlocking(BuildInfo buildInfo)
         {
             if (!File.Exists(buildInfo.Project))

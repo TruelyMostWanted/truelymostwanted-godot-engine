@@ -1258,12 +1258,12 @@ namespace Godot.Bridge
 #pragma warning disable IDE1006 // Naming rule violation
         // ReSharper disable once InconsistentNaming
         // ReSharper disable once NotAccessedField.Local
-        [StructLayout(LayoutKind.Sequential)]
+        [StructLayout(LayoutKind.Explicit)]
         private ref struct godotsharp_property_def_val_pair
         {
-            // Careful with padding...
-            public godot_string_name Name; // Not owned
-            public godot_variant Value; // Not owned
+            // C++ aligns the value to 8 bytes, on 32-bit too.
+            [FieldOffset(0)] public godot_string_name Name; // Not owned
+            [FieldOffset(8)] public godot_variant Value; // Not owned
         }
 #pragma warning restore IDE1006
 

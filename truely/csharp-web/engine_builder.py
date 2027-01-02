@@ -11,13 +11,13 @@ from workspace import EDITOR, ENGINE, Workspace
 class EngineBuilder:
     def __init__(self, work: Workspace, jobs: int) -> None:
         self.work = work
-        self.jobs = jobs
+        # Without `lto`, which would compile the whole engine again at the link of each game.
+        self.options = ["module_mono_enabled=yes", "scu_build=yes", "debug_symbols=no", "lto=none", f"-j{jobs}"]
 
     def build(self) -> None:
         """Builds all that every game shares: the editor, the C# packages and the web parts."""
-        web_env = self.work.web_environment()
         env = self.work.environment()
-        options = ["module_mono_enabled=yes", "scu_build=yes", "debug_symbols=no", "lto=none", f"-j{self.jobs}"]
+        options = self.options
         windows = ["d3d12=no", "angle=no", "accesskit=no", "winrt=no"]
         self.work.run(
             "Build the editor", ["scons", "platform=windows", "target=editor", *windows, *options], ENGINE, env
@@ -47,5 +47,9 @@ class EngineBuilder:
             "Unpack the C# packages", ["dotnet", "restore", "Probe.csproj", "-p:TargetFramework=net11.0"], probe, env
         )
 
-        web = ["scons", "platform=web", "target=template_release", "threads=no", *options]
-        self.work.run("Build the web parts of the engine", web, ENGINE, web_env)
+        self.build_template()
+
+    def build_template(self) -> None:
+        """Builds the web parts of the engine, packed as the export template of the editor."""
+        web = ["scons", "platform=web", "target=template_release", "threads=no", *self.options]
+        self.work.run("Build the web parts of the engine", web, ENGINE, self.work.web_environment())

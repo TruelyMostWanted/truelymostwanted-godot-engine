@@ -1,5 +1,5 @@
 extends RefCounted
-## The same walk as Walker in Main.cs, in GDScript.
+## The same walk as the method Army in Main.cs, in GDScript.
 
 var _sprites: PlacedSprites
 var _ids: PackedInt32Array

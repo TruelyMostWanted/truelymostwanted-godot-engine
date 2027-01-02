@@ -5,7 +5,8 @@ name: 📦 Truely Release
 #     macOS universal
 #   - Android editor APKs (Android, Horizon OS, PICO OS) and the Web editor (standard only, like Godot)
 #   - export templates, standard and .NET: Windows and Linux (all architectures), macOS, Android
-#     (APKs and android_source.zip), iOS (ios.zip), Web with/without threads and GDExtension (standard only)
+#     (APKs and android_source.zip), iOS (ios.zip), Web with/without threads and GDExtension,
+#     Web for C# games (.NET only)
 #   - SHA512-SUMS.txt
 # All files are unsigned (macOS ad-hoc signature, Android editor with the debug key, like a local build).
 # Starts by itself after a green "🔗 GHA" run on the release branch truely-godot-engine-releases
@@ -538,6 +539,49 @@ jobs:
           name: release-web-${{ matrix.target }}-threads-${{ matrix.threads }}-dlink-${{ matrix.dlink }}
           path: bin/godot.web.*.zip
 
+  web-dotnet:
+    # The web parts of the engine for C# games (#3234). The editor links each game with the Emscripten of .NET 12, so
+    # they are built with the same one. The release parts serve a debug export too.
+    # A commit from before #3234 (`ref`) has no script for it: the job stays green and builds nothing.
+    name: 🌐 Web template_release (.NET)
+    needs: setup
+    if: needs.setup.outputs.release == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 180
+    env:
+      SHA: ${{ needs.setup.outputs.sha }}
+      GODOT_VERSION_STATUS: ${{ needs.setup.outputs.status }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SHA }}
+          submodules: recursive
+
+      - name: Setup Python and SCons
+        uses: ./.github/actions/godot-deps
+
+      - name: Download .NET 12 with its Emscripten
+        if: hashFiles('truely/csharp-web/csharp_web.py') != ''
+        run: python truely/csharp-web/csharp_web.py --work "$RUNNER_TEMP/csharp-web" setup
+
+      - name: Compilation
+        if: hashFiles('truely/csharp-web/csharp_web.py') != ''
+        run: |
+          rm -rf editor
+          python truely/csharp-web/csharp_web.py --work "$RUNNER_TEMP/csharp-web" template --jobs "$(nproc)"
+
+      - name: Show the log
+        if: failure()
+        run: tail -n 100 "$RUNNER_TEMP"/csharp-web/logs/*.log
+
+      - name: Upload artifact
+        if: hashFiles('truely/csharp-web/csharp_web.py') != ''
+        uses: ./.github/actions/upload-artifact
+        with:
+          name: release-web-dotnet
+          path: bin/godot.web.*.zip
+
   android-editor:
     # Like android_builds.yml: SCons builds the native libraries (arm64 and x86_64), Gradle packs the
     # editor APKs for Android, Horizon OS and PICO OS (debug key, no store signing).
@@ -724,7 +768,7 @@ jobs:
 
   package:
     name: 📦 Package and release
-    needs: [setup, linux, windows, macos, ios, web, android-editor, android-gradle]
+    needs: [setup, linux, windows, macos, ios, web, web-dotnet, android-editor, android-gradle]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -783,6 +827,11 @@ jobs:
             echo "expected Truely$TRUELY-$TRUELY_STAGE and ${SHA:0:9}, got $actual"
             [[ "$actual" == *"Truely$TRUELY-$TRUELY_STAGE (Godot "*") [${SHA:0:9}]"* ]]
           fi
+
+      # A commit from before #3234 has no web template for C#, `ref` may name one.
+      - name: Web template for C#
+        run: |
+          if [ ! -f truely/csharp-web/csharp_web.py ]; then echo "NO_DOTNET_WEB=1" >> "$GITHUB_ENV"; fi
 
       - name: Package
         run: |
