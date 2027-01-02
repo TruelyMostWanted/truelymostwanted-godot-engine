@@ -137,6 +137,7 @@ private:
 	LocalVector<RowSprite> row_sprites; // Only used from sorting a row to filling it.
 	LocalVector<RowSprite> found_sprites; // Of _find_drawn_sprites().
 	uint64_t filled_rows = 0;
+	uint32_t most_sprites = 0; // Since the lists were shrunk, see _shrink_lists().
 
 	double animation_time = 0.0;
 
@@ -179,6 +180,7 @@ private:
 	void _sort_row(Row &r_row);
 	void _fill_row(Row &r_row);
 	void _free_row(Row &r_row);
+	void _shrink_lists();
 	void _update_draw_order();
 
 	void _track_animation(int32_t p_id, const PlacedSprites::Sprite &p_sprite, const Look *p_look);

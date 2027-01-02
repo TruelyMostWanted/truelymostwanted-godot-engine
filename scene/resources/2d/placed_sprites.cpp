@@ -106,6 +106,9 @@ void PlacedSprites::_flush_changes() {
 			}
 		}
 		changed_sprites.clear();
+		if (changed_sprites.get_capacity() / 4 > sprites.size() + 1024) {
+			changed_sprites.reset(); // Many were removed. Else it keeps its memory, for a crowd that moves in every frame.
+		}
 		all_changed = false;
 	}
 	emit_changed();

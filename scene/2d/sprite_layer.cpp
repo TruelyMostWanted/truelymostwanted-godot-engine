@@ -135,6 +135,7 @@ void SpriteLayer::_update() {
 		}
 	}
 	drawn_rows.clear();
+	_shrink_lists();
 	for (const RID &item : spare_items) {
 		RenderingServer::get_singleton()->free_rid(item);
 	}
@@ -403,6 +404,26 @@ void SpriteLayer::_free_row(Row &r_row) {
 		}
 	}
 	r_row.canvas_items.clear();
+}
+
+// Lists keep their largest size, because the rows of a crowd fill and empty all the time. Only when three quarters of many
+// sprites are gone, their memory is given back.
+void SpriteLayer::_shrink_lists() {
+	const uint32_t count = sprite_rows.size() + animations.size();
+	if (count >= most_sprites) {
+		most_sprites = count;
+		return;
+	}
+	if (most_sprites < 1024 || count > most_sprites / 4) {
+		return;
+	}
+	most_sprites = count;
+	for (KeyValue<int32_t, Row> &kv : rows) {
+		kv.value.sprites = LocalVector<int32_t>(kv.value.sprites);
+	}
+	drawn_rows.reset();
+	row_sprites.reset();
+	found_sprites.reset();
 }
 
 void SpriteLayer::_update_draw_order() {
