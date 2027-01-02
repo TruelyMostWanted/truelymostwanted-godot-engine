@@ -4,7 +4,7 @@
 		What a [code]try_[/code] call of the data files returns: the value, or the error with its place.
 	</brief_description>
 	<description>
-		Every [code]try_[/code] call of [DataMapper] and of the format classes returns a [DataResult] and never prints. [method is_ok] tells whether the call worked; [method get_value] is the result. On failure, [method get_error_message] says what went wrong and [method get_error_variable] names the failing variable (for example [code]objectives[2].reward.gold[/code]). Calls of a format also fill [method get_error_line] and [method get_error_column] (1-based). [method get_warnings] lists variables that were missing or unknown, one entry per variable name and kind with a count, at most 100 entries.
+		Every [code]try_[/code] call of [DataMapper] and of the format classes returns a [DataResult] and never prints. [method is_ok] tells whether the call worked; [method get_value] is the result. On failure, [method get_error_message] says what went wrong and [method get_error_variable] names the failing variable (for example [code]objectives[2].reward.gold[/code]). Calls of a format also fill [method get_error_line] and [method get_error_column] (1-based). [method get_warnings] lists variables that were missing or unknown, or whose value did not fit a variable that exists only since another one was set, one entry per variable name and kind with a count, at most 100 entries.
 		[codeblocks]
 		[gdscript]
 		var result := DataMapper.try_from_values({"id": "x"}, Item)

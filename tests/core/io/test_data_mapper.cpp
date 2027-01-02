@@ -118,6 +118,105 @@ public:
 	int get_amount() const { return amount; }
 };
 
+// Its variables come in steps: `rows` brings `row_0/columns`, which brings `row_0/cell_0`. `mode` changes the type of `slot/tint`.
+// `held` is never more than `slot/max`, which stands before it in the list.
+class DmSteps : public Resource {
+	GDCLASS(DmSteps, Resource);
+
+	LocalVector<LocalVector<int>> rows;
+	int mode = 0;
+	Variant tint;
+	int max = 10;
+	int held = 0;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_rows", "value"), &DmSteps::set_rows);
+		ClassDB::bind_method(D_METHOD("get_rows"), &DmSteps::get_rows);
+		ClassDB::bind_method(D_METHOD("set_mode", "value"), &DmSteps::set_mode);
+		ClassDB::bind_method(D_METHOD("get_mode"), &DmSteps::get_mode);
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "rows"), "set_rows", "get_rows");
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "mode"), "set_mode", "get_mode");
+	}
+
+	bool _set(const StringName &p_name, const Variant &p_value) {
+		const String path = p_name;
+		if (path == "slot/tint") {
+			tint = p_value;
+			return true;
+		}
+		if (path == "slot/max") {
+			max = p_value;
+			return true;
+		}
+		if (path == "held") {
+			held = MIN(int(p_value), max);
+			return true;
+		}
+		const uint32_t row = path.get_slicec('/', 0).trim_prefix("row_").to_int();
+		if (!path.begins_with("row_") || row >= rows.size()) {
+			return false;
+		}
+		if (path.ends_with("/columns")) {
+			rows[row].resize_initialized(int(p_value));
+			return true;
+		}
+		const uint32_t cell = path.get_slicec('/', 1).trim_prefix("cell_").to_int();
+		if (cell >= rows[row].size()) {
+			return false;
+		}
+		rows[row][cell] = p_value;
+		return true;
+	}
+
+	bool _get(const StringName &p_name, Variant &r_ret) const {
+		const String path = p_name;
+		if (path == "slot/tint") {
+			r_ret = tint;
+			return true;
+		}
+		if (path == "slot/max" || path == "held") {
+			r_ret = path == "held" ? held : max;
+			return true;
+		}
+		const uint32_t row = path.get_slicec('/', 0).trim_prefix("row_").to_int();
+		if (!path.begins_with("row_") || row >= rows.size()) {
+			return false;
+		}
+		if (path.ends_with("/columns")) {
+			r_ret = int(rows[row].size());
+			return true;
+		}
+		const uint32_t cell = path.get_slicec('/', 1).trim_prefix("cell_").to_int();
+		if (cell >= rows[row].size()) {
+			return false;
+		}
+		r_ret = rows[row][cell];
+		return true;
+	}
+
+	void _get_property_list(List<PropertyInfo> *p_list) const {
+		if (mode != 0) {
+			p_list->push_back(PropertyInfo(mode == 1 ? Variant::COLOR : Variant::VECTOR4, "slot/tint"));
+			p_list->push_back(PropertyInfo(Variant::INT, "slot/max"));
+			p_list->push_back(PropertyInfo(Variant::INT, "held"));
+		}
+		for (uint32_t i = 0; i < rows.size(); i++) {
+			p_list->push_back(PropertyInfo(Variant::INT, vformat("row_%d/columns", i), PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_CLASS_IS_ENUM, "DmSteps.Columns")); // Not registered.
+			for (uint32_t j = 0; j < rows[i].size(); j++) {
+				// Like the items of an OptionButton: a default value is not stored.
+				p_list->push_back(PropertyInfo(Variant::INT, vformat("row_%d/cell_%d", i, j), PROPERTY_HINT_NONE, "", rows[i][j] == 0 ? PROPERTY_USAGE_EDITOR : PROPERTY_USAGE_DEFAULT));
+			}
+		}
+	}
+
+public:
+	void set_rows(int p_value) { rows.resize(p_value); }
+	int get_rows() const { return rows.size(); }
+	void set_mode(int p_value) { mode = p_value; }
+	int get_mode() const { return mode; }
+};
+
 // Converter target: the values are one number.
 class DmConverterHelper : public Object {
 	GDCLASS(DmConverterHelper, Object);
@@ -141,6 +240,7 @@ static void register_test_classes() {
 		registered = true;
 		GDREGISTER_CLASS(DmItem);
 		GDREGISTER_CLASS(DmOther);
+		GDREGISTER_CLASS(DmSteps);
 	}
 }
 
@@ -268,6 +368,58 @@ TEST_CASE("[DataMapper] A missing variable that stays null is no warning: format
 	record.erase("price");
 	const Ref<DataResult> without_price = DataMapper::get_singleton()->try_from_values(record, "DmItem");
 	CHECK(String(" ").join(without_price->get_warnings()).contains("\"price\" missing in 1 records"));
+}
+
+TEST_CASE("[DataMapper] Variables that come in steps are all read, an unknown one is warned about once (#3374)") {
+	register_test_classes();
+	DataMapper *mapper = DataMapper::get_singleton();
+	Ref<DmSteps> steps;
+	steps.instantiate();
+	steps->set_rows(2);
+	steps->set("row_0/columns", 2);
+	steps->set("row_0/cell_1", 5);
+	steps->set("row_1/columns", 1);
+	steps->set("row_1/cell_0", 7);
+	ErrorDetector errors;
+	Dictionary values = mapper->to_values(steps);
+	values["row_0/width"] = 3; // No such variable.
+	const Ref<DataResult> result = mapper->try_from_values(values, "DmSteps");
+	REQUIRE(result->is_ok());
+	const Ref<DmSteps> back = result->get_value();
+	CHECK(back->get("row_0/columns") == Variant(2));
+	CHECK(back->get("row_0/cell_1") == Variant(5));
+	CHECK(back->get("row_1/cell_0") == Variant(7));
+	const PackedStringArray warnings = result->get_warnings();
+	REQUIRE(warnings.size() == 1);
+	CHECK(warnings[0] == "variable \"row_0/width\" unknown in 1 records");
+	CHECK_FALSE(errors.has_error);
+}
+
+TEST_CASE("[DataMapper] A value is read by the type its variable has afterwards, one that does not fit costs only itself (#3374)") {
+	register_test_classes();
+	DataMapper *mapper = DataMapper::get_singleton();
+	Dictionary values;
+	values["rows"] = 1;
+	values["mode"] = 1;
+	values["slot/tint"] = "#ff0000ff";
+	values["slot/max"] = 100;
+	values["held"] = 80;
+	Ref<DmSteps> target;
+	target.instantiate();
+	target->set_mode(2); // Here `slot/tint` is a Vector4.
+	Ref<DataResult> result = mapper->try_from_values_into(values, target);
+	CHECK(result->is_ok());
+	CHECK(target->get("slot/tint") == Variant(Color(1, 0, 0, 1)));
+	CHECK(target->get("held") == Variant(80)); // `slot/max` kept its place before it.
+
+	values["mode"] = 2;
+	result = mapper->try_from_values(values, "DmSteps");
+	REQUIRE(result->is_ok());
+	const Ref<DmSteps> back = result->get_value();
+	REQUIRE(back.is_valid());
+	CHECK(back->get_rows() == 1);
+	CHECK(back->get("slot/tint") == Variant());
+	CHECK(result->get_warnings().has("variable \"slot/tint\" does not fit its type in 1 records"));
 }
 
 TEST_CASE("[DataMapper] An object that holds itself is a cycle") {
