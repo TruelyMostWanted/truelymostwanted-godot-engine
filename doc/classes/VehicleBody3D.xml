@@ -14,6 +14,15 @@
 		<link title="Troubleshooting physics issues">$DOCS_URL/tutorials/physics/troubleshooting_physics_issues.html</link>
 		<link title="3D Truck Town Demo">https://store.godotengine.org/asset/godot-foundation/truck-town-demo/</link>
 	</tutorials>
+	<methods>
+		<method name="create_vehicle_data" qualifiers="const">
+			<return type="VehicleData" />
+			<description>
+				Returns new data with the values the wheels use now. It is not assigned to [member vehicle_data]. If the wheels differ, the first one in front and the first one at the rear count, and [member VehicleData.rear_wheels] is only filled when these two differ. A wheel with [member VehicleWheel3D.wheel_data] only counts when there is no other one on its side.
+				Without a wheel, the data hold the defaults of [VehicleWheelData].
+			</description>
+		</method>
+	</methods>
 	<members>
 		<member name="brake" type="float" setter="set_brake" getter="get_brake" default="0.0">
 			Slows down the vehicle by applying a braking force. The vehicle is only slowed down if the wheels are in contact with a surface. The force you need to apply to adequately slow down your vehicle depends on the [member RigidBody3D.mass] of the vehicle. For a vehicle with a mass set to 1000, try a value in the 25 - 30 range for hard braking.
@@ -27,6 +36,10 @@
 		<member name="steering" type="float" setter="set_steering" getter="get_steering" default="0.0">
 			The steering angle for the vehicle. Setting this to a non-zero value will result in the vehicle turning when it's moving. Wheels that have [member VehicleWheel3D.use_as_steering] set to [code]true[/code] will automatically be rotated.
 			[b]Note:[/b] This property is edited in the inspector in degrees. In code the property is set in radians.
+		</member>
+		<member name="vehicle_data" type="VehicleData" setter="set_vehicle_data" getter="get_vehicle_data">
+			The tuning of the vehicle, which other vehicles can use too. If [code]null[/code], each wheel uses its own values. A change counts from the next physics step and wakes a parked vehicle.
+			For each wheel the first one of these counts, always as a whole: [member VehicleWheel3D.wheel_data], [member VehicleData.rear_wheels] for a rear wheel, [member VehicleData.wheels], the values of the wheel itself.
 		</member>
 	</members>
 </class>
