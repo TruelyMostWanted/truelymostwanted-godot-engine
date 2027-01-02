@@ -30,7 +30,6 @@
 
 #include "yaml_writer.h"
 
-#include "core/io/dir_access.h"
 #include "core/object/class_db.h"
 #include "scene/main/load_request_data.h"
 
@@ -161,11 +160,8 @@ bool YAMLWriter::_fail(Error p_error, const String &p_message) {
 
 void YAMLWriter::_abort() {
 	file.unref();
-	if (opened && !text_mode && !temp_path.is_empty()) {
-		Ref<DirAccess> dir = DirAccess::create_for_path(temp_path);
-		if (dir.is_valid() && dir->file_exists(temp_path)) {
-			dir->remove(temp_path);
-		}
+	if (opened && !text_mode) {
+		FileAccess::remove_temp(temp_path);
 	}
 	opened = false;
 }
@@ -287,15 +283,13 @@ Error YAMLWriter::_open(const String &p_path, const Ref<YAMLOptions> &p_options,
 	if (p_text) {
 		return OK;
 	}
-	if (!entry_name.is_empty() && !_read_old_file()) {
+	Error open_error = OK;
+	file = FileAccess::open_temp(p_path, temp_path, open_error);
+	if (file.is_null()) {
+		_fail(open_error == OK ? ERR_CANT_OPEN : open_error, vformat("Cannot open \"%s.tmp\" for writing.", p_path));
 		return error;
 	}
-	temp_path = p_path + ".tmp";
-	Error open_error = OK;
-	// The part of an old file that stays in front of the entry is in the buffer already; it is flushed with the first block.
-	file = FileAccess::open(temp_path, FileAccess::WRITE, &open_error);
-	if (file.is_null()) {
-		_fail(open_error == OK ? ERR_CANT_OPEN : open_error, vformat("Cannot open \"%s\" for writing.", temp_path));
+	if (!entry_name.is_empty() && !_read_old_file()) {
 		return error;
 	}
 	return OK;

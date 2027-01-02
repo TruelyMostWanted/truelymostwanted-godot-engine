@@ -192,10 +192,11 @@ Error UserValuesServer::_load_file() {
 	save_failed = false;
 	debugger_dirty = true;
 	file_unmovable = false;
-	if (!FileAccess::exists(file_path)) {
+	const String source_path = _restore_temp_file() ? file_path : file_path + ".tmp";
+	if (!FileAccess::exists(source_path)) {
 		return OK;
 	}
-	const Error error = _read_file();
+	const Error error = _read_file(source_path);
 	if (error == OK) {
 		return OK;
 	}
@@ -223,36 +224,36 @@ Ref<FileAccess> UserValuesServer::_open_file(const String &p_path, FileAccess::M
 	return file;
 }
 
-Error UserValuesServer::_read_file() {
+Error UserValuesServer::_read_file(const String &p_path) {
 	// The size is checked before the file is opened: an encrypted file is read and decrypted whole on open.
 	const int64_t max_size = _get_max_size();
-	const int64_t file_size = FileAccess::get_size(file_path);
-	ERR_FAIL_COND_V_MSG(file_size > max_size + FILE_OVERHEAD, ERR_FILE_CORRUPT, vformat("UserValuesServer: \"%s\" is %d bytes, over application/user_values/max_size_kb (%d bytes).", file_path, file_size, max_size));
+	const int64_t file_size = FileAccess::get_size(p_path);
+	ERR_FAIL_COND_V_MSG(file_size > max_size + FILE_OVERHEAD, ERR_FILE_CORRUPT, vformat("UserValuesServer: \"%s\" is %d bytes, over application/user_values/max_size_kb (%d bytes).", p_path, file_size, max_size));
 	Error error = OK;
-	Ref<FileAccess> file = _open_file(file_path, FileAccess::READ, error);
-	ERR_FAIL_COND_V_MSG(file.is_null(), error, vformat("UserValuesServer: cannot read \"%s\". With an encryption_key the key may be wrong or the file not encrypted.", file_path));
+	Ref<FileAccess> file = _open_file(p_path, FileAccess::READ, error);
+	ERR_FAIL_COND_V_MSG(file.is_null(), error, vformat("UserValuesServer: cannot read \"%s\". With an encryption_key the key may be wrong or the file not encrypted.", p_path));
 
 	const uint32_t magic = file->get_32();
-	ERR_FAIL_COND_V_MSG(magic != FILE_MAGIC, ERR_FILE_UNRECOGNIZED, vformat("UserValuesServer: \"%s\" is not a user values file. An encrypted file needs application/user_values/encryption_key.", file_path));
+	ERR_FAIL_COND_V_MSG(magic != FILE_MAGIC, ERR_FILE_UNRECOGNIZED, vformat("UserValuesServer: \"%s\" is not a user values file. An encrypted file needs application/user_values/encryption_key.", p_path));
 	const uint32_t version = file->get_32();
-	ERR_FAIL_COND_V_MSG(version == 0 || version > FILE_FORMAT_VERSION, ERR_FILE_UNRECOGNIZED, vformat("UserValuesServer: \"%s\" has the unknown format version %d.", file_path, version));
+	ERR_FAIL_COND_V_MSG(version == 0 || version > FILE_FORMAT_VERSION, ERR_FILE_UNRECOGNIZED, vformat("UserValuesServer: \"%s\" has the unknown format version %d.", p_path, version));
 	const uint32_t length = file->get_32();
-	ERR_FAIL_COND_V_MSG(int64_t(length) > max_size, ERR_FILE_CORRUPT, vformat("UserValuesServer: the values in \"%s\" are %d bytes, over application/user_values/max_size_kb (%d bytes).", file_path, length, max_size));
+	ERR_FAIL_COND_V_MSG(int64_t(length) > max_size, ERR_FILE_CORRUPT, vformat("UserValuesServer: the values in \"%s\" are %d bytes, over application/user_values/max_size_kb (%d bytes).", p_path, length, max_size));
 	const uint64_t remaining = file->get_length() - file->get_position();
-	ERR_FAIL_COND_V_MSG(uint64_t(length) > remaining, ERR_FILE_CORRUPT, vformat("UserValuesServer: \"%s\" is cut off.", file_path));
+	ERR_FAIL_COND_V_MSG(uint64_t(length) > remaining, ERR_FILE_CORRUPT, vformat("UserValuesServer: \"%s\" is cut off.", p_path));
 	const Vector<uint8_t> payload = file->get_buffer(length);
-	ERR_FAIL_COND_V_MSG(payload.size() != int64_t(length), ERR_FILE_CORRUPT, vformat("UserValuesServer: \"%s\" is cut off.", file_path));
+	ERR_FAIL_COND_V_MSG(payload.size() != int64_t(length), ERR_FILE_CORRUPT, vformat("UserValuesServer: \"%s\" is cut off.", p_path));
 
 	// Objects are never decoded: a changed file cannot load code.
 	Variant data;
 	error = decode_variant(data, payload.ptr(), payload.size(), nullptr, false);
-	ERR_FAIL_COND_V_MSG(error != OK, ERR_FILE_CORRUPT, vformat("UserValuesServer: cannot decode \"%s\".", file_path));
-	ERR_FAIL_COND_V_MSG(data.get_type() != Variant::DICTIONARY, ERR_FILE_CORRUPT, vformat("UserValuesServer: \"%s\" holds no dictionary.", file_path));
+	ERR_FAIL_COND_V_MSG(error != OK, ERR_FILE_CORRUPT, vformat("UserValuesServer: cannot decode \"%s\".", p_path));
+	ERR_FAIL_COND_V_MSG(data.get_type() != Variant::DICTIONARY, ERR_FILE_CORRUPT, vformat("UserValuesServer: \"%s\" holds no dictionary.", p_path));
 
 	const Dictionary dictionary = data;
 	for (const KeyValue<Variant, Variant> &kv : dictionary) {
 		if (kv.key.get_type() != Variant::STRING || !_is_storable(kv.value, 0)) {
-			WARN_PRINT(vformat("UserValuesServer: skipped the value of \"%s\" in \"%s\": not a String key or not a storable value.", String(kv.key), file_path));
+			WARN_PRINT(vformat("UserValuesServer: skipped the value of \"%s\" in \"%s\": not a String key or not a storable value.", String(kv.key), p_path));
 			continue;
 		}
 		const int key_size = _get_encoded_size(kv.key);
@@ -369,13 +370,19 @@ bool UserValuesServer::_is_written(const String &p_temp_path, int p_length) cons
 	if (file.is_null()) {
 		return false;
 	}
-	if (file->get_length() != uint64_t(FILE_HEADER_SIZE + p_length)) {
-		return false;
-	}
 	const uint32_t magic = file->get_32();
 	const uint32_t version = file->get_32();
 	const uint32_t length = file->get_32();
-	return magic == FILE_MAGIC && version == FILE_FORMAT_VERSION && length == uint32_t(p_length);
+	return magic == FILE_MAGIC && version == FILE_FORMAT_VERSION && file->get_length() == uint64_t(FILE_HEADER_SIZE) + length && (p_length < 0 || length == uint32_t(p_length));
+}
+
+bool UserValuesServer::_restore_temp_file() const {
+	const String temp_path = file_path + ".tmp";
+	if (FileAccess::exists(file_path) || !FileAccess::exists(temp_path) || !_is_written(temp_path)) {
+		return true;
+	}
+	Ref<DirAccess> dir = DirAccess::create_for_path(file_path);
+	return dir.is_valid() && dir->replace_file(temp_path, file_path) == OK;
 }
 
 Error UserValuesServer::save() {
@@ -400,6 +407,11 @@ Error UserValuesServer::save() {
 	}
 	// Written whole to <file>.tmp and moved over the old file: a failed write leaves the old file as it was.
 	const String temp_path = file_path + ".tmp";
+	if (!_restore_temp_file()) {
+		save_failed = true;
+		ERR_FAIL_V_MSG(ERR_FILE_CANT_WRITE, vformat("UserValuesServer.save(): \"%s\" is missing and its last copy \"%s\" could not be moved there; the copy is not overwritten.", file_path, temp_path));
+	}
+	const bool had_file = FileAccess::exists(file_path);
 	Ref<FileAccess> file = _open_file(temp_path, FileAccess::WRITE, error);
 	if (file.is_null()) {
 		save_failed = true;
@@ -421,8 +433,10 @@ Error UserValuesServer::save() {
 	Ref<DirAccess> dir = DirAccess::create_for_path(file_path);
 	error = dir.is_valid() ? dir->replace_file(temp_path, file_path) : ERR_CANT_CREATE;
 	if (error != OK) {
-		DirAccess::remove_absolute(temp_path);
 		save_failed = true;
+		// On Windows a failed move can leave the old file gone: <file>.tmp is then the last copy.
+		ERR_FAIL_COND_V_MSG(had_file && !FileAccess::exists(file_path), ERR_FILE_CANT_WRITE, vformat("UserValuesServer.save(): \"%s\" is gone after a failed move; the values are in \"%s\".", file_path, temp_path));
+		DirAccess::remove_absolute(temp_path);
 		ERR_FAIL_V_MSG(ERR_FILE_CANT_WRITE, vformat("UserValuesServer.save(): cannot move \"%s\" to \"%s\".", temp_path, file_path));
 	}
 	dirty = false;

@@ -80,7 +80,7 @@
 		<method name="save">
 			<return type="int" enum="Error" />
 			<description>
-				Writes all values to [code]user://user_values.bin[/code] now. Returns [constant OK], or [constant ERR_FILE_CANT_WRITE] if the file could not be written; the old file then stays as it was. Changed values are also saved on their own at the end of a frame (at most once per second) and on quit.
+				Writes all values to [code]user://user_values.bin[/code] now. Returns [constant OK], or [constant ERR_FILE_CANT_WRITE] if the file could not be written; the old file then stays as it was. If Windows loses the old file while replacing it, the new values stay in [code]user_values.bin.tmp[/code] and load from there the next time. Changed values are also saved on their own at the end of a frame (at most once per second) and on quit.
 			</description>
 		</method>
 		<method name="set_value">

@@ -483,10 +483,10 @@ Error BinaryRecordSerializer::write_files(const String &p_path, const Dictionary
 	Error err = OK;
 	for (const Variant &name : p_tables.get_key_list()) {
 		const String final_path = _table_file(p_path, name);
-		const String temp_path = final_path + ".tmp";
-		Ref<FileAccess> file = FileAccess::open(temp_path, FileAccess::WRITE, &err);
+		String temp_path;
+		Ref<FileAccess> file = FileAccess::open_temp(final_path, temp_path, err);
 		if (file.is_null()) {
-			r_message = vformat("Cannot open \"%s\" for writing.", temp_path);
+			r_message = vformat("Cannot open \"%s.tmp\" for writing.", final_path);
 			err = err == OK ? ERR_FILE_CANT_WRITE : err;
 			break;
 		}
@@ -503,19 +503,18 @@ Error BinaryRecordSerializer::write_files(const String &p_path, const Dictionary
 		err = OK;
 	}
 	if (err == OK) {
-		for (const Pair<String, String> &file : files) {
+		for (Pair<String, String> &file : files) {
 			if (FileAccess::replace_with_temp(file.first, file.second) != OK) {
 				r_message = vformat("Cannot rename \"%s\" to \"%s\".", file.first, file.second);
 				err = ERR_FILE_CANT_WRITE;
+				file.first = String(); // Removed already, or kept as the last copy.
 				break;
 			}
 		}
 	}
 	if (err != OK) {
 		for (const Pair<String, String> &file : files) {
-			if (FileAccess::exists(file.first)) {
-				DirAccess::remove_absolute(file.first);
-			}
+			FileAccess::remove_temp(file.first);
 		}
 	}
 	return err;

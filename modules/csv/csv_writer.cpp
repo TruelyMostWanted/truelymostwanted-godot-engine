@@ -31,7 +31,6 @@
 #include "csv_writer.h"
 
 #include "core/io/data_mapper.h"
-#include "core/io/dir_access.h"
 #include "core/math/math_funcs.h"
 #include "core/object/class_db.h"
 #include "scene/main/load_request_data.h"
@@ -82,11 +81,10 @@ void CSVWriter::_set_columns(const PackedStringArray &p_columns) {
 void CSVWriter::_open(const String &p_path, const Ref<CSVOptions> &p_options) {
 	path = p_path;
 	_begin(p_options, p_path);
-	temp_path = p_path + ".tmp";
 	Error open_error = OK;
-	file = FileAccess::open(temp_path, FileAccess::WRITE, &open_error);
+	file = FileAccess::open_temp(p_path, temp_path, open_error);
 	if (file.is_null()) {
-		_fail(open_error == OK ? ERR_FILE_CANT_WRITE : open_error, vformat("Cannot open \"%s\" for writing.", temp_path));
+		_fail(open_error == OK ? ERR_FILE_CANT_WRITE : open_error, vformat("Cannot open \"%s.tmp\" for writing.", p_path));
 		return;
 	}
 	opened = true;
@@ -281,7 +279,7 @@ Error CSVWriter::write_records(const Array &p_records) {
 void CSVWriter::_discard() {
 	if (file.is_valid()) {
 		file.unref();
-		DirAccess::remove_absolute(temp_path);
+		FileAccess::remove_temp(temp_path);
 	}
 }
 

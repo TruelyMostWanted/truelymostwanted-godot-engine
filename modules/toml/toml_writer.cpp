@@ -31,7 +31,6 @@
 #include "toml_writer.h"
 
 #include "core/io/data_mapper.h"
-#include "core/io/dir_access.h"
 #include "core/object/class_db.h"
 #include "scene/main/load_request_data.h"
 
@@ -72,6 +71,13 @@ Ref<TOMLWriter> TOMLWriter::open_for_request(const String &p_path, const Ref<TOM
 	writer.instantiate();
 	writer->path = p_path;
 	writer->_begin(p_options, p_path);
+	Error err = OK;
+	writer->file = FileAccess::open_temp(p_path, writer->temp_path, err);
+	if (err != OK) {
+		writer->file.unref();
+		writer->_fail(err == ERR_FILE_NOT_FOUND || err == ERR_FILE_BAD_PATH ? ERR_FILE_CANT_WRITE : err, vformat("Cannot write \"%s\".", p_path));
+		return writer;
+	}
 	if (writer->name_set && FileAccess::exists(p_path)) {
 		Dictionary tree;
 		String message;
@@ -83,13 +89,6 @@ Ref<TOMLWriter> TOMLWriter::open_for_request(const String &p_path, const Ref<TOM
 			return writer;
 		}
 		writer->has_old = true;
-	}
-	writer->temp_path = p_path + ".tmp";
-	Error err = OK;
-	writer->file = FileAccess::open(writer->temp_path, FileAccess::WRITE, &err);
-	if (err != OK) {
-		writer->file.unref();
-		writer->_fail(err == ERR_FILE_NOT_FOUND || err == ERR_FILE_BAD_PATH ? ERR_FILE_CANT_WRITE : err, vformat("Cannot write \"%s\".", p_path));
 	}
 	return writer;
 }
@@ -293,11 +292,8 @@ Error TOMLWriter::close_temp() {
 		_fail(ERR_FILE_CANT_WRITE, vformat("Cannot write \"%s\".", path));
 	}
 	file.unref();
-	if (error != OK && !temp_path.is_empty()) {
-		Ref<DirAccess> dir = DirAccess::create_for_path(temp_path);
-		if (dir.is_valid() && FileAccess::exists(temp_path)) {
-			dir->remove(temp_path);
-		}
+	if (error != OK) {
+		FileAccess::remove_temp(temp_path);
 	}
 	return error;
 }
