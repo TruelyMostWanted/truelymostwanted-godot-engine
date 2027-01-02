@@ -567,6 +567,12 @@
 /servers/device_notification/**/SCsub         @TruelyMostWanted @godotengine/buildsystem
 /servers/tts/                                 @TruelyMostWanted
 /servers/tts/**/SCsub                         @TruelyMostWanted @godotengine/buildsystem
+/modules/ron/                                 @TruelyMostWanted
+/modules/ron/**/*.py                          @TruelyMostWanted @godotengine/buildsystem
+/modules/ron/**/SCsub                         @TruelyMostWanted @godotengine/buildsystem
+/modules/ron/doc_classes/                     @TruelyMostWanted @godotengine/documentation
+/modules/ron/editor/                          @TruelyMostWanted @godotengine/editor
+/modules/ron/tests/                           @TruelyMostWanted @godotengine/tests
 /modules/toml/                                @TruelyMostWanted
 /modules/toml/**/*.py                         @TruelyMostWanted @godotengine/buildsystem
 /modules/toml/**/SCsub                        @TruelyMostWanted @godotengine/buildsystem

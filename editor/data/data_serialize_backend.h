@@ -50,7 +50,7 @@ public:
 		bool flat = false; // CSV and Binary Layout: one file per table.
 		bool binary = false; // Binary Layout: takes a `BinaryLayout`, writes no `_data_layout` file.
 		bool typed_bytes = false; // Parquet: one file of bytes that holds the names and types itself, never a layout file.
-		bool has_layout_file = true; // Not TOON: its module neither reads nor writes one. Not Parquet.
+		bool has_layout_file = true; // Not TOON and RON: their modules neither read nor write one. Not Parquet.
 
 		bool has_text() const { return !binary && !typed_bytes; }
 	};
@@ -70,7 +70,7 @@ public:
 		int64_t missing = 0; // Records without a value.
 	};
 
-	// The formats whose module is compiled in, always in the order JSON, YAML, TOML, TOON, XML, INI, CSV, Binary Layout, Parquet.
+	// The formats whose module is compiled in, always in the order JSON, YAML, TOML, TOON, RON, XML, INI, CSV, Binary Layout, Parquet.
 	static const Vector<Format> &get_formats();
 	static const Format *find_format(const String &p_name);
 	static String get_format_filter(const Format &p_format);

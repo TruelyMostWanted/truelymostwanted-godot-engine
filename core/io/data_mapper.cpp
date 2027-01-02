@@ -105,6 +105,8 @@ struct DataMapper::Context {
 	bool converters = true; // False: an object is made without the converter of its class.
 	bool needs_copy = false; // See `to_values_for_save()`.
 	const OpenValue *innermost = nullptr; // Of `_to_plain()`.
+	const Object *owner = nullptr; // Only for `Settings::forms`: the object whose variables are mapped.
+	Variant formed; // Of the last `_write_form()`: as a variable of `_to_plain()` it would cost stack on every level.
 	LocalVector<ObjectID> stack;
 	HashMap<String, int> warning_counts;
 	LocalVector<String> warning_order;
@@ -176,6 +178,24 @@ struct DataMapper::Context {
 		}
 	}
 
+	// A node that cannot be saved: a warning, with `Settings::forms` an error, because its path would be lost.
+	void warn_node(const String &p_kind, const String &p_reason, const String &p_path) {
+		if (settings.forms != nullptr) {
+			fail(ERR_INVALID_DATA, p_reason + ". Set the variable to null, or leave it out with DataMapperOptions.selection.", p_path);
+		} else {
+			warn(p_kind, p_path.get_slicec('.', p_path.get_slice_count(".") - 1));
+		}
+	}
+
+	// The variable stays empty: a warning, with `Settings::forms` an error, because the next save would lose the value.
+	void warn_empty(const String &p_kind, const String &p_name, const String &p_value, const String &p_path) {
+		if (settings.forms != nullptr) {
+			fail(ERR_INVALID_DATA, vformat("\"%s\" %s.", p_value, p_kind), p_path);
+		} else {
+			warn(p_kind, p_name);
+		}
+	}
+
 	PackedStringArray get_warnings() const {
 		PackedStringArray warnings;
 		for (uint32_t i = 0; i < warning_order.size(); i++) {
@@ -194,6 +214,7 @@ struct DataMapper::Context {
 
 struct DataMapper::TypeSpec {
 	Variant::Type type = Variant::NIL;
+	const PropertyInfo *declaration = nullptr; // Only for `Settings::forms`.
 	StringName class_name;
 	Ref<Script> script;
 	const EnumEntry *enum_entry = nullptr; // Of an enum or flags, kept by the context of the call.
@@ -400,7 +421,8 @@ static void _dm_short_names(const LocalVector<EnumValue> &p_values, LocalVector<
 }
 
 // Flags: PROPERTY_HINT_FLAGS or a bitfield enum, with the written names (lower case, without the shared prefix, #836).
-static bool _dm_get_flag_values(const PropertyInfo &p_info, LocalVector<EnumValue> &r_values) {
+// `p_declared`: with the names as they are declared.
+static bool _dm_get_flag_values(const PropertyInfo &p_info, LocalVector<EnumValue> &r_values, bool p_declared = false) {
 	if (p_info.type != Variant::INT) {
 		return false;
 	}
@@ -412,7 +434,7 @@ static bool _dm_get_flag_values(const PropertyInfo &p_info, LocalVector<EnumValu
 		LocalVector<String> names;
 		_dm_short_names(values, names);
 		for (uint32_t i = 0; i < values.size(); i++) {
-			r_values.push_back(EnumValue(names[i], values[i].second));
+			r_values.push_back(EnumValue(p_declared ? values[i].first : names[i], values[i].second));
 		}
 		return true;
 	}
@@ -429,11 +451,46 @@ static bool _dm_get_flag_values(const PropertyInfo &p_info, LocalVector<EnumValu
 			value = entry.substr(colon + 1).strip_edges().to_int();
 		}
 		if (!name.strip_edges().is_empty()) {
-			r_values.push_back(EnumValue(name.strip_edges().to_lower(), value));
+			r_values.push_back(EnumValue(p_declared ? name.strip_edges() : name.strip_edges().to_lower(), value));
 		}
 		flag = value << 1;
 	}
 	return !r_values.is_empty();
+}
+
+// ---- Declarations for `Settings::forms` ----
+
+static void _dm_set_declaration(const PropertyInfo &p_info, DataMapper::ValueForms::Variable &r_variable) {
+	r_variable.type = p_info.type;
+	if (p_info.type == Variant::INT) {
+		r_variable.is_flags = _dm_get_flag_values(p_info, r_variable.constants, true);
+		r_variable.is_enum = !r_variable.is_flags && (_dm_get_enum_values(p_info, r_variable.constants) || (p_info.usage & PROPERTY_USAGE_CLASS_IS_ENUM));
+	}
+}
+
+// The declaration of the elements of a list (`p_part` 0), or of the keys (0) and values (1) of a dictionary. An export hands them
+// over as `2/2:Fire:0,Ice:1`, a variable that is only stored as the name of the type.
+static PropertyInfo _dm_get_element_info(const PropertyInfo *p_info, int p_part, uint32_t p_type) {
+	PropertyInfo element;
+	element.type = Variant::Type(p_type);
+	if (p_info == nullptr || (p_info->hint != PROPERTY_HINT_TYPE_STRING && p_info->hint != PROPERTY_HINT_ARRAY_TYPE && p_info->hint != PROPERTY_HINT_DICTIONARY_TYPE)) {
+		return element;
+	}
+	const String hint = p_info->type == Variant::DICTIONARY ? p_info->hint_string.get_slicec(';', p_part) : p_info->hint_string;
+	const String type = hint.get_slicec(':', 0);
+	if (type.get_slicec('/', 0).is_valid_int()) {
+		element.hint = PropertyHint(type.get_slicec('/', 1).to_int());
+		element.hint_string = hint.substr(type.length() + 1);
+	} else if (element.type == Variant::INT && !hint.is_empty() && hint != Variant::get_type_name(Variant::INT)) {
+		element.usage |= PROPERTY_USAGE_CLASS_IS_ENUM;
+		element.class_name = hint.replace("::", ".");
+	}
+	return element;
+}
+
+// Never inlined: see `Context::can_open()`.
+static _NO_INLINE_ void _dm_add_element_info(const PropertyInfo *p_info, int p_part, uint32_t p_type, LocalVector<PropertyInfo> &r_infos) {
+	r_infos.push_back(_dm_get_element_info(p_info, p_part, p_type));
 }
 
 // ---- List text ----
@@ -884,6 +941,10 @@ bool DataMapper::has_integer_parts(Variant::Type p_type) {
 	return _math_is_integer(p_type);
 }
 
+Dictionary DataMapper::get_parts(const Variant &p_value) {
+	return _math_to_plain(p_value);
+}
+
 Variant DataMapper::unwrap_value_records(const Variant &p_values, const Variant &p_type) {
 	if (p_type.get_type() != Variant::ARRAY || p_values.get_type() != Variant::ARRAY) {
 		return p_values;
@@ -1292,12 +1353,12 @@ _NO_INLINE_ bool DataMapper::_object_as_value(Object *p_object, Context &p_conte
 		if (_node_hooks_ready(p_context)) {
 			const String path = node_to_path(p_context.settings.holder, p_object);
 			if (path.is_empty()) {
-				p_context.warn("is a node without an anchor", p_path.get_slicec('.', p_path.get_slice_count(".") - 1));
+				p_context.warn_node("is a node without an anchor", "This node has no path from the saved node, such as a node outside of the scene tree", p_path);
 			}
 			r_plain = path;
 			return true;
 		}
-		p_context.warn("is a node and has no path hook", p_path.get_slicec('.', p_path.get_slice_count(".") - 1));
+		p_context.warn_node("is a node and has no path hook", "The path of this node has no start: only a node that is saved on its own gives one, not one in a list or another object", p_path);
 		r_plain = String();
 		return true;
 	}
@@ -1346,6 +1407,8 @@ Variant DataMapper::_object_to_plain(Object *p_object, Context &p_context, const
 		return Variant();
 	}
 	p_context.stack.push_back(p_object->get_instance_id());
+	const Object *outer_owner = p_context.owner;
+	p_context.owner = p_object;
 	LocalVector<PropertyInfo> properties;
 	_get_properties(p_object, properties);
 	Dictionary out;
@@ -1361,6 +1424,10 @@ Variant DataMapper::_object_to_plain(Object *p_object, Context &p_context, const
 			break;
 		}
 	}
+	if (p_context.settings.forms != nullptr) {
+		p_context.settings.forms->write_object(p_object, p_path, out);
+	}
+	p_context.owner = outer_owner;
 	p_context.stack.resize(p_context.stack.size() - 1);
 	return out;
 }
@@ -1404,6 +1471,23 @@ static bool _dm_is_simple_list(const Array &p_list) {
 	return true;
 }
 
+// Only with `Settings::forms`. True: `Context::formed` is finished, or the call failed.
+_NO_INLINE_ bool DataMapper::_write_form(const Variant &p_value, const PropertyInfo *p_info, Context &p_context, const String &p_path) const {
+	p_context.formed = p_value;
+	ValueForms::Variable variable;
+	if (p_info != nullptr) {
+		_dm_set_declaration(*p_info, variable);
+	}
+	variable.owner = p_context.owner;
+	variable.depth = p_context.innermost != nullptr ? p_context.innermost->depth + 1 : 1; // The value itself counts too.
+	String error;
+	const bool finished = p_context.settings.forms->write_value(p_context.formed, variable, error);
+	if (!error.is_empty()) {
+		p_context.fail(ERR_INVALID_DATA, error, p_path);
+	}
+	return finished || p_context.failed();
+}
+
 static _NO_INLINE_ String _dm_bytes_text(const PackedByteArray &p_bytes) {
 	return CryptoCore::b64_encode_str(p_bytes.ptr(), p_bytes.size());
 }
@@ -1419,11 +1503,14 @@ static _NO_INLINE_ Variant _dm_list_or_text(const Array &p_source, const Array &
 
 // The steps of the recursion are small functions of their own: each level of the value costs their stack.
 Variant DataMapper::_to_plain(const Variant &p_value, const PropertyInfo *p_info, Context &p_context, const String &p_path, const Vector<String> &p_selection) const {
+	if (p_context.settings.forms != nullptr && _write_form(p_value, p_info, p_context, p_path)) {
+		return p_context.formed;
+	}
 	switch (p_value.get_type()) {
 		case Variant::ARRAY:
-			return _list_to_plain(p_value, p_context, p_path, p_selection);
+			return _list_to_plain(p_value, p_info, p_context, p_path, p_selection);
 		case Variant::DICTIONARY:
-			return _dictionary_to_plain(p_value, p_context, p_path, p_selection);
+			return _dictionary_to_plain(p_value, p_info, p_context, p_path, p_selection);
 		case Variant::OBJECT: {
 			Object *object = p_value;
 			if (object == nullptr) {
@@ -1436,10 +1523,14 @@ Variant DataMapper::_to_plain(const Variant &p_value, const PropertyInfo *p_info
 	}
 }
 
-_NO_INLINE_ Variant DataMapper::_list_to_plain(const Array &p_source, Context &p_context, const String &p_path, const Vector<String> &p_selection) const {
+_NO_INLINE_ Variant DataMapper::_list_to_plain(const Array &p_source, const PropertyInfo *p_info, Context &p_context, const String &p_path, const Vector<String> &p_selection) const {
 	const OpenValue open(p_context.innermost, p_source.id());
 	if (!p_context.can_open(open, p_path)) {
 		return Variant();
+	}
+	LocalVector<PropertyInfo> infos; // Only with `Settings::forms`: of the elements.
+	if (p_context.settings.forms != nullptr) {
+		_dm_add_element_info(p_info, 0, p_source.get_typed_builtin(), infos);
 	}
 	Array out;
 	for (int i = 0; i < p_source.size(); i++) {
@@ -1447,24 +1538,36 @@ _NO_INLINE_ Variant DataMapper::_list_to_plain(const Array &p_source, Context &p
 			out.push_back(_dm_bytes_text(p_source[i])); // The list is one text.
 			continue;
 		}
-		out.push_back(_to_plain(p_source[i], nullptr, p_context, _index_path(p_path, i), p_selection));
+		out.push_back(_to_plain(p_source[i], infos.ptr(), p_context, _index_path(p_path, i), p_selection));
 		if (p_context.failed()) {
 			return Variant();
 		}
 	}
+	if (p_context.settings.forms != nullptr) {
+		p_context.settings.forms->write_list(out, p_path);
+	}
 	return p_context.settings.text ? _dm_list_or_text(p_source, out) : Variant(out);
 }
 
-_NO_INLINE_ Variant DataMapper::_dictionary_to_plain(const Dictionary &p_source, Context &p_context, const String &p_path, const Vector<String> &p_selection) const {
+_NO_INLINE_ Variant DataMapper::_dictionary_to_plain(const Dictionary &p_source, const PropertyInfo *p_info, Context &p_context, const String &p_path, const Vector<String> &p_selection) const {
 	const OpenValue open(p_context.innermost, p_source.id());
 	if (!p_context.can_open(open, p_path)) {
 		return Variant();
 	}
+	LocalVector<PropertyInfo> infos; // Only with `Settings::forms`: of the keys and of the values.
+	if (p_context.settings.forms != nullptr) {
+		_dm_add_element_info(p_info, 0, p_source.get_typed_key_builtin(), infos);
+		_dm_add_element_info(p_info, 1, p_source.get_typed_value_builtin(), infos);
+	}
 	Dictionary out;
 	for (const Variant &key : p_source.get_key_list()) {
 		const String key_path = _key_path(p_path, key);
-		const Variant plain_key = key.get_type() == Variant::STRING || key.get_type() == Variant::INT ? key : _key_to_plain(key, p_context, key_path, p_selection);
-		out[plain_key] = _to_plain(p_source[key], nullptr, p_context, key_path, p_selection);
+		const Variant plain_key = infos.is_empty() && (key.get_type() == Variant::STRING || key.get_type() == Variant::INT) ? key : _key_to_plain(key, infos.ptr(), p_context, key_path, p_selection);
+		if (!infos.is_empty() && out.has(plain_key)) {
+			p_context.fail(ERR_INVALID_DATA, "Two keys of the map become the same key.", key_path);
+			return Variant();
+		}
+		out[plain_key] = _to_plain(p_source[key], infos.is_empty() ? nullptr : &infos[1], p_context, key_path, p_selection);
 		if (p_context.failed()) {
 			return Variant();
 		}
@@ -1472,7 +1575,10 @@ _NO_INLINE_ Variant DataMapper::_dictionary_to_plain(const Dictionary &p_source,
 	return out;
 }
 
-_NO_INLINE_ Variant DataMapper::_key_to_plain(const Variant &p_key, Context &p_context, const String &p_path, const Vector<String> &p_selection) const {
+_NO_INLINE_ Variant DataMapper::_key_to_plain(const Variant &p_key, const PropertyInfo *p_info, Context &p_context, const String &p_path, const Vector<String> &p_selection) const {
+	if (p_context.settings.forms != nullptr) { // A key keeps its kind.
+		return _to_plain(p_key, p_info, p_context, p_path, p_selection);
+	}
 	const Settings settings = p_context.settings;
 	p_context.settings.keep_bytes = false; // A key is text in every format.
 	p_context.settings.keep_dates = false;
@@ -1639,13 +1745,17 @@ Variant DataMapper::_object_from_plain(const Variant &p_values, const TypeSpec &
 	if (p_values.get_type() == Variant::STRING && _is_node_class(p_spec.class_name) && _node_hooks_ready(p_context)) {
 		Object *node = path_to_node(p_context.settings.holder, p_values);
 		if (node == nullptr) {
-			p_context.warn("has no node at its path", p_path.get_slicec('.', p_path.get_slice_count(".") - 1));
+			p_context.warn_empty("has no node at its path", p_path.get_slicec('.', p_path.get_slice_count(".") - 1), p_values, p_path);
 			return Variant();
 		}
 		if (!node->is_class(p_spec.class_name)) {
-			p_context.warn("is a node of another class", p_path.get_slicec('.', p_path.get_slice_count(".") - 1));
+			p_context.warn_empty("is a node of another class", p_path.get_slicec('.', p_path.get_slice_count(".") - 1), p_values, p_path);
 		}
 		return node;
+	}
+	if (p_context.settings.forms != nullptr && p_values.get_type() == Variant::STRING && _is_node_class(p_spec.class_name)) {
+		p_context.fail(ERR_INVALID_DATA, "The path of a node has no start here: only a node that is loaded on its own gives one, not one in a list or another object. Leave the variable out with DataMapperOptions.selection.", p_path);
+		return Variant();
 	}
 	Converter converter;
 	if (p_context.converters && _find_spec_converter(p_spec, converter)) {
@@ -1660,16 +1770,16 @@ Variant DataMapper::_object_from_plain(const Variant &p_values, const TypeSpec &
 		if (resource) {
 			const String variable = p_path.get_slicec('.', p_path.get_slice_count(".") - 1);
 			if (!ResourceLoader::exists(path)) {
-				p_context.warn("has no file at its path", variable);
+				p_context.warn_empty("has no file at its path", variable, path, p_path);
 				return Variant();
 			}
 			Ref<Resource> loaded = ResourceLoader::load(path);
 			if (loaded.is_null()) {
-				p_context.warn("has no file at its path", variable);
+				p_context.warn_empty("has no file at its path", variable, path, p_path);
 				return Variant();
 			}
 			if (native != StringName() && !loaded->is_class(native)) {
-				p_context.warn("is a resource of another class", variable);
+				p_context.warn_empty("is a resource of another class", variable, path, p_path);
 				return Variant();
 			}
 			return loaded;
@@ -1739,9 +1849,12 @@ void DataMapper::_populate(Object *p_object, const Dictionary &p_values, Context
 	if (!_open_record(fields, p_context, p_path)) {
 		return;
 	}
+	ValueForms *forms = p_context.settings.forms;
+	const Object *outer_owner = p_context.owner;
+	p_context.owner = p_object;
 	LocalVector<PropertyInfo> properties;
 	_get_properties(p_object, properties);
-	HashMap<String, Variant> by_name;
+	HashMap<String, Variant> by_name; // With `forms` by the exact name: the save has to write the same one.
 	HashSet<String> used;
 	for (const Variant &key : fields.get_key_list()) {
 		const String name = String(key);
@@ -1751,7 +1864,7 @@ void DataMapper::_populate(Object *p_object, const Dictionary &p_values, Context
 			}
 			continue; // Markers of 0.3.2 files.
 		}
-		by_name[p_context.get_name(name).snake] = fields[key];
+		by_name[forms != nullptr ? name : p_context.get_name(name).snake] = fields[key];
 	}
 	// A value such as `shader` or `item_count` brings variables that were not there before: the list is taken again while
 	// values are left and the last look set one. Names with a `/` wait for the second look, their type may change too.
@@ -1775,10 +1888,12 @@ void DataMapper::_populate(Object *p_object, const Dictionary &p_values, Context
 		}
 		PropertyInfo info = properties[i];
 		_resolve_enum_info(p_object, info, p_context.enum_class_cache);
-		const String &snake = p_context.get_name(info.name).snake;
+		const WrittenName &names = p_context.get_name(info.name);
+		const String &snake = names.snake;
+		const String &written_name = forms != nullptr ? names.written : names.snake;
 		Vector<String> child;
 		if (!_select(p_selection, snake, child)) {
-			if (first_look && by_name.has(snake)) {
+			if (first_look && by_name.has(written_name)) {
 				values_left--;
 			}
 			continue;
@@ -1787,15 +1902,15 @@ void DataMapper::_populate(Object *p_object, const Dictionary &p_values, Context
 			waiting[snake] = info.type;
 			continue;
 		}
-		if (!first_look && used.has(snake)) {
+		if (!first_look && used.has(written_name)) {
 			continue;
 		}
-		const Variant *found = by_name.getptr(snake);
+		const Variant *found = by_name.getptr(written_name);
 		if (found == nullptr) {
 			if (!(info.usage & PROPERTY_USAGE_STORAGE)) {
 				continue;
 			}
-			used.insert(snake); // Warned about once, not once per look.
+			used.insert(written_name); // Warned about once, not once per look.
 			// A null variable stays null: YAML, TOML and XML have no null and leave the variable out (#879).
 			const Variant current = p_object->get(info.name);
 			if (current.get_type() != Variant::NIL && !(current.get_type() == Variant::OBJECT && current.get_validated_object() == nullptr)) {
@@ -1803,13 +1918,14 @@ void DataMapper::_populate(Object *p_object, const Dictionary &p_values, Context
 			}
 			continue;
 		}
-		used.insert(snake);
+		used.insert(written_name);
 		values_left--;
 		TypeSpec spec;
+		spec.declaration = &info;
 		_make_spec(info, p_object->get(info.name), spec.type, spec.class_name, spec.script, spec.element_type, spec.element_class, spec.element_script, spec.key_type, spec.key_class, spec.key_script);
 		spec.enum_entry = p_context.get_enum(info);
 		const bool node_variable = (info.type == Variant::OBJECT && info.hint == PROPERTY_HINT_NODE_TYPE) || (info.type == Variant::ARRAY && spec.element_type == Variant::OBJECT && _is_node_class(spec.element_class));
-		if (node_variable && !_node_hooks_ready(p_context)) {
+		if (forms == nullptr && node_variable && !_node_hooks_ready(p_context)) {
 			p_context.warn("is a node and has no path hook", snake);
 			continue; // Left unchanged.
 		}
@@ -1817,6 +1933,7 @@ void DataMapper::_populate(Object *p_object, const Dictionary &p_values, Context
 		if (p_context.failed()) {
 			const Variant::Type *type_before = waiting.getptr(snake);
 			if (first_look || (type_before != nullptr && *type_before == info.type)) {
+				p_context.owner = outer_owner; // The object around this one may go on.
 				return;
 			}
 			// The variable is new or has another type now: only its value is lost, never the object.
@@ -1829,11 +1946,26 @@ void DataMapper::_populate(Object *p_object, const Dictionary &p_values, Context
 		p_object->set(info.name, converted);
 		changed = true;
 	}
+	Dictionary unknown;
 	for (const KeyValue<String, Variant> &entry : by_name) {
-		if (!used.has(entry.key)) {
+		if (used.has(entry.key)) {
+			continue;
+		}
+		if (forms != nullptr) {
+			unknown[entry.key] = entry.value;
+			p_context.warn("unknown", entry.key.to_snake_case()); // Kept for the next save, but no variable of the class.
+		} else {
 			p_context.warn("unknown", entry.key);
 		}
 	}
+	if (forms != nullptr) {
+		String error;
+		forms->read_object(p_object, p_values, unknown, error);
+		if (!error.is_empty()) {
+			p_context.fail(ERR_INVALID_DATA, error, p_path);
+		}
+	}
+	p_context.owner = outer_owner;
 }
 
 static bool _plain_to_int(const Variant &p_values, int64_t &r_value) {
@@ -1866,6 +1998,33 @@ static bool _plain_to_int(const Variant &p_values, int64_t &r_value) {
 }
 
 Variant DataMapper::_from_plain(const Variant &p_values, const TypeSpec &p_spec, Context &p_context, const String &p_path, const Vector<String> &p_selection) const {
+	if (p_context.settings.forms == nullptr || p_spec.type == Variant::NIL) {
+		return _convert_plain(p_values, p_spec, p_context, p_path, p_selection);
+	}
+	Converter converter;
+	if (p_spec.type == Variant::OBJECT && _find_spec_converter(p_spec, converter)) {
+		return _convert_plain(p_values, p_spec, p_context, p_path, p_selection); // It gets the value as it is and decides itself.
+	}
+	ValueForms::Variable variable;
+	if (p_spec.declaration != nullptr) {
+		_dm_set_declaration(*p_spec.declaration, variable);
+	}
+	variable.type = p_spec.type;
+	variable.key_type = p_spec.key_type;
+	variable.element_type = p_spec.element_type;
+	variable.owner = p_context.owner;
+	Variant values = p_values;
+	String error;
+	p_context.settings.forms->read_value(values, variable, error);
+	if (!error.is_empty()) {
+		p_context.fail(ERR_INVALID_DATA, error, p_path);
+		return Variant();
+	}
+	return _convert_plain(values, p_spec, p_context, p_path, p_selection);
+}
+
+Variant DataMapper::_convert_plain(const Variant &p_values, const TypeSpec &p_spec, Context &p_context, const String &p_path, const Vector<String> &p_selection) const {
+	const bool has_forms = p_context.settings.forms != nullptr;
 	const Variant::Type type = p_spec.type;
 	if (type == Variant::NIL) {
 		return p_values;
@@ -2052,6 +2211,8 @@ Variant DataMapper::_from_plain(const Variant &p_values, const TypeSpec &p_spec,
 			element.type = p_spec.element_type;
 			element.class_name = p_spec.element_class;
 			element.script = p_spec.element_script;
+			const PropertyInfo element_info = has_forms ? _dm_get_element_info(p_spec.declaration, 0, element.type) : PropertyInfo();
+			element.declaration = &element_info;
 			for (int i = 0; i < source.size(); i++) {
 				const Variant converted = _from_plain(source[i], element, p_context, _index_path(p_path, i), p_selection);
 				if (p_context.failed()) {
@@ -2082,11 +2243,19 @@ Variant DataMapper::_from_plain(const Variant &p_values, const TypeSpec &p_spec,
 			element.type = p_spec.element_type;
 			element.class_name = p_spec.element_class;
 			element.script = p_spec.element_script;
+			const PropertyInfo key_info = has_forms ? _dm_get_element_info(p_spec.declaration, 0, key_spec.type) : PropertyInfo();
+			const PropertyInfo element_info = has_forms ? _dm_get_element_info(p_spec.declaration, 1, element.type) : PropertyInfo();
+			key_spec.declaration = &key_info;
+			element.declaration = &element_info;
 			for (const Variant &key : source.get_key_list()) {
 				const String key_path = vformat("%s[%s]", p_path, String(key));
 				const Variant converted_key = _from_plain(key, key_spec, p_context, key_path, p_selection);
 				const Variant converted = _from_plain(source[key], element, p_context, key_path, p_selection);
 				if (p_context.failed()) {
+					return Variant();
+				}
+				if (has_forms && out.has(converted_key)) {
+					p_context.fail(ERR_INVALID_DATA, "Two keys of the map become the same key.", key_path);
 					return Variant();
 				}
 				if (!out.set(converted_key, converted)) { // An object of another class, from a converter.
@@ -2434,11 +2603,12 @@ bool DataMapper::_resolve_type(const Variant &p_type, TypeSpec &r_spec, Context 
 	return false;
 }
 
-Ref<DataResult> DataMapper::_run_to_values(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool *r_needs_copy, bool p_keep_bytes, bool p_keep_dates) const {
+Ref<DataResult> DataMapper::_run_to_values(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool *r_needs_copy, bool p_keep_bytes, bool p_keep_dates, ValueForms *p_forms) const {
 	Context context;
 	_init_context(context, p_options);
 	context.settings.keep_bytes = p_keep_bytes;
 	context.settings.keep_dates = p_keep_dates;
+	context.settings.forms = p_forms;
 	if (context.settings.holder == nullptr && p_value.get_type() == Variant::OBJECT) {
 		context.settings.holder = p_value;
 	}
@@ -2452,9 +2622,10 @@ Ref<DataResult> DataMapper::_run_to_values(const Variant &p_value, const Ref<Dat
 	return result;
 }
 
-Ref<DataResult> DataMapper::_run_from_values(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options, String (*p_open_record)(Dictionary &)) const {
+Ref<DataResult> DataMapper::_run_from_values(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options, ValueForms *p_forms, String (*p_open_record)(Dictionary &)) const {
 	Context context;
 	_init_context(context, p_options);
+	context.settings.forms = p_forms;
 	context.settings.open_record = p_open_record;
 	Ref<DataResult> result;
 	result.instantiate();
@@ -2481,9 +2652,10 @@ Ref<DataResult> DataMapper::try_make_object(const Variant &p_type) const {
 	return result;
 }
 
-Ref<DataResult> DataMapper::_run_from_values_into(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_options, String (*p_open_record)(Dictionary &)) const {
+Ref<DataResult> DataMapper::_run_from_values_into(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_options, ValueForms *p_forms, String (*p_open_record)(Dictionary &)) const {
 	Context context;
 	_init_context(context, p_options);
+	context.settings.forms = p_forms;
 	context.settings.open_record = p_open_record;
 	Ref<DataResult> result;
 	result.instantiate();
@@ -2548,8 +2720,16 @@ Ref<DataResult> DataMapper::try_to_values(const Variant &p_value, const Ref<Data
 	return _run_to_values(p_value, p_options);
 }
 
-Ref<DataResult> DataMapper::to_values_for_save(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool &r_needs_copy, bool p_keep_bytes, bool p_keep_dates) const {
-	return _run_to_values(p_value, p_options, &r_needs_copy, p_keep_bytes, p_keep_dates);
+Ref<DataResult> DataMapper::to_values_for_save(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool &r_needs_copy, bool p_keep_bytes, bool p_keep_dates, ValueForms *p_forms) const {
+	return _run_to_values(p_value, p_options, &r_needs_copy, p_keep_bytes, p_keep_dates, p_forms);
+}
+
+Ref<DataResult> DataMapper::try_from_forms(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options, ValueForms &r_forms) const {
+	return _run_from_values(p_values, p_type, p_options, &r_forms);
+}
+
+Ref<DataResult> DataMapper::try_from_forms_into(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_options, ValueForms &r_forms) const {
+	return _run_from_values_into(p_values, p_target, p_options, &r_forms);
 }
 
 Variant DataMapper::from_values(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options) const {
@@ -2571,11 +2751,11 @@ Ref<DataResult> DataMapper::try_from_values_into(const Variant &p_values, const 
 }
 
 Ref<DataResult> DataMapper::from_values_for_load(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options, String (*p_open_record)(Dictionary &)) const {
-	return _run_from_values(p_values, p_type, p_options, p_open_record);
+	return _run_from_values(p_values, p_type, p_options, nullptr, p_open_record);
 }
 
 Ref<DataResult> DataMapper::from_values_for_load_into(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_options, String (*p_open_record)(Dictionary &)) const {
-	return _run_from_values_into(p_values, p_target, p_options, p_open_record);
+	return _run_from_values_into(p_values, p_target, p_options, nullptr, p_open_record);
 }
 
 // A value whose plain form is the value itself (#838: NodeRecords calls the two below once per variable of every node).

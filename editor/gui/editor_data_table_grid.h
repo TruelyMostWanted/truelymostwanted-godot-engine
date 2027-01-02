@@ -59,6 +59,9 @@ protected:
 	bool _get(const StringName &p_name, Variant &r_ret) const;
 	bool _set(const StringName &p_name, const Variant &p_value);
 
+	// The text that the format of the file gives a value of its own (FileDataTable::get_cell_text()); empty: none.
+	String _get_own_text(int p_row, int p_column) const;
+	virtual Error _read_cell_text(int p_row, int p_column, const String &p_text, Variant &r_value, String &r_message) const override;
 	virtual Control *_create_cell_editor(int p_row, int p_column) override;
 	virtual bool _is_cell_editable(int p_row, int p_column) const override;
 	virtual String _get_cell_text(int p_row, int p_column) const override;

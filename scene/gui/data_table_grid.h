@@ -352,7 +352,7 @@ private:
 	void _refuse_cell_edit();
 	String _describe_refused(const PackedInt32Array &p_columns, const PackedStringArray &p_texts) const;
 	void _editor_lines_changed();
-	bool _text_to_cell_value(int p_row, int p_column, const String &p_text, Variant &r_value) const;
+	bool _text_to_cell_value(int p_row, int p_column, const String &p_text, Variant &r_value, String *r_message = nullptr) const;
 
 protected:
 	// The view row and column at a position of the grid (for drops in editor docks).
@@ -409,6 +409,9 @@ protected:
 	// The value for the text typed in a cell, read in the format of _get_cell_text(); null parses the text by the
 	// type of the column.
 	virtual Variant _parse_cell_text(int p_row, int p_column, const String &p_text) const;
+	// The same with an error: OK: `r_value` is the value, also null. ERR_SKIP (the default): the text is read by _parse_cell_text() and
+	// the type of the column. Every other error refuses the text, `r_message` says why. C++ only, not exposed to scripts.
+	virtual Error _read_cell_text(int p_row, int p_column, const String &p_text, Variant &r_value, String &r_message) const { return ERR_SKIP; }
 	// True when the float cells of the column show in the own format of _get_cell_text() (subtitle times): they are
 	// edited as text, not in a SpinBox. The default: a script that overrides _get_cell_text().
 	virtual bool _has_own_float_text(int p_column) const;

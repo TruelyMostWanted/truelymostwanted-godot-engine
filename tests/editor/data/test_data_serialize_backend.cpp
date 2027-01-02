@@ -46,12 +46,15 @@ TEST_FORCE_LINK(test_data_serialize_backend)
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/object/method_bind.h"
+#include "core/object/undo_redo.h"
 #include "core/variant/typed_array.h"
 #include "editor/data/data_deserialize_from_dialog.h"
 #include "editor/data/data_serialize_as_dialog.h"
 #include "editor/data/data_serialize_backend.h"
 #include "editor/data/data_serialize_settings_popup.h"
 #include "editor/data/data_transfer_request.h"
+#include "editor/data/editor_data_format.h"
+#include "editor/data/editor_data_formats.h"
 #include "editor/docks/node_records_dialog.h"
 #include "editor/settings/editor_settings.h"
 #include "scene/2d/node_2d.h"
@@ -118,6 +121,29 @@ static Array _make_items(int p_count) {
 	}
 	return items;
 }
+
+class SerializeBackendTestChoice : public Resource {
+	GDCLASS(SerializeBackendTestChoice, Resource);
+
+	int attack = 0;
+	int64_t hp = 10;
+
+protected:
+	static void _bind_methods() {
+		ClassDB::bind_method(D_METHOD("set_attack", "value"), &SerializeBackendTestChoice::set_attack);
+		ClassDB::bind_method(D_METHOD("get_attack"), &SerializeBackendTestChoice::get_attack);
+		ClassDB::bind_method(D_METHOD("set_hp", "value"), &SerializeBackendTestChoice::set_hp);
+		ClassDB::bind_method(D_METHOD("get_hp"), &SerializeBackendTestChoice::get_hp);
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "attack", PROPERTY_HINT_ENUM, "Up,Down"), "set_attack", "get_attack");
+		ADD_PROPERTY(PropertyInfo(Variant::INT, "hp"), "set_hp", "get_hp");
+	}
+
+public:
+	void set_attack(int p_value) { attack = p_value; }
+	int get_attack() const { return attack; }
+	void set_hp(int64_t p_value) { hp = p_value; }
+	int64_t get_hp() const { return hp; }
+};
 
 static Ref<Resource> _new_json_options() {
 	return Ref<Resource>(Object::cast_to<Resource>(ClassDB::instantiate("JSONOptions")));
@@ -714,10 +740,10 @@ TEST_CASE("[Editor][DataSerializeBackend] Deserialize From previews the records 
 
 TEST_CASE("[Editor][DataSerializeBackend] The menu offers the formats whose module is registered (#810 S2)") {
 	// The menu asks ClassDB (decision of 2026-12-11): a format shows when its `<Prefix>Serializer` is registered, in the fixed order.
-	const char *names[] = { "JSON", "YAML", "TOML", "TOON", "XML", "INI", "CSV", "Binary Layout", "Parquet" };
-	const char *prefixes[] = { "JSON", "YAML", "TOML", "TOON", "XML", "INI", "CSV", "BinaryRecord", "Parquet" };
+	const char *names[] = { "JSON", "YAML", "TOML", "TOON", "RON", "XML", "INI", "CSV", "Binary Layout", "Parquet" };
+	const char *prefixes[] = { "JSON", "YAML", "TOML", "TOON", "RON", "XML", "INI", "CSV", "BinaryRecord", "Parquet" };
 	int last = -1;
-	for (int i = 0; i < 9; i++) {
+	for (int i = 0; i < 10; i++) {
 		const DataSerializeBackend::Format *format = DataSerializeBackend::find_format(names[i]);
 		CHECK_MESSAGE((format != nullptr) == ClassDB::class_exists(String(prefixes[i]) + "Serializer"), names[i]);
 		if (format) {
@@ -942,6 +968,62 @@ TEST_CASE("[Editor][DataSerializeBackend] Serialize As writes the bytes of the c
 	memdelete(root);
 	DirAccess::remove_absolute(folder_a);
 	DirAccess::remove_absolute(folder_b);
+}
+
+TEST_CASE("[Editor][DataDeserializeFrom] Only the values that the rules of RON refuse are marked as wrong (#3288)") {
+	const DataSerializeBackend::Format *ron = DataSerializeBackend::find_format("RON");
+	if (!ron) {
+		return; // Without the ron module.
+	}
+	GDREGISTER_CLASS(SerializeBackendTestChoice);
+	const Ref<Resource> options = DataSerializeBackend::create_options(*ron);
+	const Ref<DataResult> plain = DataSerializeBackend::read_plain_text(*ron, "[(attack: Up, hp: 1), (attack: Down, hp: \"no\"), (attack: Left, hp: 2)]", options);
+	REQUIRE(plain.is_valid());
+	REQUIRE(plain->is_ok());
+	Array current;
+	current.set_typed(Variant::OBJECT, "SerializeBackendTestChoice", Variant());
+
+	Vector<DataDeserializeFromDialog::BadValue> bad;
+	HashSet<String> unknown;
+	DataDeserializeFromDialog::collect_bad(plain->get_value(), current, options, bad, unknown, EditorDataFormats::get_singleton()->get_format("RON"));
+	REQUIRE(bad.size() == 2);
+	CHECK(bad[0].record == 1);
+	CHECK(bad[0].variable == "hp");
+	CHECK(bad[1].record == 2);
+	CHECK(bad[1].variable == "attack");
+	CHECK(unknown.is_empty());
+}
+
+TEST_CASE("[Editor][DataDeserializeFrom] The name and the extra fields of a RON file go to the resource, and undo takes them back (#3288)") {
+	const DataSerializeBackend::Format *ron = DataSerializeBackend::find_format("RON");
+	if (!ron) {
+		return; // Without the ron module.
+	}
+	const Ref<SerializeBackendTestItem> item = _make_items(1)[0];
+	item->set_meta("own", 1);
+	const Ref<Resource> made = _make_items(1)[0];
+	made->set_meta("own", 2); // As a script does it in `_init()`.
+	UndoRedo *undo_redo = memnew(UndoRedo);
+	for (const char *text : { "More(hp: 44, item_name: \"More\", extra: 5)", "(hp: 45, item_name: \"Less\")" }) {
+		const Ref<DataResult> read = DataSerializeBackend::read_plain_text(*ron, text, DataSerializeBackend::create_options(*ron), "SerializeBackendTestItem");
+		REQUIRE(read.is_valid());
+		REQUIRE(read->is_ok());
+		const Ref<Resource> loaded = read->get_value();
+		loaded->set_meta("own", 2);
+		undo_redo->create_action("Deserialize From");
+		NodeRecordsDialog::add_apply_changes(DataDeserializeFromDialog::get_metadata_changes(item.ptr(), loaded.ptr(), made.ptr()), undo_redo);
+		undo_redo->commit_action();
+		const bool first = undo_redo->get_history_count() == 1;
+		CHECK(item->get_meta("ron_name") == Variant(first ? "More" : ""));
+		CHECK(Dictionary(item->get_meta("ron_fields")).has("extra") == first);
+		CHECK(item->get_meta("own") == Variant(1));
+	}
+	undo_redo->undo();
+	CHECK(item->get_meta("ron_name") == Variant("More"));
+	undo_redo->undo();
+	CHECK_FALSE(item->has_meta("ron_name"));
+	CHECK_FALSE(item->has_meta("ron_fields"));
+	memdelete(undo_redo);
 }
 
 TEST_CASE("[Editor][DataDeserializeFrom] A single resource comes back from every format, also below its name; a foreign file is refused (#879)") {
@@ -1387,6 +1469,8 @@ static void change_control(Control *p_control) {
 		const int index = (option->get_selected() + 1) % option->get_item_count();
 		option->select(index);
 		option->emit_signal(SceneStringName(item_selected), index);
+	} else if (MenuButton *flags = Object::cast_to<MenuButton>(p_control)) {
+		flags->get_popup()->emit_signal(SceneStringName(id_pressed), 0); // A tick at the first flag.
 	} else if (SpinBox *spin = Object::cast_to<SpinBox>(p_control)) {
 		spin->set_value(spin->get_value() < spin->get_max() ? spin->get_value() + 1 : spin->get_min());
 	} else if (LineEdit *edit = Object::cast_to<LineEdit>(p_control)) {

@@ -113,6 +113,54 @@ Ref<DataResult> EditorDataFormat::check_text(const String &p_text, const Ref<Res
 	return result.is_valid() ? result : DataResult::create(Variant(), ERR_UNAVAILABLE, vformat("The format \"%s\" does not check its text.", get_format_name()));
 }
 
+String EditorDataFormat::get_cell_text(const Variant &p_value) const {
+	String text;
+	GDVIRTUAL_CALL(_get_cell_text, p_value, text);
+	return text;
+}
+
+String EditorDataFormat::get_cell_type(const Variant &p_value) const {
+	String type;
+	GDVIRTUAL_CALL(_get_cell_type, p_value, type);
+	return type;
+}
+
+Ref<DataResult> EditorDataFormat::parse_cell_text(const String &p_text) const {
+	Ref<DataResult> result;
+	if (GDVIRTUAL_CALL(_parse_cell_text, p_text, result) && result.is_valid()) {
+		return result;
+	}
+	return DataResult::create(Variant(), ERR_UNAVAILABLE, vformat("The format \"%s\" does not read the text of a cell.", get_format_name()));
+}
+
+String EditorDataFormat::get_child_cell_text(const Variant &p_parent, const Variant &p_value) const {
+	if (p_value.get_type() == Variant::DICTIONARY && p_parent.get_type() == Variant::DICTIONARY) {
+		const Dictionary parent = p_parent;
+		if (parent.size() == 1 && String(parent.get_key_at_index(0)).begins_with("$")) {
+			return String();
+		}
+	}
+	return get_cell_text(p_value);
+}
+
+uint32_t EditorDataFormat::hash_value(const Variant &p_value) {
+	if (p_value.get_type() == Variant::DICTIONARY) {
+		uint32_t hash = 0;
+		for (const KeyValue<Variant, Variant> &entry : Dictionary(p_value)) {
+			hash += hash_fmix32(hash_murmur3_one_32(hash_value(entry.value), hash_value(entry.key)));
+		}
+		return hash;
+	}
+	if (p_value.get_type() == Variant::ARRAY) {
+		uint32_t hash = Variant::ARRAY;
+		for (const Variant &element : Array(p_value)) {
+			hash = hash_murmur3_one_32(hash_value(element), hash);
+		}
+		return hash_fmix32(hash);
+	}
+	return p_value.hash();
+}
+
 const char *const EditorDataFormat::ACTION_SET_VALUE = "set_value";
 const char *const EditorDataFormat::ACTION_ADD_VALUE = "add_value";
 const char *const EditorDataFormat::ACTION_ADD_CONTAINER = "add_container";
@@ -210,6 +258,9 @@ void EditorDataFormat::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("check_text", "text", "options"), &EditorDataFormat::check_text, DEFVAL(Ref<Resource>()));
 	ClassDB::bind_method(D_METHOD("get_layout_class"), &EditorDataFormat::get_layout_class);
 	ClassDB::bind_method(D_METHOD("create_options"), &EditorDataFormat::create_options);
+	ClassDB::bind_method(D_METHOD("get_cell_text", "value"), &EditorDataFormat::get_cell_text);
+	ClassDB::bind_method(D_METHOD("get_cell_type", "value"), &EditorDataFormat::get_cell_type);
+	ClassDB::bind_method(D_METHOD("parse_cell_text", "text"), &EditorDataFormat::parse_cell_text);
 	ClassDB::bind_method(D_METHOD("edit_text", "text", "edit", "options"), &EditorDataFormat::edit_text, DEFVAL(Ref<Resource>()));
 	ClassDB::bind_static_method("EditorDataFormat", D_METHOD("make_edit", "action", "path", "key", "value", "index"), &EditorDataFormat::make_edit, DEFVAL(String()), DEFVAL(Variant()), DEFVAL(-1));
 
@@ -224,5 +275,8 @@ void EditorDataFormat::_bind_methods() {
 	GDVIRTUAL_BIND(_check_text, "text", "options");
 	GDVIRTUAL_BIND(_get_layout_class);
 	GDVIRTUAL_BIND(_create_options);
+	GDVIRTUAL_BIND(_get_cell_text, "value");
+	GDVIRTUAL_BIND(_get_cell_type, "value");
+	GDVIRTUAL_BIND(_parse_cell_text, "text");
 	GDVIRTUAL_BIND(_edit_text, "text", "edit", "options");
 }

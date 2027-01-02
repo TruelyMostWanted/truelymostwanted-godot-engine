@@ -477,8 +477,11 @@
 		<constant name="FORMAT_TOON" value="8" enum="Format">
 			TOON: a list with the names of the columns in its first line (module [code]toon[/code]).
 		</constant>
-		<constant name="FORMAT_MAX" value="9" enum="Format">
-			The number of formats.
+		<constant name="FORMAT_RON" value="9" enum="Format">
+			RON: a list of groups with fields, [code](hp: 12)[/code] or [code]Enemy(hp: 12)[/code] (module [code]ron[/code]).
+		</constant>
+		<constant name="FORMAT_MAX" value="10" enum="Format">
+			One above the highest format.
 		</constant>
 	</constants>
 </class>

@@ -689,6 +689,7 @@ void EditorAssetInstaller::_notification(int p_what) {
 				extension_icon_map["yaml"] = get_editor_theme_icon(SNAME("TextFile"));
 				extension_icon_map["toml"] = get_editor_theme_icon(SNAME("TextFile"));
 				extension_icon_map["toon"] = get_editor_theme_icon(SNAME("TextFile"));
+				extension_icon_map["ron"] = get_editor_theme_icon(SNAME("TextFile"));
 				extension_icon_map["cfg"] = get_editor_theme_icon(SNAME("TextFile"));
 				extension_icon_map["ini"] = get_editor_theme_icon(SNAME("TextFile"));
 			}

@@ -83,6 +83,7 @@ const Vector<DataSerializeBackend::Format> &DataSerializeBackend::get_formats() 
 			{ "YAML", "YAML", "yaml", true, false, false, false, false, true },
 			{ "TOML", "TOML", "toml", true, false, false, false, false, true },
 			{ "TOON", "TOON", "toon", true, false, false, false, false, false },
+			{ "RON", "RON", "ron", false, false, false, false, false, false },
 			{ "XML", "XML", "xml", true, true, false, false, false, true },
 			{ "INI", "INI", "ini", true, false, false, false, false, true },
 			{ "CSV", "CSV", "csv", false, false, true, false, false, true },

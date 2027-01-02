@@ -91,6 +91,9 @@ Control *EditorDataTableGrid::_create_cell_editor(int p_row, int p_column) {
 	if (editor) {
 		return editor;
 	}
+	if (_has_source() && file->takes_cell_text(p_row, p_column)) {
+		return nullptr; // The line of the grid takes the text that the format reads.
+	}
 	const Ref<DataTable> source = get_table();
 	const Variant::Type type = source->get_column_type(p_column);
 	if (type == Variant::NIL && get_cell_edit_value().get_type() == Variant::PACKED_STRING_ARRAY) {
@@ -128,11 +131,35 @@ bool EditorDataTableGrid::_has_source() const {
 	return file.is_valid() && file->get_table() == get_table();
 }
 
+String EditorDataTableGrid::_get_own_text(int p_row, int p_column) const {
+	return _has_source() ? file->get_cell_text(p_row, p_column) : String();
+}
+
+Error EditorDataTableGrid::_read_cell_text(int p_row, int p_column, const String &p_text, Variant &r_value, String &r_message) const {
+	if (!_has_source() || !file->takes_cell_text(p_row, p_column)) {
+		return ERR_SKIP;
+	}
+	const Ref<DataResult> result = file->parse_cell_text(p_text);
+	if (result->is_ok()) {
+		r_value = result->get_value();
+		return OK;
+	}
+	r_message = result->get_error_message();
+	if (r_message.is_empty()) {
+		r_message = vformat(TTR("\"%s\" is not a valid value. The old value stays."), p_text);
+	}
+	return ERR_INVALID_DATA;
+}
+
 bool EditorDataTableGrid::_is_cell_editable(int p_row, int p_column) const {
 	return !_has_source() || !file->is_cell_read_only(p_row, p_column);
 }
 
 String EditorDataTableGrid::_get_cell_text(int p_row, int p_column) const {
+	const String own_text = _get_own_text(p_row, p_column);
+	if (!own_text.is_empty()) {
+		return own_text;
+	}
 	const Ref<DataTable> source = get_table();
 	if (source.is_valid() && _has_source() && source->has_cell(p_row, p_column) && file->is_cell_read_only(p_row, p_column)) {
 		const Variant value = source->get_cell(p_row, p_column);
@@ -219,7 +246,8 @@ Node *EditorDataTableGrid::_get_scene_root() const {
 // column, and their text (the `text` property, if the node has one) or else their path into a text column.
 Variant EditorDataTableGrid::_get_drop_value(int p_row, int p_column, const Variant &p_data) const {
 	const FileDataTable *source = file.ptr();
-	if (source && source->is_cell_read_only(p_row, p_column)) {
+	const bool own_value = !_get_own_text(p_row, p_column).is_empty() && get_table()->get_cell(p_row, p_column).get_type() != Variant::NIL;
+	if (own_value || (source && source->is_cell_read_only(p_row, p_column))) {
 		return Variant();
 	}
 	if (p_data.get_type() != Variant::DICTIONARY) {
@@ -271,7 +299,10 @@ void EditorDataTableGrid::set_table(const Ref<DataTable> &p_table) {
 
 void EditorDataTableGrid::set_source(const Ref<FileDataTable> &p_file) {
 	set_table(p_file.is_valid() ? p_file->get_table() : Ref<DataTable>());
-	file = p_file;
+	if (file != p_file) {
+		file = p_file;
+		reset_auto_column_widths(); // Measured without the file: the texts of its format can be longer.
+	}
 }
 
 void EditorDataTableGrid::populate_editor_theme(const Ref<Theme> &p_theme) {

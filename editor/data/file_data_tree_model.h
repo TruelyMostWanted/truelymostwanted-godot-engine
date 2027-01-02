@@ -42,7 +42,8 @@
 // one model per open file and gives each edit to `EditorDataFormat.edit_text()`, so the text outside the edit stays as it is.
 //
 // A node is a child that holds children (an object, a list of objects, an INI section, an XML element, a TOML table). An
-// attribute is every other child: a scalar, a short list of scalars, the attribute or text-only child element of an XML element.
+// attribute is every other child: a scalar, a short list of scalars, the attribute or text-only child element of an XML element,
+// a value that the format shows as one cell (`EditorDataFormat.get_cell_text()`).
 // An empty XML element can become either, so it is listed as both.
 //
 // A path is a list of segments: a key, a decimal index, or for an XML element "@attribute". Its text form (join_path()) separates
@@ -68,6 +69,8 @@ public:
 		String name;
 		Variant value;
 		Variant::Type type = Variant::NIL;
+		String cell_text; // The text and the word for the type that the format gives a value of its own; empty: none.
+		String cell_type;
 	};
 
 private:
@@ -87,20 +90,24 @@ private:
 	mutable HashMap<String, HashMap<String, int>> xml_positions;
 	bool ini = false; // The values of an INI text are text: a number or a bool shows as its type.
 
-	NodeKind _get_kind(const Variant &p_node) const;
+	NodeKind _get_kind(const Variant &p_node, const Variant &p_parent) const;
 	bool _is_leaf_element(const Variant &p_element) const;
 	// `p_list_items`: an Array of values lists its items too (the root of a file).
 	void _get_children(const Variant &p_node, LocalVector<Child> &r_children, bool p_list_items = false) const;
 	Variant _get_root() const;
 	// The child `p_segment` of a node, without listing its siblings (a list can have thousands).
 	bool _get_child(const Variant &p_node, const String &p_segment, bool p_list_items, Variant &r_child) const;
-	bool _resolve(const PackedStringArray &p_path, Variant &r_node) const;
+	bool _resolve(const PackedStringArray &p_path, Variant &r_node, Variant *r_parent = nullptr) const;
 	int _count_nodes(const Variant &p_node, bool p_list_items) const;
 	void _find_in(const Variant &p_node, const String &p_query, int p_max, PackedStringArray &r_path, Vector<PackedStringArray> &r_paths) const;
 	// The path of the format tree for a path of the model (XML: "@id" is attributes/id, an index is children/<index>).
 	PackedStringArray _to_edit_path(const PackedStringArray &p_path) const;
 	// `a.b[0]` and `a["b.c"]`.
 	static String _dotted_path(const PackedStringArray &p_path, bool p_toml = false);
+	// The text of a key that the format shows as one cell (`Up`), else the key itself.
+	String _get_key_text(const Variant &p_key) const;
+	// The segment of a key typed beside the ones of `p_node`.
+	String _get_typed_segment(const Variant &p_node, const String &p_key) const;
 
 public:
 	// The format of a file: the one registered for its ending. Null for a file the dock does not take (CSV, Markdown, no ending).
@@ -139,9 +146,11 @@ public:
 	int get_row_count() const;
 	// The value as the docks show it: a whole JSON number without a decimal point is an int.
 	Variant get_value(const PackedStringArray &p_path) const;
+	// The text of a value that the format shows as one cell; empty for every other value.
+	String get_cell_text(const PackedStringArray &p_path) const;
 	// The node as plain data (a copy); null when there is no such node.
 	Variant get_container(const PackedStringArray &p_path) const;
-	// `p_path` in the notation of the file: `a.b[0]` and `a["b.c"]` (JSON, YAML, TOML), `[section] key` (INI, CFG), `/root/item[2]/@id` (XML).
+	// `p_path` in the notation of the file: `a.b[0]` and `a["b.c"]` (JSON, YAML, TOML, RON), `[section] key` (INI, CFG), `/root/item[2]/@id` (XML).
 	String format_path(const PackedStringArray &p_path) const;
 	// Paths of the nodes whose key or value contains `p_query` (case-insensitive), depth-first in file order, at most `p_max`.
 	Vector<PackedStringArray> find(const String &p_query, int p_max) const;
@@ -167,6 +176,11 @@ public:
 	String get_delete_question(const PackedStringArray &p_path) const;
 	// A name for a new attribute or node that no child of `p_path` has: `p_base`, `p_base_2`, ...
 	String get_unique_name(const PackedStringArray &p_path, const String &p_base) const;
+	// The key of a copy of the node at `p_path`: as above, in RON the next free number, or the choice with a number behind its name
+	// (`Down2`). Empty when the key has no such form.
+	String get_copy_name(const PackedStringArray &p_path) const;
+	// The name of the node as the dock shows it: its last segment, or the text of the format for a key that is no text.
+	String get_shown_name(const PackedStringArray &p_path) const;
 
 	// The edits of the format for a change of the tree; each is a Dictionary of EditorDataFormat.make_edit().
 	Dictionary make_set_value(const PackedStringArray &p_path, const Variant &p_value) const;
@@ -186,6 +200,9 @@ public:
 	static String get_type_name(Variant::Type p_type);
 	// The value as shown in the Value column: `4.0` for a float, a glyph for a bool, `[a, b]` for a list.
 	static String get_value_text(const Variant &p_value);
+	// The same for an attribute: the text and the word of the format where it has one.
+	static String get_attribute_text(const Attribute &p_attribute) { return p_attribute.cell_text.is_empty() ? get_value_text(p_attribute.value) : p_attribute.cell_text; }
+	static String get_attribute_type_name(const Attribute &p_attribute) { return p_attribute.cell_type.is_empty() ? get_type_name(p_attribute.type) : p_attribute.cell_type; }
 	// The text typed into the Value column as a value of `p_type`; false when it does not read as one.
 	static bool parse_value(const String &p_text, Variant::Type p_type, Variant &r_value);
 	// The value in another type (a number as text, text as a number, ...); false when the value has no such form.
@@ -193,6 +210,8 @@ public:
 	// The text typed into the Value cell of attribute `p_name` as a value: of the column type when `p_layout` has the column
 	// (#810 L3a), else of the type of `p_old_value` (String for null). Empty when it reads; else why not, in words.
 	static String read_typed_value(const Ref<DataLayout> &p_layout, const String &p_name, const Variant &p_old_value, const String &p_text, Variant &r_value);
+	// The same for a cell with a text of the format, which reads what was typed.
+	String read_cell_text(const String &p_text, Variant &r_value) const;
 	// A new entry of a list under a node with a DataLayout (#810 L2): every variable of the layout with the empty value of its
 	// type (an empty String for a column without a type).
 	static Dictionary make_record(const Ref<DataLayout> &p_layout);

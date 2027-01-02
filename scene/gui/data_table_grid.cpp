@@ -1943,7 +1943,19 @@ void DataTableGrid::_editor_popup_closed() {
 void DataTableGrid::_editor_text_changed(const String &p_text) {
 	const Ref<DataLayoutColumn> field = _get_field(edit_column);
 	const Variant::Type type = table->get_column_type(edit_column);
-	Variant value = _parse_cell_text(edit_row, edit_column, p_text);
+	Variant value;
+	String message;
+	const Error read = _read_cell_text(edit_row, edit_column, p_text, value, message);
+	if (read == OK) {
+		set_cell_edit_value(value);
+		return;
+	}
+	if (read != ERR_SKIP) {
+		edit_value_set = false;
+		edit_text = p_text;
+		return;
+	}
+	value = _parse_cell_text(edit_row, edit_column, p_text);
 	if (value.get_type() != Variant::NIL) {
 		set_cell_edit_value(value);
 	} else if (type == Variant::STRING || type == Variant::STRING_NAME) {
@@ -2103,10 +2115,11 @@ void DataTableGrid::_refuse_cell_edit() {
 	const String text = edit_text;
 	cancel_cell_edit();
 	Variant value;
-	if (!text.is_empty() && row >= 0 && column >= 0 && !_text_to_cell_value(row, column, text, value)) {
+	String message;
+	if (!text.is_empty() && row >= 0 && column >= 0 && !_text_to_cell_value(row, column, text, value, &message)) {
 		const PackedInt32Array columns = { column };
 		const PackedStringArray texts = { text };
-		emit_signal(SNAME("cells_refused"), PackedInt32Array({ row }), columns, texts, _describe_refused(columns, texts));
+		emit_signal(SNAME("cells_refused"), PackedInt32Array({ row }), columns, texts, message.is_empty() ? _describe_refused(columns, texts) : message);
 	}
 }
 
@@ -2664,7 +2677,15 @@ void DataTableGrid::_copy_selection() const {
 }
 
 // The text of a copied cell as a value: in the format of _get_cell_text() (also the name of an enum item).
-bool DataTableGrid::_text_to_cell_value(int p_row, int p_column, const String &p_text, Variant &r_value) const {
+bool DataTableGrid::_text_to_cell_value(int p_row, int p_column, const String &p_text, Variant &r_value, String *r_message) const {
+	String message;
+	const Error read = _read_cell_text(p_row, p_column, p_text, r_value, message);
+	if (r_message) {
+		*r_message = message;
+	}
+	if (read != ERR_SKIP) {
+		return read == OK;
+	}
 	r_value = _parse_cell_text(p_row, p_column, p_text);
 	if (r_value.get_type() != Variant::NIL) {
 		return true;
@@ -2715,6 +2736,7 @@ void DataTableGrid::_paste() {
 	PackedInt32Array refused_rows;
 	PackedInt32Array refused_columns;
 	PackedStringArray refused_texts;
+	String refused_message; // Of the first one.
 	const int row_count = _get_view_row_count();
 	for (int i = 0; i < csv_rows.size() && first_view_row + i < row_count; i++) {
 		const PackedStringArray cells = csv_rows[i];
@@ -2725,8 +2747,10 @@ void DataTableGrid::_paste() {
 				continue;
 			}
 			Variant value;
-			if (!_text_to_cell_value(row, column, cells[j], value)) {
+			String message;
+			if (!_text_to_cell_value(row, column, cells[j], value, &message)) {
 				if (!cells[j].is_empty()) { // Pasted values that fit are kept; the others are named once (R7).
+					refused_message = refused_rows.is_empty() ? message : refused_message;
 					refused_rows.push_back(row);
 					refused_columns.push_back(column);
 					refused_texts.push_back(cells[j]);
@@ -2750,7 +2774,7 @@ void DataTableGrid::_paste() {
 		emit_signal(SNAME("cells_pasted"), rows, columns, values);
 	}
 	if (!refused_rows.is_empty()) {
-		emit_signal(SNAME("cells_refused"), refused_rows, refused_columns, refused_texts, _describe_refused(refused_columns, refused_texts));
+		emit_signal(SNAME("cells_refused"), refused_rows, refused_columns, refused_texts, refused_rows.size() == 1 && !refused_message.is_empty() ? refused_message : _describe_refused(refused_columns, refused_texts));
 	}
 }
 

@@ -58,6 +58,27 @@ static bool _is_shown_property(const PropertyInfo &p_info, bool p_mapping) {
 	return p_info.type == Variant::STRING || p_info.type == Variant::BOOL || p_info.type == Variant::INT || p_info.type == Variant::FLOAT || p_mapping;
 }
 
+// The ticked flags of a menu that holds one flag per item.
+static int64_t _get_ticked_flags(const MenuButton *p_button) {
+	const PopupMenu *menu = p_button->get_popup();
+	int64_t flags = 0;
+	for (int i = 0; i < menu->get_item_count(); i++) {
+		flags |= menu->is_item_checked(i) ? int64_t(menu->get_item_metadata(i)) : 0;
+	}
+	return flags;
+}
+
+static void _update_flags_text(MenuButton *p_button) {
+	const PopupMenu *menu = p_button->get_popup();
+	PackedStringArray names;
+	for (int i = 0; i < menu->get_item_count(); i++) {
+		if (menu->is_item_checked(i)) {
+			names.push_back(menu->get_item_text(i));
+		}
+	}
+	p_button->set_text(names.is_empty() ? TTR("None") : String(", ").join(names));
+}
+
 void DataSerializeSettingsPopup::_add_header(const String &p_title) {
 	Label *label = DataTransferStyle::make_label(p_title, SNAME("FileDataTitleLabel"));
 	fields_box->add_child(label);
@@ -99,6 +120,24 @@ void DataSerializeSettingsPopup::_add_group(const String &p_title, Object *p_obj
 			option->select((int)value);
 			option->connect(SceneStringName(item_selected), callable_mp(this, &DataSerializeSettingsPopup::_field_changed).bind(index));
 			control = option;
+		} else if (info.type == Variant::INT && info.hint == PROPERTY_HINT_FLAGS) {
+			// One tick per flag, as the Selection row.
+			MenuButton *button = memnew(MenuButton);
+			button->set_flat(false);
+			button->set_text_alignment(HORIZONTAL_ALIGNMENT_LEFT);
+			button->set_clip_text(true); // All names together are wider than the popup.
+			PopupMenu *menu = button->get_popup();
+			menu->set_hide_on_checkable_item_selection(false);
+			const Vector<String> names = info.hint_string.split(",");
+			for (int i = 0; i < names.size(); i++) {
+				const int64_t flag = names[i].contains_char(':') ? names[i].get_slicec(':', 1).to_int() : int64_t(1) << i;
+				menu->add_check_item(names[i].get_slicec(':', 0), i);
+				menu->set_item_metadata(i, flag);
+				menu->set_item_checked(i, flag != 0 && (int64_t(value) & flag) == flag);
+			}
+			_update_flags_text(button);
+			menu->connect("id_pressed", callable_mp(this, &DataSerializeSettingsPopup::_flag_pressed).bind(index));
+			control = button;
 		} else if (info.type == Variant::STRING && String(info.name).contains("indent")) {
 			// Indent as a choice, not the raw "\t" (`serialize-settings-popup.png`: Tab).
 			OptionButton *option = memnew(OptionButton);
@@ -239,6 +278,18 @@ void DataSerializeSettingsPopup::_rebuild() {
 	_update_refused();
 }
 
+void DataSerializeSettingsPopup::_flag_pressed(int p_item, int p_index) {
+	ERR_FAIL_INDEX(p_index, fields.size());
+	MenuButton *button = Object::cast_to<MenuButton>(fields[p_index].control);
+	if (use_defaults || !button) {
+		return;
+	}
+	PopupMenu *menu = button->get_popup();
+	menu->set_item_checked(p_item, !menu->is_item_checked(p_item));
+	_update_flags_text(button);
+	_field_changed(Variant(), p_index);
+}
+
 void DataSerializeSettingsPopup::_field_changed(const Variant &, int p_index) {
 	// The signal argument is ignored: the value is read from the control itself.
 	ERR_FAIL_INDEX(p_index, fields.size());
@@ -253,6 +304,8 @@ void DataSerializeSettingsPopup::_field_changed(const Variant &, int p_index) {
 	} else if (OptionButton *option = Object::cast_to<OptionButton>(field.control)) {
 		const Variant text = option->get_item_metadata(option->get_selected());
 		value = text.get_type() == Variant::STRING ? text : Variant(option->get_selected_id());
+	} else if (const MenuButton *button = Object::cast_to<MenuButton>(field.control)) {
+		value = _get_ticked_flags(button);
 	} else if (LineEdit *edit = Object::cast_to<LineEdit>(field.control)) {
 		value = edit->get_text().c_unescape();
 	} else if (const SpinBox *spin = Object::cast_to<SpinBox>(field.control)) {
