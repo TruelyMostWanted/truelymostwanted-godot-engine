@@ -78,14 +78,14 @@ bool OSMMapBuilder::_count_points(int64_t p_count) {
 
 bool OSMMapBuilder::_check_points(int64_t p_count) {
 	if (p_count > options.max_points) {
-		return _fail(ERR_OUT_OF_MEMORY, vformat("The map has more than %d points. Set \"size\" to read a smaller part, or raise \"max_points\".", options.max_points));
+		return _fail(ERR_OUT_OF_MEMORY, vformat("The map has more than %d points. Set \"size\" to read a smaller part, or raise \"max_point_count\" (\"max_points\" in the Import dock).", options.max_points));
 	}
 	return true;
 }
 
 bool OSMMapBuilder::_check_parts(int64_t p_count) {
 	if (p_count > max_parts) {
-		return _fail(ERR_OUT_OF_MEMORY, vformat("The map has too many tags or parts for a \"max_points\" of %d. Set \"size\" to read a smaller part, or raise \"max_points\".", options.max_points));
+		return _fail(ERR_OUT_OF_MEMORY, vformat("The map has too many tags or parts for a \"max_point_count\" of %d. Set \"size\" to read a smaller part, or raise \"max_point_count\" (\"max_points\" in the Import dock).", options.max_points));
 	}
 	return true;
 }

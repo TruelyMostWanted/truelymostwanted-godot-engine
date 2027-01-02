@@ -51,6 +51,7 @@
 #include "core/math/vector4i.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
+#include "core/object/second_property_name.h"
 #include "core/templates/hash_set.h"
 #include "core/variant/variant_parser.h"
 
@@ -1152,6 +1153,14 @@ Ref<Resource> TreeDecoder::decode_resource(const Dictionary &p_data, const Strin
 		}
 		const String where = p_where + "/" + key;
 		const PropertyInfo *found = by_name.getptr(key);
+		if (found == nullptr) {
+			const String stored = SecondPropertyName::get_stored(resource.ptr(), key);
+			if (stored != key && p_data.has(stored)) {
+				WARN_PRINT(vformat("'%s': %s", where, SecondPropertyName::get_twice_message(key, stored)));
+				continue;
+			}
+			found = by_name.getptr(stored);
+		}
 		if (found == nullptr) {
 			if (key.begins_with("metadata/")) {
 				resource->set_meta(key.substr(9), decode_variant(kv.value, where));

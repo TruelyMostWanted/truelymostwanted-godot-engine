@@ -123,7 +123,7 @@
 		<method name="stop_recording">
 			<return type="void" />
 			<description>
-				Stops the clip and saves it. The state changes to [constant STATE_SAVING], then [signal recording_saved] or [signal recording_failed] follows. It happens by itself after [member ClipRecordingOptions.max_length]. Without a running clip nothing happens.
+				Stops the clip and saves it. The state changes to [constant STATE_SAVING], then [signal recording_saved] or [signal recording_failed] follows. It happens by itself after [member ClipRecordingOptions.max_duration]. Without a running clip nothing happens.
 			</description>
 		</method>
 	</methods>

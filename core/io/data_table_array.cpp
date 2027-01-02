@@ -43,6 +43,7 @@
 #include "core/object/method_bind.h"
 #include "core/object/ref_counted.h"
 #include "core/object/script_language.h"
+#include "core/object/second_property_name.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/local_vector.h"
 
@@ -248,6 +249,14 @@ Ref<RefCounted> _array_make_resource(const Dictionary &p_record, const String &p
 	element->get_property_list(&properties);
 	for (const PropertyInfo &info : properties) {
 		const Variant *cell = _array_is_data_property(info) ? p_record.getptr(String(info.name)) : nullptr;
+		const StringName shown = SecondPropertyName::get_shown(element->get_class_name(), info.name);
+		if (shown != info.name && p_record.has(String(shown)) && SecondPropertyName::get_stored(element.ptr(), shown) == info.name) {
+			if (cell == nullptr) {
+				cell = p_record.getptr(String(shown));
+			} else {
+				WARN_PRINT(SecondPropertyName::get_twice_message(shown, info.name));
+			}
+		}
 		if (cell == nullptr) {
 			continue;
 		}
@@ -826,6 +835,8 @@ class ArrayFiller : public DataTableRowSink {
 		StringName property; // The declared name: `ItemName` for the column `item_name`.
 		Variant::Type type = Variant::NIL;
 		bool ignored = false;
+		bool is_second_name = false; // `property` is the stored name of `name`.
+		bool is_twice = false; // Ignored, because a column with the stored name is there too.
 		LocalVector<StringName> path; // `data.price`: the field of a nested resource; empty for a property.
 		bool field_known = false; // The property of the field at `path` was looked up (once per column).
 		PropertyInfo field; // That property when it is a resource, else its type is NIL.
@@ -838,6 +849,7 @@ class ArrayFiller : public DataTableRowSink {
 	ArrayKind kind;
 	Array result;
 	HashMap<StringName, PropertyInfo> properties;
+	HashMap<String, StringName> second_names; // To the stored name.
 	LocalVector<Column> columns;
 	Ref<RefCounted> current;
 	int rows = 0;
@@ -1004,6 +1016,10 @@ public:
 			// Never the script or the internals of Resource, also when a file has such a column.
 			if ((info.usage & PROPERTY_USAGE_STORAGE) && info.name != StringName("script") && !String(info.name).begins_with("metadata/") && !ClassDB::has_property(Resource::get_class_static(), info.name)) {
 				properties.insert(info.name, info);
+				const StringName shown = SecondPropertyName::get_shown(sample->get_class_name(), info.name);
+				if (shown != info.name && SecondPropertyName::get_stored(sample.ptr(), shown) == info.name) {
+					second_names.insert(shown, info.name);
+				}
 			}
 		}
 		return OK;
@@ -1017,6 +1033,10 @@ public:
 				if (String(entry.key).to_snake_case() == snake) {
 					return entry.key;
 				}
+			}
+			const StringName *stored = second_names.getptr(snake);
+			if (stored != nullptr) {
+				return *stored;
 			}
 		}
 		return p_name;
@@ -1044,6 +1064,15 @@ public:
 		const PropertyInfo *info = properties.getptr(column.property);
 		column.ignored = info == nullptr;
 		column.type = info != nullptr ? info->type : Variant::NIL;
+		const StringName *stored = second_names.getptr(String(p_name).to_snake_case());
+		column.is_second_name = stored != nullptr && *stored == column.property;
+		for (Column &other : columns) {
+			if (!column.ignored && other.property == column.property && other.is_second_name != column.is_second_name) {
+				Column &twice = other.is_second_name ? other : column;
+				twice.ignored = true;
+				twice.is_twice = true;
+			}
+		}
 		if (info != nullptr) {
 			column.setter = _find_setter(column.property, info->type);
 			column.enum_values = ResourceTreeMapper::get_enum_cell_values(*info);
@@ -1150,7 +1179,9 @@ public:
 	Error finish(Array r_target) {
 		for (uint32_t i = 0; i < columns.size(); i++) {
 			const Column &column = columns[i];
-			if (column.ignored) {
+			if (column.is_twice) {
+				WARN_PRINT(SecondPropertyName::get_twice_message(column.name, column.property));
+			} else if (column.ignored) {
 				const String message = vformat("The column \"%s\" has no property in %s; it is ignored.", column.name, kind.class_name);
 				WARN_PRINT(message);
 			} else if (column.failures > 0) {

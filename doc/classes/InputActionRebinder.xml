@@ -4,7 +4,7 @@
 		Captures the next input of the player, filters it and binds it to an action through [InputMapSettingsServer].
 	</brief_description>
 	<description>
-		[InputActionRebinder] is the "press a key now" flow of a rebinding menu. [method begin] picks an action and an event index, the menu forwards its input events to [method update], and the first usable event is bound at once through [InputMapSettingsServer]. Mouse motion, released keys and buttons, echo events, weak stick moves and a modifier key pressed on its own are not used. The event is stored like the server stores it (a pressed key by its physical keycode, a stick by its axis and direction, for all devices), so it is exactly what a save and load of the settings gives back.
+		[InputActionRebinder] is the "press a key now" flow of a rebinding menu. [method start] picks an action and an event index, the menu forwards its input events to [method update], and the first usable event is bound at once through [InputMapSettingsServer]. Mouse motion, released keys and buttons, echo events, weak stick moves and a modifier key pressed on its own are not used. The event is stored like the server stores it (a pressed key by its physical keycode, a stick by its axis and direction, for all devices), so it is exactly what a save and load of the settings gives back.
 		If another action already uses the event, [member conflict_mode] decides: ask the menu ([constant CONFLICT_ASK], the default), refuse and wait for another input, swap the two events, or allow both actions to use it. Conflicts are looked up in the merged [InputMap]: the built-in and the custom actions, with the pending events of the actions that [InputMapSettingsServer] stores. Only events of the device class of [member device_filter] are compared.
 		The signals of this class describe the flow ([signal started], [signal conflict], [signal completed], [signal canceled]). The new events themselves are announced by the server: [signal InputMapSettingsServer.action_events_changed] is emitted for every action that changed (both actions on a swap) after the change is applied to the [InputMap] and before [signal completed]. There is no built-in cancel key, because Escape can be a binding; the menu calls [method cancel].
 		Several rebinders can run at the same time, for example one per player in local co-op with [member device_filter] [constant DEVICE_GAMEPAD] and their own [member gamepad_device]. Use it from the main thread.
@@ -17,7 +17,7 @@
 			rebinder.completed.connect(func(action, index, event): print("%s: %s" % [action, InputMapSettingsServer.get_event_label(event)]))
 
 		func _on_jump_button_pressed():
-			rebinder.begin(&amp;"jump", 0)
+			rebinder.start(&amp;"jump", 0)
 
 		func _input(event):
 			if rebinder.update(event):
@@ -34,7 +34,7 @@
 
 		private void OnJumpButtonPressed()
 		{
-			_rebinder.Begin("jump", 0);
+			_rebinder.Start("jump", 0);
 		}
 
 		public override void _Input(InputEvent @event)
@@ -55,8 +55,7 @@
 			<param index="0" name="action" type="StringName" />
 			<param index="1" name="event_index" type="int" />
 			<description>
-				Starts waiting for the input that becomes event [param event_index] of [param action] and emits [signal started]. [param event_index] counts the events of the action in the device class of [member device_filter]: keys and mouse buttons together for [constant DEVICE_KEYBOARD_MOUSE], joypad buttons and axes for [constant DEVICE_GAMEPAD], all events for [constant DEVICE_ANY]. It matches a column of a menu such as "Keyboard 1", "Keyboard 2" and "Gamepad". An index behind the last event adds the event at the end. A session that is still active is canceled first ([signal canceled]).
-				Returns [constant ERR_DOES_NOT_EXIST] if there is no such action, [constant ERR_UNAVAILABLE] if [InputMapSettingsServer] does not store the action in its [member InputMapSettingsServer.save_mode] (a built-in [code]ui_*[/code] action in [constant InputMapSettingsServer.SAVE_MODE_CUSTOM_ONLY]), and [constant ERR_INVALID_PARAMETER] for a negative index.
+				Older name of [method start]. Both do the same.
 			</description>
 		</method>
 		<method name="cancel">
@@ -86,7 +85,7 @@
 		<method name="is_active" qualifiers="const">
 			<return type="bool" />
 			<description>
-				Returns [code]true[/code] between [method begin] and the end of the session ([signal completed] or [signal canceled]).
+				Returns [code]true[/code] between [method start] and the end of the session ([signal completed] or [signal canceled]).
 			</description>
 		</method>
 		<method name="is_conflict_pending" qualifiers="const">
@@ -109,6 +108,15 @@
 				Returns [constant ERR_UNCONFIGURED] if no conflict is open, and [constant ERR_UNAVAILABLE] if an action in conflict is not stored by [InputMapSettingsServer]; then the conflict stays open.
 			</description>
 		</method>
+		<method name="start">
+			<return type="int" enum="Error" />
+			<param index="0" name="action" type="StringName" />
+			<param index="1" name="event_index" type="int" />
+			<description>
+				Starts waiting for the input that becomes event [param event_index] of [param action] and emits [signal started]. [param event_index] counts the events of the action in the device class of [member device_filter]: keys and mouse buttons together for [constant DEVICE_KEYBOARD_MOUSE], joypad buttons and axes for [constant DEVICE_GAMEPAD], all events for [constant DEVICE_ANY]. It matches a column of a menu such as "Keyboard 1", "Keyboard 2" and "Gamepad". An index behind the last event adds the event at the end. A session that is still active is canceled first ([signal canceled]).
+				Returns [constant ERR_DOES_NOT_EXIST] if there is no such action, [constant ERR_UNAVAILABLE] if [InputMapSettingsServer] does not store the action in its [member InputMapSettingsServer.save_mode] (a built-in [code]ui_*[/code] action in [constant InputMapSettingsServer.SAVE_MODE_CUSTOM_ONLY]), and [constant ERR_INVALID_PARAMETER] for a negative index.
+			</description>
+		</method>
 		<method name="update">
 			<return type="bool" />
 			<param index="0" name="event" type="InputEvent" />
@@ -128,7 +136,7 @@
 			What happens if another action already uses the captured event.
 		</member>
 		<member name="device_filter" type="int" setter="set_device_filter" getter="get_device_filter" enum="InputActionRebinder.DeviceFilter" default="0">
-			Which devices are captured. It also decides how the event index of [method begin] counts and which events are compared for conflicts.
+			Which devices are captured. It also decides how the event index of [method start] counts and which events are compared for conflicts.
 		</member>
 		<member name="gamepad_device" type="int" setter="set_gamepad_device" getter="get_gamepad_device" default="-1">
 			The device id of the only joypad whose input is captured, or [code]-1[/code] for any joypad. The binding itself is stored for all joypads, like [method InputMapSettingsServer.rebind] stores it.
@@ -142,7 +150,7 @@
 			<param index="0" name="action" type="StringName" />
 			<param index="1" name="event_index" type="int" />
 			<description>
-				Emitted when [method cancel] ends the session, or [method begin] starts a new one while this one was active. Nothing was changed.
+				Emitted when [method cancel] ends the session, or [method start] starts a new one while this one was active. Nothing was changed.
 			</description>
 		</signal>
 		<signal name="completed">
@@ -150,7 +158,7 @@
 			<param index="1" name="event_index" type="int" />
 			<param index="2" name="event" type="InputEvent" />
 			<description>
-				Emitted when the session ended with [param event] bound to [param action]. [param event_index] is the index where the event is now, counted like in [method begin] (an index behind the last event becomes the index of the added event). [param event] is in the stored form of [InputMapSettingsServer].
+				Emitted when the session ended with [param event] bound to [param action]. [param event_index] is the index where the event is now, counted like in [method start] (an index behind the last event becomes the index of the added event). [param event] is in the stored form of [InputMapSettingsServer].
 				It is emitted after the server changed the events and after [signal InputMapSettingsServer.action_events_changed] was emitted for every changed action (both actions on a swap). In [constant SettingsServer.APPLY_MODE_IMMEDIATE] the new binding is in [InputMap] already. Also emitted if the event was already in this slot (nothing changed, so the server emits nothing).
 			</description>
 		</signal>
@@ -160,26 +168,26 @@
 			<param index="2" name="dest_action" type="StringName" />
 			<param index="3" name="dest_event_index" type="int" />
 			<description>
-				Emitted once for each other action that uses the captured event, in [constant CONFLICT_ASK] and [constant CONFLICT_REJECT] (and in [constant CONFLICT_SWAP] if the other action can't be changed, which is then handled like [constant CONFLICT_REJECT]). [param source_action] and [param source_event_index] are the slot being rebound, [param dest_action] and [param dest_event_index] the slot of the other action that has the event, counted like in [method begin]. [method get_conflict_event] returns the event.
+				Emitted once for each other action that uses the captured event, in [constant CONFLICT_ASK] and [constant CONFLICT_REJECT] (and in [constant CONFLICT_SWAP] if the other action can't be changed, which is then handled like [constant CONFLICT_REJECT]). [param source_action] and [param source_event_index] are the slot being rebound, [param dest_action] and [param dest_event_index] the slot of the other action that has the event, counted like in [method start]. [method get_conflict_event] returns the event.
 			</description>
 		</signal>
 		<signal name="started">
 			<param index="0" name="action" type="StringName" />
 			<param index="1" name="event_index" type="int" />
 			<description>
-				Emitted by [method begin] when the rebinder starts waiting for the input of [param action]. A menu shows "Press a key..." here.
+				Emitted by [method start] when the rebinder starts waiting for the input of [param action]. A menu shows "Press a key..." here.
 			</description>
 		</signal>
 	</signals>
 	<constants>
 		<constant name="DEVICE_ANY" value="0" enum="DeviceFilter">
-			Keys, mouse buttons, joypad buttons and joypad axes are captured. the event index of [method begin] counts all events of the action.
+			Keys, mouse buttons, joypad buttons and joypad axes are captured. the event index of [method start] counts all events of the action.
 		</constant>
 		<constant name="DEVICE_KEYBOARD_MOUSE" value="1" enum="DeviceFilter">
-			Only keys and mouse buttons are captured; the event index of [method begin] counts the key and mouse button events of the action together.
+			Only keys and mouse buttons are captured; the event index of [method start] counts the key and mouse button events of the action together.
 		</constant>
 		<constant name="DEVICE_GAMEPAD" value="2" enum="DeviceFilter">
-			Only joypad buttons and axes are captured (of [member gamepad_device], if set); the event index of [method begin] counts the joypad events of the action.
+			Only joypad buttons and axes are captured (of [member gamepad_device], if set); the event index of [method start] counts the joypad events of the action.
 		</constant>
 		<constant name="CONFLICT_ASK" value="0" enum="ConflictMode">
 			[signal conflict] is emitted and the rebinder waits for the decision of the menu: [method resolve_conflict_swap], [method resolve_conflict_allow] or [method cancel].

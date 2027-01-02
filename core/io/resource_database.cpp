@@ -700,6 +700,7 @@ void ResourceDatabase::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("add_resource", "key", "resource"), &ResourceDatabase::add_resource);
 	ClassDB::bind_method(D_METHOD("add_resource_if_missing", "key", "resource"), &ResourceDatabase::add_resource_if_missing);
 	ClassDB::bind_method(D_METHOD("remove_matching", "pattern"), &ResourceDatabase::remove_matching);
+	ClassDB::bind_method(D_METHOD("remove_resources_by_pattern", "pattern"), &ResourceDatabase::remove_matching);
 	ClassDB::bind_method(D_METHOD("clear"), &ResourceDatabase::clear);
 
 	ClassDB::bind_method(D_METHOD("get_resource", "key_or_path"), &ResourceDatabase::get_resource);

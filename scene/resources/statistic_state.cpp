@@ -46,10 +46,12 @@ void StatisticState::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_id"), &StatisticState::get_id);
 	ClassDB::bind_method(D_METHOD("get_value"), &StatisticState::get_value);
 	ClassDB::bind_method(D_METHOD("get_changed_time"), &StatisticState::get_changed_time);
+	ClassDB::bind_method(D_METHOD("get_changed_unix_time"), &StatisticState::get_changed_time);
 	ClassDB::bind_method(D_METHOD("is_from_sync"), &StatisticState::is_from_sync);
 
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "id", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "", "get_id");
 	ADD_PROPERTY(PropertyInfo(Variant::NIL, "value", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NIL_IS_VARIANT), "", "get_value");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "changed_time", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "", "get_changed_time");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "changed_unix_time", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "", "get_changed_unix_time");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "from_sync", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NONE), "", "is_from_sync");
 }

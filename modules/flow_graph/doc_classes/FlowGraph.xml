@@ -151,7 +151,7 @@
 				Returns [code]true[/code] if the graph has a node with the id [param id].
 			</description>
 		</method>
-		<method name="is_nodes_connected" qualifiers="const">
+		<method name="is_node_connected" qualifiers="const">
 			<return type="bool" />
 			<param index="0" name="from_id" type="int" />
 			<param index="1" name="from_port" type="StringName" />
@@ -159,6 +159,16 @@
 			<param index="3" name="to_port" type="StringName" />
 			<description>
 				Returns [code]true[/code] if the given output port is connected to the given input port.
+			</description>
+		</method>
+		<method name="is_nodes_connected" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="from_id" type="int" />
+			<param index="1" name="from_port" type="StringName" />
+			<param index="2" name="to_id" type="int" />
+			<param index="3" name="to_port" type="StringName" />
+			<description>
+				Older name of [method is_node_connected]. Both do the same.
 			</description>
 		</method>
 		<method name="remove_node">

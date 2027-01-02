@@ -36,6 +36,7 @@
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/object/second_property_name.h"
 #include "core/string/translation_server.h"
 #include "editor/animation/animation_bezier_editor.h"
 #include "editor/animation/animation_player_editor_plugin.h"
@@ -4670,6 +4671,16 @@ void AnimationTrackEditor::_insert_animation_key(NodePath p_path, const Variant 
 	_query_insert(id);
 }
 
+// The path of a property with the name that tracks hold, for example `row_limit` for `max_row_count`.
+static String _get_stored_track_property(const Object *p_object, const String &p_property) {
+	const Object *owner = p_object;
+	const int name_start = p_property.rfind_char(':') + 1;
+	if (name_start > 0 && p_object != nullptr) {
+		owner = p_object->get_indexed(NodePath(p_property.left(name_start - 1)).get_as_property_path().get_subnames()).get_validated_object();
+	}
+	return owner != nullptr ? p_property.left(name_start) + SecondPropertyName::get_stored(owner, p_property.substr(name_start)) : p_property;
+}
+
 void AnimationTrackEditor::insert_node_value_key(Node *p_node, const String &p_property, bool p_only_if_exists, bool p_advance) {
 	if (read_only) {
 		popup_read_only_dialog();
@@ -4701,7 +4712,8 @@ void AnimationTrackEditor::insert_node_value_key(Node *p_node, const String &p_p
 		path += ":" + prop;
 	}
 
-	path += ":" + p_property;
+	const Object *keyed_object = history->get_path_size() > 1 ? ObjectDB::get_instance(history->get_path_object(history->get_path_size() - 1)) : p_node;
+	path += ":" + _get_stored_track_property(keyed_object, p_property);
 
 	NodePath np = path;
 
@@ -5937,7 +5949,8 @@ void AnimationTrackEditor::_fetch_value_track_options(const NodePath &p_path, An
 }
 
 void AnimationTrackEditor::_new_track_property_selected(const String &p_name) {
-	String full_path = String(adding_track_path) + ":" + p_name;
+	const Node *track_node = root != nullptr ? root->get_node_or_null(adding_track_path) : nullptr;
+	String full_path = String(adding_track_path) + ":" + _get_stored_track_property(track_node, p_name);
 
 	EditorUndoRedoManager *undo_redo = EditorUndoRedoManager::get_singleton();
 

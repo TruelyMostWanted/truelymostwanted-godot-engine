@@ -38,6 +38,7 @@
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
+#include "core/object/second_property_name.h"
 #include "core/templates/hash_set.h"
 
 DataMapper *DataMapper::singleton = nullptr;
@@ -220,7 +221,7 @@ StringName DataMapper::find_variable(const Object *p_object, const StringName &p
 	List<PropertyInfo> list;
 	p_object->get_property_list(&list);
 	for (const PropertyInfo &info : list) {
-		if (info.name == p_name) {
+		if (info.name == p_name && SecondPropertyName::get_stored(p_object, p_name) == p_name) {
 			return p_name;
 		}
 	}
@@ -230,7 +231,8 @@ StringName DataMapper::find_variable(const Object *p_object, const StringName &p
 			return info.name;
 		}
 	}
-	return p_name;
+	const StringName stored = SecondPropertyName::get_stored(p_object, snake);
+	return stored != snake ? stored : p_name;
 }
 
 static bool _dm_load_class_enum(const String &p_class_enum, LocalVector<EnumValue> &r_values) {
@@ -1588,6 +1590,21 @@ void DataMapper::_populate(Object *p_object, const Dictionary &p_values, Context
 			continue; // Markers of 0.3.2 files.
 		}
 		by_name[name.to_snake_case()] = p_values[key];
+	}
+	// A value under its second name is read as the stored one, unless the class has a variable with that name.
+	for (const PropertyInfo &info : properties) {
+		const String shown = SecondPropertyName::get_shown(p_object->get_class_name(), info.name);
+		const Variant *value = shown != info.name ? by_name.getptr(shown) : nullptr;
+		if (value == nullptr || find_variable(p_object, shown) != info.name) {
+			continue;
+		}
+		if (by_name.has(info.name)) {
+			p_context.warn(vformat("is another name of \"%s\" and is left out", info.name), shown);
+		} else {
+			const Variant moved = *value;
+			by_name[info.name] = moved;
+		}
+		by_name.erase(shown);
 	}
 	for (PropertyInfo info : properties) {
 		_resolve_enum_info(p_object, info, p_context.enum_class_cache);

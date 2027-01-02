@@ -9,23 +9,23 @@
 		All stored properties are flat values (the stream is a path in [member stream_path], not an [AudioStream], and so is the transition in [member transition_path]), so a set of commands saves as [code].tres[/code], JSON, INI or CSV with one row per command. In text formats, [member command], [member fade_curve] and [member loop_mode] are written as names (for example [code]toggle[/code], [code]fade_in[/code]); the names of the Inspector, such as [code]Fade In[/code], and numbers are accepted when loading.
 		Each command uses only the properties it needs; the others are ignored:
 		- [constant COMMAND_PLAY]: [member stream_path] (empty: the queue entry at the cursor), [member position], [member loop_mode].
-		- [constant COMMAND_STOP]: [member fade_time].
+		- [constant COMMAND_STOP]: [member fade_duration].
 		- [constant COMMAND_TOGGLE]: stops like [constant COMMAND_STOP] if the channel is playing (also when paused), otherwise plays like [constant COMMAND_PLAY].
 		- [constant COMMAND_ENQUEUE]: [member stream_path] (required), [member queue_index] ([code]-1[/code]: at the end).
 		- [constant COMMAND_DEQUEUE]: [member queue_index] ([code]-1[/code]: the last entry).
-		- [constant COMMAND_SET_QUEUE_INDEX]: [member queue_index], [member fade_time], [member loop_mode].
-		- [constant COMMAND_PLAY_NEXT], [constant COMMAND_PLAY_PREVIOUS]: [member fade_time], [member loop_mode].
-		- [constant COMMAND_FADE_IN]: [member fade_time], [member fade_curve], [member loop_mode], and optionally [member stream_path] (cross-fades to that stream).
-		- [constant COMMAND_FADE_OUT]: [member fade_time], [member fade_curve].
-		- [constant COMMAND_CROSS_FADE]: [member stream_path] (required), [member fade_time], [member fade_curve], [member loop_mode].
-		- [constant COMMAND_SET_VOLUME]: [member volume_db], [member fade_time].
+		- [constant COMMAND_SET_QUEUE_INDEX]: [member queue_index], [member fade_duration], [member loop_mode].
+		- [constant COMMAND_PLAY_NEXT], [constant COMMAND_PLAY_PREVIOUS]: [member fade_duration], [member loop_mode].
+		- [constant COMMAND_FADE_IN]: [member fade_duration], [member fade_curve], [member loop_mode], and optionally [member stream_path] (cross-fades to that stream).
+		- [constant COMMAND_FADE_OUT]: [member fade_duration], [member fade_curve].
+		- [constant COMMAND_CROSS_FADE]: [member stream_path] (required), [member fade_duration], [member fade_curve], [member loop_mode].
+		- [constant COMMAND_SET_VOLUME]: [member volume_db], [member fade_duration].
 		- [constant COMMAND_SET_PITCH]: [member pitch_scale].
 		- [constant COMMAND_SEEK]: [member position].
 		- [constant COMMAND_PLAY_ONE_SHOT]: [member stream_path] (required), [member volume_db], [member pitch_scale].
 		- [constant COMMAND_SWITCH_TO_CLIP]: [member clip_name].
-		- [constant COMMAND_STOP_ALL]: [member fade_time]; needs no [member channel].
+		- [constant COMMAND_STOP_ALL]: [member fade_duration]; needs no [member channel].
 		- [constant COMMAND_RESTART_TRACK]: [member loop_mode].
-		- [constant COMMAND_FINISH_TRACK]: [member fade_time], [member loop_mode].
+		- [constant COMMAND_FINISH_TRACK]: [member fade_duration], [member loop_mode].
 		- [constant COMMAND_USE_TRANSITION]: [member stream_path] (required), [member transition_path] (empty: the player finds the transition itself). Unlike with [constant COMMAND_CROSS_FADE], a stream that already plays goes on and does not start again. A channel and a speaker have no transition: there it is an error, and nothing changes.
 		The Inspector shows only the properties that the chosen [member command] uses. The values of the hidden ones are still saved.
 		[codeblocks]
@@ -36,7 +36,7 @@
 		forest.channel = &amp;"ambience"
 		forest.command = AudioCommand.COMMAND_FADE_IN
 		forest.stream_path = "res://ambience/birds.ogg"
-		forest.fade_time = 3.0
+		forest.fade_duration = 3.0
 		forest.loop_mode = AudioCommand.LOOP_MODE_ON
 		AudioMixerServer.execute(forest)
 		[/gdscript]
@@ -47,7 +47,7 @@
 		forest.Channel = "ambience";
 		forest.Command = AudioCommand.CommandEnum.FadeIn;
 		forest.StreamPath = "res://ambience/birds.ogg";
-		forest.FadeTime = 3.0f;
+		forest.FadeDuration = 3.0f;
 		forest.LoopMode = AudioCommand.LoopModeEnum.On;
 		AudioMixerServer.Execute(forest);
 		[/csharp]
@@ -72,8 +72,12 @@
 		<member name="fade_curve" type="int" setter="set_fade_curve" getter="get_fade_curve" enum="AudioMixerServer.FadeCurve" default="0">
 			The curve of the fade of [constant COMMAND_FADE_IN], [constant COMMAND_FADE_OUT] and [constant COMMAND_CROSS_FADE]. Use [constant AudioMixerServer.FADE_CURVE_EQUAL_POWER] for cross-fades.
 		</member>
-		<member name="fade_time" type="float" setter="set_fade_time" getter="get_fade_time" default="-1.0">
+		<member name="fade_duration" type="float" setter="set_fade_duration" getter="get_fade_duration" default="-1.0">
 			The fade time in seconds. A negative value (the default, stored as [code]-1.0[/code]) uses [member AudioMixerChannel.default_fade_time] of the channel. On a player or a speaker, and for [constant COMMAND_STOP_ALL], it means no fade. [code]0.0[/code] acts at once.
+			Up to 0.4.0 the name was [code skip-lint]fade_time[/code]. It still works.
+		</member>
+		<member name="fade_time" type="float" setter="set_fade_time" getter="get_fade_time" default="-1.0">
+			Older name of [member fade_duration]. Both are the same value, and files hold this name.
 		</member>
 		<member name="group" type="StringName" setter="set_group" getter="get_group" default="&amp;&quot;&quot;">
 			A group name, so [method AudioMixerServer.execute_group] runs all registered commands of the group at once, for example all ambience of a level.
@@ -101,7 +105,7 @@
 			In the Inspector, a file that is picked or dropped is saved as its [code]uid://[/code] path, which still loads after the file moved in the editor. A [code]res://[/code] path that was typed by hand does not follow.
 		</member>
 		<member name="volume_db" type="float" setter="set_volume_db" getter="get_volume_db" default="0.0">
-			The channel volume in dB for [constant COMMAND_SET_VOLUME], or the extra volume of a [constant COMMAND_PLAY_ONE_SHOT]. Minus infinity is silence. For [constant COMMAND_SET_VOLUME], plus infinity, no number, or a [member fade_time] that is not finite gives [constant ERR_INVALID_PARAMETER] and changes nothing.
+			The channel volume in dB for [constant COMMAND_SET_VOLUME], or the extra volume of a [constant COMMAND_PLAY_ONE_SHOT]. Minus infinity is silence. For [constant COMMAND_SET_VOLUME], plus infinity, no number, or a [member fade_duration] that is not finite gives [constant ERR_INVALID_PARAMETER] and changes nothing.
 		</member>
 	</members>
 	<constants>
@@ -148,7 +152,7 @@
 			Cross-fades to [member stream_path]. See [method AudioMixerServer.cross_fade].
 		</constant>
 		<constant name="COMMAND_SET_VOLUME" value="14" enum="Command">
-			Sets the channel volume to [member volume_db], faded over [member fade_time]. See [method AudioMixerServer.set_channel_volume_db].
+			Sets the channel volume to [member volume_db], faded over [member fade_duration]. See [method AudioMixerServer.set_channel_volume_db].
 		</constant>
 		<constant name="COMMAND_SET_PITCH" value="15" enum="Command">
 			Sets the channel pitch to [member pitch_scale]. See [method AudioMixerServer.set_channel_pitch_scale].

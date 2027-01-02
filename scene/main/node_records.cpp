@@ -32,6 +32,7 @@
 
 #include "core/object/class_db.h"
 #include "core/object/script_language.h"
+#include "core/object/second_property_name.h"
 #include "core/templates/hash_set.h"
 #include "scene/main/node.h"
 #include "scene/main/window.h"
@@ -413,6 +414,13 @@ Vector<NodeRecords::Change> NodeRecords::plan_apply(Node *p_node, const Array &p
 				const PackedStringArray *child = parts.getptr(snake);
 				kind->inner.push_back(child != nullptr ? _inner_selection(*child) : Ref<PropertySelection>());
 			}
+			for (uint32_t p = 0; p < kind->properties.size(); p++) {
+				const String name = kind->properties[p].name;
+				const String shown = SecondPropertyName::get_shown(target->get_class_name(), name);
+				if (shown != name && !kind->by_snake.has(shown)) {
+					kind->by_snake[shown] = p; // A row may have either name.
+				}
+			}
 		}
 		if (!kind->passes) {
 			continue;
@@ -500,6 +508,16 @@ Vector<NodeRecords::Change> NodeRecords::plan_apply(Node *p_node, const Array &p
 			bool replaced = false;
 			for (NodeRecordsItem &other : items) {
 				if (other.info == item.info) {
+					if (other.snake != item.snake) { // Both names of the variable: the stored one counts.
+						const String stored = item.info->name;
+						warnings.push_back(vformat("records[%d]: %s", i, SecondPropertyName::get_twice_message(SecondPropertyName::get_shown(target->get_class_name(), stored), stored)));
+						if (item.snake == stored) {
+							other.snake = item.snake;
+							other.value = item.value;
+						}
+						replaced = true;
+						continue;
+					}
 					other.value = item.value;
 					replaced = true;
 				}

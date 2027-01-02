@@ -162,6 +162,7 @@ class DataTableReader : public RefCounted {
 	// reader.
 	Error _read_next(bool p_convert);
 	void _find_target_properties(Object *p_target);
+	void _leave_out_second_name(const Object *p_target, uint32_t p_column);
 	// Sets the property of a cell; an enum also by its name, as DataTable.fill_array() and the deserializers do. False for an
 	// absent cell.
 	bool _set_target(Object *p_target, uint32_t p_column) const;

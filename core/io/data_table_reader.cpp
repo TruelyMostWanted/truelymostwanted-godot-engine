@@ -34,6 +34,7 @@
 #include "core/io/data_table.h"
 #include "core/io/resource_tree_mapper.h"
 #include "core/object/class_db.h"
+#include "core/object/second_property_name.h"
 #include "core/os/os.h"
 
 int DataTableRowCapture::add_column(const StringName &p_name, Variant::Type p_type) {
@@ -619,11 +620,31 @@ void DataTableReader::_find_target_properties(Object *p_target) {
 					break;
 				}
 			}
+			_leave_out_second_name(p_target, i);
+		}
+	}
+}
+
+// Both names of one value are columns: the stored one counts, the other one gets no target.
+void DataTableReader::_leave_out_second_name(const Object *p_target, uint32_t p_column) {
+	const StringName property = target_properties[p_column];
+	if (SecondPropertyName::get_shown(p_target->get_class_name(), property) == property) {
+		return;
+	}
+	const bool is_stored = String(names[p_column]).to_snake_case() == property;
+	for (uint32_t i = 0; i < p_column; i++) {
+		if (target_properties[i] == property && (String(names[i]).to_snake_case() == property) != is_stored) {
+			const uint32_t left_out = is_stored ? i : p_column;
+			WARN_PRINT(SecondPropertyName::get_twice_message(names[left_out], property));
+			target_properties[left_out] = StringName();
 		}
 	}
 }
 
 bool DataTableReader::_set_target(Object *p_target, uint32_t p_column) const {
+	if (target_properties[p_column] == StringName()) {
+		return true;
+	}
 	const Variant &cell = capture.values[p_column];
 	if ((capture.present[p_column] || refused_texts[p_column]) && cell.is_string() && !target_enums[p_column].is_empty()) {
 		const Variant *value = target_enums[p_column].getptr(ResourceTreeMapper::get_enum_key(cell));

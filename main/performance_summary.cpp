@@ -375,6 +375,7 @@ void PerformanceSummary::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_recorded_frame_count"), &PerformanceSummary::get_recorded_frame_count);
 	ClassDB::bind_method(D_METHOD("get_duration_usec"), &PerformanceSummary::get_duration_usec);
 	ClassDB::bind_method(D_METHOD("is_percentiles_exact"), &PerformanceSummary::is_percentiles_exact);
+	ClassDB::bind_method(D_METHOD("has_exact_percentiles"), &PerformanceSummary::is_percentiles_exact);
 	ClassDB::bind_method(D_METHOD("get_hitch_threshold_usec"), &PerformanceSummary::get_hitch_threshold_usec);
 	ClassDB::bind_method(D_METHOD("get_hitch_count"), &PerformanceSummary::get_hitch_count);
 	ClassDB::bind_method(D_METHOD("get_hitch_frames"), &PerformanceSummary::get_hitch_frames);

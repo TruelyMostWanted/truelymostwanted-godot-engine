@@ -161,7 +161,7 @@
 			The shown page, from [code]0[/code]. Values after the last page show the last page. Setting it while [member page_size] is [code]0[/code] (all rows on one page) does nothing and is not an error, because [code]0[/code] was set on purpose. Scenes do not save it.
 		</member>
 		<member name="page_size" type="int" setter="set_page_size" getter="get_page_size" default="100">
-			The rows per page; [code]0[/code] shows all rows, which freezes the editor on large tables, so set it only on purpose. Forwarded to [member DataTableGrid.row_limit] of the grid. A scene saves it like any property.
+			The rows per page; [code]0[/code] shows all rows, which freezes the editor on large tables, so set it only on purpose. Forwarded to [member DataTableGrid.max_row_count] of the grid. A scene saves it like any property.
 		</member>
 		<member name="search_visible" type="bool" setter="set_search_visible" getter="is_search_visible" default="true">
 			If [code]true[/code], the search field is shown. It is the last child of the toolbar: it ends the last toolbar line when it fits there and wraps to a line of its own otherwise, and it is hidden with the toolbar ([member toolbar_visible]). It filters the grid with [member DataTableGrid.filter_text] (all columns).

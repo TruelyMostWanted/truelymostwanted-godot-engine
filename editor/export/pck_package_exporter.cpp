@@ -531,4 +531,5 @@ void PCKPackageExporter::_bind_methods() {
 	ClassDB::bind_static_method("PCKPackageExporter", D_METHOD("find_preset", "name"), &PCKPackageExporter::find_preset);
 	ClassDB::bind_static_method("PCKPackageExporter", D_METHOD("is_exporting"), &PCKPackageExporter::is_exporting);
 	ClassDB::bind_static_method("PCKPackageExporter", D_METHOD("is_building"), &PCKPackageExporter::is_building);
+	ClassDB::bind_static_method("PCKPackageExporter", D_METHOD("is_building_pack"), &PCKPackageExporter::is_building);
 }

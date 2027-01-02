@@ -37,6 +37,7 @@
 #include "core/io/resource_loader.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/object/second_property_name.h"
 #include "core/string/text_insertion_server.h"
 #include "core/string/translation_server.h"
 #include "scene/gui/color_picker.h"
@@ -48,6 +49,7 @@
 #include "scene/gui/spin_box.h"
 #include "scene/gui/text_edit.h"
 #include "scene/main/viewport.h"
+#include "scene/property_utils.h"
 #include "scene/scene_string_names.h"
 #include "scene/theme/theme_db.h"
 #include "servers/display/accessibility_server.h"
@@ -3338,6 +3340,27 @@ bool DataTableGrid::is_column_editable(int p_column) const {
 	return column_views[p_column].editable;
 }
 
+// The scene that this one inherits holds the stored name, so the value to go back to is found only with it.
+bool DataTableGrid::_property_can_revert(const StringName &p_name) const {
+	return SecondPropertyName::get_stored(this, p_name) != p_name;
+}
+
+bool DataTableGrid::_property_get_revert(const StringName &p_name, Variant &r_property) const {
+	const StringName stored = SecondPropertyName::get_stored(this, p_name);
+	if (stored == p_name) {
+		return false;
+	}
+	bool is_valid = false;
+	r_property = PropertyUtils::get_property_default_value(this, stored, &is_valid);
+	return is_valid;
+}
+
+#ifdef TOOLS_ENABLED
+StringName DataTableGrid::get_property_store_alias(const StringName &p_property) const {
+	return SecondPropertyName::get_stored(this, p_property);
+}
+#endif
+
 void DataTableGrid::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_table", "table"), &DataTableGrid::set_table);
 	ClassDB::bind_method(D_METHOD("get_table"), &DataTableGrid::get_table);
@@ -3350,7 +3373,9 @@ void DataTableGrid::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_row_offset", "offset"), &DataTableGrid::set_row_offset);
 	ClassDB::bind_method(D_METHOD("get_row_offset"), &DataTableGrid::get_row_offset);
 	ClassDB::bind_method(D_METHOD("set_row_limit", "limit"), &DataTableGrid::set_row_limit);
+	ClassDB::bind_method(D_METHOD("set_max_row_count", "limit"), &DataTableGrid::set_row_limit);
 	ClassDB::bind_method(D_METHOD("get_row_limit"), &DataTableGrid::get_row_limit);
+	ClassDB::bind_method(D_METHOD("get_max_row_count"), &DataTableGrid::get_row_limit);
 	ClassDB::bind_method(D_METHOD("set_row_number_offset", "offset"), &DataTableGrid::set_row_number_offset);
 	ClassDB::bind_method(D_METHOD("get_row_number_offset"), &DataTableGrid::get_row_number_offset);
 	ClassDB::bind_method(D_METHOD("set_sortable", "sortable"), &DataTableGrid::set_sortable);
@@ -3426,7 +3451,8 @@ void DataTableGrid::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "sort_column", PROPERTY_HINT_RANGE, "-1,1024,1,or_greater"), "set_sort_column", "get_sort_column");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "sort_order", PROPERTY_HINT_ENUM, "Ascending,Descending"), "set_sort_order", "get_sort_order");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "row_offset", PROPERTY_HINT_RANGE, "0,1000000,1,or_greater"), "set_row_offset", "get_row_offset");
-	ADD_PROPERTY(PropertyInfo(Variant::INT, "row_limit", PROPERTY_HINT_RANGE, "0,1000000,1,or_greater"), "set_row_limit", "get_row_limit");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "max_row_count", PROPERTY_HINT_RANGE, "0,1000000,1,or_greater", PROPERTY_USAGE_EDITOR), "set_max_row_count", "get_max_row_count");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "row_limit", PROPERTY_HINT_RANGE, "0,1000000,1,or_greater", PROPERTY_USAGE_NO_EDITOR), "set_row_limit", "get_row_limit"); // The older name, which files hold.
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "row_number_offset", PROPERTY_HINT_RANGE, "0,2147483647,1"), "set_row_number_offset", "get_row_number_offset");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "row_header", PROPERTY_HINT_ENUM, "Auto,Numbers,Key,None"), "set_row_header", "get_row_header");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "column_titles_visible"), "set_column_titles_visible", "is_column_titles_visible");

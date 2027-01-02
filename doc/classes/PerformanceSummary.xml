@@ -87,10 +87,16 @@
 				Returns [code]true[/code] if the column [param name] was recorded.
 			</description>
 		</method>
-		<method name="is_percentiles_exact" qualifiers="const">
+		<method name="has_exact_percentiles" qualifiers="const">
 			<return type="bool" />
 			<description>
 				Returns [code]true[/code] if the whole run fits in the ring buffer and all percentiles are exact. For longer runs the percentiles are estimated from a histogram (see [PerformanceColumnSummary]).
+			</description>
+		</method>
+		<method name="is_percentiles_exact" qualifiers="const">
+			<return type="bool" />
+			<description>
+				Older name of [method has_exact_percentiles]. Both do the same.
 			</description>
 		</method>
 		<method name="to_text" qualifiers="const">

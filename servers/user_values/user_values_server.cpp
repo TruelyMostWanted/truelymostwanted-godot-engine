@@ -477,6 +477,7 @@ void UserValuesServer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_value", "key", "default"), &UserValuesServer::get_value, DEFVAL(Variant()));
 	ClassDB::bind_method(D_METHOD("has_value", "key"), &UserValuesServer::has_value);
 	ClassDB::bind_method(D_METHOD("erase", "key"), &UserValuesServer::erase);
+	ClassDB::bind_method(D_METHOD("remove_value", "key"), &UserValuesServer::erase);
 	ClassDB::bind_method(D_METHOD("get_keys"), &UserValuesServer::get_keys);
 	ClassDB::bind_method(D_METHOD("clear"), &UserValuesServer::clear);
 	ClassDB::bind_method(D_METHOD("save"), &UserValuesServer::save);

@@ -34,6 +34,7 @@
 #include "core/config/project_settings.h"
 #include "core/io/resource_loader.h"
 #include "core/object/class_db.h"
+#include "core/object/second_property_name.h"
 #include "scene/resources/audio/audio_mixer_channel.h"
 
 // Inspector and text-format names, in the order of AudioCommand::Command.
@@ -148,7 +149,7 @@ String AudioCommand::get_volume_error() const {
 			return "volume_db must be a number.";
 		}
 		if (!Math::is_finite(fade_time)) {
-			return "fade_time must be a finite number.";
+			return "fade_duration must be a finite number.";
 		}
 	}
 	return String();
@@ -180,7 +181,7 @@ void AudioCommand::_validate_property(PropertyInfo &p_property) const {
 		return;
 	}
 	// The Inspector shows only what the command reads somewhere; a hidden value is still saved.
-	const uint32_t field = _get_command_field(p_property.name);
+	const uint32_t field = _get_command_field(SecondPropertyName::get_stored(get_class_static(), p_property.name));
 	if (field != 0 && !(AUDIO_COMMAND_USES[command].fields & field)) {
 		p_property.usage &= ~PROPERTY_USAGE_EDITOR;
 	}
@@ -335,7 +336,9 @@ void AudioCommand::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_pitch_scale", "pitch_scale"), &AudioCommand::set_pitch_scale);
 	ClassDB::bind_method(D_METHOD("get_pitch_scale"), &AudioCommand::get_pitch_scale);
 	ClassDB::bind_method(D_METHOD("set_fade_time", "time"), &AudioCommand::set_fade_time);
+	ClassDB::bind_method(D_METHOD("set_fade_duration", "time"), &AudioCommand::set_fade_time);
 	ClassDB::bind_method(D_METHOD("get_fade_time"), &AudioCommand::get_fade_time);
+	ClassDB::bind_method(D_METHOD("get_fade_duration"), &AudioCommand::get_fade_time);
 	ClassDB::bind_method(D_METHOD("set_fade_curve", "curve"), &AudioCommand::set_fade_curve);
 	ClassDB::bind_method(D_METHOD("get_fade_curve"), &AudioCommand::get_fade_curve);
 	ClassDB::bind_method(D_METHOD("set_queue_index", "index"), &AudioCommand::set_queue_index);
@@ -355,7 +358,8 @@ void AudioCommand::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "transition_path", PROPERTY_HINT_FILE), "set_transition_path", "get_transition_path");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "volume_db", PROPERTY_HINT_RANGE, "-80,24,0.01,suffix:dB"), "set_volume_db", "get_volume_db");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "pitch_scale", PROPERTY_HINT_RANGE, "0.01,4,0.01,or_greater"), "set_pitch_scale", "get_pitch_scale");
-	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "fade_time", PROPERTY_HINT_RANGE, "-1,10,0.01,or_greater,suffix:s"), "set_fade_time", "get_fade_time");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "fade_duration", PROPERTY_HINT_RANGE, "-1,10,0.01,or_greater,suffix:s", PROPERTY_USAGE_EDITOR), "set_fade_duration", "get_fade_duration");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "fade_time", PROPERTY_HINT_RANGE, "-1,10,0.01,or_greater,suffix:s", PROPERTY_USAGE_NO_EDITOR), "set_fade_time", "get_fade_time"); // The older name, which files hold.
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "fade_curve", PROPERTY_HINT_ENUM, "Linear,Ease In,Ease Out,Equal Power"), "set_fade_curve", "get_fade_curve");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "queue_index", PROPERTY_HINT_RANGE, "-1,100,1,or_greater"), "set_queue_index", "get_queue_index");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "position", PROPERTY_HINT_RANGE, "0,600,0.01,or_greater,suffix:s"), "set_position", "get_position");

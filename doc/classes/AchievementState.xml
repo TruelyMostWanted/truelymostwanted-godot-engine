@@ -34,6 +34,9 @@
 			The met conditions divided by all conditions, from [code]0.0[/code] to [code]1.0[/code]; [code]1.0[/code] when unlocked.
 		</member>
 		<member name="unlock_time" type="int" setter="" getter="get_unlock_time">
+			Older name of [member unlock_unix_time]. Both are the same value.
+		</member>
+		<member name="unlock_unix_time" type="int" setter="" getter="get_unlock_unix_time">
 			The Unix time in seconds of the unlock, or [code]0[/code] while locked.
 		</member>
 		<member name="unlocked" type="bool" setter="" getter="is_unlocked">

@@ -49,7 +49,7 @@
 		<method name="get_memory_budget_bytes_used" qualifiers="const">
 			<return type="int" />
 			<description>
-				Returns the VRAM used by streamed textures now, in bytes ([method TextureStreaming.get_memory_budget_bytes_used]), for example to show it next to [method get_memory_budget_mb] in a settings menu. Returns [code]0[/code] if texture streaming does not run.
+				Older name of [method get_used_memory_bytes]. Both do the same.
 			</description>
 		</method>
 		<method name="get_memory_budget_mb" qualifiers="const">
@@ -68,6 +68,12 @@
 			<return type="PackedStringArray" />
 			<description>
 				Returns the names of the values the current renderer ignores: all of them in the Compatibility renderer, none in Forward+ and Mobile. See [method SettingsServer.is_value_supported].
+			</description>
+		</method>
+		<method name="get_used_memory_bytes" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the VRAM used by streamed textures now, in bytes ([method TextureStreaming.get_memory_budget_bytes_used]), for example to show it next to [method get_memory_budget_mb] in a settings menu. Returns [code]0[/code] if texture streaming does not run.
 			</description>
 		</method>
 		<method name="is_enabled" qualifiers="const">

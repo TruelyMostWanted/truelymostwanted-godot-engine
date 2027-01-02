@@ -456,6 +456,7 @@ void InputActionRebinder::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_ignored_actions"), &InputActionRebinder::get_ignored_actions);
 
 	ClassDB::bind_method(D_METHOD("begin", "action", "event_index"), &InputActionRebinder::begin);
+	ClassDB::bind_method(D_METHOD("start", "action", "event_index"), &InputActionRebinder::begin);
 	ClassDB::bind_method(D_METHOD("update", "event"), &InputActionRebinder::update);
 	ClassDB::bind_method(D_METHOD("cancel"), &InputActionRebinder::cancel);
 	ClassDB::bind_method(D_METHOD("resolve_conflict_swap"), &InputActionRebinder::resolve_conflict_swap);
