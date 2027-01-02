@@ -402,6 +402,11 @@ TEST_CASE("[LocalizationCatalog] A handler of locale_loaded removes a key") {
 	handled_catalog->set_text("ROW_B", "de", "new"); // Went to ROW_C.
 	CHECK(handled_catalog->get_text("ROW_B", "de") == "new");
 	CHECK(handled_catalog->get_text("ROW_C", "de") == "ROW_C de");
+
+	REQUIRE(handled_catalog->load_from_file(path) == OK);
+	handled_catalog->connect(SNAME("locale_loaded"), Callable(handled_catalog.ptr(), "remove_locale").bind("en").unbind(1));
+	handled_catalog->add_locale("de"); // Crashed: the column was past the end.
+	CHECK(handled_catalog->get_locales() == PackedStringArray({ "de" }));
 	handled_catalog.unref();
 	DirAccess::remove_absolute(path);
 }

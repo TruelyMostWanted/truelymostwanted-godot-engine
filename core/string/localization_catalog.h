@@ -110,6 +110,8 @@ private:
 	Error _load_column(uint32_t p_column) const;
 	// Loads every column and drops the link to the file (rows change).
 	void _detach_columns();
+	// clear() without the signal `changed`, for the calls that fill the catalog again.
+	void _clear();
 
 	Dictionary _get_data() const;
 	void _set_data(const Dictionary &p_data);
