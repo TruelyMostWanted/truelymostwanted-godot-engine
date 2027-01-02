@@ -488,6 +488,7 @@ void LocalizationCatalog::remove_key(const StringName &p_key, const StringName &
 		_remove_row(note_column.notes, row);
 	}
 	_rebuild_index();
+	rows_version++;
 	held.report();
 	emit_changed();
 }
@@ -511,6 +512,7 @@ void LocalizationCatalog::move_key(const StringName &p_key, int p_to_row, const 
 		_move_row(note_column.notes, row, p_to_row);
 	}
 	_rebuild_index();
+	rows_version++;
 	held.report();
 	emit_changed();
 }
@@ -527,6 +529,7 @@ void LocalizationCatalog::rename_key(const StringName &p_key, const StringName &
 	const CharString id = _make_id(p_new_key, p_new_context);
 	ids.set(row, id.get_data(), id.length());
 	_rebuild_index();
+	rows_version++;
 	emit_changed();
 }
 
@@ -568,6 +571,7 @@ void LocalizationCatalog::remove_locale(const String &p_locale) {
 	}
 	memdelete(columns[column]);
 	columns.remove_at(column);
+	rows_version++;
 	emit_changed();
 }
 
@@ -637,6 +641,7 @@ void LocalizationCatalog::clear() {
 	duplicates.clear();
 	source_path = String();
 	text_path = String();
+	rows_version++;
 	emit_changed();
 }
 

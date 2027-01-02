@@ -100,6 +100,7 @@ private:
 	String text_path; // Text file the catalog was loaded from, for the lines of validate().
 	StringName channel;
 	mutable Mutex load_mutex;
+	uint32_t rows_version = 0; // Counted up when the numbers of known rows or columns change.
 	static LocalVector<LoadedLocale> *held_reports; // Of the living HeldReports. Main thread only.
 
 	static CharString _make_id(const StringName &p_key, const StringName &p_context);
@@ -167,6 +168,8 @@ public:
 
 	// C++ access for the servers (#343, #344). get_locale_column() is for the main thread (the servers' rebuilds).
 	const StringColumn &get_id_cells() const { return ids; }
+	// A row or column number holds as long as this stays the same. New keys and locales only get new numbers.
+	uint32_t get_rows_version() const { return rows_version; }
 	int find_locale(const String &p_locale) const;
 	const LocaleColumn *get_locale_column(int p_index) const;
 	// Copies a non-empty cell (and its plural forms) of any column, loading it if needed. Read under the load lock,

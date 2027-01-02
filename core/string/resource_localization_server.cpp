@@ -204,7 +204,7 @@ TypedDictionary<String, String> ResourceLocalizationServer::get_localized_paths(
 		return paths;
 	}
 	for (uint32_t layer = 0; layer < table->layers.size(); layer++) {
-		const int32_t catalog_row = table->get_catalog_row(layer, row);
+		const int32_t catalog_row = table->find_catalog_row(layer, row);
 		if (catalog_row < 0) {
 			continue;
 		}

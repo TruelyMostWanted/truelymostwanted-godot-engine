@@ -72,6 +72,7 @@ public:
 		HashMap<Key, uint32_t, KeyHasher> index;
 		LocalVector<Key> keys; // Row -> key.
 		LocalVector<Ref<LocalizationCatalog>> layers; // Lowest priority first.
+		LocalVector<uint32_t> layer_versions; // Layer -> LocalizationCatalog::get_rows_version() the numbers were made from.
 		LocalVector<int32_t> catalog_rows; // [layer * keys.size() + row] -> row in the layer's catalog, -1 = none.
 		LocalVector<StringName> channels; // The channels of the rows.
 		LocalVector<uint32_t> row_channels; // Row -> index in `channels`.
@@ -83,6 +84,11 @@ public:
 		int find(const StringName &p_key, const StringName &p_context) const {
 			const uint32_t *row = index.getptr(Key{ p_key, p_context });
 			return row ? int(*row) : -1;
+		}
+		bool is_outdated(uint32_t p_layer) const { return layers[p_layer]->get_rows_version() != layer_versions[p_layer]; }
+		// The row in the layer's catalog as it is now: a catalog that changed in this frame is asked for the key.
+		int32_t find_catalog_row(uint32_t p_layer, uint32_t p_row) const {
+			return is_outdated(p_layer) ? layers[p_layer]->find_key(keys[p_row].key, keys[p_row].context) : get_catalog_row(p_layer, p_row);
 		}
 	};
 
@@ -156,7 +162,8 @@ protected:
 	virtual Ref<LocalizationCatalog> _get_project_catalog() { return Ref<LocalizationCatalog>(); }
 
 	_FORCE_INLINE_ const Data *_get_data() const { return data.load(std::memory_order_acquire); }
-	// Builds and publishes new data; `p_keys` also rebuilds the key table, `p_dirty` limits it to some channels.
+	// Builds and publishes new data; `p_keys` also rebuilds the key table (as does a catalog whose rows changed since the
+	// last time), `p_dirty` limits it to some channels.
 	void _rebuild(bool p_keys, const LocalVector<uint8_t> *p_dirty = nullptr);
 	// The chain walk for an explicit locale chain, on any thread (the columns are read under the catalog lock).
 	// Returns the layer of the text, or -1.
