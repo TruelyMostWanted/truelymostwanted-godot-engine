@@ -4,7 +4,7 @@
 		One edit of a [DataTable] that can be applied, reverted and applied again (undo and redo).
 	</brief_description>
 	<description>
-		A [DataOperation] is one edit of a [DataTable]: cells, rows or columns. Build it with one of the static methods, then apply it with [method DataTable.apply_operation]; [method DataTable.revert_operation] undoes it and [method DataTable.apply_operation] redoes it. It stores only what it changes, never a copy of the table: the first apply keeps the old values, the removed rows, or the removed or retyped column, so a revert brings back exactly what was there (also absent cells and cells that did not convert to a new column type).
+		A [DataOperation] is one edit of a [DataTable]: cells, rows or columns. Build it with one of the static methods, then apply it with [method DataTable.apply_operation]; [method DataTable.revert_operation] undoes it and [method DataTable.apply_operation] redoes it. It stores only what it changes, never a copy of the table: the first apply keeps the old values, the removed rows, or the removed or retyped column, so a revert brings back exactly what was there (also [code]null[/code] values, absent cells and cells that did not convert to a new column type).
 		Operations are valid in strict history order only: revert the last applied operation first. [method DataTable.revert_operation] returns [constant ERR_INVALID_DATA] when the row or column count of the table changed since the operation was applied.
 		[codeblocks]
 		[gdscript]

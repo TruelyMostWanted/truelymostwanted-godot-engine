@@ -36,18 +36,28 @@
 // Constructors.
 
 Ref<DataOperation> DataOperation::set_cells(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values) {
-	ERR_FAIL_COND_V_MSG(p_rows.size() != p_columns.size() || p_rows.size() != p_values.size(), Ref<DataOperation>(), "Rows, columns and values need one entry per cell.");
+	PackedByteArray erased;
+	for (const Variant &value : p_values) {
+		erased.push_back(value.get_type() == Variant::NIL ? 1 : 0);
+	}
+	return write_cells(p_rows, p_columns, p_values, erased);
+}
+
+Ref<DataOperation> DataOperation::write_cells(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values, const PackedByteArray &p_absent) {
+	ERR_FAIL_COND_V_MSG(p_rows.size() != p_columns.size() || p_rows.size() != p_values.size() || p_rows.size() != p_absent.size(), Ref<DataOperation>(), "Rows, columns and values need one entry per cell.");
 	Ref<DataOperation> operation;
 	operation.instantiate();
 	operation->kind = KIND_CELLS;
 	operation->rows.resize(p_rows.size());
 	operation->columns.resize(p_rows.size());
 	operation->values.resize(p_rows.size());
+	operation->absent.resize(p_rows.size());
 	for (int i = 0; i < p_rows.size(); i++) {
 		ERR_FAIL_COND_V_MSG(p_rows[i] < 0 || p_columns[i] < 0, Ref<DataOperation>(), vformat("Cell %d has a negative row or column.", i));
 		operation->rows[i] = p_rows[i];
 		operation->columns[i] = p_columns[i];
 		operation->values[i] = p_values[i];
+		operation->absent[i] = p_absent[i];
 	}
 	return operation;
 }
@@ -168,6 +178,7 @@ bool DataOperation::merge(const Ref<DataOperation> &p_next) {
 		return false;
 	}
 	values[0] = p_next->values[0]; // The old value stays the first one.
+	absent[0] = p_next->absent[0];
 	return true;
 }
 
@@ -176,7 +187,7 @@ int64_t DataOperation::_column_bytes(const DataTable::Column &p_column) {
 }
 
 int64_t DataOperation::get_memory_usage() const {
-	int64_t bytes = sizeof(DataOperation) + (rows.size() + columns.size()) * sizeof(int32_t) + values.size() * sizeof(Variant);
+	int64_t bytes = sizeof(DataOperation) + (rows.size() + columns.size()) * sizeof(int32_t) + values.size() * sizeof(Variant) + absent.size();
 	if (!extra) {
 		return bytes;
 	}
@@ -251,7 +262,7 @@ Error DataOperation::check(const DataTable *p_table, String *r_message) const {
 			for (uint32_t i = 0; i < rows.size(); i++) {
 				DATA_OPERATION_REFUSE_IF(rows[i] >= row_count || columns[i] >= column_count, ERR_PARAMETER_RANGE_ERROR, vformat("Cell (%d, %d) is out of range (%d rows, %d columns).", rows[i], columns[i], row_count, column_count));
 				Variant typed;
-				DATA_OPERATION_REFUSE_IF(values[i].get_type() != Variant::NIL && !DataTable::convert_cell(p_table->get_column_type(columns[i]), values[i], typed), ERR_INVALID_DATA, vformat("The value %s does not convert to the type of column \"%s\".", DataTable::value_to_text(values[i]), p_table->get_column_name(columns[i])));
+				DATA_OPERATION_REFUSE_IF(!absent[i] && !DataTable::convert_cell(p_table->get_column_type(columns[i]), values[i], typed), ERR_INVALID_DATA, vformat("The value %s does not convert to the type of column \"%s\".", DataTable::value_to_text(values[i]), p_table->get_column_name(columns[i])));
 			}
 			break;
 		case KIND_ROWS:
@@ -299,11 +310,15 @@ void DataOperation::_apply_cells(DataTable *p_table, bool p_revert) {
 	const uint32_t count = rows.size();
 	if (!p_revert) {
 		values.resize(count * 2);
+		absent.resize(count * 2);
 		for (uint32_t i = 0; i < count; i++) {
-			values[count + i] = p_table->_has_cell(rows[i], columns[i]) ? p_table->_get_cell(rows[i], columns[i]) : Variant();
+			const bool present = p_table->_has_cell(rows[i], columns[i]);
+			values[count + i] = present ? p_table->_get_cell(rows[i], columns[i]) : Variant();
+			absent[count + i] = present ? 0 : 1;
 		}
 	}
 	const Variant *cells = values.ptr() + (p_revert ? count : 0);
+	const uint8_t *erased = absent.ptr() + (p_revert ? count : 0);
 	int first_row = rows[0];
 	int last_row = rows[0];
 	int first_column = columns[0];
@@ -311,7 +326,7 @@ void DataOperation::_apply_cells(DataTable *p_table, bool p_revert) {
 	// Backwards on revert: a cell given twice gets its first old value back.
 	for (uint32_t n = 0; n < rows.size(); n++) {
 		const uint32_t i = p_revert ? rows.size() - 1 - n : n;
-		if (cells[i].get_type() == Variant::NIL) {
+		if (erased[i]) {
 			if (p_table->_has_cell(rows[i], columns[i])) {
 				p_table->_erase_cell(rows[i], columns[i]);
 			}

@@ -63,12 +63,14 @@ private:
 	int applied_rows = 0;
 	int applied_columns = 0;
 
-	// KIND_CELLS: a null value (also an old one) is an absent cell.
+	// KIND_CELLS.
 	LocalVector<int32_t> rows;
 	LocalVector<int32_t> columns;
 	// The new value of each cell, then, after the first apply, its old value: [0, n) new, [n, 2n) old.
 	// One list instead of two keeps a cell edit 16 B smaller.
 	LocalVector<Variant> values;
+	// Beside each of `values`: 1 for an absent cell. A null that is a value of its own has 0.
+	LocalVector<uint8_t> absent;
 
 	// The state of the row, column and group kinds, allocated by their constructors: a cell edit stays small.
 	struct Extra {
@@ -118,6 +120,8 @@ protected:
 public:
 	// A value of null erases the cell (absent). The three arrays have one entry per cell.
 	static Ref<DataOperation> set_cells(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values);
+	// The same, but `p_absent` (one byte per cell) says which cells are erased: null is a value like any other (C++).
+	static Ref<DataOperation> write_cells(const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values, const PackedByteArray &p_absent);
 	static Ref<DataOperation> insert_rows(int p_at, const TypedArray<Dictionary> &p_rows);
 	static Ref<DataOperation> remove_rows(const PackedInt32Array &p_rows);
 	// `p_order[i]` is the current row that becomes row i (a permutation of all rows).

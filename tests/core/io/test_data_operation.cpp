@@ -102,6 +102,20 @@ TEST_CASE("[DataOperation] Cells: apply, revert, redo, absent cells") {
 	CHECK(own_bytes(op) - 56 < 200);
 }
 
+TEST_CASE("[DataOperation] Revert tells an old null from an absent cell") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("value"); // Any Variant: null is a value of its own.
+	table->add_row(Dictionary{ { "value", Variant() } });
+	table->add_row(Dictionary());
+	Ref<DataOperation> op = DataOperation::set_cells(PackedInt32Array({ 0, 1 }), PackedInt32Array({ 0, 0 }), Array{ 1, 2 });
+	REQUIRE(table->apply_operation(op) == OK);
+	REQUIRE(table->revert_operation(op) == OK);
+	CHECK(table->has_cell(0, 0));
+	CHECK(table->get_cell(0, 0) == Variant());
+	CHECK_FALSE(table->has_cell(1, 0));
+}
+
 TEST_CASE("[DataOperation] Merge keeps the first old value") {
 	Ref<DataTable> table = make_table();
 	Ref<DataOperation> first = DataOperation::set_cells(PackedInt32Array({ 0 }), PackedInt32Array({ 1 }), Array{ "x" });

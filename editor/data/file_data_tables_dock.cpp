@@ -511,12 +511,14 @@ static void _set_text_step(const Ref<FileDataTable> &p_table, const String &p_te
 
 // One cell set to an absolute value and text, so that a merged step (MERGE_ENDS keeps the first undo and the last do) needs no
 // state of the steps it replaced. An empty text: the source keeps none. `p_dropped`: the edit dropped the text, undo gives it back.
-static void _set_cell_step(const Ref<FileDataTable> &p_table, int p_row, int p_column, const Variant &p_value, const String &p_text, bool p_dropped, uint32_t p_shape) {
+// `p_cell` holds the value, or nothing for an absent cell.
+static void _set_cell_step(const Ref<FileDataTable> &p_table, int p_row, int p_column, const Array &p_cell, const String &p_text, bool p_dropped, uint32_t p_shape) {
 	p_table->flush();
 	if (!_fits_step(p_table, p_shape)) {
 		return;
 	}
-	const Ref<DataOperation> operation = DataOperation::set_cells(PackedInt32Array({ p_row }), PackedInt32Array({ p_column }), Array{ p_value });
+	const bool absent = p_cell.is_empty();
+	const Ref<DataOperation> operation = DataOperation::write_cells(PackedInt32Array({ p_row }), PackedInt32Array({ p_column }), Array{ absent ? Variant() : p_cell[0] }, PackedByteArray({ uint8_t(absent) }));
 	if (p_table->get_table()->apply_operation(operation) != OK) {
 		return;
 	}
@@ -644,9 +646,9 @@ bool FileDataTablesDock::edit_apply(int p_history_id, const String &p_name, cons
 
 // One cell: the step sets absolute values, and an edit of the cell of the newest step merges into it (typing in one cell is one
 // undo step, as far as UndoRedo merges: the same name within a short time).
-static bool _edit_one_cell(int p_history_id, const String &p_name, const Ref<FileDataTable> &p_table, int p_row, int p_column, const Variant &p_value) {
+static bool _edit_one_cell(int p_history_id, const String &p_name, const Ref<FileDataTable> &p_table, int p_row, int p_column, const Variant &p_value, bool p_absent) {
 	p_table->flush();
-	const Ref<DataOperation> operation = DataOperation::set_cells(PackedInt32Array({ p_row }), PackedInt32Array({ p_column }), Array{ p_value });
+	const Ref<DataOperation> operation = DataOperation::write_cells(PackedInt32Array({ p_row }), PackedInt32Array({ p_column }), Array{ p_value }, PackedByteArray({ uint8_t(p_absent) }));
 	String message;
 	if (operation->check(p_table->get_table().ptr(), &message) != OK) {
 		if (EditorToaster::get_singleton()) {
@@ -654,7 +656,8 @@ static bool _edit_one_cell(int p_history_id, const String &p_name, const Ref<Fil
 		}
 		return false;
 	}
-	const Variant old_value = p_table->has_cell(p_row, p_column) ? p_table->get_cell(p_row, p_column) : Variant();
+	const Array new_cell = p_absent ? Array() : Array{ p_value };
+	const Array old_cell = p_table->has_cell(p_row, p_column) ? Array{ p_table->get_cell(p_row, p_column) } : Array();
 	const String text_before = p_table->get_kept_text();
 	const Error error_before = p_table->get_last_error();
 	const uint32_t shape_before = p_table->get_shape_hash();
@@ -682,34 +685,56 @@ static bool _edit_one_cell(int p_history_id, const String &p_name, const Ref<Fil
 	const bool merges = key == last_cell_edit && !saved && shape_before == shape_after;
 	UndoRedo *history = _begin_action(p_history_id, p_name, merges ? UndoRedo::MERGE_ENDS : UndoRedo::MERGE_DISABLE);
 	ERR_FAIL_NULL_V(history, false);
-	history->add_do_method(callable_mp_static(&_set_cell_step).bind(p_table, p_row, p_column, p_value, text_after, false, shape_before));
-	history->add_undo_method(callable_mp_static(&_set_cell_step).bind(p_table, p_row, p_column, old_value, text_before, dropped, shape_after));
+	history->add_do_method(callable_mp_static(&_set_cell_step).bind(p_table, p_row, p_column, new_cell, text_after, false, shape_before));
+	history->add_undo_method(callable_mp_static(&_set_cell_step).bind(p_table, p_row, p_column, old_cell, text_before, dropped, shape_after));
 	_commit_action(history);
 	last_cell_edit = key;
 	return true;
 }
 
-bool FileDataTablesDock::edit_set_cells(int p_history_id, const Ref<FileDataTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values, const String &p_name) {
-	ERR_FAIL_COND_V(p_table.is_null() || p_rows.size() != p_columns.size() || p_rows.size() != p_values.size(), false);
+// Writes the values, or erases the cells whose byte of `p_absent` is set.
+static bool _edit_cells(int p_history_id, const String &p_name, const Ref<FileDataTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values, const PackedByteArray &p_absent) {
 	// Only the cells whose value (or type) changes.
 	PackedInt32Array rows;
 	PackedInt32Array columns;
 	Array values;
+	PackedByteArray absent;
 	for (int i = 0; i < p_rows.size(); i++) {
-		const Variant old_value = p_table->has_cell(p_rows[i], p_columns[i]) ? p_table->get_cell(p_rows[i], p_columns[i]) : Variant();
-		if (old_value.get_type() != p_values[i].get_type() || old_value != p_values[i]) {
+		const bool present = p_table->has_cell(p_rows[i], p_columns[i]);
+		const Variant old_value = present ? p_table->get_cell(p_rows[i], p_columns[i]) : Variant();
+		if (p_absent[i] ? present : (!present || old_value.get_type() != p_values[i].get_type() || old_value != p_values[i])) {
 			rows.push_back(p_rows[i]);
 			columns.push_back(p_columns[i]);
 			values.push_back(p_values[i]);
+			absent.push_back(p_absent[i]);
 		}
 	}
 	if (rows.is_empty()) {
 		return false;
 	}
 	if (rows.size() == 1) {
-		return _edit_one_cell(p_history_id, p_name.is_empty() ? TTR("Set Cell") : p_name, p_table, rows[0], columns[0], values[0]);
+		return _edit_one_cell(p_history_id, p_name.is_empty() ? TTR("Set Cell") : p_name, p_table, rows[0], columns[0], values[0], absent[0]);
 	}
-	return edit_apply(p_history_id, p_name.is_empty() ? TTR("Paste Cells") : p_name, p_table, DataOperation::set_cells(rows, columns, values), true);
+	return FileDataTablesDock::edit_apply(p_history_id, p_name.is_empty() ? TTR("Paste Cells") : p_name, p_table, DataOperation::write_cells(rows, columns, values, absent), true);
+}
+
+bool FileDataTablesDock::edit_set_cells(int p_history_id, const Ref<FileDataTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values, const String &p_name) {
+	ERR_FAIL_COND_V(p_table.is_null() || p_rows.size() != p_columns.size() || p_rows.size() != p_values.size(), false);
+	PackedByteArray absent;
+	for (int i = 0; i < p_rows.size(); i++) {
+		absent.push_back(p_values[i].get_type() == Variant::NIL && !p_table->keeps_null(p_rows[i], p_columns[i]) ? 1 : 0);
+	}
+	return _edit_cells(p_history_id, p_name, p_table, p_rows, p_columns, p_values, absent);
+}
+
+bool FileDataTablesDock::edit_remove_values(int p_history_id, const Ref<FileDataTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns) {
+	ERR_FAIL_COND_V(p_table.is_null() || p_rows.size() != p_columns.size(), false);
+	Array values;
+	values.resize(p_rows.size());
+	PackedByteArray absent;
+	absent.resize(p_rows.size());
+	absent.fill(1);
+	return _edit_cells(p_history_id, TTR("Remove Value"), p_table, p_rows, p_columns, values, absent);
 }
 
 int FileDataTablesDock::edit_insert_row(int p_history_id, const Ref<FileDataTable> &p_table, int p_row, const Dictionary &p_values) {
@@ -2432,6 +2457,8 @@ void FileDataTablesDock::_cell_clicked(int p_row, int p_column, const Vector2 &p
 	if (!grid->is_row_selected(p_row)) {
 		grid->select_row(p_row);
 	}
+	row_menu_column = p_column;
+	row_menu->set_item_disabled(row_menu->get_item_index(ROW_MENU_REMOVE_VALUE), _get_rows_with_value(p_column).is_empty());
 	const int selected = grid->get_selected_row_count();
 	row_menu->set_item_disabled(row_menu->get_item_index(ROW_MENU_DUPLICATE), selected == 0);
 	row_menu->set_item_disabled(row_menu->get_item_index(ROW_MENU_DELETE), selected == 0);
@@ -2460,6 +2487,47 @@ void FileDataTablesDock::_row_menu_id_pressed(int p_id) {
 		case ROW_MENU_MOVE_DOWN:
 			_move_rows(1);
 			break;
+		case ROW_MENU_REMOVE_VALUE:
+			_remove_values(row_menu_column);
+			break;
+	}
+}
+
+PackedInt32Array FileDataTablesDock::_get_rows_with_value(int p_column) const {
+	PackedInt32Array rows;
+	const Ref<FileDataTable> table = _get_table();
+	if (table.is_null() || p_column < 0 || p_column >= table->get_column_count()) {
+		return rows;
+	}
+	for (int row : grid->get_selected_rows()) {
+		if (row < table->get_row_count() && table->can_remove_value(row, p_column)) {
+			rows.push_back(row);
+		}
+	}
+	return rows;
+}
+
+void FileDataTablesDock::_remove_values(int p_column) {
+	if (!_can_edit(callable_mp(this, &FileDataTablesDock::_remove_values).bind(p_column))) {
+		return;
+	}
+	const PackedInt32Array rows = _get_rows_with_value(p_column);
+	PackedInt32Array columns;
+	columns.resize(rows.size());
+	columns.fill(p_column);
+	const OpenFile *file = _get_file();
+	bool removed = false;
+	if (rows.is_empty()) {
+		// Below.
+	} else if (file->paged.is_valid()) {
+		Array values;
+		values.resize(rows.size());
+		removed = _edit_paged_cells(rows, columns, values, TTR("Remove Value"));
+	} else {
+		removed = edit_remove_values(file->history_id, _get_table(), rows, columns);
+	}
+	if (!removed) {
+		_set_message(TTR("Nothing was removed."));
 	}
 }
 
@@ -3965,6 +4033,8 @@ void FileDataTablesDock::_build_right(VBoxContainer *p_right) {
 	row_menu->add_separator();
 	row_menu->add_item(TTR("Move Up"), ROW_MENU_MOVE_UP);
 	row_menu->add_item(TTR("Move Down"), ROW_MENU_MOVE_DOWN);
+	row_menu->add_separator();
+	row_menu->add_item(TTR("Remove Value"), ROW_MENU_REMOVE_VALUE);
 	row_menu->connect(SceneStringName(id_pressed), callable_mp(this, &FileDataTablesDock::_row_menu_id_pressed));
 	add_child(row_menu);
 

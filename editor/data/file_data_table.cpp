@@ -2068,6 +2068,20 @@ bool FileDataTable::is_cell_read_only(int p_row, int p_column) const {
 	return is_column_read_only(p_column) || (table->has_cell(p_row, p_column) && DataTableRecords::is_tree_node(table->get_cell(p_row, p_column)));
 }
 
+bool FileDataTable::keeps_null(int p_row, int p_column) const {
+	return format.is_valid() && view.is_null() && format->get_format_name() == "JSON" && table->get_column_type(p_column) == Variant::NIL;
+}
+
+bool FileDataTable::can_remove_value(int p_row, int p_column) const {
+	if (!table->has_cell(p_row, p_column) || is_cell_read_only(p_row, p_column) || (keyed && p_column == 0)) {
+		return false;
+	}
+	if (p_row < (int)plain.size() && plain[p_row]) {
+		return false; // The element of a plain list is the value: it goes with its row.
+	}
+	return !csv || !DataTable::value_to_text(table->get_cell(p_row, p_column)).is_empty(); // An empty text is a missing value there.
+}
+
 void FileDataTable::reload() {
 	stale = false;
 	issue_messages.clear();

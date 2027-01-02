@@ -131,6 +131,7 @@ private:
 		ROW_MENU_DELETE,
 		ROW_MENU_MOVE_UP,
 		ROW_MENU_MOVE_DOWN,
+		ROW_MENU_REMOVE_VALUE,
 	};
 
 	enum FileMenu {
@@ -299,6 +300,7 @@ private:
 	Label *empty_hint_label = nullptr;
 	Button *first_column_button = nullptr;
 	PopupMenu *row_menu = nullptr;
+	int row_menu_column = -1; // The column of the cell it was opened on.
 	ConfirmationDialog *column_dialog = nullptr;
 	ConfirmationDialog *comment_dialog = nullptr;
 	LineEdit *column_name_edit = nullptr;
@@ -437,6 +439,9 @@ private:
 	void _move_column(int p_direction);
 	void _apply_sort_order();
 	void _row_menu_id_pressed(int p_id);
+	// The cells of a column in the selected rows that have a value to take away.
+	PackedInt32Array _get_rows_with_value(int p_column) const;
+	void _remove_values(int p_column);
 	void _undo();
 	void _redo();
 	void _selection_changed();
@@ -482,9 +487,11 @@ public:
 	// (unit tests) nothing asks. `p_do_also` runs before the operation and `p_undo_also` after a refused one; both join the same
 	// action (a DataLayout column that follows Change Type, #810).
 	static bool edit_apply(int p_history_id, const String &p_name, const Ref<FileDataTable> &p_table, const Ref<DataOperation> &p_operation, bool p_ask = false, const Callable &p_do_also = Callable(), const Callable &p_undo_also = Callable());
-	// A value of Variant() erases the cell (absent). Only cells whose value or type changes are set; false (nothing recorded)
+	// A value of Variant() is written as null where the file can hold it (FileDataTable::keeps_null()), else it erases the cell. Only cells whose value or type changes are set; false (nothing recorded)
 	// when there are none. An edit of the cell of the newest step merges into that step (UndoRedo MERGE_ENDS).
 	static bool edit_set_cells(int p_history_id, const Ref<FileDataTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values, const String &p_name = String());
+	// Erases the cells, one undo step: their names leave the rows of the file. False when all of them are absent already.
+	static bool edit_remove_values(int p_history_id, const Ref<FileDataTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns);
 	// Inserts a row before `p_row` (empty, or with `p_values` by column name); returns the row added.
 	static int edit_insert_row(int p_history_id, const Ref<FileDataTable> &p_table, int p_row, const Dictionary &p_values = Dictionary());
 	static void edit_remove_rows(int p_history_id, const Ref<FileDataTable> &p_table, const PackedInt32Array &p_rows);
