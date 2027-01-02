@@ -52,6 +52,13 @@ public:
 private:
 	static InputSettingsServer *singleton;
 
+	enum DeviceValue {
+		DEVICE_VALUE_SENSITIVITY,
+		DEVICE_VALUE_X_INVERTED,
+		DEVICE_VALUE_Y_INVERTED,
+		DEVICE_VALUE_MAX,
+	};
+
 	struct ActionState {
 		bool active = false;
 		bool physics = false;
@@ -62,8 +69,7 @@ private:
 	HashMap<StringName, ActionState> action_states;
 	Vector2 smoothed_mouse_motion;
 
-	static const char *_get_device_prefix(Device p_device);
-	static StringName _get_device_value(Device p_device, const char *p_suffix);
+	static StringName _get_device_value(Device p_device, DeviceValue p_value);
 
 	static void _push_emulate_mouse_from_touch(bool p_emulate);
 	static bool _pull_emulate_mouse_from_touch();
