@@ -1582,6 +1582,18 @@ void Object::get_signals_connected_to_this(List<Connection> *p_connections) cons
 	}
 }
 
+#ifdef TOOLS_ENABLED
+// Truely (#3294): a script of a language that does not run has no methods. Its saved connections with binds and unbinds
+// are kept in the editor, as those without them are. They are not called, `emit_signalp()` leaves invalid callables out.
+static bool _is_callable_of_sleeping_script(const Object *p_target) {
+	if (!p_target || !Engine::get_singleton()->is_editor_hint()) {
+		return false;
+	}
+	const Ref<Script> script = p_target->get_script();
+	return script.is_valid() && !script->is_language_running();
+}
+#endif // TOOLS_ENABLED
+
 Error Object::connect(const StringName &p_signal, const Callable &p_callable, uint32_t p_flags) {
 	ERR_FAIL_COND_V_MSG(p_callable.is_null(), ERR_INVALID_PARAMETER, vformat("Cannot connect to '%s': the provided callable is null.", p_signal));
 	Object *target_object = p_callable.get_object();
@@ -1593,7 +1605,11 @@ Error Object::connect(const StringName &p_signal, const Callable &p_callable, ui
 		// and registered soon enough this branch is needed to allow `connect()` to succeed.
 		ERR_FAIL_NULL_V_MSG(target_object, ERR_INVALID_PARAMETER, vformat("Cannot connect to '%s' to callable '%s': the callable object is null.", p_signal, p_callable));
 	} else {
-		ERR_FAIL_COND_V_MSG(!p_callable.is_valid(), ERR_INVALID_PARAMETER, vformat("Cannot connect to '%s': the provided callable is not valid: '%s'.", p_signal, p_callable));
+		bool callable_is_valid = p_callable.is_valid();
+#ifdef TOOLS_ENABLED
+		callable_is_valid = callable_is_valid || _is_callable_of_sleeping_script(target_object);
+#endif
+		ERR_FAIL_COND_V_MSG(!callable_is_valid, ERR_INVALID_PARAMETER, vformat("Cannot connect to '%s': the provided callable is not valid: '%s'.", p_signal, p_callable));
 	}
 
 	SignalData *s = signal_map.getptr(p_signal);
