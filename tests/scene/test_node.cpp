@@ -1333,8 +1333,11 @@ static void walk_tagged_nodes(Node *p_node, uint64_t p_mask, TypedArray<Node> r_
 	}
 }
 
-static void search_tagged_nodes() {
-	SceneTree::get_singleton()->get_nodes_with_any_tag(1);
+static void check_tagged_nodes() {
+	SceneTree *tree = SceneTree::get_singleton();
+	TypedArray<Node> expected;
+	walk_tagged_nodes(tree->get_root(), UINT64_MAX, expected);
+	CHECK(tree->get_nodes_with_any_tag(UINT64_MAX) == expected);
 }
 
 TEST_CASE("[SceneTree][Node][NodeTags] The lists keep the order of the tree through random changes") {
@@ -1348,7 +1351,7 @@ TEST_CASE("[SceneTree][Node][NodeTags] The lists keep the order of the tree thro
 		Node *parent = i < 5 ? root : nodes[random.random(0, i - 1)];
 		nodes.push_back(add_tagged_child(parent, "Node" + itos(i), random.random(0, 3)));
 		if (i % 4 == 0) { // This one searches in the middle of a change.
-			nodes[i]->connect("child_order_changed", callable_mp_static(&search_tagged_nodes));
+			nodes[i]->connect("child_order_changed", callable_mp_static(&check_tagged_nodes));
 		}
 	}
 
