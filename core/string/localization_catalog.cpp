@@ -38,6 +38,7 @@
 #include "core/io/number_text.h"
 #include "core/io/text_values.h"
 #include "core/io/xml_parser.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/thread.h"
 #include "core/string/plural_rules.h"
@@ -318,6 +319,8 @@ Error LocalizationCatalog::_read_column(uint32_t p_column, bool &r_read) const {
 	return OK;
 }
 
+static void _release_catalog(const Ref<LocalizationCatalog> &p_catalog) {}
+
 Error LocalizationCatalog::_load_columns(uint32_t p_from, uint32_t p_to) const {
 	PackedStringArray read_locales;
 	Error err = OK;
@@ -334,9 +337,10 @@ Error LocalizationCatalog::_load_columns(uint32_t p_from, uint32_t p_to) const {
 	LocalizationCatalog *self = const_cast<LocalizationCatalog *>(this);
 	const bool on_main_thread = Thread::is_main_thread();
 	const bool held = on_main_thread && held_reports;
+	const Ref<LocalizationCatalog> keep(self); // A handler may drop the last reference.
 	for (const String &locale : read_locales) {
 		if (held) {
-			held_reports->push_back(LoadedLocale{ Ref<LocalizationCatalog>(self), locale });
+			held_reports->push_back(LoadedLocale{ keep, locale });
 		} else if (on_main_thread) {
 			self->report_locale_loaded(locale);
 		} else {
@@ -347,6 +351,10 @@ Error LocalizationCatalog::_load_columns(uint32_t p_from, uint32_t p_to) const {
 		// A handler that changes the catalogs or the locale lets a server unload what no locale chain reads; it may also clear this catalog.
 		for (uint32_t i = p_from; i < MIN(p_to, columns.size()) && err == OK; i++) {
 			err = _read_column(i, read);
+		}
+		if (keep->get_reference_count() == 1) {
+			// The callers (the getters) still use this catalog: free it when idle.
+			callable_mp_static(&_release_catalog).call_deferred(keep);
 		}
 	}
 	return err;
