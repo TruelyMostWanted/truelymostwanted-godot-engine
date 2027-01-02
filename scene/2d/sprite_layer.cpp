@@ -93,7 +93,26 @@ void SpriteLayer::_update() {
 
 	// The rows of a hidden layer are kept in order, but only filled when it is shown.
 	const bool shown = is_visible_in_tree();
+	// First the rows without a sprite, so the rows that are filled after them can take over their canvas items. In a thin
+	// crowd that walks, nearly every sprite leaves a row empty and begins a new one.
+	for (Row *&row : dirty_rows) {
+		if (row->sprite_count > 0) {
+			continue;
+		}
+		if (shown) {
+			filled_rows++;
+		}
+		for (const RID &item : row->canvas_items) {
+			spare_items.push_back(item);
+		}
+		const int32_t number = row->number;
+		rows.erase(number);
+		row = nullptr;
+	}
 	for (Row *row : dirty_rows) {
+		if (!row) {
+			continue;
+		}
 		row->dirty = false;
 		_sort_row(*row);
 		if (shown) {
@@ -101,11 +120,6 @@ void SpriteLayer::_update() {
 		} else {
 			row->undrawn = true;
 			has_undrawn_rows = true;
-		}
-		if (row->sprite_count == 0) {
-			_free_row(*row);
-			const int32_t number = row->number;
-			rows.erase(number);
 		}
 	}
 	dirty_rows.clear();
@@ -118,6 +132,10 @@ void SpriteLayer::_update() {
 			}
 		}
 	}
+	for (const RID &item : spare_items) {
+		RenderingServer::get_singleton()->free_rid(item);
+	}
+	spare_items.clear();
 	if (draw_order_changed) {
 		_update_draw_order();
 	}
@@ -368,10 +386,16 @@ void SpriteLayer::_fill_row(Row &r_row) {
 				item = r_row.canvas_items[used_items];
 				rs->canvas_item_clear(item);
 			} else {
-				item = rs->canvas_item_create();
-				rs->canvas_item_set_parent(item, get_canvas_item());
+				if (spare_items.is_empty()) {
+					item = rs->canvas_item_create();
+					rs->canvas_item_set_parent(item, get_canvas_item());
+					_apply_item_settings(item);
+				} else {
+					item = spare_items[spare_items.size() - 1]; // Parent and settings are the same for all rows.
+					spare_items.resize(spare_items.size() - 1);
+					rs->canvas_item_clear(item);
+				}
 				rs->canvas_item_set_transform(item, Transform2D(0, row_position));
-				_apply_item_settings(item);
 				rs->canvas_item_reset_physics_interpolation(item);
 				r_row.canvas_items.push_back(item);
 				r_row.first_draw_index = INT64_MAX;
@@ -386,7 +410,7 @@ void SpriteLayer::_fill_row(Row &r_row) {
 	}
 
 	for (uint32_t i = used_items; i < r_row.canvas_items.size(); i++) {
-		rs->free_rid(r_row.canvas_items[i]);
+		spare_items.push_back(r_row.canvas_items[i]);
 	}
 	r_row.canvas_items.resize(used_items);
 }

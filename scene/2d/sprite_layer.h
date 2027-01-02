@@ -160,6 +160,7 @@ private:
 	SpriteStates sprite_states;
 	HashMap<int32_t, Look> looks;
 	LocalVector<Row *> dirty_rows;
+	LocalVector<RID> spare_items; // Canvas items that rows no longer need. Only filled during _update().
 	LocalVector<RowSprite> row_sprites; // Only used from sorting a row to filling it.
 	LocalVector<RowSprite> found_sprites; // Of _find_drawn_sprites().
 	uint64_t filled_rows = 0;
