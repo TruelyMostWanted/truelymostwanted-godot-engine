@@ -33,11 +33,13 @@
 
 TEST_FORCE_LINK(test_data_table)
 
+#include "core/io/data_operation.h"
 #include "core/io/data_table.h"
 #include "core/io/dir_access.h"
 #include "core/io/resource_format_binary.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
+#include "core/math/random_pcg.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
@@ -902,6 +904,266 @@ TEST_CASE("[DataTable] find_row() sees every kind of change, also without signal
 	other->set_key_column("name");
 	table->set_layout(other);
 	CHECK(table->find_row("Page") == 0);
+}
+
+TEST_CASE("[DataTable] find_row() after changes inside and outside the key column, and after an operation and its undo") {
+	SUBCASE("Changes inside and outside the key column") {
+		Ref<DataTable> table = make_units();
+		table->set_key_column("id");
+		table->add_row(Dictionary{ { "id", 2 }, { "name", "Second" }, { "hp", 5 } });
+		CHECK(table->find_row(2) == 1); // The first row of a repeated key.
+
+		// Other cells leave the keys as they are.
+		table->set_value(2, "hp", 9);
+		table->erase_cell(0, 2);
+		table->set_column_values(2, PackedInt64Array{ 1, 2, 3, 4 });
+		table->set_row(1, Dictionary{ { "id", 2 }, { "name", "Knight" } });
+		CHECK(table->find_row(1) == 0);
+		CHECK(table->find_row(2) == 1);
+		CHECK(table->get_value(3, "hp") == Variant(3));
+
+		// A repeated key that changes: the next row with it is the first one, and back.
+		table->set_cell(1, 0, 20);
+		CHECK(table->find_row(2) == 3);
+		CHECK(table->find_row(20) == 1);
+		table->set_cell(0, 0, 2);
+		CHECK(table->find_row(2) == 0);
+		CHECK(table->find_row(1) == -1);
+		table->erase_cell(0, 0);
+		CHECK(table->find_row(2) == 3);
+		table->set_cell(0, 0, 0); // An absent cell holds 0 inside, but is no key before.
+		CHECK(table->find_row(0) == 0);
+
+		// Moved, new and removed rows.
+		table->sort_rows(0, DataTable::SORT_ORDER_DESCENDING); // 20, 3, 2, 0
+		CHECK(table->find_row(20) == 0);
+		CHECK(table->find_row(0) == 3);
+		table->insert_row(0, Dictionary{ { "id", 3 } });
+		CHECK(table->find_row(3) == 0);
+		table->remove_rows(0);
+		CHECK(table->find_row(3) == 1);
+		table->set_column_values(0, PackedInt64Array{ 7, 8, 7, 9 });
+		CHECK(table->find_row(7) == 0);
+		CHECK(table->find_row(3) == -1);
+
+		// A new column before the key column moves it, another key column has other keys.
+		table->add_column("level", Variant::INT, 0);
+		table->set_cell(3, 0, 7);
+		CHECK(table->find_row(7) == 0);
+		table->get_layout()->set_block_signals(true);
+		table->get_layout()->set_key_column("level");
+		table->get_layout()->set_block_signals(false);
+		CHECK(table->find_row(7) == 3);
+	}
+
+	SUBCASE("An operation and its undo") {
+		Ref<DataTable> table = make_units();
+		table->set_key_column("id");
+		CHECK(table->find_row(3) == 2);
+
+		const Ref<DataOperation> keys = DataOperation::set_cells(PackedInt32Array{ 0, 2 }, PackedInt32Array{ 0, 0 }, Array{ 3, 1 });
+		CHECK(table->apply_operation(keys) == OK);
+		CHECK(table->find_row(3) == 0);
+		CHECK(table->find_row(1) == 2);
+		CHECK(table->revert_operation(keys) == OK);
+		CHECK(table->find_row(3) == 2);
+		CHECK(table->find_row(1) == 0);
+	}
+}
+
+TEST_CASE("[DataTable] find_row() tells number, text and untyped keys apart") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_columns(Dictionary{ { "number", Variant::INT }, { "text", Variant::STRING }, { "name", Variant::STRING_NAME }, { "any", Variant::NIL } });
+	const String umlaut = String::utf8("Gr\xc3\xb6\xc3\x9f");
+	table->add_row(Dictionary{ { "number", -1 }, { "text", "Ab" }, { "name", "Ab" }, { "any", 1 } });
+	table->add_row(Dictionary{ { "number", 0 }, { "text", "BA" }, { "name", "BA" }, { "any", 1.0 } }); // "Ab" and "BA" have the same hash.
+	table->add_row(Dictionary{ { "number", INT64_MAX }, { "text", "" }, { "name", umlaut }, { "any", "a" } });
+	table->add_row(Dictionary{ { "number", 7 }, { "text", umlaut }, { "name", "" }, { "any", StringName("a") } });
+	table->add_row(Dictionary{ { "number", 7 }, { "text", umlaut }, { "name", "A" } });
+	table->add_row(Dictionary{ { "text", String::chr(0xfeff) + "abc" } }); // The byte order mark is gone when the cell is read.
+
+	table->set_key_column("number");
+	CHECK(table->find_row(-1) == 0);
+	CHECK(table->find_row(0.0) == 1);
+	CHECK(table->find_row(0.5) == -1);
+	CHECK(table->find_row(INT64_MAX) == 2);
+	CHECK(table->find_row("7") == 3);
+
+	table->set_key_column("text");
+	CHECK(table->find_row("Ab") == 0);
+	CHECK(table->find_row(StringName("BA")) == 1);
+	CHECK(table->find_row("") == 2);
+	CHECK(table->find_row(umlaut) == 3);
+	CHECK(table->find_row("A") == -1);
+	CHECK(table->find_row("Abc") == -1);
+	CHECK(table->find_row("Gr") == -1);
+	CHECK(table->find_row("abc") == 5);
+
+	table->set_key_column("name");
+	CHECK(table->find_row("BA") == 1);
+	CHECK(table->find_row(StringName(umlaut)) == 2);
+	CHECK(table->find_row("") == 3);
+	CHECK(table->find_row("A") == 4);
+
+	table->set_key_column("any");
+	CHECK(table->find_row(1) == 0);
+	CHECK(table->find_row(1.0) == 1);
+	CHECK(table->find_row("a") == 2);
+	CHECK(table->find_row(StringName("a")) == 3);
+	CHECK(table->find_row("1") == -1);
+	CHECK(table->find_row(Variant()) == -1); // An absent cell is no key.
+}
+
+TEST_CASE("[DataTable] find_row() in a table that grows and shrinks, also with a repeated key and without a search in between") {
+	SUBCASE("One key in every row") {
+		Ref<DataTable> table;
+		table.instantiate();
+		table->add_columns(Dictionary{ { "id", Variant::INT }, { "kind", Variant::STRING } });
+		table->set_key_column("id");
+		CHECK(table->find_row(0) == -1); // No rows.
+		TypedArray<Dictionary> rows;
+		for (int i = 0; i < 5000; i++) {
+			rows.push_back(Dictionary{ { "id", i * 1024 }, { "kind", "same" } });
+		}
+		table->add_rows(rows);
+		int wrong = 0;
+		for (int i = 0; i < 5000; i++) {
+			wrong += table->find_row(i * 1024) == i && table->find_row(i * 1024 + 1) == -1 ? 0 : 1;
+		}
+		CHECK(wrong == 0);
+		table->set_key_column("kind");
+		CHECK(table->find_row("same") == 0);
+		CHECK(table->find_row("other") == -1);
+		table->set_key_column("id");
+		table->remove_rows(1, 4998);
+		CHECK(table->find_row(4999 * 1024) == 1);
+		CHECK(table->find_row(1024) == -1);
+		table->clear_rows();
+		CHECK(table->find_row(0) == -1);
+	}
+
+	SUBCASE("A key in two rows, one of them removed or new") {
+		Ref<DataTable> table = make_units();
+		table->set_key_column("name");
+		table->add_row(Dictionary{ { "name", "Archer" } });
+		CHECK(table->find_row("Archer") == 0);
+		table->remove_rows(0);
+		CHECK(table->find_row("Archer") == 2);
+		table->add_row(Dictionary{ { "name", "Archer" } });
+		CHECK(table->find_row("Archer") == 2);
+		CHECK(table->find_row("Mage") == 1);
+	}
+
+	SUBCASE("Many removals without a search in between") {
+		for (const bool text : { false, true }) {
+			Ref<DataTable> table;
+			table.instantiate();
+			table->add_column("id", text ? Variant::STRING : Variant::INT);
+			table->set_key_column("id");
+			const auto key = [&](int p_number) { return text ? Variant("k" + itos(p_number)) : Variant(p_number * 7); };
+			for (int i = 0; i < 100; i++) {
+				table->add_row(Dictionary{ { "id", key(i) } });
+			}
+			// Below, at and above the eight removals that keep the search table.
+			int first = 0;
+			int last = 99;
+			int wrong = 0;
+			for (const int count : { 7, 8, 9, 20 }) {
+				for (const bool front : { false, true }) {
+					CHECK(table->find_row(key(last)) == last - first);
+					for (int i = 0; i < count; i++) {
+						table->remove_rows(front ? 0 : table->get_row_count() - 1);
+					}
+					first += front ? count : 0;
+					last -= front ? 0 : count;
+					for (int i = 0; i < 100; i++) {
+						wrong += table->find_row(key(i)) == (i < first || i > last ? -1 : i - first) ? 0 : 1;
+					}
+				}
+			}
+			CHECK(wrong == 0);
+		}
+	}
+}
+
+TEST_CASE("[DataTable] find_row() finds the same row as a plain search after changes by chance") {
+	RandomPCG random(3243);
+	int wrong = 0;
+	for (int round = 0; round < 60; round++) {
+		const bool text = round % 3 == 2;
+		const int range = round % 2 ? 12 : 200; // Few keys repeat often.
+		Ref<DataTable> table;
+		table.instantiate();
+		table->add_column("key", text ? Variant::STRING : Variant::INT);
+		table->set_key_column("key");
+		const auto any_key = [&]() { return text ? Variant("k" + itos(random.rand() % range)) : Variant(int(random.rand() % range)); };
+		for (int i = 1; round % 3 == 0 && i <= 30; i++) {
+			table->add_row(Dictionary{ { "key", i } });
+		}
+		for (int i = 31; round % 6 == 0 && i <= 90; i++) { // A log: a new row, the oldest one goes.
+			table->add_row(Dictionary{ { "key", i } });
+			table->remove_rows(0);
+			wrong += table->find_row(i) == 29 && table->find_row(i - 29) == 0 && table->find_row(i - 30) == -1 ? 0 : 1;
+		}
+		for (int step = 0; step < 120; step++) {
+			const int rows = table->get_row_count();
+			const int row = rows > 0 ? random.rand() % rows : 0;
+			const int change = random.rand() % 13;
+			if (rows == 0 || change < 4) {
+				table->add_row(random.rand() % 10 ? Dictionary{ { "key", any_key() } } : Dictionary()); // Some without a key.
+			} else if (change < 6) {
+				table->remove_rows(row);
+			} else if (change == 6) {
+				table->remove_rows(row, 1 + random.rand() % MIN(rows - row, 5));
+			} else if (change == 7) {
+				table->set_cell(row, 0, any_key());
+			} else if (change == 8) {
+				table->erase_cell(row, 0);
+			} else if (change == 11) {
+				for (int i = random.rand() % 12; i >= 0 && table->get_row_count() > 0; i--) {
+					table->remove_rows(random.rand() % 2 ? 0 : table->get_row_count() - 1); // Many without a search.
+				}
+			} else if (change < 11) {
+				table->remove_rows(0, 1 + random.rand() % MIN(rows, 3)); // From the front.
+			} else {
+				table->insert_row(row, Dictionary{ { "key", any_key() } });
+			}
+			if (random.rand() % 3 == 0) {
+				continue; // Several changes without a search.
+			}
+			for (int i = 0; i < 4; i++) {
+				const Variant key = any_key();
+				const PackedInt32Array found = table->find_rows(0, key);
+				wrong += table->find_row(key) == (found.is_empty() ? -1 : found[0]) ? 0 : 1;
+			}
+		}
+	}
+	CHECK(wrong == 0);
+}
+
+TEST_CASE("[DataTable] find_row() with keys without a gap, at both ends") {
+	Ref<DataTable> table;
+	table.instantiate();
+	table->add_column("id", Variant::INT);
+	table->set_key_column("id");
+	for (const int64_t key : { INT64_MAX - 2, INT64_MAX - 1, INT64_MAX, INT64_MIN, int64_t(5) }) {
+		table->add_row(Dictionary{ { "id", key } });
+	}
+	CHECK(table->find_row(INT64_MAX) == 2);
+	CHECK(table->find_row(INT64_MIN) == 3);
+	CHECK(table->find_row(5) == 4);
+	CHECK(table->find_row(INT64_MAX - 3) == -1); // Below the first one.
+	CHECK(table->find_row(INT64_MIN + 1) == -1);
+	table->remove_rows(4);
+	table->remove_rows(0);
+	CHECK(table->find_row(INT64_MAX - 2) == -1);
+	CHECK(table->find_row(INT64_MAX) == 1);
+	CHECK(table->find_row(5) == -1);
+	table->clear_rows();
+	CHECK(table->find_row(INT64_MAX) == -1);
+	table->add_row(Dictionary{ { "id", 7 } });
+	CHECK(table->find_row(7) == 0);
 }
 
 TEST_CASE("[DataTable] Bad input of the column and row setters") {
