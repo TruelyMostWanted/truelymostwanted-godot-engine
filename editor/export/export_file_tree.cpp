@@ -50,6 +50,12 @@ void ExportFileTree::_notification(int p_what) {
 			EditorFileSystem::get_singleton()->connect("filesystem_changed", callable_mp(this, &ExportFileTree::_filesystem_changed));
 		} break;
 
+		case NOTIFICATION_VISIBILITY_CHANGED: {
+			if (outdated && is_visible_in_tree()) {
+				_fill();
+			}
+		} break;
+
 		case NOTIFICATION_THEME_CHANGED: {
 			files_filter->set_right_icon(get_editor_theme_icon(SNAME("Search")));
 			_update_height();
@@ -72,12 +78,14 @@ void ExportFileTree::edit(const Ref<EditorExportPreset> &p_preset, bool p_force)
 }
 
 void ExportFileTree::_filesystem_changed() {
+	outdated = true;
 	if (is_visible_in_tree()) {
 		_fill();
 	}
 }
 
 void ExportFileTree::_fill() {
+	outdated = false;
 	files->clear();
 	if (preset.is_null() || shown_mode == EditorExportPreset::EXPORT_ALL_RESOURCES) {
 		return;
