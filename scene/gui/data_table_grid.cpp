@@ -2867,6 +2867,7 @@ bool DataTableGrid::_press_at(const Ref<InputEventMouseButton> &p_button) {
 		}
 		return true;
 	}
+	const Ref<DataTable> pressed_table = table;
 	if (index != MouseButton::LEFT && is_row_selected(row)) {
 		if (cursor_row != row || cursor_column != column) {
 			cursor_row = row;
@@ -2875,6 +2876,9 @@ bool DataTableGrid::_press_at(const Ref<InputEventMouseButton> &p_button) {
 		}
 	} else {
 		_move_cursor(view_row, column, p_button->is_shift_pressed(), p_button->is_command_or_control_pressed());
+	}
+	if (table != pressed_table || row >= table->get_row_count() || column >= int(column_views.size())) {
+		return true; // A signal sent by the selection changed the table.
 	}
 	// A click on the box of a bool cell toggles it.
 	if (index == MouseButton::LEFT && editable && column_views[column].editable && table->get_column_type(column) == Variant::BOOL && theme_cache.checked.is_valid()) {
