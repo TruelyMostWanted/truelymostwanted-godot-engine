@@ -1115,6 +1115,45 @@ Error FileDataTable::_commit_group(const Variant &p_data) {
 	return OK;
 }
 
+// A value with no content in the shape of `p_like`: null, for a group of fields one null per field.
+static Variant _null_like(const Variant &p_like) {
+	if (p_like.get_type() != Variant::DICTIONARY) {
+		return Variant();
+	}
+	Dictionary group;
+	for (const KeyValue<Variant, Variant> &kv : Dictionary(p_like)) {
+		group[kv.key] = _null_like(kv.value);
+	}
+	return group;
+}
+
+// The first record of a TOON table (records with the same fields); empty when the container is none.
+static Dictionary _toon_table_record(const Variant &p_container) {
+	if (p_container.get_type() != Variant::ARRAY && p_container.get_type() != Variant::DICTIONARY) {
+		return Dictionary();
+	}
+	const Array records = p_container.get_type() == Variant::DICTIONARY ? Dictionary(p_container).values() : Array(p_container);
+	Dictionary first;
+	for (const Variant &element : records) {
+		if (element.get_type() != Variant::DICTIONARY) {
+			return Dictionary();
+		}
+		const Dictionary record = element;
+		if (first.is_empty()) {
+			first = record;
+		}
+		if (record.size() != first.size()) {
+			return Dictionary();
+		}
+		for (const KeyValue<Variant, Variant> &kv : record) {
+			if (!first.has(kv.key) || kv.value.get_type() == Variant::ARRAY) {
+				return Dictionary();
+			}
+		}
+	}
+	return first;
+}
+
 Error FileDataTable::_commit_rows(const Variant &p_data) {
 	if (!ini_group.is_empty()) {
 		return _commit_group(p_data);
@@ -1146,6 +1185,8 @@ Error FileDataTable::_commit_rows(const Variant &p_data) {
 	Array list;
 	Dictionary map;
 	const Array keys = keyed ? Dictionary(p_data).keys() : Array();
+	// The header of a TOON table wants a value for every field in every row, else the table becomes a list (#3191).
+	const Dictionary toon_record = format->get_format_name() == "TOON" ? _toon_table_record(_container_of(tree, path)) : Dictionary();
 	for (int row = 0; row < table->get_row_count(); row++) {
 		Dictionary record = keyed ? Dictionary(Dictionary(p_data)[keys[row]]) : Dictionary(Array(p_data)[row]);
 		if (csv && (row == 0 || record.is_empty())) {
@@ -1155,6 +1196,14 @@ Error FileDataTable::_commit_rows(const Variant &p_data) {
 			for (int column = 0; column < table->get_column_count(); column++) {
 				const String name = table->get_column_name(column);
 				line[name] = record.get(name, String());
+			}
+			record = line;
+		}
+		if (!toon_record.is_empty()) {
+			Dictionary line;
+			for (int column = keyed ? 1 : 0; column < table->get_column_count(); column++) {
+				const String name = table->get_column_name(column);
+				line[name] = record.has(name) ? record[name] : _null_like(toon_record.get(name, Variant()));
 			}
 			record = line;
 		}

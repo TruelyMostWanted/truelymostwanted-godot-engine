@@ -33,7 +33,9 @@
 #ifdef TOOLS_ENABLED
 
 #include "../editor/toon_editor_format.h"
+#include "../toon.h"
 
+#include "editor/data/file_data_table.h"
 #include "tests/test_macros.h"
 
 namespace TestTOONEditorFormat {
@@ -48,6 +50,22 @@ TEST_CASE("[TOONEditorFormat] An edit is put into its place, the other lines sta
 	const Dictionary set = EditorDataFormat::make_edit(EditorDataFormat::ACTION_SET_VALUE, PackedStringArray({ "items", "1", "price" }), String(), 90);
 	result = format->edit_text("# Shop\nitems[2|]{id|price}:\n    sword|120\n    bow|80\n", set);
 	CHECK(String(result->get_value()) == "# Shop\nitems[2|]{id|price}:\n    sword|120\n    bow|90\n");
+}
+
+TEST_CASE("[TOONEditorFormat] A new row of a table has a value for every field, and the table stays one") {
+	Ref<TOON> toon;
+	toon.instantiate();
+	toon->set_text("items[1]{a,b}:\n  1,2\n");
+	const Vector<FileDataTable::Location> locations = FileDataTable::find(toon);
+	REQUIRE(locations.size() == 1);
+	const Ref<FileDataTable> table = FileDataTable::create(toon, locations[0]);
+	REQUIRE(table.is_valid());
+	table->get_table()->add_row(Dictionary());
+	table->flush();
+	CHECK(toon->get_text() == "items[2]{a,b}:\n  1,2\n  null,null\n");
+	table->get_table()->set_cell(1, 0, 5);
+	table->flush();
+	CHECK(toon->get_text() == "items[2]{a,b}:\n  1,2\n  5,null\n");
 }
 
 } // namespace TestTOONEditorFormat
