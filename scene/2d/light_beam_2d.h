@@ -31,10 +31,12 @@
 #pragma once
 
 #include "scene/2d/node_2d.h"
+#include "scene/resources/curve.h"
+#include "scene/resources/gradient.h"
+#include "scene/resources/image_texture.h"
+#include "scene/resources/material.h"
 
 class Light2D;
-class ShaderMaterial;
-class Texture2D;
 
 // A visible beam of light along +X. It only draws: below a lamp, the lamp gives color, shape and shadow.
 class LightBeam2D : public Node2D {
@@ -56,7 +58,8 @@ class LightBeam2D : public Node2D {
 	};
 
 	static const char *const uniform_names[UNIFORM_MAX];
-	static inline Ref<ShaderMaterial> looks[2][2]; // Index: below a lamp, with dust. Only dust uses TIME, so clear air needs no new frame.
+	// Index: below a lamp, with dust, with ramps. Only dust uses TIME, so clear air needs no new frame.
+	static inline Ref<ShaderMaterial> looks[2][2][2];
 
 	float density = 0.3;
 	Ref<Texture2D> texture;
@@ -65,14 +68,32 @@ class LightBeam2D : public Node2D {
 	float start_width = 20.0;
 	Color color = Color(1, 1, 1, 1);
 	float length_falloff = 1.0;
+	Ref<Curve> length_falloff_curve;
+	Ref<Gradient> length_color_gradient;
 	float radial_falloff = 0.5;
+	Ref<Curve> radial_falloff_curve;
+	Ref<Gradient> radial_color_gradient;
 	float dust_amount = 0.0;
 	float dust_scale = 64.0;
 	Vector2 dust_velocity = Vector2(0, -4);
 
 	Light2D *light = nullptr; // Only in the canvas.
 
-	static RID _get_look(bool p_below_lamp, bool p_with_dust);
+	// The ramps hold the curves and gradients, one row along the beam and one from its middle to the side.
+	// Godot allows no picture as an instance uniform, so a beam with ramps has a material of its own.
+	Ref<ShaderMaterial> ramp_look;
+	Ref<ImageTexture> ramps;
+	bool ramps_dirty = true;
+	bool is_length_curve_shown = false; // What the Inspector knows.
+	bool is_radial_curve_shown = false;
+
+	static const Ref<ShaderMaterial> &_get_look(bool p_below_lamp, bool p_with_dust, bool p_with_ramps);
+	template <typename T>
+	void _set_ramp(Ref<T> &r_ramp, const Ref<T> &p_ramp);
+	void _ramp_changed();
+	bool _has_ramps() const;
+	void _update_ramps();
+	bool _is_canvas_linear() const;
 
 	Light2D *_find_light() const;
 	void _set_light(Light2D *p_light);
@@ -126,8 +147,20 @@ public:
 	void set_length_falloff(float p_falloff);
 	float get_length_falloff() const;
 
+	void set_length_falloff_curve(const Ref<Curve> &p_curve);
+	Ref<Curve> get_length_falloff_curve() const;
+
+	void set_length_color_gradient(const Ref<Gradient> &p_gradient);
+	Ref<Gradient> get_length_color_gradient() const;
+
 	void set_radial_falloff(float p_falloff);
 	float get_radial_falloff() const;
+
+	void set_radial_falloff_curve(const Ref<Curve> &p_curve);
+	Ref<Curve> get_radial_falloff_curve() const;
+
+	void set_radial_color_gradient(const Ref<Gradient> &p_gradient);
+	Ref<Gradient> get_radial_color_gradient() const;
 
 	void set_dust_amount(float p_amount);
 	float get_dust_amount() const;

@@ -33,7 +33,6 @@
 #include "core/io/image.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
-#include "scene/resources/image_texture.h"
 #include "servers/rendering/rendering_server.h"
 
 static constexpr int CONE_SIZE = 512; // Width and height of the picture.

@@ -33,8 +33,7 @@
 #include "core/os/mutex.h"
 #include "core/templates/hash_map.h"
 #include "scene/2d/light_2d.h"
-
-class ImageTexture;
+#include "scene/resources/image_texture.h"
 
 // A lamp that shines as a cone along +X. The cone is a picture, squeezed to range and angle by the matrix of the light.
 class SpotLight2D : public Light2D {

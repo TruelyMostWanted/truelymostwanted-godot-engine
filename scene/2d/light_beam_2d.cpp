@@ -30,18 +30,18 @@
 
 #include "light_beam_2d.h"
 
+#include "core/io/image.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
 #include "scene/2d/light_2d.h"
 #include "scene/2d/spot_light_2d.h"
 #include "scene/main/viewport.h"
-#include "scene/resources/material.h"
 #include "scene/resources/shader.h"
-#include "scene/resources/texture.h"
 #include "servers/rendering/rendering_server.h"
 
 static constexpr float MAX_ANGLE = 75.0f;
+static constexpr int RAMP_WIDTH = 512; // As in the shader.
 
 const char *const LightBeam2D::uniform_names[UNIFORM_MAX] = {
 	"density",
@@ -56,8 +56,17 @@ const char *const LightBeam2D::uniform_names[UNIFORM_MAX] = {
 	"dust_velocity",
 };
 
-RID LightBeam2D::_get_look(bool p_below_lamp, bool p_with_dust) {
-	Ref<ShaderMaterial> &look = looks[p_below_lamp][p_with_dust];
+// An empty curve or gradient counts as none.
+static bool _light_beam_2d_is_filled(const Ref<Curve> &p_curve) {
+	return p_curve.is_valid() && p_curve->get_point_count() > 0;
+}
+
+static bool _light_beam_2d_is_filled(const Ref<Gradient> &p_gradient) {
+	return p_gradient.is_valid() && p_gradient->get_point_count() > 0;
+}
+
+const Ref<ShaderMaterial> &LightBeam2D::_get_look(bool p_below_lamp, bool p_with_dust, bool p_with_ramps) {
+	Ref<ShaderMaterial> &look = looks[p_below_lamp][p_with_dust][p_with_ramps];
 	if (look.is_null()) {
 		String code = "shader_type canvas_item;\n";
 		if (p_below_lamp) {
@@ -65,6 +74,9 @@ RID LightBeam2D::_get_look(bool p_below_lamp, bool p_with_dust) {
 		}
 		if (p_with_dust) {
 			code += "#define USE_DUST\n";
+		}
+		if (p_with_ramps) {
+			code += "#define USE_RAMPS\n";
 		}
 		code += R"(
 // Premultiplied with an alpha of 0: the light is only added, and a transparent background stays transparent.
@@ -88,13 +100,43 @@ instance uniform float dust_scale = 64.0;
 instance uniform vec2 dust_velocity = vec2(0.0);
 #endif
 
+#ifdef USE_RAMPS
+uniform sampler2D ramps : filter_linear, repeat_disable;
+uniform bool use_length_curve = false;
+uniform bool use_radial_curve = false;
+#ifdef BELOW_LAMP
+uniform float spot_range = 300.0;
+uniform float spot_slope = 0.5; // How much half of the width grows per pixel.
+uniform vec2 spot_attenuation = vec2(1.0);
+#endif
+#else
+const bool use_length_curve = false;
+const bool use_radial_curve = false;
+#endif
+
 varying flat vec4 tint;
 varying vec2 point;
 varying vec2 world_point;
+varying flat float pixel_scale; // Pixels of the screen per pixel of the beam.
 #ifdef BELOW_LAMP
 varying flat vec2 lamp_position;
 varying flat float lamp_tolerance;
 #endif
+
+// Strength and color of the curves and gradients.
+vec3 get_ramps(float along, float side) {
+#ifdef USE_RAMPS
+	vec2 at = (clamp(vec2(along, side), 0.0, 1.0) * 511.0 + 0.5) / 512.0;
+	return textureLod(ramps, vec2(at.x, 0.25), 0.0).rgb * textureLod(ramps, vec2(at.y, 0.75), 0.0).rgb;
+#else
+	return vec3(1.0);
+#endif
+}
+
+// A hard side, smooth over one pixel of the screen.
+float get_edge(float half_width, float away, float slope) {
+	return clamp((half_width - away) * pixel_scale / sqrt(1.0 + slope * slope) + 0.5, 0.0, 1.0);
+}
 
 #ifdef USE_DUST
 float get_random(vec2 cell) {
@@ -131,6 +173,7 @@ void vertex() {
 	tint = COLOR;
 	point = VERTEX;
 	world_point = (MODEL_MATRIX * vec4(VERTEX, 0.0, 1.0)).xy;
+	pixel_scale = distance((CANVAS_MATRIX * MODEL_MATRIX)[1].xy, vec2(0.0));
 #ifdef BELOW_LAMP
 	lamp_position = (CANVAS_MATRIX * MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xy;
 	// Pixel snapping and physics interpolation move the beam, but not the lamp, by up to this much.
@@ -147,7 +190,22 @@ void fragment() {
 void light() {
 	LIGHT = vec4(0.0);
 	if (!LIGHT_IS_DIRECTIONAL && distance(LIGHT_POSITION.xy, lamp_position) < lamp_tolerance) {
-		vec3 from_lamp = max(LIGHT_COLOR.rgb * LIGHT_COLOR.a * LIGHT_ENERGY, vec3(0.0)); // Color, shape and pattern.
+		vec3 from_lamp = max(LIGHT_COLOR.rgb * LIGHT_ENERGY, vec3(0.0)); // Color, and the pattern of a PointLight2D.
+		float strength = LIGHT_COLOR.a; // The cone of a SpotLight2D.
+#ifdef USE_RAMPS
+		float along = clamp(point.x / spot_range, 0.0, 1.0);
+		float half_width = max(point.x * spot_slope, 0.0001);
+		float side = min(abs(point.y) / half_width, 1.0);
+		if (use_length_curve || use_radial_curve) {
+			// The cone holds both directions in one number, so it is calculated here without the one that is replaced.
+			// SpotLight2D paints its cone with the same formula.
+			strength = get_edge(half_width, abs(point.y), spot_slope);
+			strength *= use_length_curve ? 1.0 : pow(max(1.0 - along, 0.0001), spot_attenuation.x);
+			strength *= use_radial_curve ? 1.0 : pow(max(1.0 - side * side, 0.0001), spot_attenuation.y);
+		}
+		from_lamp *= get_ramps(along, side);
+#endif
+		from_lamp *= strength;
 		LIGHT = vec4(from_lamp * tint.rgb * tint.a * density * get_dust(world_point, TIME), 1.0);
 	}
 	SHADOW_MODULATE = vec4(0.0); // A colored shadow does not tint the beam.
@@ -159,9 +217,15 @@ void fragment() {
 	float side = point.y / half_width; // 0 in the middle, 1 and -1 at the sides.
 	float rest = clamp(1.0 - along, 0.0, 1.0);
 
-	float strength = 1.0 - smoothstep(0.98 - 0.95 * radial_falloff, 1.0, abs(side));
-	strength *= pow(max(rest, 0.0001), length_falloff) * clamp(rest * 10.0, 0.0, 1.0); // The end is always soft.
-	strength *= density * get_dust(world_point, TIME);
+	float strength = density * get_dust(world_point, TIME);
+	if (use_radial_curve) {
+		strength *= get_edge(half_width, abs(point.y), tan(radians(angle)));
+	} else {
+		strength *= 1.0 - smoothstep(0.98 - 0.95 * radial_falloff, 1.0, abs(side));
+	}
+	if (!use_length_curve) {
+		strength *= pow(max(rest, 0.0001), length_falloff) * clamp(rest * 10.0, 0.0, 1.0); // The end is always soft.
+	}
 
 	// The picture gets wider with the beam. It can be a part of a larger one.
 	vec2 half_pixel = min(TEXTURE_PIXEL_SIZE * 0.5, REGION_RECT.zw * 0.5);
@@ -169,7 +233,7 @@ void fragment() {
 	picture_uv = clamp(picture_uv, REGION_RECT.xy + half_pixel, REGION_RECT.xy + REGION_RECT.zw - half_pixel);
 	vec4 picture = texture(TEXTURE, picture_uv);
 
-	COLOR = vec4(tint.rgb * tint.a * picture.rgb * picture.a * strength, 0.0);
+	COLOR = vec4(tint.rgb * tint.a * picture.rgb * picture.a * get_ramps(along, abs(side)) * strength, 0.0);
 }
 #endif
 )";
@@ -179,13 +243,14 @@ void fragment() {
 		look.instantiate();
 		look->set_shader(shader);
 	}
-	return look->get_rid();
+	return look;
 }
 
 void LightBeam2D::finish_shaders() {
 	for (int i = 0; i < 2; i++) {
 		for (int j = 0; j < 2; j++) {
-			looks[i][j].unref();
+			looks[i][j][0].unref();
+			looks[i][j][1].unref();
 		}
 	}
 }
@@ -263,8 +328,7 @@ Variant LightBeam2D::_get_uniform(Uniform p_uniform) const {
 			return Light2D::limit_finite(start_width, 0.0);
 		case UNIFORM_COLOR: {
 			// The renderers convert a Color without asking for the color space of the canvas, so it is done here.
-			const bool is_linear = is_inside_tree() && get_viewport()->is_using_hdr_2d() && OS::get_singleton()->get_current_rendering_method() != "gl_compatibility";
-			const Color converted = is_linear ? color.srgb_to_linear() : color;
+			const Color converted = _is_canvas_linear() ? color.srgb_to_linear() : color;
 			return Vector4(converted.r, converted.g, converted.b, converted.a);
 		}
 		case UNIFORM_LENGTH_FALLOFF:
@@ -292,6 +356,81 @@ Variant LightBeam2D::get_uniform(const StringName &p_name) const {
 	return Variant();
 }
 
+bool LightBeam2D::_is_canvas_linear() const {
+	return is_inside_tree() && get_viewport()->is_using_hdr_2d() && OS::get_singleton()->get_current_rendering_method() != "gl_compatibility";
+}
+
+template <typename T>
+void LightBeam2D::_set_ramp(Ref<T> &r_ramp, const Ref<T> &p_ramp) {
+	if (r_ramp == p_ramp) {
+		return;
+	}
+	// Counted, because both directions can have the same curve or gradient.
+	const Callable changed = callable_mp(this, &LightBeam2D::_ramp_changed);
+	if (r_ramp.is_valid()) {
+		r_ramp->disconnect_changed(changed);
+	}
+	r_ramp = p_ramp;
+	if (r_ramp.is_valid()) {
+		r_ramp->connect_changed(changed, CONNECT_REFERENCE_COUNTED);
+	}
+	_ramp_changed();
+}
+
+void LightBeam2D::_ramp_changed() {
+	ramps_dirty = true;
+	queue_redraw();
+	const bool has_length_curve = _light_beam_2d_is_filled(length_falloff_curve);
+	const bool has_radial_curve = _light_beam_2d_is_filled(radial_falloff_curve);
+	if (has_length_curve != is_length_curve_shown || has_radial_curve != is_radial_curve_shown) {
+		is_length_curve_shown = has_length_curve;
+		is_radial_curve_shown = has_radial_curve;
+		notify_property_list_changed(); // A filled curve makes its number gray.
+	}
+}
+
+// The light of a PointLight2D has no direction, so nothing counts there.
+bool LightBeam2D::_has_ramps() const {
+	if (light && !Object::cast_to<SpotLight2D>(light)) {
+		return false;
+	}
+	return _light_beam_2d_is_filled(length_falloff_curve) || _light_beam_2d_is_filled(length_color_gradient) || _light_beam_2d_is_filled(radial_falloff_curve) || _light_beam_2d_is_filled(radial_color_gradient);
+}
+
+void LightBeam2D::_update_ramps() {
+	if (!ramps_dirty) {
+		return;
+	}
+	ramps_dirty = false;
+	const Ref<Curve> curves[2] = { length_falloff_curve, radial_falloff_curve };
+	const Ref<Gradient> gradients[2] = { length_color_gradient, radial_color_gradient };
+	const bool is_linear = _is_canvas_linear();
+
+	Ref<Image> image = Image::create_empty(RAMP_WIDTH, 2, false, Image::FORMAT_RGBAH); // A curve can go above 1.
+	for (int y = 0; y < 2; y++) {
+		for (int x = 0; x < RAMP_WIDTH; x++) {
+			const float at = float(x) / (RAMP_WIDTH - 1);
+			Color ramp = Color(1, 1, 1, 1);
+			if (_light_beam_2d_is_filled(gradients[y])) {
+				ramp = gradients[y]->get_color_at_offset(at);
+				if (is_linear) {
+					ramp = ramp.srgb_to_linear();
+				}
+			}
+			float strength = ramp.a;
+			if (_light_beam_2d_is_filled(curves[y])) {
+				strength *= Light2D::limit_finite(curves[y]->sample(at), 0.0);
+			}
+			image->set_pixel(x, y, Color(ramp.r * strength, ramp.g * strength, ramp.b * strength, 1.0));
+		}
+	}
+	if (ramps.is_null()) {
+		ramps = ImageTexture::create_from_image(image);
+	} else {
+		ramps->update(image);
+	}
+}
+
 void LightBeam2D::_draw_beam() {
 	if (!is_drawn()) {
 		return;
@@ -303,7 +442,26 @@ void LightBeam2D::_draw_beam() {
 	Color tint = Color(1, 1, 1, 1);
 	if (get_material().is_null()) {
 		const bool has_dust = Light2D::limit_finite(dust_amount, 0.0, 1.0) > 0.0f;
-		RS::get_singleton()->canvas_item_set_material(get_canvas_item(), _get_look(light != nullptr, has_dust));
+		const bool has_ramps = _has_ramps();
+		Ref<ShaderMaterial> look = _get_look(light != nullptr, has_dust, has_ramps);
+		if (has_ramps) {
+			_update_ramps();
+			if (ramp_look.is_null()) {
+				ramp_look.instantiate();
+			}
+			ramp_look->set_shader(look->get_shader());
+			ramp_look->set_shader_parameter("ramps", ramps);
+			ramp_look->set_shader_parameter("use_length_curve", _light_beam_2d_is_filled(length_falloff_curve));
+			ramp_look->set_shader_parameter("use_radial_curve", _light_beam_2d_is_filled(radial_falloff_curve));
+			const SpotLight2D *spot = Object::cast_to<SpotLight2D>(light);
+			if (spot) {
+				ramp_look->set_shader_parameter("spot_range", spot->get_drawn_range());
+				ramp_look->set_shader_parameter("spot_slope", Math::tan(Math::deg_to_rad(spot->get_drawn_angle())));
+				ramp_look->set_shader_parameter("spot_attenuation", spot->get_drawn_attenuation());
+			}
+			look = ramp_look;
+		}
+		RS::get_singleton()->canvas_item_set_material(get_canvas_item(), look->get_rid());
 		if (!light) {
 			tint = color; // An own shader gets it as a uniform.
 		}
@@ -339,6 +497,15 @@ void LightBeam2D::_notification(int p_what) {
 
 void LightBeam2D::_validate_property(PropertyInfo &p_property) const {
 	if (!light) {
+		// An own material does not get the curves, so the numbers count there.
+		const bool is_replaced = (p_property.name == "length_falloff" && _light_beam_2d_is_filled(length_falloff_curve)) || (p_property.name == "radial_falloff" && _light_beam_2d_is_filled(radial_falloff_curve));
+		if (is_replaced && get_material().is_null()) {
+			p_property.usage |= PROPERTY_USAGE_READ_ONLY;
+		}
+		return;
+	}
+	if (!Object::cast_to<SpotLight2D>(light) && (p_property.name.ends_with("_curve") || p_property.name.ends_with("_gradient"))) {
+		p_property.usage = PROPERTY_USAGE_NO_EDITOR;
 		return;
 	}
 	// The lamp gives all of this. The values are kept for a beam that stands alone again.
@@ -483,6 +650,38 @@ Vector2 LightBeam2D::get_dust_velocity() const {
 	return dust_velocity;
 }
 
+void LightBeam2D::set_length_falloff_curve(const Ref<Curve> &p_curve) {
+	_set_ramp(length_falloff_curve, p_curve);
+}
+
+Ref<Curve> LightBeam2D::get_length_falloff_curve() const {
+	return length_falloff_curve;
+}
+
+void LightBeam2D::set_length_color_gradient(const Ref<Gradient> &p_gradient) {
+	_set_ramp(length_color_gradient, p_gradient);
+}
+
+Ref<Gradient> LightBeam2D::get_length_color_gradient() const {
+	return length_color_gradient;
+}
+
+void LightBeam2D::set_radial_falloff_curve(const Ref<Curve> &p_curve) {
+	_set_ramp(radial_falloff_curve, p_curve);
+}
+
+Ref<Curve> LightBeam2D::get_radial_falloff_curve() const {
+	return radial_falloff_curve;
+}
+
+void LightBeam2D::set_radial_color_gradient(const Ref<Gradient> &p_gradient) {
+	_set_ramp(radial_color_gradient, p_gradient);
+}
+
+Ref<Gradient> LightBeam2D::get_radial_color_gradient() const {
+	return radial_color_gradient;
+}
+
 void LightBeam2D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_density", "density"), &LightBeam2D::set_density);
 	ClassDB::bind_method(D_METHOD("get_density"), &LightBeam2D::get_density);
@@ -506,6 +705,14 @@ void LightBeam2D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_dust_velocity"), &LightBeam2D::get_dust_velocity);
 	ClassDB::bind_method(D_METHOD("set_texture", "texture"), &LightBeam2D::set_texture);
 	ClassDB::bind_method(D_METHOD("get_texture"), &LightBeam2D::get_texture);
+	ClassDB::bind_method(D_METHOD("set_length_falloff_curve", "curve"), &LightBeam2D::set_length_falloff_curve);
+	ClassDB::bind_method(D_METHOD("get_length_falloff_curve"), &LightBeam2D::get_length_falloff_curve);
+	ClassDB::bind_method(D_METHOD("set_length_color_gradient", "gradient"), &LightBeam2D::set_length_color_gradient);
+	ClassDB::bind_method(D_METHOD("get_length_color_gradient"), &LightBeam2D::get_length_color_gradient);
+	ClassDB::bind_method(D_METHOD("set_radial_falloff_curve", "curve"), &LightBeam2D::set_radial_falloff_curve);
+	ClassDB::bind_method(D_METHOD("get_radial_falloff_curve"), &LightBeam2D::get_radial_falloff_curve);
+	ClassDB::bind_method(D_METHOD("set_radial_color_gradient", "gradient"), &LightBeam2D::set_radial_color_gradient);
+	ClassDB::bind_method(D_METHOD("get_radial_color_gradient"), &LightBeam2D::get_radial_color_gradient);
 
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "density", PROPERTY_HINT_RANGE, "0,1,0.01,or_greater"), "set_density", "get_density");
 	ADD_GROUP("Shape", "");
@@ -516,7 +723,11 @@ void LightBeam2D::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::COLOR, "color"), "set_color", "get_color");
 	ADD_GROUP("Falloff", "");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "length_falloff", PROPERTY_HINT_RANGE, "0,8,0.01"), "set_length_falloff", "get_length_falloff");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "length_falloff_curve", PROPERTY_HINT_RESOURCE_TYPE, Curve::get_class_static()), "set_length_falloff_curve", "get_length_falloff_curve");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "length_color_gradient", PROPERTY_HINT_RESOURCE_TYPE, Gradient::get_class_static()), "set_length_color_gradient", "get_length_color_gradient");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "radial_falloff", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_radial_falloff", "get_radial_falloff");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "radial_falloff_curve", PROPERTY_HINT_RESOURCE_TYPE, Curve::get_class_static()), "set_radial_falloff_curve", "get_radial_falloff_curve");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "radial_color_gradient", PROPERTY_HINT_RESOURCE_TYPE, Gradient::get_class_static()), "set_radial_color_gradient", "get_radial_color_gradient");
 	ADD_GROUP("Dust", "");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "dust_amount", PROPERTY_HINT_RANGE, "0,1,0.01"), "set_dust_amount", "get_dust_amount");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "dust_scale", PROPERTY_HINT_RANGE, "1,1000,1,or_greater,hide_control,suffix:px"), "set_dust_scale", "get_dust_scale");

@@ -65,13 +65,29 @@
 			The length of the beam in pixels, measured along its middle. [code]0[/code] is no beam. Only used if the beam stands alone.
 			A negative value is drawn as [code]0[/code].
 		</member>
+		<member name="length_color_gradient" type="Gradient" setter="set_length_color_gradient" getter="get_length_color_gradient">
+			The color on the way from the start of the beam (left) to its end (right). It is multiplied with [member color], or below a [SpotLight2D] with the color of the lamp: white keeps it, black is no light. Its alpha makes the beam weaker. Only the beam changes, the floor keeps the color of the lamp.
+			Not used below a [PointLight2D], whose light has no direction, and not handed to a [member CanvasItem.material] of your own. A gradient without points counts as [code]null[/code].
+		</member>
 		<member name="length_falloff" type="float" setter="set_length_falloff" getter="get_length_falloff" default="1.0">
-			How fast the beam gets weaker from its start to its end, from [code]0[/code] to [code]8[/code]. A higher value is faster. Only used if the beam stands alone.
+			How fast the beam gets weaker from its start to its end, from [code]0[/code] to [code]8[/code]. A higher value is faster. Only used if the beam stands alone and has no [member length_falloff_curve].
 			A value outside this range is limited while drawing.
 		</member>
+		<member name="length_falloff_curve" type="Curve" setter="set_length_falloff_curve" getter="get_length_falloff_curve">
+			The strength on the way from the start of the beam ([code]0[/code]) to its end ([code]1[/code]). It takes the place of [member length_falloff], and below a [SpotLight2D] of its [member SpotLight2D.spot_attenuation], only in the beam. [code]1[/code] is full strength, a higher value is brighter. If the curve does not end at [code]0[/code], the beam ends with an edge.
+			Not used below a [PointLight2D], whose light has no direction, and not handed to a [member CanvasItem.material] of your own. A value below [code]0[/code] counts as [code]0[/code]. A curve without points counts as [code]null[/code].
+		</member>
+		<member name="radial_color_gradient" type="Gradient" setter="set_radial_color_gradient" getter="get_radial_color_gradient">
+			The color from the middle of the beam (left) to both sides (right). It is multiplied with the same color as [member length_color_gradient], and with that gradient. Its alpha makes the beam weaker.
+			Not used below a [PointLight2D], whose light has no direction, and not handed to a [member CanvasItem.material] of your own. A gradient without points counts as [code]null[/code].
+		</member>
 		<member name="radial_falloff" type="float" setter="set_radial_falloff" getter="get_radial_falloff" default="0.5">
-			How soft the sides of the beam are: [code]0[/code] is a hard edge, [code]1[/code] the softest. Only used if the beam stands alone.
+			How soft the sides of the beam are: [code]0[/code] is a hard edge, [code]1[/code] the softest. Only used if the beam stands alone and has no [member radial_falloff_curve].
 			A value outside this range is limited while drawing.
+		</member>
+		<member name="radial_falloff_curve" type="Curve" setter="set_radial_falloff_curve" getter="get_radial_falloff_curve">
+			The strength from the middle of the beam ([code]0[/code]) to its side ([code]1[/code]), the same to both sides. It takes the place of [member radial_falloff], and below a [SpotLight2D] of its [member SpotLight2D.spot_angle_attenuation], only in the beam. If the curve does not end at [code]0[/code], the beam has a hard side.
+			Not used below a [PointLight2D], whose light has no direction, and not handed to a [member CanvasItem.material] of your own. A value below [code]0[/code] counts as [code]0[/code]. A curve without points counts as [code]null[/code].
 		</member>
 		<member name="start_width" type="float" setter="set_start_width" getter="get_start_width" default="20.0">
 			The whole width of the beam in pixels where it starts. With an [member angle], the beam gets wider from there. Only used if the beam stands alone.
