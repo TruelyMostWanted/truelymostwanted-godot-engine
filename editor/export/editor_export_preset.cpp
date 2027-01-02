@@ -37,6 +37,7 @@
 #include "core/os/os.h"
 #include "editor/export/editor_export.h"
 #include "editor/settings/editor_settings.h"
+#include "scene/property_utils.h"
 
 bool EditorExportPreset::_set(const StringName &p_name, const Variant &p_value) {
 	values[p_name] = p_value;
@@ -167,7 +168,7 @@ String EditorExportPreset::_get_property_warning(const StringName &p_name) const
 
 void EditorExportPreset::_get_property_list(List<PropertyInfo> *p_list) const {
 	for (const KeyValue<StringName, PropertyInfo> &E : properties) {
-		if (!value_overrides.has(E.key)) {
+		if (!value_overrides.has(E.key) && !(only_not_default_options && is_option_default(E.key))) {
 			bool property_visible = platform->get_export_option_visibility(this, E.key);
 			if (!property_visible) {
 				continue;
@@ -192,6 +193,19 @@ void EditorExportPreset::_get_property_list(List<PropertyInfo> *p_list) const {
 			}
 		}
 	}
+}
+
+bool EditorExportPreset::_property_can_revert(const StringName &p_name) const {
+	return default_values.has(p_name);
+}
+
+bool EditorExportPreset::_property_get_revert(const StringName &p_name, Variant &r_property) const {
+	const Variant *default_value = default_values.getptr(p_name);
+	if (!default_value) {
+		return false;
+	}
+	r_property = *default_value;
+	return true;
 }
 
 Ref<EditorExportPlatform> EditorExportPreset::get_platform() const {
@@ -344,6 +358,38 @@ void EditorExportPreset::set_options_search_active(bool p_active) {
 
 	options_search_active = p_active;
 	notify_property_list_changed();
+}
+
+void EditorExportPreset::set_only_not_default_options(bool p_only) {
+	if (only_not_default_options != p_only) {
+		only_not_default_options = p_only;
+		notify_property_list_changed();
+	}
+}
+
+bool EditorExportPreset::is_option_default(const StringName &p_name) const {
+	const Variant *value = values.getptr(p_name);
+	const Variant *default_value = default_values.getptr(p_name);
+	return !value || !default_value || !PropertyUtils::is_property_value_different(this, *value, *default_value);
+}
+
+Vector<StringName> EditorExportPreset::get_not_default_options() {
+	const bool was_search_active = options_search_active;
+	const bool was_only_not_default = only_not_default_options;
+	options_search_active = true;
+	only_not_default_options = true;
+	List<PropertyInfo> list;
+	_get_property_list(&list);
+	options_search_active = was_search_active;
+	only_not_default_options = was_only_not_default;
+
+	Vector<StringName> names;
+	for (const PropertyInfo &property : list) {
+		if (property.usage & PROPERTY_USAGE_EDITOR) {
+			names.push_back(property.name);
+		}
+	}
+	return names;
 }
 
 void EditorExportPreset::set_dedicated_server(bool p_enable) {

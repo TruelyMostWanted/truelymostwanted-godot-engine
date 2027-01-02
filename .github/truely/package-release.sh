@@ -14,9 +14,11 @@
 #
 # Desktop editor zips hold one folder with the editor and ._sc_ (self-contained mode).
 # The .tpz files hold templates/ with version.txt and the official template file names, the same set
-# as a Godot release; the .NET pack has no Web templates (the Web export has no C#).
+# as a Godot release; the .NET pack has the same Web templates for projects without C#, and
+# web_nothreads_dotnet_release.zip for those with C#.
 # PARTIAL=1: macOS and iOS builds that are missing are left out (Apple runner capacity, #334;
 # published later by truely_release_update.yml).
+# NO_DOTNET_WEB=1: a commit from before #3234 (no truely/csharp-web), its .NET pack has no Web templates.
 set -euo pipefail
 
 A="$(cd "$1" && pwd)"
@@ -127,14 +129,18 @@ for m in "" ".mono"; do
 			cp "$(bin "godot.linuxbsd.template_$target.$arch$m")" "$t/linux_$target.$arch"
 			chmod +x "$t/linux_$target.$arch"
 		done
-		# Web: no .NET builds, so only the standard pack has them.
-		if [ -z "$m" ]; then
+		# Web: the .NET editor exports a project without C# with the same templates.
+		if [ -z "$m" ] || [ -z "${NO_DOTNET_WEB:-}" ]; then
 			cp "$(bin "godot.web.template_$target.wasm32.zip")" "$t/web_$target.zip"
 			cp "$(bin "godot.web.template_$target.wasm32.nothreads.zip")" "$t/web_nothreads_$target.zip"
 			cp "$(bin "godot.web.template_$target.wasm32.dlink.zip")" "$t/web_dlink_$target.zip"
 			cp "$(bin "godot.web.template_$target.wasm32.nothreads.dlink.zip")" "$t/web_dlink_nothreads_$target.zip"
 		fi
 	done
+	# The web parts of the engine for C# games (#3234), they serve a debug export too.
+	if [ -n "$m" ] && [ -z "${NO_DOTNET_WEB:-}" ]; then
+		cp "$(bin "godot.web.template_release.wasm32.nothreads.mono.zip")" "$t/web_nothreads_dotnet_release.zip"
+	fi
 
 	# Android: APKs and the Gradle build source, already named like Godot's by the Gradle job.
 	android="android-standard"

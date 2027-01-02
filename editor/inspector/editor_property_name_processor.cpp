@@ -339,6 +339,7 @@ EditorPropertyNameProcessor::EditorPropertyNameProcessor() {
 	capitalize_string_remaps["xz"] = "XZ";
 	capitalize_string_remaps["yaml"] = "YAML";
 	capitalize_string_remaps["yz"] = "YZ";
+	capitalize_string_remaps["zip"] = "ZIP"; // Truely: the option `html/zip_file` (#3234).
 
 	// Articles, conjunctions, prepositions.
 	// The following initialization is parsed in https://github.com/godotengine/godot-editor-l10n/blob/main/scripts/common.py

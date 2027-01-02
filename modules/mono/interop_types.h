@@ -36,178 +36,182 @@
 extern "C" {
 #endif
 
-// This is taken from the old GDNative, which was removed.
-
-#define GODOT_VARIANT_SIZE (sizeof(real_t) * 4 + sizeof(int64_t))
+// The values that the engine and C# hand to each other, with the same members as
+// in glue/GodotSharp/GodotSharp/Core/NativeInterop/InteropStructs.cs and the math structs of C#.
+//
+// The members are only there for the calling convention, never read them: WebAssembly passes
+// a struct with a single member as that member and every other struct by its address.
+// So the number of members has to be the same on both sides. This counts for unions too:
+// Array and Dictionary have a second member in C#, so they have one here.
+// 64-bit members after or before smaller ones need `alignas(8)`: 32-bit Linux and Android on x86
+// would align them to 4 bytes.
+// The sizes are checked in glue/runtime_interop.cpp, with C++ in the build and with C# at the start.
+//
+// Origin: the layout goes back to https://github.com/godotengine/godot/pull/123842 by NoctemCat.
 
 typedef struct {
-	uint8_t _dont_touch_that[GODOT_VARIANT_SIZE];
+	int32_t type;
+	alignas(8) union {
+		struct {
+			uint64_t id;
+			void *object;
+		} object;
+		real_t components[4];
+		void *pointer;
+	} data;
 } godot_variant;
 
-#define GODOT_ARRAY_SIZE sizeof(void *)
-
 typedef struct {
-	uint8_t _dont_touch_that[GODOT_ARRAY_SIZE];
+	union {
+		uint8_t address_helper;
+		void *data;
+	};
 } godot_array;
 
-#define GODOT_DICTIONARY_SIZE sizeof(void *)
-
 typedef struct {
-	uint8_t _dont_touch_that[GODOT_DICTIONARY_SIZE];
+	union {
+		uint8_t address_helper;
+		void *data;
+	};
 } godot_dictionary;
 
-#define GODOT_STRING_SIZE sizeof(void *)
-
 typedef struct {
-	uint8_t _dont_touch_that[GODOT_STRING_SIZE];
+	void *data;
 } godot_string;
 
-#define GODOT_STRING_NAME_SIZE sizeof(void *)
-
 typedef struct {
-	uint8_t _dont_touch_that[GODOT_STRING_NAME_SIZE];
+	void *data;
 } godot_string_name;
 
-#define GODOT_PACKED_ARRAY_SIZE (2 * sizeof(void *))
-
 typedef struct {
-	uint8_t _dont_touch_that[GODOT_PACKED_ARRAY_SIZE];
-} godot_packed_array;
-
-#define GODOT_VECTOR2_SIZE (sizeof(real_t) * 2)
-
-typedef struct {
-	uint8_t _dont_touch_that[GODOT_VECTOR2_SIZE];
-} godot_vector2;
-
-#define GODOT_VECTOR2I_SIZE (sizeof(int32_t) * 2)
-
-typedef struct {
-	uint8_t _dont_touch_that[GODOT_VECTOR2I_SIZE];
-} godot_vector2i;
-
-#define GODOT_RECT2_SIZE (sizeof(real_t) * 4)
-
-typedef struct godot_rect2 {
-	uint8_t _dont_touch_that[GODOT_RECT2_SIZE];
-} godot_rect2;
-
-#define GODOT_RECT2I_SIZE (sizeof(int32_t) * 4)
-
-typedef struct godot_rect2i {
-	uint8_t _dont_touch_that[GODOT_RECT2I_SIZE];
-} godot_rect2i;
-
-#define GODOT_VECTOR3_SIZE (sizeof(real_t) * 3)
-
-typedef struct {
-	uint8_t _dont_touch_that[GODOT_VECTOR3_SIZE];
-} godot_vector3;
-
-#define GODOT_VECTOR3I_SIZE (sizeof(int32_t) * 3)
-
-typedef struct {
-	uint8_t _dont_touch_that[GODOT_VECTOR3I_SIZE];
-} godot_vector3i;
-
-#define GODOT_TRANSFORM2D_SIZE (sizeof(real_t) * 6)
-
-typedef struct {
-	uint8_t _dont_touch_that[GODOT_TRANSFORM2D_SIZE];
-} godot_transform2d;
-
-#define GODOT_VECTOR4_SIZE (sizeof(real_t) * 4)
-
-typedef struct {
-	uint8_t _dont_touch_that[GODOT_VECTOR4_SIZE];
-} godot_vector4;
-
-#define GODOT_VECTOR4I_SIZE (sizeof(int32_t) * 4)
-
-typedef struct {
-	uint8_t _dont_touch_that[GODOT_VECTOR4I_SIZE];
-} godot_vector4i;
-
-#define GODOT_PLANE_SIZE (sizeof(real_t) * 4)
-
-typedef struct {
-	uint8_t _dont_touch_that[GODOT_PLANE_SIZE];
-} godot_plane;
-
-#define GODOT_QUATERNION_SIZE (sizeof(real_t) * 4)
-
-typedef struct {
-	uint8_t _dont_touch_that[GODOT_QUATERNION_SIZE];
-} godot_quaternion;
-
-#define GODOT_AABB_SIZE (sizeof(real_t) * 6)
-
-typedef struct {
-	uint8_t _dont_touch_that[GODOT_AABB_SIZE];
-} godot_aabb;
-
-#define GODOT_BASIS_SIZE (sizeof(real_t) * 9)
-
-typedef struct {
-	uint8_t _dont_touch_that[GODOT_BASIS_SIZE];
-} godot_basis;
-
-#define GODOT_TRANSFORM3D_SIZE (sizeof(real_t) * 12)
-
-typedef struct {
-	uint8_t _dont_touch_that[GODOT_TRANSFORM3D_SIZE];
-} godot_transform3d;
-
-#define GODOT_PROJECTION_SIZE (sizeof(real_t) * 4 * 4)
-
-typedef struct {
-	uint8_t _dont_touch_that[GODOT_PROJECTION_SIZE];
-} godot_projection;
-
-// Colors should always use 32-bit floats, so don't use real_t here.
-#define GODOT_COLOR_SIZE (sizeof(float) * 4)
-
-typedef struct {
-	uint8_t _dont_touch_that[GODOT_COLOR_SIZE];
-} godot_color;
-
-#define GODOT_TIME_SPAN_SIZE sizeof(int64_t)
-
-typedef struct {
-	uint8_t _dont_touch_that[GODOT_TIME_SPAN_SIZE];
-} godot_time_span;
-
-#define GODOT_DATE_TIME_SIZE (sizeof(int64_t) * 2)
-
-typedef struct {
-	uint8_t _dont_touch_that[GODOT_DATE_TIME_SIZE];
-} godot_date_time;
-
-#define GODOT_NODE_PATH_SIZE sizeof(void *)
-
-typedef struct {
-	uint8_t _dont_touch_that[GODOT_NODE_PATH_SIZE];
+	void *data;
 } godot_node_path;
 
-#define GODOT_RID_SIZE sizeof(uint64_t)
-
 typedef struct {
-	uint8_t _dont_touch_that[GODOT_RID_SIZE];
+	uint64_t id;
 } godot_rid;
 
-// Alignment hardcoded in `core/variant/callable.h`.
-#define GODOT_CALLABLE_SIZE (16)
+typedef struct {
+	void *write_proxy;
+	void *data;
+} godot_packed_array;
 
 typedef struct {
-	uint8_t _dont_touch_that[GODOT_CALLABLE_SIZE];
+	godot_string_name method;
+	alignas(8) union {
+		uint64_t object_id;
+		void *custom;
+	} target;
 } godot_callable;
 
-// Alignment hardcoded in `core/variant/callable.h`.
-#define GODOT_SIGNAL_SIZE (16)
+typedef struct {
+	godot_string_name name;
+	alignas(8) uint64_t object_id;
+} godot_signal;
 
 typedef struct {
-	uint8_t _dont_touch_that[GODOT_SIGNAL_SIZE];
-} godot_signal;
+	int64_t total_microseconds;
+} godot_time_span;
+
+typedef struct {
+	alignas(8) int64_t unix_microseconds;
+	uint8_t is_set;
+} godot_date_time;
+
+typedef struct {
+	real_t x;
+	real_t y;
+} godot_vector2;
+
+typedef struct {
+	int32_t x;
+	int32_t y;
+} godot_vector2i;
+
+typedef struct {
+	godot_vector2 position;
+	godot_vector2 size;
+} godot_rect2;
+
+typedef struct {
+	godot_vector2i position;
+	godot_vector2i size;
+} godot_rect2i;
+
+typedef struct {
+	real_t x;
+	real_t y;
+	real_t z;
+} godot_vector3;
+
+typedef struct {
+	int32_t x;
+	int32_t y;
+	int32_t z;
+} godot_vector3i;
+
+typedef struct {
+	godot_vector2 x;
+	godot_vector2 y;
+	godot_vector2 origin;
+} godot_transform2d;
+
+typedef struct {
+	real_t x;
+	real_t y;
+	real_t z;
+	real_t w;
+} godot_vector4;
+
+typedef struct {
+	int32_t x;
+	int32_t y;
+	int32_t z;
+	int32_t w;
+} godot_vector4i;
+
+typedef struct {
+	godot_vector3 normal;
+	real_t d;
+} godot_plane;
+
+typedef struct {
+	real_t x;
+	real_t y;
+	real_t z;
+	real_t w;
+} godot_quaternion;
+
+typedef struct {
+	godot_vector3 position;
+	godot_vector3 size;
+} godot_aabb;
+
+typedef struct {
+	godot_vector3 row0;
+	godot_vector3 row1;
+	godot_vector3 row2;
+} godot_basis;
+
+typedef struct {
+	godot_basis basis;
+	godot_vector3 origin;
+} godot_transform3d;
+
+typedef struct {
+	godot_vector4 x;
+	godot_vector4 y;
+	godot_vector4 z;
+	godot_vector4 w;
+} godot_projection;
+
+// Colors always use 32-bit floats, never real_t.
+typedef struct {
+	float r;
+	float g;
+	float b;
+	float a;
+} godot_color;
 
 #ifdef __cplusplus
 }

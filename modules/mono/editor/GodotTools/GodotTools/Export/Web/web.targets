@@ -1,0 +1,16 @@
+<Project>
+  <!-- What a game needs to be compiled for the web. The editor and truely/csharp-web hand
+       this file to .NET, so the project file of the game stays as it is. -->
+  <PropertyGroup>
+    <TargetFramework>net12.0</TargetFramework>
+    <PublishAot>true</PublishAot>
+    <NativeLib>Static</NativeLib>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <InvariantTimezone>true</InvariantTimezone>
+  </PropertyGroup>
+  <!-- Without these two the compiler would leave out classes that only the scenes name. -->
+  <ItemGroup>
+    <TrimmerRootAssembly Include="GodotSharp" />
+    <TrimmerRootAssembly Include="$(TargetName)" />
+  </ItemGroup>
+</Project>

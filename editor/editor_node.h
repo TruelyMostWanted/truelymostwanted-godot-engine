@@ -1023,6 +1023,7 @@ public:
 	void save_default_environment();
 
 	void open_export_template_manager();
+	void install_export_templates_from_file(const String &p_file); // Truely (#3234).
 
 	void reload_scene(const String &p_path);
 

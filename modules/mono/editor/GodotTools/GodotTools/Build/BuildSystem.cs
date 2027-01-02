@@ -281,13 +281,15 @@ namespace GodotTools.Build
                 arguments.Add("-noconlog");
         }
 
-        private static void AddLoggerArgument(BuildInfo buildInfo, Collection<string> arguments)
+        private static void AddLoggerArgument(BuildInfo buildInfo, Collection<string> arguments) =>
+            arguments.Add(GetLoggerArgument(buildInfo));
+
+        public static string GetLoggerArgument(BuildInfo buildInfo)
         {
             string buildLoggerPath = Path.Combine(Internals.GodotSharpDirs.DataEditorToolsDir,
                 "GodotTools.BuildLogger.dll");
 
-            arguments.Add(
-                $"-l:{typeof(GodotBuildLogger).FullName},{buildLoggerPath};{buildInfo.LogsDirPath}");
+            return $"-l:{typeof(GodotBuildLogger).FullName},{buildLoggerPath};{buildInfo.LogsDirPath}";
         }
 
         private static void AddBinaryLogArgument(BuildInfo buildInfo, Collection<string> arguments,

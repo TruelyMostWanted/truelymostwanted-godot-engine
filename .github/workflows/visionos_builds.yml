@@ -8,7 +8,7 @@ on:
         type: string
         default: ""
 
-run-name: "Truely0.4.0-visionOS (${{ inputs.name || github.ref_name }})" # truely/PIPELINE-CONVENTIONS.md, section 6
+run-name: "Truely0.5.0-visionOS (${{ inputs.name || github.ref_name }})" # truely/PIPELINE-CONVENTIONS.md, section 6
 
 # Global Settings
 env:

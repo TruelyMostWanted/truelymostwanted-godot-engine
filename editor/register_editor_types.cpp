@@ -64,6 +64,7 @@
 #include "editor/export/editor_export_platform_extension.h"
 #include "editor/export/editor_export_platform_pc.h"
 #include "editor/export/editor_export_plugin.h"
+#include "editor/export/export_template_source_dialog.h"
 #include "editor/export/pck_export_plugin.h"
 #include "editor/export/pck_package_dock.h"
 #include "editor/export/pck_package_exporter.h"
@@ -264,6 +265,7 @@ void register_editor_types() {
 	GDREGISTER_INTERNAL_CLASS(DataSerializeSettingsPopup);
 	GDREGISTER_INTERNAL_CLASS(DataSerializeLayoutDialog);
 	GDREGISTER_INTERNAL_CLASS(DataDeserializeFromDialog);
+	GDREGISTER_INTERNAL_CLASS(ExportTemplateSourceDialog); // Fork: it connects its buttons in the constructor (#3299).
 	GDREGISTER_INTERNAL_CLASS(CheatCodesSettingsEditor); // Fork: the Project Settings tab "Cheat Codes" (#647).
 	GDREGISTER_INTERNAL_CLASS(LocalizationSettingsEditor); // Fork: the Project Settings tab "Localization" (#756).
 	GDREGISTER_INTERNAL_CLASS(ColorTokensEditor); // Fork: the Project Settings tab "Colors" (#938).

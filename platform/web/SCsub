@@ -1,6 +1,8 @@
 #!/usr/bin/env python
 from misc.utility.scons_hints import *
 
+from emscripten_helpers import create_dotnet_template
+
 from methods import print_error
 
 Import("env")
@@ -67,6 +69,9 @@ if env["javascript_eval"]:
 if env["target"] == "editor":
     sys_env.AddJSLibraries(["js/libs/library_godot_editor_debugger.js"])
 
+if env["module_mono_enabled"]:
+    sys_env.AddJSLibraries(["js/libs/library_godot_dotnet.js"])
+
 for lib in sys_env["JS_LIBS"]:
     sys_env.Append(LINKFLAGS=["--js-library", lib.abspath])
 for js in sys_env["JS_PRE"]:
@@ -113,15 +118,21 @@ if env["dlink_enabled"]:
     # The side library, containing all Godot code.
     wasm = env.add_program("#bin/godot.side${PROGSUFFIX}.wasm", web_files)
     build = sys + [wasm[0]]
+elif env["module_mono_enabled"]:
+    # Each C# game is linked into the engine when it is exported. So this build ends with a template
+    # that holds the parts of the engine and the arguments of that link, not with a program.
+    sys_env.Append(LIBS=["idbfs.js"])
+    build = [sys_env.Object(file) if isinstance(file, str) else file for file in web_files + ["web_runtime.cpp"]]
 else:
     # We use IDBFS. Since Emscripten 1.39.1 it needs to be linked explicitly.
     sys_env.Append(LIBS=["idbfs.js"])
     build = sys_env.add_program(build_targets, web_files + ["web_runtime.cpp"])
 
-sys_env.Depends(build[0], sys_env["JS_LIBS"])
-sys_env.Depends(build[0], sys_env["JS_PRE"])
-sys_env.Depends(build[0], sys_env["JS_POST"])
-sys_env.Depends(build[0], sys_env["JS_EXTERNS"])
+if not env["module_mono_enabled"]:
+    sys_env.Depends(build[0], sys_env["JS_LIBS"])
+    sys_env.Depends(build[0], sys_env["JS_PRE"])
+    sys_env.Depends(build[0], sys_env["JS_POST"])
+    sys_env.Depends(build[0], sys_env["JS_EXTERNS"])
 
 engine = [
     "js/engine/features.js",
@@ -135,6 +146,10 @@ if env["target"] == "editor":
 externs = [env.File("#platform/web/js/engine/engine.externs.js")]
 js_engine = env.CreateEngineFile("#bin/godot${PROGSUFFIX}.engine.js", engine, externs, env["threads"])
 env.Depends(js_engine, externs)
+
+if env["module_mono_enabled"]:
+    create_dotnet_template(sys_env, build, js_engine)
+    Return()
 
 wrap_list = [
     build[0],
