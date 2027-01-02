@@ -130,6 +130,7 @@ static Ref<DataResult> _ron_fill_object(const Variant &p_values, const Variant &
 	variable.type = Variant::OBJECT;
 	Variant values = p_values;
 	String error;
+	r_forms.expect_whole_value();
 	r_forms.read_value(values, variable, error);
 	if (!error.is_empty()) {
 		return _ron_fail(ERR_INVALID_DATA, error);
@@ -363,6 +364,7 @@ static Ref<DataResult> _ron_make_value(const Ref<DataResult> &p_failed, const RO
 			return failed;
 		}
 		RONForms forms(options, uint32_t(int64_t(options->get_extensions())));
+		forms.expect_whole_value();
 		return _ron_complete(DataMapper::get_singleton()->try_from_forms(p_parsed.value, p_type, options->get_mapping(), forms), p_parsed);
 	}
 	if (options->get_layout().is_valid()) {
