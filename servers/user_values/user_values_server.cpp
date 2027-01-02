@@ -140,7 +140,7 @@ int64_t UserValuesServer::_get_max_size() const {
 	int64_t max_size_kb = DEFAULT_MAX_SIZE_KB;
 	const ProjectSettings *settings = ProjectSettings::get_singleton();
 	if (settings && settings->has_setting(SETTING_MAX_SIZE_KB)) {
-		max_size_kb = settings->get_setting(SETTING_MAX_SIZE_KB);
+		max_size_kb = settings->get_setting_with_override(SETTING_MAX_SIZE_KB);
 	}
 	return MAX(int64_t(1), max_size_kb) * 1024;
 }
@@ -150,7 +150,7 @@ String UserValuesServer::_get_encryption_key() const {
 	if (!settings || !settings->has_setting(SETTING_ENCRYPTION_KEY)) {
 		return String();
 	}
-	return settings->get_setting(SETTING_ENCRYPTION_KEY);
+	return settings->get_setting_with_override(SETTING_ENCRYPTION_KEY);
 }
 
 bool UserValuesServer::_is_allowed_unencrypted(const String &p_path) const {
