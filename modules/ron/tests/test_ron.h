@@ -512,7 +512,7 @@ TEST_CASE("[RON] An own class comes back in its form, what it cannot give back i
 		const char *variable;
 		String text;
 		String written; // Empty: as it was.
-		String error;
+		String error = "";
 		DataMapperOptions::NameStyle enum_case = IN_PASCAL;
 		bool is_vector_fields = false;
 		bool is_enum_number = false;
