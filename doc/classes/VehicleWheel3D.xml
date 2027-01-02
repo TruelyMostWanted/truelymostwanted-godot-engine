@@ -54,7 +54,7 @@
 			The brake of this wheel, in newton-seconds (N⋅s) per physics tick, see [member VehicleBody3D.brake]. This is the value that counts.
 		</member>
 		<member name="damping_compression" type="float" setter="set_damping_compression" getter="get_damping_compression" default="0.83">
-			How strongly the swinging is slowed while the wheel moves up, in newton-seconds per meter for each kilogram of the vehicle, N⋅s/(m⋅kg). For a [member suspension_stiffness] of 40, 1.3 is soft and 3.2 is hard. At 0.0 the vehicle never stops swinging. See the table in [VehicleBody3D].
+			How strongly the swinging is slowed while the wheel moves up, in newton-seconds per meter for each kilogram of the vehicle, N⋅s/(m⋅kg). For a [member suspension_stiffness] of 40, 1.3 is soft and 3.2 is hard. If both dampings are 0.0, the vehicle keeps swinging. See the table in [VehicleBody3D].
 		</member>
 		<member name="damping_relaxation" type="float" setter="set_damping_relaxation" getter="get_damping_relaxation" default="0.88">
 			The same while the wheel moves down. Set it slightly higher than [member damping_compression].
@@ -84,14 +84,14 @@
 			If [code]true[/code], the wheel gets [member VehicleBody3D.engine_force], from the next time it is set.
 		</member>
 		<member name="wheel_friction_slip" type="float" setter="set_friction_slip" getter="get_friction_slip" default="10.5">
-			How much grip the wheel has. Start with 1.0: a tight corner makes it slide. 0.0 is no grip, the default hardly ever slides. For a drift car, set the rear wheels slightly lower than the front wheels.
+			How much grip the wheel has. Start with 1.0: a tight corner makes it slide. 0.0 is no grip, the default hardly ever slides. For a drift car, set the rear wheels slightly lower than the front wheels: 0.9 against 1.0 swings the tail out, 0.8 spins the car round.
 			[b]Note:[/b] The friction of the ground is not used. For ice, lower this value while the wheel stands on it, see [method get_contact_body].
 		</member>
 		<member name="wheel_radius" type="float" setter="set_radius" getter="get_radius" default="0.5">
 			The radius of the wheel in meters. It does not change the acceleration.
 		</member>
 		<member name="wheel_rest_length" type="float" setter="set_suspension_rest_length" getter="get_suspension_rest_length" default="0.15">
-			How far the wheel hangs below its origin without a load, in meters. Do not set it to 0.0: put the origin where the wheel is when it is pressed in fully.
+			How far the wheel hangs below its origin without a load, in meters. Do not set it to 0.0. If it equals [member suspension_travel], the origin is where the wheel is when it is pressed in fully.
 		</member>
 		<member name="wheel_roll_influence" type="float" setter="set_roll_influence" getter="get_roll_influence" default="0.1">
 			How much the vehicle leans in a corner: 0.0 the least, 1.0 the most, and then it also drifts outward. A high center of gravity makes it lean even at 0.0.
