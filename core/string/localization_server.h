@@ -115,7 +115,8 @@ private:
 	};
 	static constexpr uint32_t READ_SLOT_COUNT = 64;
 	static ReadSlot read_slots[READ_SLOT_COUNT];
-	static std::atomic<uint32_t> slotless_readers; // While all slots are taken. Nothing is freed then, the next rebuild does it.
+	static std::atomic<uint32_t> slotless_readers; // While all slots are taken. Nothing is freed then.
+	mutable uint32_t main_readers = 0; // Readings of this server on the main thread.
 
 	struct Layer {
 		Ref<LocalizationCatalog> catalog;
@@ -143,6 +144,7 @@ private:
 	void _catalogs_changed();
 	static bool _is_read(const Data *p_data);
 	void _free_retired();
+	void _queue_free_retired();
 	void _connect_translation_server();
 	void _on_locale_changed(const StringName &p_channel, const String &p_locale, const String &p_previous_locale);
 	void _on_fallback_locale_changed(const String &p_locale);
@@ -173,12 +175,14 @@ protected:
 	int _read_row(const KeyTable *p_keys, const PackedStringArray &p_chain, uint32_t p_row, String &r_text, Vector<String> *r_forms = nullptr, String *r_locale = nullptr) const;
 
 	// The current data, not freed while this lives. Takes no lock: another thread enters the data in a slot, and the last
-	// reader of replaced data has it freed. The main thread needs no slot: it alone frees data. Without a Reading,
-	// _get_data() is only for the main thread.
+	// reader of replaced data has it freed. The main thread, which alone frees data, only counts its reads: a handler in the
+	// middle of one may change the catalogs and wait for a threaded load, which would free what is being read. Without a
+	// Reading, _get_data() is only for the main thread.
 	class ReadingBase {
 		const LocalizationServer *server;
 		std::atomic<const Data *> *slot = nullptr;
 		bool slotless = false;
+		const bool is_main;
 
 		void _hold();
 		void _release();
@@ -187,13 +191,19 @@ protected:
 		const Data *data;
 
 		_FORCE_INLINE_ explicit ReadingBase(const LocalizationServer *p_server) :
-				server(p_server), data(p_server->_get_data()) {
-			if (!Thread::is_main_thread()) {
+				server(p_server), is_main(Thread::is_main_thread()), data(p_server->_get_data()) {
+			if (is_main) {
+				server->main_readers++;
+			} else {
 				_hold();
 			}
 		}
 		_FORCE_INLINE_ ~ReadingBase() {
-			if (slot || slotless) {
+			if (is_main) {
+				if (--server->main_readers == 0 && !server->retired_data.is_empty()) {
+					const_cast<LocalizationServer *>(server)->_queue_free_retired();
+				}
+			} else if (slot || slotless) {
 				_release();
 			}
 		}

@@ -142,12 +142,12 @@ void LocalizationServer::ReadingBase::_hold() {
 
 void LocalizationServer::ReadingBase::_release() {
 	if (slot) {
-		slot->store(nullptr, std::memory_order_release);
+		slot->store(nullptr);
 	} else {
 		slotless_readers.fetch_sub(1);
 	}
 	// Replaced meanwhile: this may have been its last reader. Not through call_deferred(): a loading thread has its own queue.
-	if (server->data.load(std::memory_order_acquire) != data && MessageQueue::get_main_singleton()) {
+	if (server->data.load() != data && MessageQueue::get_main_singleton()) {
 		MessageQueue::get_main_singleton()->push_callable(callable_mp(const_cast<LocalizationServer *>(server), &LocalizationServer::_free_retired));
 	}
 }
@@ -235,10 +235,10 @@ void LocalizationServer::_catalogs_changed() {
 }
 
 void LocalizationServer::_free_retired() {
-	// What a thread still reads stays: its last reader calls this again.
+	// What is still read stays: its last reader calls this again.
 	LocalVector<Data *> read_data;
 	for (Data *retired : retired_data) {
-		if (_is_read(retired)) {
+		if (main_readers > 0 || _is_read(retired)) {
 			read_data.push_back(retired);
 		} else {
 			memdelete(retired);
@@ -259,6 +259,13 @@ void LocalizationServer::_free_retired() {
 	retired_data = read_data;
 	retired_keys = read_keys;
 	free_queued = false;
+}
+
+void LocalizationServer::_queue_free_retired() {
+	if (!retired_data.is_empty() && !free_queued && MessageQueue::get_singleton()) {
+		free_queued = true;
+		callable_mp(this, &LocalizationServer::_free_retired).call_deferred();
+	}
 }
 
 void LocalizationServer::_connect_translation_server() {
@@ -424,10 +431,7 @@ void LocalizationServer::_rebuild(bool p_keys, const LocalVector<uint8_t> *p_dir
 		// Readers on other threads may still hold the old data: free it on the next idle frame, or after the last of them.
 		retired_data.push_back(old_data);
 	}
-	if (!retired_data.is_empty() && !free_queued && MessageQueue::get_singleton()) {
-		free_queued = true;
-		callable_mp(this, &LocalizationServer::_free_retired).call_deferred();
-	}
+	_queue_free_retired();
 	_data_published(new_data, old_data);
 
 	// On-demand locales: unload file-backed columns no chain reads, report the newly loaded locales.
@@ -499,18 +503,15 @@ void LocalizationServer::remove_catalog(const Ref<LocalizationCatalog> &p_catalo
 }
 
 bool LocalizationServer::has_catalog(const Ref<LocalizationCatalog> &p_catalog) const {
-	for (const Layer &layer : layers) {
-		if (layer.catalog == p_catalog) {
-			return true;
-		}
-	}
-	return false;
+	const Reading<Data> reading(this);
+	return reading->keys->layers.has(p_catalog);
 }
 
 TypedArray<LocalizationCatalog> LocalizationServer::get_catalogs() const {
+	const Reading<Data> reading(this);
 	TypedArray<LocalizationCatalog> catalogs;
-	for (const Layer &layer : layers) {
-		catalogs.push_back(layer.catalog);
+	for (const Ref<LocalizationCatalog> &catalog : reading->keys->layers) {
+		catalogs.push_back(catalog);
 	}
 	return catalogs;
 }
