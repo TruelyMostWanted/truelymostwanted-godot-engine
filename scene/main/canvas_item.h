@@ -126,13 +126,14 @@ private:
 	bool notify_local_transform = false;
 	bool notify_transform = false;
 	bool hide_clip_children = false;
-	uint32_t open_draw_batches = 0; // Starts without an end in the current drawing.
 #ifdef TOOLS_ENABLED
 	mutable HashMap<StringName, StringName> instance_parameter_cache;
 #endif
 	OversamplingWithScale oversampling_with_scale = OVERSAMPLING_WITH_SCALE_PARENT_NODE;
 	double oversampling_override = -1.0;
 	bool is_oversampling_with_scale_cache = false;
+	// Starts without an end in the current drawing. It fills a gap of 4 bytes here, above it would cost 8.
+	uint32_t open_draw_batches = 0;
 	double oversampling_override_cache = -1.0;
 
 	void _update_oversampling(bool p_propagate = false);
