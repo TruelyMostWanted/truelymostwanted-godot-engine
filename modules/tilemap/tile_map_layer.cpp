@@ -2992,7 +2992,7 @@ void TileMapLayer::notify_shared_cell_changed(const Vector2i &p_coords, const Ti
 
 void TileMapLayer::notify_shared_cells_changed() {
 	ERR_FAIL_COND(shared_cells.is_null());
-	const HashMap<Vector2i, TileMapCell> &cells = shared_cells->get_cells();
+	const TileMapCellTable &cells = shared_cells->get_cells();
 	for (const KeyValue<Vector2i, CellData> &kv : tile_map_layer_data) {
 		if (!cells.has(kv.key)) {
 			notify_shared_cell_changed(kv.key, TileMapCell());
