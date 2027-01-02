@@ -96,6 +96,11 @@ namespace GodotTools.Export.Web
                 return ("The folder in the Editor Setting \"export/web/dotnet_sdk_path\" holds no .NET 12 with its web " +
                         "tools. Correct it, or leave it empty to use the .NET 12 of the editor.").TTR();
             }
+            if (!WebProgress.HasWindow
+                && Array.IndexOf(Godot.OS.GetCmdlineUserArgs(), WebDotNetInstaller.CommandLineArgument) >= 0)
+            {
+                return "The installation of .NET 12 with its web tools failed: look at the message above and try again.";
+            }
             return WebProgress.HasWindow
                 ? ".NET 12 with its web tools is missing. C# games for the web need it: click \"Install .NET 12\" in the export window.".TTR()
                 : (".NET 12 with its web tools is missing. C# games for the web need it: add " +
