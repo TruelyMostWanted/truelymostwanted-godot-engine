@@ -38,6 +38,7 @@ TEST_FORCE_LINK(test_localization_catalog)
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
 #include "core/io/text_file.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/string/localization_catalog.h"
@@ -374,6 +375,34 @@ TEST_CASE("[LocalizationCatalog] Binary format loads one locale at a time") {
 	ERR_PRINT_OFF;
 	CHECK(wrong->load_from_file(path) == ERR_INVALID_DATA);
 	ERR_PRINT_ON;
+	DirAccess::remove_absolute(path);
+}
+
+static Ref<TextLocalizationCatalog> handled_catalog;
+
+static void remove_first_key(const String &p_locale) {
+	handled_catalog->remove_key("ROW_A");
+}
+
+TEST_CASE("[LocalizationCatalog] A handler of locale_loaded removes a key") {
+	handled_catalog.instantiate();
+	for (const String &key : { String("ROW_A"), String("ROW_B"), String("ROW_C") }) {
+		handled_catalog->set_text(key, "en", key + " en");
+		handled_catalog->set_text(key, "de", key + " de");
+	}
+	const String path = TestUtils::get_temp_path("localization_catalog_handler.lcat");
+	REQUIRE(handled_catalog->save_to_file(path) == OK);
+	handled_catalog->connect(SNAME("locale_loaded"), callable_mp_static(&remove_first_key));
+
+	REQUIRE(handled_catalog->load_from_file(path) == OK);
+	CHECK(handled_catalog->get_text("ROW_C", "de") == "ROW_C de"); // Crashed: the row was past the end.
+	CHECK_FALSE(handled_catalog->has_key("ROW_A")); // The handler has run when the getter returns.
+
+	REQUIRE(handled_catalog->load_from_file(path) == OK);
+	handled_catalog->set_text("ROW_B", "de", "new"); // Went to ROW_C.
+	CHECK(handled_catalog->get_text("ROW_B", "de") == "new");
+	CHECK(handled_catalog->get_text("ROW_C", "de") == "ROW_C de");
+	handled_catalog.unref();
 	DirAccess::remove_absolute(path);
 }
 

@@ -63,6 +63,25 @@ public:
 		bool loaded = true;
 	};
 
+	// A locale that was read, but whose signal is held back.
+	struct LoadedLocale {
+		Ref<LocalizationCatalog> catalog;
+		String locale;
+	};
+
+	// Result first, signal last: while one lives on the main thread, no handler of `locale_loaded` runs, so the row and the
+	// column a function took stay right. The outermost one emits the signals in report() or at its end, within the call.
+	// For every function that may read a locale after it took a row, a column or a pointer.
+	class HeldReports {
+		LocalVector<LoadedLocale> loaded; // Also keeps the catalogs alive until the function ends.
+
+	public:
+		void report();
+
+		HeldReports();
+		~HeldReports() { report(); }
+	};
+
 private:
 	// Translator notes (#357): the `_` columns of the text formats other than `_key`, `_context` and the extra one.
 	struct NoteColumn {
@@ -81,6 +100,7 @@ private:
 	String text_path; // Text file the catalog was loaded from, for the lines of validate().
 	StringName channel;
 	mutable Mutex load_mutex;
+	static LocalVector<LoadedLocale> *held_reports; // Of the living HeldReports. Main thread only.
 
 	static CharString _make_id(const StringName &p_key, const StringName &p_context);
 	void _index_insert(uint32_t p_row);
@@ -117,7 +137,9 @@ protected:
 
 	// Column of `p_locale` with its cells loaded, or null.
 	LocaleColumn *_get_column(const String &p_locale) const;
-	// Column of `p_locale`, added if missing.
+	// add_key() without the signal `changed`.
+	int _add_row(const StringName &p_key, const StringName &p_context = StringName());
+	// Column of `p_locale`, added if missing, without the signal `changed`.
 	LocaleColumn *_get_or_add_column(const String &p_locale);
 	Error _load_all_columns() const;
 	void _set_cell(LocaleColumn *p_column, uint32_t p_row, const String &p_value);
