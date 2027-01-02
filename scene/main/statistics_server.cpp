@@ -437,7 +437,8 @@ Error StatisticsServer::save() {
 	// The file is written whole: a damaged one never blocks a save.
 	Ref<ConfigFile> file;
 	file.instantiate();
-	const String folder = path.get_base_dir();
+	// `res://` on the file system: with a mounted pack its folder access only knows the folders of the pack.
+	const String folder = path.begins_with("res://") ? ProjectSettings::get_singleton()->globalize_path(path.get_base_dir()) : path.get_base_dir();
 	if (!DirAccess::exists(folder)) {
 		DirAccess::make_dir_recursive_absolute(folder);
 	}
