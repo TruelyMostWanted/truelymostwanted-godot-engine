@@ -1299,13 +1299,13 @@ Variant DataMapper::_to_plain(const Variant &p_value, const PropertyInfo *p_info
 		case Variant::INT: {
 			LocalVector<EnumValue> flags;
 			if (p_info != nullptr && p_context.settings.enum_form == DataMapperOptions::ENUM_FORM_NAME && _dm_get_flag_values(*p_info, flags)) {
-				// Flags: the names of the set bits; a bit without a name, or with a number as its name, keeps the number.
+				// Flags: the names of the set bits; a bit without a name keeps the number.
 				int64_t rest = p_value;
 				Array names;
 				for (const EnumValue &flag : flags) {
 					if (flag.second != 0 && (rest & flag.second) == flag.second) {
 						if (flag.first.is_valid_int()) {
-							return p_context.settings.text ? Variant(String::num_int64(p_value)) : p_value; // A single number is read as the value.
+							return p_context.settings.text ? Variant(String::num_int64(p_value)) : p_value; // "3" alone is read as the value 3, not as the flag named 3.
 						}
 						names.push_back(flag.first);
 						rest &= ~flag.second;
