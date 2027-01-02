@@ -117,6 +117,13 @@ void VehicleWheel3D::FTIData::update_world_xform(Transform3D &r_xform, real_t p_
 
 void VehicleWheel3D::_notification(int p_what) {
 	switch (p_what) {
+		case NOTIFICATION_PARENTED: {
+			const VehicleBody3D *new_body = Object::cast_to<VehicleBody3D>(get_parent());
+			_take_engine_force(new_body);
+			_take_brake(new_body);
+			_take_steering(new_body);
+		} break;
+
 		case NOTIFICATION_ENTER_TREE: {
 			VehicleBody3D *cb = Object::cast_to<VehicleBody3D>(get_parent());
 			if (!cb) {
@@ -341,8 +348,31 @@ void VehicleWheel3D::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "damping_relaxation", PROPERTY_HINT_NONE, U"suffix:N\u22C5s/mm"), "set_damping_relaxation", "get_damping_relaxation");
 }
 
+// truely-godot-engine (#3388): a wheel takes the value of its car, unless it has one of its own.
+// A value equal to the old one of the car was given by the car, also in a saved scene.
+void VehicleWheel3D::_take_engine_force(const VehicleBody3D *p_body, real_t p_old_engine_force) {
+	if (p_body && engine_traction && (m_engineForce == 0 || m_engineForce == p_old_engine_force)) {
+		m_engineForce = p_body->get_engine_force();
+		is_engine_force_taken = true;
+	}
+}
+
+void VehicleWheel3D::_take_brake(const VehicleBody3D *p_body, real_t p_old_brake) {
+	if (p_body && (m_brake == 0 || m_brake == p_old_brake)) {
+		m_brake = p_body->get_brake();
+	}
+}
+
+void VehicleWheel3D::_take_steering(const VehicleBody3D *p_body, real_t p_old_steering) {
+	if (p_body && steers && (m_steering == 0 || m_steering == p_old_steering)) {
+		m_steering = p_body->get_steering();
+		is_steering_taken = true;
+	}
+}
+
 void VehicleWheel3D::set_engine_force(real_t p_engine_force) {
 	m_engineForce = p_engine_force;
+	is_engine_force_taken = false;
 }
 
 real_t VehicleWheel3D::get_engine_force() const {
@@ -359,6 +389,7 @@ real_t VehicleWheel3D::get_brake() const {
 
 void VehicleWheel3D::set_steering(real_t p_steering) {
 	m_steering = p_steering;
+	is_steering_taken = false;
 }
 
 real_t VehicleWheel3D::get_steering() const {
@@ -366,7 +397,15 @@ real_t VehicleWheel3D::get_steering() const {
 }
 
 void VehicleWheel3D::set_use_as_traction(bool p_enable) {
+	if (engine_traction == p_enable) {
+		return;
+	}
 	engine_traction = p_enable;
+	if (p_enable) {
+		_take_engine_force(Object::cast_to<VehicleBody3D>(get_parent()));
+	} else if (is_engine_force_taken) {
+		set_engine_force(0);
+	}
 }
 
 bool VehicleWheel3D::is_used_as_traction() const {
@@ -374,7 +413,15 @@ bool VehicleWheel3D::is_used_as_traction() const {
 }
 
 void VehicleWheel3D::set_use_as_steering(bool p_enabled) {
+	if (steers == p_enabled) {
+		return;
+	}
 	steers = p_enabled;
+	if (p_enabled) {
+		_take_steering(Object::cast_to<VehicleBody3D>(get_parent()));
+	} else if (is_steering_taken) {
+		set_steering(0);
+	}
 }
 
 bool VehicleWheel3D::is_used_as_steering() const {
@@ -1004,13 +1051,31 @@ void VehicleBody3D::_body_state_changed(PhysicsDirectBodyState3D *p_state) {
 	}
 }
 
+// truely-godot-engine (#3388): the wheels of a car that is not in the scene tree yet. A level sets the values of its car then.
+Vector<VehicleWheel3D *> VehicleBody3D::_get_waiting_wheels() const {
+	Vector<VehicleWheel3D *> waiting_wheels;
+	if (wheels.is_empty()) {
+		for (int i = 0; i < get_child_count(); i++) {
+			VehicleWheel3D *wheel = Object::cast_to<VehicleWheel3D>(get_child(i));
+			if (wheel) {
+				waiting_wheels.push_back(wheel);
+			}
+		}
+	}
+	return waiting_wheels;
+}
+
 void VehicleBody3D::set_engine_force(real_t p_engine_force) {
+	const real_t old_engine_force = engine_force;
 	engine_force = p_engine_force;
 	for (int i = 0; i < wheels.size(); i++) {
 		VehicleWheel3D &wheelInfo = *wheels[i];
 		if (wheelInfo.engine_traction) {
-			wheelInfo.m_engineForce = p_engine_force;
+			wheelInfo.set_engine_force(p_engine_force);
 		}
+	}
+	for (VehicleWheel3D *wheel : _get_waiting_wheels()) {
+		wheel->_take_engine_force(this, old_engine_force);
 	}
 }
 
@@ -1019,10 +1084,14 @@ real_t VehicleBody3D::get_engine_force() const {
 }
 
 void VehicleBody3D::set_brake(real_t p_brake) {
+	const real_t old_brake = brake;
 	brake = p_brake;
 	for (int i = 0; i < wheels.size(); i++) {
 		VehicleWheel3D &wheelInfo = *wheels[i];
 		wheelInfo.m_brake = p_brake;
+	}
+	for (VehicleWheel3D *wheel : _get_waiting_wheels()) {
+		wheel->_take_brake(this, old_brake);
 	}
 }
 
@@ -1031,12 +1100,16 @@ real_t VehicleBody3D::get_brake() const {
 }
 
 void VehicleBody3D::set_steering(real_t p_steering) {
+	const real_t old_steering = m_steeringValue;
 	m_steeringValue = p_steering;
 	for (int i = 0; i < wheels.size(); i++) {
 		VehicleWheel3D &wheelInfo = *wheels[i];
 		if (wheelInfo.steers) {
-			wheelInfo.m_steering = p_steering;
+			wheelInfo.set_steering(p_steering);
 		}
+	}
+	for (VehicleWheel3D *wheel : _get_waiting_wheels()) {
+		wheel->_take_steering(this, old_steering);
 	}
 }
 
