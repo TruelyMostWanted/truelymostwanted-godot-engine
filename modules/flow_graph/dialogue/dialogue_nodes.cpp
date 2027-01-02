@@ -373,7 +373,7 @@ void DialogueLineNode::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "text", PROPERTY_HINT_MULTILINE_TEXT), "set_text", "get_text");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "translation_context"), "set_translation_context", "get_translation_context");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING_NAME, "count_variable"), "set_count_variable", "get_count_variable");
-	ADD_PROPERTY(PropertyInfo(Variant::STRING, "voice_path", PROPERTY_HINT_FILE, "*.ogg,*.mp3,*.wav,*.opus,*.tres,*.res"), "set_voice_path", "get_voice_path");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "voice_path", PROPERTY_HINT_FILE, "*.ogg,*.mp3,*.wav,*.aif,*.aiff,*.aifc,*.opus,*.tres,*.res"), "set_voice_path", "get_voice_path");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "subtitle_path", PROPERTY_HINT_FILE, "*.srt,*.vtt"), "set_subtitle_path", "get_subtitle_path");
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "portrait_path", PROPERTY_HINT_FILE, "*.png,*.jpg,*.jpeg,*.webp,*.svg,*.ktx,*.tres,*.res"), "set_portrait_path", "get_portrait_path");
 	ADD_PROPERTY(PropertyInfo(Variant::INT, "advance_mode", PROPERTY_HINT_ENUM, "Input,After Voice"), "set_advance_mode", "get_advance_mode");

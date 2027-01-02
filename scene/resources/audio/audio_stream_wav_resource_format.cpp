@@ -34,6 +34,8 @@
 #include "core/io/config_file.h"
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
+#include "scene/resources/audio/audio_file_reader_aiff.h"
+#include "scene/resources/audio/audio_file_reader_wav.h"
 #include "scene/resources/audio/audio_stream_wav.h"
 
 namespace AudioStreamWAVResourceFormat {
@@ -70,7 +72,7 @@ Ref<Resource> ResourceFormatLoaderAudioStreamWAV::load(const String &p_path, con
 	ERR_FAIL_COND_V_MSG(err != OK || data.is_empty(), Ref<Resource>(), vformat("Cannot read WAV file: %s.", p_path));
 
 	// Default options of the importer: no compression, loop mode from the file, no trim or normalize.
-	Ref<AudioStreamWAV> stream = AudioStreamWAV::load_from_buffer(data, Dictionary());
+	Ref<AudioStreamWAV> stream = AudioFileReaderWAV::load_from_buffer(data, Dictionary());
 	if (stream.is_null()) {
 		if (r_error) {
 			*r_error = ERR_FILE_CORRUPT;
@@ -108,6 +110,46 @@ String ResourceFormatLoaderAudioStreamWAV::get_resource_type(const String &p_pat
 		return String();
 	}
 	return "AudioStreamWAV";
+}
+
+// ResourceFormatLoaderAudioStreamAIFF
+
+Ref<Resource> ResourceFormatLoaderAudioStreamAIFF::load(const String &p_path, const String &p_original_path, Error *r_error, bool p_use_sub_threads, float *r_progress, CacheMode p_cache_mode) {
+	if (r_error) {
+		*r_error = ERR_FILE_CANT_OPEN;
+	}
+
+	Error err = OK;
+	const Vector<uint8_t> data = FileAccess::get_file_as_bytes(p_path, &err);
+	ERR_FAIL_COND_V_MSG(err != OK, Ref<Resource>(), vformat("Cannot read the AIFF file \"%s\": it cannot be opened.", p_path));
+
+	// The reader prints the message. It refuses WAV data: a wrong ending is a mistake somebody should see.
+	const Ref<AudioStreamWAV> stream = AudioFileReaderAIFF::load_from_buffer(data, Dictionary(), p_path);
+	if (r_error) {
+		*r_error = stream.is_valid() ? OK : ERR_FILE_CORRUPT;
+	}
+	if (r_progress) {
+		*r_progress = 1.0f;
+	}
+	return stream;
+}
+
+void ResourceFormatLoaderAudioStreamAIFF::get_recognized_extensions(List<String> *p_extensions) const {
+	p_extensions->push_back("aif");
+	p_extensions->push_back("aiff");
+	p_extensions->push_back("aifc");
+}
+
+bool ResourceFormatLoaderAudioStreamAIFF::recognize_path(const String &p_path, const String &p_for_type) const {
+	return ResourceFormatLoader::recognize_path(p_path, p_for_type) && !is_imported_path(p_path);
+}
+
+bool ResourceFormatLoaderAudioStreamAIFF::handles_type(const String &p_type) const {
+	return ClassDB::is_parent_class("AudioStreamWAV", p_type);
+}
+
+String ResourceFormatLoaderAudioStreamAIFF::get_resource_type(const String &p_path) const {
+	return AudioFileReaderAIFF::is_aiff_extension(p_path) && !is_imported_path(p_path) ? "AudioStreamWAV" : "";
 }
 
 // ResourceFormatSaverAudioStreamWAV

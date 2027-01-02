@@ -34,7 +34,8 @@
 #include "scene/resources/audio/audio_stream.h"
 
 // Reads the track information of audio files into the fields of an AudioStream (title, artist, cover ...):
-// ID3v2.3/2.4 and ID3v1 (MP3, `id3 ` chunk of WAV), RIFF LIST/INFO (WAV) and Vorbis comments (Ogg Vorbis, Opus).
+// ID3v2.3/2.4 and ID3v1 (MP3, `id3 ` chunk of WAV and AIFF), RIFF LIST/INFO (WAV), the texts of AIFF and Vorbis comments
+// (Ogg Vorbis, Opus).
 // Pure byte parsing for all platforms; every size is checked against the buffer, truncated tags are read as far as they go.
 class AudioStreamTags {
 public:
@@ -50,6 +51,10 @@ public:
 	static bool read_id3v1(AudioStream *p_stream, const uint8_t *p_data, int64_t p_size);
 	// Reads the LIST/INFO and `id3 ` chunks of a RIFF (WAV) file.
 	static void read_riff(AudioStream *p_stream, const uint8_t *p_data, int64_t p_size);
+	// Reads the text chunks and the `ID3 ` chunk of an AIFF file. The ID3 tag wins.
+	static void read_aiff(AudioStream *p_stream, const uint8_t *p_data, int64_t p_size);
+	// Adds a text chunk of an AIFF file (`NAME`, `AUTH`, `(c) `, `ANNO`) with the tag name of WAV. Other chunks are ignored.
+	static void add_aiff_text(Dictionary &r_tags, const uint8_t *p_id, const uint8_t *p_data, int64_t p_size);
 	// Vorbis comments with lowercase keys (as in `AudioStreamOggVorbis.tags`).
 	static void read_comments(AudioStream *p_stream, const Dictionary &p_comments);
 	// Sets one field from a Vorbis comment name (`title`, `tracknumber`, `metadata_block_picture` ...). Empty values are ignored.

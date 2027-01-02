@@ -549,6 +549,7 @@ static ApplicationServer *application_server = nullptr;
 
 static Ref<ResourceFormatSaverAudioStreamWAV> resource_saver_audio_stream_wav;
 static Ref<ResourceFormatLoaderAudioStreamWAV> resource_loader_audio_stream_wav;
+static Ref<ResourceFormatLoaderAudioStreamAIFF> resource_loader_audio_stream_aiff;
 
 static Ref<ResourceFormatSaverText> resource_saver_text;
 static Ref<ResourceFormatLoaderText> resource_loader_text;
@@ -1428,6 +1429,9 @@ void register_scene_types() {
 
 		resource_loader_audio_stream_wav.instantiate();
 		ResourceLoader::add_resource_format_loader(resource_loader_audio_stream_wav);
+
+		resource_loader_audio_stream_aiff.instantiate();
+		ResourceLoader::add_resource_format_loader(resource_loader_audio_stream_aiff);
 		ResourceOwnFormats::add_class("AudioStreamWAV", ResourceOwnFormats::SCOPE_EDITOR_DIALOGS);
 	}
 
@@ -1825,6 +1829,9 @@ void unregister_scene_types() {
 
 		ResourceLoader::remove_resource_format_loader(resource_loader_audio_stream_wav);
 		resource_loader_audio_stream_wav.unref();
+
+		ResourceLoader::remove_resource_format_loader(resource_loader_audio_stream_aiff);
+		resource_loader_audio_stream_aiff.unref();
 	}
 
 	if constexpr (GD_IS_CLASS_ENABLED(TextureLayered)) {
