@@ -95,6 +95,10 @@ jobs:
         with:
           submodules: recursive
 
+      # Truely (#3234): this job builds without `godot-build`, so it asks for the stage itself.
+      - name: Stage of the version
+        uses: ./.github/actions/truely-stage
+
       - name: Setup Python and SCons
         uses: ./.github/actions/godot-deps
 
