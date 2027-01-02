@@ -212,6 +212,83 @@ TEST_CASE("[SceneTree][CollisionChunk2D] REQ-13: A wall gets its shapes back aft
 }
 
 #ifndef NAVIGATION_2D_DISABLED
+static void _release_wall(Object *p_body, int p_change) {
+	StaticBody2D *wall = Object::cast_to<StaticBody2D>(p_body);
+	wall->set_chunk_shapes({});
+	wall->set_chunk_hook(Callable());
+}
+
+static int _count_owners(CollisionObject2D *p_body) {
+	List<uint32_t> owners;
+	p_body->get_shape_owners(&owners);
+	return owners.size();
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] A chunk lets go of a wall in the middle of a change") {
+	StaticBody2D *wall = memnew(StaticBody2D);
+	Ref<RectangleShape2D> shape;
+	shape.instantiate();
+	const uint32_t first = wall->create_shape_owner(wall);
+	wall->shape_owner_add_shape(first, shape);
+	wall->shape_owner_add_shape(first, shape);
+	const uint32_t second = wall->create_shape_owner(wall);
+	wall->shape_owner_add_shape(second, shape);
+	SceneTree::get_singleton()->get_root()->add_child(wall);
+	wall->set_chunk_hook(callable_mp_static(&_release_wall));
+	REQUIRE(wall->is_chunk_resting());
+
+	SUBCASE("A script removes one shape") {
+		wall->shape_owner_remove_shape(first, 0);
+		CHECK_FALSE(wall->is_chunk_resting());
+		CHECK(wall->shape_owner_get_shape_count(first) == 1);
+		CHECK(wall->shape_find_owner(1) == second);
+	}
+	SUBCASE("A script removes all shapes of an owner") {
+		wall->remove_shape_owner(first);
+		CHECK_FALSE(wall->is_chunk_resting());
+		CHECK(_count_owners(wall) == 1);
+		CHECK(wall->shape_find_owner(0) == second);
+	}
+	SUBCASE("It moves") {
+		wall->set_position(Vector2(5, 0));
+		SceneTree::get_singleton()->flush_transform_notifications();
+		CHECK_FALSE(wall->is_chunk_resting());
+	}
+	SUBCASE("It leaves the tree and a chunk takes it again") {
+		wall->get_parent()->remove_child(wall);
+		CHECK_FALSE(wall->is_chunk_resting());
+		SceneTree::get_singleton()->get_root()->add_child(wall);
+		wall->set_chunk_hook(_make_hook());
+		CHECK(wall->is_chunk_resting());
+	}
+
+	memdelete(wall); // In the last case while it rests.
+}
+
+TEST_CASE("[SceneTree][CollisionChunk2D] The shapes of a painted outline stay known until they are taken back") {
+	StaticBody2D *wall = memnew(StaticBody2D);
+	_add_box(wall, Vector2());
+	SceneTree::get_singleton()->get_root()->add_child(wall);
+	Ref<RectangleShape2D> painted;
+	painted.instantiate();
+	wall->set_chunk_hook(_make_hook(), false);
+	wall->set_chunk_shapes({ painted });
+	wall->set_chunk_shapes({ painted, painted }); // Exchanged: the hook is empty for a moment.
+	CHECK(_count_owners(wall) == 1);
+	CHECK(wall->shape_find_owner(2) != 0);
+	wall->set_collision_layer(2);
+	CHECK_MESSAGE(_take_calls() == 1, "The hook is still there, and the exchange did not call it.");
+
+	// In this order too, no painted shape stays behind.
+	wall->set_chunk_hook(Callable());
+	CHECK(_count_owners(wall) == 1);
+	wall->set_chunk_shapes({});
+	CHECK(_count_owners(wall) == 1);
+	CHECK(wall->create_shape_owner(wall) == 1);
+
+	memdelete(wall);
+}
+
 TEST_CASE("[SceneTree][CollisionChunk2D] REQ-14: A resting wall still counts for the navigation mesh") {
 	StaticBody2D *wall = memnew(StaticBody2D);
 	_add_box(wall, Vector2());

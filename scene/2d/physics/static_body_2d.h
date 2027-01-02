@@ -48,6 +48,9 @@ private:
 
 	Ref<PhysicsMaterial> physics_material_override;
 
+	friend class CollisionObject2D; // Makes, finds and frees the link.
+	ChunkLink *chunk_link = nullptr; // Here and not in `CollisionObject2D`, so areas and characters do not pay for it.
+
 protected:
 	static void _bind_methods();
 
@@ -62,6 +65,7 @@ public:
 	real_t get_constant_angular_velocity() const;
 
 	StaticBody2D(PS2DE::BodyMode p_mode = PS2DE::BODY_MODE_STATIC);
+	~StaticBody2D();
 
 private:
 	static Callable _navmesh_source_geometry_parsing_callback;

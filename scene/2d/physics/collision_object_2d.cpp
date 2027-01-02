@@ -31,6 +31,7 @@
 #include "collision_object_2d.h"
 
 #include "core/object/class_db.h"
+#include "scene/2d/physics/static_body_2d.h"
 #include "scene/main/scene_tree.h"
 #include "scene/resources/world_2d.h"
 #include "servers/physics_2d/physics_server_2d.h"
@@ -40,7 +41,10 @@ void CollisionObject2D::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
 			Transform2D gl_transform = get_global_transform();
-			chunk_transform = gl_transform;
+			ChunkLink *link = _get_chunk_link();
+			if (link) {
+				link->transform = gl_transform;
+			}
 
 			if (area) {
 				PhysicsServer2D::get_singleton()->area_set_transform(rid, gl_transform);
@@ -94,9 +98,12 @@ void CollisionObject2D::_notification(int p_what) {
 				PhysicsServer2D::get_singleton()->body_set_state(rid, PS2DE::BODY_STATE_TRANSFORM, gl_transform);
 			}
 
-			if (is_chunk_resting() && chunk_transform != gl_transform) {
-				chunk_transform = gl_transform;
-				notify_chunk(CHUNK_CHANGE_TRANSFORM);
+			if (is_chunk_resting()) {
+				ChunkLink *link = _get_chunk_link();
+				if (link->transform != gl_transform) {
+					link->transform = gl_transform;
+					notify_chunk(CHUNK_CHANGE_TRANSFORM);
+				}
 			}
 		} break;
 
@@ -342,8 +349,10 @@ void CollisionObject2D::remove_shape_owner(uint32_t owner) {
 	shape_owner_clear_shapes(owner);
 
 	shapes.erase(owner);
-	if (owner == chunk_shape_owner) {
-		chunk_shape_owner = UINT32_MAX;
+	// Only now: a removed shape is reported, and the chunk may have freed the link then.
+	ChunkLink *link = _get_chunk_link();
+	if (link && link->shape_owner == owner) {
+		link->shape_owner = UINT32_MAX;
 	}
 }
 
@@ -450,8 +459,9 @@ Vector2 CollisionObject2D::get_shape_owner_one_way_collision_direction(uint32_t 
 }
 
 void CollisionObject2D::get_shape_owners(List<uint32_t> *r_owners) {
+	const ChunkLink *link = _get_chunk_link();
 	for (const KeyValue<uint32_t, ShapeData> &E : shapes) {
-		if (E.key != chunk_shape_owner) {
+		if (!link || E.key != link->shape_owner) {
 			r_owners->push_back(E.key);
 		}
 	}
@@ -459,8 +469,9 @@ void CollisionObject2D::get_shape_owners(List<uint32_t> *r_owners) {
 
 PackedInt32Array CollisionObject2D::_get_shape_owners() {
 	PackedInt32Array ret;
+	const ChunkLink *link = _get_chunk_link();
 	for (const KeyValue<uint32_t, ShapeData> &E : shapes) {
-		if (E.key != chunk_shape_owner) {
+		if (!link || E.key != link->shape_owner) {
 			ret.push_back(E.key);
 		}
 	}
@@ -590,13 +601,59 @@ uint32_t CollisionObject2D::shape_find_owner(int p_shape_index) const {
 	ERR_FAIL_V_MSG(UINT32_MAX, "Can't find owner for shape index " + itos(p_shape_index) + ".");
 }
 
+CollisionObject2D::ChunkLink::~ChunkLink() {
+	if (debug_item.is_valid()) {
+		RenderingServer::get_singleton()->free_rid(debug_item);
+	}
+}
+
+// The pointer is only read when there is a link: an area or a character has none.
+CollisionObject2D::ChunkLink *CollisionObject2D::_get_chunk_link() const {
+	return has_chunk_link ? static_cast<const StaticBody2D *>(this)->chunk_link : nullptr;
+}
+
+CollisionObject2D::ChunkLink *CollisionObject2D::_make_chunk_link() {
+	StaticBody2D *body = Object::cast_to<StaticBody2D>(this);
+	ERR_FAIL_NULL_V_MSG(body, nullptr, "Only a static body can belong to a chunk.");
+	body->chunk_link = memnew(ChunkLink);
+	has_chunk_link = true;
+	return body->chunk_link;
+}
+
+void CollisionObject2D::_free_chunk_link() {
+	if (has_chunk_link) {
+		StaticBody2D *body = static_cast<StaticBody2D *>(this);
+		memdelete(body->chunk_link);
+		body->chunk_link = nullptr;
+		has_chunk_link = false;
+	}
+}
+
+// Called at the end of the two setters only. An empty hook alone is no sign: `set_chunk_shapes()` empties it for a moment.
+void CollisionObject2D::_free_unused_chunk_link() {
+	const ChunkLink *link = _get_chunk_link();
+	if (link && link->hook.is_null() && link->shape_owner == UINT32_MAX) {
+		_free_chunk_link();
+	}
+}
+
 void CollisionObject2D::set_chunk_hook(const Callable &p_on_changed, bool p_rests) {
 	const bool was_resting = is_chunk_resting();
-	chunk_rests = p_rests;
-	chunk_hook = p_on_changed.is_valid() ? p_on_changed : Callable();
-	if (is_inside_tree()) {
-		chunk_transform = get_global_transform();
+	ChunkLink *link = _get_chunk_link();
+	if (p_on_changed.is_valid()) {
+		if (!link) {
+			link = _make_chunk_link();
+			ERR_FAIL_NULL(link);
+		}
+		link->hook = p_on_changed;
+		if (is_inside_tree()) {
+			link->transform = get_global_transform();
+		}
+	} else if (link) {
+		link->hook = Callable();
+		_free_unused_chunk_link();
 	}
+	chunk_rests = p_rests;
 
 	const bool resting = is_chunk_resting();
 	if (was_resting == resting) {
@@ -622,55 +679,63 @@ void CollisionObject2D::set_chunk_hook(const Callable &p_on_changed, bool p_rest
 
 bool CollisionObject2D::is_chunk_resting() const {
 	// Not `is_valid()`: the shapes also rest when the chunk was freed without giving them back.
-	return chunk_rests && !chunk_hook.is_null();
+	const ChunkLink *link = _get_chunk_link();
+	return chunk_rests && link && !link->hook.is_null();
 }
 
 void CollisionObject2D::set_chunk_shapes(const Vector<Ref<Shape2D>> &p_shapes) {
-	if (p_shapes.is_empty() && chunk_shape_owner == UINT32_MAX) {
+	ChunkLink *link = _get_chunk_link();
+	if (p_shapes.is_empty() && (!link || link->shape_owner == UINT32_MAX)) {
 		return;
 	}
+	if (!link) {
+		link = _make_chunk_link();
+		ERR_FAIL_NULL(link);
+	}
 
-	// The chunk knows about this change.
-	const Callable hook = chunk_hook;
-	chunk_hook = Callable();
-	if (chunk_shape_owner != UINT32_MAX) {
-		remove_shape_owner(chunk_shape_owner);
+	// The chunk knows about this change. Without a hook nothing is called, so the link stays.
+	const Callable hook = link->hook;
+	link->hook = Callable();
+	if (link->shape_owner != UINT32_MAX) {
+		remove_shape_owner(link->shape_owner);
 	}
 	if (!p_shapes.is_empty()) {
-		chunk_shape_owner = create_shape_owner(this);
+		link->shape_owner = create_shape_owner(this);
 		for (const Ref<Shape2D> &shape : p_shapes) {
-			shape_owner_add_shape(chunk_shape_owner, shape);
+			shape_owner_add_shape(link->shape_owner, shape);
 		}
 	}
-	chunk_hook = hook;
-	_draw_chunk_shapes(p_shapes);
+	link->hook = hook;
+	_draw_chunk_shapes(link, p_shapes);
+	_free_unused_chunk_link();
 }
 
 // No shape node draws them. The item follows the body by itself.
-void CollisionObject2D::_draw_chunk_shapes(const Vector<Ref<Shape2D>> &p_shapes) {
+void CollisionObject2D::_draw_chunk_shapes(ChunkLink *p_link, const Vector<Ref<Shape2D>> &p_shapes) {
 	RenderingServer *rs = RenderingServer::get_singleton();
-	if (chunk_debug_item.is_valid()) {
-		rs->free_rid(chunk_debug_item);
-		chunk_debug_item = RID();
+	if (p_link->debug_item.is_valid()) {
+		rs->free_rid(p_link->debug_item);
+		p_link->debug_item = RID();
 	}
 	if (p_shapes.is_empty() || !is_inside_tree() || !PhysicsServer2D::get_singleton()->debug_is_enabled()) {
 		return;
 	}
-	chunk_debug_item = rs->canvas_item_create();
-	rs->canvas_item_set_parent(chunk_debug_item, get_canvas_item());
-	rs->canvas_item_set_z_index(chunk_debug_item, RSE::CANVAS_ITEM_Z_MAX - 1);
+	p_link->debug_item = rs->canvas_item_create();
+	rs->canvas_item_set_parent(p_link->debug_item, get_canvas_item());
+	rs->canvas_item_set_z_index(p_link->debug_item, RSE::CANVAS_ITEM_Z_MAX - 1);
 	for (const Ref<Shape2D> &shape : p_shapes) {
-		shape->draw(chunk_debug_item, get_tree()->get_debug_collisions_color());
+		shape->draw(p_link->debug_item, get_tree()->get_debug_collisions_color());
 	}
 }
 
 void CollisionObject2D::notify_chunk(ChunkChange p_change) {
-	if (!chunk_hook.is_valid()) {
+	const ChunkLink *link = _get_chunk_link();
+	if (!link || !link->hook.is_valid()) {
 		return;
 	}
 
-	// The called function may replace the hook.
-	const Callable hook = chunk_hook;
+	// The called function may replace the hook and free the link.
+	const Callable hook = link->hook;
 	hook.call(this, int(p_change));
 }
 
@@ -855,9 +920,6 @@ CollisionObject2D::CollisionObject2D() {
 }
 
 CollisionObject2D::~CollisionObject2D() {
-	if (chunk_debug_item.is_valid()) {
-		RenderingServer::get_singleton()->free_rid(chunk_debug_item);
-	}
 	ERR_FAIL_NULL(PhysicsServer2D::get_singleton());
 	PhysicsServer2D::get_singleton()->free_rid(rid);
 }
