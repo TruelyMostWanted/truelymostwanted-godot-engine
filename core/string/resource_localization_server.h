@@ -47,7 +47,7 @@ class ResourceLocalizationServer : public LocalizationServer {
 
 	struct ResourceData : public Data {
 		HashMap<String, String> paths; // Every key -> its path for the active locale (the key itself if none).
-		HashMap<StringName, LocalVector<uint32_t>> context_rows; // Only paths with a context -> all their rows, the last one first.
+		HashMap<StringName, LocalVector<uint32_t>> context_rows; // Only paths with a context -> all their rows.
 	};
 
 	struct Relocalization {
