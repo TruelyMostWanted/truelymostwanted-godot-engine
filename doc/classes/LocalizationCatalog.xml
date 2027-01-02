@@ -293,7 +293,7 @@
 			<return type="void" />
 			<param index="0" name="locale" type="String" />
 			<description>
-				Frees the texts of [param locale]; they are read again from the [code].lcat[/code] file when needed. Fails if the locale was changed since loading, or the catalog was not loaded from a [code].lcat[/code] file.
+				Frees the texts of [param locale]; they are read again from the [code].lcat[/code] file when needed. Fails if the locale was changed since loading, or the catalog was not loaded from a [code].lcat[/code] file. Does nothing while a thread reads the texts of this catalog.
 			</description>
 		</method>
 		<method name="validate" qualifiers="const">

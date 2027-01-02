@@ -388,23 +388,20 @@ bool LocalizationCatalog::_copy_cell(int p_column, uint32_t p_row, String &r_tex
 	if (p_column < 0 || p_column >= (int)columns.size()) {
 		return false;
 	}
-	while (_load_column(p_column) == OK) {
-		MutexLock lock(load_mutex);
-		const LocaleColumn *column = columns[p_column];
-		if (!column->loaded) {
-			continue; // The main thread unloaded it in between.
-		}
-		if (p_row >= column->cells.size()) {
-			return false;
-		}
-		r_text = column->cells.get(p_row);
-		if (r_forms) {
-			const Vector<String> *forms = column->plural_forms.getptr(p_row);
-			*r_forms = forms ? *forms : Vector<String>();
-		}
-		return true;
+	const HeldColumns held_columns(this);
+	if (_load_column(p_column) != OK) {
+		return false;
 	}
-	return false;
+	const LocaleColumn *column = columns[p_column];
+	if (p_row >= column->cells.size()) {
+		return false;
+	}
+	r_text = column->cells.get(p_row);
+	if (r_forms) {
+		const Vector<String> *forms = column->plural_forms.getptr(p_row);
+		*r_forms = forms ? *forms : Vector<String>();
+	}
+	return true;
 }
 
 bool LocalizationCatalog::read_cell(int p_column, uint32_t p_row, String &r_text, Vector<String> *r_forms) const {
@@ -569,6 +566,9 @@ void LocalizationCatalog::unload_locale(const String &p_locale) {
 	LocaleColumn *column = columns[index_of_column];
 	ERR_FAIL_COND_MSG(source_path.is_empty() || column->block_offset == 0, vformat("Locale '%s' can't be unloaded: it was changed or not loaded from a .lcat file.", p_locale));
 	MutexLock lock(load_mutex);
+	if (readers.get() > 0) {
+		return; // Somebody reads it. The next rebuild of the servers unloads it.
+	}
 	column->cells.clear();
 	column->plural_forms.clear();
 	column->loaded = false;
@@ -587,6 +587,7 @@ int LocalizationCatalog::get_translated_count(const String &p_locale) const {
 
 PackedInt32Array LocalizationCatalog::get_missing_rows(const String &p_locale) const {
 	PackedInt32Array rows;
+	const HeldColumns held_columns(this);
 	const LocaleColumn *column = _get_column(p_locale);
 	for (uint32_t row = 0; row < ids.size(); row++) {
 		if (!column || column->cells.get_length(row) == 0) {
@@ -673,6 +674,7 @@ PackedStringArray LocalizationCatalog::get_note_columns() const {
 
 Dictionary LocalizationCatalog::_get_data() const {
 	Dictionary data;
+	const HeldColumns held_columns(this);
 	ERR_FAIL_COND_V(_load_all_columns() != OK, data);
 	Array locales;
 	Dictionary rules;
@@ -782,6 +784,7 @@ void LocalizationCatalog::_set_entry(uint32_t p_row, const Dictionary &p_entry, 
 
 Dictionary LocalizationCatalog::get_entry(const StringName &p_key, const StringName &p_context) const {
 	const int row = find_key(p_key, p_context);
+	const HeldColumns held_columns(this);
 	if (row < 0 || _load_all_columns() != OK) {
 		return Dictionary();
 	}
@@ -814,6 +817,7 @@ Ref<DataTable> LocalizationCatalog::to_data_table() const {
 	table.instantiate();
 	table->set_table_name(SNAME("catalog"));
 	table->set_row_name(SNAME("key"));
+	const HeldColumns held_columns(this);
 	ERR_FAIL_COND_V(_load_all_columns() != OK, Ref<DataTable>());
 	const String extra_name = _get_extra_name();
 	table->add_column(SNAME("key"), Variant::STRING);
@@ -1141,6 +1145,7 @@ Ref<DataResult> LocalizationCatalog::validate(bool p_missing_translations) const
 			problems.push_back({ "?" + locale, 0, vformat("\"%s\" is not a known locale code.", locale) });
 		}
 	}
+	const HeldColumns held_columns(this);
 	for (uint32_t i = 0; p_missing_translations && i < columns.size(); i++) {
 		if (columns[i]->translated == ids.size()) {
 			continue; // Known without loading the column.
@@ -1479,6 +1484,7 @@ Error LocalizationCatalog::_load_rows(const Array &p_rows) {
 
 Array LocalizationCatalog::_get_rows() const {
 	Array rows;
+	const HeldColumns held_columns(this);
 	ERR_FAIL_COND_V(_load_all_columns() != OK, rows);
 	bool has_context = false;
 	bool has_extra = !row_extras.is_empty();
@@ -1747,6 +1753,7 @@ Error LocalizationCatalog::load_from_file(const String &p_path) {
 
 Error LocalizationCatalog::save_to_file(const String &p_path) {
 	const String extension = p_path.get_extension().to_lower();
+	const HeldColumns held_columns(this);
 	// Read every locale first: the file may be the one the catalog was loaded from.
 	Error err = _load_all_columns();
 	ERR_FAIL_COND_V(err != OK, err);
@@ -1957,6 +1964,7 @@ void TextLocalizationCatalog::add_translation(const Ref<Translation> &p_translat
 
 TypedArray<Translation> TextLocalizationCatalog::to_translations() {
 	TypedArray<Translation> translations;
+	const HeldColumns held_columns(this);
 	ERR_FAIL_COND_V(_load_all_columns() != OK, translations);
 	LocalVector<StringName> keys;
 	LocalVector<StringName> contexts;
@@ -1993,6 +2001,7 @@ static String _po_string(const String &p_text) {
 String TextLocalizationCatalog::to_po(const String &p_locale) const {
 	const int column_index = p_locale.is_empty() ? -1 : find_locale(p_locale);
 	ERR_FAIL_COND_V_MSG(!p_locale.is_empty() && column_index < 0, String(), vformat("The localization catalog has no locale '%s'.", p_locale));
+	const HeldColumns held_columns(this);
 	const LocaleColumn *column = column_index < 0 ? nullptr : get_locale_column(column_index);
 	String po = "msgid \"\"\nmsgstr \"\"\n\"MIME-Version: 1.0\\n\"\n\"Content-Type: text/plain; charset=UTF-8\\n\"\n\"Content-Transfer-Encoding: 8-bit\\n\"\n";
 	if (column) {
@@ -2099,6 +2108,7 @@ void ResourceLocalizationCatalog::add_translation_remaps(const Dictionary &p_rem
 
 Dictionary ResourceLocalizationCatalog::to_translation_remaps() {
 	Dictionary remaps;
+	const HeldColumns held_columns(this);
 	ERR_FAIL_COND_V(_load_all_columns() != OK, remaps);
 	const PackedStringArray locales = get_locales();
 	for (int row = 0; row < get_key_count(); row++) {
