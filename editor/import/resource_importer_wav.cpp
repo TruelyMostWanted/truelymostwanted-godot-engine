@@ -31,6 +31,7 @@
 #include "resource_importer_wav.h"
 
 #include "core/io/resource_saver.h"
+#include "scene/resources/audio/audio_file_reader_aiff.h"
 #include "scene/resources/audio/audio_stream_tags.h"
 #include "scene/resources/audio/audio_stream_wav.h"
 
@@ -103,4 +104,8 @@ Error ResourceImporterWAV::import(ResourceUID::ID p_source_id, const String &p_s
 	}
 	ResourceSaver::save(sample, p_save_path + ".sample");
 	return OK;
+}
+
+bool ResourceImporterWAV::are_import_settings_valid(const String &p_path, const Dictionary &p_meta) const {
+	return !AudioFileReaderAIFF::is_aiff_extension(p_path);
 }

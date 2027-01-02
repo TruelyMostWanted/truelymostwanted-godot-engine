@@ -30,7 +30,7 @@
 			<param index="1" name="options" type="Dictionary" default="{}" />
 			<description>
 				Creates a new [AudioStreamWAV] instance from the given buffer. The buffer must contain WAV or AIFF data, its first bytes decide. Returns [code]null[/code] and prints an error if it cannot be read.
-				The keys and values of [param options] match the properties of [ResourceImporterWAV]. The usage of [param options] is identical to [method AudioStreamWAV.load_from_file].
+				The keys and values of [param options] match the properties of [ResourceImporterWAV] and [ResourceImporterAIFF]. The usage of [param options] is identical to [method AudioStreamWAV.load_from_file].
 			</description>
 		</method>
 		<method name="load_from_file" qualifiers="static">
@@ -39,7 +39,7 @@
 			<param index="1" name="options" type="Dictionary" default="{}" />
 			<description>
 				Creates a new [AudioStreamWAV] instance from the given file path. The file must be in WAV or AIFF format. The content decides, not the file extension. Returns [code]null[/code] and prints an error if it cannot be read.
-				The keys and values of [param options] match the properties of [ResourceImporterWAV], for AIFF files too. An option that is missing is off or [code]0[/code].
+				The keys and values of [param options] match the properties of [ResourceImporterWAV] and [ResourceImporterAIFF]. An option that is missing is off or [code]0[/code].
 				[b]Example:[/b] Load the first file dropped as a WAV and play it:
 				[codeblock]
 				@onready var audio_player = $AudioStreamPlayer

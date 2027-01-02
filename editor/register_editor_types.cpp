@@ -79,6 +79,7 @@
 #include "editor/import/3d/resource_importer_obj.h"
 #include "editor/import/3d/resource_importer_scene.h"
 #include "editor/import/editor_import_plugin.h"
+#include "editor/import/resource_importer_aiff.h"
 #include "editor/import/resource_importer_bitmask.h"
 #include "editor/import/resource_importer_bmfont.h"
 #include "editor/import/resource_importer_csv_dataset.h"
@@ -290,6 +291,7 @@ void register_editor_types() {
 	GDREGISTER_CLASS(EditorScenePostImport);
 
 	// Required to document import options in the class reference.
+	GDREGISTER_CLASS(ResourceImporterAIFF);
 	GDREGISTER_CLASS(ResourceImporterBitMap);
 	GDREGISTER_CLASS(ResourceImporterBMFont);
 	GDREGISTER_CLASS(ResourceImporterCSVDataset);

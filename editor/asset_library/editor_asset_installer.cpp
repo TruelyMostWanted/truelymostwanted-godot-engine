@@ -652,6 +652,9 @@ void EditorAssetInstaller::_notification(int p_what) {
 				extension_icon_map["webp"] = get_editor_theme_icon(SNAME("ImageTexture"));
 
 				extension_icon_map["wav"] = get_editor_theme_icon(SNAME("AudioStreamWAV"));
+				extension_icon_map["aif"] = get_editor_theme_icon(SNAME("AudioStreamWAV"));
+				extension_icon_map["aiff"] = get_editor_theme_icon(SNAME("AudioStreamWAV"));
+				extension_icon_map["aifc"] = get_editor_theme_icon(SNAME("AudioStreamWAV"));
 				extension_icon_map["ogg"] = get_editor_theme_icon(SNAME("AudioStreamOggVorbis"));
 				extension_icon_map["mp3"] = get_editor_theme_icon(SNAME("AudioStreamMP3"));
 

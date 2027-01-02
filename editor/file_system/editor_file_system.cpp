@@ -51,6 +51,7 @@
 #include "editor/settings/editor_settings.h"
 #include "editor/settings/project_settings_editor.h"
 #include "scene/main/scene_tree.h"
+#include "scene/resources/audio/audio_file_reader_aiff.h"
 #include "scene/resources/packed_scene.h"
 #include "servers/display/display_server.h"
 
@@ -2733,6 +2734,11 @@ Error EditorFileSystem::_reimport_file(const String &p_file, const HashMap<Strin
 				}
 			}
 		}
+	}
+
+	// Truely: Godot 4.9 imports AIFF files as WAV. They get their own importer and keep their settings.
+	if (importer_name == "wav" && AudioFileReaderAIFF::is_aiff_extension(p_file)) {
+		importer_name = "aiff";
 	}
 
 	if (importer_name == "keep" || importer_name == "skip") {

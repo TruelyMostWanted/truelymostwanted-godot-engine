@@ -49,7 +49,7 @@
 
 // The importers whose options include the track information (`AudioStreamTags::get_import_options`).
 static bool _is_audio_importer(const String &p_importer) {
-	return p_importer == "mp3" || p_importer == "wav" || p_importer == "oggvorbisstr" || p_importer == "oggopusstr";
+	return p_importer == "mp3" || p_importer == "wav" || p_importer == "aiff" || p_importer == "oggvorbisstr" || p_importer == "oggopusstr";
 }
 
 Variant AudioStreamInfoOverrides::get_override(const StringName &p_field) const {

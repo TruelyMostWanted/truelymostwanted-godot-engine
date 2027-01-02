@@ -110,6 +110,7 @@
 #include "editor/import/audio_stream_import_settings.h"
 #include "editor/import/dynamic_font_import_settings.h"
 #include "editor/import/fbx_importer_manager.h"
+#include "editor/import/resource_importer_aiff.h"
 #include "editor/import/resource_importer_bitmask.h"
 #include "editor/import/resource_importer_bmfont.h"
 #include "editor/import/resource_importer_csv_dataset.h"
@@ -8863,6 +8864,11 @@ EditorNode::EditorNode() {
 		Ref<ResourceImporterWAV> import_wav;
 		import_wav.instantiate();
 		ResourceFormatImporter::get_singleton()->add_importer(import_wav);
+
+		// Truely: AIFF files (#3237).
+		Ref<ResourceImporterAIFF> import_aiff;
+		import_aiff.instantiate();
+		ResourceFormatImporter::get_singleton()->add_importer(import_aiff);
 
 		Ref<ResourceImporterShaderFile> import_shader_file;
 		import_shader_file.instantiate();
