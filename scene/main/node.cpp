@@ -592,11 +592,11 @@ void Node::_move_child(Node *p_child, int p_index, bool p_ignore_end) {
 			data.children_cache[i]->data.index = i;
 		}
 	}
+	p_child->_propagate_groups_dirty(); // Before the notifications, a receiver may ask for the tagged nodes.
 	// notification second
 	move_child_notify(p_child);
 	notification(NOTIFICATION_CHILD_ORDER_CHANGED);
 	emit_signal(SNAME("child_order_changed"));
-	p_child->_propagate_groups_dirty();
 
 	data.blocked--;
 }
@@ -607,8 +607,8 @@ void Node::_propagate_groups_dirty() {
 			E.value.group->changed = true;
 		}
 	}
-	if (data.tree && data.node_tags) {
-		data.tree->tagged_nodes_changed = true;
+	if (data.tree && data.node_tags && data.tree->remove_tagged_node(this)) {
+		data.tree->add_tagged_node(this); // The next search finds its new place.
 	}
 
 	for (KeyValue<StringName, Node *> &K : data.children) {
