@@ -213,53 +213,63 @@ void SceneTree::add_tagged_node(Node *p_node) {
 	tagged_nodes.push_back(p_node);
 }
 
-bool SceneTree::remove_tagged_node(Node *p_node) {
+void SceneTree::remove_tagged_node(Node *p_node) {
 	_THREAD_SAFE_METHOD_
 
 	const uint32_t index = p_node->data.tagged_index;
 	if (index >= tagged_nodes.size() || tagged_nodes[index] != p_node) {
-		return false; // A node that leaves the tree is out of the list before the last signal.
+		return; // A node that leaves the tree is out of the list before the last signal.
 	}
 
 	if (index < tagged_nodes_sorted) {
 		tagged_nodes[index] = nullptr; // A hole keeps the order of the others.
 		tagged_nodes_holes++;
-		return true;
+		return;
 	}
 
 	tagged_nodes.remove_at_unordered(index); // The last node takes the place.
 	if (index < tagged_nodes.size()) {
 		tagged_nodes[index]->data.tagged_index = index;
 	}
-	return true;
 }
 
-// Takes the holes out and puts the new nodes between the sorted ones, which are not compared with each other again.
+// Takes the holes out and puts the new and the moved nodes between the sorted ones, which are not compared with each other again.
 void SceneTree::_update_tagged_nodes_order() {
-	if (tagged_nodes_holes == 0 && tagged_nodes_sorted == tagged_nodes.size()) {
+	if (!tagged_nodes_moved && tagged_nodes_holes == 0 && tagged_nodes_sorted == tagged_nodes.size()) {
 		return;
 	}
 
+	LocalVector<Node *> added;
 	uint32_t first_changed = tagged_nodes_sorted;
-	if (tagged_nodes_holes > 0) {
-		uint32_t count = 0;
-		for (uint32_t i = 0; i < tagged_nodes.size(); i++) {
-			if (tagged_nodes[i]) {
-				tagged_nodes[count++] = tagged_nodes[i];
-			} else {
-				first_changed = MIN(first_changed, count);
+	uint32_t count = tagged_nodes_sorted; // The sorted nodes that stay.
+	if (tagged_nodes_moved || tagged_nodes_holes > 0) {
+		count = 0;
+		for (uint32_t i = 0; i < tagged_nodes_sorted; i++) {
+			Node *node = tagged_nodes[i];
+			if (node && !(tagged_nodes_moved && node->data.tagged_moved)) {
+				tagged_nodes[count++] = node;
+				continue;
+			}
+			first_changed = MIN(first_changed, count);
+			if (node) {
+				added.push_back(node);
 			}
 		}
-		tagged_nodes.resize(count);
-		tagged_nodes_sorted -= tagged_nodes_holes;
-		tagged_nodes_holes = 0;
 	}
-
-	LocalVector<Node *> added;
 	for (uint32_t i = tagged_nodes_sorted; i < tagged_nodes.size(); i++) {
 		added.push_back(tagged_nodes[i]);
 	}
-	added.sort_custom<Node::Comparator>();
+	tagged_nodes_sorted = count;
+	tagged_nodes.resize(count + added.size());
+	tagged_nodes_holes = 0;
+	tagged_nodes_moved = false;
+
+	for (uint32_t i = 1; i < added.size(); i++) {
+		if (Node::Comparator()(added[i], added[i - 1])) { // The nodes below one moved parent are still in order.
+			added.sort_custom<Node::Comparator>();
+			break;
+		}
+	}
 
 	// From the back, so every sorted node is shifted at most once.
 	Node **nodes = tagged_nodes.ptr();
@@ -273,6 +283,7 @@ void SceneTree::_update_tagged_nodes_order() {
 
 	for (uint32_t i = MIN(first_changed, end); i < tagged_nodes.size(); i++) {
 		nodes[i]->data.tagged_index = i;
+		nodes[i]->data.tagged_moved = false;
 	}
 	tagged_nodes_sorted = tagged_nodes.size();
 }

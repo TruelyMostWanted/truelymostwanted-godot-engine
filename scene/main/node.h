@@ -300,6 +300,7 @@ private:
 
 		uint64_t node_tags = 0; // Tag 1 is bit 0, tag 64 is bit 63.
 		uint32_t tagged_index = 0; // Place in `SceneTree::tagged_nodes`, only valid while the node is in the tree and has a tag.
+		bool tagged_moved = false; // Its place in that list may be wrong, until the next search.
 
 	} data;
 

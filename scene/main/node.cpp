@@ -607,8 +607,9 @@ void Node::_propagate_groups_dirty() {
 			E.value.group->changed = true;
 		}
 	}
-	if (data.tree && data.node_tags && data.tree->remove_tagged_node(this)) {
-		data.tree->add_tagged_node(this); // The next search finds its new place.
+	if (data.tree && data.node_tags) {
+		data.tagged_moved = true; // Only a mark, the next search finds the new place.
+		data.tree->tagged_nodes_moved = true;
 	}
 
 	for (KeyValue<StringName, Node *> &K : data.children) {
