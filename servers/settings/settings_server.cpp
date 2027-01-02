@@ -1565,15 +1565,10 @@ void SettingsServer::_apply_to_added_viewport(const ViewportTargets &p_targets, 
 
 void SettingsServer::_connect_viewport_added() {
 	ViewportServer *viewport_server = ViewportServer::get_singleton();
-	if (viewport_server == nullptr) {
-		return;
-	}
-	// The count makes the registry follow the current SceneTree now: at startup before the autoloads and the main
-	// scene enter it, so their viewports are heard, and a game that listens to `node_added` has the last word.
-	viewport_server->get_viewport_count();
-	const Callable callback = callable_mp(this, &SettingsServer::_on_viewport_added);
-	if (!viewport_server->is_connected(SNAME("viewport_added"), callback)) {
-		viewport_server->connect(SNAME("viewport_added"), callback);
+	if (viewport_server != nullptr) {
+		// The registry follows the current SceneTree from now on: at startup before the autoloads and the main scene
+		// enter it, so their viewports are heard, and a game that listens to `node_added` after that has the last word.
+		viewport_server->add_enter_listener(callable_mp(this, &SettingsServer::_on_viewport_added));
 	}
 }
 

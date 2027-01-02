@@ -259,7 +259,7 @@ protected:
 	void _apply_to_added_viewport(const ViewportTargets &p_targets, Viewport *p_viewport);
 	virtual void _apply_all_to_viewport(Viewport *p_viewport) {}
 
-	// From now on _on_viewport_added() gets every viewport that enters the tree. A second call changes nothing.
+	// From now on _on_viewport_added() gets every viewport that enters the tree, before `viewport_added` is emitted. A second call changes nothing.
 	void _connect_viewport_added();
 	virtual void _on_viewport_added(Viewport *p_viewport) {}
 
