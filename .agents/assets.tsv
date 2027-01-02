@@ -54,3 +54,5 @@ scene/theme/icons/undo.svg	picture	2d-artist	made here, after MOCKUP #1283	own (
 scene/theme/icons/visibility_hidden.svg	picture	2d-artist	made here, after MOCKUP #1283	own (MIT, as the engine)
 editor/icons/ClipRecordingOptions.svg	picture	2d-artist	made here (#2593), after MOCKUP #1717	own (MIT, as the engine)
 editor/icons/VideoStreamPlaylist.svg	picture	2d-artist	made here, after MOCKUP #1569	own (MIT, as the engine)
+editor/icons/LightBeam2D.svg	picture	2d-artist	made here (#3442), in VectorCraft, after MOCKUP #3334 and the icon of the 3D node	own (MIT, as the engine)
+editor/icons/SpotLight2D.svg	picture	2d-artist	made here (#3442), in VectorCraft, after MOCKUP #3334 and the icon of the 3D node	own (MIT, as the engine)
