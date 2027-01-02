@@ -252,12 +252,14 @@ static String get_shown_fields(const Ref<VideoCommand> &p_command) {
 			continue;
 		}
 		count++;
-		CHECK_MESSAGE((property.usage & PROPERTY_USAGE_STORAGE), property.name);
+		const bool is_saved = (property.usage & PROPERTY_USAGE_STORAGE) != 0;
+		const bool is_shown_name = property.name == "fade_duration"; // Saved as `fade_time`.
+		CHECK_MESSAGE(is_saved == !is_shown_name, property.name);
 		if (property.usage & PROPERTY_USAGE_EDITOR) {
 			shown.push_back(property.name);
 		}
 	}
-	CHECK(count == 9);
+	CHECK(count == 10);
 	return String(" ").join(shown);
 }
 
@@ -272,7 +274,7 @@ TEST_CASE("[VideoCommand] REQ-20: The inspector shows only the fields that the c
 		" track_index", // Play Track.
 		"", // Play Next.
 		"", // Play Previous.
-		" volume_db fade_time", // Set Volume.
+		" volume_db fade_duration", // Set Volume.
 		" speed_scale", // Set Speed.
 		" position", // Seek.
 		"", // Restart Track.
@@ -288,7 +290,7 @@ TEST_CASE("[VideoCommand] REQ-20: The inspector shows only the fields that the c
 	}
 	// A command of a newer engine hides nothing.
 	command->set_command(VideoCommand::Command(99));
-	CHECK(get_shown_fields(command) == "command_name command stream_path transition_path track_index volume_db fade_time speed_scale position");
+	CHECK(get_shown_fields(command) == "command_name command stream_path transition_path track_index volume_db fade_duration speed_scale position");
 }
 
 TEST_CASE("[VideoCommand] REQ-20: Another command updates the inspector, and hidden values stay saved") {

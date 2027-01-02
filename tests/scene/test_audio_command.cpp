@@ -193,13 +193,18 @@ public:
 
 // The optional fields that the Inspector shows, in the order of the properties.
 static String get_shown_fields(const Ref<AudioCommand> &p_command) {
-	static const char *fields[] = { "stream_path", "transition_path", "volume_db", "pitch_scale", "fade_time", "fade_curve", "queue_index", "position", "loop_mode", "clip_name" };
+	static const char *fields[] = { "stream_path", "transition_path", "volume_db", "pitch_scale", "fade_duration", "fade_curve", "queue_index", "position", "loop_mode", "clip_name" };
 	List<PropertyInfo> properties;
 	p_command->get_property_list(&properties);
 	PackedStringArray shown;
 	int always_shown = 0;
 	int stored = 0;
+	bool is_older_name_saved = false;
 	for (const PropertyInfo &property : properties) {
+		if (property.name == "fade_time") { // The older name of `fade_duration`: only for files.
+			is_older_name_saved = (property.usage & PROPERTY_USAGE_STORAGE) != 0;
+			CHECK_FALSE((property.usage & PROPERTY_USAGE_EDITOR));
+		}
 		if (property.name == "command_name" || property.name == "group" || property.name == "channel" || property.name == "command") {
 			always_shown += (property.usage & PROPERTY_USAGE_EDITOR) ? 1 : 0;
 		}
@@ -213,7 +218,8 @@ static String get_shown_fields(const Ref<AudioCommand> &p_command) {
 		}
 	}
 	CHECK(always_shown == 4);
-	CHECK(stored == 10);
+	CHECK(stored == 9);
+	CHECK(is_older_name_saved);
 	return String(" ").join(shown);
 }
 
@@ -221,27 +227,27 @@ TEST_CASE("[AudioCommand] REQ-20, REQ-37: The Inspector shows only the fields th
 	// The table "Properties per command" of the class reference.
 	static const char *expected[] = {
 		"stream_path position loop_mode", // Play.
-		"fade_time", // Stop.
+		"fade_duration", // Stop.
 		"", // Pause.
 		"", // Resume.
-		"stream_path fade_time position loop_mode", // Toggle.
+		"stream_path fade_duration position loop_mode", // Toggle.
 		"stream_path queue_index", // Enqueue.
 		"queue_index", // Dequeue.
 		"", // Clear.
-		"fade_time queue_index loop_mode", // Set Queue Index.
-		"fade_time loop_mode", // Play Next.
-		"fade_time loop_mode", // Play Previous.
-		"stream_path fade_time fade_curve loop_mode", // Fade In.
-		"fade_time fade_curve", // Fade Out.
-		"stream_path fade_time fade_curve loop_mode", // Cross Fade.
-		"volume_db fade_time", // Set Volume.
+		"fade_duration queue_index loop_mode", // Set Queue Index.
+		"fade_duration loop_mode", // Play Next.
+		"fade_duration loop_mode", // Play Previous.
+		"stream_path fade_duration fade_curve loop_mode", // Fade In.
+		"fade_duration fade_curve", // Fade Out.
+		"stream_path fade_duration fade_curve loop_mode", // Cross Fade.
+		"volume_db fade_duration", // Set Volume.
 		"pitch_scale", // Set Pitch.
 		"position", // Seek.
 		"stream_path volume_db pitch_scale", // Play One Shot.
 		"clip_name", // Switch To Clip.
-		"fade_time", // Stop All.
+		"fade_duration", // Stop All.
 		"loop_mode", // Restart Track.
-		"fade_time loop_mode", // Finish Track.
+		"fade_duration loop_mode", // Finish Track.
 		"stream_path transition_path", // Use Transition.
 	};
 	const EditorHint hint;
@@ -253,7 +259,7 @@ TEST_CASE("[AudioCommand] REQ-20, REQ-37: The Inspector shows only the fields th
 	}
 	// A command of a newer engine hides nothing.
 	command->set_command(AudioCommand::Command(99));
-	CHECK(get_shown_fields(command) == "stream_path transition_path volume_db pitch_scale fade_time fade_curve queue_index position loop_mode clip_name");
+	CHECK(get_shown_fields(command) == "stream_path transition_path volume_db pitch_scale fade_duration fade_curve queue_index position loop_mode clip_name");
 }
 
 TEST_CASE("[AudioCommand] REQ-20: The Inspector updates only for another command, and hidden values stay saved") {
