@@ -13,7 +13,7 @@ Checklist for new features: [section 8](#8-checklist-for-new-features).
 | [1. Layers](#1-layers-and-dependencies) | Dependencies, editor code, optional modules |
 | [2. Class kinds](#2-which-class-kind-for-what) | Resource, Playback, Node, Server, Registry, Editor plugin |
 | [3. Server API](#3-servers-as-api-endpoints) | RIDs, memory in the server, threads |
-| [4. Data-oriented](#4-data-oriented-under-the-hood) | Arrays instead of objects, containers, dirty flags, measuring |
+| [4. Data-oriented](#4-data-oriented-under-the-hood) | Arrays instead of objects, containers, dirty flags, measuring, layout |
 | [5. Code level](#5-code-level) | one statement per line, single responsibility, separation of concerns, contracts, virtuals, notifications |
 | [6. Editor](#6-editor) | Undo/redo, inspector plugins |
 | [7. Editor docks](#7-editor-docks) | Dock class, plugin pattern, lifetime, file system, large lists, sizes |
@@ -385,7 +385,7 @@ void PathPrefixServer::_emit_deferred(const StringName &p_signal, const String &
 
 ### 4.2 Engine containers in the hot path
 
-- Code that runs every frame uses `LocalVector`, packed arrays and `HashMap` with `StringName` keys.
+- Code that runs every frame uses `LocalVector` and packed arrays. A search by key is done once and its result kept, which table then: 4.5.
 - It uses no `Dictionary`, no `Variant`, no `String` comparison and no allocation per frame.
 - `Variant` and `Dictionary` belong at the API boundary.
 
@@ -435,6 +435,21 @@ void FileDataTablesDock::_queue_update() {
 **Godot** · Benchmarks and performance monitors (`Performance.get_monitor()`), measured values in the PRs.
 
 **Truely** · final playtest of 0.2.1 (#389): the table of a catalog with 1200 keys opens in 229 ms. A new key takes 53 ms.
+
+### 4.5 Layout of data
+
+Only for data with 10,000 elements or more, or with 1,000 that are touched every frame. Below that, readable code wins.
+
+- **Flags:** yes/no values of an element share one `uint8_t`. A choice is stored as `uint8_t`, not as an `int` or a plain enum.
+- **Order of fields:** the largest first, so that no gaps stay between them. A field that few elements use goes into a list of its own.
+- **Fields in Godot's types:** a field of ours in `Node`, `CanvasItem`, `CollisionObject2D`, ... exists in every node of every game, so also below these numbers it goes into a gap or behind one pointer that is made only when used.
+- **Walked in order:** `LocalVector`, never `List`. `FixedVector` when the largest number is small and known.
+- **Found by a number that we give:** `LocalVector`, the number is the place. Handed out to a game: `RID_Owner` (3.1).
+- **Found by a key:** `AHashMap` when key and value have up to 24 bytes together. Larger elements stay in a `LocalVector`, and the table holds only their place.
+- **`HashMap`** when something keeps a pointer to an element, when the order must survive an erase, or when there are few elements. Each element is an allocation of its own.
+- **Elements move:** keep no pointer or reference into a `LocalVector` or an `AHashMap` over an insert or erase. Erasing in an `AHashMap` changes the order, so sort before you save.
+- **Every frame:** a list that is filled again stays a member and is cleared. It is not created anew.
+- **Proof:** the bytes per element are calculated for 64 and 32 bit, and time and memory are measured before and after (4.4); sizes are read from the compiler without a build (the clang command in [`README.md`](README.md)).
 
 ---
 
@@ -817,7 +832,7 @@ Answer this before the code: feasibility and gaps in RESEARCH of the FEATURE, wh
 1. **Class kinds** (section 2): Which parts are Resource, Playback, Node, Server, Registry, Editor? Why is a node needed? Use a base class only for the shared lifecycle (2.7).
 2. **Layers** (section 1): Dependencies only downwards. Editor parts behind `TOOLS_ENABLED`. Optional modules checked.
 3. **Server API** (section 3): Many instances → RID endpoints. Threads, and web without threads, considered.
-4. **Hot path** (section 4): What runs every frame? Data in arrays, no `Variant`/`Dictionary`/allocation. Measurement planned.
+4. **Hot path** (section 4): What runs every frame? Data in arrays, no `Variant`/`Dictionary`/allocation. Measurement planned. Many elements: layout after 4.5.
 5. **Extension** (section 5.5): Virtuals or callables for scripts and GDExtension.
 6. **Editor** (sections 6 and 7): Undo/redo per action. Dock as `EditorDock`, plugin pattern, lifetime, file system, pages, sizes.
 7. **CI** ([`PIPELINE-CONVENTIONS.md`](PIPELINE-CONVENTIONS.md)): Minimal template, SCU, Clang/GCC.

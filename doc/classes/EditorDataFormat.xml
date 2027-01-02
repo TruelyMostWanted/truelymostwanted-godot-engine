@@ -47,6 +47,7 @@
 		<method name="_get_layout_class" qualifiers="virtual const">
 			<return type="StringName" />
 			<description>
+				Return the class name of the layout resource that the format takes as the [code]layout[/code] argument, such as [code]"BinaryLayout"[/code], or an empty name (the default) if it takes none. The editor does not treat the files of a format with a layout class as text. See [method get_layout_class].
 			</description>
 		</method>
 		<method name="_get_tree" qualifiers="virtual const">
@@ -138,6 +139,7 @@
 		<method name="get_layout_class" qualifiers="const">
 			<return type="StringName" />
 			<description>
+				Returns the class name of the layout resource that [method read_file], [method write_file], [method list_tables] and [method get_tree] take as [code]layout[/code], or an empty name if the format takes none. Text formats keep their [DataLayout] in the [code]layout[/code] of their options and ignore the argument.
 			</description>
 		</method>
 		<method name="get_tree" qualifiers="const">

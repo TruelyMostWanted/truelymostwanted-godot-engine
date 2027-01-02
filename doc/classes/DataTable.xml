@@ -404,6 +404,7 @@
 			The column whose cells are the row keys: [method find_row], [method get_value] and the row header of [DataTableGrid] use it, and keyed formats write it as a dictionary of records. A proxy to [member DataLayout.key_column] of [member layout]: without a layout the table's own layout is created, and a saved layout shared with other tables is duplicated first, so the other tables do not change. Only [String], [StringName], [int] and untyped columns can be key columns; an unknown column or another type prints an error. Empty: no key column. [method rename_column] keeps it on the renamed column.
 		</member>
 		<member name="layout" type="DataLayout" setter="set_layout" getter="get_layout">
+			The columns of the table: one [DataLayoutColumn] per column, in column order. It is [code]null[/code] in a new table until the first column creates the table's own layout, and setting [code]null[/code] removes all columns. Assign a saved [DataLayout] to share the columns between tables; the cells then follow the column of the same name.
 		</member>
 		<member name="row_name" type="StringName" setter="set_row_name" getter="get_row_name" default="&amp;&quot;&quot;">
 			The name of one row, such as [code]Item[/code]. [method create_from_array] sets it to the name of the class.
