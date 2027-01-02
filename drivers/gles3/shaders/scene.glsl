@@ -24,6 +24,7 @@ USE_LIGHTMAP_CAPTURE = false
 USE_MULTIVIEW = false
 USE_DECALS = false
 USE_DECAL_MIPMAPS = false
+USE_LIGHT_PROJECTOR = false
 RENDER_SHADOWS = false
 RENDER_SHADOWS_LINEAR = false
 SHADOW_MODE_PCF_5 = false
@@ -345,11 +346,12 @@ struct LightData { // This structure needs to be as packed as possible.
 	mediump float specular_amount;
 	mediump float shadow_opacity;
 
-	lowp vec3 pad;
+	highp vec2 projector_size; // Only used by spot lights. Size in the decal atlas, 0 without a projector.
+	highp float pad;
 	lowp uint bake_mode;
 
-	mediump vec4 area_width;
-	mediump vec4 area_height;
+	highp vec4 area_width; // In spot lights: right axis of the projector, and its left edge in the decal atlas.
+	highp vec4 area_height; // In spot lights: up axis of the projector, and its top edge in the decal atlas.
 };
 
 #if !defined(DISABLE_LIGHT_OMNI) || defined(ADDITIVE_OMNI)
@@ -1052,7 +1054,7 @@ void main() {
 9-reflection probe 2
 10-area light LUT 1
 11-area light LUT 2
-12-decal texture atlas
+12-decal and light projector texture atlas
 
 */
 
@@ -1166,9 +1168,11 @@ uniform samplerCube refprobe2_texture; // texunit:-9
 
 #endif // DISABLE_REFLECTION_PROBE
 
-#ifdef USE_DECALS
+#if defined(USE_DECALS) || defined(USE_LIGHT_PROJECTOR)
 uniform sampler2D decal_atlas; // texunit:-12
+#endif // USE_DECALS || USE_LIGHT_PROJECTOR
 
+#ifdef USE_DECALS
 uniform uint decal_count;
 uniform uint decals0;
 uniform uint decals1;
@@ -1358,11 +1362,12 @@ struct LightData { // This structure needs to be as packed as possible.
 	mediump float specular_amount;
 	mediump float shadow_opacity;
 
-	lowp vec3 pad;
+	highp vec2 projector_size; // Only used by spot lights. Size in the decal atlas, 0 without a projector.
+	highp float pad;
 	lowp uint bake_mode;
 
-	mediump vec4 area_width;
-	mediump vec4 area_height;
+	highp vec4 area_width; // In spot lights: right axis of the projector, and its left edge in the decal atlas.
+	highp vec4 area_height; // In spot lights: up axis of the projector, and its top edge in the decal atlas.
 };
 
 #if !defined(DISABLE_LIGHT_OMNI) || defined(ADDITIVE_OMNI)
@@ -1983,7 +1988,20 @@ void light_process_area(uint idx, vec3 vertex, vec3 eye_vec, vec3 normal, vec3 f
 #endif // !DISABLE_LIGHT_AREA
 
 #if !defined(DISABLE_LIGHT_SPOT) || defined(ADDITIVE_SPOT)
+#ifdef USE_LIGHT_PROJECTOR
+// Position in the decal atlas. The axes are scaled so that the edge of the cone is at 0.5.
+vec2 spot_projector_uv(uint idx, vec3 vertex) {
+	vec3 light_to_vertex = vertex - spot_lights[idx].position;
+	vec2 pos = vec2(dot(light_to_vertex, spot_lights[idx].area_width.xyz), dot(light_to_vertex, spot_lights[idx].area_height.xyz));
+	pos /= dot(light_to_vertex, spot_lights[idx].direction);
+	return vec2(spot_lights[idx].area_width.w, spot_lights[idx].area_height.w) + vec2(0.5 + pos.x, 0.5 - pos.y) * spot_lights[idx].projector_size;
+}
+#endif // USE_LIGHT_PROJECTOR
+
 void light_process_spot(uint idx, vec3 vertex, vec3 eye_vec, vec3 normal, vec3 f0, float roughness, float metallic, float shadow, vec3 albedo, inout float alpha, vec2 screen_uv,
+#ifdef USE_LIGHT_PROJECTOR
+		vec3 vertex_ddx, vec3 vertex_ddy,
+#endif
 #ifdef LIGHT_BACKLIGHT_USED
 		vec3 backlight,
 #endif
@@ -2010,6 +2028,20 @@ void light_process_spot(uint idx, vec3 vertex, vec3 eye_vec, vec3 normal, vec3 f
 	spot_attenuation *= 1.0 - pow(spot_rim, cone_attenuation);
 
 	vec3 color = spot_lights[idx].color;
+
+#ifdef USE_LIGHT_PROJECTOR
+	if (spot_lights[idx].projector_size.x > 0.0) {
+		vec2 proj_uv = spot_projector_uv(idx, vertex);
+#ifdef USE_DECAL_MIPMAPS
+		vec2 proj_uv_ddx = spot_projector_uv(idx, vertex + vertex_ddx) - proj_uv;
+		vec2 proj_uv_ddy = spot_projector_uv(idx, vertex + vertex_ddy) - proj_uv;
+		vec4 proj = textureGrad(decal_atlas, proj_uv, proj_uv_ddx, proj_uv_ddy);
+#else
+		vec4 proj = textureLod(decal_atlas, proj_uv, 0.0);
+#endif // USE_DECAL_MIPMAPS
+		color *= srgb_to_linear(proj.rgb) * proj.a;
+	}
+#endif // USE_LIGHT_PROJECTOR
 
 	float size_A = 0.0;
 
@@ -2466,10 +2498,12 @@ void main() {
 	albedo = srgb_to_linear(albedo);
 	emission = srgb_to_linear(emission);
 
-#ifdef USE_DECALS
-
+#if defined(USE_DECALS) || defined(USE_LIGHT_PROJECTOR)
 	vec3 vertex_ddx = dFdx(vertex);
 	vec3 vertex_ddy = dFdy(vertex);
+#endif // USE_DECALS || USE_LIGHT_PROJECTOR
+
+#ifdef USE_DECALS
 
 	for (uint i = 0u; i < decal_count; i++) {
 		uint decal_index = (i > 3u) ? ((decals1 >> ((i - 4u) * 8u)) & uint(0xFF)) : ((decals0 >> (i * 8u)) & uint(0xFF));
@@ -2875,6 +2909,9 @@ void main() {
 		}
 
 		light_process_spot(spot_light_indices[i], vertex, view, normal, f0, roughness, metallic, 1.0, albedo, alpha, screen_uv,
+#ifdef USE_LIGHT_PROJECTOR
+				vertex_ddx, vertex_ddy,
+#endif
 #ifdef LIGHT_BACKLIGHT_USED
 				backlight,
 #endif
@@ -3234,6 +3271,9 @@ void main() {
 
 #ifndef USE_VERTEX_LIGHTING
 	light_process_spot(spot_light_index, vertex, view, normal, f0, roughness, metallic, spot_shadow, albedo, alpha, screen_uv,
+#ifdef USE_LIGHT_PROJECTOR
+			vertex_ddx, vertex_ddy,
+#endif
 #ifdef LIGHT_BACKLIGHT_USED
 			backlight,
 #endif

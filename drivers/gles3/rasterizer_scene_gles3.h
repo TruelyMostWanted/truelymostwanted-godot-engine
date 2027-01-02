@@ -201,11 +201,12 @@ private:
 		float specular_amount;
 		float shadow_opacity;
 
-		float pad[3];
+		float projector_size[2]; // Only used by SpotLight. Size in the decal atlas, 0 without a projector.
+		float pad;
 		uint32_t bake_mode;
 
-		float area_width[4]; // 4th is padding
-		float area_height[4];
+		float area_width[4]; // In SpotLight: right axis of the projector, and its left edge in the decal atlas.
+		float area_height[4]; // In SpotLight: up axis of the projector, and its top edge in the decal atlas.
 	};
 	static_assert(sizeof(LightData) % 16 == 0, "LightData size must be a multiple of 16 bytes");
 
@@ -331,6 +332,7 @@ private:
 			int32_t shadow_id = -1; // Position in the shadow uniform buffer.
 			RID light_instance_rid;
 			bool is_omni = false;
+			bool uses_projector = false;
 		};
 
 		LocalVector<LightPass> light_passes;
@@ -755,6 +757,7 @@ private:
 	RenderList render_list[RENDER_LIST_MAX];
 
 	RSE::DecalFilter decals_filter = RSE::DECAL_FILTER_LINEAR_MIPMAPS;
+	RSE::DecalFilter light_projectors_filter = RSE::DECAL_FILTER_LINEAR_MIPMAPS; // Same values, as the projectors are in the decal atlas.
 
 	void _update_scene_ubo(GLuint &p_ubo_buffer, GLuint p_index, uint32_t p_size, const void *p_source_data, String p_name = "");
 
