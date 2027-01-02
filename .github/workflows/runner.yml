@@ -159,7 +159,7 @@ jobs:
   linux-build:
     name: 🐧 Linux
     needs: [static-checks, plan]
-    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && !inputs.feature-tests }}
     uses: ./.github/workflows/linux_builds.yml
     with:
       matrix: ${{ needs.plan.outputs.linux }}

@@ -32,7 +32,6 @@
 - name: Template w/ GCC (target=template_release, use_mingw=yes)
   cache-name: windows-template-gcc
   pre-release: true
-  feature: true
   tests-optional: true
   # MinGW takes MUCH longer to compile; save time by only targeting Template.
   target: template_release
@@ -45,6 +44,7 @@
 - name: Editor w/ Mono (target=editor)
   cache-name: windows-editor-mono
   development: only
+  feature: true
   target: editor
   scons-flags: module_mono_enabled=yes
   bin: ./bin/godot.windows.editor.x86_64.mono.console.exe
