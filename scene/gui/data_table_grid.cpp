@@ -609,13 +609,14 @@ bool DataTableGrid::_measure_row_header(int p_row, int p_count) const {
 }
 
 // After rows were added or removed or keys changed: while all rows are shown, only the given ones are measured. A page,
-// row numbers and a change of every row wait for the next layout.
+// row numbers and a change of many rows (in one or in several steps) wait for the next layout, which measures once.
 void DataTableGrid::_update_row_header(int p_row, int p_count) {
 	layout_dirty = true;
-	if (row_number_width <= 0 || p_count >= table->get_row_count() || _is_page() || _get_row_header_column() == -1) {
+	if (row_number_width <= 0 || measured_rows + p_count > table->get_row_count() / 8 || _is_page() || _get_row_header_column() == -1) {
 		row_number_width = -1;
 		return;
 	}
+	measured_rows += p_count;
 	_measure_row_header(p_row, p_count);
 }
 
@@ -767,6 +768,7 @@ void DataTableGrid::_update_layout() const {
 		return;
 	}
 	layout_dirty = false;
+	measured_rows = 0;
 	layout_width = width;
 	const int numbers = _get_row_number_width();
 	const int columns = column_views.size();
@@ -1079,6 +1081,10 @@ void DataTableGrid::_notification(int p_what) {
 			queue_redraw();
 		} break;
 
+		case NOTIFICATION_TRANSLATION_CHANGED: {
+			_queue_layout(); // Another title in the corner.
+		} break;
+
 		case NOTIFICATION_RESIZED: {
 			_update_scrollbars();
 			_place_cell_editor();
@@ -1160,6 +1166,12 @@ void DataTableGrid::_notification(int p_what) {
 			const int row_height = _get_row_height();
 			const int title_height = _get_title_height();
 			const int number_width = _get_row_number_width();
+			if (cell_editor && number_width != editor_header_width) {
+				_place_cell_editor(); // The row header got wider or narrower, the cell moved.
+			}
+			if (title_editor && number_width != title_header_width) {
+				_place_title_editor();
+			}
 			const float scroll_x = h_scroll->get_value();
 			const float scroll_y = v_scroll->get_value();
 			const bool focused = has_focus(true);
@@ -2086,6 +2098,7 @@ void DataTableGrid::_place_cell_editor() {
 		size.y = MAX(size.y, rect.size.y * 4);
 	}
 	// Out of view the editor stays open with its focus (clipped by the grid), so the keys still reach it.
+	editor_header_width = _get_row_number_width();
 	cell_editor->set_position(rect.position);
 	cell_editor->set_size(size);
 }
@@ -2557,15 +2570,20 @@ bool DataTableGrid::begin_rename_column(int p_column) {
 	title_editor = memnew(LineEdit);
 	title_editor->set_text(table->get_column_name(p_column));
 	add_child(title_editor, false, INTERNAL_MODE_FRONT);
-	const Rect2 rect = corner ? _get_corner_rect() : _get_title_rect(p_column);
-	title_editor->set_position(rect.position);
-	title_editor->set_size(Size2(rect.size.x, MAX(rect.size.y, title_editor->get_combined_minimum_size().y)));
+	_place_title_editor();
 	title_editor->connect("text_submitted", callable_mp(this, &DataTableGrid::_title_editor_submitted));
 	title_editor->connect(SceneStringName(focus_exited), callable_mp(this, &DataTableGrid::_title_editor_focus_exited));
 	title_editor->grab_focus();
 	title_editor->select_all();
 	set_process_input(true);
 	return true;
+}
+
+void DataTableGrid::_place_title_editor() {
+	const Rect2 rect = title_edit_column == _get_row_header_column() ? _get_corner_rect() : _get_title_rect(title_edit_column);
+	title_header_width = _get_row_number_width();
+	title_editor->set_position(rect.position);
+	title_editor->set_size(Size2(rect.size.x, MAX(rect.size.y, title_editor->get_combined_minimum_size().y)));
 }
 
 // Enter on a name that is empty or taken keeps the editor open and explains it; leaving the editor cancels then.

@@ -648,7 +648,7 @@ void DataTable::_layout_changed() {
 	if (updating_layout) {
 		return;
 	}
-	const Ref<DataResult> result = _sync_columns();
+	const Ref<DataResult> result = _sync_columns(true);
 	if (!result->is_ok()) {
 		WARN_PRINT(result->get_error_message());
 	}
@@ -745,7 +745,8 @@ void DataTable::_restore_cells(int p_column, const ColumnCells &p_cells, PackedS
 
 // Brings the columns in line with the schema's fields: retypes columns whose field type changed, and rebuilds
 // all columns if fields were added, removed or moved (cells follow their field, or a field of the same name).
-Ref<DataResult> DataTable::_sync_columns() {
+// p_layout_changed: with the same columns too the layout is another one, e.g. its key column.
+Ref<DataResult> DataTable::_sync_columns(bool p_layout_changed) {
 	PackedStringArray misfits;
 	const TypedArray<DataLayoutColumn> fields = layout.is_valid() ? layout->get_columns() : TypedArray<DataLayoutColumn>();
 	bool same_fields = (int)columns.size() == fields.size();
@@ -767,7 +768,7 @@ Ref<DataResult> DataTable::_sync_columns() {
 			_restore_cells(i, cells, misfits);
 			retyped = true;
 		}
-		if (retyped) {
+		if (retyped || p_layout_changed) {
 			_emit_columns_changed();
 		}
 		return _misfit_result(misfits);
