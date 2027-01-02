@@ -410,6 +410,58 @@ TEST_CASE("[SceneTree][CollisionChunk3D] REQ-10 A resting wall is not hit until 
 	memdelete(wall);
 }
 
+static void _release_wall(Object *p_body, int p_change) {
+	StaticBody3D *wall = Object::cast_to<StaticBody3D>(p_body);
+	wall->set_chunk_hook(Callable());
+}
+
+static int _count_owners(CollisionObject3D *p_body) {
+	List<uint32_t> owners;
+	p_body->get_shape_owners(&owners);
+	return owners.size();
+}
+
+TEST_CASE("[SceneTree][CollisionChunk3D] A chunk lets go of a wall in the middle of a change") {
+	StaticBody3D *wall = memnew(StaticBody3D);
+	Ref<BoxShape3D> shape;
+	shape.instantiate();
+	const uint32_t first = wall->create_shape_owner(wall);
+	wall->shape_owner_add_shape(first, shape);
+	wall->shape_owner_add_shape(first, shape);
+	const uint32_t second = wall->create_shape_owner(wall);
+	wall->shape_owner_add_shape(second, shape);
+	SceneTree::get_singleton()->get_root()->add_child(wall);
+	wall->set_chunk_hook(callable_mp_static(&_release_wall));
+	REQUIRE(wall->is_chunk_resting());
+
+	SUBCASE("A script removes one shape") {
+		wall->shape_owner_remove_shape(first, 0);
+		CHECK_FALSE(wall->is_chunk_resting());
+		CHECK(wall->shape_owner_get_shape_count(first) == 1);
+		CHECK(wall->shape_find_owner(1) == second);
+	}
+	SUBCASE("A script removes all shapes of an owner") {
+		wall->remove_shape_owner(first);
+		CHECK_FALSE(wall->is_chunk_resting());
+		CHECK(_count_owners(wall) == 1);
+		CHECK(wall->shape_find_owner(0) == second);
+	}
+	SUBCASE("It moves") {
+		wall->set_position(Vector3(5, 0, 0));
+		SceneTree::get_singleton()->flush_transform_notifications();
+		CHECK_FALSE(wall->is_chunk_resting());
+	}
+	SUBCASE("It leaves the tree and a chunk takes it again") {
+		wall->get_parent()->remove_child(wall);
+		CHECK_FALSE(wall->is_chunk_resting());
+		SceneTree::get_singleton()->get_root()->add_child(wall);
+		wall->set_chunk_hook(_make_hook());
+		CHECK(wall->is_chunk_resting());
+	}
+
+	memdelete(wall); // In the last case while it rests.
+}
+
 TEST_CASE("[SceneTree][CollisionChunk3D] REQ-15 Resting changes no property and no navigation mesh") {
 	StaticBody3D *wall = memnew(StaticBody3D);
 	CollisionShape3D *box = _add_box(wall, Vector3());

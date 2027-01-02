@@ -48,6 +48,9 @@ private:
 
 	Ref<PhysicsMaterial> physics_material_override;
 
+	friend class CollisionObject3D; // Makes, finds and frees the link.
+	ChunkLink *chunk_link = nullptr; // Here and not in `CollisionObject3D`, so areas and characters do not pay for it.
+
 protected:
 	static void _bind_methods();
 
@@ -62,6 +65,7 @@ public:
 	Vector3 get_constant_angular_velocity() const;
 
 	StaticBody3D(PS3DE::BodyMode p_mode = PS3DE::BODY_MODE_STATIC);
+	~StaticBody3D();
 
 private:
 	void _reload_physics_characteristics();
