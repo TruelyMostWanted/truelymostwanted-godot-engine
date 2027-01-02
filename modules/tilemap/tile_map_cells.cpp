@@ -35,6 +35,7 @@
 #include "core/io/marshalls.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/templates/a_hash_map.h"
 
 // The saved form holds 16 bit numbers.
 static bool _is_in_range(int64_t p_value) {
@@ -48,6 +49,127 @@ static bool _is_in_range(const Vector2i &p_value) {
 // Same rule as TileMapLayer::set_cell(): one invalid identifier makes the cell empty.
 static bool _is_empty_cell(const TileMapCell &p_cell) {
 	return p_cell.source_id == TileSet::INVALID_SOURCE || p_cell.get_atlas_coords() == TileSetSource::INVALID_ATLAS_COORDS || p_cell.alternative_tile == TileSetSource::INVALID_TILE_ALTERNATIVE;
+}
+
+// Returns the slot of the cell, also of an erased one, or the free slot for it. There is always a free one.
+uint32_t TileMapCellTable::_find_slot(const Vector2i &p_coords, uint32_t &r_hash_bits) const {
+	// The hash as a share of all slots: the whole part is the first slot, the rest tells cells with the same slot apart.
+	const uint64_t place = uint64_t(hash_fmix32(uint16_t(p_coords.x) | uint32_t(uint16_t(p_coords.y)) << 16)) * slots.size();
+	r_hash_bits = uint32_t(place) & ~row_mask;
+	uint32_t slot = place >> 32;
+	while (slots[slot] != 0) {
+		if ((slots[slot] & ~row_mask) == r_hash_bits) {
+			const Row &row = rows[(slots[slot] & row_mask) - 1];
+			if (row.x == p_coords.x && row.y == p_coords.y) {
+				break;
+			}
+		}
+		slot++;
+		if (slot == slots.size()) {
+			slot = 0;
+		}
+	}
+	return slot;
+}
+
+int64_t TileMapCellTable::_find_row(const Vector2i &p_coords) const {
+	if (cell_count == 0 || !_is_in_range(p_coords)) {
+		return -1;
+	}
+	uint32_t hash_bits;
+	const uint32_t entry = slots[_find_slot(p_coords, hash_bits)];
+	if (entry == 0) {
+		return -1;
+	}
+	const uint32_t row = (entry & row_mask) - 1;
+	return rows[row].source_id == TileSet::INVALID_SOURCE ? -1 : int64_t(row);
+}
+
+// Drops the erased rows and makes room for this many cells. Every slot list has a quarter of free slots.
+void TileMapCellTable::_rebuild(uint32_t p_capacity) {
+	slots.reset();
+	LocalVector<Row> kept_rows;
+	kept_rows.reserve(p_capacity);
+	for (const Row &row : rows) {
+		if (row.source_id != TileSet::INVALID_SOURCE) {
+			kept_rows.push_back(row);
+		}
+	}
+	rows = std::move(kept_rows);
+
+	const uint32_t capacity = rows.get_capacity(); // A LocalVector can take more than it was asked for.
+	row_mask = Math::next_power_of_2(capacity + 1u) - 1;
+	slots.resize_initialized(capacity + capacity / 3 + 1);
+	for (uint32_t i = 0; i < rows.size(); i++) {
+		uint32_t hash_bits;
+		const uint32_t slot = _find_slot(Vector2i(rows[i].x, rows[i].y), hash_bits);
+		slots[slot] = hash_bits | (i + 1);
+	}
+}
+
+TileMapCellTable::ConstIterator TileMapCellTable::find(const Vector2i &p_coords) const {
+	const int64_t row = _find_row(p_coords);
+	return row < 0 ? end() : ConstIterator(rows.ptr() + row, rows.ptr() + rows.size());
+}
+
+TileMapCell TileMapCellTable::get(const Vector2i &p_coords) const {
+	const ConstIterator E = find(p_coords);
+	return E ? (*E).value : TileMapCell();
+}
+
+bool TileMapCellTable::set(const Vector2i &p_coords, const TileMapCell &p_cell) {
+	const Row new_row = { int16_t(p_coords.x), int16_t(p_coords.y), p_cell.source_id, p_cell.coord_x, p_cell.coord_y, p_cell.alternative_tile };
+	uint32_t slot = 0;
+	uint32_t hash_bits = 0;
+	if (!slots.is_empty()) {
+		slot = _find_slot(p_coords, hash_bits);
+		if (slots[slot] != 0) {
+			Row &row = rows[(slots[slot] & row_mask) - 1];
+			if (row.source_id != TileSet::INVALID_SOURCE) {
+				if (TileMapCell(row.source_id, Vector2i(row.atlas_x, row.atlas_y), row.alternative_tile) == p_cell) {
+					return false;
+				}
+				row = new_row;
+				return true;
+			}
+		}
+	}
+
+	if (rows.size() == rows.get_capacity()) {
+		_rebuild(cell_count + MAX(cell_count / 2, 4u));
+		slot = _find_slot(p_coords, hash_bits);
+	}
+	rows.push_back(new_row); // At the end, also when the cell was erased before.
+	slots[slot] = hash_bits | rows.size();
+	cell_count++;
+	return true;
+}
+
+bool TileMapCellTable::erase(const Vector2i &p_coords) {
+	const int64_t row = _find_row(p_coords);
+	if (row < 0) {
+		return false;
+	}
+	rows[row].source_id = TileSet::INVALID_SOURCE;
+	cell_count--;
+	if (cell_count == 0) {
+		clear();
+	} else if (rows.size() > cell_count * 2 + 16) {
+		_rebuild(cell_count + MAX(cell_count / 2, 4u));
+	}
+	return true;
+}
+
+void TileMapCellTable::clear() {
+	rows.reset();
+	slots.reset();
+	cell_count = 0;
+}
+
+void TileMapCellTable::reserve(uint32_t p_capacity) {
+	if (p_capacity > rows.get_capacity()) {
+		_rebuild(p_capacity);
+	}
 }
 
 void TileMapCells::_cell_changed(const Vector2i &p_coords, const TileMapCell &p_cell) {
@@ -91,16 +213,9 @@ void TileMapCells::set_cell(const Vector2i &p_coords, int p_source_id, const Vec
 		return;
 	}
 
-	const HashMap<Vector2i, TileMapCell>::Iterator E = cells.find(p_coords);
-	if (E) {
-		if (E->value == cell) {
-			return; // Nothing changed.
-		}
-		E->value = cell;
-	} else {
-		cells.insert(p_coords, cell);
+	if (cells.set(p_coords, cell)) {
+		_cell_changed(p_coords, cell);
 	}
-	_cell_changed(p_coords, cell);
 }
 
 void TileMapCells::erase_cell(const Vector2i &p_coords) {
@@ -118,18 +233,15 @@ void TileMapCells::clear() {
 }
 
 int TileMapCells::get_cell_source_id(const Vector2i &p_coords) const {
-	const HashMap<Vector2i, TileMapCell>::ConstIterator E = cells.find(p_coords);
-	return E ? int(E->value.source_id) : int(TileSet::INVALID_SOURCE);
+	return cells.get(p_coords).source_id;
 }
 
 Vector2i TileMapCells::get_cell_atlas_coords(const Vector2i &p_coords) const {
-	const HashMap<Vector2i, TileMapCell>::ConstIterator E = cells.find(p_coords);
-	return E ? E->value.get_atlas_coords() : TileSetSource::INVALID_ATLAS_COORDS;
+	return cells.get(p_coords).get_atlas_coords();
 }
 
 int TileMapCells::get_cell_alternative_tile(const Vector2i &p_coords) const {
-	const HashMap<Vector2i, TileMapCell>::ConstIterator E = cells.find(p_coords);
-	return E ? int(E->value.alternative_tile) : int(TileSetSource::INVALID_TILE_ALTERNATIVE);
+	return cells.get(p_coords).alternative_tile;
 }
 
 TypedArray<Vector2i> TileMapCells::get_used_cells() const {
@@ -146,7 +258,7 @@ Rect2i TileMapCells::get_used_rect() const {
 	if (cells.is_empty()) {
 		return Rect2i();
 	}
-	Rect2i used_rect(cells.begin()->key, Size2i());
+	Rect2i used_rect((*cells.begin()).key, Size2i());
 	for (const KeyValue<Vector2i, TileMapCell> &E : cells) {
 		used_rect.expand_to(E.key);
 	}
@@ -196,7 +308,7 @@ void TileMapCells::set_tile_map_data_from_array(const Vector<uint8_t> &p_data) {
 		if (_is_empty_cell(cell)) {
 			cells.erase(coords);
 		} else {
-			cells.insert(coords, cell);
+			cells.set(coords, cell);
 		}
 	}
 	_all_cells_changed();
@@ -230,7 +342,8 @@ Vector<uint8_t> TileMapCells::get_tile_map_data_as_array() const {
 
 void TileMapCells::set_path_graph_neighbors(const Dictionary &p_value) {
 	// Check everything first, so that a broken dictionary changes nothing.
-	HashMap<Vector2i, uint8_t> neighbors;
+	LocalVector<PathGraphNeighbors> neighbors;
+	neighbors.reserve(p_value.size());
 	for (const KeyValue<Variant, Variant> &E : p_value) {
 		ERR_FAIL_COND_MSG(E.key.get_type() != Variant::VECTOR2I, vformat("Cannot set the exits of the cells: the key %s must be a Vector2i, not %s.", E.key, Variant::get_type_name(E.key.get_type())));
 		ERR_FAIL_COND_MSG(E.value.get_type() != Variant::INT, vformat("Cannot set the exits of the cell at %s: the mask must be an int, not %s.", E.key, Variant::get_type_name(E.value.get_type())));
@@ -238,20 +351,28 @@ void TileMapCells::set_path_graph_neighbors(const Dictionary &p_value) {
 		const int64_t mask = E.value;
 		ERR_FAIL_COND_MSG(!_is_in_range(coords), vformat("Cannot set the exits of the cell at %s: the coordinates must be between %d and %d.", coords, INT16_MIN, INT16_MAX));
 		ERR_FAIL_COND_MSG(mask < 0 || mask > UINT8_MAX, vformat("Cannot set the exits of the cell at %s: the mask %d must be between 0 and %d.", coords, mask, UINT8_MAX));
-		neighbors.insert(coords, uint8_t(mask));
+		neighbors.push_back({ int16_t(coords.x), int16_t(coords.y), uint8_t(mask) });
 	}
 
 	// The cells whose exits are new, different or gone, for the path graphs of the layers.
-	TypedArray<Vector2i> changed_cells;
-	for (const KeyValue<Vector2i, uint8_t> &E : neighbors) {
-		const uint8_t *mask = path_graph_neighbors.getptr(E.key);
-		if (!mask || *mask != E.value) {
-			changed_cells.push_back(E.key);
-		}
+	AHashMap<Vector2i, uint8_t> old_masks;
+	old_masks.reserve(path_graph_neighbors.size());
+	for (const PathGraphNeighbors &E : path_graph_neighbors) {
+		old_masks.insert(Vector2i(E.x, E.y), E.mask);
 	}
-	for (const KeyValue<Vector2i, uint8_t> &E : path_graph_neighbors) {
-		if (!neighbors.has(E.key)) {
-			changed_cells.push_back(E.key);
+	TypedArray<Vector2i> changed_cells;
+	for (const PathGraphNeighbors &E : neighbors) {
+		const Vector2i coords(E.x, E.y);
+		const uint8_t *mask = old_masks.getptr(coords);
+		if (!mask || *mask != E.mask) {
+			changed_cells.push_back(coords);
+		}
+		old_masks.erase(coords); // What is left at the end is gone.
+	}
+	for (const PathGraphNeighbors &E : path_graph_neighbors) {
+		const Vector2i coords(E.x, E.y);
+		if (old_masks.has(coords)) {
+			changed_cells.push_back(coords);
 		}
 	}
 	if (changed_cells.is_empty()) {
@@ -270,8 +391,8 @@ void TileMapCells::set_path_graph_neighbors(const Dictionary &p_value) {
 
 Dictionary TileMapCells::get_path_graph_neighbors() const {
 	Dictionary value;
-	for (const KeyValue<Vector2i, uint8_t> &E : path_graph_neighbors) {
-		value[E.key] = E.value;
+	for (const PathGraphNeighbors &E : path_graph_neighbors) {
+		value[Vector2i(E.x, E.y)] = E.mask;
 	}
 	return value;
 }

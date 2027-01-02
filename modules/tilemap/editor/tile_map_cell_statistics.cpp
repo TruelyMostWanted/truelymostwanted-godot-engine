@@ -48,8 +48,9 @@ struct RecentTile {
 	uint32_t index = UINT32_MAX; // In the list of tiles. The maximum: the slot is empty.
 };
 
-template <typename T>
-static TileMapCellStatistics _count_tile_cells(const HashMap<Vector2i, T> &p_cells, const Dictionary &p_exits, const Ref<TileSet> &p_tile_set, bool p_keep_coords) {
+// T: what the map TCells holds for a cell. Shared cells and the cells of a layer have different maps.
+template <typename T, typename TCells>
+static TileMapCellStatistics _count_tile_cells(const TCells &p_cells, const Dictionary &p_exits, const Ref<TileSet> &p_tile_set, bool p_keep_coords) {
 	TileMapCellStatistics statistics;
 	LocalVector<TileMapCellStatistics::Tile> tiles;
 	AHashMap<uint64_t, uint32_t> tile_indices;
@@ -106,8 +107,8 @@ static TileMapCellStatistics _count_tile_cells(const HashMap<Vector2i, T> &p_cel
 		if (E.key.get_type() != Variant::VECTOR2I) {
 			continue; // The metadata of a layer can hold anything.
 		}
-		const typename HashMap<Vector2i, T>::ConstIterator F = p_cells.find(E.key);
-		if (F && _get_tile_cell(F->value).source_id != TileSet::INVALID_SOURCE) {
+		const typename TCells::ConstIterator F = p_cells.find(E.key);
+		if (F && _get_tile_cell((*F).value).source_id != TileSet::INVALID_SOURCE) {
 			statistics.path_exit_count++;
 		}
 	}
@@ -166,7 +167,7 @@ bool TileMapCellStatistics::has_tile(const Ref<TileSet> &p_tile_set, const TileM
 
 TileMapCellStatistics TileMapCellStatistics::count_cells(const Ref<TileMapCells> &p_cells, const Ref<TileSet> &p_tile_set, bool p_keep_coords) {
 	ERR_FAIL_COND_V(p_cells.is_null(), TileMapCellStatistics());
-	return _count_tile_cells(p_cells->get_cells(), p_cells->get_path_graph_neighbors(), p_tile_set, p_keep_coords);
+	return _count_tile_cells<TileMapCell>(p_cells->get_cells(), p_cells->get_path_graph_neighbors(), p_tile_set, p_keep_coords);
 }
 
 TileMapCellStatistics TileMapCellStatistics::count_layer(const TileMapLayer *p_layer, bool p_keep_coords) {
@@ -175,5 +176,5 @@ TileMapCellStatistics TileMapCellStatistics::count_layer(const TileMapLayer *p_l
 	if (shared_cells.is_valid()) {
 		return count_cells(shared_cells, p_layer->get_tile_set(), p_keep_coords);
 	}
-	return _count_tile_cells(p_layer->get_tile_map_layer_data(), TileMapPathGraph::get_painted_neighbors(p_layer), p_layer->get_tile_set(), p_keep_coords);
+	return _count_tile_cells<CellData>(p_layer->get_tile_map_layer_data(), TileMapPathGraph::get_painted_neighbors(p_layer), p_layer->get_tile_set(), p_keep_coords);
 }

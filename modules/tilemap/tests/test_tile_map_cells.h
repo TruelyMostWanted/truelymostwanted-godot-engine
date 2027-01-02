@@ -39,12 +39,15 @@
 #endif
 
 #include "core/io/file_access.h"
+#include "core/io/marshalls.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_saver.h"
+#include "core/math/random_pcg.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
 #include "core/os/os.h"
 #include "core/os/thread.h"
+#include "core/variant/typed_dictionary.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
 #include "scene/resources/packed_scene.h"
@@ -260,6 +263,121 @@ TEST_CASE("[SceneTree][TileMapCells] REQ-15: saved and loaded, cells and exits a
 		CHECK(loaded->is_local_to_scene());
 	}
 	check_walls(cells->duplicate());
+}
+
+// The bytes of these cells in the order of the map.
+static Vector<uint8_t> make_data(const HashMap<Vector2i, TileMapCell> &p_cells) {
+	Vector<uint8_t> data;
+	if (p_cells.is_empty()) {
+		return data;
+	}
+	data.resize(2 + p_cells.size() * 12);
+	uint8_t *ptr = data.ptrw();
+	encode_uint16(0, ptr);
+	ptr += 2;
+	for (const KeyValue<Vector2i, TileMapCell> &E : p_cells) {
+		for (const int value : { E.key.x, E.key.y, int(E.value.source_id), int(E.value.coord_x), int(E.value.coord_y), int(E.value.alternative_tile) }) {
+			encode_uint16(value, ptr);
+			ptr += 2;
+		}
+	}
+	return data;
+}
+
+TEST_CASE("[SceneTree][TileMapCells] The cells keep the order of adding, also after erasing (#3245)") {
+	Ref<TileMapCells> cells;
+	cells.instantiate();
+	HashMap<Vector2i, TileMapCell> expected; // Keeps the order of adding too. The cells were one until 0.4.0.
+	RandomPCG random(3245);
+
+	int wrong_cells = 0;
+	int wrong_data = 0;
+	for (int step = 0; step < 20000; step++) {
+		// Parts that mostly add and parts that mostly erase, so that the table grows and shrinks.
+		const bool adds = random.rand(10) < ((step / 2500) % 2 == 0 ? 9u : 1u);
+		// Few coordinates, so that many are hit again. The ends of the range are among them.
+		const int numbers[] = { INT16_MIN, INT16_MAX, int(random.rand(40)) - 20, int(random.rand(40)) - 20 };
+		const Vector2i coords(numbers[random.rand(4)], numbers[random.rand(4)]);
+		if (adds) {
+			const TileMapCell cell(random.rand(2) * INT16_MAX, Vector2i(random.rand(3), INT16_MAX), random.rand(2));
+			cells->set_cell(coords, cell.source_id, cell.get_atlas_coords(), cell.alternative_tile);
+			expected[coords] = cell;
+		} else {
+			cells->erase_cell(coords);
+			expected.erase(coords);
+		}
+		const Vector2i other(coords.y, coords.x);
+		const TileMapCell *cell = expected.getptr(other);
+		wrong_cells += cells->get_cell_source_id(other) != (cell ? cell->source_id : -1);
+		wrong_cells += cells->get_cell_atlas_coords(other) != (cell ? cell->get_atlas_coords() : Vector2i(-1, -1));
+		if (step % 100 == 0) {
+			wrong_data += cells->get_tile_map_data_as_array() != make_data(expected);
+		}
+	}
+	CHECK(wrong_cells == 0);
+	CHECK(wrong_data == 0);
+
+	// A file that is loaded and saved again has the same bytes.
+	for (int i = 0; i < 1000; i++) {
+		cells->set_cell(Vector2i(i * 7919 % 1000, i), 0, WALL);
+		if (i % 3 == 0) {
+			cells->erase_cell(Vector2i(i / 2 * 7919 % 1000, i / 2));
+		}
+	}
+	const String path = TestUtils::get_temp_path("tile_map_cells_order.tres");
+	REQUIRE(ResourceSaver::save(cells, path) == OK);
+	const Vector<uint8_t> file = FileAccess::get_file_as_bytes(path);
+	const Ref<TileMapCells> loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+	REQUIRE(loaded.is_valid());
+	REQUIRE(ResourceSaver::save(loaded, path) == OK);
+	CHECK(loaded->get_tile_map_data_as_array() == cells->get_tile_map_data_as_array());
+	CHECK(FileAccess::get_file_as_bytes(path) == file);
+}
+
+TEST_CASE("[SceneTree][TileMapCells] The exits keep their order and tell what changed (#3245)") {
+	Ref<TileMapCells> cells;
+	cells.instantiate();
+	Dictionary exits;
+	for (const Vector2i &coords : { Vector2i(5, 0), Vector2i(-32768, 32767), Vector2i(0, 0), Vector2i(3, 2) }) {
+		exits[coords] = 255;
+	}
+	cells->set_path_graph_neighbors(exits);
+	CHECK(cells->get_path_graph_neighbors() == exits);
+	CHECK(cells->get_path_graph_neighbors().keys() == exits.keys());
+	MessageQueue::get_singleton()->flush();
+	SIGNAL_WATCH(*cells, "changed");
+
+	// Another order alone is no change.
+	Dictionary other_order;
+	const Array keys = exits.keys();
+	for (int i = keys.size() - 1; i >= 0; i--) {
+		other_order[keys[i]] = 255;
+	}
+	cells->set_path_graph_neighbors(other_order);
+	MessageQueue::get_singleton()->flush();
+	SIGNAL_CHECK_FALSE("changed");
+	CHECK(cells->get_path_graph_neighbors().keys() == keys);
+
+	// Another mask is one, and so is an exit that is gone.
+	exits[Vector2i(0, 0)] = 0;
+	cells->set_path_graph_neighbors(exits);
+	MessageQueue::get_singleton()->flush();
+	SIGNAL_CHECK("changed", make_one_emission());
+	CHECK(cells->get_path_graph_neighbors() == exits);
+	exits.erase(Vector2i(-32768, 32767));
+	cells->set_path_graph_neighbors(exits);
+	MessageQueue::get_singleton()->flush();
+	SIGNAL_CHECK("changed", make_one_emission());
+	CHECK(cells->get_path_graph_neighbors() == exits);
+
+	// An empty dictionary removes them all without an error, whatever the type of its keys.
+	ErrorDetector errors;
+	cells->set_path_graph_neighbors(TypedDictionary<String, int>());
+	CHECK_FALSE(errors.has_error);
+	MessageQueue::get_singleton()->flush();
+	SIGNAL_CHECK("changed", make_one_emission());
+	CHECK(cells->get_path_graph_neighbors().is_empty());
+	SIGNAL_UNWATCH(*cells, "changed");
 }
 
 TEST_CASE("[SceneTree][TileMapCells] REQ-15: resource_local_to_scene is on and only saved when off") {
