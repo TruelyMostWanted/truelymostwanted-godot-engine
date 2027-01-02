@@ -502,7 +502,20 @@ void DataTable::_insert_rows(int p_row, int p_count) {
 }
 
 void DataTable::_remove_rows(int p_row, int p_count) {
-	_key_rows_changed();
+	if (p_row < key_rows_count) {
+		const int left = MAX(p_row, key_rows_count - p_count); // The entered rows that stay.
+		if (left == 0 || key_rows_repeated) {
+			_key_rows_changed(); // Nothing is left, or the next row with a removed key becomes the first one.
+		} else {
+			// The removed rows become -1, the later ones move up. Without a branch, so the compiler can do several at once.
+			const int32_t first = p_row + 1;
+			const int32_t last = p_row + p_count;
+			for (int32_t &row : key_rows) {
+				row = (row - (p_count & -int32_t(row > last))) | -int32_t(int(row >= first) & int(row <= last));
+			}
+			key_rows_count = left;
+		}
+	}
 	for (Column &column : columns) {
 		column.visit([&](auto &r_data) { _data_table_remove_cells(r_data, p_row, p_count); });
 		_data_table_remove_absent(column.absent_bits, column.absent_count, p_row, p_count, row_count);
@@ -551,6 +564,7 @@ void DataTable::_key_rows_changed() const {
 	key_rows_column = -1;
 	key_rows_count = 0;
 	key_rows_used = 0;
+	key_rows_repeated = false;
 }
 
 // The row of a key, or -1 and the free place for it.
@@ -563,7 +577,7 @@ int DataTable::_find_key(const Column &p_column, const Variant &p_key, uint32_t 
 	r_place = (uint64_t(p_column.hash_key(p_key)) * size) >> 32;
 	while (key_rows[r_place] != 0) {
 		const int row = key_rows[r_place] - 1;
-		if (p_column.has_key(row, p_key)) {
+		if (row >= 0 && p_column.has_key(row, p_key)) {
 			return row;
 		}
 		r_place = r_place + 1 == size ? 0 : r_place + 1;
@@ -585,19 +599,22 @@ void DataTable::_enter_keys(int p_column) const {
 			continue;
 		}
 		if ((uint64_t(key_rows_used) + 1) * 4 > uint64_t(key_rows.size()) * 3) {
-			// Three of four places are taken: a new list with 1.5 places per key, and from the first row again.
+			// Three of four places are taken, also by removed rows: a new list with 1.5 places per key, and from the first row again.
 			const uint64_t keys = row_count - column.absent_count;
 			key_rows.reset();
 			key_rows.resize_initialized(MAX(keys + keys / 2, uint64_t(16)));
 			key_rows_used = 0;
 			key_rows_count = 0;
+			key_rows_repeated = false;
 			continue;
 		}
 		const Variant key = column.get(row);
 		uint32_t place = 0;
-		if (_find_key(column, key, place) == -1) { // A key that is there already keeps its first row.
+		if (_find_key(column, key, place) == -1) {
 			key_rows[place] = row + 1;
 			key_rows_used++;
+		} else {
+			key_rows_repeated = true; // The key keeps its first row.
 		}
 		key_rows_count++;
 	}
@@ -1983,8 +2000,7 @@ void DataTable::_bind_methods() {
 
 DataTable::DataTable() {
 	// Every change of columns announces itself through this signal. Not cells_changed: it also comes when no key changed, and
-	// the functions that write cells check the key column themselves, as _insert_rows() does for new rows.
-	const Callable changed = callable_mp(this, &DataTable::_key_rows_changed);
-	connect(SNAME("rows_removed"), changed.unbind(2));
-	connect(SNAME("columns_changed"), changed);
+	// the functions that write cells check the key column themselves, as _insert_rows() and _remove_rows()
+	// do for rows.
+	connect(SNAME("columns_changed"), callable_mp(this, &DataTable::_key_rows_changed));
 }

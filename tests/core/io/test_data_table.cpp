@@ -1084,6 +1084,18 @@ TEST_CASE("[DataTable] find_row() finds the same row as a plain search after cha
 	CHECK(wrong == 0);
 }
 
+TEST_CASE("[DataTable] find_row() with a key in two rows, one of them removed or new") {
+	Ref<DataTable> table = make_units();
+	table->set_key_column("name");
+	table->add_row(Dictionary{ { "name", "Archer" } });
+	CHECK(table->find_row("Archer") == 0);
+	table->remove_rows(0);
+	CHECK(table->find_row("Archer") == 2);
+	table->add_row(Dictionary{ { "name", "Archer" } });
+	CHECK(table->find_row("Archer") == 2);
+	CHECK(table->find_row("Mage") == 1);
+}
+
 TEST_CASE("[DataTable] Bad input of the column and row setters") {
 	Ref<DataTable> table = make_units();
 	ERR_PRINT_OFF;

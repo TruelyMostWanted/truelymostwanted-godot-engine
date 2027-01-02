@@ -134,13 +134,15 @@ private:
 	// A matrix (create_matrix()): set_value() adds an unknown column of `matrix_type`. Not saved.
 	bool matrix = false;
 	Variant::Type matrix_type = Variant::NIL;
-	// find_row(): the first row of each key + 1, at the hash of the key or in the next free place (0: free); the key itself is
-	// read from its column. The next search enters new rows at the end. Dropped (also with blocked signals) when an entered
-	// key, the order or the columns change, kept when other cells change. Not thread-safe.
+	// find_row(): the first row of each key + 1, at the hash of the key or in the next free place (0: free, -1: a removed row);
+	// the key itself is read from its column. The next search enters new rows at the end, removed ones are taken out. Dropped
+	// (also with blocked signals) when an entered key, the order or the columns change, kept when other cells change. Not
+	// thread-safe.
 	mutable LocalVector<int32_t> key_rows;
 	mutable int key_rows_column = -1; // The column whose keys it holds; -1 if there is none.
 	mutable int key_rows_count = 0; // The rows before this one are entered.
-	mutable uint32_t key_rows_used = 0; // The places that are not free.
+	mutable uint32_t key_rows_used = 0; // The places that are not free, those of removed rows too.
+	mutable bool key_rows_repeated = false; // A key was there twice: a removed row can make a later one the first.
 	bool load_running = false; // A DataTableLoadTask fills the table: apply_operation() returns ERR_BUSY.
 
 	void _key_rows_changed() const;
