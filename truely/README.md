@@ -82,6 +82,27 @@ git merge --ff-only 4.8-stable     # fast-forward master to the tag, no own comm
 - After every sync, play the change between two skies again in Forward+, Mobile and Compatibility: grey becomes blue over 3 seconds, with no black, doubled or cut sky and no error line. Our `RenderingServer.sky_set_blend()` draws a sky twice with Godot's own sky code. If Godot changes that code, the mix can look wrong with no error, and the unit tests have no renderer.
 - Conflicts with a new Godot: how to sort and solve them, and the order of the steps, in [`GODOT-UPDATE.md`](GODOT-UPDATE.md); every place of the 4.9-dev1 trial merge in [`godot-updates/4.9.md`](godot-updates/4.9.md).
 
+## Map of our changes to Godot
+
+[`godot_map.py`](godot_map.py) shows which feature changed which file of Godot, which features share a file, and what to look at again after a merge with a new Godot (#3199). It takes some seconds, reads only the local history and needs no checkout.
+
+```powershell
+python truely/godot_map.py                          # files and features, 15 rows per table (--top 0: all)
+python truely/godot_map.py --godot upstream/master  # also a trial merge with this Godot, it changes no file and no branch
+python truely/godot_map.py --out ../map.md          # everything into a file: .md all tables, .tsv only the files
+```
+
+- Run `git fetch` before. After a sync to a new Godot name its tag: `--base 4.9-stable`.
+- **Feature of a commit:** the number at the end of its subject when that issue had a branch, else the branch it was merged from, else the number itself. So a few old numbers are tasks or pull requests. Commits of carried Godot PRs show as `carried`.
+- **Collecting files** (registrations, `ProjectSettings.xml`, `main.cpp`): more than 20 features changed them. They are listed, but they do not link features. Look at a conflict there by hand.
+- **Look at again:** features with a conflict in one of their files first, then those with a file that both sides changed and that merges by itself.
+
+**What the map cannot see:**
+
+- Two features can need each other without sharing a file of Godot: one calls the other, or both share only a file of ours.
+- It knows files, not lines. A feature stands at a file with a conflict even when its own lines are not in it, or are gone again.
+- A change that breaks without a conflict, such as a control of Godot that behaves differently now: [What no conflict shows](GODOT-UPDATE.md#what-no-conflict-shows).
+
 ## Carried Godot PRs
 
 Open Godot PRs that our engine contains before Godot merges them are listed in [`upstream-prs.tsv`](upstream-prs.tsv) (branch, PR number, issue). `merge-chain.ps1` does this in order:
