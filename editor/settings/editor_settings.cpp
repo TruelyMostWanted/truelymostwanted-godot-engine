@@ -733,7 +733,7 @@ void EditorSettings::_load_defaults(Ref<ConfigFile> p_extra_config) {
 	EDITOR_SETTING(Variant::INT, PROPERTY_HINT_RANGE, "docks/filesystem/thumbnail_size", 64, "32,224,16")
 	_initial_set("docks/filesystem/always_show_folders", true);
 	// Truely (#391): "pot", so gettext templates saved by the localization catalog inspector are listed.
-	_initial_set("docks/filesystem/textfile_extensions", "txt,md,cfg,ini,log,json,yml,yaml,toml,xml,pot");
+	_initial_set("docks/filesystem/textfile_extensions", "txt,md,cfg,ini,log,json,yml,yaml,toml,toon,xml,pot");
 	_initial_set("docks/filesystem/other_file_extensions", "ico,icns");
 	_initial_set("docks/filesystem/automatically_open_created_scripts", true);
 	_initial_set("docks/filesystem/ask_before_moving_files", true);
@@ -895,7 +895,7 @@ void EditorSettings::_load_defaults(Ref<ConfigFile> p_extra_config) {
 	// Completion
 	EDITOR_SETTING(Variant::FLOAT, PROPERTY_HINT_RANGE, "text_editor/completion/idle_parse_delay", 1.5, "0.1,10,0.01")
 	EDITOR_SETTING(Variant::FLOAT, PROPERTY_HINT_RANGE, "text_editor/completion/idle_parse_delay_with_errors_found", 0.5, "0.1,5,0.01")
-	// Live errors of data files (JSON, INI, CSV, XML, TOML, YAML): size caps in MiB.
+	// Live errors of data files (JSON, INI, CSV, XML, TOML, TOON, YAML): size caps in MiB.
 	EDITOR_SETTING(Variant::INT, PROPERTY_HINT_RANGE, "text_editor/data_files/live_parse_max_size_mb", 10, "0,1024,1,or_greater")
 	_initial_set("text_editor/completion/auto_brace_complete", true, true);
 	_initial_set("text_editor/completion/code_complete_enabled", true, true);
@@ -930,6 +930,7 @@ void EditorSettings::_load_defaults(Ref<ConfigFile> p_extra_config) {
 	EDITOR_SETTING_BASIC(Variant::INT, PROPERTY_HINT_RANGE, "data_files/xml/max_file_size_mb", EditorDataDocument::DEFAULT_MAX_FILE_SIZE_MB, "1,1024,1,or_greater,suffix:MiB")
 	EDITOR_SETTING_BASIC(Variant::INT, PROPERTY_HINT_RANGE, "data_files/yaml/max_file_size_mb", EditorDataDocument::DEFAULT_MAX_FILE_SIZE_MB, "1,1024,1,or_greater,suffix:MiB")
 	EDITOR_SETTING_BASIC(Variant::INT, PROPERTY_HINT_RANGE, "data_files/toml/max_file_size_mb", EditorDataDocument::DEFAULT_MAX_FILE_SIZE_MB, "1,1024,1,or_greater,suffix:MiB")
+	EDITOR_SETTING_BASIC(Variant::INT, PROPERTY_HINT_RANGE, "data_files/toon/max_file_size_mb", EditorDataDocument::DEFAULT_MAX_FILE_SIZE_MB, "1,1024,1,or_greater,suffix:MiB")
 	EDITOR_SETTING_BASIC(Variant::INT, PROPERTY_HINT_RANGE, "data_files/binary/max_file_size_mb", EditorDataDocument::DEFAULT_MAX_FILE_SIZE_MB, "1,1024,1,or_greater,suffix:MiB")
 
 	/* Editors */

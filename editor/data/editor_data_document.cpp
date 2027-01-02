@@ -584,6 +584,21 @@ int EditorDataDocument::count_comments(const String &p_text, const String &p_ext
 		}
 		return count;
 	}
+	if (extension == "toon") {
+		// Only whole lines are comments: a ` #` behind a value is text.
+		int count = 0;
+		for (int from = 0; from < p_text.length(); from++) {
+			while (from < p_text.length() && p_text[from] == ' ') {
+				from++;
+			}
+			count += from < p_text.length() && p_text[from] == '#' ? 1 : 0;
+			from = p_text.find_char('\n', from);
+			if (from < 0) {
+				break;
+			}
+		}
+		return count;
+	}
 	if (extension != "yaml" && extension != "yml" && extension != "toml") {
 		return 0;
 	}
@@ -642,7 +657,8 @@ int EditorDataDocument::count_comments(const String &p_text, const String &p_ext
 }
 
 int EditorDataDocument::get_comments_lost_by_dock_edit() const {
-	if (comment_loss_accepted) {
+	// TOON keeps its comments in every edit: one goes only with the entry it stands in (#3191).
+	if (comment_loss_accepted || get_path_of(file.ptr()).has_extension("toon")) {
 		return 0;
 	}
 	return count_comments(get_text(), get_path_of(file.ptr()).get_extension());

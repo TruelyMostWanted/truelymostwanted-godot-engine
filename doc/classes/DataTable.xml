@@ -473,7 +473,10 @@
 		<constant name="FORMAT_SQLITE" value="7" enum="Format">
 			SQLite: a table of a database ([code].db[/code], [code].sqlite[/code]); as text an SQL script (module [code]sqlite[/code]).
 		</constant>
-		<constant name="FORMAT_MAX" value="8" enum="Format">
+		<constant name="FORMAT_TOON" value="8" enum="Format">
+			TOON: a list with the names of the columns in its first line (module [code]toon[/code]).
+		</constant>
+		<constant name="FORMAT_MAX" value="9" enum="Format">
 			The number of formats.
 		</constant>
 	</constants>

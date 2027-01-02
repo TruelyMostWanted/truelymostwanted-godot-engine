@@ -714,10 +714,10 @@ TEST_CASE("[Editor][DataSerializeBackend] Deserialize From previews the records 
 
 TEST_CASE("[Editor][DataSerializeBackend] The menu offers the formats whose module is registered (#810 S2)") {
 	// The menu asks ClassDB (decision of 2026-12-11): a format shows when its `<Prefix>Serializer` is registered, in the fixed order.
-	const char *names[] = { "JSON", "YAML", "TOML", "XML", "INI", "CSV", "Binary Layout", "Parquet" };
-	const char *prefixes[] = { "JSON", "YAML", "TOML", "XML", "INI", "CSV", "BinaryRecord", "Parquet" };
+	const char *names[] = { "JSON", "YAML", "TOML", "TOON", "XML", "INI", "CSV", "Binary Layout", "Parquet" };
+	const char *prefixes[] = { "JSON", "YAML", "TOML", "TOON", "XML", "INI", "CSV", "BinaryRecord", "Parquet" };
 	int last = -1;
-	for (int i = 0; i < 8; i++) {
+	for (int i = 0; i < 9; i++) {
 		const DataSerializeBackend::Format *format = DataSerializeBackend::find_format(names[i]);
 		CHECK_MESSAGE((format != nullptr) == ClassDB::class_exists(String(prefixes[i]) + "Serializer"), names[i]);
 		if (format) {
@@ -1172,7 +1172,7 @@ TEST_CASE("[Editor][DataSerializeAsDialog] An unsaved layout is remembered as an
 
 TEST_CASE("[Editor][DataSerializeAsDialog] Name for JSON, YAML, TOML, XML, INI; entry name for an XML list; key where the options have it (#810 S15, S16)") {
 	for (const DataSerializeBackend::Format &format : DataSerializeBackend::get_formats()) {
-		const bool named = format.name == "JSON" || format.name == "YAML" || format.name == "TOML" || format.name == "XML" || format.name == "INI";
+		const bool named = format.name == "JSON" || format.name == "YAML" || format.name == "TOML" || format.name == "TOON" || format.name == "XML" || format.name == "INI";
 		CHECK_MESSAGE(DataSerializeAsDialog::shows_name(format) == named, format.name);
 		CHECK_MESSAGE(DataSerializeAsDialog::shows_entry_name(format, DataTransferRequest::TARGET_COLLECTION) == (format.name == "XML"), format.name);
 		CHECK_FALSE(DataSerializeAsDialog::shows_entry_name(format, DataTransferRequest::TARGET_RESOURCE));

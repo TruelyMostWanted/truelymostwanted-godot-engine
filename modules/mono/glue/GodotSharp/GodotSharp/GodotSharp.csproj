@@ -106,6 +106,7 @@
     <Compile Include="Core\Extensions\XmlDeserializerExtensions.cs" />
     <Compile Include="Core\Extensions\YamlDeserializerExtensions.cs" />
     <Compile Include="Core\Extensions\TomlDeserializerExtensions.cs" />
+    <Compile Include="Core\Extensions\ToonDeserializerExtensions.cs" />
     <Compile Include="Core\Extensions\BinaryRecordDeserializerExtensions.cs" />
     <Compile Include="Core\Extensions\ParquetDeserializerExtensions.cs" />
     <Compile Include="Core\Extensions\SQLiteDeserializerExtensions.cs" />

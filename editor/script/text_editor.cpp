@@ -383,13 +383,14 @@ void TextEditor::apply_code() {
 }
 
 bool TextEditor::_requires_space_indent() const {
-	// YAML forbids tabs in indentation, so these files always indent with spaces, whatever the indent type
+	// YAML and TOON forbid tabs in indentation, so these files always indent with spaces, whatever the indent type
 	// setting is (also when "Convert Indent on Save" runs).
 	if (edited_res.is_null()) {
 		return false;
 	}
 	const String extension = edited_res->get_path().get_extension().to_lower();
-	return extension == "yaml" || extension == "yml" || edited_res->is_class("YAML");
+	return extension == "yaml" || extension == "yml" || edited_res->is_class("YAML") ||
+			extension == "toon" || edited_res->is_class("TOON");
 }
 
 void TextEditor::_apply_space_indent() {
