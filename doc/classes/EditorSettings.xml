@@ -266,6 +266,9 @@
 		<member name="data_files/json/max_file_size_mb" type="int" setter="" getter="">
 			Larger JSON files open page by page in the Tables dock. The Script tab shows a notice.
 		</member>
+		<member name="data_files/ron/max_file_size_mb" type="int" setter="" getter="">
+			Larger RON files open only as text. The Script tab shows a notice first.
+		</member>
 		<member name="data_files/toml/max_file_size_mb" type="int" setter="" getter="">
 			Larger TOML files open only as text. The Script tab shows a notice first.
 		</member>
@@ -319,7 +322,7 @@
 			A comma separated list of unsupported file extensions to show in the FileSystem dock, e.g. [code]"ico,icns"[/code].
 		</member>
 		<member name="docks/filesystem/textfile_extensions" type="String" setter="" getter="">
-			A comma separated list of file extensions to consider as editable text files in the FileSystem dock (by double-clicking on the files), e.g. [code]"txt,md,cfg,ini,log,json,yml,yaml,toml,xml"[/code].
+			A comma separated list of file extensions to consider as editable text files in the FileSystem dock (by double-clicking on the files), e.g. [code]"txt,md,cfg,ini,log,json,yml,yaml,toml,ron,xml"[/code].
 		</member>
 		<member name="docks/filesystem/thumbnail_size" type="int" setter="" getter="">
 			The thumbnail size to use in the FileSystem dock (in pixels). See also [member filesystem/file_dialog/thumbnail_size].

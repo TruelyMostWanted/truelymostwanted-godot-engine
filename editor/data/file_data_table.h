@@ -42,7 +42,7 @@ class EditorDataFormat;
 struct FileDataTableJob;
 
 // A table of a data file in the Tables dock (#526, #879): a DataTable the dock edits, read from the text of the file and written
-// back as edits of that text. The text is read through the EditorDataFormat of the file (CSV, INI, JSON, YAML, TOML, CFG, XML:
+// back as edits of that text. The text is read through the EditorDataFormat of the file (CSV, INI, JSON, YAML, TOML, RON, CFG, XML:
 // get_tree_from_text() of the unsaved text) and every changed cell is one edit_text() of it, so the comments and formatting
 // outside the edit stay. A CSV or INI cell is text as written (`007` stays `007`) until a DataLayout types its column.
 // The table is a copy: the storage of DataTable is its own.
@@ -90,6 +90,7 @@ private:
 	Variant tree; // The tree of the text of the last load or write.
 	bool collecting = false; // _apply() only notes the edits; _apply_collected() makes them at once.
 	Vector<Dictionary> collected;
+	Variant group_name; // RON: the name a new row takes, also after the last row was removed. Null: no row was a group.
 	String pending_text; // The text while a write-back builds its edits.
 	String text_notice;
 	// The row of the text (at the last load or write-back) that each table row is, -1 for a new row.
@@ -105,6 +106,7 @@ private:
 	bool single_record = false; // The container is a single node with plain values (DataTableRecords::is_single_record()).
 	bool single = false; // ... shown as one row (Location::single_as_row).
 	bool xml = false; // The rows are the child elements of an XML element.
+	bool ron = false; // Every edit keeps the text around it, rows too. The name of a group is the column `$struct`.
 	bool text_cells = false; // CSV and INI: every cell of the text is text, an empty text is an absent cell.
 	bool csv = false;
 	bool csv_header = false; // The first line of the CSV names the columns.
@@ -141,6 +143,7 @@ private:
 	// The text of a value of `p_record` that the format shows as one cell, else empty.
 	String _get_own_text(const Dictionary &p_record, const Variant &p_value) const;
 	void _keep_own_values(Variant &r_data) const;
+	void _keep_groups(Variant &r_data, const Array &p_old_rows);
 	Error _fail(Error p_error, const String &p_message);
 	bool _is_view_file_changed() const;
 	void _note_view_file();
@@ -169,6 +172,7 @@ private:
 	Error _commit_group(const Variant &p_data);
 	bool _write_elements(const Array &p_records, const PackedInt32Array &p_origin);
 	bool _append_row(const Variant &p_data, const PackedInt32Array &p_origin);
+	bool _patch_rows(const Variant &p_data, const PackedInt32Array &p_origin);
 	bool _patch_cells(const Variant &p_data, const PackedInt32Array &p_origin);
 	bool _patch_record(const PackedStringArray &p_path, const Dictionary &p_before, const Dictionary &p_after);
 	bool _apply(const String &p_action, const PackedStringArray &p_virtual_path, const String &p_virtual_key, const Variant &p_value, int p_index = -1);
@@ -184,6 +188,9 @@ private:
 
 public:
 	static constexpr int MAX_FIND_DEPTH = 8;
+	static constexpr const char *GROUP_COLUMN = "$struct"; // RON: the name of the group that a row is.
+	static constexpr int64_t MAX_PATCH_WORK = 16 * 1024 * 1024; // Edits times characters of the text, see _patch_rows().
+	static constexpr int MAX_COMPARED_ROWS = 100000; // To find the moved ones.
 
 	// The tables of a file (the containers of its tree that are lists of records).
 	static Vector<Location> find(const Ref<Resource> &p_resource);

@@ -301,7 +301,7 @@ String FileDataTablesDock::get_no_table_reason(const Ref<Resource> &p_file, Stri
 		r_first_column = true;
 		return TTR("This CSV file is empty.");
 	}
-	r_hint = TTR("A table is a list of records: an array of objects in JSON, YAML or TOML, numbered sections in INI, or elements with attributes in XML.");
+	r_hint = TTR("A table is a list of records: an array of objects in JSON, YAML, TOML or RON, numbered sections in INI, or elements with attributes in XML.");
 	return TTR("This file holds no table.");
 }
 
@@ -2108,7 +2108,7 @@ void FileDataTablesDock::_update_grid() {
 		return;
 	}
 	if (!file) {
-		_show_empty(TTR("No data file open"), TTR("Select a JSON, CSV, INI, XML, YAML or TOML file that holds a table, or a localization catalog, in the FileSystem dock. It shows here."), false);
+		_show_empty(TTR("No data file open"), TTR("Select a JSON, CSV, INI, XML, YAML, TOML or RON file that holds a table, or a localization catalog, in the FileSystem dock. It shows here."), false);
 		return;
 	}
 	if (file->paged.is_valid()) {
@@ -3704,7 +3704,7 @@ void FileDataTablesDock::_build_left(VBoxContainer *p_left) {
 	files_tree->connect(SceneStringName(item_selected), callable_mp(this, &FileDataTablesDock::_files_selected));
 	files_tree->connect("item_mouse_selected", callable_mp(this, &FileDataTablesDock::_files_menu_requested));
 	files_pane->add_child(files_tree);
-	files_empty_label = memnew(Label(TTR("No data file open.\nSelect a JSON, CSV, INI, XML, YAML or TOML file with a table, or a localization catalog, in the FileSystem dock.")));
+	files_empty_label = memnew(Label(TTR("No data file open.\nSelect a JSON, CSV, INI, XML, YAML, TOML or RON file with a table, or a localization catalog, in the FileSystem dock.")));
 	files_empty_label->set_theme_type_variation(SNAME("FileDataDimLabel"));
 	files_empty_label->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
 	files_empty_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);

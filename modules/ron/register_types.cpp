@@ -43,6 +43,7 @@
 #ifdef TOOLS_ENABLED
 #include "editor/data/editor_data_formats.h"
 #include "editor/ron_editor_format.h"
+#include "editor/ron_syntax_highlighter.h"
 #endif // TOOLS_ENABLED
 
 static Ref<ResourceFormatLoaderTextData> resource_loader_text_data_ron;
@@ -55,6 +56,7 @@ void initialize_ron_module(ModuleInitializationLevel p_level) {
 		if (EditorDataFormats::get_singleton()) {
 			EditorDataFormats::get_singleton()->register_format(Ref<RONEditorFormat>(memnew(RONEditorFormat)));
 		}
+		EditorRONSyntaxHighlighter::register_highlighters();
 		return;
 	}
 #endif // TOOLS_ENABLED
@@ -81,6 +83,7 @@ void uninitialize_ron_module(ModuleInitializationLevel p_level) {
 		if (EditorDataFormats::get_singleton()) {
 			EditorDataFormats::get_singleton()->unregister_format("RON");
 		}
+		EditorRONSyntaxHighlighter::unregister_highlighters();
 		return;
 	}
 #endif // TOOLS_ENABLED

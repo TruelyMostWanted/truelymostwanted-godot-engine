@@ -38,7 +38,7 @@
 class TextEditorBase;
 class UndoRedo;
 
-// One data file of the editor (#810, #871): the text of a TextFile (JSON, CSV, INI, XML, YAML, TOML) with a mode, shared
+// One data file of the editor (#810, #871): the text of a TextFile (JSON, CSV, INI, XML, YAML, TOML, RON) with a mode, shared
 // by the Script tab and the data docks. Editor only, main thread, not bound to scripts.
 //
 // - The unsaved text lives in the TextFile (`file.text`): the Script tab commits what is typed after each typing pause
@@ -219,7 +219,7 @@ public:
 	// XML). 0 for formats whose writer keeps comments (JSON, INI, CSV) and once accept_comment_loss() was called.
 	int get_comments_lost_by_dock_edit() const;
 	void accept_comment_loss() { comment_loss_accepted = true; }
-	// Counts `#` comments (YAML, TOML) or `<!--` comments (XML) of a text; quoted `#` do not count.
+	// Counts `#` comments (YAML, TOML), `//` and `/*` comments (RON) or `<!--` comments (XML) of a text; quoted ones do not count.
 	static int count_comments(const String &p_text, const String &p_extension);
 
 	// The text has a parse error (one error source for the Script tab and the docks).

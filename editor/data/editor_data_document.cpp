@@ -584,10 +584,37 @@ int EditorDataDocument::count_comments(const String &p_text, const String &p_ext
 		}
 		return count;
 	}
-	if (extension != "yaml" && extension != "yml" && extension != "toml") {
+	if (extension != "yaml" && extension != "yml" && extension != "toml" && extension != "ron") {
 		return 0;
 	}
 	int count = 0;
+	if (extension == "ron") {
+		for (int i = 0; i < p_text.length(); i++) {
+			const char32_t c = p_text[i];
+			if (c == '/' && i + 1 < p_text.length() && (p_text[i + 1] == '/' || p_text[i + 1] == '*')) {
+				count++;
+				i = p_text[i + 1] == '/' ? p_text.find_char('\n', i) : p_text.find("*/", i + 2);
+			} else if (c == '\'' && i + 2 < p_text.length() && p_text[i + 2] == '\'') {
+				i += 2; // The character `'"'` opens no text.
+			} else if (c == '"') {
+				int hashes = 0;
+				while (hashes < i && p_text[i - 1 - hashes] == '#') {
+					hashes++;
+				}
+				if (hashes > 0 || (i > 0 && p_text[i - 1] == 'r')) {
+					i = p_text.find("\"" + String("#").repeat(hashes), i + 1); // `r#"..."#`, without escapes.
+				} else {
+					for (i++; i < p_text.length() && p_text[i] != '"'; i++) {
+						i += p_text[i] == '\\' ? 1 : 0;
+					}
+				}
+			}
+			if (i < 0) {
+				break;
+			}
+		}
+		return count;
+	}
 	if (extension == "toml") {
 		// Outside a string a `#` always starts a comment, also right behind a value; a string can go over several lines.
 		for (int i = 0; i < p_text.length(); i++) {

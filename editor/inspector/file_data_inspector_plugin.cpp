@@ -145,7 +145,8 @@ FileDataInspectorPlugin::Summary FileDataInspectorPlugin::summarize(const String
 		const Dictionary record = first[row].get_type() == Variant::DICTIONARY ? Dictionary(first[row]) : Dictionary();
 		for (int column = 0; column < summary.columns.size(); column++) {
 			const Variant value = record.get(summary.columns[column], Variant());
-			cells.push_back(value.get_type() == Variant::NIL ? String() : String(value));
+			const String own_text = format.is_valid() && record.has(summary.columns[column]) ? format->get_cell_text(value) : String(); // `Fire(5)`.
+			cells.push_back(own_text.is_empty() && value.get_type() != Variant::NIL ? String(value) : own_text);
 			if (value.get_type() == Variant::INT || value.get_type() == Variant::FLOAT) {
 				summary.numbers[column] = true;
 			}

@@ -742,6 +742,7 @@ void FileDataTable::_load() {
 	const String file_class = format.is_valid() ? format->get_format_name() : String();
 	xml = file_class == "XML";
 	csv = file_class == "CSV";
+	ron = file_class == "RON";
 	text_cells = csv || file_class == "INI";
 	path = _split(String(location.key));
 	ini_group = String();
@@ -785,6 +786,23 @@ void FileDataTable::_load() {
 	}
 	if (xml) {
 		_infer_text_columns(sink);
+	}
+	const int64_t group_column = ron && table->find_column(GROUP_COLUMN) == -1 ? sink.names.find(StringName(GROUP_COLUMN)) : -1;
+	if (group_column != -1) {
+		// Groups without a name, `(hp: 12)`, show no column for it. A column that is there stays: undo counts the columns.
+		bool has_name = false;
+		for (const Variant &row : sink.rows) {
+			has_name = has_name || !String(Dictionary(row).get(GROUP_COLUMN, String())).is_empty();
+		}
+		if (!has_name) {
+			for (const Variant &row : sink.rows) {
+				Dictionary record = row; // Shared with the sink.
+				record.erase(GROUP_COLUMN);
+			}
+			sink.names.remove_at(group_column);
+			sink.types.remove_at(group_column);
+			sink.typed.remove_at(group_column);
+		}
 	}
 	if (csv) {
 		// The header names the columns and their order: a record has no cell for an empty one (#810 A8, #879).
@@ -940,6 +958,40 @@ void FileDataTable::_keep_own_values(Variant &r_data) const {
 	}
 }
 
+// The name of a group is no cell of every row: without the column for it, in a new row, or when the cell was emptied. Each record
+// gets it again, in front of its fields; a new row takes the name of the row beside it.
+void FileDataTable::_keep_groups(Variant &r_data, const Array &p_old_rows) {
+	const Array rows = r_data.get_type() == Variant::DICTIONARY ? Dictionary(r_data).values() : Array(r_data);
+	const bool is_shown = table->find_column(GROUP_COLUMN) != -1;
+	Variant beside; // Null: no row in front of it is a group.
+	for (int i = 0; i < p_old_rows.size() && beside.get_type() == Variant::NIL; i++) {
+		beside = Dictionary(p_old_rows[i]).get(GROUP_COLUMN, Variant());
+	}
+	if (beside.get_type() == Variant::NIL) {
+		beside = group_name; // All rows were removed: undo puts one back.
+	}
+	for (int row = 0; row < rows.size() && row < (int)origin.size(); row++) {
+		Dictionary record = rows[row]; // Shared with r_data.
+		Variant name = record.get(GROUP_COLUMN, Variant());
+		if (name.get_type() == Variant::NIL) {
+			if (origin[row] < 0 || origin[row] >= p_old_rows.size()) {
+				name = beside;
+			} else if (Dictionary(p_old_rows[origin[row]]).has(GROUP_COLUMN)) {
+				name = is_shown ? Variant(String()) : Dictionary(p_old_rows[origin[row]])[GROUP_COLUMN];
+			}
+		}
+		if (name.get_type() == Variant::NIL || (record.size() == 1 && record.has(DataTableRecords::VALUE_COLUMN))) {
+			continue; // A map or a plain value.
+		}
+		const Dictionary fields = record.duplicate();
+		record.clear();
+		record[GROUP_COLUMN] = name;
+		record.merge(fields);
+		beside = name;
+	}
+	group_name = beside;
+}
+
 // One edit of the text under construction. False when the format refuses it (the edit is undone, the file is read again).
 bool FileDataTable::_apply(const String &p_action, const PackedStringArray &p_virtual_path, const String &p_virtual_key, const Variant &p_value, int p_index) {
 	PackedStringArray p_path = p_virtual_path;
@@ -1057,6 +1109,10 @@ void FileDataTable::_commit() {
 	}
 	_keep_spelling(data);
 	_keep_own_values(data);
+	if (ron) {
+		const Variant old_records = DataTableRecords::as_records(_container_of(tree, path), single);
+		_keep_groups(data, old_records.get_type() == Variant::DICTIONARY ? Dictionary(old_records).values() : Array(old_records));
+	}
 	pending_text = _get_text();
 	Error err = OK;
 	if (single) {
@@ -1201,7 +1257,7 @@ Error FileDataTable::_commit_rows(const Variant &p_data) {
 		return _write_elements(list, rows_origin) ? OK : ERR_INVALID_DATA;
 	}
 	const Variant container = keyed ? Variant(map) : Variant(list);
-	if (_append_row(container, rows_origin)) {
+	if (ron ? _patch_rows(container, rows_origin) : _append_row(container, rows_origin)) {
 		return OK;
 	}
 	if (_patch_cells(container, rows_origin)) {
@@ -1302,6 +1358,118 @@ bool FileDataTable::_write_elements(const Array &p_records, const PackedInt32Arr
 		children.push_back(child);
 	}
 	return _apply(EditorDataFormat::ACTION_SET_VALUE, _child_path(path, TextValues::XML_KEY_CHILDREN), String(), children);
+}
+
+// RON: rows are removed, moved, added and changed each at its place in the text, so all others keep their spelling and comments.
+// Every edit reads the file, so many of them in a large one write the container at once. False: not applicable.
+bool FileDataTable::_patch_rows(const Variant &p_data, const PackedInt32Array &p_origin) {
+	const Variant old_data = _container_of(tree, path);
+	if (old_data.get_type() != p_data.get_type() || !_table_is_container(old_data)) {
+		return false;
+	}
+	const bool is_map = p_data.get_type() == Variant::DICTIONARY;
+	const Array old_keys = is_map ? Dictionary(old_data).keys() : Array();
+	const Array old_rows = is_map ? Dictionary(old_data).values() : Array(old_data);
+	const Array keys = is_map ? Dictionary(p_data).keys() : Array();
+	const Array rows = is_map ? Dictionary(p_data).values() : Array(p_data);
+	// A moved row arrives as new cells in all rows between, or as a row taken out and put in again: it is found by its key or its
+	// values, so its comments move with it.
+	LocalVector<int> from; // The old row of each row, -1 for a new one.
+	LocalVector<int> open_rows;
+	LocalVector<bool> is_open; // By old row: no row has taken it yet.
+	is_open.resize(old_rows.size());
+	for (bool &open : is_open) {
+		open = true;
+	}
+	const auto is_row = [&](int p_old_row, int p_row) {
+		return is_map ? String(old_keys[p_old_row]) == String(keys[p_row]) : old_rows[p_old_row] == rows[p_row];
+	};
+	for (int row = 0; row < rows.size(); row++) {
+		from.push_back(p_origin[row] < old_rows.size() ? p_origin[row] : -1);
+		if (from[row] >= 0 && is_row(from[row], row)) {
+			is_open[from[row]] = false;
+		} else {
+			open_rows.push_back(row);
+		}
+	}
+	LocalVector<int> open_old_rows;
+	for (int i = 0; i < old_rows.size(); i++) {
+		if (is_open[i]) {
+			open_old_rows.push_back(i);
+		}
+	}
+	int compared = 0;
+	for (int &row : open_rows) {
+		for (uint32_t i = 0; i < open_old_rows.size() && compared < MAX_COMPARED_ROWS; i++, compared++) {
+			if (is_open[open_old_rows[i]] && is_row(open_old_rows[i], row)) {
+				from[row] = open_old_rows[i];
+				is_open[from[row]] = false;
+				row = -1;
+				break;
+			}
+		}
+	}
+	for (const int row : open_rows) {
+		if (row >= 0 && from[row] >= 0) { // Changed, or its old row is another one now.
+			from[row] = is_open[from[row]] ? from[row] : -1;
+			if (from[row] >= 0) {
+				is_open[from[row]] = false;
+			}
+		}
+	}
+
+	const auto segment_of = [&](int p_old_row, int p_index) {
+		return _child_path(path, is_map ? String(old_keys[p_old_row]) : itos(p_index));
+	};
+	LocalVector<int> now; // The old row of each row, after the edits so far.
+	for (int i = 0; i < old_rows.size(); i++) {
+		now.push_back(i);
+	}
+	const String text_before = pending_text;
+	collecting = true;
+	for (int i = old_rows.size() - 1; i >= 0; i--) {
+		if (is_open[i]) {
+			_apply(EditorDataFormat::ACTION_REMOVE, segment_of(i, i), String(), Variant());
+			now.remove_at(i);
+		}
+	}
+	bool has_new = false;
+	for (int row = 0; row < rows.size(); row++) {
+		if (from[row] < 0) {
+			_apply(EditorDataFormat::ACTION_ADD_VALUE, path, is_map ? String(keys[row]) : String(), rows[row], row);
+			now.insert(row, -1);
+			has_new = true;
+			continue;
+		}
+		if (now[row] != from[row]) {
+			const int64_t at = now.find(from[row]);
+			_apply(EditorDataFormat::ACTION_MOVE, segment_of(from[row], at), String(), Variant(), row);
+			now.remove_at(at);
+			now.insert(row, from[row]);
+		}
+		PackedStringArray row_path = segment_of(from[row], row);
+		if (is_map && String(old_keys[from[row]]) != String(keys[row])) {
+			_apply(EditorDataFormat::ACTION_RENAME, row_path, String(keys[row]), Variant());
+			row_path = _child_path(path, String(keys[row]));
+		}
+		const Variant &before = old_rows[from[row]];
+		if (before.get_type() == Variant::DICTIONARY && rows[row].get_type() == Variant::DICTIONARY) {
+			_patch_record(row_path, before, rows[row]);
+		} else if (before != rows[row]) {
+			_apply(EditorDataFormat::ACTION_SET_VALUE, row_path, String(), rows[row]);
+		}
+	}
+	const bool too_many = collected.size() > 1 && int64_t(collected.size()) * pending_text.length() > MAX_PATCH_WORK;
+	if (too_many) {
+		collected.clear();
+		collecting = false;
+	}
+	if (too_many || !_apply_collected()) {
+		pending_text = text_before;
+		return false; // The whole container is written instead.
+	}
+	reload_after_commit = reload_after_commit || has_new; // The name the new row took.
+	return true;
 }
 
 // JSON, YAML and TOML patch their text per value: when the rows are the rows of the file (same count, same keys, same order),
@@ -1444,7 +1612,7 @@ bool FileDataTable::_patch_record(const PackedStringArray &p_path, const Diction
 	return true;
 }
 
-// A single node shown as one row: its record is the container. JSON, YAML and TOML patch the values that differ, the other
+// A single node shown as one row: its record is the container. JSON, YAML, TOML and RON patch the values that differ, the other
 // formats take the record as one value (XML attributes).
 Error FileDataTable::_commit_single(const Variant &p_data) {
 	const Array rows = p_data;
@@ -1456,7 +1624,7 @@ Error FileDataTable::_commit_single(const Variant &p_data) {
 	const Dictionary record = rows[0];
 	const String class_name = format.is_valid() ? format->get_format_name() : String();
 	bool done = false;
-	if (class_name == "JSON" || class_name == "YAML" || class_name == "TOML" || text_cells) {
+	if (class_name == "JSON" || class_name == "YAML" || class_name == "TOML" || ron || text_cells) {
 		const String text_before = pending_text;
 		collecting = class_name == "TOML";
 		done = _patch_record(path, old_data, record);

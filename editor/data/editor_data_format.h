@@ -91,7 +91,7 @@ public:
 	virtual String get_format_name() const;
 	// The file endings without the dot, lower case (`json`, `yml`).
 	virtual PackedStringArray get_file_endings() const;
-	// Whether the format holds nested values (JSON, YAML, TOML, XML) or only flat tables (CSV, INI, SQLite).
+	// Whether the format holds nested values (JSON, YAML, TOML, RON, XML) or only flat tables (CSV, INI, SQLite).
 	virtual bool nests() const;
 	// Whether the ending of `p_path` is one of the file endings.
 	bool handles_file(const String &p_path) const;

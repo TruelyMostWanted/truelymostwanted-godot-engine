@@ -146,7 +146,7 @@ public:
 	String get_cell_text(const PackedStringArray &p_path) const;
 	// The node as plain data (a copy); null when there is no such node.
 	Variant get_container(const PackedStringArray &p_path) const;
-	// `p_path` in the notation of the file: `a.b[0]` and `a["b.c"]` (JSON, YAML, TOML), `[section] key` (INI, CFG), `/root/item[2]/@id` (XML).
+	// `p_path` in the notation of the file: `a.b[0]` and `a["b.c"]` (JSON, YAML, TOML, RON), `[section] key` (INI, CFG), `/root/item[2]/@id` (XML).
 	String format_path(const PackedStringArray &p_path) const;
 	// Paths of the nodes whose key or value contains `p_query` (case-insensitive), depth-first in file order, at most `p_max`.
 	Vector<PackedStringArray> find(const String &p_query, int p_max) const;

@@ -714,10 +714,10 @@ TEST_CASE("[Editor][DataSerializeBackend] Deserialize From previews the records 
 
 TEST_CASE("[Editor][DataSerializeBackend] The menu offers the formats whose module is registered (#810 S2)") {
 	// The menu asks ClassDB (decision of 2026-12-11): a format shows when its `<Prefix>Serializer` is registered, in the fixed order.
-	const char *names[] = { "JSON", "YAML", "TOML", "XML", "INI", "CSV", "Binary Layout", "Parquet" };
-	const char *prefixes[] = { "JSON", "YAML", "TOML", "XML", "INI", "CSV", "BinaryRecord", "Parquet" };
+	const char *names[] = { "JSON", "YAML", "TOML", "RON", "XML", "INI", "CSV", "Binary Layout", "Parquet" };
+	const char *prefixes[] = { "JSON", "YAML", "TOML", "RON", "XML", "INI", "CSV", "BinaryRecord", "Parquet" };
 	int last = -1;
-	for (int i = 0; i < 8; i++) {
+	for (int i = 0; i < 9; i++) {
 		const DataSerializeBackend::Format *format = DataSerializeBackend::find_format(names[i]);
 		CHECK_MESSAGE((format != nullptr) == ClassDB::class_exists(String(prefixes[i]) + "Serializer"), names[i]);
 		if (format) {

@@ -415,7 +415,7 @@ void DataSerializeAsDialog::_refresh() {
 	layout_label->set_visible(format.binary);
 	layout_choice->get_parent_control()->set_visible(format.binary);
 	layout_check->set_text(format.binary ? TTR("BinaryLayout") : TTR("DataLayout"));
-	data_check->get_parent_control()->set_visible(!format.typed_bytes); // One file, nothing to choose.
+	data_check->get_parent_control()->set_visible(format.has_layout_file); // Else one file, nothing to choose.
 	_update_plan();
 }
 
