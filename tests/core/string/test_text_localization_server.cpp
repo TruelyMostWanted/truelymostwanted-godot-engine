@@ -454,6 +454,65 @@ TEST_CASE("[TextLocalizationServer] Keys in none, one, several and all of the ca
 	CHECK(count_wrong(0) == 0);
 }
 
+TEST_CASE("[TextLocalizationServer] Keys change between three channels and back to one") {
+	ServerState state;
+	TextLocalizationServer *server = state.server;
+	state.translation_server->set_locale("de");
+	// The keys 0 to 9 are in `interface`, 3 to 6 also in `subtitles`, 5 to 9 also in `credits`; the later one wins.
+	constexpr int CHANNELS = 3;
+	const StringName channels[CHANNELS] = { "interface", "subtitles", "credits" };
+	const int first_key[CHANNELS] = { 0, 3, 5 };
+	const int last_key[CHANNELS] = { 9, 6, 9 };
+	Ref<TextLocalizationCatalog> catalogs[CHANNELS];
+	for (int i = 0; i < CHANNELS; i++) {
+		catalogs[i].instantiate();
+		catalogs[i]->set_channel(channels[i]);
+		for (int key = first_key[i]; key <= last_key[i]; key++) {
+			for (const char *locale : { "de", "fr" }) {
+				catalogs[i]->set_text("CHANNEL_KEY_" + itos(key), locale, String(locale) + " " + String(channels[i]));
+			}
+		}
+	}
+
+	// Compares the text of every key in every channel, and the list of each channel, with the highest catalog in `p_present`.
+	const auto count_wrong = [&](int p_present) {
+		int wrong = 0;
+		for (int channel = 0; channel < CHANNELS; channel++) {
+			List<StringName> listed;
+			server->get_message_list(&listed, channels[channel]);
+			for (int key = 0; key < 10; key++) {
+				int winner = -1;
+				for (int i = 0; i < CHANNELS; i++) {
+					if ((p_present & (1 << i)) && key >= first_key[i] && key <= last_key[i]) {
+						winner = i;
+					}
+				}
+				const StringName name = "CHANNEL_KEY_" + itos(key);
+				const String text = winner == channel ? state.translation_server->get_locale_for(channels[channel]) + " " + String(channels[channel]) : String();
+				wrong += String(server->get_message(name, StringName(), channels[channel])) != text;
+				wrong += (listed.find(name) != nullptr) != (winner == channel);
+			}
+		}
+		return wrong;
+	};
+	server->add_catalog(catalogs[0]);
+	CHECK(count_wrong(0b001) == 0);
+	server->add_catalog(catalogs[1], 10);
+	CHECK(count_wrong(0b011) == 0);
+	server->add_catalog(catalogs[2], 20);
+	CHECK(count_wrong(0b111) == 0);
+	state.translation_server->set_locale_for("credits", "fr"); // Only its keys change.
+	CHECK(count_wrong(0b111) == 0);
+	server->remove_catalog(catalogs[1]);
+	CHECK(count_wrong(0b101) == 0);
+	server->remove_catalog(catalogs[2]);
+	CHECK(count_wrong(0b001) == 0); // One channel again.
+	state.translation_server->set_locale("fr");
+	CHECK(count_wrong(0b001) == 0);
+	server->add_catalog(catalogs[2], 20);
+	CHECK(count_wrong(0b101) == 0);
+}
+
 TEST_CASE("[TextLocalizationServer] Reverse lookup and missing keys") {
 	ServerState state;
 	TextLocalizationServer *server = state.server;

@@ -171,6 +171,18 @@ void LocalizationServer::KeyTable::set_positions(const LocalVector<uint32_t> &p_
 	}
 }
 
+LocalVector<LocalVector<uint32_t>> LocalizationServer::KeyTable::list_channel_rows(const LocalVector<uint8_t> *p_dirty) const {
+	LocalVector<LocalVector<uint32_t>> channel_rows;
+	channel_rows.resize(channels.size());
+	for (uint32_t row = 0; row < keys.size(); row++) {
+		const uint32_t channel = get_channel(row);
+		if (!p_dirty || (*p_dirty)[channel]) {
+			channel_rows[channel].push_back(row);
+		}
+	}
+	return channel_rows;
+}
+
 void LocalizationServer::_add_layer(const Ref<LocalizationCatalog> &p_catalog, int p_priority) {
 	uint32_t position = layers.size();
 	while (position > 0 && layers[position - 1].priority > p_priority) {
@@ -328,9 +340,12 @@ void LocalizationServer::_rebuild(bool p_keys, const LocalVector<uint8_t> *p_dir
 		}
 		table->layer_starts.push_back(found.size());
 		table->set_positions(found);
+		if (table->keys.get_capacity() > table->keys.size()) {
+			table->keys = LocalVector<Key>(table->keys); // Drops the spare places of adding keys one by one.
+		}
 		const uint32_t row_count = table->keys.size();
 		// A key follows the channel of the highest-priority catalog that has it.
-		table->row_channels.resize(row_count);
+		bool too_many_channels = false;
 		LocalVector<LocalVector<uint32_t>> layer_channels; // Layer -> the channels of its rows.
 		layer_channels.resize(table->layers.size());
 		for (uint32_t row = 0; row < row_count; row++) {
@@ -343,19 +358,30 @@ void LocalizationServer::_rebuild(bool p_keys, const LocalVector<uint8_t> *p_dir
 				}
 			}
 			int64_t channel_index = table->channels.find(channel);
+			if (channel_index < 0 && table->channels.size() >= UINT16_MAX) {
+				too_many_channels = true;
+				channel = SNAME("interface"); // The last index is left for it.
+				channel_index = table->channels.find(channel);
+			}
 			if (channel_index < 0) {
 				channel_index = table->channels.size();
 				table->channels.push_back(channel);
-				table->channel_rows.resize(table->channels.size());
 			}
-			table->row_channels[row] = (uint32_t)channel_index;
-			table->channel_rows[channel_index].push_back(row);
+			if (channel_index > 0 && table->row_channels.is_empty()) {
+				table->row_channels.resize_initialized(row_count); // The second channel: all rows before it have the first one, 0.
+			}
+			if (!table->row_channels.is_empty()) {
+				table->row_channels[row] = (uint16_t)channel_index;
+			}
 			// Every layer with the row serves the channel through the chain walk, not only the winning one.
 			for (uint32_t layer = 0; layer < table->layers.size(); layer++) {
 				if (table->get_catalog_row(layer, row) >= 0 && !layer_channels[layer].has((uint32_t)channel_index)) {
 					layer_channels[layer].push_back((uint32_t)channel_index);
 				}
 			}
+		}
+		if (too_many_channels) {
+			ERR_PRINT(vformat("The localization catalogs have more than %d channels. The keys of the further channels follow the channel \"interface\".", UINT16_MAX));
 		}
 		table->channel_locales.resize(table->channels.size());
 		for (uint32_t layer = 0; layer < table->layers.size(); layer++) {

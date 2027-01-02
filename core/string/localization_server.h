@@ -76,8 +76,7 @@ public:
 		LocalVector<uint32_t> shared_positions; // Lists of positions, the highest layer first.
 		LocalVector<uint32_t> layer_starts; // Layer -> its first position, and the end of the last layer.
 		LocalVector<StringName> channels; // The channels of the rows.
-		LocalVector<uint32_t> row_channels; // Row -> index in `channels`.
-		LocalVector<LocalVector<uint32_t>> channel_rows; // Index in `channels` -> its rows.
+		LocalVector<uint16_t> row_channels; // Row -> index in `channels`; empty while there is only one channel.
 		LocalVector<PackedStringArray> channel_locales; // Index in `channels` -> locales of the layers with its rows.
 		PackedStringArray locales; // Of all layers.
 
@@ -99,6 +98,10 @@ public:
 				}
 			}
 		}
+		// The index in `channels` of the row.
+		_FORCE_INLINE_ uint32_t get_channel(uint32_t p_row) const { return row_channels.is_empty() ? 0 : row_channels[p_row]; }
+		// Index in `channels` -> its rows, for _resolve(): listed there and not kept. With `p_dirty`, only the marked channels.
+		LocalVector<LocalVector<uint32_t>> list_channel_rows(const LocalVector<uint8_t> *p_dirty) const;
 		// The last mixing step spreads keys that only differ in their number over the slots.
 		static _FORCE_INLINE_ uint32_t hash(const StringName &p_key, const StringName &p_context) { return hash_fmix32(hash_murmur3_one_32(p_key.hash(), p_context.hash())); }
 		int find(const StringName &p_key, const StringName &p_context) const {
