@@ -12,7 +12,7 @@ from workspace import EDITOR, KIT, SHARED, WEB_BUILD, WEB_TEMPLATE, StepError, W
 EXPORT_PRESET = """
 [preset.{index}]
 
-name="Web"
+name="{name}"
 platform="Web"
 runnable=true
 custom_features=""
@@ -42,6 +42,9 @@ class GameBuilder:
         """Compiles the C# code, links it with the engine and packs the data of the game."""
         if not WEB_TEMPLATE.exists():
             raise StepError("The web parts of the engine are missing. Run `engine` first.")
+        # .NET takes its version from the first global.json above the folder it starts in. In the folder of the tools
+        # it finds an empty one, never that of the game.
+        (self.work.folder / "global.json").write_text("{}\n", encoding="utf-8")
         self.site.mkdir(parents=True, exist_ok=True)
         # It is written again at the very end, so `serve` never shows a page with old and new parts.
         (self.site / "index.html").unlink(missing_ok=True)
@@ -68,12 +71,17 @@ class GameBuilder:
                 raise StepError("Turn off Thread Support and Extensions Support in the export preset for the web.")
             name = re.search(r'^name="(.*)"', section, re.MULTILINE)
             assert name
+            # The editor takes the first preset with a name.
+            if text.find(f"\n{name[0]}\n") < text.find(section):
+                raise StepError(f'Rename the export preset "{name[1]}" for the web, another one has the same name.')
             return name[1]
         used = [int(number) for number in re.findall(r"^\[preset\.(\d+)\]", text, re.MULTILINE)]
+        names = re.findall(r'^name="(.*)"', text, re.MULTILINE)
+        new_name = next(name for name in ("Web", *(f"Web {i}" for i in range(2, len(names) + 3))) if name not in names)
         with open(path, "a", encoding="utf-8", newline="\n") as file:
-            file.write(EXPORT_PRESET.format(index=max(used, default=-1) + 1))
-        print('  Added the export preset "Web" to the game')
-        return "Web"
+            file.write(EXPORT_PRESET.format(index=max(used, default=-1) + 1, name=new_name))
+        print(f'  Added the export preset "{new_name}" to the game')
+        return new_name
 
     def compile(self) -> Path:
         """Turns the C# code into a static library. The project file of the game is not changed."""
@@ -83,7 +91,7 @@ class GameBuilder:
             f"-p:RestoreConfigFile={self.work.nuget_config}",
             f"-p:BeforeTargetFrameworkInferenceTargets={SHARED / 'web.targets'}",
         ]
-        output = self.work.run("Compile the C# code", command, self.game, self.work.web_environment())
+        output = self.work.run("Compile the C# code", command, self.work.folder, self.work.web_environment())
         for warning in sorted(set(re.findall(r"^(.*warning IL\d+: .*?)(?: \[.*\])?$", output, re.MULTILINE))):
             if "GodotSharp" not in warning:
                 print("    will not run in the browser: " + warning.strip())
@@ -143,7 +151,7 @@ class GameBuilder:
         env = self.work.environment()
         # The editor reads the exported properties of the scripts from the normal build.
         build = ["dotnet", "build", self.project, "-c", "Debug", f"-p:RestoreConfigFile={self.work.nuget_config}"]
-        self.work.run("Build the C# code for the editor", build, self.game, env)
+        self.work.run("Build the C# code for the editor", build, self.work.folder, env)
         self.work.run("Import the files", [EDITOR, "--headless", "--path", self.game, "--import"], self.game, env)
         package = self.site / "index.pck"
         package.unlink(missing_ok=True)
