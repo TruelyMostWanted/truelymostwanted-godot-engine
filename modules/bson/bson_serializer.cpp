@@ -52,7 +52,8 @@ class BSONWriteFormat : public DataFormat {
 		return DataResult::create(Variant(), p_report.error, place + p_report.message, int(MIN(p_report.record, int64_t(INT32_MAX))), 0, p_report.field);
 	}
 	Ref<DataResult> _fail_mapping(const Ref<DataResult> &p_mapped, bool p_is_list) const;
-	Ref<DataResult> _check_records(const Array &p_records);
+	static bool _is_record(const Variant &p_source, const Variant &p_plain);
+	Ref<DataResult> _check_records(const Variant &p_source, const Array &p_records);
 
 public:
 	// The plain records of a value, or an error. `r_needs_copy`: the game may still hold a part of them.
@@ -87,11 +88,21 @@ Ref<DataResult> BSONWriteFormat::_fail_mapping(const Ref<DataResult> &p_mapped, 
 	return _fail(report);
 }
 
-// A list holds records only, or plain values only. `null` and a mark are plain values.
-Ref<DataResult> BSONWriteFormat::_check_records(const Array &p_records) {
+// Only an object and a Dictionary are records. `null`, a mark and a value with parts are plain values: the mapper writes a Vector2
+// as a Dictionary too, and a Color as one or as a text.
+bool BSONWriteFormat::_is_record(const Variant &p_source, const Variant &p_plain) {
+	const bool can_be = p_source.get_type() == Variant::OBJECT || p_source.get_type() == Variant::DICTIONARY;
+	return can_be && p_plain.get_type() == Variant::DICTIONARY && !BSONRecord::is_mark(p_plain);
+}
+
+// A list holds records only, or plain values only.
+Ref<DataResult> BSONWriteFormat::_check_records(const Variant &p_source, const Array &p_records) {
+	const bool is_packed = p_source.get_type() != Variant::ARRAY && p_source.get_type() != Variant::OBJECT;
+	// The list of a converter has no other source than itself.
+	const Array sources = p_source.get_type() == Variant::ARRAY ? Array(p_source) : p_records;
 	for (int i = 0; i < p_records.size(); i++) {
 		const Variant &entry = p_records[i];
-		const bool is_value = entry.get_type() != Variant::DICTIONARY || BSONRecord::is_mark(entry);
+		const bool is_value = is_packed || !_is_record(sources[i], entry);
 		if (i == 0) {
 			is_value_list = is_value;
 		} else if (is_value != is_value_list) {
@@ -113,10 +124,10 @@ Ref<DataResult> BSONWriteFormat::take_records(const Variant &p_value, Array &r_r
 	const Variant values = mapped->get_value();
 	if (values.get_type() == Variant::ARRAY) {
 		r_records = values;
-		const Ref<DataResult> failure = _check_records(r_records);
+		const Ref<DataResult> failure = _check_records(p_value, r_records);
 		return failure.is_valid() ? failure : mapped;
 	}
-	if (values.get_type() != Variant::DICTIONARY || BSONRecord::is_mark(values)) {
+	if (!_is_record(p_value, values)) {
 		BSONRecord::Report report;
 		report.error = ERR_INVALID_DATA;
 		report.record = 0;
