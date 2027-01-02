@@ -599,14 +599,16 @@ List<String> EditorExportPlatformWeb::get_binary_extensions(const Ref<EditorExpo
 Error EditorExportPlatformWeb::export_project(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, BitField<EditorExportPlatform::DebugFlags> p_flags, bool p_notify) {
 	ExportNotifier notifier(*this, p_preset, p_debug, p_path, p_flags, p_notify);
 
+	// First of all, or the window of a failed export would offer the files of the last one.
+	exported_files.clear();
+	exported_page = String();
+
 	const String base_dir = p_path.get_base_dir();
 	if (!DirAccess::exists(base_dir)) {
 		add_message(EXPORT_MESSAGE_ERROR, TTR("Export"), vformat(TTR("Target folder does not exist or is inaccessible: \"%s\""), base_dir));
 		return ERR_FILE_BAD_PATH;
 	}
 
-	exported_files.clear();
-	exported_page = String();
 	const bool zip = p_path.has_extension("zip") || (!running_in_browser && bool(p_preset->get("html/zip_file")));
 	if (is_csharp_project()) {
 		return _export_dotnet_page(p_preset, p_debug, p_path, p_flags, zip);
