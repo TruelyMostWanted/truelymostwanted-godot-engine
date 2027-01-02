@@ -143,6 +143,7 @@ private:
 	mutable int key_rows_count = 0; // The rows before this one are entered.
 	mutable int key_rows_straight = 0; // The rows before this one have int keys without a gap (first key + row) and no place.
 	mutable uint32_t key_rows_used = 0; // The places that are not free, those of removed rows too.
+	mutable int key_rows_removals = 0; // The passes over the list for removed rows since the last search.
 	mutable bool key_rows_repeated = false; // A key was there twice: a removed row can make a later one the first.
 	bool load_running = false; // A DataTableLoadTask fills the table: apply_operation() returns ERR_BUSY.
 
