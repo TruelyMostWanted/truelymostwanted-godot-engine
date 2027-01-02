@@ -210,7 +210,7 @@ CharString LocalizationCatalog::_make_id(const StringName &p_key, const StringNa
 	return (String(p_context) + String::chr(0x04) + String(p_key)).utf8();
 }
 
-void LocalizationCatalog::_index_insert(uint32_t p_row) {
+void LocalizationCatalog::_index_insert(uint32_t p_row) const {
 	if (index.size() < ids.size() * 2) {
 		_rebuild_index();
 		return;
@@ -223,7 +223,7 @@ void LocalizationCatalog::_index_insert(uint32_t p_row) {
 	index[slot] = p_row + 1;
 }
 
-void LocalizationCatalog::_rebuild_index() {
+void LocalizationCatalog::_rebuild_index() const {
 	uint32_t capacity = 16;
 	while (capacity < ids.size() * 2) {
 		capacity <<= 1;
@@ -233,11 +233,20 @@ void LocalizationCatalog::_rebuild_index() {
 	for (uint32_t row = 0; row < ids.size(); row++) {
 		_index_insert(row);
 	}
+	index_built.store(true, std::memory_order_release); // Last: a reader that sees it needs no lock.
+}
+
+void LocalizationCatalog::_drop_index() {
+	index_built.store(false, std::memory_order_release);
+	index.reset(); // clear() would keep the memory.
 }
 
 int LocalizationCatalog::_find_row(const CharString &p_id) const {
-	if (index.is_empty()) {
-		return -1;
+	if (!index_built.load(std::memory_order_acquire)) {
+		MutexLock lock(load_mutex);
+		if (!index_built.load(std::memory_order_relaxed)) { // Another thread may have built it meanwhile.
+			_rebuild_index();
+		}
 	}
 	const uint32_t mask = index.size() - 1;
 	uint32_t slot = hash_murmur3_buffer(p_id.get_data(), p_id.length()) & mask;
@@ -456,7 +465,7 @@ void LocalizationCatalog::remove_key(const StringName &p_key, const StringName &
 	for (NoteColumn &note_column : note_columns) {
 		_remove_row(note_column.notes, row);
 	}
-	_rebuild_index();
+	_drop_index();
 	emit_changed();
 }
 
@@ -477,7 +486,7 @@ void LocalizationCatalog::move_key(const StringName &p_key, int p_to_row, const 
 	for (NoteColumn &note_column : note_columns) {
 		_move_row(note_column.notes, row, p_to_row);
 	}
-	_rebuild_index();
+	_drop_index();
 	emit_changed();
 }
 
@@ -492,7 +501,7 @@ void LocalizationCatalog::rename_key(const StringName &p_key, const StringName &
 	// Only the id changes: the rows of the locale columns (also unloaded ones) stay the same.
 	const CharString id = _make_id(p_new_key, p_new_context);
 	ids.set(row, id.get_data(), id.length());
-	_rebuild_index();
+	_drop_index();
 	emit_changed();
 }
 
@@ -588,7 +597,7 @@ PackedInt32Array LocalizationCatalog::get_missing_rows(const String &p_locale) c
 
 void LocalizationCatalog::clear() {
 	ids.clear();
-	index.clear();
+	_drop_index();
 	for (LocaleColumn *column : columns) {
 		memdelete(column);
 	}
@@ -1212,6 +1221,7 @@ void LocalizationCatalog::_set_data(const Dictionary &p_data) {
 		}
 		_set_entry(row, entry, column_of_field, false);
 	}
+	_drop_index(); // Only needed to find the keys that are there twice.
 	emit_changed();
 }
 
@@ -1463,6 +1473,7 @@ Error LocalizationCatalog::_load_rows(const Array &p_rows) {
 		}
 	}
 	close_plural_block();
+	_drop_index(); // Only needed to find the keys that are there twice.
 	emit_changed();
 	return OK;
 }
@@ -1667,7 +1678,6 @@ Error LocalizationCatalog::_read_binary(const Ref<FileAccess> &p_file, const Str
 		ERR_FAIL_V_MSG(ERR_FILE_CORRUPT, vformat("Can't read the localization catalog '%s': %s", p_path, error));
 	}
 	source_path = p_path;
-	_rebuild_index();
 	emit_changed();
 	return OK;
 }
