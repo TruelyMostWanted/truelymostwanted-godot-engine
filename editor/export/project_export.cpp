@@ -31,6 +31,7 @@
 #include "project_export.h"
 
 #include "core/config/project_settings.h"
+#include "core/io/file_access.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "core/os/os.h"
@@ -43,6 +44,7 @@
 #include "editor/export/export_problem_panel.h"
 #include "editor/export/export_section.h"
 #include "editor/export/export_section_page.h"
+#include "editor/file_system/editor_paths.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/inspector/editor_properties.h"
 #include "editor/settings/editor_settings.h"
@@ -182,8 +184,15 @@ void ProjectExportDialog::_fill_platform_menu(PopupMenu *p_menu) {
 	Vector<int> installed;
 	Vector<int> missing;
 	for (int i = 0; i < EditorExport::get_singleton()->get_export_platform_count(); i++) {
-		const ExportPresetCheck check = ExportPresetCheck::run(EditorExport::get_singleton()->get_export_platform(i)->create_preset());
-		(check.are_templates_missing() ? missing : installed).push_back(i);
+		const Ref<EditorExportPlatform> platform = EditorExport::get_singleton()->get_export_platform(i);
+		const ExportPresetCheck check = ExportPresetCheck::run(platform->create_preset());
+		bool is_missing = check.are_templates_missing();
+		if (!is_missing && !check.can_export() && platform->is_class("EditorExportPlatformAppleEmbedded")) {
+			// With C#, these platforms say no on other systems than macOS before they look for a template.
+			const String template_path = EditorPaths::get_singleton()->get_export_templates_dir().path_join(GODOT_VERSION_FULL_CONFIG).path_join(platform->get_os_name().to_lower() + ".zip");
+			is_missing = !FileAccess::exists(template_path);
+		}
+		(is_missing ? missing : installed).push_back(i);
 	}
 
 	p_menu->clear();
@@ -263,6 +272,9 @@ void ProjectExportDialog::_update_presets(int p_select) {
 	const bool has_presets = presets->get_preset_count() > 0;
 	settings_vb->set_visible(has_presets);
 	empty_view->set_visible(!has_presets);
+	if (!has_presets && is_visible()) {
+		first_preset_button->grab_focus();
+	}
 	_edit_preset(MIN(p_select, presets->get_preset_count() - 1));
 	_queue_check();
 }
@@ -538,6 +550,7 @@ void ProjectExportDialog::_update_sections(const Ref<EditorExportPreset> &p_pres
 	if (shown_preset != p_preset) {
 		shown_preset = p_preset;
 		page->apply_filter();
+		_queue_check(); // The preset before can have got a last change.
 	} else {
 		page->update_summary();
 	}
@@ -1652,6 +1665,7 @@ ProjectExportDialog::ProjectExportDialog() {
 	empty_text->set_focus_mode(Control::FOCUS_ACCESSIBILITY);
 	empty_text->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_CENTER);
 	empty_text->set_autowrap_mode(TextServer::AUTOWRAP_WORD_SMART);
+	empty_text->set_custom_minimum_size(Size2(240 * EDSCALE, 0)); // Without it the text is as high as it has letters.
 	empty_view->add_child(empty_text);
 
 	first_preset_button = memnew(Button(TTRC("Add Preset...")));
