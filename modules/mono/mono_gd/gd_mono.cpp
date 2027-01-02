@@ -196,8 +196,10 @@ String find_hostfxr() {
 
 	// hostfxr_resolver doesn't look for dotnet in `PATH`. If it fails, we try to use the dotnet
 	// executable in `PATH` to find the `dotnet_root` and get the `hostfxr_path` from there.
-	if (try_get_dotnet_root_from_command_line(dotnet_root)) {
-		if (godotsharp::hostfxr_resolver::try_get_path_from_dotnet_root(dotnet_root, fxr_path) && has_dotnet_sdk(dotnet_root)) {
+	// Truely (#3294): runtime and SDK can lie in two folders, for example with a 32-bit editor on 64-bit Windows.
+	// The runtime found above fits the architecture of the editor, so it stays.
+	if (try_get_dotnet_root_from_command_line(dotnet_root) && has_dotnet_sdk(dotnet_root)) {
+		if (!fxr_path.is_empty() || godotsharp::hostfxr_resolver::try_get_path_from_dotnet_root(dotnet_root, fxr_path)) {
 			return fxr_path;
 		}
 	}

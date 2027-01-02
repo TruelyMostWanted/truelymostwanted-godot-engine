@@ -284,10 +284,12 @@ void ResourceSaver::remove_custom_savers() {
 
 // Kept at the script, so a new resource of the same class gets its name too. A C# script does not save it.
 #define META_SLEEPING_CLASS_NAME "_sleeping_class_name"
+static Mutex sleeping_class_name_mutex; // Resources of one class can be loaded in several threads.
 
 void ResourceSaver::remember_script_class(const Ref<Resource> &p_resource, const String &p_script_class) {
 	const Ref<Script> script = p_resource->get_script();
 	if (script.is_valid() && !script->is_language_running() && !p_script_class.is_empty()) {
+		MutexLock lock(sleeping_class_name_mutex);
 		script->set_meta(META_SLEEPING_CLASS_NAME, p_script_class);
 	}
 }
@@ -297,7 +299,11 @@ String ResourceSaver::get_script_class(const Ref<Resource> &p_resource) {
 	if (script.is_null()) {
 		return String();
 	}
-	return script->is_language_running() ? String(script->get_global_name()) : String(script->get_meta(META_SLEEPING_CLASS_NAME, String()));
+	if (script->is_language_running()) {
+		return String(script->get_global_name());
+	}
+	MutexLock lock(sleeping_class_name_mutex);
+	return String(script->get_meta(META_SLEEPING_CLASS_NAME, String()));
 }
 
 ResourceUID::ID ResourceSaver::get_resource_id_for_path(const String &p_path, bool p_generate) {
