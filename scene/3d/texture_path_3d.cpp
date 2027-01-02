@@ -37,6 +37,7 @@
 #include "scene/3d/path_3d.h"
 #include "scene/resources/atlas_texture.h"
 #include "scene/resources/texture.h"
+#include "servers/rendering/rendering_server.h"
 
 void TexturePath3D::init_shaders() {
 	for (int i = 0; i < 4; i++) {
@@ -148,6 +149,23 @@ void TexturePath3D::_update_mesh() {
 	update_gizmos();
 }
 
+// Asks for the format, because Texture2D::has_alpha() is always false for an imported picture.
+static bool _can_be_see_through(const Ref<Texture2D> &p_texture) {
+	if (p_texture.is_null()) {
+		return false;
+	}
+	switch (p_texture->get_format()) {
+		case Image::FORMAT_L8:
+		case Image::FORMAT_RGB8:
+		case Image::FORMAT_DXT1:
+		case Image::FORMAT_ETC:
+		case Image::FORMAT_ETC2_RGB8:
+			return false;
+		default:
+			return true; // Also a texture that does not know its format.
+	}
+}
+
 // Only the texture has moved. The built-in material moves it with one number, everything else reads the UVs of the mesh.
 void TexturePath3D::_scrolled() {
 	if (dirty) {
@@ -158,6 +176,11 @@ void TexturePath3D::_scrolled() {
 		return;
 	}
 	default_material->set_shader_parameter(SNAME("scroll"), Math::fposmod((scroll_offset - built_scroll) / built_tile, 1.0));
+	if (_can_be_see_through(texture)) {
+		// The holes in the shadow move too, but a lamp draws its shadow again only when a mesh near it reports a change.
+		// The same size once more is such a report. Past the ArrayMesh, which would tell everybody that it has changed.
+		RS::get_singleton()->mesh_set_custom_aabb(mesh->get_rid(), mesh->get_custom_aabb());
+	}
 }
 
 // The picture inside the texture can change its size.
