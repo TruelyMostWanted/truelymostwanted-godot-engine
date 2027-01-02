@@ -35,6 +35,7 @@
 #include "core/io/file_access.h"
 #include "core/object/class_db.h"
 #include "scene/resources/audio/audio_file_reader_aiff.h"
+#include "scene/resources/audio/audio_file_reader_wav.h"
 #include "scene/resources/audio/audio_stream_wav.h"
 
 namespace AudioStreamWAVResourceFormat {
@@ -71,7 +72,7 @@ Ref<Resource> ResourceFormatLoaderAudioStreamWAV::load(const String &p_path, con
 	ERR_FAIL_COND_V_MSG(err != OK || data.is_empty(), Ref<Resource>(), vformat("Cannot read WAV file: %s.", p_path));
 
 	// Default options of the importer: no compression, loop mode from the file, no trim or normalize.
-	Ref<AudioStreamWAV> stream = AudioStreamWAV::load_from_buffer(data, Dictionary());
+	Ref<AudioStreamWAV> stream = AudioFileReaderWAV::load_from_buffer(data, Dictionary());
 	if (stream.is_null()) {
 		if (r_error) {
 			*r_error = ERR_FILE_CORRUPT;

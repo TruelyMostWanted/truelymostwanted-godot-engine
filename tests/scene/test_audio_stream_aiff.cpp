@@ -305,6 +305,14 @@ TEST_CASE("[Audio][AudioStreamAIFF] Wrong files give one message with path and r
 		DirAccess::remove_absolute(path);
 	}
 
+	// AIFF in a WAV file is refused by load() too.
+	{
+		const String path = _write("wrong.wav", _make_aiff(PCM_16, 1));
+		Messages messages;
+		CHECK(ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE).is_null());
+		DirAccess::remove_absolute(path);
+	}
+
 	// Cut off anywhere: no crash. In the samples it plays up to there.
 	const Bytes whole = _make_aiff(PCM_16, 2, _make_loop(1, 10, 90));
 	const int samples_start = whole.size() - FRAMES * 4;
