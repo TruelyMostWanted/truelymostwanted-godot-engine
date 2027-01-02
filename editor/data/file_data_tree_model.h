@@ -104,6 +104,10 @@ private:
 	PackedStringArray _to_edit_path(const PackedStringArray &p_path) const;
 	// `a.b[0]` and `a["b.c"]`.
 	static String _dotted_path(const PackedStringArray &p_path, bool p_toml = false);
+	// The text of a key that the format shows as one cell (`Up`), else the key itself.
+	String _get_key_text(const Variant &p_key) const;
+	// The segment of a key typed beside the ones of `p_node`.
+	String _get_typed_segment(const Variant &p_node, const String &p_key) const;
 
 public:
 	// The format of a file: the one registered for its ending. Null for a file the dock does not take (CSV, Markdown, no ending).
@@ -172,6 +176,11 @@ public:
 	String get_delete_question(const PackedStringArray &p_path) const;
 	// A name for a new attribute or node that no child of `p_path` has: `p_base`, `p_base_2`, ...
 	String get_unique_name(const PackedStringArray &p_path, const String &p_base) const;
+	// The key of a copy of the node at `p_path`: as above, in RON the next free number, or the choice with a number behind its name
+	// (`Down2`). Empty when the key has no such form.
+	String get_copy_name(const PackedStringArray &p_path) const;
+	// The name of the node as the dock shows it: its last segment, or the text of the format for a key that is no text.
+	String get_shown_name(const PackedStringArray &p_path) const;
 
 	// The edits of the format for a change of the tree; each is a Dictionary of EditorDataFormat.make_edit().
 	Dictionary make_set_value(const PackedStringArray &p_path, const Variant &p_value) const;

@@ -216,7 +216,7 @@ public:
 	void set_edited_in(const StringName &p_dock) { edited_in = p_dock; }
 
 	// Comments in the text that a dock edit drops, because the writer of the format rewrites the whole file (YAML, TOML,
-	// XML). 0 for formats whose writer keeps comments (JSON, INI, CSV) and once accept_comment_loss() was called.
+	// XML). 0 for formats whose writer keeps comments (JSON, INI, CSV, RON) and once accept_comment_loss() was called.
 	int get_comments_lost_by_dock_edit() const;
 	void accept_comment_loss() { comment_loss_accepted = true; }
 	// Counts `#` comments (YAML, TOML), `//` and `/*` comments (RON) or `<!--` comments (XML) of a text; quoted ones do not count.

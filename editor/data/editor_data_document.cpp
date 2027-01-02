@@ -398,7 +398,16 @@ static bool _has_record_list(const Variant &p_value, int p_depth, const Ref<Edit
 		filled = filled || (kv.value.get_type() == Variant::DICTIONARY && !Dictionary(kv.value).is_empty());
 	}
 	rows = rows && filled;
+	const bool is_tuple = p_format->get_format_name() == "RON" && map.has("$tuple");
 	for (const KeyValue<Variant, Variant> &kv : map) {
+		if (is_tuple && kv.value.get_type() == Variant::ARRAY) {
+			for (const Variant &value : Array(kv.value)) { // The values of one choice are no list of the file.
+				if (_has_record_list(value, p_depth + 2, p_format)) {
+					return true;
+				}
+			}
+			continue;
+		}
 		if (kv.value.get_type() == Variant::ARRAY || (!rows && kv.value.get_type() == Variant::DICTIONARY)) {
 			if (_has_record_list(kv.value, p_depth + 1, p_format)) {
 				return true;
@@ -672,7 +681,8 @@ int EditorDataDocument::get_comments_lost_by_dock_edit() const {
 	if (comment_loss_accepted) {
 		return 0;
 	}
-	return count_comments(get_text(), get_path_of(file.ptr()).get_extension());
+	const String extension = get_path_of(file.ptr()).get_extension();
+	return extension.to_lower() == "ron" ? 0 : count_comments(get_text(), extension);
 }
 
 String EditorDataDocument::can_edit() const {

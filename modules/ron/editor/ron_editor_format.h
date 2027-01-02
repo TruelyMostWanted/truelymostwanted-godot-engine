@@ -48,6 +48,7 @@ public:
 	virtual Ref<DataResult> write_file(const String &p_path, const Variant &p_values, const Ref<Resource> &p_options = Ref<Resource>(), const Ref<Resource> &p_layout = Ref<Resource>()) const override;
 	virtual Ref<Resource> create_options() const override;
 	virtual Ref<DataResult> patch_text(const String &p_text, const Dictionary &p_edit, const Ref<Resource> &p_options, TextPatch &r_patch) const override;
+	virtual bool patch_rows(const String &p_text, const PackedStringArray &p_container, const LocalVector<RowPatch> &p_rows, const Ref<Resource> &p_options, String &r_text, String &r_message) const override;
 
 	// `Fire(5)`, `None` and `b"..."` on one line; empty for a value that the docks show as before: a group of fields, a map, and
 	// every value with one of them inside, such as `Fire((damage: 5))`.

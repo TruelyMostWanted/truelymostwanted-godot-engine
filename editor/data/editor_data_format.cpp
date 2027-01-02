@@ -143,6 +143,24 @@ String EditorDataFormat::get_child_cell_text(const Variant &p_parent, const Vari
 	return get_cell_text(p_value);
 }
 
+uint32_t EditorDataFormat::hash_value(const Variant &p_value) {
+	if (p_value.get_type() == Variant::DICTIONARY) {
+		uint32_t hash = 0;
+		for (const KeyValue<Variant, Variant> &entry : Dictionary(p_value)) {
+			hash += hash_fmix32(hash_murmur3_one_32(hash_value(entry.value), hash_value(entry.key)));
+		}
+		return hash;
+	}
+	if (p_value.get_type() == Variant::ARRAY) {
+		uint32_t hash = Variant::ARRAY;
+		for (const Variant &element : Array(p_value)) {
+			hash = hash_murmur3_one_32(hash_value(element), hash);
+		}
+		return hash_fmix32(hash);
+	}
+	return p_value.hash();
+}
+
 const char *const EditorDataFormat::ACTION_SET_VALUE = "set_value";
 const char *const EditorDataFormat::ACTION_ADD_VALUE = "add_value";
 const char *const EditorDataFormat::ACTION_ADD_CONTAINER = "add_container";

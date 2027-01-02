@@ -701,19 +701,55 @@ static bool _edit_one_cell(int p_history_id, const String &p_name, const Ref<Fil
 	return true;
 }
 
+// Cells with null beside others. A DataOperation takes a null cell away, so this step keeps the text before and after it.
+static bool _edit_null_cells(int p_history_id, const String &p_name, const Ref<FileDataTable> &p_table, const LocalVector<Vector2i> &p_null_cells, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values) {
+	p_table->flush();
+	const String text_before = p_table->get_kept_text();
+	const Error error_before = p_table->get_last_error();
+	if (!p_rows.is_empty()) {
+		const Ref<DataOperation> operation = DataOperation::set_cells(p_rows, p_columns, p_values);
+		String message;
+		if (operation->check(p_table->get_table().ptr(), &message) != OK) {
+			if (EditorToaster::get_singleton()) {
+				EditorToaster::get_singleton()->popup_str(message, EditorToaster::SEVERITY_WARNING);
+			}
+			return false;
+		}
+		p_table->get_table()->apply_operation(operation);
+	}
+	for (const Vector2i &cell : p_null_cells) {
+		p_table->get_table()->set_cell(cell.y, cell.x, Variant());
+	}
+	p_table->flush();
+	if (error_before == OK && p_table->get_last_error() != OK) {
+		return false; // The source refused the edit and read the file again: nothing to record.
+	}
+	return _record_text(p_history_id, p_name, p_table, text_before, p_table->get_kept_text(), Callable(), Callable());
+}
+
 bool FileDataTablesDock::edit_set_cells(int p_history_id, const Ref<FileDataTable> &p_table, const PackedInt32Array &p_rows, const PackedInt32Array &p_columns, const Array &p_values, const String &p_name) {
 	ERR_FAIL_COND_V(p_table.is_null() || p_rows.size() != p_columns.size() || p_rows.size() != p_values.size(), false);
 	// Only the cells whose value (or type) changes.
 	PackedInt32Array rows;
 	PackedInt32Array columns;
 	Array values;
+	LocalVector<Vector2i> null_cells; // See keeps_null(): the others are taken away.
 	for (int i = 0; i < p_rows.size(); i++) {
+		if (p_values[i].get_type() == Variant::NIL && p_table->keeps_null(p_rows[i], p_columns[i])) {
+			if (!p_table->has_cell(p_rows[i], p_columns[i]) || p_table->get_cell(p_rows[i], p_columns[i]).get_type() != Variant::NIL) {
+				null_cells.push_back(Vector2i(p_columns[i], p_rows[i]));
+			}
+			continue;
+		}
 		const Variant old_value = p_table->has_cell(p_rows[i], p_columns[i]) ? p_table->get_cell(p_rows[i], p_columns[i]) : Variant();
 		if (old_value.get_type() != p_values[i].get_type() || old_value != p_values[i]) {
 			rows.push_back(p_rows[i]);
 			columns.push_back(p_columns[i]);
 			values.push_back(p_values[i]);
 		}
+	}
+	if (!null_cells.is_empty()) {
+		return _edit_null_cells(p_history_id, p_name.is_empty() ? TTR("Set Cell") : p_name, p_table, null_cells, rows, columns, values);
 	}
 	if (rows.is_empty()) {
 		return false;
