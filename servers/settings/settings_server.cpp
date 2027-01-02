@@ -1485,16 +1485,20 @@ bool SettingsServer::is_started() const {
 /////////////////////////////////////////////////////////////////////////////
 // Bindings.
 
-LocalVector<Viewport *> SettingsServer::_get_target_viewports(ViewportTargetMode p_target, const StringName &p_group, LocalVector<ObjectID> &r_extra) {
-	LocalVector<Viewport *> targets;
+Viewport *SettingsServer::_get_root() {
 	SceneTree *tree = SceneTree::get_singleton();
-	if (tree != nullptr && tree->get_root().ptr() != nullptr) {
-		targets.push_back(tree->get_root().ptr());
+	return tree != nullptr ? tree->get_root().ptr() : nullptr;
+}
+
+LocalVector<Viewport *> SettingsServer::_get_target_viewports(ViewportTargets &r_targets) {
+	LocalVector<Viewport *> targets;
+	if (Viewport *root = _get_root()) {
+		targets.push_back(root);
 	}
-	for (uint32_t i = 0; i < r_extra.size();) {
-		Viewport *viewport = ObjectDB::get_instance<Viewport>(r_extra[i]);
+	for (uint32_t i = 0; i < r_targets.extra.size();) {
+		Viewport *viewport = ObjectDB::get_instance<Viewport>(r_targets.extra[i]);
 		if (viewport == nullptr) {
-			r_extra.remove_at_unordered(i); // Freed without remove_viewport().
+			r_targets.extra.remove_at_unordered(i); // Freed without remove_viewport().
 			continue;
 		}
 		if (!targets.has(viewport)) {
@@ -1502,7 +1506,7 @@ LocalVector<Viewport *> SettingsServer::_get_target_viewports(ViewportTargetMode
 		}
 		i++;
 	}
-	if (p_target == VIEWPORT_TARGET_ALL_VIEWPORTS) {
+	if (r_targets.mode == VIEWPORT_TARGET_ALL_VIEWPORTS) {
 		ViewportServer *viewport_server = ViewportServer::get_singleton();
 		const TypedArray<Viewport> viewports = viewport_server != nullptr ? viewport_server->get_viewports() : TypedArray<Viewport>();
 		for (int i = 0; i < viewports.size(); i++) {
@@ -1511,8 +1515,8 @@ LocalVector<Viewport *> SettingsServer::_get_target_viewports(ViewportTargetMode
 				targets.push_back(viewport);
 			}
 		}
-	} else if (p_target == VIEWPORT_TARGET_GROUP && tree != nullptr) {
-		for (Node *node : tree->get_nodes_in_group(p_group)) {
+	} else if (r_targets.mode == VIEWPORT_TARGET_GROUP && SceneTree::get_singleton() != nullptr) {
+		for (Node *node : SceneTree::get_singleton()->get_nodes_in_group(r_targets.group)) {
 			Viewport *viewport = Object::cast_to<Viewport>(node);
 			if (viewport != nullptr && !targets.has(viewport)) {
 				targets.push_back(viewport);
@@ -1522,8 +1526,41 @@ LocalVector<Viewport *> SettingsServer::_get_target_viewports(ViewportTargetMode
 	return targets;
 }
 
-bool SettingsServer::_is_viewport_targeted(ViewportTargetMode p_target, const StringName &p_group, const Viewport *p_viewport) {
-	return p_target == VIEWPORT_TARGET_ALL_VIEWPORTS || (p_target == VIEWPORT_TARGET_GROUP && p_viewport->is_in_group(p_group));
+void SettingsServer::_add_viewport(ViewportTargets &r_targets, Viewport *p_viewport) {
+	ERR_FAIL_NULL(p_viewport);
+	if (!_has_viewport(r_targets, p_viewport)) {
+		r_targets.extra.push_back(p_viewport->get_instance_id());
+		_apply_all_to_viewport(p_viewport);
+	}
+}
+
+void SettingsServer::_remove_viewport(ViewportTargets &r_targets, Viewport *p_viewport) {
+	ERR_FAIL_NULL(p_viewport);
+	r_targets.extra.erase(p_viewport->get_instance_id());
+}
+
+bool SettingsServer::_has_viewport(const ViewportTargets &p_targets, const Viewport *p_viewport) {
+	return p_viewport != nullptr && p_targets.extra.has(p_viewport->get_instance_id());
+}
+
+void SettingsServer::_set_viewport_target(ViewportTargets &r_targets, ViewportTargetMode p_mode) {
+	ERR_FAIL_INDEX(int(p_mode), int(VIEWPORT_TARGET_ALL_VIEWPORTS) + 1);
+	r_targets.mode = p_mode;
+	// The viewports that are targets now get the current values; the root has them already.
+	const Viewport *root = _get_root();
+	for (Viewport *viewport : _get_target_viewports(r_targets)) {
+		if (viewport != root) {
+			_apply_all_to_viewport(viewport);
+		}
+	}
+	_connect_viewport_added();
+}
+
+void SettingsServer::_apply_to_added_viewport(const ViewportTargets &p_targets, Viewport *p_viewport) {
+	const bool targeted = p_targets.mode == VIEWPORT_TARGET_ALL_VIEWPORTS || (p_targets.mode == VIEWPORT_TARGET_GROUP && p_viewport->is_in_group(p_targets.group));
+	if (targeted && p_viewport != _get_root() && !_has_viewport(p_targets, p_viewport)) {
+		_apply_all_to_viewport(p_viewport);
+	}
 }
 
 void SettingsServer::_connect_viewport_added() {

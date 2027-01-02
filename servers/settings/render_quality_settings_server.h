@@ -32,7 +32,6 @@
 
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
-#include "core/templates/local_vector.h"
 #include "scene/main/viewport.h"
 #include "servers/rendering/rendering_server.h"
 #include "servers/settings/settings_server.h"
@@ -55,19 +54,16 @@ class RenderQualitySettingsServer : public SettingsServer {
 	HashSet<StringName> undelivered;
 	// Settings whose skipped value was already reported, so the warning is printed once per value.
 	HashSet<StringName> warned;
-	LocalVector<ObjectID> extra_viewports;
-	ViewportTargetMode viewport_target = VIEWPORT_TARGET_GROUP;
+	ViewportTargets viewport_targets = ViewportTargets(get_viewport_group());
 	bool defaults_captured = false;
 
 	static Variant _get_project_value(const StringName &p_name);
 	static bool _is_global_setting(const StringName &p_name);
-	static Viewport *_get_root();
 	static String _get_rendering_method();
 
 	Variant _get_current(const StringName &p_name) const;
 	Variant _get_effective_value(const StringName &p_name, const Variant &p_value);
 	void _apply_to_viewport(Viewport *p_viewport, const StringName &p_name, const Variant &p_value) const;
-	void _apply_all_to_viewport(Viewport *p_viewport);
 	void _deliver(const StringName &p_name, const Variant &p_value);
 	void _deliver_undelivered();
 	void _push_quality_value(const Variant &p_value, const StringName &p_name);
@@ -78,6 +74,7 @@ class RenderQualitySettingsServer : public SettingsServer {
 protected:
 	static void _bind_methods();
 
+	virtual void _apply_all_to_viewport(Viewport *p_viewport) override;
 	virtual void _on_viewport_added(Viewport *p_viewport) override;
 	// Emits the typed `<value>_changed` signal of an applied value.
 	virtual void _notify_value_applied(const StringName &p_name, const Variant &p_value) override;
