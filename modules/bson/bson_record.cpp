@@ -324,8 +324,22 @@ struct BSONInput {
 	const uint8_t *bytes = nullptr;
 	BSONRecord::Report &report;
 
-	Error fail(const BSONPlace *p_place, int64_t p_byte, const String &p_message, Error p_error = ERR_FILE_CORRUPT) {
-		return _bson_fail(report, p_error, p_place, p_byte, p_message);
+	// The texts are built here and never inlined: `read_value()` calls itself, up to `MAX_DEPTH` times.
+	template <typename... VarArgs>
+	_NO_INLINE_ Error fail_as(Error p_error, const BSONPlace *p_place, int64_t p_byte, const char *p_text, VarArgs... p_args) {
+		return _bson_fail(report, p_error, p_place, p_byte, vformat(p_text, p_args...));
+	}
+
+	template <typename... VarArgs>
+	Error fail(const BSONPlace *p_place, int64_t p_byte, const char *p_text, VarArgs... p_args) {
+		return fail_as(ERR_FILE_CORRUPT, p_place, p_byte, p_text, p_args...);
+	}
+
+	_NO_INLINE_ void add_double_field(const BSONPlace *p_place, int64_t p_byte) {
+		if (report.double_field_count < BSONRecord::Report::MAX_DOUBLE_FIELDS) {
+			report.double_fields.push_back(vformat("record %d, byte %d, field \"%s\"", report.record, report.offset + p_byte, BSONPlace::get_text(p_place)));
+		}
+		report.double_field_count++;
 	}
 
 	// A number of bytes that the file claims.
@@ -344,14 +358,14 @@ struct BSONInput {
 Error BSONInput::read_size(int64_t p_position, int64_t p_end, const BSONPlace *p_place, int64_t &r_size) {
 	const int64_t left = p_end - p_position;
 	if (left < 4) {
-		return fail(p_place, p_position, vformat("A record needs %d bytes, %d are left.", BSONRecord::MIN_SIZE, left));
+		return fail(p_place, p_position, "A record needs %d bytes, %d are left.", BSONRecord::MIN_SIZE, left);
 	}
 	const int64_t size = get_length(p_position);
 	if (size < BSONRecord::MIN_SIZE) {
-		return fail(p_place, p_position, vformat("The record claims %d bytes, it needs %d.", size, BSONRecord::MIN_SIZE));
+		return fail(p_place, p_position, "The record claims %d bytes, it needs %d.", size, BSONRecord::MIN_SIZE);
 	}
 	if (size > left) {
-		return fail(p_place, p_position, vformat("The record claims %d bytes, %d are left.", size, left));
+		return fail(p_place, p_position, "The record claims %d bytes, %d are left.", size, left);
 	}
 	r_size = size;
 	return OK;
@@ -361,18 +375,18 @@ Error BSONInput::read_size(int64_t p_position, int64_t p_end, const BSONPlace *p
 Error BSONInput::read_name(int64_t p_position, int64_t p_end, const BSONPlace *p_place, const char *p_what, String *r_name, int64_t &r_next) {
 	const void *name_end = memchr(bytes + p_position, 0, p_end - p_position);
 	if (name_end == nullptr) {
-		return fail(p_place, p_position, vformat("The %s has no end.", p_what));
+		return fail(p_place, p_position, "The %s has no end.", p_what);
 	}
 	const int64_t size = static_cast<const uint8_t *>(name_end) - (bytes + p_position);
 	int64_t characters = 0;
 	const int64_t bad = _bson_check_utf8(bytes + p_position, size, characters);
 	if (bad >= 0) {
-		return fail(p_place, p_position + bad, vformat("The %s is not valid UTF-8.", p_what));
+		return fail(p_place, p_position + bad, "The %s is not valid UTF-8.", p_what);
 	}
 	if (r_name != nullptr) {
 		const Error err = _bson_decode_utf8(bytes + p_position, size, characters, *r_name);
 		if (err != OK) {
-			return fail(p_place, p_position, vformat("Not enough memory for the %s.", p_what), err);
+			return fail_as(err, p_place, p_position, "Not enough memory for the %s.", p_what);
 		}
 	}
 	r_next = p_position + size + 1;
@@ -381,7 +395,7 @@ Error BSONInput::read_name(int64_t p_position, int64_t p_end, const BSONPlace *p
 
 Error BSONInput::read_document(int64_t p_position, int64_t p_end, int p_depth, const BSONPlace *p_place, bool p_is_array, Variant &r_value, int64_t &r_next) {
 	if (p_depth > BSONRecord::MAX_DEPTH) {
-		return fail(p_place, p_position, vformat("The values are nested deeper than %d levels.", BSONRecord::MAX_DEPTH));
+		return fail(p_place, p_position, "The values are nested deeper than %d levels.", BSONRecord::MAX_DEPTH);
 	}
 	int64_t size = 0;
 	Error err = read_size(p_position, p_end, p_place, size);
@@ -420,10 +434,7 @@ Error BSONInput::read_document(int64_t p_position, int64_t p_end, int p_depth, c
 		const int count = fields.size();
 		fields[name] = value;
 		if (fields.size() == count) {
-			if (report.double_field_count < BSONRecord::Report::MAX_DOUBLE_FIELDS) {
-				report.double_fields.push_back(vformat("record %d, byte %d, field \"%s\"", report.record, report.offset + type_position, BSONPlace::get_text(&place)));
-			}
-			report.double_field_count++;
+			add_double_field(&place, type_position);
 		}
 	}
 	if (p_is_array) {
@@ -440,14 +451,14 @@ Error BSONInput::read_document(int64_t p_position, int64_t p_end, int p_depth, c
 Error BSONInput::read_text(int64_t p_position, int64_t p_end, const BSONPlace *p_place, String &r_text, int64_t &r_next) {
 	const int64_t left = p_end - p_position - 4;
 	if (left < 1) {
-		return fail(p_place, p_position, vformat("A text needs 5 bytes, %d are left.", left + 4));
+		return fail(p_place, p_position, "A text needs 5 bytes, %d are left.", left + 4);
 	}
 	const int64_t size = get_length(p_position); // With the zero byte at its end.
 	if (size < 1) {
-		return fail(p_place, p_position, vformat("The text claims %d bytes, it needs 1.", size));
+		return fail(p_place, p_position, "The text claims %d bytes, it needs 1.", size);
 	}
 	if (size > left) {
-		return fail(p_place, p_position, vformat("The text claims %d bytes, %d are left.", size, left));
+		return fail(p_place, p_position, "The text claims %d bytes, %d are left.", size, left);
 	}
 	const int64_t start = p_position + 4;
 	const int64_t length = size - 1;
@@ -465,7 +476,7 @@ Error BSONInput::read_text(int64_t p_position, int64_t p_end, const BSONPlace *p
 	}
 	const Error err = _bson_decode_utf8(bytes + start, length, characters, r_text);
 	if (err != OK) {
-		return fail(p_place, p_position, "Not enough memory for the text.", err);
+		return fail_as(err, p_place, p_position, "Not enough memory for the text.");
 	}
 	r_next = start + size;
 	return OK;
@@ -504,7 +515,7 @@ Error BSONInput::read_value(uint8_t p_type, int64_t p_position, int64_t p_end, i
 			break;
 	}
 	if (left < needed) {
-		return fail(p_place, p_position, vformat("The value needs %d bytes, %d are left.", needed, left));
+		return fail(p_place, p_position, "The value needs %d bytes, %d are left.", needed, left);
 	}
 	const uint8_t *from = bytes + p_position;
 	r_next = p_position + needed;
@@ -524,7 +535,7 @@ Error BSONInput::read_value(uint8_t p_type, int64_t p_position, int64_t p_end, i
 		case BSON_TYPE_BINARY: {
 			const int64_t size = get_length(p_position);
 			if (size < 0 || size > left - needed) {
-				return fail(p_place, p_position, vformat("The raw bytes claim %d bytes, %d are left.", size, left - needed));
+				return fail(p_place, p_position, "The raw bytes claim %d bytes, %d are left.", size, left - needed);
 			}
 			r_next = p_position + needed + size;
 			if (from[4] != 0) {
@@ -534,7 +545,7 @@ Error BSONInput::read_value(uint8_t p_type, int64_t p_position, int64_t p_end, i
 					return fail(p_place, p_position + needed, "The second length of the raw bytes is wrong.");
 				}
 				if (size > INT32_MAX / 2) {
-					return fail(p_place, p_position, "The raw bytes are too large to become a text.", ERR_OUT_OF_MEMORY);
+					return fail_as(ERR_OUT_OF_MEMORY, p_place, p_position, "The raw bytes are too large to become a text.");
 				}
 				const String text = CryptoCore::b64_encode_str(from + needed + inner, size - inner);
 				r_value = _bson_make_mark("$binary", _bson_make_pair("base64", text, "subType", String::hex_encode_buffer(from + 4, 1)));
@@ -543,7 +554,7 @@ Error BSONInput::read_value(uint8_t p_type, int64_t p_position, int64_t p_end, i
 			PackedByteArray data;
 			const Error err = data.resize_uninitialized(size);
 			if (err != OK) {
-				return fail(p_place, p_position, "Not enough memory for the raw bytes.", err);
+				return fail_as(err, p_place, p_position, "Not enough memory for the raw bytes.");
 			}
 			if (size > 0) {
 				memcpy(data.ptrw(), from + needed, size);
@@ -553,7 +564,7 @@ Error BSONInput::read_value(uint8_t p_type, int64_t p_position, int64_t p_end, i
 		}
 		case BSON_TYPE_BOOL:
 			if (from[0] > 1) {
-				return fail(p_place, p_position, vformat("A boolean is 0 or 1, not %d.", from[0]));
+				return fail(p_place, p_position, "A boolean is 0 or 1, not %d.", from[0]);
 			}
 			r_value = from[0] == 1;
 			return OK;
@@ -615,7 +626,7 @@ Error BSONInput::read_value(uint8_t p_type, int64_t p_position, int64_t p_end, i
 				return err;
 			}
 			if (p_end - r_next < 12) {
-				return fail(p_place, r_next, vformat("An ObjectId needs 12 bytes, %d are left.", p_end - r_next));
+				return fail(p_place, r_next, "An ObjectId needs 12 bytes, %d are left.", p_end - r_next);
 			}
 			r_value = _bson_make_mark("$dbPointer", _bson_make_pair("$ref", text, "$id", _bson_make_id(bytes + r_next)));
 			r_next += 12;
@@ -624,7 +635,7 @@ Error BSONInput::read_value(uint8_t p_type, int64_t p_position, int64_t p_end, i
 		case BSON_TYPE_CODE_WITH_SCOPE: {
 			const int64_t size = get_length(p_position);
 			if (size < needed || size > left) {
-				return fail(p_place, p_position, vformat("The code claims %d bytes, %d are left.", size, left));
+				return fail(p_place, p_position, "The code claims %d bytes, %d are left.", size, left);
 			}
 			String text;
 			Error err = read_text(r_next, p_position + size, p_place, text, r_next);
@@ -642,7 +653,7 @@ Error BSONInput::read_value(uint8_t p_type, int64_t p_position, int64_t p_end, i
 			return err;
 		}
 		default:
-			return fail(p_place, p_position, vformat("The type 0x%02x is not known.", p_type));
+			return fail(p_place, p_position, "The type 0x%02x is not known.", p_type);
 	}
 }
 
@@ -669,8 +680,14 @@ struct BSONOutput {
 	LocalVector<uint8_t> &bytes;
 	BSONRecord::Report &report;
 
-	Error fail(const BSONPlace *p_place, const String &p_message) {
-		return _bson_fail(report, ERR_INVALID_DATA, p_place, -1, p_message);
+	// The texts are built here and never inlined: `write_value()` calls itself, up to `MAX_DEPTH` times.
+	template <typename... VarArgs>
+	_NO_INLINE_ Error fail(const BSONPlace *p_place, const char *p_text, VarArgs... p_args) {
+		return _bson_fail(report, ERR_INVALID_DATA, p_place, -1, vformat(p_text, p_args...));
+	}
+
+	_NO_INLINE_ Error fail_type(const BSONPlace *p_place, const char *p_text, Variant::Type p_type) {
+		return fail(p_place, p_text, Variant::get_type_name(p_type));
 	}
 
 	Error add(int64_t p_count, const BSONPlace *p_place, uint8_t *&r_to);
@@ -704,10 +721,10 @@ Error BSONOutput::write_characters(const String &p_text, bool p_with_length, con
 	for (int i = 0; i < length; i++) {
 		const char32_t character = from[i];
 		if (character == 0) {
-			return fail(p_place, vformat("The character NUL at position %d cannot be saved.", i));
+			return fail(p_place, "The character NUL at position %d cannot be saved.", i);
 		}
 		if (character > 0x10FFFF || (character >= 0xD800 && character <= 0xDFFF)) {
-			return fail(p_place, vformat("The character at position %d is not valid Unicode.", i));
+			return fail(p_place, "The character at position %d is not valid Unicode.", i);
 		}
 		size += character < 0x80 ? 1 : (character < 0x800 ? 2 : (character < 0x10000 ? 3 : 4));
 	}
@@ -910,7 +927,7 @@ Error BSONOutput::write_mark(const Dictionary &p_mark, const String &p_name, int
 				break;
 		}
 	}
-	return fail(p_place, vformat("The mark \"%s\" needs %s, and no other key. A plain record with this field stands in \"$document\".", mark.name, mark.needs));
+	return fail(p_place, "The mark \"%s\" needs %s, and no other key. A plain record with this field stands in \"$document\".", mark.name, mark.needs);
 }
 
 Error BSONOutput::write_value(const Variant &p_value, const String &p_name, int p_depth, const BSONPlace *p_place) {
@@ -955,7 +972,7 @@ Error BSONOutput::write_value(const Variant &p_value, const String &p_name, int 
 			type = BSON_TYPE_ARRAY;
 			break;
 		default:
-			return fail(p_place, vformat("A value of the type %s cannot be saved.", Variant::get_type_name(p_value.get_type())));
+			return fail_type(p_place, "A value of the type %s cannot be saved.", p_value.get_type());
 	}
 	Error err = write_head(type, p_name, p_place);
 	if (err != OK) {
@@ -1000,7 +1017,7 @@ Error BSONOutput::write_fields(const Dictionary &p_fields, int p_depth, const BS
 	for (const KeyValue<Variant, Variant> &entry : p_fields) {
 		const Variant::Type type = entry.key.get_type();
 		if (type != Variant::STRING && type != Variant::STRING_NAME && type != Variant::INT) {
-			return fail(p_place, vformat("A key of the type %s cannot be the name of a field.", Variant::get_type_name(type)));
+			return fail_type(p_place, "A key of the type %s cannot be the name of a field.", type);
 		}
 		const String name = entry.key;
 		const BSONPlace place = { p_place, &name, 0 };
@@ -1028,7 +1045,7 @@ Error BSONOutput::write_elements(const Array &p_elements, int p_depth, const BSO
 
 Error BSONOutput::write_document(const Variant &p_value, int p_depth, const BSONPlace *p_place) {
 	if (p_depth > BSONRecord::MAX_DEPTH) {
-		return fail(p_place, vformat("The values are nested deeper than %d levels.", BSONRecord::MAX_DEPTH));
+		return fail(p_place, "The values are nested deeper than %d levels.", BSONRecord::MAX_DEPTH);
 	}
 	const uint32_t start = bytes.size();
 	uint8_t *to = nullptr;
@@ -1041,7 +1058,7 @@ Error BSONOutput::write_document(const Variant &p_value, int p_depth, const BSON
 	} else if (_bson_is_wrapped(p_value)) {
 		err = write_fields(Dictionary(p_value)["$document"], p_depth, p_place); // Its marks are ordinary fields.
 	} else if (BSONRecord::is_mark(p_value)) {
-		err = fail(p_place, vformat("A record is needed here, not the mark \"%s\". A plain record with this field stands in \"$document\".", _bson_find_mark(p_value)->name));
+		err = fail(p_place, "A record is needed here, not the mark \"%s\". A plain record with this field stands in \"$document\".", _bson_find_mark(p_value)->name);
 	} else {
 		err = write_fields(p_value, p_depth, p_place);
 	}

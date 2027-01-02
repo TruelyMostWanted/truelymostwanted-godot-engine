@@ -1813,6 +1813,10 @@ Variant DataMapper::_from_plain(const Variant &p_values, const TypeSpec &p_spec,
 			if (value_type == Variant::DICTIONARY || value_type == Variant::ARRAY || value_type == Variant::OBJECT) {
 				break;
 			}
+			// A format with types of its own gives these as they are: their printed form is not their value.
+			if (p_context.settings.open_record != nullptr && (value_type == Variant::PACKED_BYTE_ARRAY || value_type == Variant::DATE_TIME)) {
+				break;
+			}
 			const String text = String(p_values);
 			if (type == Variant::STRING_NAME) {
 				return StringName(text);

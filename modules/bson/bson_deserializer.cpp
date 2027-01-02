@@ -281,7 +281,9 @@ bool BSONReadFormat::can_build_on_worker() const {
 Ref<DataResult> BSONReadFormat::build_record(const DataJob &p_job, const DataBlock &p_block, int p_record, Variant &r_object) {
 	const Dictionary record = p_block.records[p_record];
 	const Variant *value = value_rule != VALUE_RULE_NEVER && record.size() == 1 ? record.getptr(BSONSerializer::VALUE_FIELD) : nullptr;
-	only_values = only_values && value != nullptr;
+	// A plain Dictionary in `value` would be saved as a record of its own and lose the field: the records stay.
+	const bool is_record = value != nullptr && value_rule == VALUE_RULE_ALL && value->get_type() == Variant::DICTIONARY && !BSONRecord::is_mark(*value);
+	only_values = only_values && value != nullptr && !is_record;
 	if (type.get_type() == Variant::NIL) {
 		r_object = record;
 		return Ref<DataResult>();

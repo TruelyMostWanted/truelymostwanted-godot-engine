@@ -30,7 +30,9 @@
 
 #pragma once
 
+#include "../bson_deserializer.h"
 #include "../bson_record.h"
+#include "../bson_serializer.h"
 
 #include "core/math/date_time.h"
 #include "core/variant/array.h"
@@ -302,6 +304,8 @@ TEST_CASE("[BSON] The types Godot does not have go through a Dictionary and back
 	}
 	CHECK(BSONRecord::write(id, report, bytes) == ERR_INVALID_DATA); // A file holds records, not values.
 	CHECK(BSONRecord::write(_make_mark("$document", id), report, bytes) == OK);
+	const Array kept = { _make_mark("value", _make_mark("a", 1)), _make_mark("value", _make_mark("$document", id)) };
+	CHECK(BSONDeserializer::deserialize(BSONSerializer::serialize(kept), Array()) == Variant(kept)); // No unwrapping (#3269).
 
 	const struct {
 		const char *text;
