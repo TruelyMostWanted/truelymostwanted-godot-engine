@@ -113,6 +113,9 @@ void split_cells(const char32_t *p_src, int p_from, int p_to, char32_t p_separat
 // A complete text in quotation marks, unescaped.
 bool read_quoted(const char32_t *p_src, int p_from, int p_to, String &r_text, String &r_error, int &r_error_at);
 
+// Whether a value is a number of JSON, `r_whole` without a point and an exponent. `05`, `+5`, `.5` and `1_000` are texts.
+bool is_number(const char32_t *p_src, int p_from, int p_to, bool &r_whole);
+
 // One field of a header, in the order of the text: a group (`position{x,y}`) stands in front of its fields.
 struct Field {
 	String name;

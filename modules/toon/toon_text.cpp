@@ -157,6 +157,38 @@ bool TOONText::read_quoted(const char32_t *p_src, int p_from, int p_to, String &
 	return true;
 }
 
+bool TOONText::is_number(const char32_t *p_src, int p_from, int p_to, bool &r_whole) {
+	const auto skip_digits = [&](int &r_at) {
+		const int from = r_at;
+		while (r_at < p_to && is_digit(p_src[r_at])) {
+			r_at++;
+		}
+		return r_at > from;
+	};
+	int at = p_from + (p_src[p_from] == '-' ? 1 : 0);
+	const int first = at;
+	if (!skip_digits(at) || (p_src[first] == '0' && at > first + 1)) {
+		return false;
+	}
+	r_whole = at == p_to;
+	if (at < p_to && p_src[at] == '.') {
+		at++;
+		if (!skip_digits(at)) {
+			return false;
+		}
+	}
+	if (at < p_to && (p_src[at] == 'e' || p_src[at] == 'E')) {
+		at++;
+		if (at < p_to && (p_src[at] == '+' || p_src[at] == '-')) {
+			at++;
+		}
+		if (!skip_digits(at)) {
+			return false;
+		}
+	}
+	return at == p_to;
+}
+
 // The field list of a header. `r_at` is the opening brace, then the character behind the closing one.
 static bool _toon_read_fields(const char32_t *p_src, int &r_at, int p_to, int p_depth, TOONText::Header &r_header, String &r_error, int &r_error_at) {
 	const int open = r_at;
@@ -419,39 +451,6 @@ bool TOONTextParser::advance() {
 	return true;
 }
 
-// Whether the characters are a number of JSON. `05`, `+5`, `.5` and `1_000` are texts.
-static bool _toon_is_number(const char32_t *p_src, int p_from, int p_to, bool &r_whole) {
-	const auto skip_digits = [&](int &r_at) {
-		const int from = r_at;
-		while (r_at < p_to && is_digit(p_src[r_at])) {
-			r_at++;
-		}
-		return r_at > from;
-	};
-	int at = p_from + (p_src[p_from] == '-' ? 1 : 0);
-	const int first = at;
-	if (!skip_digits(at) || (p_src[first] == '0' && at > first + 1)) {
-		return false;
-	}
-	r_whole = at == p_to;
-	if (at < p_to && p_src[at] == '.') {
-		at++;
-		if (!skip_digits(at)) {
-			return false;
-		}
-	}
-	if (at < p_to && (p_src[at] == 'e' || p_src[at] == 'E')) {
-		at++;
-		if (at < p_to && (p_src[at] == '+' || p_src[at] == '-')) {
-			at++;
-		}
-		if (!skip_digits(at)) {
-			return false;
-		}
-	}
-	return at == p_to;
-}
-
 // Whether a whole number above 64 bits comes back with other digits when its float is written again. Our own writer gives such
 // numbers too: `100000000000000000000` is the float 1e20.
 static bool _toon_loses_digits(const String &p_number, double p_value) {
@@ -505,7 +504,7 @@ bool TOONTextParser::read_value(int p_from, int p_to, Variant &r_value) {
 		return true;
 	}
 	bool whole = false;
-	if ((is_digit(c) || c == '-') && _toon_is_number(src, p_from, p_to, whole)) {
+	if ((is_digit(c) || c == '-') && TOONText::is_number(src, p_from, p_to, whole)) {
 		return read_number(p_from, p_to, whole, r_value);
 	}
 	const String text = _toon_text(src, p_from, p_to);
