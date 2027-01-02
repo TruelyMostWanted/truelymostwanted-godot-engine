@@ -118,6 +118,10 @@ static bool _data_table_grid_is_number(Variant::Type p_type) {
 
 void DataTableGrid::_table_cells_changed(int p_row, int p_column, int p_row_count, int p_column_count) {
 	_invalidate_text(p_row, p_row_count);
+	const int header_column = _get_row_header_column();
+	if (header_column >= p_column && header_column < p_column + p_column_count) {
+		_queue_layout(); // The row header fits its keys.
+	}
 	queue_redraw();
 	queue_accessibility_update();
 }
@@ -351,6 +355,7 @@ void DataTableGrid::_row_range_changed() {
 	cancel_cell_edit();
 	hovered_view_row = -1;
 	_free_accessibility_rows();
+	_queue_layout(); // Other keys in the row header.
 	v_scroll->set_value(0);
 	_update_scrollbars();
 	queue_redraw();
@@ -396,7 +401,7 @@ void DataTableGrid::set_row_number_offset(int p_offset) {
 		return;
 	}
 	row_number_offset = p_offset;
-	row_number_width = -1;
+	_queue_layout();
 	queue_redraw();
 }
 
@@ -3187,6 +3192,7 @@ void DataTableGrid::set_table(const Ref<DataTable> &p_table) {
 		row_total = table->get_row_count();
 	}
 	extent_first = -1;
+	sort_dirty = true; // The order of the old table ends before a page is measured.
 	_clamp_row_range();
 	v_scroll->set_value(0);
 	h_scroll->set_value(0);
@@ -3273,6 +3279,9 @@ void DataTableGrid::set_sort_column(int p_column) {
 	const bool changed = sort_column != p_column;
 	sort_column = p_column;
 	sort_dirty = true;
+	if (_is_page()) {
+		_queue_layout(); // Other keys in the row header.
+	}
 	extent_first = -1;
 	queue_accessibility_update();
 	text_cache.clear();
@@ -3288,6 +3297,9 @@ void DataTableGrid::set_sort_order(DataTable::SortOrder p_order) {
 	const bool changed = sort_order != p_order;
 	sort_order = p_order;
 	sort_dirty = true;
+	if (_is_page()) {
+		_queue_layout(); // Other keys in the row header.
+	}
 	extent_first = -1;
 	queue_accessibility_update();
 	queue_redraw();

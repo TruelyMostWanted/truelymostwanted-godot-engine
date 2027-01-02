@@ -265,6 +265,7 @@ private:
 	// The first view row of the page and one past its last row (see row_offset and row_limit).
 	int _get_page_first() const;
 	int _get_page_end() const;
+	bool _is_page() const { return row_offset != 0 || row_limit != 0; }
 	void _row_range_changed();
 	void _update_scrollbars();
 	void _scroll_changed(double p_value);

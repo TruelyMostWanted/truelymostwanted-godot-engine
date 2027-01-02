@@ -1517,6 +1517,61 @@ TEST_CASE("[SceneTree][DataTableGrid] The row header column: menu action, hidden
 	memdelete(grid);
 }
 
+TEST_CASE("[SceneTree][DataTableGrid] The row header fits the keys that are shown (#3306)") {
+	Ref<DataTable> table = make_table();
+	table->set_key_column("name");
+	DataTableGrid *grid = make_grid(table);
+	auto get_header_width = [](const DataTableGrid *p_grid) { return int(p_grid->get_cell_rect(0, 1).position.x); };
+	// A new grid with the same table and view measures every key.
+	auto get_new_width = [&]() {
+		DataTableGrid *new_grid = make_grid(table);
+		new_grid->set_row_header(grid->get_row_header());
+		new_grid->set_row_number_offset(grid->get_row_number_offset());
+		new_grid->set_sort_column(grid->get_sort_column());
+		new_grid->set_sort_order(grid->get_sort_order());
+		new_grid->set_row_range(grid->get_row_offset(), grid->get_row_limit());
+		const int width = get_header_width(new_grid);
+		memdelete(new_grid);
+		return width;
+	};
+	const int short_width = get_header_width(grid);
+	CHECK_EQ(short_width, get_new_width());
+
+	SUBCASE("An edited key") {
+		table->set_cell(2, 0, "Mage of the north");
+		CHECK_GT(get_header_width(grid), short_width);
+		CHECK_EQ(get_header_width(grid), get_new_width());
+		table->set_cell(2, 0, "Mage");
+		CHECK_EQ(get_header_width(grid), short_width);
+	}
+
+	SUBCASE("Another page and another order") {
+		table->set_cell(4, 0, "Monk of the north");
+		grid->set_row_range(0, 2);
+		CHECK_EQ(get_header_width(grid), get_new_width());
+		grid->set_row_offset(4);
+		CHECK_GT(get_header_width(grid), short_width);
+		CHECK_EQ(get_header_width(grid), get_new_width());
+		grid->set_sort_column(1); // hp 55, Knight, is last.
+		CHECK_LE(get_header_width(grid), short_width);
+		CHECK_EQ(get_header_width(grid), get_new_width());
+		grid->set_row_offset(0);
+		grid->set_sort_order(DataTable::SORT_ORDER_DESCENDING); // hp 55, 50: the long key is second.
+		CHECK_GT(get_header_width(grid), short_width);
+		CHECK_EQ(get_header_width(grid), get_new_width());
+	}
+
+	SUBCASE("Longer row numbers move the columns") {
+		grid->set_row_header(DataTableGrid::ROW_HEADER_NUMBERS);
+		const int number_width = get_header_width(grid);
+		grid->set_row_number_offset(1000000);
+		CHECK_GT(get_header_width(grid), number_width);
+		CHECK_EQ(get_header_width(grid), get_new_width());
+	}
+
+	memdelete(grid);
+}
+
 // Records each cells_refused of a grid.
 class RefusalRecorder : public Object {
 public:
