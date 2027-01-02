@@ -40,6 +40,7 @@ TEST_FORCE_LINK(test_localization_catalog)
 #include "core/io/text_file.h"
 #include "core/object/class_db.h"
 #include "core/object/message_queue.h"
+#include "core/object/worker_thread_pool.h"
 #include "core/string/localization_catalog.h"
 #include "core/string/plural_rules.h"
 #include "core/string/translation.h"
@@ -374,6 +375,71 @@ TEST_CASE("[LocalizationCatalog] Binary format loads one locale at a time") {
 	ERR_PRINT_OFF;
 	CHECK(wrong->load_from_file(path) == ERR_INVALID_DATA);
 	ERR_PRINT_ON;
+	DirAccess::remove_absolute(path);
+}
+
+struct KeySearch {
+	const TextLocalizationCatalog *catalog = nullptr;
+	int key_count = 0;
+	SafeNumeric<uint32_t> wrong;
+};
+
+static void search_keys(void *p_userdata, uint32_t p_index) {
+	KeySearch *search = static_cast<KeySearch *>(p_userdata);
+	for (int i = 0; i < search->key_count; i++) {
+		if (search->catalog->find_key("SEARCH_" + itos(i)) != i) {
+			search->wrong.increment();
+		}
+	}
+	if (search->catalog->has_key("SEARCH_MISSING")) {
+		search->wrong.increment();
+	}
+}
+
+TEST_CASE("[LocalizationCatalog] Keys are found by several threads at once and after every change") {
+	constexpr int KEY_COUNT = 2000;
+	const String path = TestUtils::get_temp_path("localization_catalog_search.lcat");
+	{
+		Ref<TextLocalizationCatalog> catalog;
+		catalog.instantiate();
+		for (int i = 0; i < KEY_COUNT; i++) {
+			catalog->set_text("SEARCH_" + itos(i), "en", itos(i));
+		}
+		REQUIRE(catalog->save_to_file(path) == OK);
+	}
+	// A new catalog each time: its first search is the one of four threads.
+	Ref<TextLocalizationCatalog> loaded;
+	for (int attempt = 0; attempt < 10; attempt++) {
+		loaded = ResourceLoader::load(path, "", ResourceFormatLoader::CACHE_MODE_IGNORE);
+		REQUIRE(loaded.is_valid());
+		KeySearch search;
+		search.catalog = loaded.ptr();
+		search.key_count = KEY_COUNT;
+		const WorkerThreadPool::GroupID group = WorkerThreadPool::get_singleton()->add_native_group_task(&search_keys, &search, 4, 4, true, "Search keys");
+		WorkerThreadPool::get_singleton()->wait_for_group_task_completion(group);
+		CHECK(search.wrong.get() == 0);
+	}
+
+	loaded->remove_key("SEARCH_0");
+	CHECK(loaded->find_key("SEARCH_0") == -1);
+	CHECK(loaded->find_key("SEARCH_1999") == 1998);
+	loaded->move_key("SEARCH_1999", 0);
+	CHECK(loaded->find_key("SEARCH_1999") == 0);
+	CHECK(loaded->find_key("SEARCH_1") == 1);
+	loaded->rename_key("SEARCH_1", "SEARCH_NEW");
+	CHECK(loaded->find_key("SEARCH_1") == -1);
+	CHECK(loaded->find_key("SEARCH_NEW") == 1);
+	CHECK(loaded->add_key("SEARCH_NEW") == 1);
+	CHECK(loaded->add_key("SEARCH_0") == 1999);
+	CHECK(loaded->find_key("SEARCH_0") == 1999);
+
+	const Ref<TextLocalizationCatalog> copy = loaded->duplicate();
+	REQUIRE(copy.is_valid());
+	CHECK(copy->find_key("SEARCH_NEW") == 1);
+	CHECK(copy->get_text("SEARCH_1999", "en") == "1999");
+	loaded->clear();
+	CHECK(loaded->find_key("SEARCH_NEW") == -1);
+	CHECK(loaded->add_key("SEARCH_NEW") == 0);
 	DirAccess::remove_absolute(path);
 }
 

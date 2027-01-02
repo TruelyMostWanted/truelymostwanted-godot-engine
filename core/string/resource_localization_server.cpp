@@ -47,6 +47,7 @@ void ResourceLocalizationServer::_resolve(Data *p_data, const Data *p_previous, 
 	} else {
 		resource_data->paths.reserve(table->keys.size());
 	}
+	const LocalVector<LocalVector<uint32_t>> channel_rows = table->list_channel_rows(p_dirty);
 	LocalVector<const LocalizationCatalog::LocaleColumn *> columns;
 	for (uint32_t channel = 0; channel < table->channels.size(); channel++) {
 		if (p_dirty && !(*p_dirty)[channel]) {
@@ -57,7 +58,7 @@ void ResourceLocalizationServer::_resolve(Data *p_data, const Data *p_previous, 
 		for (const Source &source : sources) {
 			columns.push_back(table->layers[source.layer]->get_locale_column(source.column));
 		}
-		for (const uint32_t row : table->channel_rows[channel]) {
+		for (const uint32_t row : channel_rows[channel]) {
 			const String key = table->keys[row].key;
 			String path = key;
 			for (uint32_t i = 0; i < sources.size(); i++) {
@@ -183,7 +184,7 @@ String ResourceLocalizationServer::get_localized_path(const String &p_path, cons
 	}
 	const int row = resource_data->keys->find(p_path, StringName());
 	const PackedStringArray chain = get_locale_chain(p_locale);
-	if (!chain.is_empty() && chain[0] == resource_data->channels[resource_data->keys->row_channels[row]].locale) {
+	if (!chain.is_empty() && chain[0] == resource_data->channels[resource_data->keys->get_channel(row)].locale) {
 		return *path;
 	}
 	String localized;
