@@ -105,7 +105,7 @@ bool ExportFileTree::_fill_folder(EditorFileSystemDirectory *p_dir, TreeItem *p_
 	const bool customized = shown_mode == EditorExportPreset::EXPORT_CUSTOMIZED;
 	p_item->set_cell_mode(0, TreeItem::CELL_MODE_CHECK);
 	p_item->set_icon(0, get_theme_icon(SNAME("folder"), SNAME("FileDialog")));
-	p_item->set_text(0, p_dir->get_name() + "/");
+	p_item->set_text(0, p_dir->get_parent() ? p_dir->get_name() + "/" : String("res://"));
 	p_item->set_editable(0, true);
 	p_item->set_metadata(0, p_dir->get_path());
 	if (customized) {
