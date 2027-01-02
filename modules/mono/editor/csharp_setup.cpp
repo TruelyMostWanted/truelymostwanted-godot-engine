@@ -1,0 +1,452 @@
+/**************************************************************************/
+/*  csharp_setup.cpp                                                      */
+/**************************************************************************/
+/*                         This file is part of:                          */
+/*                             GODOT ENGINE                               */
+/*                        https://godotengine.org                         */
+/**************************************************************************/
+/* Copyright (c) 2014-present Godot Engine contributors (see AUTHORS.md). */
+/* Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.                  */
+/*                                                                        */
+/* Permission is hereby granted, free of charge, to any person obtaining  */
+/* a copy of this software and associated documentation files (the        */
+/* "Software"), to deal in the Software without restriction, including    */
+/* without limitation the rights to use, copy, modify, merge, publish,    */
+/* distribute, sublicense, and/or sell copies of the Software, and to     */
+/* permit persons to whom the Software is furnished to do so, subject to  */
+/* the following conditions:                                              */
+/*                                                                        */
+/* The above copyright notice and this permission notice shall be         */
+/* included in all copies or substantial portions of the Software.        */
+/*                                                                        */
+/* THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,        */
+/* EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF     */
+/* MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. */
+/* IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY   */
+/* CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,   */
+/* TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE      */
+/* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
+/**************************************************************************/
+
+#include "csharp_setup.h"
+
+#include "../csharp_script.h"
+#include "../godotsharp_dirs.h"
+#include "../mono_gd/gd_mono.h"
+#include "../utils/path_utils.h"
+
+#include "core/config/engine.h"
+#include "core/config/project_settings.h"
+#include "core/io/dir_access.h"
+#include "core/io/file_access.h"
+#include "core/object/callable_mp.h"
+#include "core/os/os.h"
+#include "core/string/char_utils.h"
+#include "core/version.h"
+#include "editor/editor_node.h"
+#include "editor/export/editor_export_platform.h"
+#include "editor/file_system/editor_file_system.h"
+#include "editor/plugins/editor_plugin.h"
+#include "editor/themes/editor_scale.h"
+#include "scene/gui/dialogs.h"
+#include "scene/gui/label.h"
+#include "servers/display/display_server.h"
+
+#define SETTING_ASSEMBLY_NAME "dotnet/project/assembly_name"
+#define SETTING_LEAVE_OUT "dotnet/project/leave_out_csharp_files"
+
+// The two files are the same as those of `ProjectGenerator.cs` and `DotNetSolution.cs`, which only run while C# does.
+
+// As in `build_assemblies.py`: "4.8.0", "4.8.0-beta.3".
+static String _get_sdk_version() {
+	const String version = vformat("%d.%d.%d", GODOT_VERSION_MAJOR, GODOT_VERSION_MINOR, GODOT_VERSION_PATCH);
+	String status = GODOT_VERSION_STATUS;
+	if (status == "stable") {
+		return version;
+	}
+	int number_at = status.length();
+	while (number_at > 0 && is_digit(status[number_at - 1])) {
+		number_at--;
+	}
+	if (number_at < status.length()) {
+		status = status.insert(number_at, ".");
+	}
+	return version + "-" + status;
+}
+
+// As `IdentifierUtils.SanitizeQualifiedIdentifier()`.
+static String _get_namespace(const String &p_name) {
+	PackedStringArray parts = p_name.split(".");
+	for (String &part : parts) {
+		String identifier;
+		for (int i = 0; i < part.length(); i++) {
+			const char32_t c = part[i];
+			if (is_unicode_identifier_start(c) || c == '_' || (!identifier.is_empty() && is_unicode_identifier_continue(c))) {
+				identifier += c;
+			}
+		}
+		if (identifier.is_empty()) {
+			identifier = "Empty";
+		}
+		if (part.begins_with("@") || CSharpLanguage::get_singleton()->get_reserved_words().has(identifier) || (identifier.begins_with("__") && identifier.length() > 2 && identifier[2] != '_')) {
+			identifier = "@" + identifier;
+		}
+		part = identifier;
+	}
+	return String(".").join(parts);
+}
+
+static String _make_project_text(const String &p_name) {
+	const String root_namespace = _get_namespace(p_name);
+	String text = "<Project Sdk=\"Godot.NET.Sdk/" + _get_sdk_version() + "\">\n"
+																		 "  <PropertyGroup>\n"
+																		 "    <TargetFramework>net10.0</TargetFramework>\n"
+																		 "    <TargetFramework Condition=\" '$(GodotTargetPlatform)' == 'android' \">net10.0</TargetFramework>\n"
+																		 "    <EnableDynamicLoading>true</EnableDynamicLoading>\n";
+	if (root_namespace != p_name) {
+		text += "    <RootNamespace>" + root_namespace + "</RootNamespace>\n";
+	}
+	text += "  </PropertyGroup>\n"
+			"</Project>";
+#ifdef WINDOWS_ENABLED
+	text = text.replace("\n", "\r\n");
+#endif
+	return text;
+}
+
+static String _make_solution_text(const String &p_name, const String &p_project_path) {
+	uint8_t bytes[16];
+	OS::get_singleton()->get_entropy(bytes, sizeof(bytes));
+	bytes[6] = (bytes[6] & 0x0F) | 0x40; // Version 4, random.
+	bytes[8] = (bytes[8] & 0x3F) | 0x80;
+	String guid = String::hex_encode_buffer(bytes, sizeof(bytes)).to_upper();
+	for (int at : { 20, 16, 12, 8 }) {
+		guid = guid.insert(at, "-");
+	}
+
+	String solution_configs;
+	String project_configs;
+	for (const String config : { "Debug", "ExportDebug", "ExportRelease" }) {
+		const String platform = config + "|Any CPU";
+		solution_configs += "\t" + platform + " = " + platform + "\n";
+		project_configs += "\t\t{" + guid + "}." + platform + ".ActiveCfg = " + platform + "\n";
+		project_configs += "\t\t{" + guid + "}." + platform + ".Build.0 = " + platform + "\n";
+	}
+	return String::chr(0xFEFF) + // Visual Studio wants the byte order mark.
+			"Microsoft Visual Studio Solution File, Format Version 12.00\n"
+			"# Visual Studio 2012\n"
+			"Project(\"{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}\") = \"" +
+			p_name + "\", \"" + p_project_path.replace_char('/', '\\') + "\", \"{" + guid + "}\"\n"
+																							"EndProject\n"
+																							"Global\n"
+																							"\tGlobalSection(SolutionConfigurationPlatforms) = preSolution\n" +
+			solution_configs +
+			"\tEndGlobalSection\n"
+			"\tGlobalSection(ProjectConfigurationPlatforms) = postSolution\n" +
+			project_configs +
+			"\tEndGlobalSection\n"
+			"EndGlobal\n";
+}
+
+// The solution file of this project, or where a new one belongs.
+static String _get_solution_path(const String &p_name) {
+	const String setting = GLOBAL_GET("dotnet/project/solution_directory");
+	const String dir = ProjectSettings::get_singleton()->globalize_path(setting.begins_with("res://") ? setting : "res://" + setting).simplify_path();
+	for (const String &file : DirAccess::get_files_at(dir)) {
+		if ((file.has_extension("sln") || file.has_extension("slnx")) && FileAccess::get_file_as_string(dir.path_join(file)).contains(p_name + ".csproj")) {
+			return dir.path_join(file);
+		}
+	}
+	return dir.path_join(p_name + ".sln");
+}
+
+static bool _write_text(const String &p_path, const String &p_text) {
+	const Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE);
+	return file.is_valid() && file->store_string(p_text);
+}
+
+// Makes the missing files only. All or nothing: false leaves the project as it was.
+static bool _add_csharp() {
+	const String name = Path::get_csharp_project_name();
+	const String project_path = ProjectSettings::get_singleton()->globalize_path("res://" + name + ".csproj");
+	const String solution_path = _get_solution_path(name);
+
+	const bool has_project = FileAccess::exists(project_path); // It can have come while the question was open.
+	const bool has_solution = FileAccess::exists(solution_path);
+	bool added = has_solution || _write_text(solution_path, _make_solution_text(name, Path::relative_to(project_path, solution_path.get_base_dir())));
+	// Last, because this file says that the project uses C#.
+	added = added && (has_project || _write_text(project_path, _make_project_text(name)));
+	if (added) {
+		// The game can get another name later, its C# keeps this one.
+		ProjectSettings::get_singleton()->set_setting(SETTING_ASSEMBLY_NAME, name);
+		ProjectSettings::get_singleton()->set_setting(SETTING_LEAVE_OUT, false);
+		added = ProjectSettings::get_singleton()->save() == OK;
+	}
+	if (!added && !has_project && FileAccess::exists(project_path)) {
+		DirAccess::remove_absolute(project_path);
+	}
+	if (!added && !has_solution && FileAccess::exists(solution_path)) {
+		DirAccess::remove_absolute(solution_path);
+	}
+	return added;
+}
+
+static String _get_other_project_file() {
+	String file;
+	CSharpLanguage::get_project_state(&file);
+	return file;
+}
+
+void CSharpSetup::_find_scripts(EditorFileSystemDirectory *p_dir, PackedStringArray &r_addons, bool &r_outside_of_addons) {
+	for (int i = 0; i < p_dir->get_subdir_count(); i++) {
+		_find_scripts(p_dir->get_subdir(i), r_addons, r_outside_of_addons);
+	}
+	for (int i = 0; i < p_dir->get_file_count(); i++) {
+		const String path = p_dir->get_file_path(i);
+		if (!CSharpLanguage::is_project_script(path)) {
+			continue;
+		}
+		const PackedStringArray parts = path.trim_prefix("res://").split("/");
+		if (parts[0] != "addons" || parts.size() < 3) {
+			r_outside_of_addons = true;
+		} else if (!r_addons.has(parts[1])) {
+			r_addons.push_back(parts[1]);
+		}
+	}
+}
+
+void CSharpSetup::_filesystem_changed() {
+	if (EditorFileSystem::get_singleton()->is_scanning() || EditorNode::get_singleton()->is_exiting() || CSharpLanguage::get_singleton()->get_godotsharp_editor() != nullptr) {
+		return;
+	}
+
+	Question question = QUESTION_ADD_FOR_FILES;
+	switch (CSharpLanguage::get_project_state()) {
+		case CSharpLanguage::ProjectState::NO_PROJECT_FILE: {
+			PackedStringArray addons;
+			bool outside_of_addons = false;
+			if (GLOBAL_GET(SETTING_LEAVE_OUT) || asked & (1 << QUESTION_ADD_FOR_FILES)) {
+				return;
+			}
+			_find_scripts(EditorFileSystem::get_singleton()->get_filesystem(), addons, outside_of_addons);
+			if (addons.is_empty() && !outside_of_addons) {
+				return;
+			}
+		} break;
+		case CSharpLanguage::ProjectState::OTHER_PROJECT_FILE: {
+			question = QUESTION_USE_OTHER_FILE;
+		} break;
+		case CSharpLanguage::ProjectState::NOT_STARTED: {
+			question = QUESTION_RESTART;
+		} break;
+		case CSharpLanguage::ProjectState::ENGINE_FILES_MISSING: {
+			question = QUESTION_ENGINE_FILES_MISSING;
+		} break;
+		case CSharpLanguage::ProjectState::DOTNET_MISSING: {
+			question = QUESTION_DOTNET_MISSING;
+		} break;
+		case CSharpLanguage::ProjectState::RUNNING:
+			return;
+	}
+	if (!(asked & (1 << question))) {
+		// Not now: the editor is in the middle of its own work.
+		asked |= 1 << question;
+		callable_mp(this, &CSharpSetup::_ask).call_deferred(question);
+	}
+}
+
+void CSharpSetup::_ask(int p_question) {
+	const String add_text = TTR("The editor makes the C# project file, saves your open scenes and restarts once.");
+	String title;
+	String text;
+	String yes;
+	String no = TTR("Not now");
+	switch (p_question) {
+		case QUESTION_ADD: {
+			title = TTR("Add C#");
+			text = TTR("This project has no C# yet.") + "\n\n" + add_text;
+			yes = TTR("Add C#");
+			asked |= 1 << QUESTION_ADD_FOR_FILES; // The same question.
+		} break;
+		case QUESTION_ADD_FOR_FILES: {
+			PackedStringArray addons;
+			bool outside_of_addons = false;
+			_find_scripts(EditorFileSystem::get_singleton()->get_filesystem(), addons, outside_of_addons);
+			title = TTR("Add C#");
+			if (outside_of_addons || addons.is_empty()) {
+				text = TTR("This project has C# files, but C# is not set up yet.");
+			} else if (addons.size() == 1) {
+				text = vformat(TTR("The addon %s contains C# files, but C# is not set up in this project yet."), addons[0]);
+			} else {
+				text = vformat(TTR("The addons %s contain C# files, but C# is not set up in this project yet."), String(", ").join(addons));
+			}
+			text += "\n\n" + add_text;
+			yes = TTR("Add C#");
+		} break;
+		case QUESTION_ADD_WITHOUT_DOTNET: {
+			title = TTR("Add C#");
+			text = TTR(".NET SDK 10.0 or later is needed and was not found on this computer.");
+			yes = TTR("Get .NET");
+		} break;
+		case QUESTION_RESTART: {
+			title = TTR("This Project Uses C# Now");
+			text = TTR("The editor saves your open scenes and restarts once.");
+			yes = TTR("Restart");
+		} break;
+		case QUESTION_DOTNET_MISSING: {
+			title = TTR(".NET Is Missing");
+			text = EditorExportPlatform::get_csharp_error() + "\n\n" + TTR("You can edit scenes and GDScript. C# scripts do not run, and the project cannot be exported.");
+			yes = TTR("Get .NET");
+			no = TTR("Go on without C#");
+		} break;
+		case QUESTION_USE_OTHER_FILE: {
+			title = TTR("C# Project File Not Found");
+			text = EditorExportPlatform::get_csharp_error();
+			yes = vformat(TTR("Use %s"), _get_other_project_file());
+		} break;
+		case QUESTION_ENGINE_FILES_MISSING: {
+			title = TTR("C# Files Of The Engine Are Missing");
+			text = TTR("This project uses C#, but the folder GodotSharp was not found beside the editor. Unpack the whole download again.");
+			yes = TTR("OK");
+			no = String();
+		} break;
+	}
+
+	if (EditorNode::is_cmdline_mode()) {
+		const String error = EditorExportPlatform::get_csharp_error();
+		ERR_PRINT(error.is_empty() ? text.get_slice("\n", 0) : error);
+		return;
+	}
+
+	AcceptDialog *dialog = memnew(AcceptDialog);
+	dialog->set_title(title);
+	dialog->set_text(text);
+	dialog->set_autowrap(true);
+	dialog->get_label()->set_custom_minimum_size(Size2(420, 0) * EDSCALE);
+	dialog->set_ok_button_text(yes);
+	if (p_question == QUESTION_ADD_FOR_FILES) {
+		dialog->add_button(TTR("Leave them out"), DisplayServer::get_singleton()->get_swap_cancel_ok(), "leave_out");
+		dialog->connect("custom_action", callable_mp(this, &CSharpSetup::_leave_out));
+		dialog->connect("custom_action", callable_mp((Node *)dialog, &Node::queue_free).unbind(1));
+	}
+	if (!no.is_empty()) {
+		dialog->add_cancel_button(no);
+	}
+	dialog->connect(SceneStringName(confirmed), callable_mp(this, &CSharpSetup::_accepted).bind(p_question));
+	dialog->connect(SceneStringName(confirmed), callable_mp((Node *)dialog, &Node::queue_free));
+	dialog->connect("canceled", callable_mp(this, &CSharpSetup::_canceled));
+	dialog->connect("canceled", callable_mp((Node *)dialog, &Node::queue_free));
+	dialog->popup_exclusive_centered(EditorNode::get_singleton());
+}
+
+void CSharpSetup::_accepted(int p_question) {
+	switch (p_question) {
+		case QUESTION_ADD:
+		case QUESTION_ADD_FOR_FILES: {
+			// First look, then ask for names and make files. Otherwise the project could not be exported any more.
+			if (!DirAccess::exists(GodotSharpDirs::get_api_assemblies_dir())) {
+				_canceled();
+				_ask(QUESTION_ENGINE_FILES_MISSING);
+				return;
+			}
+			if (!GDMono::is_dotnet_sdk_found()) {
+				_canceled();
+				_ask(QUESTION_ADD_WITHOUT_DOTNET);
+				return;
+			}
+		} break;
+		case QUESTION_ADD_WITHOUT_DOTNET:
+		case QUESTION_DOTNET_MISSING: {
+			OS::get_singleton()->shell_open("https://get.dot.net");
+			return;
+		}
+		case QUESTION_ENGINE_FILES_MISSING:
+			return;
+		default:
+			break;
+	}
+	// Saving can ask for the name of a new scene. Canceled there: nothing was made, and nothing restarts.
+	EditorNode::get_singleton()->save_all(callable_mp(this, &CSharpSetup::_change_project).bind(p_question, EditorNode::get_editor_data().get_edited_scene()));
+}
+
+void CSharpSetup::_canceled() {
+	create_script = Callable();
+}
+
+void CSharpSetup::_leave_out(const String &p_action) {
+	ProjectSettings::get_singleton()->set_setting(SETTING_LEAVE_OUT, true);
+	if (ProjectSettings::get_singleton()->save() != OK) {
+		EditorNode::get_singleton()->show_warning(TTR("The project settings could not be saved."));
+	}
+}
+
+void CSharpSetup::_change_project(int p_question, int p_scene) {
+	const Callable create = create_script;
+	create_script = Callable();
+
+	if (EditorNode::get_singleton()->is_anything_unsaved()) {
+		EditorNode::get_singleton()->show_warning(TTR("Not everything could be saved, so nothing was changed."));
+		return;
+	}
+
+	bool changed = true;
+	if (p_question == QUESTION_ADD || p_question == QUESTION_ADD_FOR_FILES) {
+		changed = _add_csharp();
+	} else if (p_question == QUESTION_USE_OTHER_FILE) {
+		ProjectSettings::get_singleton()->set_setting(SETTING_ASSEMBLY_NAME, _get_other_project_file().get_basename());
+		changed = ProjectSettings::get_singleton()->save() == OK;
+	}
+	if (!changed) {
+		EditorNode::get_singleton()->show_warning(TTR("The files of the project could not be written, so nothing was changed."));
+		return;
+	}
+
+	if (create.is_valid()) {
+		// Asking for names may have switched to another scene. The script belongs to the selection in this one.
+		EditorNode::get_singleton()->set_current_scene(p_scene);
+		create.call();
+		EditorNode::get_singleton()->save_all(callable_mp(this, &CSharpSetup::_restart));
+	} else {
+		_restart();
+	}
+}
+
+void CSharpSetup::_restart() {
+	EditorNode::get_singleton()->restart_editor();
+}
+
+bool CSharpSetup::ask_before_script(const Callable &p_create_script) {
+	if (singleton == nullptr || EditorNode::is_cmdline_mode() || CSharpLanguage::get_singleton()->get_godotsharp_editor() != nullptr) {
+		return false;
+	}
+	Question question = QUESTION_ADD;
+	switch (CSharpLanguage::get_project_state()) {
+		case CSharpLanguage::ProjectState::NO_PROJECT_FILE:
+			break;
+		case CSharpLanguage::ProjectState::OTHER_PROJECT_FILE: {
+			question = QUESTION_USE_OTHER_FILE;
+		} break;
+		case CSharpLanguage::ProjectState::NOT_STARTED: {
+			question = QUESTION_RESTART;
+		} break;
+		default:
+			return false; // C# is set up, only this computer cannot run it. The script is made as text.
+	}
+	singleton->create_script = p_create_script;
+	callable_mp(singleton, &CSharpSetup::_ask).call_deferred(question);
+	return true;
+}
+
+void CSharpSetup::_notification(int p_what) {
+	if (p_what == NOTIFICATION_READY && !Engine::get_singleton()->is_recovery_mode_hint()) {
+		EditorFileSystem::get_singleton()->connect("filesystem_changed", callable_mp(this, &CSharpSetup::_filesystem_changed));
+	}
+}
+
+CSharpSetup::CSharpSetup() {
+	singleton = this;
+}
+
+CSharpSetup::~CSharpSetup() {
+	singleton = nullptr;
+}

@@ -2711,6 +2711,26 @@ void EditorNode::save_all_scenes() {
 	_save_all_scenes();
 }
 
+void EditorNode::save_all(const Callable &p_then) {
+	project_run_bar->stop_playing();
+	_save_external_resources(true);
+	_save_all_scenes(p_then);
+}
+
+bool EditorNode::is_anything_unsaved() {
+	for (int i = 0; i < editor_data.get_edited_scene_count(); i++) {
+		if (is_scene_unsaved(i)) {
+			return true;
+		}
+	}
+	for (int i = 0; i < editor_data.get_editor_plugin_count(); i++) {
+		if (!editor_data.get_editor_plugin(i)->get_unsaved_status().is_empty()) {
+			return true;
+		}
+	}
+	return EditorUndoRedoManager::get_singleton()->is_history_unsaved(EditorUndoRedoManager::GLOBAL_HISTORY);
+}
+
 void EditorNode::save_scene_if_open(const String &p_scene_path) {
 	int idx = editor_data.get_edited_scene_from_path(p_scene_path);
 	if (idx >= 0) {
@@ -2754,8 +2774,9 @@ void EditorNode::restart_editor(bool p_goto_project_manager) {
 	_menu_option_confirm(p_goto_project_manager ? PROJECT_QUIT_TO_PROJECT_MANAGER : PROJECT_RELOAD_CURRENT_PROJECT, false);
 }
 
-void EditorNode::_save_all_scenes() {
+void EditorNode::_save_all_scenes(const Callable &p_then) {
 	scenes_to_save_as.clear(); // In case saving was canceled before.
+	after_saving_all = p_then;
 	for (int i = 0; i < editor_data.get_edited_scene_count(); i++) {
 		if (!is_scene_unsaved(i)) {
 			continue;
@@ -2779,9 +2800,7 @@ void EditorNode::_save_all_scenes() {
 	save_default_environment();
 	FileDataTablesDock::save_all(); // Truely (#871 U10): data files open only in a dock, also when no scene is unsaved.
 
-	if (!scenes_to_save_as.is_empty()) {
-		_proceed_save_asing_scene_tabs();
-	}
+	_proceed_save_asing_scene_tabs();
 }
 
 void EditorNode::_mark_unsaved_scenes() {
@@ -7003,6 +7022,11 @@ void EditorNode::_proceed_closing_scene_tabs() {
 
 void EditorNode::_proceed_save_asing_scene_tabs() {
 	if (scenes_to_save_as.is_empty()) {
+		const Callable then = after_saving_all;
+		after_saving_all = Callable();
+		if (then.is_valid()) {
+			then.call();
+		}
 		return;
 	}
 	int scene_idx = scenes_to_save_as.front()->get();

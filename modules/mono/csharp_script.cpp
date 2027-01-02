@@ -49,6 +49,7 @@
 #endif // DEBUG_ENABLED
 
 #ifdef TOOLS_ENABLED
+#include "editor/csharp_setup.h"
 #include "editor/editor_internal_calls.h"
 #include "editor/script_templates/templates.gen.h"
 #endif
@@ -1113,6 +1114,8 @@ bool CSharpLanguage::is_project_script(const String &p_path) {
 }
 
 void CSharpLanguage::_editor_init_callback() {
+	EditorNode::get_singleton()->add_child(memnew(CSharpSetup));
+
 	if (!GDMonoCache::godot_api_cache_updated) {
 		return; // C# sleeps, or .NET is missing.
 	}

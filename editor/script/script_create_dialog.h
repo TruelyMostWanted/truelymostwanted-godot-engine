@@ -69,6 +69,7 @@ class ScriptCreateDialog : public ConfirmationDialog {
 	String path_error;
 	String template_inactive_message;
 	bool is_new_script_created = true;
+	bool csharp_asked = false;
 	bool is_path_valid = false;
 	bool supports_built_in = false;
 	bool can_inherit_from_file = false;
@@ -105,6 +106,7 @@ class ScriptCreateDialog : public ConfirmationDialog {
 	void _browse_class_in_tree();
 	virtual void ok_pressed() override;
 	void _create_new();
+	void _create_first_csharp(const Array &p_listeners);
 	void _load_exist();
 	void _update_template_menu();
 	void _update_dialog();

@@ -49,6 +49,12 @@
 #include "scene/gui/line_edit.h"
 #include "scene/theme/theme_db.h"
 
+#include "modules/modules_enabled.gen.h" // IWYU pragma: keep. For mono.
+
+#ifdef MODULE_MONO_ENABLED
+#include "modules/mono/editor/csharp_setup.h"
+#endif
+
 static String _get_parent_class_of_script(const String &p_path) {
 	if (!ResourceLoader::exists(p_path, "Script")) {
 		return "Object"; // A script eventually inherits from Object.
@@ -340,7 +346,35 @@ void ScriptCreateDialog::_template_changed(int p_template) {
 	validation_panel->set_message(MSG_ID_TEMPLATE, template_info, EditorValidationPanel::MSG_INFO, false);
 }
 
+// Truely (#3294): called after the files of C# were made and right before the restart of the editor.
+void ScriptCreateDialog::_create_first_csharp(const Array &p_listeners) {
+	for (const Callable listener : p_listeners) {
+		if (!is_connected(SNAME("script_created"), listener)) {
+			connect(SNAME("script_created"), listener, CONNECT_ONE_SHOT);
+		}
+	}
+	csharp_asked = true;
+	ok_pressed();
+	csharp_asked = false;
+}
+
 void ScriptCreateDialog::ok_pressed() {
+#ifdef MODULE_MONO_ENABLED
+	if (!csharp_asked && is_new_script_created && ScriptServer::get_language(language_menu->get_selected())->get_name() == "C#") {
+		// The Scene dock stops to wait for the script as soon as this window is closed.
+		List<Connection> waiting;
+		get_signal_connection_list(SNAME("script_created"), &waiting);
+		Array listeners;
+		for (const Connection &connection : waiting) {
+			listeners.push_back(connection.callable);
+		}
+		if (CSharpSetup::ask_before_script(callable_mp(this, &ScriptCreateDialog::_create_first_csharp).bind(listeners))) {
+			hide();
+			return;
+		}
+	}
+#endif
+
 	if (missing_base_dir) {
 		String path = file_path->get_text();
 		Error err = EditorFileSystem::get_singleton()->make_dir_recursive(path.strip_edges().get_base_dir());
