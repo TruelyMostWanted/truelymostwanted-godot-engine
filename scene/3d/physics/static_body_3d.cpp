@@ -271,3 +271,7 @@ void StaticBody3D::_bind_methods() {
 StaticBody3D::StaticBody3D(PS3DE::BodyMode p_mode) :
 		PhysicsBody3D(p_mode) {
 }
+
+StaticBody3D::~StaticBody3D() {
+	_free_chunk_link();
+}
