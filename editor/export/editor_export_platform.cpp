@@ -233,13 +233,28 @@ bool EditorExportPlatform::fill_log_messages(RichTextLabel *p_log, Error p_err) 
 	return has_messages;
 }
 
-bool EditorExportPlatform::is_csharp_project() {
-	// The C# editor writes the name when it makes the project file. Without one it is the name of the project.
-	String name = ProjectSettings::get_singleton()->get_setting("dotnet/project/assembly_name", String());
+// The same rule as `Path::get_csharp_project_name()` in modules/mono, which an editor without C# does not have. Change both together.
+static String _get_csharp_project_name() {
+	const ProjectSettings *settings = ProjectSettings::get_singleton();
+	// An editor without C# does not define the setting.
+	String name = settings->has_setting("dotnet/project/assembly_name") ? settings->get_setting_with_override("dotnet/project/assembly_name") : Variant(String());
 	if (name.is_empty()) {
 		name = String(GLOBAL_GET("application/config/name")).strip_edges();
+		for (const char *invalid : { ":", "*", "?", "\"", "<", ">", "|", "/", "\\", ";", "'", "=", "," }) {
+			name = name.replace(invalid, "-");
+		}
 	}
-	return !name.is_empty() && FileAccess::exists("res://" + name + ".csproj");
+	if (name.is_empty()) {
+		name = "UnnamedProject";
+	}
+	if (name == "GodotSharp" || name == "GodotSharpEditor" || name == "Godot.SourceGenerators") {
+		name += "_";
+	}
+	return name;
+}
+
+bool EditorExportPlatform::is_csharp_project() {
+	return FileAccess::exists("res://" + _get_csharp_project_name() + ".csproj");
 }
 
 Error EditorExportPlatform::_extract_android_assets(const String &p_bundle_path, String &r_pck_path, String &r_temp_dir) {
