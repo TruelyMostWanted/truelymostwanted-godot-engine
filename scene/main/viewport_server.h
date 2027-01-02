@@ -33,6 +33,8 @@
 #include "core/object/object.h"
 #include "core/templates/hash_map.h"
 #include "core/templates/rid.h"
+#include "core/templates/vector.h"
+#include "core/variant/callable.h"
 #include "core/variant/typed_array.h"
 
 class Node;
@@ -51,6 +53,8 @@ class ViewportServer : public Object {
 	// The registered viewports in the order they entered the tree, with their RID.
 	HashMap<ObjectID, RID> viewports;
 	HashMap<RID, ObjectID> viewports_by_rid;
+	// See add_enter_listener().
+	Vector<Callable> enter_listeners;
 
 	void _ensure_tree();
 	void _clear();
@@ -72,6 +76,10 @@ public:
 	bool has_viewport(Viewport *p_viewport);
 	Viewport *get_viewport_by_rid(const RID &p_rid);
 	Window *get_window_by_id(int p_window_id);
+
+	// For engine code that gives new viewports their values; not bound. Called for every viewport that enters the tree
+	// from now on, before `viewport_added`: a listener of that signal has the last word, whenever it connected.
+	void add_enter_listener(const Callable &p_listener);
 
 	ViewportServer();
 	~ViewportServer();
