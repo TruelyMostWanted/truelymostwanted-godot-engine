@@ -126,12 +126,13 @@ void ExportProblemPanel::_update_heading() {
 	heading->set_visible(!compact);
 
 	fold_button->set_text(blocked ? vformat(TTRN("%d problem", "%d problems", blocking_count), blocking_count) : hint_text);
-	fold_button->set_button_icon(get_editor_theme_icon(fold_button->is_pressed() ? SNAME("GuiTreeArrowDown") : SNAME("GuiTreeArrowRight")));
+	fold_button->set_button_icon(get_editor_theme_icon(blocked ? SNAME("StatusError") : SNAME("StatusWarning")));
+	fold_arrow->set_button_icon(get_editor_theme_icon(fold_button->is_pressed() ? SNAME("GuiTreeArrowDown") : SNAME("GuiTreeArrowRight")));
 	const Color color = get_theme_color(blocked ? SNAME("error_color") : SNAME("warning_color"), EditorStringName(Editor));
 	for (const StringName &item : { SceneStringName(font_color), StringName("font_hover_color"), StringName("font_pressed_color"), StringName("font_hover_pressed_color"), StringName("font_focus_color") }) {
 		fold_button->add_theme_color_override(item, color);
 	}
-	fold_button->set_visible(compact);
+	fold_row->set_visible(compact);
 	scroll_area->set_visible(!compact || fold_button->is_pressed());
 	_update_height();
 }
@@ -139,6 +140,11 @@ void ExportProblemPanel::_update_heading() {
 void ExportProblemPanel::_update_height() {
 	const int needed = rows->get_combined_minimum_size().height;
 	scroll_area->set_custom_minimum_size(Size2(0, height_limit > 0 ? MIN(needed, height_limit) : needed));
+}
+
+void ExportProblemPanel::_fold_arrow_pressed() {
+	fold_button->set_pressed_no_signal(!fold_button->is_pressed());
+	_update_heading();
 }
 
 void ExportProblemPanel::_row_pressed(int p_index) {
@@ -180,14 +186,29 @@ ExportProblemPanel::ExportProblemPanel() {
 	heading->set_focus_mode(FOCUS_ACCESSIBILITY);
 	main_vb->add_child(heading);
 
+	fold_row = memnew(HBoxContainer);
+	fold_row->add_theme_constant_override("separation", 0);
+	fold_row->hide();
+	main_vb->add_child(fold_row);
+
+	// A button has room for one icon, and that is the sign.
+	fold_arrow = memnew(Button);
+	fold_arrow->set_flat(true);
+	fold_arrow->set_focus_mode(FOCUS_NONE); // The text beside it does the same.
+	fold_arrow->connect(SceneStringName(pressed), callable_mp(this, &ExportProblemPanel::_fold_arrow_pressed));
+	fold_row->add_child(fold_arrow);
+
 	fold_button = memnew(Button);
 	fold_button->set_flat(true);
 	fold_button->set_toggle_mode(true);
 	fold_button->set_text_alignment(HORIZONTAL_ALIGNMENT_LEFT);
+	fold_button->set_h_size_flags(SIZE_EXPAND_FILL);
+	for (const StringName item : { "icon_hover_color", "icon_pressed_color", "icon_hover_pressed_color", "icon_focus_color" }) {
+		fold_button->add_theme_color_override(item, Color(1, 1, 1)); // The sign keeps its own color.
+	}
 	fold_button->set_auto_translate_mode(AUTO_TRANSLATE_MODE_DISABLED);
 	fold_button->connect(SceneStringName(pressed), callable_mp(this, &ExportProblemPanel::_update_heading));
-	fold_button->hide();
-	main_vb->add_child(fold_button);
+	fold_row->add_child(fold_button);
 
 	scroll_area = memnew(ScrollContainer);
 	scroll_area->set_horizontal_scroll_mode(ScrollContainer::SCROLL_MODE_DISABLED);
