@@ -1963,6 +1963,9 @@ bool DataTableGrid::edit_cell(int p_row, int p_column) {
 	add_child(cell_editor, false, INTERNAL_MODE_FRONT);
 	_place_cell_editor();
 	_data_table_grid_focus_editor(cell_editor);
+	if (cell_editor != editor) {
+		return false; // A signal sent by the focus change closed it.
+	}
 	if (is_inside_tree()) {
 		get_viewport()->connect(SNAME("gui_focus_changed"), callable_mp(this, &DataTableGrid::_viewport_focus_changed));
 	}
@@ -2488,8 +2491,10 @@ bool DataTableGrid::begin_rename_column(int p_column) {
 	if (closing_editors || !_can_edit_header(COLUMN_PERMISSION_RENAME, p_column) || _get_title_height() == 0 || !is_inside_tree()) {
 		return false;
 	}
-	cancel_cell_edit();
-	_close_title_editor();
+	_close_editors();
+	if (!_can_edit_header(COLUMN_PERMISSION_RENAME, p_column) || _get_title_height() == 0 || !is_inside_tree()) {
+		return false; // A signal sent by the closing changed the grid.
+	}
 	const Rect2 content = _get_content_rect();
 	const bool corner = p_column == _get_row_header_column();
 	if (!corner && (_get_title_rect(p_column).position.x < content.position.x + _get_row_number_width() || _get_title_rect(p_column).get_end().x > content.get_end().x)) {
@@ -2504,7 +2509,11 @@ bool DataTableGrid::begin_rename_column(int p_column) {
 	title_editor->set_size(Size2(rect.size.x, MAX(rect.size.y, title_editor->get_combined_minimum_size().y)));
 	title_editor->connect("text_submitted", callable_mp(this, &DataTableGrid::_title_editor_submitted));
 	title_editor->connect(SceneStringName(focus_exited), callable_mp(this, &DataTableGrid::_title_editor_focus_exited));
-	title_editor->grab_focus();
+	LineEdit *editor = title_editor;
+	editor->grab_focus();
+	if (title_editor != editor) {
+		return false; // A signal sent by the focus change closed it.
+	}
 	title_editor->select_all();
 	set_process_input(true);
 	return true;
@@ -2572,7 +2581,7 @@ void DataTableGrid::_close_title_editor() {
 	}
 }
 
-// Before the columns change. Closing gives the focus back to the grid: a signal sent by that cannot open an editor.
+// Before the columns change or a name editor opens. Closing gives the focus back to the grid: a signal sent by that cannot open an editor.
 void DataTableGrid::_close_editors() {
 	const bool was_closing = closing_editors;
 	closing_editors = true;

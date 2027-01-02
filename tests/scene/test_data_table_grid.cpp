@@ -798,6 +798,32 @@ TEST_CASE("[SceneTree][DataTableGrid] Another table while a column name is edite
 		CHECK(table->get_column_name(2) == StringName("alive"));
 		memdelete(grid);
 	}
+
+	// A signal changes the grid while the editor opens.
+	DataTableGrid *grid = make_grid(make_table());
+	grid->set_column_edit(DataTableGrid::COLUMN_PERMISSION_RENAME);
+	SUBCASE("focus_exited closes the new editor") {
+		grid->grab_focus();
+		grid->connect(SceneStringName(focus_exited), callable_mp(grid, &DataTableGrid::set_editable).bind(false));
+		CHECK_FALSE(grid->begin_rename_column(0));
+		LineEdit *editor = find_internal_child<LineEdit>(grid);
+		REQUIRE(editor != nullptr);
+		CHECK(editor->is_queued_for_deletion());
+	}
+	SUBCASE("focus_entered of the old editor opens another one") {
+		REQUIRE(grid->begin_rename_column(2));
+		grid->connect(SceneStringName(focus_entered), callable_mp(grid, &DataTableGrid::begin_rename_column).bind(0));
+		CHECK(grid->begin_rename_column(1));
+		LineEdit *editor = Object::cast_to<LineEdit>(grid->get_viewport()->gui_get_focus_owner());
+		REQUIRE(editor != nullptr);
+		CHECK(editor->get_text() == "hp");
+	}
+	SUBCASE("focus_entered of the old editor takes the table away") {
+		REQUIRE(grid->begin_rename_column(2));
+		grid->connect(SceneStringName(focus_entered), callable_mp(grid, &DataTableGrid::set_table).bind(Ref<DataTable>()));
+		CHECK_FALSE(grid->begin_rename_column(1));
+	}
+	memdelete(grid);
 }
 
 TEST_CASE("[SceneTree][DataTableGrid] The type menu retypes a column and asks before cells are lost") {
