@@ -165,6 +165,7 @@ Error PCKPackageServer::build(const Ref<PCKPackage> &p_package, const String &p_
 	const bool same_file = !p_package->get_pack_path().is_empty() && _same_pack_path(p_package->get_pack_path(), p_destination_path);
 	const bool same_base = !p_package->get_base_pack().is_empty() && _same_pack_path(p_package->get_base_pack(), p_destination_path);
 	const String write_path = (same_file || same_base) ? p_destination_path + ".tmp" : p_destination_path;
+	ERR_FAIL_COND_V_MSG((same_file || same_base) && !FileAccess::exists(p_destination_path) && FileAccess::exists(write_path), ERR_FILE_NOT_FOUND, vformat("Pack \"%s\" is missing, \"%s\" may be its last copy: rename or delete that file first.", p_destination_path, write_path));
 
 	Ref<PCKPacker> packer;
 	packer.instantiate();

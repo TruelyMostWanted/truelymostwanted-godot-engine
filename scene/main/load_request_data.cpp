@@ -168,10 +168,11 @@ Ref<DataResult> DataFormat::write_step(const DataJob &p_job, int64_t &r_records_
 	return _error(ERR_UNAVAILABLE, "This format cannot be saved in the background.");
 }
 
-Ref<DataResult> DataFormat::commit_write(const DataJob &p_job) {
+Ref<DataResult> DataFormat::commit_write(DataJob &r_job) {
 	String replaced;
-	for (const FileEntry &file : p_job.files) {
+	for (FileEntry &file : r_job.files) {
 		const Error err = FileAccess::replace_with_temp(file.temp_path, file.path);
+		file.temp_path = String(); // Moved, removed, or kept as the last copy.
 		if (err != OK) {
 			const String message = vformat("Cannot replace \"%s\".", file.path);
 			return _error(err, replaced.is_empty() ? message : message + vformat(" Already replaced: %s.", replaced));
@@ -694,7 +695,7 @@ void DataRequests::_close_files(Run *p_run) {
 	DataJob &job = *p_run->job;
 	if (p_run->write && p_run->started) {
 		for (const FileEntry &file : job.files) {
-			if (FileAccess::exists(file.temp_path)) {
+			if (!file.temp_path.is_empty() && FileAccess::exists(file.temp_path)) {
 				DirAccess::remove_absolute(file.temp_path);
 			}
 		}

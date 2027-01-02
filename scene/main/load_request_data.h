@@ -94,7 +94,7 @@ public:
 	// writer of the format, or `FileAccess::close_temp()`. Never `close()` of a writer, it replaces the target.
 	virtual Ref<DataResult> write_step(const DataJob &p_job, int64_t &r_records_done, bool &r_last);
 	// Save, worker, the last step, not canceled any more. The default replaces the files, a database commits.
-	virtual Ref<DataResult> commit_write(const DataJob &p_job);
+	virtual Ref<DataResult> commit_write(DataJob &r_job);
 	virtual ~DataFormat() {}
 };
 
