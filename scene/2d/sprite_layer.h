@@ -125,8 +125,11 @@ private:
 		double next_time = Math::INF; // On the clock of the layer.
 		int32_t id = 0;
 		int32_t frame = 0;
-		bool over = false; // It plays once and showed its last frame to the end.
 	};
+
+	// What _update_frame() found.
+	static constexpr uint32_t FRAME_CHANGED = 1 << 0;
+	static constexpr uint32_t FRAME_ENDED = 1 << 1; // It plays once and showed its last frame to the end.
 
 	// Many quadrants that were turned on or off in one call. They are not kept one by one, because there can be billions.
 	struct QuadrantBlock {
@@ -209,7 +212,7 @@ private:
 
 	void _track_animation(const PlacedSprites::Sprite &p_sprite, const Look *p_look);
 	void _untrack_animation(int32_t p_sprite);
-	bool _update_frame(AnimatedSprite &r_animated, const PlacedSprites::Sprite &p_sprite, const Look &p_look) const;
+	uint32_t _update_frame(AnimatedSprite &r_animated, const PlacedSprites::Sprite &p_sprite, const Look &p_look) const;
 	void _advance_animations(double p_delta);
 	double _get_played_time(const PlacedSprites::Sprite &p_sprite) const;
 

@@ -475,19 +475,18 @@ void SpriteLayer::_untrack_animation(int32_t p_sprite) {
 	sprite_states.release(p_sprite);
 }
 
-// Finds the frame for the current time, true if it is another one than before. The same rules as in AnimatedSprite2D: a
-// frame lasts its duration divided by the speed, and in ping-pong the first and the last frame are shown once per turn.
-bool SpriteLayer::_update_frame(AnimatedSprite &r_animated, const PlacedSprites::Sprite &p_sprite, const Look &p_look) const {
+// Finds the frame for the current time, returns FRAME_ flags. The same rules as in AnimatedSprite2D: a frame lasts
+// its duration divided by the speed, and in ping-pong the first and the last frame are shown once per turn.
+uint32_t SpriteLayer::_update_frame(AnimatedSprite &r_animated, const PlacedSprites::Sprite &p_sprite, const Look &p_look) const {
 	const int32_t old_frame = r_animated.frame;
 	r_animated.frame = 0;
 	r_animated.next_time = Math::INF;
-	r_animated.over = false;
 
 	const Clip &clip = _get_clip(p_look, p_sprite.animation);
 	const int count = clip.pictures.size();
 	const double fps = clip.speed;
 	if (count == 0 || fps <= 0) {
-		return old_frame != 0;
+		return old_frame != 0 ? FRAME_CHANGED : 0;
 	}
 
 	double length = clip.length; // Of one turn.
@@ -499,12 +498,11 @@ bool SpriteLayer::_update_frame(AnimatedSprite &r_animated, const PlacedSprites:
 		constexpr double TOLERANCE = 1e-6;
 		if (played >= length - TOLERANCE) {
 			r_animated.frame = count - 1;
-			r_animated.over = true;
-			return old_frame != r_animated.frame;
+			return FRAME_ENDED | (old_frame != r_animated.frame ? FRAME_CHANGED : 0);
 		}
 	} else {
 		if (count == 1) {
-			return old_frame != 0;
+			return old_frame != 0 ? FRAME_CHANGED : 0;
 		}
 		if (clip.loop_mode == SpriteFrames::LOOP_PINGPONG) {
 			length += length - clip.pictures[0].duration - clip.pictures[count - 1].duration;
@@ -536,7 +534,7 @@ bool SpriteLayer::_update_frame(AnimatedSprite &r_animated, const PlacedSprites:
 	if (p_sprite.animation_speed > 0) {
 		r_animated.next_time = p_sprite.start_time + (turn_start + frame_end) / fps / p_sprite.animation_speed;
 	}
-	return old_frame != r_animated.frame;
+	return old_frame != r_animated.frame ? FRAME_CHANGED : 0;
 }
 
 void SpriteLayer::_advance_animations(double p_delta) {
@@ -553,7 +551,8 @@ void SpriteLayer::_advance_animations(double p_delta) {
 			continue;
 		}
 		const PlacedSprites::Sprite &sprite = *_find_sprite(animated.id);
-		if (_update_frame(animated, sprite, *_find_look(sprite.entry))) {
+		const uint32_t update = _update_frame(animated, sprite, *_find_look(sprite.entry));
+		if (update & FRAME_CHANGED) {
 			Row *row = sprite_states.find(animated.id)->row;
 			if (row && shown) {
 				_set_row_dirty(*row);
@@ -562,7 +561,7 @@ void SpriteLayer::_advance_animations(double p_delta) {
 				has_undrawn_rows = true;
 			}
 		}
-		if (animated.over) {
+		if (update & FRAME_ENDED) {
 			finished.push_back(animated.id);
 		}
 	}
@@ -587,7 +586,7 @@ void SpriteLayer::set_animation_time(double p_value) {
 	animation_time = p_value;
 	for (AnimatedSprite &animated : animated_sprites) {
 		const PlacedSprites::Sprite &sprite = *_find_sprite(animated.id);
-		if (_update_frame(animated, sprite, *_find_look(sprite.entry))) {
+		if (_update_frame(animated, sprite, *_find_look(sprite.entry)) & FRAME_CHANGED) {
 			Row *row = sprite_states.find(animated.id)->row;
 			if (row) {
 				_set_row_dirty(*row);
