@@ -998,6 +998,89 @@ TEST_CASE("[SceneTree][SpriteLayer] A change of an animation is seen at once") {
 	memdelete(layer);
 }
 
+TEST_CASE("[SceneTree][SpriteLayer] A sprite stays in its row when its entry becomes an animation and back") {
+	const Ref<SpriteSet> set = make_set(2);
+	const Ref<SpriteFrames> frames = make_animated_set()->get_entry(0)->get_sprite_frames();
+	SpriteLayer *layer = add_layer(set);
+	const Ref<PlacedSprites> sprites = layer->get_placed_sprites();
+	const int changing = sprites->add_sprite(Vector2(0, 10), 1);
+	const int still = sprites->add_sprite(Vector2(5, 10), 0);
+	const int apart = sprites->add_sprite(Vector2(2000, 10), 1); // In the quadrant (1, 0).
+	end_frame();
+	const PackedInt32Array both = { changing, still };
+	const PackedInt32Array all = { changing, still, apart };
+	CHECK(row_sprites(layer, 10) == all);
+	CHECK(layer->get_sprite_frame(changing) == -1);
+
+	set->get_entry(1)->set_sprite_frames(frames);
+	set->get_entry(1)->set_animation("walk");
+	end_frame();
+	CHECK(row_sprites(layer, 10) == all);
+	CHECK(layer->get_sprite_frame(changing) == 0);
+	CHECK(layer->get_sprite_frame(still) == -1);
+
+	// Off while it is animated, a picture again while it is off.
+	layer->set_quadrant_enabled(Vector2i(1, 0), false);
+	end_frame();
+	CHECK(row_sprites(layer, 10) == both);
+	CHECK(layer->get_sprite_frame(apart) == 0);
+	set->get_entry(1)->set_sprite_frames(Ref<SpriteFrames>());
+	end_frame();
+	CHECK(row_sprites(layer, 10) == both);
+	CHECK(layer->get_sprite_frame(changing) == -1);
+	CHECK(layer->get_sprite_frame(apart) == -1);
+	layer->set_quadrant_enabled(Vector2i(1, 0), true);
+	end_frame();
+	CHECK(row_sprites(layer, 10) == all);
+
+	// An animated one is moved and removed in one frame with a change of its entry.
+	set->get_entry(1)->set_sprite_frames(frames);
+	sprites->set_sprite_position(changing, Vector2(0, 30));
+	sprites->remove_sprite(apart);
+	end_frame();
+	CHECK(row_sprites(layer, 10) == PackedInt32Array({ still }));
+	CHECK(row_sprites(layer, 30) == PackedInt32Array({ changing }));
+	sprites->remove_sprite(changing);
+	end_frame();
+	CHECK(layer->get_row_numbers().size() == 1);
+	CHECK(layer->get_sprite_frame(changing) == -1);
+	memdelete(layer);
+}
+
+TEST_CASE("[SceneTree][SpriteLayer] Still and animated sprites come back with their quadrant, in their rows") {
+	const Ref<SpriteSet> set = make_animated_set();
+	set->add_entry(make_entry(Size2(16, 32)));
+	SpriteLayer *layer = add_layer(set);
+	const Ref<PlacedSprites> sprites = layer->get_placed_sprites();
+	for (int i = 0; i < 400; i++) {
+		sprites->add_sprite(Vector2(i / 40 % 2 * 1024, i % 20), i % 3 == 0 ? 0 : 1); // 40 in one quadrant, then 40 in the next.
+	}
+	end_frame();
+	LocalVector<PackedInt32Array> before;
+	for (int row = 0; row < 20; row++) {
+		before.push_back(row_sprites(layer, row));
+		CHECK(before[row].size() == 20);
+	}
+
+	layer->set_quadrant_enabled(Vector2i(0, 0), false);
+	end_frame();
+	CHECK(row_sprites(layer, 3).size() == 10);
+	layer->set_quadrant_enabled(Vector2i(1, 0), false);
+	end_frame();
+	CHECK(layer->get_row_numbers().is_empty());
+	layer->set_quadrant_enabled(Vector2i(1, 0), true);
+	end_frame();
+	CHECK(row_sprites(layer, 3).size() == 10);
+	layer->set_quadrant_enabled(Vector2i(0, 0), true);
+	end_frame();
+	for (int row = 0; row < 20; row++) {
+		CHECK(row_sprites(layer, row) == before[row]);
+	}
+	CHECK(layer->get_sprite_frame(0) == 0);
+	CHECK(layer->get_sprite_frame(1) == -1);
+	memdelete(layer);
+}
+
 #ifdef TOOLS_ENABLED
 // What MultiNodeEdit saves for the undo of each selected node.
 TEST_CASE("[SceneTree][SpriteLayer] Undo with several layers selected brings back the quadrants that were off") {
