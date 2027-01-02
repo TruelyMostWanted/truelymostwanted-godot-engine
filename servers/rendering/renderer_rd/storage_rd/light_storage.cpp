@@ -1197,8 +1197,9 @@ void LightStorage::update_light_buffers(RenderDataRD *p_render_data, const Paged
 				if (has_shadow) {
 					cm = light_instance->shadow_transform[0].camera;
 				} else {
-					// Fallback projection when shadow map is inactive
-					cm.set_perspective(spot_angle * 2.0, 1.0, 0.05, radius);
+					// Fallback projection when shadow map is inactive.
+					// A fixed near distance could equal the range, then there would be no projection.
+					cm.set_perspective(spot_angle * 2.0, 1.0, radius * 0.01, radius);
 				}
 
 				cm = correction * cm;
