@@ -153,21 +153,17 @@ float get_noise(vec2 at) {
 	float bottom = mix(get_random(cell + vec2(0.0, 1.0)), get_random(cell + vec2(1.0, 1.0)), weight.x);
 	return mix(top, bottom, weight.y);
 }
-#endif
 
 // The clouds stay in the world, the beam sweeps through them.
 float get_dust(vec2 at, float time) {
-#ifdef USE_DUST
 	vec2 cloud_point = (at - dust_velocity * time) / dust_scale;
 	// Each layer is turned another way, so no squares are seen.
 	float clouds = 0.55 * get_noise(mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * cloud_point * 1.7);
 	clouds += 0.3 * get_noise(mat2(vec2(0.28, 0.96), vec2(-0.96, 0.28)) * cloud_point * 3.3 + 9.0);
 	clouds += 0.15 * get_noise(cloud_point * 6.9 + 23.0);
 	return mix(1.0, 0.3 + 1.7 * smoothstep(0.25, 0.8, clouds), dust_amount);
-#else
-	return 1.0;
-#endif
 }
+#endif
 
 void vertex() {
 	tint = COLOR;
@@ -205,8 +201,11 @@ void light() {
 		}
 		from_lamp *= get_ramps(along, side);
 #endif
-		from_lamp *= strength;
-		LIGHT = vec4(from_lamp * tint.rgb * tint.a * density * get_dust(world_point, TIME), 1.0);
+		from_lamp *= strength * density;
+#ifdef USE_DUST
+		from_lamp *= get_dust(world_point, TIME); // A shader with TIME in it is drawn again in every frame.
+#endif
+		LIGHT = vec4(from_lamp * tint.rgb * tint.a, 1.0);
 	}
 	SHADOW_MODULATE = vec4(0.0); // A colored shadow does not tint the beam.
 }
@@ -217,7 +216,10 @@ void fragment() {
 	float side = point.y / half_width; // 0 in the middle, 1 and -1 at the sides.
 	float rest = clamp(1.0 - along, 0.0, 1.0);
 
-	float strength = density * get_dust(world_point, TIME);
+	float strength = density;
+#ifdef USE_DUST
+	strength *= get_dust(world_point, TIME);
+#endif
 	if (use_radial_curve) {
 		strength *= get_edge(half_width, abs(point.y), tan(radians(angle)));
 	} else {
