@@ -185,7 +185,7 @@ protected:
 			p_list->push_back(PropertyInfo(mode == 1 ? Variant::COLOR : Variant::VECTOR4, "slot/tint"));
 		}
 		for (uint32_t i = 0; i < rows.size(); i++) {
-			p_list->push_back(PropertyInfo(Variant::INT, vformat("row_%d/columns", i)));
+			p_list->push_back(PropertyInfo(Variant::INT, vformat("row_%d/columns", i), PROPERTY_HINT_NONE, "", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_CLASS_IS_ENUM, "DmSteps.Columns")); // Not registered.
 			for (uint32_t j = 0; j < rows[i].size(); j++) {
 				// Like the items of an OptionButton: a default value is not stored.
 				p_list->push_back(PropertyInfo(Variant::INT, vformat("row_%d/cell_%d", i, j), PROPERTY_HINT_NONE, "", rows[i][j] == 0 ? PROPERTY_USAGE_EDITOR : PROPERTY_USAGE_DEFAULT));
@@ -363,6 +363,7 @@ TEST_CASE("[DataMapper] Variables that come in steps are all read, an unknown on
 	steps->set("row_0/cell_1", 5);
 	steps->set("row_1/columns", 1);
 	steps->set("row_1/cell_0", 7);
+	ErrorDetector errors;
 	Dictionary values = mapper->to_values(steps);
 	values["row_0/width"] = 3; // No such variable.
 	const Ref<DataResult> result = mapper->try_from_values(values, "DmSteps");
@@ -374,6 +375,7 @@ TEST_CASE("[DataMapper] Variables that come in steps are all read, an unknown on
 	const PackedStringArray warnings = result->get_warnings();
 	REQUIRE(warnings.size() == 1);
 	CHECK(warnings[0] == "variable \"row_0/width\" unknown in 1 records");
+	CHECK_FALSE(errors.has_error);
 }
 
 TEST_CASE("[DataMapper] A value is read by the type its variable has afterwards, one that does not fit costs only itself (#3374)") {

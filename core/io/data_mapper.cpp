@@ -244,7 +244,8 @@ static bool _dm_load_class_enum(const String &p_class_enum, LocalVector<EnumValu
 	if (dot > 0) {
 		const StringName class_name = p_class_enum.substr(0, dot);
 		const StringName enum_name = p_class_enum.substr(dot + 1);
-		if (ClassDB::class_exists(class_name)) {
+		// A getter may name an enum that is not registered, such as Control.LayoutMode.
+		if (ClassDB::class_exists(class_name) && ClassDB::has_enum(class_name, enum_name)) {
 			List<StringName> constants;
 			ClassDB::get_enum_constants(class_name, enum_name, &constants);
 			for (const StringName &constant : constants) {
