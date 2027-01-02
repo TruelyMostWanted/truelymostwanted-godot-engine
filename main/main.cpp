@@ -4570,6 +4570,7 @@ int Main::start() {
 		GLOBAL_DEF("dotnet/project/assembly_name", "");
 		GLOBAL_DEF("dotnet/project/solution_directory", "");
 		GLOBAL_DEF(PropertyInfo(Variant::INT, "dotnet/project/assembly_reload_attempts", PROPERTY_HINT_RANGE, "1,16,1,or_greater"), 3);
+		GLOBAL_DEF("dotnet/project/leave_out_csharp_files", false);
 #endif
 
 		Error err;

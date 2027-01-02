@@ -262,31 +262,28 @@ String EditorExportPlatform::get_csharp_error() {
 	return String();
 }
 
-String EditorExportPlatform::get_csharp_files_error(const HashSet<String> &p_paths) {
+String EditorExportPlatform::take_out_csharp_files(HashSet<String> &r_paths) {
 #ifdef MODULE_MONO_ENABLED
 	if (is_csharp_project()) {
 		return String();
 	}
-	constexpr int MAX_NAMES = 10;
 	PackedStringArray names;
-	int count = 0;
-	for (const String &path : p_paths) {
-		if (!CSharpLanguage::is_project_script(path)) {
-			continue;
+	const HashSet<String> paths(r_paths);
+	for (const String &path : paths) {
+		if (path.has_extension("cs")) {
+			r_paths.erase(path);
+			if (CSharpLanguage::is_project_script(path)) {
+				names.push_back(path.trim_prefix("res://"));
+			}
 		}
-		count++;
-		if (count <= MAX_NAMES) {
-			names.push_back(path.trim_prefix("res://"));
-		}
 	}
-	if (count == 0) {
-		return String();
+	constexpr int MAX_NAMES = 10;
+	const int more = names.size() - MAX_NAMES;
+	if (more <= 0) {
+		return String(", ").join(names);
 	}
-	String files = String(", ").join(names);
-	if (count > MAX_NAMES) {
-		files += vformat(TTR(" and %d more"), count - MAX_NAMES);
-	}
-	return vformat(TTR("This project has C# files, but C# is not set up yet: %s"), files);
+	names.resize(MAX_NAMES);
+	return String(", ").join(names) + vformat(TTR(" and %d more"), more);
 #else
 	return String();
 #endif
@@ -1451,7 +1448,12 @@ Error EditorExportPlatform::export_project_files(const Ref<EditorExportPreset> &
 	// Each export comes through here, also one of only the pack. Never a game without its C# code.
 	String csharp_error = get_csharp_error();
 	if (csharp_error.is_empty()) {
-		csharp_error = get_csharp_files_error(paths);
+		const String files = take_out_csharp_files(paths);
+		if (!files.is_empty() && GLOBAL_GET("dotnet/project/leave_out_csharp_files")) {
+			add_message(EXPORT_MESSAGE_WARNING, TTR("C#"), vformat(TTR("These C# files are left out: %s"), files));
+		} else if (!files.is_empty()) {
+			csharp_error = vformat(TTR("This project has C# files, but C# is not set up yet: %s"), files);
+		}
 	}
 	if (!csharp_error.is_empty()) {
 		add_message(EXPORT_MESSAGE_ERROR, TTR("C#"), csharp_error);

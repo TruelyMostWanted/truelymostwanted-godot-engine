@@ -1329,6 +1329,10 @@
 		<member name="dotnet/project/assembly_reload_attempts" type="int" setter="" getter="" default="3">
 			Number of times to attempt assembly reloading after rebuilding .NET assemblies. Effectively also the timeout in seconds to wait for unloading of script assemblies to finish.
 		</member>
+		<member name="dotnet/project/leave_out_csharp_files" type="bool" setter="" getter="" default="false">
+			If [code]true[/code], the C# files of a project without a C# project file ([code].csproj[/code]) are not needed: the editor does not ask for them, and an export leaves them out and names them in a warning. If [code]false[/code], such an export is an error. Use this for a GDScript project with an addon that brings C# files along.
+			The editor sets it with the button [b]Leave them out[/b]. It has no effect in a project that uses C#.
+		</member>
 		<member name="dotnet/project/solution_directory" type="String" setter="" getter="" default="&quot;&quot;">
 			Directory that contains the [code].sln[/code] file. By default, the [code].sln[/code] files is in the root of the project directory, next to the [code]project.godot[/code] and [code].csproj[/code] files.
 			Change this value to set up a multi-project scenario where there are multiple [code].csproj[/code] files. Keep in mind that the Godot project is considered one of the C# projects in the workspace and its root directory should contain the [code]project.godot[/code] and [code].csproj[/code] files next to each other.

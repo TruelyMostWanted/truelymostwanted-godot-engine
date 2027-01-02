@@ -124,6 +124,7 @@ void CSharpLanguage::init() {
 #ifdef TOOLS_ENABLED
 	GLOBAL_DEF("dotnet/project/solution_directory", "");
 	GLOBAL_DEF(PropertyInfo(Variant::INT, "dotnet/project/assembly_reload_attempts", PROPERTY_HINT_RANGE, "1,16,1,or_greater"), 3);
+	GLOBAL_DEF("dotnet/project/leave_out_csharp_files", false);
 #endif
 
 #ifdef TOOLS_ENABLED
@@ -1086,7 +1087,9 @@ bool CSharpLanguage::debug_break(const String &p_error, bool p_allow_continue) {
 #ifdef TOOLS_ENABLED
 CSharpLanguage::ProjectState CSharpLanguage::get_project_state(String *r_other_project_file) {
 	if (!EditorExportPlatform::is_csharp_project()) {
-		for (const String &file : DirAccess::get_files_at("res://")) {
+		// Left out means all of C#, so a project file of another name is none of this project either.
+		const PackedStringArray files = GLOBAL_GET("dotnet/project/leave_out_csharp_files") ? PackedStringArray() : DirAccess::get_files_at("res://");
+		for (const String &file : files) {
 			if (file.has_extension("csproj")) {
 				if (r_other_project_file != nullptr) {
 					*r_other_project_file = file;

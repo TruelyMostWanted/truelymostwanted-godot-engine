@@ -362,8 +362,8 @@ public:
 	static bool is_csharp_project();
 	// Why this C# project cannot be exported now. Empty: it can, or it uses no C#.
 	static String get_csharp_error();
-	// Why these files cannot be exported: C# files without a C# project file. Empty: they can.
-	static String get_csharp_files_error(const HashSet<String> &p_paths);
+	// Takes the C# files out of the paths when the project does not use C#, and returns their names. Empty: there are none.
+	static String take_out_csharp_files(HashSet<String> &r_paths);
 
 	virtual bool can_export(const Ref<EditorExportPreset> &p_preset, String &r_error, bool &r_missing_templates, bool p_debug = false) const;
 	virtual bool has_valid_export_configuration(const Ref<EditorExportPreset> &p_preset, String &r_error, bool &r_missing_templates, bool p_debug = false) const = 0;
