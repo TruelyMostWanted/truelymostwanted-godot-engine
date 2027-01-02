@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="TOONOptions" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		How a TOON text is written and read: separator, indentation, entry name, number of rows.
+	</brief_description>
+	<description>
+		Use [TOONOptions] when one call has to differ from the Project Settings. [code]TOONOptions.new()[/code] has the defaults of this page. A call without options uses the Project Settings [code]data_files/toon/*[/code] and [code]data_files/mapping/*[/code]; [method create_from_project_settings] fills a new object with them.
+		[codeblocks]
+		[gdscript]
+		var options := TOONOptions.create_from_project_settings()
+		options.name = "items"
+		options.separator = TOONOptions.SEPARATOR_TAB
+		TOONSerializer.serialize_to_file("user://shop.toon", items, options)
+		[/gdscript]
+		[csharp]
+		ToonOptions options = ToonOptions.CreateFromProjectSettings();
+		options.Name = "items";
+		options.Separator = ToonOptions.SeparatorStyle.Tab;
+		ToonSerializer.SerializeToFile("user://shop.toon", items, options);
+		[/csharp]
+		[/codeblocks]
+		The shape of a list is no option: records with the same fields become a table, other records a list. The standard decides that.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="create_from_project_settings" qualifiers="static">
+			<return type="TOONOptions" />
+			<description>
+				Returns new options filled from the Project Settings [code]data_files/toon/separator[/code], [code]data_files/toon/indent_width[/code], [code]data_files/toon/check_counts[/code] and [code]data_files/mapping/*[/code]. Use it to change one thing and keep the rest of the project.
+			</description>
+		</method>
+	</methods>
+	<members>
+		<member name="build_on_worker" type="bool" setter="set_build_on_worker" getter="is_build_on_worker" default="false">
+			If [code]true[/code], [method TOONDeserializer.request_deserialize_from_file_into] builds the objects in the background too. If [code]false[/code], only the file is read there. Ignored without threads (Web).
+		</member>
+		<member name="check_counts" type="bool" setter="set_check_counts" getter="is_checking_counts" default="true">
+			If [code]true[/code], a number in brackets that does not fit is an error, with the line of that number. If [code]false[/code], it is a warning, and all that is there is loaded, also more than announced. This holds for rows, lists and tables with a key per row. The number of values in one row is always checked.
+		</member>
+		<member name="indent_width" type="int" setter="set_indent_width" getter="get_indent_width" default="2">
+			The spaces of one level when writing, [code]1[/code] to [code]8[/code]. Other values are refused with an error. Reading takes the width from the file, and a write with a [member name] keeps the width of the old file.
+		</member>
+		<member name="layout" type="DataLayout" setter="set_layout" getter="get_layout">
+			The names and types for a load without a type. A type given to the call wins. A whole number comes back as [int], also with a layout.
+		</member>
+		<member name="mapping" type="DataMapperOptions" setter="set_mapping" getter="get_mapping" default="null">
+			How enums, colors and names are written. Setting [code]null[/code] gives a new [DataMapperOptions] with the defaults.
+		</member>
+		<member name="name" type="String" setter="set_entry_name" getter="get_entry_name" default="&quot;&quot;">
+			The entry that holds the value. Empty: the whole file. With [code]items[/code] a list is written as [code]items[2]{id,price}:[/code]. A read takes exactly that entry or fails with [constant ERR_DOES_NOT_EXIST]; a write replaces only that entry and copies the others with their comments.
+		</member>
+		<member name="separator" type="int" setter="set_separator" getter="get_separator" enum="TOONOptions.SeparatorStyle" default="0">
+			What stands between two values when writing. Reading ignores it, each list in a file names its own. See [enum SeparatorStyle].
+		</member>
+	</members>
+	<constants>
+		<constant name="SEPARATOR_COMMA" value="0" enum="SeparatorStyle">
+			A comma: [code]items[2]{id,price}:[/code] and [code]sword,120[/code].
+		</constant>
+		<constant name="SEPARATOR_TAB" value="1" enum="SeparatorStyle">
+			A tab. Texts with commas then need no quotation marks.
+		</constant>
+		<constant name="SEPARATOR_PIPE" value="2" enum="SeparatorStyle">
+			A pipe: [code]items[2|]{id|price}:[/code] and [code]sword|120[/code].
+		</constant>
+	</constants>
+</class>
