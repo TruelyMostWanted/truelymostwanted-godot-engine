@@ -48,6 +48,7 @@ class TexturePath2D : public Line2D {
 	void _update_points();
 	void _update_processing();
 	bool _has_new_tiles() const;
+	void _texture_changed();
 	void _free_kept();
 
 protected:

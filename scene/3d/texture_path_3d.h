@@ -83,6 +83,8 @@ class TexturePath3D : public GeometryInstance3D {
 	void _queue_update();
 	void _update_mesh();
 	void _scrolled();
+	bool _has_new_tiles() const;
+	void _texture_changed();
 	void _update_processing();
 	Ref<Material> _get_default_material();
 

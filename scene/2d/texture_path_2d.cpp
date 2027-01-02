@@ -31,6 +31,7 @@
 #include "texture_path_2d.h"
 
 #include "core/config/engine.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/2d/line_builder.h"
 #include "scene/2d/path_2d.h"
@@ -106,6 +107,13 @@ bool TexturePath2D::_has_new_tiles() const {
 	return get_texture_mode() == LINE_TEXTURE_TILE && _get_tile_aspect() != built_aspect;
 }
 
+void TexturePath2D::_texture_changed() {
+	// Most changes are only new pixels, in every frame for a film.
+	if (_has_new_tiles()) {
+		queue_redraw();
+	}
+}
+
 void TexturePath2D::_free_kept() {
 	if (kept) {
 		memdelete(kept);
@@ -156,7 +164,13 @@ void TexturePath2D::set_width(float p_width) {
 }
 
 void TexturePath2D::set_texture(const Ref<Texture2D> &p_texture) {
+	if (get_texture().is_valid()) {
+		get_texture()->disconnect_changed(callable_mp(this, &TexturePath2D::_texture_changed));
+	}
 	Line2D::set_texture(p_texture);
+	if (p_texture.is_valid()) {
+		p_texture->connect_changed(callable_mp(this, &TexturePath2D::_texture_changed));
+	}
 	update_configuration_warnings();
 }
 

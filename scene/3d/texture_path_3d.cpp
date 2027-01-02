@@ -153,11 +153,23 @@ void TexturePath3D::_scrolled() {
 	if (dirty) {
 		return; // The mesh that is built next has the new scroll.
 	}
-	if (material.is_valid() || get_material_override().is_valid() || get_material_overlay().is_valid() || mesh->get_surface_count() == 0 || _get_tile_length(built_length, built_closed) != built_tile) {
+	if (material.is_valid() || get_material_override().is_valid() || get_material_overlay().is_valid() || mesh->get_surface_count() == 0 || _has_new_tiles()) {
 		_queue_update();
 		return;
 	}
 	default_material->set_shader_parameter(SNAME("scroll"), Math::fposmod((scroll_offset - built_scroll) / built_tile, 1.0));
+}
+
+// The picture inside the texture can change its size.
+bool TexturePath3D::_has_new_tiles() const {
+	return _get_tile_length(built_length, built_closed) != built_tile;
+}
+
+void TexturePath3D::_texture_changed() {
+	// Most changes are only new pixels, in every frame for a film.
+	if (_has_new_tiles()) {
+		_queue_update();
+	}
 }
 
 void TexturePath3D::_update_processing() {
@@ -516,7 +528,13 @@ void TexturePath3D::set_texture(const Ref<Texture2D> &p_texture) {
 	if (texture == p_texture) {
 		return;
 	}
+	if (texture.is_valid()) {
+		texture->disconnect_changed(callable_mp(this, &TexturePath3D::_texture_changed));
+	}
 	texture = p_texture;
+	if (texture.is_valid()) {
+		texture->connect_changed(callable_mp(this, &TexturePath3D::_texture_changed));
+	}
 	default_material.unref();
 	_queue_update();
 	update_configuration_warnings();

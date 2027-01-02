@@ -415,6 +415,38 @@ TEST_CASE("[SceneTree][TexturePath2D] A scrolling band keeps its triangles and m
 	CHECK(scene.band->get_scrolled_uvs().is_empty());
 }
 
+TEST_CASE("[SceneTree][TexturePath2D] Another size of the picture in the texture gives other tiles") {
+	BandScene scene(make_curve({ Vector2(0, 0), Vector2(100, 0) }));
+	Ref<PlaceholderTexture2D> texture = make_texture(Size2(20, 20));
+	scene.band->set_texture(texture);
+	scene.band->set_texture_mode(Line2D::LINE_TEXTURE_TILE);
+	scene.draw();
+	scene.band->connect("draw", callable_mp_static(&count_draw));
+
+	// 20 pixels per tile: only the proportions count.
+	draw_count = 0;
+	texture->set_size(Size2(40, 40));
+	scene.draw();
+	CHECK(draw_count == 0);
+
+	SUBCASE("The band stands still") {
+		texture->set_size(Size2(40, 20));
+		scene.draw();
+		CHECK(draw_count == 1);
+	}
+	SUBCASE("The band scrolls") {
+		for (int i = 1; i <= 3; i++) {
+			scene.band->set_scroll_offset(i);
+			scene.draw();
+		}
+		CHECK_FALSE(scene.band->get_scrolled_uvs().is_empty());
+		texture->set_size(Size2(40, 20));
+		scene.band->set_scroll_offset(4.0);
+		scene.draw();
+		CHECK(scene.band->get_scrolled_uvs().is_empty());
+	}
+}
+
 #ifdef TOOLS_ENABLED
 // An export template has no editor hint to set.
 TEST_CASE("[SceneTree][TexturePath2D] In the editor the belt stands still") { // REQ-15

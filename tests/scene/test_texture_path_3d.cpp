@@ -515,6 +515,33 @@ TEST_CASE("[SceneTree][TexturePath3D] Scrolling moves the texture without a new 
 	CHECK(double(built_in->get_shader_parameter("scroll")) == doctest::Approx(0.0));
 }
 
+TEST_CASE("[SceneTree][TexturePath3D] Another size of the picture in the texture gives other tiles") {
+	BandScene scene(make_straight());
+	Ref<PlaceholderTexture2D> texture = make_texture(Size2(32, 32));
+	scene.band->set_texture(texture);
+	scene.band->set_tiling_mode(LineBase3D::TILING_MODE_TILE);
+	scene.draw();
+	const Ref<ArrayMesh> mesh = scene.band->get_band_mesh();
+	mesh->connect_changed(callable_mp_static(&count_change));
+
+	// 2 meters per tile: only the proportions count.
+	change_count = 0;
+	texture->set_size(Size2(64, 64));
+	scene.draw();
+	CHECK(change_count == 0);
+
+	texture->set_size(Size2(64, 32));
+	SUBCASE("The band stands still") {
+	}
+	SUBCASE("The band scrolls") {
+		scene.band->set_scroll_offset(8.0); // A whole number of tiles.
+	}
+	scene.draw();
+	CHECK(change_count > 0);
+	const PackedVector2Array uvs = mesh->surface_get_arrays(0)[Mesh::ARRAY_TEX_UV];
+	CHECK(uvs[uvs.size() - 1].x == doctest::Approx(2.5));
+}
+
 TEST_CASE("[SceneTree][TexturePath3D] Flat or facing the camera") { // REQ-18
 	BandScene scene(make_straight());
 	const Ref<ArrayMesh> mesh = scene.band->get_band_mesh();
