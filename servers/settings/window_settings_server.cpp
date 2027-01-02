@@ -467,17 +467,6 @@ void WindowSettingsServer::_place_main_window() {
 	placing = false;
 }
 
-void WindowSettingsServer::_connect_tree() {
-	SceneTree *tree = SceneTree::get_singleton();
-	if (tree == nullptr) {
-		return;
-	}
-	const Callable callback = callable_mp(this, &WindowSettingsServer::_on_node_added);
-	if (!tree->is_connected(SNAME("node_added"), callback)) {
-		tree->connect(SNAME("node_added"), callback);
-	}
-}
-
 /////////////////////////////////////////////////////////////////////////////
 // Further windows.
 
@@ -522,8 +511,8 @@ void WindowSettingsServer::_apply_window_state(Window *p_window, const Dictionar
 	p_window->set_mode(mode);
 }
 
-void WindowSettingsServer::_on_node_added(Node *p_node) {
-	Window *window = Object::cast_to<Window>(p_node);
+void WindowSettingsServer::_on_viewport_added(Viewport *p_viewport) {
+	Window *window = Object::cast_to<Window>(p_viewport);
 	if (window == nullptr || window == _get_root()) {
 		return;
 	}
@@ -544,7 +533,7 @@ void WindowSettingsServer::save_window_state(Window *p_window, const String &p_k
 	Dictionary states = Dictionary(get_value(SNAME("window_states"))).duplicate();
 	states[key] = _capture_window_state(p_window);
 	set_value(SNAME("window_states"), states);
-	_connect_tree();
+	_connect_viewport_added();
 }
 
 bool WindowSettingsServer::restore_window_state(Window *p_window, const String &p_key) {
@@ -674,7 +663,7 @@ void WindowSettingsServer::_on_startup_applied(ApplyPhase p_phase) {
 	if (p_phase >= APPLY_PHASE_SCENE) {
 		// After Main::start() and SceneTree have set the project values of the root window.
 		_deliver_undelivered(TARGET_SCENE);
-		_connect_tree();
+		_connect_viewport_added();
 	}
 }
 

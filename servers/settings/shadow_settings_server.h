@@ -32,7 +32,6 @@
 
 #include "core/templates/hash_map.h"
 #include "core/templates/hash_set.h"
-#include "core/templates/local_vector.h"
 #include "scene/main/viewport.h"
 #include "servers/rendering/rendering_server.h"
 #include "servers/settings/settings_server.h"
@@ -55,30 +54,27 @@ class ShadowSettingsServer : public SettingsServer {
 	HashMap<StringName, Variant> pushed_values;
 	// Pushed before the root viewport or RenderingServer existed (headless tools, early startup): delivered later.
 	HashSet<StringName> undelivered;
-	LocalVector<ObjectID> extra_viewports;
-	ViewportTargetMode viewport_target = VIEWPORT_TARGET_GROUP;
+	ViewportTargets viewport_targets = ViewportTargets(get_viewport_group());
 	bool defaults_captured = false;
 
 	static Variant _get_project_value(const StringName &p_name);
 	static bool _is_global_setting(const StringName &p_name);
-	static Viewport *_get_root();
 	static int _get_quadrant(const StringName &p_name);
 
 	Variant _get_current(const StringName &p_name) const;
 	void _apply_to_viewport(Viewport *p_viewport, const StringName &p_name, const Variant &p_value) const;
-	void _apply_all_to_viewport(Viewport *p_viewport);
 	void _deliver(const StringName &p_name, const Variant &p_value);
 	void _deliver_undelivered();
 	void _push_shadow_value(const Variant &p_value, const StringName &p_name);
 	Variant _pull_shadow_value(const StringName &p_name);
-	void _connect_tree();
 
-	void _on_node_added(Node *p_node);
 	void _on_startup_applied(ApplyPhase p_phase);
 
 protected:
 	static void _bind_methods();
 
+	virtual void _apply_all_to_viewport(Viewport *p_viewport) override;
+	virtual void _on_viewport_added(Viewport *p_viewport) override;
 	// Emits the typed `<value>_changed` signal of an applied value.
 	virtual void _notify_value_applied(const StringName &p_name, const Variant &p_value) override;
 
