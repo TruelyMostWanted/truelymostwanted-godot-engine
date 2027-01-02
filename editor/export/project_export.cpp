@@ -168,6 +168,8 @@ void ProjectExportDialog::_update_layout() {
 		main_split->set_vertical(narrow);
 		main_split->set_split_offset(0);
 	}
+	// A larger part for the presets in a small window, so that their names stay readable. No minimum: it would keep the window from getting narrow.
+	presets->get_parent_control()->set_stretch_ratio(area.width < 900 ? 0.7 : 0.55);
 
 	// With little room everything but the presets and the export buttons scrolls together.
 	Control *header_parent = narrow || low ? page_vb : settings_vb;
@@ -1326,7 +1328,6 @@ ProjectExportDialog::ProjectExportDialog() {
 	VBoxContainer *preset_vb = memnew(VBoxContainer);
 	preset_vb->set_h_size_flags(Control::SIZE_EXPAND_FILL);
 	preset_vb->set_v_size_flags(Control::SIZE_EXPAND_FILL);
-	preset_vb->set_stretch_ratio(0.55);
 	main_split->add_child(preset_vb);
 
 	Label *l = memnew(Label(TTRC("Presets")));
@@ -1394,7 +1395,7 @@ ProjectExportDialog::ProjectExportDialog() {
 	export_path = memnew(EditorPropertyPath);
 	settings_header->add_child(export_path);
 	export_path->set_label(TTRC("Export Path"));
-	export_path->set_name_split_ratio(0.2);
+	export_path->set_name_split_ratio(0.25);
 	export_path->set_object_and_property(this, "export_path");
 	export_path->set_save_mode();
 	export_path->connect("property_changed", callable_mp(this, &ProjectExportDialog::_export_path_changed));
