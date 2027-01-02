@@ -107,7 +107,61 @@ PackedStringArray LocalizationServer::build_locale_chain(const String &p_locale,
 }
 
 PackedStringArray LocalizationServer::get_locale_chain(const String &p_locale) const {
-	return build_locale_chain(p_locale, _get_data()->keys->locales);
+	const Reading<Data> reading(this);
+	return build_locale_chain(p_locale, reading->keys->locales);
+}
+
+LocalizationServer::ReadSlot LocalizationServer::read_slots[READ_SLOT_COUNT];
+std::atomic<uint32_t> LocalizationServer::slotless_readers{ 0 };
+
+void LocalizationServer::ReadingBase::_hold() {
+	if (!data) {
+		return;
+	}
+	const uint32_t first = (uint32_t)Thread::get_caller_id(); // A thread gets the same slot each time, in its own cache.
+	for (uint32_t i = 0; i < READ_SLOT_COUNT && !slot; i++) {
+		std::atomic<const Data *> &candidate = read_slots[(first + i) % READ_SLOT_COUNT].data;
+		const Data *expected = nullptr;
+		if (candidate.compare_exchange_strong(expected, data)) {
+			slot = &candidate;
+		}
+	}
+	if (!slot) {
+		slotless = true;
+		slotless_readers.fetch_add(1);
+	}
+	// It may have been replaced and freed before it was entered: enter the newest until it stays. All of it in one order
+	// (seq_cst) with the exchange in _rebuild() and the look into the slots in _is_read().
+	for (const Data *newest = server->data.load(); newest != data; newest = server->data.load()) {
+		data = newest;
+		if (slot) {
+			slot->store(data);
+		}
+	}
+}
+
+void LocalizationServer::ReadingBase::_release() {
+	if (slot) {
+		slot->store(nullptr, std::memory_order_release);
+	} else {
+		slotless_readers.fetch_sub(1);
+	}
+	// Replaced meanwhile: this may have been its last reader. Not through call_deferred(): a loading thread has its own queue.
+	if (server->data.load(std::memory_order_acquire) != data && MessageQueue::get_main_singleton()) {
+		MessageQueue::get_main_singleton()->push_callable(callable_mp(const_cast<LocalizationServer *>(server), &LocalizationServer::_free_retired));
+	}
+}
+
+bool LocalizationServer::_is_read(const Data *p_data) {
+	if (slotless_readers.load() > 0) {
+		return true;
+	}
+	for (const ReadSlot &slot : read_slots) {
+		if (slot.data.load() == p_data) {
+			return true;
+		}
+	}
+	return false;
 }
 
 void LocalizationServer::_add_layer(const Ref<LocalizationCatalog> &p_catalog, int p_priority) {
@@ -181,14 +235,29 @@ void LocalizationServer::_catalogs_changed() {
 }
 
 void LocalizationServer::_free_retired() {
+	// What a thread still reads stays: its last reader calls this again.
+	LocalVector<Data *> read_data;
 	for (Data *retired : retired_data) {
-		memdelete(retired);
+		if (_is_read(retired)) {
+			read_data.push_back(retired);
+		} else {
+			memdelete(retired);
+		}
 	}
+	LocalVector<KeyTable *> read_keys;
 	for (KeyTable *retired : retired_keys) {
-		memdelete(retired);
+		bool is_used = false;
+		for (const Data *kept : read_data) {
+			is_used = is_used || kept->keys == retired;
+		}
+		if (is_used) {
+			read_keys.push_back(retired);
+		} else {
+			memdelete(retired);
+		}
 	}
-	retired_data.clear();
-	retired_keys.clear();
+	retired_data = read_data;
+	retired_keys = read_keys;
 	free_queued = false;
 }
 
@@ -350,9 +419,9 @@ void LocalizationServer::_rebuild(bool p_keys, const LocalVector<uint8_t> *p_dir
 	}
 	_resolve(new_data, p_dirty ? previous_data : nullptr, p_dirty);
 
-	Data *old_data = data.exchange(new_data, std::memory_order_acq_rel);
+	Data *old_data = data.exchange(new_data);
 	if (old_data) {
-		// Readers on other threads may still hold the old data: free it on the next idle frame.
+		// Readers on other threads may still hold the old data: free it on the next idle frame, or after the last of them.
 		retired_data.push_back(old_data);
 	}
 	if (!retired_data.is_empty() && !free_queued && MessageQueue::get_singleton()) {
@@ -542,11 +611,13 @@ void LocalizationServer::_reload_project_catalogs() {
 }
 
 PackedStringArray LocalizationServer::get_available_locales() const {
-	return _get_data()->keys->locales;
+	const Reading<Data> reading(this);
+	return reading->keys->locales;
 }
 
 PackedStringArray LocalizationServer::get_available_locales_for(const StringName &p_channel) const {
-	const KeyTable *table = _get_data()->keys;
+	const Reading<Data> reading(this);
+	const KeyTable *table = reading->keys;
 	const int64_t channel_index = table->channels.find(p_channel);
 	return channel_index < 0 ? PackedStringArray() : table->channel_locales[channel_index];
 }
@@ -566,7 +637,8 @@ PackedStringArray LocalizationServer::get_all_available_locales(const StringName
 }
 
 int LocalizationServer::get_key_count() const {
-	return _get_data()->keys->keys.size();
+	const Reading<Data> reading(this);
+	return reading->keys->keys.size();
 }
 
 void LocalizationServer::_bind_methods() {
@@ -592,7 +664,13 @@ LocalizationServer::LocalizationServer() {
 
 LocalizationServer::~LocalizationServer() {
 	live_servers.erase(this);
-	_free_retired();
+	// All of it: no thread may read any more.
+	for (Data *retired : retired_data) {
+		memdelete(retired);
+	}
+	for (KeyTable *retired : retired_keys) {
+		memdelete(retired);
+	}
 	Data *current = data.exchange(nullptr);
 	if (current) {
 		memdelete(current);

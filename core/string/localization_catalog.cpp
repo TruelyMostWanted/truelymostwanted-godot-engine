@@ -384,21 +384,31 @@ const LocalizationCatalog::LocaleColumn *LocalizationCatalog::get_locale_column(
 	return _load_column(p_index) == OK ? columns[p_index] : nullptr;
 }
 
-bool LocalizationCatalog::read_cell(int p_column, uint32_t p_row, String &r_text, Vector<String> *r_forms) const {
-	if (p_column < 0 || p_column >= (int)columns.size() || _load_column(p_column) != OK) {
+bool LocalizationCatalog::_copy_cell(int p_column, uint32_t p_row, String &r_text, Vector<String> *r_forms) const {
+	if (p_column < 0 || p_column >= (int)columns.size()) {
 		return false;
 	}
-	MutexLock lock(load_mutex);
-	const LocaleColumn *column = columns[p_column];
-	if (!column->loaded || p_row >= column->cells.size() || column->cells.get_length(p_row) == 0) {
-		return false; // Unloaded by the main thread in between: treated as missing.
+	while (_load_column(p_column) == OK) {
+		MutexLock lock(load_mutex);
+		const LocaleColumn *column = columns[p_column];
+		if (!column->loaded) {
+			continue; // The main thread unloaded it in between.
+		}
+		if (p_row >= column->cells.size()) {
+			return false;
+		}
+		r_text = column->cells.get(p_row);
+		if (r_forms) {
+			const Vector<String> *forms = column->plural_forms.getptr(p_row);
+			*r_forms = forms ? *forms : Vector<String>();
+		}
+		return true;
 	}
-	r_text = column->cells.get(p_row);
-	if (r_forms) {
-		const Vector<String> *forms = column->plural_forms.getptr(p_row);
-		*r_forms = forms ? *forms : Vector<String>();
-	}
-	return true;
+	return false;
+}
+
+bool LocalizationCatalog::read_cell(int p_column, uint32_t p_row, String &r_text, Vector<String> *r_forms) const {
+	return _copy_cell(p_column, p_row, r_text, r_forms) && !r_text.is_empty();
 }
 
 void LocalizationCatalog::set_channel(const StringName &p_channel) {
@@ -1853,8 +1863,11 @@ void TextLocalizationCatalog::set_text(const StringName &p_key, const String &p_
 
 String TextLocalizationCatalog::get_text(const StringName &p_key, const String &p_locale, const StringName &p_context) const {
 	const int row = find_key(p_key, p_context);
-	const LocaleColumn *column = row < 0 ? nullptr : _get_column(p_locale);
-	return column ? column->cells.get(row) : String();
+	String text;
+	if (row >= 0) {
+		_copy_cell(find_locale(p_locale), row, text);
+	}
+	return text;
 }
 
 void TextLocalizationCatalog::set_plural_texts(const StringName &p_key, const String &p_locale, const PackedStringArray &p_texts, const StringName &p_context) {
@@ -1865,29 +1878,22 @@ void TextLocalizationCatalog::set_plural_texts(const StringName &p_key, const St
 
 PackedStringArray TextLocalizationCatalog::get_plural_texts(const StringName &p_key, const String &p_locale, const StringName &p_context) const {
 	const int row = find_key(p_key, p_context);
-	const LocaleColumn *column = row < 0 ? nullptr : _get_column(p_locale);
-	if (!column) {
-		return PackedStringArray();
+	String text;
+	Vector<String> forms;
+	if (row >= 0) {
+		_copy_cell(find_locale(p_locale), row, text, &forms);
 	}
-	const Vector<String> *forms = column->plural_forms.getptr(row);
-	if (forms) {
-		return *forms;
-	}
-	return column->cells.get_length(row) > 0 ? PackedStringArray({ column->cells.get(row) }) : PackedStringArray();
+	return forms.is_empty() && !text.is_empty() ? PackedStringArray({ text }) : forms;
 }
 
 String TextLocalizationCatalog::get_plural_text(const StringName &p_key, const String &p_locale, int p_n, const StringName &p_context) const {
 	const int row = find_key(p_key, p_context);
-	const LocaleColumn *column = row < 0 ? nullptr : _get_column(p_locale);
-	if (!column) {
-		return String();
+	String text;
+	Vector<String> forms;
+	if (row >= 0) {
+		_copy_cell(find_locale(p_locale), row, text, &forms);
 	}
-	const Vector<String> *forms = column->plural_forms.getptr(row);
-	if (!forms) {
-		return column->cells.get(row);
-	}
-	const int form = get_plural_form(p_locale, p_n);
-	return (*forms)[CLAMP(form, 0, (int)forms->size() - 1)];
+	return forms.is_empty() ? text : forms[CLAMP(get_plural_form(p_locale, p_n), 0, (int)forms.size() - 1)];
 }
 
 void TextLocalizationCatalog::set_plural_key(const StringName &p_key, const String &p_plural_key, const StringName &p_context) {
@@ -2053,8 +2059,11 @@ void ResourceLocalizationCatalog::set_localized_path(const StringName &p_key, co
 
 String ResourceLocalizationCatalog::get_localized_path(const StringName &p_key, const String &p_locale) const {
 	const int row = find_key(p_key);
-	const LocaleColumn *column = row < 0 ? nullptr : _get_column(p_locale);
-	return column ? column->cells.get(row) : String();
+	String text;
+	if (row >= 0) {
+		_copy_cell(find_locale(p_locale), row, text);
+	}
+	return text;
 }
 
 void ResourceLocalizationCatalog::set_expected_type(const StringName &p_key, const StringName &p_type) {

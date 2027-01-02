@@ -39,6 +39,7 @@ TEST_FORCE_LINK(test_text_localization_server)
 #include "core/io/resource_loader.h"
 #include "core/object/message_queue.h"
 #include "core/os/os.h"
+#include "core/os/thread.h"
 #include "core/string/localization_catalog.h"
 #include "core/string/text_insertion_server.h"
 #include "core/string/text_localization_server.h"
@@ -387,6 +388,59 @@ TEST_CASE("[TextLocalizationServer] Signals") {
 	SIGNAL_UNWATCH(server, SNAME("catalogs_changed"));
 	SIGNAL_UNWATCH(server, SNAME("locale_loaded"));
 }
+
+#ifdef THREADS_ENABLED
+struct ThreadedReads {
+	PackedStringArray missing; // Keys of other tests keep their rows.
+	SafeFlag stop;
+	SafeNumeric<uint32_t> reads;
+	SafeNumeric<uint32_t> wrong;
+};
+
+static void read_texts(void *p_userdata) {
+	ThreadedReads *state = static_cast<ThreadedReads *>(p_userdata);
+	const TextLocalizationServer *server = TextLocalizationServer::get_singleton();
+	while (!state->stop.is_set()) {
+		if (server->translate("READ_7") != "READ_7 en" || server->translate_for_locale("fr", "READ_7") != "READ_7 fr" || server->get_missing_keys("fr") != state->missing) {
+			state->wrong.increment();
+		}
+		state->reads.increment();
+	}
+}
+
+TEST_CASE("[TextLocalizationServer] A thread reads while catalogs are added and removed") {
+	ServerState state;
+	TextLocalizationServer *server = state.server;
+	state.translation_server->set_locale("en");
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	for (int i = 0; i < 500; i++) {
+		const String key = vformat("READ_%d", i);
+		catalog->set_text(key, "en", key + " en");
+		catalog->set_text(key, "fr", key + " fr");
+	}
+	const String path = TestUtils::get_temp_path("localization_threads.lcat");
+	REQUIRE(catalog->save_to_file(path) == OK);
+	REQUIRE(catalog->load_from_file(path) == OK); // French is not in use: each rebuild unloads it.
+	server->add_catalog(catalog);
+
+	ThreadedReads reads;
+	reads.missing = server->get_missing_keys("fr");
+	CHECK_FALSE(reads.missing.has("READ_7"));
+	Thread thread;
+	thread.start(&read_texts, &reads);
+	Ref<TextLocalizationCatalog> other;
+	other.instantiate();
+	for (int i = 0; i < 300 || reads.reads.get() < 20; i++) {
+		server->add_catalog(other);
+		MessageQueue::get_singleton()->flush(); // Crashed the reader: this freed what it was reading.
+	}
+	reads.stop.set();
+	thread.wait_to_finish();
+	CHECK(reads.wrong.get() == 0);
+	DirAccess::remove_absolute(path);
+}
+#endif // THREADS_ENABLED
 
 TEST_CASE("[TextLocalizationServer] Catalog manifests, mods and on-demand locales") {
 	ServerState state;

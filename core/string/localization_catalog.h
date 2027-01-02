@@ -120,6 +120,8 @@ protected:
 	// Column of `p_locale`, added if missing.
 	LocaleColumn *_get_or_add_column(const String &p_locale);
 	Error _load_all_columns() const;
+	// Copies a cell and its plural forms, also empty ones, on any thread. False: no such cell, or it can't be read.
+	bool _copy_cell(int p_column, uint32_t p_row, String &r_text, Vector<String> *r_forms = nullptr) const;
 	void _set_cell(LocaleColumn *p_column, uint32_t p_row, const String &p_value);
 	// Form 0 also goes into the cell; one form or none removes the plural entry.
 	void _set_plural_forms(LocaleColumn *p_column, uint32_t p_row, const PackedStringArray &p_forms);
@@ -147,8 +149,8 @@ public:
 	const StringColumn &get_id_cells() const { return ids; }
 	int find_locale(const String &p_locale) const;
 	const LocaleColumn *get_locale_column(int p_index) const;
-	// Copies a non-empty cell (and its plural forms) of any column, loading it if needed. Read under the load lock,
-	// so it is safe on any thread while the main thread unloads columns (#357).
+	// Copies a non-empty cell (and its plural forms) of any column, loading it if needed. Read under the load lock, and
+	// again if the main thread unloaded the column in between, so it is right on any thread (#357).
 	bool read_cell(int p_column, uint32_t p_row, String &r_text, Vector<String> *r_forms = nullptr) const;
 	// The locale channel the key of `p_row` follows (TranslationServer.get_locale_for()).
 	virtual StringName get_row_channel(int p_row) const { return channel; }
