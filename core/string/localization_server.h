@@ -165,7 +165,6 @@ protected:
 	// A catalog of the subclass added by load_project_catalogs() before the manifests.
 	virtual Ref<LocalizationCatalog> _get_project_catalog() { return Ref<LocalizationCatalog>(); }
 
-	// For the main thread only: no other thread frees data. Every reader that can run on another thread uses Reading.
 	_FORCE_INLINE_ const Data *_get_data() const { return data.load(std::memory_order_acquire); }
 
 	// Builds and publishes new data; `p_keys` also rebuilds the key table, `p_dirty` limits it to some channels.
@@ -175,7 +174,8 @@ protected:
 	int _read_row(const KeyTable *p_keys, const PackedStringArray &p_chain, uint32_t p_row, String &r_text, Vector<String> *r_forms = nullptr, String *r_locale = nullptr) const;
 
 	// The current data, not freed while this lives. Takes no lock: another thread enters the data in a slot, and the last
-	// reader of replaced data has it freed. The main thread needs no slot.
+	// reader of replaced data has it freed. The main thread needs no slot,
+	// it alone frees data, so _get_data() without a Reading is only for it.
 	class ReadingBase {
 		const LocalizationServer *server;
 		std::atomic<const Data *> *slot = nullptr;
