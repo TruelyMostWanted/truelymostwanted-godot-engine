@@ -319,7 +319,7 @@
 			If [code]true[/code], scripts created in FileSystem dock will be automatically edited.
 		</member>
 		<member name="docks/filesystem/other_file_extensions" type="String" setter="" getter="">
-			A comma separated list of unsupported file extensions to show in the FileSystem dock, e.g. [code]"ico,icns"[/code].
+			A comma separated list of unsupported file extensions to show in the FileSystem dock, e.g. [code]"ico,icns,bson"[/code]. These files are part of an exported project when it exports all resources.
 		</member>
 		<member name="docks/filesystem/textfile_extensions" type="String" setter="" getter="">
 			A comma separated list of file extensions to consider as editable text files in the FileSystem dock (by double-clicking on the files), e.g. [code]"txt,md,cfg,ini,log,json,yml,yaml,toml,ron,xml"[/code].

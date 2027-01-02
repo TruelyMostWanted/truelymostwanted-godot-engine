@@ -94,6 +94,9 @@ public:
 		bool keep_dates = false;
 		// Null: plain data, as in every format but RON.
 		ValueForms *forms = nullptr;
+		// Loading from a format where a Dictionary can stand for something else (BSON): called with each Dictionary that goes into a
+		// typed variable. It may change the fields, or return why they do not fit. With it a skipped field `$...` is a warning.
+		String (*open_record)(Dictionary &r_fields) = nullptr;
 	};
 
 	// C++ only hooks for variables that hold a Node. Scene code sets them in register_scene_types() and clears them in
@@ -182,8 +185,9 @@ private:
 	void _init_context(Context &r_context, const Ref<DataMapperOptions> &p_options) const;
 	void _finish(Context &p_context, const Variant &p_value, DataResult *r_result) const;
 	Ref<DataResult> _run_to_values(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool *r_needs_copy = nullptr, bool p_keep_bytes = false, bool p_keep_dates = false, ValueForms *p_forms = nullptr) const;
-	Ref<DataResult> _run_from_values(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options, ValueForms *p_forms = nullptr) const;
-	Ref<DataResult> _run_from_values_into(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_options, ValueForms *p_forms = nullptr) const;
+	Ref<DataResult> _run_from_values(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options, ValueForms *p_forms = nullptr, String (*p_open_record)(Dictionary &) = nullptr) const;
+	Ref<DataResult> _run_from_values_into(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_options, ValueForms *p_forms = nullptr, String (*p_open_record)(Dictionary &) = nullptr) const;
+	bool _open_record(Dictionary &r_fields, Context &p_context, const String &p_path) const;
 	bool _resolve_type(const Variant &p_type, TypeSpec &r_spec, Context &p_context) const;
 	Variant _result_or_print(const Ref<DataResult> &p_result) const;
 
@@ -229,6 +233,9 @@ public:
 	// C++ only: `try_from_values()` and `try_from_values_into()` with `Settings::forms`.
 	Ref<DataResult> try_from_forms(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options, ValueForms &r_forms) const;
 	Ref<DataResult> try_from_forms_into(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_options, ValueForms &r_forms) const;
+	// C++ only, for a load: `try_from_values()` and `try_from_values_into()` with `Settings::open_record`.
+	Ref<DataResult> from_values_for_load(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options, String (*p_open_record)(Dictionary &)) const;
+	Ref<DataResult> from_values_for_load_into(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_options, String (*p_open_record)(Dictionary &)) const;
 	// C++ only, for DataLayout (#919): a new object of the type with its default values. A converter of the class is not called:
 	// it reads the values of a file, and here are none.
 	Ref<DataResult> try_make_object(const Variant &p_type) const;

@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="BSONDeserializer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Loads BSON, the format of MongoDB, into objects, lists and records.
+	</brief_description>
+	<description>
+		Loads what [BSONSerializer] saves, and the [code].bson[/code] files of [code]mongodump[/code]. All calls are static.
+		[b]One record or a list:[/b] The type you pass decides, never the number of records in the file.
+		- No type or [code]{}[/code]: one record as a [Dictionary].
+		- A script or the name of a class: one object.
+		- [code][][/code] or a typed [Array]: a list with one entry per record, also when there is only one. 0 bytes are an empty list, with a warning.
+		- The [code]_into[/code] calls fill a list, a [Dictionary] or an object you already have. Any list takes all records.
+		When you ask for one record and the file has none or more than one, it is an error.
+		[b]Plain values:[/b] A list such as [code][5, 7][/code] is saved as records with the one field [code]value[/code]. [code][][/code] gives the values back when every record is like that. A record whose [code]value[/code] is a plain [Dictionary] keeps all records as they are, so that saving again gives the same file. A typed [Array] of simple values gives the values back, [code]Array[Dictionary][/code] always gives the records.
+		[b]Types of MongoDB:[/b] A type that Godot does not have is loaded as a [Dictionary] with a fixed key, for example [code]{"$oid": "65a1f0c2e4b0a1b2c3d4e5f6"}[/code] for an [code]ObjectId[/code]. Saved again it is the same type. It fits only into a [Dictionary] or a variable without a type, every other type is an error that names the variable. A real record that has such a key as a field is loaded as [code]{"$document": {...}}[/code], and fills an object like any other record.
+		[b]Your own class:[/b] A field finds its variable in any name case: [code]playerName[/code] and [code]player_name[/code] are the same. A field without a variable is skipped; only [method DataResult.get_warnings] of the [code]try_[/code] calls tells it. A variable without a field keeps its value.
+		[b]Errors:[/b] The target stays as it was. The message names the record and the field, for broken bytes also the byte. [method DataResult.get_error_line] is the number of the record, the first is 1.
+		- [constant @GlobalScope.ERR_FILE_NOT_FOUND]: the file does not exist.
+		- [constant @GlobalScope.ERR_FILE_CORRUPT]: the bytes are no BSON, or the file breaks off.
+		- [constant @GlobalScope.ERR_INVALID_DATA]: a value does not fit its variable, or the number of records does not fit the type.
+		A call without [code]try_[/code] prints errors, and one warning when 0 bytes are loaded as a list or a field stands twice in a record. The last one counts then.
+		[b]Threads:[/b] [method request_deserialize_from_file_into] can only be called on the main thread. On the web it works in small steps.
+		[codeblocks]
+		[gdscript]
+		var players = BSONDeserializer.deserialize_from_file("user://players.bson", [])
+		for player in players:
+			print(player["name"])
+		[/gdscript]
+		[csharp]
+		var players = new Godot.Collections.Array&lt;Godot.Collections.Dictionary&gt;();
+		BsonDeserializer.DeserializeFromFileInto(path: "user://players.bson", target: players);
+		foreach (var player in players)
+		{
+			GD.Print(player["name"]);
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="deserialize" qualifiers="static">
+			<return type="Variant" />
+			<param index="0" name="bytes" type="PackedByteArray" />
+			<param index="1" name="type" type="Variant" default="null" />
+			<param index="2" name="options" type="BSONOptions" default="null" />
+			<description>
+				Returns the records in [param bytes] as [param type]. On invalid input: prints the error and returns [code]null[/code].
+			</description>
+		</method>
+		<method name="deserialize_from_file" qualifiers="static">
+			<return type="Variant" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="type" type="Variant" default="null" />
+			<param index="2" name="options" type="BSONOptions" default="null" />
+			<description>
+				Like [method deserialize], from a file. On invalid input: prints the error and returns [code]null[/code].
+			</description>
+		</method>
+		<method name="deserialize_from_file_into" qualifiers="static">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="BSONOptions" default="null" />
+			<description>
+				Fills [param target] from a file: a list, a [Dictionary] or an object. What was in a list or [Dictionary] before is replaced. Returns [constant @GlobalScope.OK]. On invalid input: prints and returns the error, [param target] stays as it was.
+			</description>
+		</method>
+		<method name="deserialize_into" qualifiers="static">
+			<return type="int" enum="Error" />
+			<param index="0" name="bytes" type="PackedByteArray" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="BSONOptions" default="null" />
+			<description>
+				Like [method deserialize_from_file_into], from bytes. On invalid input: prints and returns the error, [param target] stays as it was.
+			</description>
+		</method>
+		<method name="request_deserialize_from_file_into" qualifiers="static">
+			<return type="LoadRequest" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="BSONOptions" default="null" />
+			<description>
+				Like [method deserialize_from_file_into], in the background. Returns the running [LoadRequest] with progress and [method LoadRequest.cancel]. The file is read on a worker thread and the objects are built on the main thread, see [member BSONOptions.build_on_worker]. The target is filled in the last step: after an error or [method LoadRequest.cancel] it is as it was. On invalid input the request fails, and [method LoadRequest.get_result] has the reason.
+			</description>
+		</method>
+		<method name="try_deserialize" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="bytes" type="PackedByteArray" />
+			<param index="1" name="type" type="Variant" default="null" />
+			<param index="2" name="options" type="BSONOptions" default="null" />
+			<description>
+				Like [method deserialize], returns a [DataResult] with the value, and the warnings. On invalid input: prints nothing, the result has the error.
+			</description>
+		</method>
+		<method name="try_deserialize_from_file" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="type" type="Variant" default="null" />
+			<param index="2" name="options" type="BSONOptions" default="null" />
+			<description>
+				Like [method deserialize_from_file], returns a [DataResult] with the value, and the warnings. On invalid input: prints nothing, the result has the error.
+			</description>
+		</method>
+		<method name="try_deserialize_from_file_into" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="BSONOptions" default="null" />
+			<description>
+				Like [method deserialize_from_file_into], returns a [DataResult]. On invalid input: prints nothing, the result has the error.
+			</description>
+		</method>
+		<method name="try_deserialize_into" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="bytes" type="PackedByteArray" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="BSONOptions" default="null" />
+			<description>
+				Like [method deserialize_into], returns a [DataResult]. On invalid input: prints nothing, the result has the error.
+			</description>
+		</method>
+	</methods>
+</class>

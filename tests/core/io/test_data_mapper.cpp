@@ -801,6 +801,9 @@ TEST_CASE("[DataMapper] A format may keep bytes and dates as they are, each on i
 		settings.keep_dates = keep_dates;
 		CHECK(mapper->value_to_plain(source["list"], PropertyInfo(), settings, "list", nullptr) == values["list"]);
 	}
+	for (const Variant &value : { Variant(bytes), date }) { // From a format with types of its own they are no text.
+		CHECK(mapper->from_values_for_load(value, int(Variant::STRING), Ref<DataMapperOptions>(), [](Dictionary &) { return String(); })->get_error() == ERR_INVALID_DATA);
+	}
 }
 
 TEST_CASE("[DataMapper] A wrong text of a TimeSpan or DateTime is an error in the DataResult, not in the console") {

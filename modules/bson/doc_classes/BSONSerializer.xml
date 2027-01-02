@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="BSONSerializer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Saves objects, lists and records as BSON, the format of MongoDB.
+	</brief_description>
+	<description>
+		[url=https://bsonspec.org/]BSON[/url] holds records as bytes. It keeps whole numbers, decimal numbers, dates and raw bytes apart: a [DateTime] stays a date, exact to the millisecond, and a [PackedByteArray] stays bytes. [BSONDeserializer] loads it again.
+		All calls are static. The value can be:
+		- An object or a [Dictionary]: one record, also a [Dictionary] full of items.
+		- A list of objects or records: one record per entry. An empty list gives 0 bytes.
+		- A list of plain values, such as numbers: one record per entry, with the value in the field [code]value[/code]. [code]null[/code], a [Vector2], a [Color] and a list inside the list are plain values too.
+		A plain value alone is an error, as is a list that mixes records with plain values or [code]null[/code].
+		[b]Types of MongoDB:[/b] A type that Godot does not have is a [Dictionary] with a fixed key, for example [code]{"$oid": "65a1f0c2e4b0a1b2c3d4e5f6"}[/code] for an [code]ObjectId[/code]. It is a plain value, not a record. With wrong content it is an error. A real record that has such a key as a field stands in [code]{"$document": {...}}[/code].
+		[b]Errors:[/b] An error names the record and the field. [method DataResult.get_error_line] is the number of the record, the first is 1. A text with the character NUL and more than 512 levels are errors. The old file stays as it was.
+		[b]Threads:[/b] Call it from any thread, as long as nobody changes the value. [method request_serialize_to_file] can only be called on the main thread. On the web it works in small steps.
+		[codeblocks]
+		[gdscript]
+		var player := { "name": "Ada", "gold": 50, "saved_at": DateTime.now() }
+		BSONSerializer.serialize_to_file("user://player.bson", player)
+		[/gdscript]
+		[csharp]
+		var player = new Godot.Collections.Dictionary { ["name"] = "Ada", ["gold"] = 50 };
+		BsonSerializer.SerializeToFile(path: "user://player.bson", value: player);
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="request_serialize_to_file" qualifiers="static">
+			<return type="LoadRequest" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="value" type="Variant" />
+			<param index="2" name="options" type="BSONOptions" default="null" />
+			<description>
+				Like [method serialize_to_file], in the background. Returns the running [LoadRequest]; its progress counts the written records. The values and the options are copied inside the call: later changes are not in the file. A second request for the same file waits for the first one.
+				The old file is replaced in the last step. After [method LoadRequest.cancel] or an error it is as it was. On invalid input the request fails, and [method LoadRequest.get_result] has the reason.
+			</description>
+		</method>
+		<method name="serialize" qualifiers="static">
+			<return type="PackedByteArray" />
+			<param index="0" name="value" type="Variant" />
+			<param index="1" name="options" type="BSONOptions" default="null" />
+			<description>
+				Returns [param value] as bytes. On invalid input: prints an error and returns an empty array. An empty list gives an empty array too: [method try_serialize] tells the two apart.
+			</description>
+		</method>
+		<method name="serialize_to_file" qualifiers="static">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="value" type="Variant" />
+			<param index="2" name="options" type="BSONOptions" default="null" />
+			<description>
+				Writes [param value] to [param path]. It is written as [code]&lt;path&gt;.tmp[/code] first and put in place at the end. Returns [constant @GlobalScope.OK]. On invalid input: prints and returns the error, the old file stays. [constant @GlobalScope.ERR_INVALID_DATA] for a value that does not fit, [constant @GlobalScope.ERR_FILE_CANT_WRITE] for a path that cannot be written, such as [code]res://[/code] in an exported game, [constant @GlobalScope.ERR_BUSY] while a request of [method request_serialize_to_file] writes the same file.
+			</description>
+		</method>
+		<method name="try_serialize" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="value" type="Variant" />
+			<param index="1" name="options" type="BSONOptions" default="null" />
+			<description>
+				Like [method serialize], returns a [DataResult] with the bytes, and the warnings. On invalid input: prints nothing, the result has the error.
+			</description>
+		</method>
+		<method name="try_serialize_to_file" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="value" type="Variant" />
+			<param index="2" name="options" type="BSONOptions" default="null" />
+			<description>
+				Like [method serialize_to_file], returns a [DataResult]. On invalid input: prints nothing, the result has the error.
+			</description>
+		</method>
+	</methods>
+</class>
