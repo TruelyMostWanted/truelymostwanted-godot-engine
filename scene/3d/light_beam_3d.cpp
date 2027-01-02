@@ -305,7 +305,6 @@ void fragment() {
 		vec3 pattern_place = vec3(0.0);
 		vec3 pattern_move = vec3(0.0);
 		int reads = 0;
-		float read_size = 0.0; // How far two of them lie apart, in meters.
 		float pattern_size = 0.0;
 		float pixel_size = 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y); // At a distance of 1 m.
 		if (use_pattern) {
@@ -314,15 +313,11 @@ void fragment() {
 			vec3 first = lamp_place + lamp_move * inside.x;
 			vec3 last = lamp_place + lamp_move * inside.y;
 			float way = distance(first.xy / max(first.z, 0.0001), last.xy / max(last.z, 0.0001)); // 1 is the whole pattern.
-			float full_reads = max(PATTERN_READS, MIN_PATTERN_READS / float(steps));
-			if (inside.x <= -camera_to_origin) {
-				full_reads *= INSIDE_PATTERN_READS;
-			}
+			float full_reads = max(PATTERN_READS, MIN_PATTERN_READS / float(steps)) * (inside.x <= -camera_to_origin ? INSIDE_PATTERN_READS : 1.0);
 			reads = int(ceil(clamp(way, 0.1, 1.0) * full_reads));
 			pattern_move = lamp_move * step_length / float(reads);
-			read_size = step_length * length(ray.xy) / float(reads);
 			pattern_size = float(textureSize(light_projector, 0).y);
-			// The same places in every pixel, so nothing can flicker between neighbors. The reads are close enough to hide them.
+			// The same places in every pixel, so nothing can flicker between neighbors.
 			pattern_place = first + pattern_move * 0.5;
 		}
 
@@ -360,9 +355,13 @@ void fragment() {
 
 			vec3 pattern = vec3(1.0);
 			if (use_pattern) {
-				// As blurred as a pixel is wide, or as half of the way to the next read. Needs a texture with mipmaps.
+				// As blurred as a pixel is wide, or as the whole way to the next read: then no single read leaves an edge.
+				// The way also counts where the view runs along the beam. Needs a texture with mipmaps.
 				float pixel = pixel_size * (is_orthogonal ? 1.0 : at + camera_to_origin);
-				float lod = log2(max(pattern_size * max(pixel, 0.5 * read_size) / (2.0 * place.z), 1.0));
+				float width = 2.0 * place.z;
+				vec2 middle = (pattern_place.xy + pattern_move.xy * 0.5 * float(reads)) / width;
+				float gap = length(pattern_move.xy - middle * pattern_move.z);
+				float lod = log2(max(pattern_size * max(pixel, gap) / width, 1.0));
 				vec3 light = vec3(0.0);
 				for (int j = 0; j < reads; j++) {
 					vec4 texel = textureLod(light_projector, pattern_place.xy / max(pattern_place.z, 0.0001) + 0.5, lod);
