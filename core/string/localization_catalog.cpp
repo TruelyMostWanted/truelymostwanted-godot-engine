@@ -405,7 +405,16 @@ bool LocalizationCatalog::_copy_cell(int p_column, uint32_t p_row, String &r_tex
 }
 
 bool LocalizationCatalog::read_cell(int p_column, uint32_t p_row, String &r_text, Vector<String> *r_forms) const {
-	return _copy_cell(p_column, p_row, r_text, r_forms) && !r_text.is_empty();
+	String text;
+	Vector<String> forms;
+	if (!_copy_cell(p_column, p_row, text, r_forms ? &forms : nullptr) || text.is_empty()) {
+		return false; // The caller keeps what an earlier cell gave.
+	}
+	r_text = text;
+	if (r_forms) {
+		*r_forms = forms;
+	}
+	return true;
 }
 
 void LocalizationCatalog::set_channel(const StringName &p_channel) {
