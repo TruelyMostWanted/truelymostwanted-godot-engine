@@ -45,6 +45,7 @@ TEST_FORCE_LINK(test_text_localization_server)
 #include "core/string/text_localization_server.h"
 #include "core/string/translation_domain.h"
 #include "core/string/translation_server.h"
+#include "core/templates/hash_set.h"
 #include "scene/gui/label.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
@@ -335,6 +336,182 @@ TEST_CASE("[TextLocalizationServer] Key ids, plurals and arguments") {
 	Dictionary key;
 	key["k"] = "HELLO";
 	CHECK(TextInsertionServer::get_singleton()->insert("{k:t}!", key) == "Servus!");
+}
+
+// More keys than the first search table holds, each with and without a context.
+static Ref<TextLocalizationCatalog> make_numbered_catalog(const String &p_prefix, int p_count) {
+	Ref<TextLocalizationCatalog> catalog;
+	catalog.instantiate();
+	for (int i = 0; i < p_count; i++) {
+		const String key = p_prefix + itos(i);
+		catalog->set_text(key, "de", key + " text");
+		catalog->set_text(key, "de", key + " menu", "menu");
+	}
+	return catalog;
+}
+
+TEST_CASE("[TextLocalizationServer] Many keys keep their ids when catalogs are added and removed") {
+	ServerState state;
+	TextLocalizationServer *server = state.server;
+	state.translation_server->set_locale("de");
+	constexpr int COUNT = 300;
+	Ref<TextLocalizationCatalog> first = make_numbered_catalog("MANY_A_", COUNT);
+	Ref<TextLocalizationCatalog> second = make_numbered_catalog("MANY_B_", COUNT);
+	server->add_catalog(first);
+	const int key_count = server->get_key_count();
+
+	PackedInt32Array ids;
+	HashSet<int> different_ids;
+	for (int i = 0; i < COUNT; i++) {
+		for (const char *context : { "", "menu" }) {
+			ids.push_back(server->get_key_id("MANY_A_" + itos(i), context));
+			different_ids.insert(ids[ids.size() - 1]);
+		}
+	}
+	CHECK_FALSE(different_ids.has(-1));
+	CHECK(different_ids.size() == 2 * COUNT); // The same key in two contexts is two keys.
+
+	// The ids and texts of the first catalog that are not as expected.
+	const auto count_wrong = [&](bool p_has_texts) {
+		int wrong = 0;
+		for (int i = 0; i < COUNT; i++) {
+			const String key = "MANY_A_" + itos(i);
+			wrong += server->get_key_id(key) != ids[i * 2];
+			wrong += server->get_key_id(key, "menu") != ids[i * 2 + 1];
+			wrong += server->translate_id(ids[i * 2]) != (p_has_texts ? key + " text" : key);
+			wrong += server->translate_id(ids[i * 2 + 1]) != (p_has_texts ? key + " menu" : key);
+		}
+		return wrong;
+	};
+	CHECK(count_wrong(true) == 0);
+	server->add_catalog(second, 10);
+	CHECK(server->get_key_count() == key_count + 2 * COUNT);
+	CHECK(count_wrong(true) == 0);
+	CHECK(server->translate("MANY_B_299", "menu") == "MANY_B_299 menu");
+	CHECK(server->get_key_id("MANY_B_300") == -1);
+	server->remove_catalog(first);
+	CHECK(count_wrong(false) == 0);
+	server->add_catalog(first, 20);
+	CHECK(server->get_key_count() == key_count + 2 * COUNT); // No key is added twice.
+	CHECK(count_wrong(true) == 0);
+}
+
+TEST_CASE("[TextLocalizationServer] Keys in none, one, several and all of the catalogs") {
+	ServerState state;
+	TextLocalizationServer *server = state.server;
+	state.translation_server->set_locale("de");
+	// KEY_<n> is in the catalogs whose bit is set in n: every combination of four catalogs.
+	constexpr int CATALOGS = 4;
+	const int priorities[CATALOGS] = { 0, 5, 5, 10 };
+	Ref<TextLocalizationCatalog> catalogs[CATALOGS];
+	for (int i = 0; i < CATALOGS; i++) {
+		catalogs[i].instantiate();
+		for (int key = 1; key < 1 << CATALOGS; key++) {
+			if (key & (1 << i)) {
+				catalogs[i]->set_text("KEY_" + itos(key), "de", "de " + itos(i));
+				if (i < 2) { // The two with the lower priority also have another locale.
+					catalogs[i]->set_text("KEY_" + itos(key), "fr", "fr " + itos(i));
+				}
+			}
+		}
+	}
+	// Catalogs 1 and 2 have the same priority: 2 is added later and wins.
+	for (const int i : { 3, 1, 2, 0 }) {
+		server->add_catalog(catalogs[i], priorities[i]);
+	}
+
+	// Compares every key with the highest catalog in `p_present` that has it.
+	const auto count_wrong = [&](int p_present) {
+		int wrong = 0;
+		for (int key = 1; key < 1 << CATALOGS; key++) {
+			const String name = "KEY_" + itos(key);
+			String text = name;
+			String french = name;
+			for (int i = 0; i < CATALOGS; i++) {
+				if (key & p_present & (1 << i)) {
+					text = "de " + itos(i);
+					if (i < 2) {
+						french = "fr " + itos(i);
+					}
+				}
+			}
+			wrong += server->translate(name) != text;
+			wrong += server->has_translation(name) != (text != name);
+			wrong += server->translate_for_locale("fr", name) != french;
+			wrong += server->get_missing_keys("fr").has(name) != (french == name);
+		}
+		return wrong;
+	};
+	CHECK(count_wrong(0b1111) == 0);
+	server->remove_catalog(catalogs[2]);
+	CHECK(count_wrong(0b1011) == 0);
+	server->remove_catalog(catalogs[3]);
+	CHECK(count_wrong(0b0011) == 0);
+	server->remove_catalog(catalogs[0]);
+	CHECK(count_wrong(0b0010) == 0);
+	server->add_catalog(catalogs[3], priorities[3]);
+	CHECK(count_wrong(0b1010) == 0);
+	server->clear_catalogs();
+	CHECK(count_wrong(0) == 0);
+}
+
+TEST_CASE("[TextLocalizationServer] Keys change between three channels and back to one") {
+	ServerState state;
+	TextLocalizationServer *server = state.server;
+	state.translation_server->set_locale("de");
+	// The keys 0 to 9 are in `interface`, 3 to 6 also in `subtitles`, 5 to 9 also in `credits`; the later one wins.
+	constexpr int CHANNELS = 3;
+	const StringName channels[CHANNELS] = { "interface", "subtitles", "credits" };
+	const int first_key[CHANNELS] = { 0, 3, 5 };
+	const int last_key[CHANNELS] = { 9, 6, 9 };
+	Ref<TextLocalizationCatalog> catalogs[CHANNELS];
+	for (int i = 0; i < CHANNELS; i++) {
+		catalogs[i].instantiate();
+		catalogs[i]->set_channel(channels[i]);
+		for (int key = first_key[i]; key <= last_key[i]; key++) {
+			for (const char *locale : { "de", "fr" }) {
+				catalogs[i]->set_text("CHANNEL_KEY_" + itos(key), locale, String(locale) + " " + String(channels[i]));
+			}
+		}
+	}
+
+	// Compares the text of every key in every channel, and the list of each channel, with the highest catalog in `p_present`.
+	const auto count_wrong = [&](int p_present) {
+		int wrong = 0;
+		for (int channel = 0; channel < CHANNELS; channel++) {
+			List<StringName> listed;
+			server->get_message_list(&listed, channels[channel]);
+			for (int key = 0; key < 10; key++) {
+				int winner = -1;
+				for (int i = 0; i < CHANNELS; i++) {
+					if ((p_present & (1 << i)) && key >= first_key[i] && key <= last_key[i]) {
+						winner = i;
+					}
+				}
+				const StringName name = "CHANNEL_KEY_" + itos(key);
+				const String text = winner == channel ? state.translation_server->get_locale_for(channels[channel]) + " " + String(channels[channel]) : String();
+				wrong += String(server->get_message(name, StringName(), channels[channel])) != text;
+				wrong += (listed.find(name) != nullptr) != (winner == channel);
+			}
+		}
+		return wrong;
+	};
+	server->add_catalog(catalogs[0]);
+	CHECK(count_wrong(0b001) == 0);
+	server->add_catalog(catalogs[1], 10);
+	CHECK(count_wrong(0b011) == 0);
+	server->add_catalog(catalogs[2], 20);
+	CHECK(count_wrong(0b111) == 0);
+	state.translation_server->set_locale_for("credits", "fr"); // Only its keys change.
+	CHECK(count_wrong(0b111) == 0);
+	server->remove_catalog(catalogs[1]);
+	CHECK(count_wrong(0b101) == 0);
+	server->remove_catalog(catalogs[2]);
+	CHECK(count_wrong(0b001) == 0); // One channel again.
+	state.translation_server->set_locale("fr");
+	CHECK(count_wrong(0b001) == 0);
+	server->add_catalog(catalogs[2], 20);
+	CHECK(count_wrong(0b101) == 0);
 }
 
 TEST_CASE("[TextLocalizationServer] Reverse lookup and missing keys") {

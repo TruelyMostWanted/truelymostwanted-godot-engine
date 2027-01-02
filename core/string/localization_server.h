@@ -34,7 +34,7 @@
 #include "core/object/object.h"
 #include "core/os/thread.h"
 #include "core/string/localization_catalog.h"
-#include "core/templates/hash_map.h"
+#include "core/templates/hashfuncs.h"
 #include "core/templates/local_vector.h"
 #include "core/variant/typed_array.h"
 
@@ -59,31 +59,69 @@ public:
 	struct Key {
 		StringName key;
 		StringName context;
-
-		bool operator==(const Key &p_other) const { return key == p_other.key && context == p_other.context; }
-	};
-
-	struct KeyHasher {
-		static _FORCE_INLINE_ uint32_t hash(const Key &p_key) { return hash_murmur3_one_32(p_key.key.hash(), p_key.context.hash()); }
 	};
 
 	// Rows of all catalogs. Rows are only appended, so a row (key id) stays valid for the lifetime of the server.
+	// Immutable once published with a Data: a change builds a new table, readers on other threads keep the old one.
 	struct KeyTable {
-		HashMap<Key, uint32_t, KeyHasher> index;
+		LocalVector<uint32_t> index; // Open addressing, at most half full: row + 1 per slot, 0 = empty.
 		LocalVector<Key> keys; // Row -> key.
 		LocalVector<Ref<LocalizationCatalog>> layers; // Lowest priority first.
-		LocalVector<int32_t> catalog_rows; // [layer * keys.size() + row] -> row in the layer's catalog, -1 = none.
+		// Where the keys are. A position counts the rows of all catalogs in one line, in layer order, so it names the
+		// layer and the row in its catalog. Only keys in several catalogs need more than their entry in `positions`.
+		static constexpr uint32_t SHARED = 1u << 31; // In `positions`: the rest is the start of a list in `shared_positions`.
+		static constexpr uint32_t LAST = 1u << 31; // In `shared_positions`: the last entry of a list.
+		static constexpr uint32_t NO_POSITION = SHARED - 1; // Beyond the rows of all layers.
+		LocalVector<uint32_t> positions; // Row -> position, or SHARED and a list.
+		LocalVector<uint32_t> shared_positions; // Lists of positions, the highest layer first.
+		LocalVector<uint32_t> layer_starts; // Layer -> its first position, and the end of the last layer.
 		LocalVector<StringName> channels; // The channels of the rows.
-		LocalVector<uint32_t> row_channels; // Row -> index in `channels`.
-		LocalVector<LocalVector<uint32_t>> channel_rows; // Index in `channels` -> its rows.
+		LocalVector<uint16_t> row_channels; // Row -> index in `channels`; empty while there is only one channel.
 		LocalVector<PackedStringArray> channel_locales; // Index in `channels` -> locales of the layers with its rows.
 		PackedStringArray locales; // Of all layers.
 
-		_FORCE_INLINE_ int32_t get_catalog_row(uint32_t p_layer, uint32_t p_row) const { return catalog_rows[p_layer * keys.size() + p_row]; }
-		int find(const StringName &p_key, const StringName &p_context) const {
-			const uint32_t *row = index.getptr(Key{ p_key, p_context });
-			return row ? int(*row) : -1;
+		// The row in the catalog of the layer, -1 = none.
+		_FORCE_INLINE_ int32_t get_catalog_row(uint32_t p_layer, uint32_t p_row) const {
+			const uint32_t start = layer_starts[p_layer];
+			const uint32_t count = layer_starts[p_layer + 1] - start;
+			const uint32_t position = positions[p_row];
+			if (!(position & SHARED)) {
+				return position - start < count ? int32_t(position - start) : -1; // A lower position wraps around.
+			}
+			for (uint32_t i = position & ~SHARED;; i++) {
+				const uint32_t catalog_row = (shared_positions[i] & ~LAST) - start;
+				if (catalog_row < count) {
+					return int32_t(catalog_row);
+				}
+				if (shared_positions[i] & LAST) {
+					return -1;
+				}
+			}
 		}
+		// The index in `channels` of the row.
+		_FORCE_INLINE_ uint32_t get_channel(uint32_t p_row) const { return row_channels.is_empty() ? 0 : row_channels[p_row]; }
+		// Index in `channels` -> its rows, for _resolve(): listed there and not kept. With `p_dirty`, only the marked channels.
+		LocalVector<LocalVector<uint32_t>> list_channel_rows(const LocalVector<uint8_t> *p_dirty) const;
+		// The last mixing step spreads keys that only differ in their number over the slots.
+		static _FORCE_INLINE_ uint32_t hash(const StringName &p_key, const StringName &p_context) { return hash_fmix32(hash_murmur3_one_32(p_key.hash(), p_context.hash())); }
+		int find(const StringName &p_key, const StringName &p_context) const {
+			if (index.is_empty()) {
+				return -1;
+			}
+			const uint32_t mask = index.size() - 1;
+			for (uint32_t slot = hash(p_key, p_context) & mask; index[slot] != 0; slot = (slot + 1) & mask) {
+				const Key &key = keys[index[slot] - 1];
+				if (key.key == p_key && key.context == p_context) {
+					return int(index[slot] - 1);
+				}
+			}
+			return -1;
+		}
+		// The row of the key, added at the end if missing. Only while the table is built.
+		uint32_t find_or_add(const Key &p_key);
+		void insert_into_index(uint32_t p_row);
+		// `p_rows`: the row of every position. `layer_starts` must be filled.
+		void set_positions(const LocalVector<uint32_t> &p_rows);
 	};
 
 	// A locale column of a layer. A channel lists them in lookup order: the chain position first, then the layers
