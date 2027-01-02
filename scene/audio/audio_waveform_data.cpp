@@ -227,6 +227,21 @@ void AudioWaveformData::_get_peak_range(float p_from, float p_to, uint32_t &r_be
 	r_end = uint32_t(MIN(end, int64_t(published)));
 }
 
+void AudioWaveformData::get_peak_range_values(float p_from, float p_to, int8_t &r_min, int8_t &r_max) const {
+	uint32_t begin = 0;
+	uint32_t end = 0;
+	_get_peak_range(p_from, p_to, begin, end);
+	int8_t min_value = begin < end ? 127 : 0;
+	int8_t max_value = -min_value;
+	for (uint32_t i = begin; i < end; i++) {
+		const int8_t *peak = &peaks[i * 4];
+		min_value = MIN(min_value, MIN(peak[0], peak[2]));
+		max_value = MAX(max_value, MAX(peak[1], peak[3]));
+	}
+	r_min = min_value;
+	r_max = max_value;
+}
+
 float AudioWaveformData::get_channel_min(int p_channel, float p_from, float p_to) const {
 	ERR_FAIL_COND_V(p_channel < -1 || p_channel > 1, 0.0);
 	uint32_t begin = 0;
@@ -312,6 +327,10 @@ Ref<AudioStream> AudioWaveformData::get_stream() const {
 
 int AudioWaveformData::get_frames_per_peak() const {
 	return frames_per_peak;
+}
+
+uint32_t AudioWaveformData::get_published_count() const {
+	return peaks_published.get();
 }
 
 void AudioWaveformData::_bind_methods() {
