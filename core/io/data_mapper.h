@@ -62,6 +62,10 @@ public:
 		// With `text`: the values go into a table that knows its types (Parquet). A value with parts and a Color are one text, bytes
 		// stay bytes, and get_shape() names the type of each column (a Variant::Type as int, null if it is not known).
 		bool table = false;
+		// Saving into a format with a type of its own for it: a PackedByteArray stays bytes instead of Base64 text, a DateTime stays
+		// a DateTime instead of ISO text. The key of a dictionary is always text. Not for `text`, where a list is one text.
+		bool keep_bytes = false;
+		bool keep_dates = false;
 	};
 
 	// C++ only hooks for variables that hold a Node. Scene code sets them in register_scene_types() and clears them in
@@ -145,7 +149,7 @@ private:
 
 	void _init_context(Context &r_context, const Ref<DataMapperOptions> &p_options) const;
 	void _finish(Context &p_context, const Variant &p_value, DataResult *r_result) const;
-	Ref<DataResult> _run_to_values(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool *r_needs_copy = nullptr) const;
+	Ref<DataResult> _run_to_values(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool *r_needs_copy = nullptr, bool p_keep_bytes = false, bool p_keep_dates = false) const;
 	Ref<DataResult> _run_from_values(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options) const;
 	Ref<DataResult> _run_from_values_into(const Variant &p_values, const Variant &p_target, const Ref<DataMapperOptions> &p_options) const;
 	bool _resolve_type(const Variant &p_type, TypeSpec &r_spec, Context &p_context) const;
@@ -188,7 +192,8 @@ public:
 	Variant get_shape(const Variant &p_type, const Settings &p_settings) const;
 	// C++ only, for a save in the background (#919): `try_to_values()` that also tells whether the values must be copied before
 	// another thread uses them. The mapper makes every list and dictionary new, only a converter may return one the game keeps.
-	Ref<DataResult> to_values_for_save(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool &r_needs_copy) const;
+	// `p_keep_bytes` and `p_keep_dates`: see `Settings`.
+	Ref<DataResult> to_values_for_save(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool &r_needs_copy, bool p_keep_bytes = false, bool p_keep_dates = false) const;
 	// C++ only, for DataLayout (#919): a new object of the type with its default values. A converter of the class is not called:
 	// it reads the values of a file, and here are none.
 	Ref<DataResult> try_make_object(const Variant &p_type) const;

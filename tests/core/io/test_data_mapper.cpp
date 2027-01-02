@@ -768,6 +768,41 @@ TEST_CASE("[DataMapper] A TimeSpan and a DateTime are their fixed text and read 
 	CHECK(DataTimeItem::are_records(back));
 }
 
+TEST_CASE("[DataMapper] A format may keep bytes and dates as they are, each on its own (#3264)") {
+	const DataMapper *mapper = DataMapper::get_singleton();
+	const PackedByteArray bytes = { 1, 2, 255 };
+	const TypedArray<DataTimeItem> items = DataTimeItem::create_records(); // `at` is 2026-12-24T17:30:00Z.
+	const Variant date = Object::cast_to<DataTimeItem>(items[0])->get("at");
+	REQUIRE(date.get_type() == Variant::DATE_TIME);
+	Dictionary source;
+	source["list"] = Array{ bytes, date };
+	source["object"] = items[0];
+	source[date] = 1;
+
+	for (int i = 0; i < 4; i++) {
+		const bool keep_bytes = i & 1;
+		const bool keep_dates = i & 2;
+		CAPTURE(keep_bytes);
+		CAPTURE(keep_dates);
+		const Variant saved_bytes = keep_bytes ? Variant(bytes) : Variant("AQL/");
+		const Variant saved_date = keep_dates ? date : Variant("2026-12-24T17:30:00Z");
+
+		bool needs_copy = true;
+		const Ref<DataResult> result = mapper->to_values_for_save(source, Ref<DataMapperOptions>(), needs_copy, keep_bytes, keep_dates);
+		REQUIRE(result->is_ok());
+		CHECK_FALSE(needs_copy);
+		const Dictionary values = result->get_value();
+		CHECK(values["list"] == Variant(Array{ saved_bytes, saved_date }));
+		CHECK(Dictionary(values["object"])["at"] == saved_date);
+		CHECK(values.has("2026-12-24T17:30:00Z")); // A key is always text.
+
+		DataMapper::Settings settings;
+		settings.keep_bytes = keep_bytes;
+		settings.keep_dates = keep_dates;
+		CHECK(mapper->value_to_plain(source["list"], PropertyInfo(), settings, "list", nullptr) == values["list"]);
+	}
+}
+
 TEST_CASE("[DataMapper] A wrong text of a TimeSpan or DateTime is an error in the DataResult, not in the console") {
 	DataTimeItem::create_records(); // Registers the class.
 	ErrorDetector errors;
