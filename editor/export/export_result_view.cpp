@@ -57,9 +57,11 @@ void ExportResultView::_open_link(const Variant &p_meta, RichTextLabel *p_log) {
 }
 
 void ExportResultView::add_message_text(RichTextLabel *p_log, const String &p_text) {
-	const String place = p_text.get_slice(" - ", 0);
-	const int colon = place.rfind_char(':');
-	if (!p_text.begins_with("res://") || place.length() == p_text.length() || !place.substr(colon + 1).is_valid_int()) {
+	// `res://My - Scripts/Main.cs:10 - text`: a path may hold " - ", but no colon.
+	const int colon = p_text.find_char(':', String("res://").length());
+	const int end = colon == -1 ? -1 : p_text.find(" - ", colon);
+	const String place = p_text.left(MAX(end, 0));
+	if (!p_text.begins_with("res://") || end == -1 || !place.substr(colon + 1).is_valid_int()) {
 		p_log->add_text(p_text);
 		return;
 	}
