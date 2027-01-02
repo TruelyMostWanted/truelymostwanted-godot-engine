@@ -1387,6 +1387,7 @@ void RendererSceneCull::instance_geometry_set_material_override(RID p_instance, 
 
 	instance->material_override = p_material;
 	_instance_queue_update(instance, false, true);
+	_update_light_pairing(instance);
 
 	if ((1 << instance->base_type) & RSE::INSTANCE_GEOMETRY_MASK && instance->base_data) {
 		InstanceGeometryData *geom = static_cast<InstanceGeometryData *>(instance->base_data);
@@ -1401,12 +1402,34 @@ void RendererSceneCull::instance_geometry_set_material_overlay(RID p_instance, R
 
 	instance->material_overlay = p_material;
 	_instance_queue_update(instance, false, true);
+	_update_light_pairing(instance);
 
 	if ((1 << instance->base_type) & RSE::INSTANCE_GEOMETRY_MASK && instance->base_data) {
 		InstanceGeometryData *geom = static_cast<InstanceGeometryData *>(instance->base_data);
 		ERR_FAIL_NULL(geom->geometry_instance);
 		geom->geometry_instance->set_material_overlay(p_material);
 	}
+}
+
+void RendererSceneCull::instance_geometry_set_unlit(RID p_instance, bool p_unlit) {
+	Instance *instance = instance_owner.get_or_null(p_instance);
+	ERR_FAIL_NULL(instance);
+
+	instance->is_unlit = p_unlit;
+	_update_light_pairing(instance);
+}
+
+void RendererSceneCull::_update_light_pairing(Instance *p_instance) {
+	const bool skips_lights = p_instance->is_unlit && p_instance->material_override.is_null() && p_instance->material_overlay.is_null();
+	if (p_instance->skips_lights == skips_lights) {
+		return;
+	}
+	// As with the layers: first all pairs are undone, then it changes, then the pairs are looked up again.
+	if ((1 << p_instance->base_type) & RSE::INSTANCE_GEOMETRY_MASK) {
+		_unpair_instance(p_instance);
+		_instance_queue_update(p_instance, false, false);
+	}
+	p_instance->skips_lights = skips_lights;
 }
 
 void RendererSceneCull::instance_geometry_set_visibility_range(RID p_instance, float p_min, float p_max, float p_min_margin, float p_max_margin, RSE::VisibilityRangeFadeMode p_fade_mode) {
@@ -1910,6 +1933,9 @@ void RendererSceneCull::_update_instance(Instance *p_instance) const {
 		}
 
 		pair.pair_mask |= geometry_instance_pair_mask;
+		if (p_instance->skips_lights) {
+			pair.pair_mask &= ~(1 << RSE::INSTANCE_LIGHT); // Truely (#3236).
+		}
 
 		pair.bvh2 = &p_instance->scenario->indexers[Scenario::INDEXER_VOLUMES];
 	} else if (p_instance->base_type == RSE::INSTANCE_LIGHT) {
@@ -2213,7 +2239,7 @@ void RendererSceneCull::_light_instance_setup_directional_shadow(int p_shadow_in
 
 	distances[0] = min_distance;
 	for (int i = 0; i < splits; i++) {
-		distances[i + 1] = min_distance + RSG::light_storage->light_get_param(p_instance->base, RSE::LightParam(RSE::LIGHT_PARAM_SHADOW_SPLIT_1_OFFSET + i)) * range;
+		distances[i + 1] = min_distance + RSG::light_storage->light_get_param(p_instance->base, RSE::LightParam(int(RSE::LIGHT_PARAM_SHADOW_SPLIT_1_OFFSET) + i)) * range;
 	};
 
 	distances[splits] = max_distance;

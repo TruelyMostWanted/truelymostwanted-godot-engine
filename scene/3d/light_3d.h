@@ -30,7 +30,10 @@
 
 #pragma once
 
+#include "core/templates/local_vector.h"
 #include "scene/3d/visual_instance_3d.h"
+
+class LightBeam3D;
 
 class Light3D : public VisualInstance3D {
 	GDCLASS(Light3D, VisualInstance3D);
@@ -88,6 +91,9 @@ private:
 	Color correlated_color = Color(1.0, 1.0, 1.0);
 	float temperature = 6500.0;
 	bool allow_contact_shadows = true;
+	LocalVector<LightBeam3D *> beams; // Truely (#3236): they show what this light does.
+	bool shown = true;
+	void _beams_changed();
 	// bind helpers
 
 	virtual void owner_changed_notify() override;
@@ -152,6 +158,11 @@ public:
 	void set_temperature(const float p_temperature);
 	float get_temperature() const;
 	Color get_correlated_color() const;
+
+	// Truely (#3236): for LightBeam3D. `is_shown()` is false in the game if the light is only for the editor.
+	void add_beam(LightBeam3D *p_beam) { beams.push_back(p_beam); }
+	void remove_beam(LightBeam3D *p_beam) { beams.erase(p_beam); }
+	bool is_shown() const { return shown; }
 
 	virtual AABB get_aabb() const override;
 	virtual PackedStringArray get_configuration_warnings() const override;

@@ -1391,6 +1391,7 @@ void RasterizerSceneGLES3::_fill_render_list(RenderListType p_render_list, const
 			}
 
 			inst->light_passes.clear();
+			inst->using_projectors = false;
 			inst->spot_light_gl_cache.clear();
 			inst->omni_light_gl_cache.clear();
 			inst->area_light_gl_cache.clear();
@@ -1429,16 +1430,20 @@ void RasterizerSceneGLES3::_fill_render_list(RenderListType p_render_list, const
 					}
 					RID light = light_storage->light_instance_get_base_light(light_instance);
 					int32_t shadow_id = light_storage->light_instance_get_shadow_id(light_instance);
+					int32_t light_id = light_storage->light_instance_get_gl_id(light_instance);
+					bool uses_projector = scene_state.spot_lights[light_id].projector_size[0] > 0.0;
 
 					if (light_storage->light_has_shadow(light) && shadow_id >= 0) {
 						GeometryInstanceGLES3::LightPass pass;
-						pass.light_id = light_storage->light_instance_get_gl_id(light_instance);
+						pass.light_id = light_id;
 						pass.shadow_id = shadow_id;
 						pass.light_instance_rid = light_instance;
+						pass.uses_projector = uses_projector;
 						inst->light_passes.push_back(pass);
 					} else {
 						// Lights without shadow can all go in base pass.
-						inst->spot_light_gl_cache.push_back((uint32_t)light_storage->light_instance_get_gl_id(light_instance));
+						inst->spot_light_gl_cache.push_back((uint32_t)light_id);
+						inst->using_projectors = inst->using_projectors || uses_projector;
 					}
 				}
 			}
@@ -2118,6 +2123,35 @@ void RasterizerSceneGLES3::_setup_lights(const RenderDataGLES3 *p_render_data, b
 				light_data.color[0] /= surface_area;
 				light_data.color[1] /= surface_area;
 				light_data.color[2] /= surface_area;
+			}
+		}
+
+		if (type == RSE::LIGHT_SPOT) {
+			light_data.projector_size[0] = 0.0;
+			light_data.projector_size[1] = 0.0;
+
+			Basis light_basis = inverse_transform.basis * light_transform.basis;
+			real_t axis_length = light_basis.get_column(Vector3::AXIS_Z).length();
+
+			// A projection of 180 degrees or more does not exist.
+			if (light->projector.is_valid() && spot_angle > 0.0 && spot_angle < 90.0 && axis_length > 0.0) {
+				Rect2 rect = GLES3::TextureStorage::get_singleton()->decal_atlas_get_texture_rect(light->projector);
+				real_t axis_scale = 0.5 / (Math::tan(Math::deg_to_rad(spot_angle)) * axis_length);
+				Vector3 right = light_basis.get_column(Vector3::AXIS_X) * axis_scale;
+				Vector3 up = light_basis.get_column(Vector3::AXIS_Y) * axis_scale;
+
+				light_data.area_width[0] = right.x;
+				light_data.area_width[1] = right.y;
+				light_data.area_width[2] = right.z;
+				light_data.area_width[3] = rect.position.x;
+
+				light_data.area_height[0] = up.x;
+				light_data.area_height[1] = up.y;
+				light_data.area_height[2] = up.z;
+				light_data.area_height[3] = rect.position.y;
+
+				light_data.projector_size[0] = rect.size.width;
+				light_data.projector_size[1] = rect.size.height;
 			}
 		}
 
@@ -3647,6 +3681,10 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 
 			uint64_t spec_constants = base_spec_constants;
 
+			// Decals and light projectors share one atlas. A mesh with both uses the filter of the decals.
+			bool pass_uses_projector = false;
+			RSE::DecalFilter decal_atlas_filter = inst->decals_count > 0 ? decals_filter : light_projectors_filter;
+
 			// Set up spec constants for lighting.
 			if constexpr (p_pass_mode == PASS_MODE_COLOR || p_pass_mode == PASS_MODE_COLOR_TRANSPARENT) {
 				// Only check during color passes as light shader code is compiled out during depth-only pass anyway.
@@ -3797,8 +3835,29 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 				// Decals apply in all color passes.
 				if (inst->decals_count > 0) {
 					spec_constants |= SceneShaderGLES3::USE_DECALS;
+				}
 
-					if (decals_filter == RSE::DECAL_FILTER_NEAREST_MIPMAPS || decals_filter == RSE::DECAL_FILTER_LINEAR_MIPMAPS || decals_filter == RSE::DECAL_FILTER_NEAREST_MIPMAPS_ANISOTROPIC || decals_filter == RSE::DECAL_FILTER_LINEAR_MIPMAPS_ANISOTROPIC) {
+				// The base pass holds all lights without shadow, and each light with shadow has a pass.
+				if (!shader->unshaded) {
+					pass_uses_projector = pass == 0 && inst->using_projectors;
+					if (pass < int32_t(inst->light_passes.size())) {
+						pass_uses_projector = pass_uses_projector || inst->light_passes[pass].uses_projector;
+					}
+				}
+				if (pass_uses_projector) {
+					// The textures of the material start at unit 0. With 16 units, more than four of them reach the one of the atlas.
+					int material_texture_count = 0;
+					for (const ShaderCompiler::GeneratedCode::Texture &texture : shader->texture_uniforms) {
+						material_texture_count += MAX(texture.array_size, 1);
+					}
+					pass_uses_projector = material_texture_count <= config->max_texture_image_units - 12;
+				}
+				if (pass_uses_projector) {
+					spec_constants |= SceneShaderGLES3::USE_LIGHT_PROJECTOR;
+				}
+
+				if (inst->decals_count > 0 || pass_uses_projector) {
+					if (decal_atlas_filter == RSE::DECAL_FILTER_NEAREST_MIPMAPS || decal_atlas_filter == RSE::DECAL_FILTER_LINEAR_MIPMAPS || decal_atlas_filter == RSE::DECAL_FILTER_NEAREST_MIPMAPS_ANISOTROPIC || decal_atlas_filter == RSE::DECAL_FILTER_LINEAR_MIPMAPS_ANISOTROPIC) {
 						spec_constants |= SceneShaderGLES3::USE_DECAL_MIPMAPS;
 					}
 				}
@@ -4025,6 +4084,12 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 					material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::DECALS0, decals[0], shader->version, instance_variant, spec_constants);
 					material_storage->shaders.scene_shader.version_set_uniform(SceneShaderGLES3::DECALS1, decals[1], shader->version, instance_variant, spec_constants);
 
+					// Shouldn't this already be set up above??
+					spec_constants |= SceneShaderGLES3::USE_DECALS;
+				}
+
+				if (inst->decals_count > 0 || pass_uses_projector) {
+					GLES3::TextureStorage *texture_storage = GLES3::TextureStorage::get_singleton();
 					GLuint decal_atlas = texture_storage->decal_atlas_get_texture();
 					if (decal_atlas == 0) {
 						GLES3::Texture *tex = texture_storage->get_texture(texture_storage->texture_gl_get_default(GLES3::DEFAULT_GL_TEXTURE_WHITE));
@@ -4032,10 +4097,7 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 					}
 					glActiveTexture(GL_TEXTURE0 + config->max_texture_image_units - 12);
 					glBindTexture(GL_TEXTURE_2D, decal_atlas);
-					texture_storage->decal_atlas_set_filter(decals_filter);
-
-					// Shouldn't this already be set up above??
-					spec_constants |= SceneShaderGLES3::USE_DECALS;
+					texture_storage->decal_atlas_set_filter(decal_atlas_filter);
 				}
 			}
 
@@ -4673,6 +4735,7 @@ void RasterizerSceneGLES3::decals_set_filter(RSE::DecalFilter p_filter) {
 }
 
 void RasterizerSceneGLES3::light_projectors_set_filter(RSE::LightProjectorFilter p_filter) {
+	light_projectors_filter = RSE::DecalFilter(p_filter);
 }
 
 void RasterizerSceneGLES3::lightmaps_set_bicubic_filter(bool p_enable) {
@@ -4694,6 +4757,7 @@ RasterizerSceneGLES3::RasterizerSceneGLES3() {
 	// Quality settings.
 	use_physical_light_units = GLOBAL_GET("rendering/lights_and_shadows/use_physical_light_units");
 
+	light_projectors_set_filter(RSE::LightProjectorFilter(int(GLOBAL_GET("rendering/textures/light_projectors/filter"))));
 	positional_soft_shadow_filter_set_quality((RSE::ShadowQuality)(int)GLOBAL_GET("rendering/lights_and_shadows/positional_shadow/soft_shadow_filter_quality"));
 	directional_soft_shadow_filter_set_quality((RSE::ShadowQuality)(int)GLOBAL_GET("rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality"));
 	lightmaps_set_bicubic_filter(GLOBAL_GET("rendering/lightmapping/lightmap_gi/use_bicubic_filter"));
