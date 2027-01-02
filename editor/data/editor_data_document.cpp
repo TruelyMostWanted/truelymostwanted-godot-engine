@@ -657,7 +657,8 @@ int EditorDataDocument::count_comments(const String &p_text, const String &p_ext
 }
 
 int EditorDataDocument::get_comments_lost_by_dock_edit() const {
-	if (comment_loss_accepted) {
+	// TOON keeps its comments in every edit: one goes only with the entry it stands in (#3191).
+	if (comment_loss_accepted || get_path_of(file.ptr()).has_extension("toon")) {
 		return 0;
 	}
 	return count_comments(get_text(), get_path_of(file.ptr()).get_extension());

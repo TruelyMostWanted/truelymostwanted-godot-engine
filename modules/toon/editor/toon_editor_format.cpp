@@ -82,8 +82,9 @@ static bool _toon_reads_as(const Variant &p_asked, const Variant &p_read) {
 }
 
 // `p_new` with the comments and the lines of `p_old` that the edit did not change. DataTextEdit takes ` #` behind a value for a
-// comment, here it is text: it is hidden meanwhile. `p_exact`: lines with other spaces are other lines.
-static String _toon_merge(const String &p_old, const String &p_new, bool p_exact) {
+// comment, here it is text: it is hidden meanwhile. `p_exact`: lines with other spaces are other lines. `p_drop_empty`: without the
+// empty lines of `p_old`.
+static String _toon_merge(const String &p_old, const String &p_new, bool p_exact, bool p_drop_empty) {
 	static constexpr char32_t HIDDEN[] = { 0xF0001, 0xF0002, 0xF0003 }; // Private characters; a wrong result is not used.
 	static constexpr char32_t SIGNS[] = { '#', ' ', '\t' };
 	const int count = p_exact ? 3 : 1;
@@ -102,7 +103,17 @@ static String _toon_merge(const String &p_old, const String &p_new, bool p_exact
 		}
 		return String("\n").join(lines);
 	};
-	String text = DataTextEdit::merge_lines(hide(p_old), hide(p_new), DataTextEdit::COMMENTS_HASH, true);
+	String old = hide(p_old);
+	if (p_drop_empty) {
+		Vector<String> kept;
+		for (const String &line : old.split("\n")) {
+			if (!line.strip_edges().is_empty()) {
+				kept.push_back(line);
+			}
+		}
+		old = String("\n").join(kept);
+	}
+	String text = DataTextEdit::merge_lines(old, hide(p_new), DataTextEdit::COMMENTS_HASH, true);
 	for (int i = 0; i < count; i++) {
 		text = text.replace(String::chr(HIDDEN[i]), String::chr(SIGNS[i]));
 	}
@@ -683,14 +694,15 @@ bool TOONTextPatcher::rewrite(const PackedStringArray &p_path, const Variant &p_
 		const int to = lines.is_empty() ? from : lines[node.last - 1].end;
 		const String before = text.substr(0, from) + (lines.is_empty() && from > 0 && src[from - 1] != '\n' ? line_break : String());
 		const String old = text.substr(from, to - from);
-		for (int attempt = 0; attempt < 3; attempt++) {
-			const String entry = attempt < 2 ? _toon_merge(old, written, attempt == 1) : written;
+		// The third attempt is for records that become a table: no empty line may stand in it, comments may.
+		for (int attempt = 0; attempt < 4; attempt++) {
+			const String entry = attempt < 3 ? _toon_merge(old, written, attempt > 0, attempt == 2) : written;
 			const String result = before + entry.replace("\n", line_break) + text.substr(to);
 			if (p_reads_right(result)) {
 				r_text = result;
 				r_comments_lost = false;
 				for (const String &line : old.split("\n")) {
-					r_comments_lost = r_comments_lost || (attempt == 2 && line.lstrip(" ").begins_with("#"));
+					r_comments_lost = r_comments_lost || (attempt == 3 && line.lstrip(" ").begins_with("#"));
 				}
 				return true;
 			}
