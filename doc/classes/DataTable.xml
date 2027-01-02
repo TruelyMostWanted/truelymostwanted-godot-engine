@@ -183,7 +183,7 @@
 			<return type="int" />
 			<param index="0" name="key" type="Variant" />
 			<description>
-				Returns the first row whose cell in the [member key_column] is [param key] (converted to the column type), or [code]-1[/code]. The first call builds an index of the keys; every change of rows, cells or columns drops it, so lookups between changes are fast, but a loop that alternates changes and lookups rebuilds it every time (it costs one pass over the rows, and a copy of the key column is kept until the next change). Prints an error if the table has no key column or no column of that name.
+				Returns the first row whose cell in the [member key_column] is [param key] (converted to the column type), or [code]-1[/code]. The first call builds an index of the keys. It is kept until a key, the rows or the columns change; other cells can change without a new index. A loop that alternates changes of keys or rows with lookups rebuilds it every time (it costs one pass over the rows). Prints an error if the table has no key column or no column of that name.
 				[b]Note:[/b] Not thread-safe: the index is built inside this method. Call it once before several threads read the table.
 			</description>
 		</method>
