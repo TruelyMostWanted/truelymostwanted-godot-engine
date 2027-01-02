@@ -1541,8 +1541,43 @@ TEST_CASE("[SceneTree][DataTableGrid] The row header fits the keys that are show
 		table->set_cell(2, 0, "Mage of the north");
 		CHECK_GT(get_header_width(grid), short_width);
 		CHECK_EQ(get_header_width(grid), get_new_width());
+		table->sort_rows(0, DataTable::SORT_ORDER_DESCENDING); // Every cell changes, the long key is third.
+		CHECK_EQ(get_header_width(grid), get_new_width());
 		table->set_cell(2, 0, "Mage");
 		CHECK_EQ(get_header_width(grid), short_width);
+	}
+
+	SUBCASE("Added and removed rows, a new column width") {
+		Dictionary row;
+		row["name"] = "Archer of the far north";
+		TypedArray<Dictionary> rows;
+		rows.push_back(row);
+		table->insert_rows(1, rows);
+		const int long_width = get_header_width(grid);
+		CHECK_GT(long_width, short_width);
+		CHECK_EQ(long_width, get_new_width());
+
+		grid->set_column_width(1, 120);
+		grid->set_column_expand(2, true);
+		CHECK_EQ(get_header_width(grid), long_width);
+
+		// The widest row moves with the rows above it.
+		table->remove_rows(0, 1);
+		CHECK_EQ(get_header_width(grid), long_width);
+		row["name"] = "Bard";
+		rows[0] = row;
+		table->insert_rows(0, rows);
+		CHECK_EQ(get_header_width(grid), long_width);
+		table->remove_rows(1, 1);
+		CHECK_LT(get_header_width(grid), long_width);
+		CHECK_EQ(get_header_width(grid), get_new_width());
+
+		// Without rows the title is left.
+		table->clear_rows();
+		row["name"] = "I";
+		rows[0] = row;
+		table->insert_rows(0, rows);
+		CHECK_EQ(get_header_width(grid), get_new_width());
 	}
 
 	SUBCASE("Another page and another order") {
