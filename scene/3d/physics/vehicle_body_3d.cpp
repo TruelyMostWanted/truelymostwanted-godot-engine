@@ -31,6 +31,7 @@
 #include "vehicle_body_3d.h"
 
 #include "core/config/engine.h"
+#include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 
 #define ROLLING_INFLUENCE_FIX
@@ -129,6 +130,13 @@ void VehicleWheel3D::_notification(int p_what) {
 			m_chassisConnectionPointCS = get_transform().origin;
 			m_wheelDirectionCS = -get_transform().basis.get_column(Vector3::AXIS_Y).normalized();
 			m_wheelAxleCS = get_transform().basis.get_column(Vector3::AXIS_X).normalized();
+
+			cb->_update_places();
+#ifdef TOOLS_ENABLED
+			if (Engine::get_singleton()->is_editor_hint()) {
+				set_notify_local_transform(true); // A wheel the user moves may change its axle.
+			}
+#endif // TOOLS_ENABLED
 		} break;
 
 		case NOTIFICATION_EXIT_TREE: {
@@ -138,7 +146,25 @@ void VehicleWheel3D::_notification(int p_what) {
 			}
 			cb->wheels.erase(this);
 			body = nullptr;
+
+			used_wheel_data.unref();
+			_update_values();
+#ifdef TOOLS_ENABLED
+			// A lost wheel changes no other one in the game. The editor shows what the saved scene will do.
+			if (Engine::get_singleton()->is_editor_hint()) {
+				cb->_update_places();
+			}
+#endif // TOOLS_ENABLED
 		} break;
+
+#ifdef TOOLS_ENABLED
+		case NOTIFICATION_LOCAL_TRANSFORM_CHANGED: {
+			if (body && Engine::get_singleton()->is_editor_hint()) {
+				m_chassisConnectionPointCS = get_transform().origin;
+				body->_update_places();
+			}
+		} break;
+#endif // TOOLS_ENABLED
 	}
 }
 
@@ -150,6 +176,122 @@ PackedStringArray VehicleWheel3D::get_configuration_warnings() const {
 	}
 
 	return warnings;
+}
+
+VehicleWheelData::Values VehicleWheel3D::_get_driven_values() const {
+	VehicleWheelData::Values driven;
+	driven.roll_influence = m_rollInfluence;
+	driven.rest_length = m_suspensionRestLength;
+	driven.friction_slip = m_frictionSlip;
+	driven.suspension_travel = m_maxSuspensionTravel;
+	driven.suspension_stiffness = m_suspensionStiffness;
+	driven.suspension_max_force = m_maxSuspensionForce;
+	driven.damping_compression = m_wheelsDampingCompression;
+	driven.damping_relaxation = m_wheelsDampingRelaxation;
+	return driven;
+}
+
+bool VehicleWheel3D::_is_at_front() const {
+	return wheel_axle == AXLE_FRONT || (wheel_axle == AXLE_AUTO && is_place_in_front);
+}
+
+// The first one there counts, always as a whole.
+Ref<VehicleWheelData> VehicleWheel3D::_find_used_wheel_data() const {
+	if (wheel_data.is_valid()) {
+		return wheel_data;
+	}
+	const VehicleBody3D *vehicle = Object::cast_to<VehicleBody3D>(get_parent());
+	if (!vehicle || vehicle->vehicle_data.is_null()) {
+		return Ref<VehicleWheelData>();
+	}
+	const Ref<VehicleWheelData> rear_wheels = vehicle->vehicle_data->get_rear_wheels();
+	if (rear_wheels.is_valid()) {
+		const bool is_front = body || wheel_axle != AXLE_AUTO ? _is_at_front() : VehicleBody3D::_is_place_in_front(vehicle->_get_child_wheels(), this);
+		if (!is_front) {
+			return rear_wheels;
+		}
+	}
+	return vehicle->vehicle_data->get_wheels();
+}
+
+// Returns whether the wheel drives with other values now.
+bool VehicleWheel3D::_update_used_wheel_data() {
+	const Ref<VehicleWheelData> new_data = _find_used_wheel_data();
+	if (new_data != used_wheel_data) {
+		used_wheel_data = new_data;
+#ifdef TOOLS_ENABLED
+		if (Engine::get_singleton()->is_editor_hint()) {
+			notify_property_list_changed(); // The Inspector shows the set that counts.
+		}
+#endif // TOOLS_ENABLED
+	}
+	return _update_values();
+}
+
+bool VehicleWheel3D::_update_values() {
+	const VehicleWheelData::Values old_values = _get_driven_values();
+	const VehicleWheelData::Values new_values = used_wheel_data.is_valid() ? used_wheel_data->get_values() : own_values;
+	if (new_values == old_values) {
+		return false;
+	}
+	m_rollInfluence = new_values.roll_influence;
+	m_suspensionRestLength = new_values.rest_length;
+	m_frictionSlip = new_values.friction_slip;
+	m_maxSuspensionTravel = new_values.suspension_travel;
+	m_suspensionStiffness = new_values.suspension_stiffness;
+	m_maxSuspensionForce = new_values.suspension_max_force;
+	m_wheelsDampingCompression = new_values.damping_compression;
+	m_wheelsDampingRelaxation = new_values.damping_relaxation;
+	if (new_values.rest_length != old_values.rest_length) {
+		update_gizmos();
+	}
+	return true;
+}
+
+void VehicleWheel3D::_update_parent_wheels() {
+	if (body) {
+		body->_update_used_wheel_data();
+	}
+}
+
+void VehicleWheel3D::set_wheel_axle(Axle p_axle) {
+	ERR_FAIL_INDEX(int(p_axle), 3);
+	if (wheel_axle != p_axle) {
+		wheel_axle = p_axle;
+		_update_parent_wheels();
+	}
+}
+
+VehicleWheel3D::Axle VehicleWheel3D::get_wheel_axle() const {
+	return wheel_axle;
+}
+
+void VehicleWheel3D::set_wheel_data(const Ref<VehicleWheelData> &p_wheel_data) {
+	if (wheel_data == p_wheel_data) {
+		return;
+	}
+	const Callable on_changed = callable_mp(this, &VehicleWheel3D::_update_parent_wheels);
+	if (wheel_data.is_valid()) {
+		wheel_data->disconnect_changed(on_changed);
+	}
+	wheel_data = p_wheel_data;
+	if (wheel_data.is_valid()) {
+		wheel_data->connect_changed(on_changed);
+	}
+	_update_parent_wheels();
+}
+
+Ref<VehicleWheelData> VehicleWheel3D::get_wheel_data() const {
+	return wheel_data;
+}
+
+Ref<VehicleWheelData> VehicleWheel3D::get_used_wheel_data() const {
+	return body ? used_wheel_data : _find_used_wheel_data();
+}
+
+VehicleWheelData::Values VehicleWheel3D::get_used_values() const {
+	const Ref<VehicleWheelData> used = get_used_wheel_data();
+	return used.is_valid() ? used->get_values() : own_values;
 }
 
 void VehicleWheel3D::_update(PhysicsDirectBodyState3D *s) {
@@ -188,68 +330,75 @@ real_t VehicleWheel3D::get_radius() const {
 }
 
 void VehicleWheel3D::set_suspension_rest_length(real_t p_length) {
-	m_suspensionRestLength = p_length;
-	update_gizmos();
+	own_values.rest_length = p_length;
+	_update_values();
 }
 
 real_t VehicleWheel3D::get_suspension_rest_length() const {
-	return m_suspensionRestLength;
+	return own_values.rest_length;
 }
 
 void VehicleWheel3D::set_suspension_travel(real_t p_length) {
-	m_maxSuspensionTravel = p_length;
+	own_values.suspension_travel = p_length;
+	_update_values();
 }
 
 real_t VehicleWheel3D::get_suspension_travel() const {
-	return m_maxSuspensionTravel;
+	return own_values.suspension_travel;
 }
 
 void VehicleWheel3D::set_suspension_stiffness(real_t p_value) {
-	m_suspensionStiffness = p_value;
+	own_values.suspension_stiffness = p_value;
+	_update_values();
 }
 
 real_t VehicleWheel3D::get_suspension_stiffness() const {
-	return m_suspensionStiffness;
+	return own_values.suspension_stiffness;
 }
 
 void VehicleWheel3D::set_suspension_max_force(real_t p_value) {
-	m_maxSuspensionForce = p_value;
+	own_values.suspension_max_force = p_value;
+	_update_values();
 }
 
 real_t VehicleWheel3D::get_suspension_max_force() const {
-	return m_maxSuspensionForce;
+	return own_values.suspension_max_force;
 }
 
 void VehicleWheel3D::set_damping_compression(real_t p_value) {
-	m_wheelsDampingCompression = p_value;
+	own_values.damping_compression = p_value;
+	_update_values();
 }
 
 real_t VehicleWheel3D::get_damping_compression() const {
-	return m_wheelsDampingCompression;
+	return own_values.damping_compression;
 }
 
 void VehicleWheel3D::set_damping_relaxation(real_t p_value) {
-	m_wheelsDampingRelaxation = p_value;
+	own_values.damping_relaxation = p_value;
+	_update_values();
 }
 
 real_t VehicleWheel3D::get_damping_relaxation() const {
-	return m_wheelsDampingRelaxation;
+	return own_values.damping_relaxation;
 }
 
 void VehicleWheel3D::set_friction_slip(real_t p_value) {
-	m_frictionSlip = p_value;
+	own_values.friction_slip = p_value;
+	_update_values();
 }
 
 real_t VehicleWheel3D::get_friction_slip() const {
-	return m_frictionSlip;
+	return own_values.friction_slip;
 }
 
 void VehicleWheel3D::set_roll_influence(real_t p_value) {
-	m_rollInfluence = p_value;
+	own_values.roll_influence = p_value;
+	_update_values();
 }
 
 real_t VehicleWheel3D::get_roll_influence() const {
-	return m_rollInfluence;
+	return own_values.roll_influence;
 }
 
 bool VehicleWheel3D::is_in_contact() const {
@@ -320,6 +469,14 @@ void VehicleWheel3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_steering", "steering"), &VehicleWheel3D::set_steering);
 	ClassDB::bind_method(D_METHOD("get_steering"), &VehicleWheel3D::get_steering);
 
+	ClassDB::bind_method(D_METHOD("set_wheel_axle", "axle"), &VehicleWheel3D::set_wheel_axle);
+	ClassDB::bind_method(D_METHOD("get_wheel_axle"), &VehicleWheel3D::get_wheel_axle);
+
+	ClassDB::bind_method(D_METHOD("set_wheel_data", "wheel_data"), &VehicleWheel3D::set_wheel_data);
+	ClassDB::bind_method(D_METHOD("get_wheel_data"), &VehicleWheel3D::get_wheel_data);
+
+	ClassDB::bind_method(D_METHOD("get_used_wheel_data"), &VehicleWheel3D::get_used_wheel_data);
+
 	ADD_GROUP("Per-Wheel Motion", "");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "engine_force", PROPERTY_HINT_RANGE, U"-1024,1024,0.01,or_less,or_greater,suffix:kg\u22C5m/s\u00B2 (N)"), "set_engine_force", "get_engine_force");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "brake", PROPERTY_HINT_RANGE, U"-128,128,0.01,or_less,or_greater,suffix:kg\u22C5m/s\u00B2 (N)"), "set_brake", "get_brake");
@@ -328,6 +485,8 @@ void VehicleWheel3D::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "use_as_traction"), "set_use_as_traction", "is_used_as_traction");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "use_as_steering"), "set_use_as_steering", "is_used_as_steering");
 	ADD_GROUP("Wheel", "wheel_");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "wheel_axle", PROPERTY_HINT_ENUM, "Auto,Front,Rear"), "set_wheel_axle", "get_wheel_axle");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "wheel_data", PROPERTY_HINT_RESOURCE_TYPE, VehicleWheelData::get_class_static()), "set_wheel_data", "get_wheel_data");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "wheel_roll_influence"), "set_roll_influence", "get_roll_influence");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "wheel_radius", PROPERTY_HINT_NONE, "suffix:m"), "set_radius", "get_radius");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "wheel_rest_length", PROPERTY_HINT_NONE, "suffix:m"), "set_suspension_rest_length", "get_suspension_rest_length");
@@ -339,6 +498,10 @@ void VehicleWheel3D::_bind_methods() {
 	ADD_GROUP("Damping", "damping_");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "damping_compression", PROPERTY_HINT_NONE, U"suffix:N\u22C5s/mm"), "set_damping_compression", "get_damping_compression");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "damping_relaxation", PROPERTY_HINT_NONE, U"suffix:N\u22C5s/mm"), "set_damping_relaxation", "get_damping_relaxation");
+
+	BIND_ENUM_CONSTANT(AXLE_AUTO);
+	BIND_ENUM_CONSTANT(AXLE_FRONT);
+	BIND_ENUM_CONSTANT(AXLE_REAR);
 }
 
 void VehicleWheel3D::set_engine_force(real_t p_engine_force) {
@@ -391,6 +554,96 @@ real_t VehicleWheel3D::get_rpm() const {
 
 VehicleWheel3D::VehicleWheel3D() {
 	set_physics_interpolation_mode(PHYSICS_INTERPOLATION_MODE_OFF);
+	own_values = _get_driven_values(); // The defaults of the fields, not those of `VehicleWheelData`.
+}
+
+Vector<VehicleWheel3D *> VehicleBody3D::_get_child_wheels() const {
+	Vector<VehicleWheel3D *> child_wheels;
+	for (int i = 0; i < get_child_count(); i++) {
+		VehicleWheel3D *wheel = Object::cast_to<VehicleWheel3D>(get_child(i));
+		if (wheel) {
+			child_wheels.push_back(wheel);
+		}
+	}
+	return child_wheels;
+}
+
+// Front is 10 % of the wheelbase or more in front of the middle between the first and the last wheel.
+bool VehicleBody3D::_is_place_in_front(const Vector<VehicleWheel3D *> &p_wheels, const VehicleWheel3D *p_wheel) {
+	// The simulation moves the node, so a wheel that drives counts with the place it started from.
+	const auto get_place = [](const VehicleWheel3D *p_from) { return p_from->body ? p_from->m_chassisConnectionPointCS : p_from->get_position(); };
+	Vector3 from = get_place(p_wheel);
+	Vector3 to = from;
+	for (const VehicleWheel3D *wheel : p_wheels) {
+		const Vector3 place = get_place(wheel);
+		from = from.min(place);
+		to = to.max(place);
+	}
+	const real_t wheelbase = to.z - from.z;
+	// A 3D program rarely puts left and right on exactly the same place: this is one axle alone.
+	if (wheelbase <= (to.x - from.x) * real_t(0.1)) {
+		return true;
+	}
+	return get_place(p_wheel).z - (from.z + to.z) * real_t(0.5) >= wheelbase * real_t(0.1);
+}
+
+void VehicleBody3D::_update_places() {
+	for (VehicleWheel3D *wheel : wheels) {
+		wheel->is_place_in_front = _is_place_in_front(wheels, wheel);
+	}
+	_update_used_wheel_data();
+}
+
+void VehicleBody3D::_update_used_wheel_data() {
+	bool has_changed = false;
+	for (VehicleWheel3D *wheel : wheels) {
+		has_changed = wheel->_update_used_wheel_data() || has_changed;
+	}
+	// A parked car gets no physics step. A scene that is still loading keeps its `sleeping`.
+	if (has_changed && is_ready() && !Engine::get_singleton()->is_editor_hint()) {
+		set_sleeping(false);
+	}
+}
+
+void VehicleBody3D::_vehicle_data_changed() {
+	_update_used_wheel_data();
+#ifdef TOOLS_ENABLED
+	_update_filled_parts();
+#endif // TOOLS_ENABLED
+}
+
+#ifdef TOOLS_ENABLED
+void VehicleBody3D::_update_filled_parts() {
+	int parts = 0;
+	if (vehicle_data.is_valid()) {
+		parts = 1 | (vehicle_data->get_wheels().is_valid() ? 2 : 0) | (vehicle_data->get_rear_wheels().is_valid() ? 4 : 0);
+	}
+	if (filled_parts != parts) {
+		filled_parts = parts;
+		if (Engine::get_singleton()->is_editor_hint()) {
+			notify_property_list_changed();
+		}
+	}
+}
+#endif // TOOLS_ENABLED
+
+void VehicleBody3D::set_vehicle_data(const Ref<VehicleData> &p_vehicle_data) {
+	if (vehicle_data == p_vehicle_data) {
+		return;
+	}
+	const Callable on_changed = callable_mp(this, &VehicleBody3D::_vehicle_data_changed);
+	if (vehicle_data.is_valid()) {
+		vehicle_data->disconnect_changed(on_changed);
+	}
+	vehicle_data = p_vehicle_data;
+	if (vehicle_data.is_valid()) {
+		vehicle_data->connect_changed(on_changed);
+	}
+	_vehicle_data_changed();
+}
+
+Ref<VehicleData> VehicleBody3D::get_vehicle_data() const {
+	return vehicle_data;
 }
 
 void VehicleBody3D::_update_wheel_transform(VehicleWheel3D &wheel, PhysicsDirectBodyState3D *s) {
@@ -1054,6 +1307,10 @@ void VehicleBody3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_steering", "steering"), &VehicleBody3D::set_steering);
 	ClassDB::bind_method(D_METHOD("get_steering"), &VehicleBody3D::get_steering);
 
+	ClassDB::bind_method(D_METHOD("set_vehicle_data", "vehicle_data"), &VehicleBody3D::set_vehicle_data);
+	ClassDB::bind_method(D_METHOD("get_vehicle_data"), &VehicleBody3D::get_vehicle_data);
+
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "vehicle_data", PROPERTY_HINT_RESOURCE_TYPE, VehicleData::get_class_static()), "set_vehicle_data", "get_vehicle_data");
 	ADD_GROUP("Motion", "");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "engine_force", PROPERTY_HINT_RANGE, U"-1024,1024,0.01,or_less,or_greater,suffix:kg\u22C5m/s\u00B2 (N)"), "set_engine_force", "get_engine_force");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "brake", PROPERTY_HINT_RANGE, U"-128,128,0.01,or_less,or_greater,suffix:kg\u22C5m/s\u00B2 (N)"), "set_brake", "get_brake");

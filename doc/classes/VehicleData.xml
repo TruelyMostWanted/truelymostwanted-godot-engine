@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VehicleData" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		The tuning of a vehicle, shared by any number of [VehicleBody3D] nodes.
+	</brief_description>
+	<description>
+		Holds the values of the wheels of a vehicle. Assign it to [member VehicleBody3D.vehicle_data] of several vehicles to give them the same tuning: a value is changed once, and every vehicle with this resource drives with it from the next physics step. A parked vehicle wakes up. A vehicle never writes into its data.
+		To give one vehicle a copy of its own, use [method Resource.duplicate]. It always separates [member wheels] and [member rear_wheels] too, also when they are saved in files of their own.
+		[codeblocks]
+		[gdscript]
+		var tuning = VehicleData.new()
+		tuning.wheels = VehicleWheelData.new()
+		for car in cars:
+			car.vehicle_data = tuning
+		tuning.wheels.suspension_stiffness = 60.0 # Changes all cars.
+
+		player_car.vehicle_data = tuning.duplicate()
+		player_car.vehicle_data.wheels.wheel_friction_slip = 2.0 # Changes only this car.
+		[/gdscript]
+		[csharp]
+		var tuning = new VehicleData { Wheels = new VehicleWheelData() };
+		foreach (VehicleBody3D car in cars)
+		{
+			car.VehicleData = tuning;
+		}
+		tuning.Wheels.SuspensionStiffness = 60.0f; // Changes all cars.
+
+		playerCar.VehicleData = (VehicleData)tuning.Duplicate();
+		playerCar.VehicleData.Wheels.WheelFrictionSlip = 2.0f; // Changes only this car.
+		[/csharp]
+		[/codeblocks]
+		The signal [signal Resource.changed] is also emitted when a value of one of the sets changes.
+		[b]Note:[/b] Share it between vehicles of a similar build and weight. The length of the spring sets the height of the vehicle, and [member VehicleWheelData.suspension_max_force] is in newtons, so it may not carry a heavy truck.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="rear_wheels" type="VehicleWheelData" setter="set_rear_wheels" getter="get_rear_wheels">
+			The values of the rear wheels, only for a rear that differs. If [code]null[/code], the rear wheels use [member wheels]. Which wheels are at the rear, see [member VehicleWheel3D.wheel_axle].
+		</member>
+		<member name="wheels" type="VehicleWheelData" setter="set_wheels" getter="get_wheels">
+			The values of all wheels. If [code]null[/code], each wheel uses its own values, except for the rear wheels when [member rear_wheels] is set.
+		</member>
+	</members>
+</class>

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="VehicleWheelData" inherits="Resource" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		One set of values for the wheels of a [VehicleBody3D].
+	</brief_description>
+	<description>
+		Holds the values of the suspension and the grip of a wheel. It is used for all wheels of a vehicle with [member VehicleData.wheels], for its rear wheels with [member VehicleData.rear_wheels], or for a single wheel with [member VehicleWheel3D.wheel_data]. A set always counts as a whole: none of the same values of the [VehicleWheel3D] is used beside it.
+		The radius is not part of it, because it has to fit the model of the wheel, see [member VehicleWheel3D.wheel_radius].
+		[b]Note:[/b] The defaults carry a vehicle of up to about 3200 kg on four wheels. Some of them differ from the defaults of [VehicleWheel3D], which are too soft to carry a vehicle.
+	</description>
+	<tutorials>
+	</tutorials>
+	<members>
+		<member name="damping_compression" type="float" setter="set_damping_compression" getter="get_damping_compression" default="1.2">
+			How strongly the swinging is slowed while the wheel moves up, in newton-seconds per meter for each kilogram of the vehicle, N⋅s/(m⋅kg). For a [member suspension_stiffness] of 40, 1.3 is soft and 3.2 is hard. At [code]0.0[/code] the vehicle never stops swinging.
+		</member>
+		<member name="damping_relaxation" type="float" setter="set_damping_relaxation" getter="get_damping_relaxation" default="1.4">
+			The same as [member damping_compression] while the wheel moves down. Set it slightly higher than [member damping_compression].
+		</member>
+		<member name="suspension_max_force" type="float" setter="set_suspension_max_force" getter="get_suspension_max_force" default="8000.0">
+			The largest force of the spring, in newtons (N). With four wheels, try 7 to 10 times the mass. Below 2.5 times the mass the vehicle falls on its body.
+		</member>
+		<member name="suspension_stiffness" type="float" setter="set_suspension_stiffness" getter="get_suspension_stiffness" default="40.0">
+			How hard the spring is: 20 for a soft family car, 40 for a firm road car, 100 for a race car. In newtons per meter for each kilogram of the vehicle, N/(m⋅kg), so a heavy and a light vehicle swing the same.
+			[b]Note:[/b] With four wheels it must be higher than 2.5 / [member suspension_travel], otherwise the vehicle lies on its body.
+		</member>
+		<member name="suspension_travel" type="float" setter="set_suspension_travel" getter="get_suspension_travel" default="0.2">
+			How far the wheel can be pressed up from [member wheel_rest_length], in meters. Try 0.2. It never hangs lower than [member wheel_rest_length].
+		</member>
+		<member name="wheel_friction_slip" type="float" setter="set_wheel_friction_slip" getter="get_wheel_friction_slip" default="1.0">
+			How much grip the wheel has. Start with 1.0: a tight corner makes it slide. [code]0.0[/code] is no grip, 10.5 hardly ever slides. For a drift car, set the rear wheels slightly lower than the front wheels.
+			[b]Note:[/b] The friction of the ground is not used. For ice, lower this value while the wheel stands on it, see [method VehicleWheel3D.get_contact_body].
+		</member>
+		<member name="wheel_rest_length" type="float" setter="set_wheel_rest_length" getter="get_wheel_rest_length" default="0.15">
+			How far the wheel hangs below its origin without a load, in meters. Do not set it to [code]0.0[/code]: put the origin where the wheel is when it is pressed in fully.
+		</member>
+		<member name="wheel_roll_influence" type="float" setter="set_wheel_roll_influence" getter="get_wheel_roll_influence" default="0.1">
+			How much the vehicle leans in a corner: [code]0.0[/code] the least, [code]1.0[/code] the most, and then it also drifts outward. A high center of gravity makes it lean even at [code]0.0[/code].
+		</member>
+	</members>
+</class>

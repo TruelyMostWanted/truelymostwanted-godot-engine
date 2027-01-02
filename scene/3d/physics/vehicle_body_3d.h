@@ -32,6 +32,7 @@
 
 #include "scene/3d/physics/physics_body_3d.h"
 #include "scene/3d/physics/rigid_body_3d.h"
+#include "scene/resources/3d/vehicle_data.h"
 
 class VehicleBody3D;
 
@@ -39,6 +40,30 @@ class VehicleWheel3D : public Node3D {
 	GDCLASS(VehicleWheel3D, Node3D);
 
 	friend class VehicleBody3D;
+
+public:
+	// Whether a wheel takes the values of the front or of the rear.
+	enum Axle {
+		AXLE_AUTO,
+		AXLE_FRONT,
+		AXLE_REAR,
+	};
+
+private:
+	// truely-godot-engine (#3337): the values of this node. The `m_` fields below hold what the wheel drives with:
+	// these, or those of the set that counts. So the simulation does not know where they come from.
+	VehicleWheelData::Values own_values;
+	Ref<VehicleWheelData> wheel_data;
+	Ref<VehicleWheelData> used_wheel_data;
+	Axle wheel_axle = AXLE_AUTO;
+	bool is_place_in_front = true;
+
+	VehicleWheelData::Values _get_driven_values() const;
+	bool _is_at_front() const;
+	Ref<VehicleWheelData> _find_used_wheel_data() const;
+	bool _update_used_wheel_data();
+	bool _update_values();
+	void _update_parent_wheels();
 
 	struct WheelXform {
 		Vector3 up;
@@ -189,13 +214,36 @@ public:
 	void set_steering(real_t p_steering);
 	real_t get_steering() const;
 
+	void set_wheel_axle(Axle p_axle);
+	Axle get_wheel_axle() const;
+
+	void set_wheel_data(const Ref<VehicleWheelData> &p_wheel_data);
+	Ref<VehicleWheelData> get_wheel_data() const;
+
+	Ref<VehicleWheelData> get_used_wheel_data() const;
+	VehicleWheelData::Values get_used_values() const; // C++ only.
+
 	PackedStringArray get_configuration_warnings() const override;
 
 	VehicleWheel3D();
 };
 
+VARIANT_ENUM_CAST(VehicleWheel3D::Axle);
+
 class VehicleBody3D : public RigidBody3D {
 	GDCLASS(VehicleBody3D, RigidBody3D);
+
+	Ref<VehicleData> vehicle_data;
+#ifdef TOOLS_ENABLED
+	int filled_parts = 0; // The Inspector has other buttons when a part comes or goes.
+	void _update_filled_parts();
+#endif // TOOLS_ENABLED
+
+	Vector<VehicleWheel3D *> _get_child_wheels() const;
+	static bool _is_place_in_front(const Vector<VehicleWheel3D *> &p_wheels, const VehicleWheel3D *p_wheel);
+	void _update_places();
+	void _update_used_wheel_data();
+	void _vehicle_data_changed();
 
 	real_t engine_force = 0.0;
 	real_t brake = 0.0;
@@ -256,6 +304,9 @@ public:
 
 	void set_steering(real_t p_steering);
 	real_t get_steering() const;
+
+	void set_vehicle_data(const Ref<VehicleData> &p_vehicle_data);
+	Ref<VehicleData> get_vehicle_data() const;
 
 	VehicleBody3D();
 };
