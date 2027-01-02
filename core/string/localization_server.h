@@ -166,7 +166,6 @@ protected:
 	virtual Ref<LocalizationCatalog> _get_project_catalog() { return Ref<LocalizationCatalog>(); }
 
 	_FORCE_INLINE_ const Data *_get_data() const { return data.load(std::memory_order_acquire); }
-
 	// Builds and publishes new data; `p_keys` also rebuilds the key table, `p_dirty` limits it to some channels.
 	void _rebuild(bool p_keys, const LocalVector<uint8_t> *p_dirty = nullptr);
 	// The chain walk for an explicit locale chain, on any thread (the columns are read under the catalog lock).
@@ -174,8 +173,8 @@ protected:
 	int _read_row(const KeyTable *p_keys, const PackedStringArray &p_chain, uint32_t p_row, String &r_text, Vector<String> *r_forms = nullptr, String *r_locale = nullptr) const;
 
 	// The current data, not freed while this lives. Takes no lock: another thread enters the data in a slot, and the last
-	// reader of replaced data has it freed. The main thread needs no slot,
-	// it alone frees data, so _get_data() without a Reading is only for it.
+	// reader of replaced data has it freed. The main thread needs no slot: it alone frees data. Without a Reading,
+	// _get_data() is only for the main thread.
 	class ReadingBase {
 		const LocalizationServer *server;
 		std::atomic<const Data *> *slot = nullptr;
