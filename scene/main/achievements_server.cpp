@@ -470,10 +470,25 @@ Error AchievementsServer::save() {
 	for (const KeyValue<StringName, Unlock> &kv : unlocks) {
 		file->set_value(SAVE_SECTION, kv.key, kv.value.time);
 	}
-	const Error error = file->save(path);
-	ERR_FAIL_COND_V_MSG(error != OK, error, vformat("AchievementsServer.save(): could not write \"%s\".", path));
+	last_save_msec = OS::get_singleton()->get_ticks_msec(); // A failed save waits for the next interval too.
+	// Written whole to <file>.tmp and moved over the old file: a failed save leaves the old file as it was.
+	const String temp_path = path + ".tmp";
+	Error error = file->save(temp_path);
+	// Read back before the move: a short or broken <file>.tmp (disk full) never replaces the good file.
+	if (error == OK && FileAccess::get_file_as_string(temp_path) != file->encode_to_text()) {
+		error = ERR_FILE_CANT_WRITE;
+	}
+	if (error == OK) {
+		Ref<DirAccess> dir = DirAccess::create_for_path(path);
+		error = dir.is_valid() ? dir->replace_file(temp_path, path) : ERR_CANT_CREATE;
+	}
+	if (error != OK) {
+		if (FileAccess::exists(temp_path)) {
+			DirAccess::remove_absolute(temp_path);
+		}
+		ERR_FAIL_V_MSG(error, vformat("AchievementsServer.save(): could not write \"%s\".", path));
+	}
 	dirty = false;
-	last_save_msec = OS::get_singleton()->get_ticks_msec();
 	emit_signal(SNAME("saved"));
 	return OK;
 }

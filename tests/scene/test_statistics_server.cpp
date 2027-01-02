@@ -468,6 +468,58 @@ TEST_CASE("[StatisticsServer] Replaces an unreadable save file") {
 	clear_server();
 }
 
+TEST_CASE("[StatisticsServer] A failed save leaves the old file") {
+	StatisticsServer *server = StatisticsServer::get_singleton();
+	clear_server();
+	const String path = TestUtils::get_temp_path("statistics_failed_save.cfg");
+	register_statistic(server, make_statistic("kills"));
+	server->set_save_path(path);
+	server->add_value("kills", 1);
+	REQUIRE(server->save() == OK);
+	const String old_text = FileAccess::get_file_as_string(path);
+	server->add_value("kills", 1);
+
+	// A folder where the temporary file goes: it cannot be written.
+	REQUIRE(DirAccess::make_dir_absolute(path + ".tmp") == OK);
+	ERR_PRINT_OFF;
+	CHECK(server->save() != OK);
+	ERR_PRINT_ON;
+	CHECK(server->is_dirty());
+	CHECK(FileAccess::get_file_as_string(path) == old_text);
+	DirAccess::remove_absolute(path + ".tmp");
+
+	// A folder where the file goes: the temporary file is written but cannot be moved.
+	const String folder = TestUtils::get_temp_path("statistics_failed_move.cfg");
+	REQUIRE(DirAccess::make_dir_absolute(folder) == OK);
+	server->set_save_path(folder);
+	ERR_PRINT_OFF;
+	CHECK(server->save() != OK);
+	ERR_PRINT_ON;
+	CHECK_FALSE(FileAccess::exists(folder + ".tmp"));
+
+	DirAccess::remove_absolute(folder);
+	DirAccess::remove_absolute(path);
+	clear_server();
+}
+
+TEST_CASE("[StatisticsServer] A save replaces the old file and leaves no temporary file") {
+	StatisticsServer *server = StatisticsServer::get_singleton();
+	clear_server();
+	const String path = TestUtils::get_temp_path("statistics_replaced.cfg");
+	register_statistic(server, make_statistic("kills"));
+	server->set_save_path(path);
+	server->add_value("kills", 1);
+	REQUIRE(server->save() == OK);
+	server->add_value("kills", 1);
+	CHECK(server->save() == OK);
+	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+	CHECK(server->load() == OK);
+	CHECK(int64_t(server->get_value("kills")) == 2);
+
+	DirAccess::remove_absolute(path);
+	clear_server();
+}
+
 TEST_CASE("[Statistics] Converts to and from JSON") {
 	Ref<Statistics> source;
 	source.instantiate();

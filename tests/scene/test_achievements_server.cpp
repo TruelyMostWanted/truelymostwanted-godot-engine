@@ -427,6 +427,58 @@ TEST_CASE("[AchievementsServer] Saves and loads the unlock state in its own file
 	clear_servers();
 }
 
+TEST_CASE("[AchievementsServer] A failed save leaves the old file") {
+	AchievementsServer *server = AchievementsServer::get_singleton();
+	clear_servers();
+	const String path = TestUtils::get_temp_path("achievements_failed_save.cfg");
+	REQUIRE(server->add_achievements(make_achievements()) == OK);
+	server->set_save_path(path);
+	server->unlock("first_blood");
+	REQUIRE(server->save() == OK);
+	const String old_text = FileAccess::get_file_as_string(path);
+	server->unlock("killer");
+
+	// A folder where the temporary file goes: it cannot be written.
+	REQUIRE(DirAccess::make_dir_absolute(path + ".tmp") == OK);
+	ERR_PRINT_OFF;
+	CHECK(server->save() != OK);
+	ERR_PRINT_ON;
+	CHECK(server->is_dirty());
+	CHECK(FileAccess::get_file_as_string(path) == old_text);
+	DirAccess::remove_absolute(path + ".tmp");
+
+	// A folder where the file goes: the temporary file is written but cannot be moved.
+	const String folder = TestUtils::get_temp_path("achievements_failed_move.cfg");
+	REQUIRE(DirAccess::make_dir_absolute(folder) == OK);
+	server->set_save_path(folder);
+	ERR_PRINT_OFF;
+	CHECK(server->save() != OK);
+	ERR_PRINT_ON;
+	CHECK_FALSE(FileAccess::exists(folder + ".tmp"));
+
+	DirAccess::remove_absolute(folder);
+	DirAccess::remove_absolute(path);
+	clear_servers();
+}
+
+TEST_CASE("[AchievementsServer] A save replaces the old file and leaves no temporary file") {
+	AchievementsServer *server = AchievementsServer::get_singleton();
+	clear_servers();
+	const String path = TestUtils::get_temp_path("achievements_replaced.cfg");
+	REQUIRE(server->add_achievements(make_achievements()) == OK);
+	server->set_save_path(path);
+	server->unlock("first_blood");
+	REQUIRE(server->save() == OK);
+	server->unlock("killer");
+	CHECK(server->save() == OK);
+	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+	CHECK(server->load() == OK);
+	CHECK(server->is_unlocked("killer"));
+
+	DirAccess::remove_absolute(path);
+	clear_servers();
+}
+
 TEST_CASE("[AchievementsServer] start() and the auto saves need analytics/achievements/enabled") {
 	AchievementsServer *server = AchievementsServer::get_singleton();
 	StatisticsServer *statistics = StatisticsServer::get_singleton();
