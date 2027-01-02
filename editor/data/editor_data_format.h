@@ -59,6 +59,9 @@ protected:
 	GDVIRTUAL0RC(StringName, _get_layout_class)
 	GDVIRTUAL3RC(Ref<DataResult>, _edit_text, String, Dictionary, Ref<Resource>)
 	GDVIRTUAL0RC(Ref<Resource>, _create_options)
+	GDVIRTUAL1RC(String, _get_cell_text, Variant)
+	GDVIRTUAL1RC(String, _get_cell_type, Variant)
+	GDVIRTUAL1RC(Ref<DataResult>, _parse_cell_text, String)
 
 	struct SharedTree {
 		ObjectID format;
@@ -120,6 +123,15 @@ public:
 	virtual Ref<Resource> create_options() const;
 	// C++ only: the options that the ending of `p_path` needs for the calls that take a text (a tab for `.tsv`). Null: none.
 	virtual Ref<Resource> create_file_options(const String &p_path) const { return Ref<Resource>(); }
+
+	// A value that is one thing in the file but a small Dictionary in the game is one cell of the data docks: its text, the word for
+	// its type, and the value of a typed text (or the error that the dock shows). An empty text: the value is shown as before.
+	virtual String get_cell_text(const Variant &p_value) const;
+	virtual String get_cell_type(const Variant &p_value) const;
+	virtual Ref<DataResult> parse_cell_text(const String &p_text) const;
+	// C++ only: get_cell_text() of a value in the container `p_parent`. A Dictionary under the only key of its parent has none when that
+	// key begins with `$`: so a format wraps a plain map that looks like one of its own values.
+	String get_child_cell_text(const Variant &p_parent, const Variant &p_value) const;
 
 	// C++ only: how many documents `p_text` holds (YAML separates them with `---`). With more than one the Tables dock shows no
 	// table: its edit would write the first one only.

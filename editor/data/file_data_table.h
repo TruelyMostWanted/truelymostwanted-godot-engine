@@ -131,6 +131,16 @@ private:
 	int64_t misfit_count = 0;
 	bool reload_after_commit = false; // The file differs from the table after _commit(): flush() reloads.
 
+	struct ColumnKind {
+		String word;
+		bool own = false; // The word is one of the format, no type of Variant.
+	};
+	mutable HashMap<int, ColumnKind> column_kinds; // See get_column_kind(); forgotten when the table changes.
+	const ColumnKind &_get_column_kind(int p_column) const;
+
+	// The text of a value of `p_record` that the format shows as one cell, else empty.
+	String _get_own_text(const Dictionary &p_record, const Variant &p_value) const;
+	void _keep_own_values(Variant &r_data) const;
 	Error _fail(Error p_error, const String &p_message);
 	bool _is_view_file_changed() const;
 	void _note_view_file();
@@ -272,6 +282,14 @@ public:
 	bool is_cell_read_only(int p_row, int p_column) const;
 	// The data tree path of the container in a cell (a cell with an Array or Dictionary), else empty.
 	PackedStringArray get_cell_path(int p_row, int p_column) const;
+	// The text of a cell with a value of the format (EditorDataFormat.get_cell_text()); empty: shown as every other. Such a cell is no
+	// nested container: it takes what parse_cell_text() reads. Its column has no type, so it can hold all of them.
+	String get_cell_text(int p_row, int p_column) const;
+	Ref<DataResult> parse_cell_text(const String &p_text) const;
+	// The word for the values of a column with such cells, when all have the same; null and nested containers do not count. Else empty.
+	String get_column_kind(int p_column) const { return _get_column_kind(p_column).word; }
+	// Whether the format reads what is typed or pasted: a cell with such a value, or an empty one in a column with a word of the format.
+	bool takes_cell_text(int p_row, int p_column) const;
 	CellState get_cell_state(int p_row, int p_column) const;
 	String get_cell_message(int p_row, int p_column) const;
 	// A cell that does not fit its column, shown as an invalid cell with its message.

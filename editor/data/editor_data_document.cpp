@@ -364,8 +364,8 @@ static bool _has_shared_key(const Array &p_records) {
 }
 
 // A list of records with a shared key anywhere in the data. The rows of a list are not searched; a dictionary of records is not
-// a list, but a list inside its rows may be one.
-static bool _has_record_list(const Variant &p_value, int p_depth) {
+// a list, but a list inside its rows may be one. A value that the format shows as one cell is no record.
+static bool _has_record_list(const Variant &p_value, int p_depth, const Ref<EditorDataFormat> &p_format) {
 	if (p_depth > 8) {
 		return false;
 	}
@@ -374,14 +374,14 @@ static bool _has_record_list(const Variant &p_value, int p_depth) {
 		bool records = !list.is_empty();
 		bool filled = false;
 		for (const Variant &element : list) {
-			records = records && element.get_type() == Variant::DICTIONARY;
+			records = records && element.get_type() == Variant::DICTIONARY && p_format->get_cell_text(element).is_empty();
 			filled = filled || (element.get_type() == Variant::DICTIONARY && !Dictionary(element).is_empty());
 		}
 		if (records && filled) {
 			return _has_shared_key(list);
 		}
 		for (const Variant &element : list) {
-			if (_has_record_list(element, p_depth + 1)) {
+			if (_has_record_list(element, p_depth + 1, p_format)) {
 				return true;
 			}
 		}
@@ -400,7 +400,7 @@ static bool _has_record_list(const Variant &p_value, int p_depth) {
 	rows = rows && filled;
 	for (const KeyValue<Variant, Variant> &kv : map) {
 		if (kv.value.get_type() == Variant::ARRAY || (!rows && kv.value.get_type() == Variant::DICTIONARY)) {
-			if (_has_record_list(kv.value, p_depth + 1)) {
+			if (_has_record_list(kv.value, p_depth + 1, p_format)) {
 				return true;
 			}
 		}
@@ -488,7 +488,7 @@ bool EditorDataDocument::can_open_automatically(const Ref<Resource> &p_resource)
 		return data.get_type() == Variant::DICTIONARY && _has_element_list(data, 0);
 	}
 	// A single record with plain values is a table of one row (#810 decision of 2026-12-15).
-	return (data.get_type() == Variant::DICTIONARY && DataTableRecords::is_single_record(data)) || _has_record_list(data, 0);
+	return (data.get_type() == Variant::DICTIONARY && DataTableRecords::is_single_record(data) && format->get_cell_text(data).is_empty()) || _has_record_list(data, 0, format);
 }
 
 const StringName &EditorDataDocument::tables_dock() {
