@@ -123,6 +123,7 @@ private:
 
 	using WallKinds = HashMap<ChunkBodyKey, LocalVector<Wall>, ChunkBodyKey>;
 
+	Callable body_hook; // One for all walls, because each `callable_mp()` is an allocation.
 	LocalVector<ChunkBody> bodies;
 	HashMap<ObjectID, MergedWall> merged;
 	HashMap<ObjectID, PaintedWall> painted_walls;

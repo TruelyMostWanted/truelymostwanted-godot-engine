@@ -33,6 +33,7 @@
 #include "core/config/engine.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "scene/3d/physics/static_body_3d.h"
 #include "scene/main/scene_tree.h"
 #include "scene/resources/3d/shape_3d.h"
 #include "scene/resources/mesh.h"
@@ -63,7 +64,10 @@ void CollisionObject3D::_notification(int p_what) {
 		} break;
 
 		case NOTIFICATION_ENTER_WORLD: {
-			chunk_transform = get_global_transform();
+			ChunkLink *link = _get_chunk_link();
+			if (link) {
+				link->transform = get_global_transform();
+			}
 
 			if (area) {
 				PhysicsServer3D::get_singleton()->area_set_transform(rid, get_global_transform());
@@ -109,8 +113,9 @@ void CollisionObject3D::_notification(int p_what) {
 
 			_on_transform_changed();
 
-			if (has_chunk_hook() && chunk_transform != get_global_transform()) {
-				chunk_transform = get_global_transform();
+			ChunkLink *link = _get_chunk_link();
+			if (link && link->transform != get_global_transform()) {
+				link->transform = get_global_transform();
 				notify_chunk(CHUNK_CHANGE_TRANSFORM);
 			}
 		} break;
@@ -770,14 +775,45 @@ uint32_t CollisionObject3D::shape_find_owner(int p_shape_index) const {
 	ERR_FAIL_V_MSG(UINT32_MAX, "Can't find owner for shape index " + itos(p_shape_index) + ".");
 }
 
+// The pointer is only read when there is a link: an area or a character has none.
+CollisionObject3D::ChunkLink *CollisionObject3D::_get_chunk_link() const {
+	return has_chunk_link ? static_cast<const StaticBody3D *>(this)->chunk_link : nullptr;
+}
+
+CollisionObject3D::ChunkLink *CollisionObject3D::_make_chunk_link() {
+	StaticBody3D *body = Object::cast_to<StaticBody3D>(this);
+	ERR_FAIL_NULL_V_MSG(body, nullptr, "Only a static body can belong to a chunk.");
+	body->chunk_link = memnew(ChunkLink);
+	has_chunk_link = true;
+	return body->chunk_link;
+}
+
+void CollisionObject3D::_free_chunk_link() {
+	if (has_chunk_link) {
+		StaticBody3D *body = static_cast<StaticBody3D *>(this);
+		memdelete(body->chunk_link);
+		body->chunk_link = nullptr;
+		has_chunk_link = false;
+	}
+}
+
 void CollisionObject3D::set_chunk_hook(const Callable &p_on_changed, bool p_rest) {
 	const bool was_resting = is_chunk_resting();
 	const bool had_hook = has_chunk_hook();
-	chunk_hook = p_on_changed.is_valid() ? p_on_changed : Callable();
-	chunk_rest = p_rest;
-	if (is_inside_tree()) {
-		chunk_transform = get_global_transform();
+	if (p_on_changed.is_valid()) {
+		ChunkLink *link = _get_chunk_link();
+		if (!link) {
+			link = _make_chunk_link();
+			ERR_FAIL_NULL(link);
+		}
+		link->hook = p_on_changed;
+		if (is_inside_tree()) {
+			link->transform = get_global_transform();
+		}
+	} else {
+		_free_chunk_link();
 	}
+	chunk_rest = p_rest;
 
 	if (had_hook != has_chunk_hook()) {
 		for (const KeyValue<uint32_t, ShapeData> &E : shapes) {
@@ -806,8 +842,8 @@ void CollisionObject3D::set_chunk_hook(const Callable &p_on_changed, bool p_rest
 }
 
 bool CollisionObject3D::has_chunk_hook() const {
-	// Not `is_valid()`: the shapes also rest when the chunk was freed without giving them back.
-	return !chunk_hook.is_null();
+	// The link stays when the chunk was freed without giving the shapes back: they also rest then.
+	return has_chunk_link;
 }
 
 bool CollisionObject3D::is_chunk_resting() const {
@@ -815,12 +851,13 @@ bool CollisionObject3D::is_chunk_resting() const {
 }
 
 void CollisionObject3D::notify_chunk(ChunkChange p_change) {
-	if (!chunk_hook.is_valid()) {
+	const ChunkLink *link = _get_chunk_link();
+	if (!link || !link->hook.is_valid()) {
 		return;
 	}
 
-	// The called function may replace the hook.
-	const Callable hook = chunk_hook;
+	// The called function may replace the hook and free the link.
+	const Callable hook = link->hook;
 	hook.call(this, int(p_change));
 }
 

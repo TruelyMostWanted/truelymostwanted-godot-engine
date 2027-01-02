@@ -207,6 +207,9 @@ private:
 		Node *owner = nullptr;
 		HashMap<StringName, Node *> children;
 		mutable bool children_cache_dirty = false;
+		// Place in `SceneTree::tagged_nodes`, only valid while the node is in the tree and has a tag.
+		// It fills a gap of 4 bytes here, at the end it would cost 8.
+		uint32_t tagged_index = 0;
 		mutable LocalVector<Node *> children_cache;
 		HashMap<StringName, Node *> owned_unique_nodes;
 		bool unique_name_in_owner = false;
@@ -299,7 +302,6 @@ private:
 		mutable NodePath *path_cache = nullptr;
 
 		uint64_t node_tags = 0; // Tag 1 is bit 0, tag 64 is bit 63.
-		uint32_t tagged_index = 0; // Place in `SceneTree::tagged_nodes`, only valid while the node is in the tree and has a tag.
 
 	} data;
 

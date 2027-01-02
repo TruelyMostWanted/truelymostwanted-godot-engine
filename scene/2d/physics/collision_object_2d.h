@@ -83,17 +83,31 @@ private:
 	RBMap<uint32_t, ShapeData> shapes;
 	bool only_update_transform_changes = false; // This is used for sync to physics.
 
-	Callable chunk_hook; // Set while a chunk replaces the shapes of this object, or follows its painted outline.
+	// These two fill a gap behind the flag above and cost no memory.
+	bool has_chunk_link = false;
 	bool chunk_rests = false; // The hook lets the shapes rest.
-	uint32_t chunk_shape_owner = UINT32_MAX; // Holds the shapes of the painted outline.
-	RID chunk_debug_item; // Shows them for "Visible Collision Shapes", above the painted polygon.
-	Transform2D chunk_transform; // The last global transform the hook knows about.
 
-	void _draw_chunk_shapes(const Vector<Ref<Shape2D>> &p_shapes);
 	void _apply_disabled();
 	void _apply_enabled();
 
 protected:
+	// What a static body keeps while a chunk has it.
+	struct ChunkLink {
+		Callable hook; // Set while the chunk replaces the shapes of this object, or follows its painted outline.
+		Transform2D transform; // The last global transform the hook knows about.
+		RID debug_item; // Shows the painted outline for "Visible Collision Shapes", above the painted polygon.
+		uint32_t shape_owner = UINT32_MAX; // Holds the shapes of the painted outline.
+
+		~ChunkLink();
+	};
+
+	// `nullptr` without a chunk. Any call of the hook can free the link, so nobody keeps the pointer over `notify_chunk()`.
+	ChunkLink *_get_chunk_link() const;
+	ChunkLink *_make_chunk_link();
+	void _free_chunk_link();
+	void _free_unused_chunk_link();
+	void _draw_chunk_shapes(ChunkLink *p_link, const Vector<Ref<Shape2D>> &p_shapes);
+
 	_FORCE_INLINE_ void lock_callback() { callback_lock++; }
 	_FORCE_INLINE_ void unlock_callback() {
 		ERR_FAIL_COND(callback_lock == 0);

@@ -816,7 +816,7 @@ void CollisionChunk3D::_take_body(StaticBody3D *p_body, const Vector<Node *> &p_
 		}
 	}
 	// In the editor, the walls stay solid, because it places nodes on them.
-	p_body->set_chunk_hook(callable_mp(this, &CollisionChunk3D::_on_body_changed), !Engine::get_singleton()->is_editor_hint());
+	p_body->set_chunk_hook(body_hook, !Engine::get_singleton()->is_editor_hint());
 }
 
 // The chunk is built again without it. Only `bake()` takes it in again.
@@ -1333,6 +1333,7 @@ void CollisionChunk3D::_bind_methods() {
 }
 
 CollisionChunk3D::CollisionChunk3D() {
+	body_hook = callable_mp(this, &CollisionChunk3D::_on_body_changed);
 	set_notify_transform(true);
 	PhysicsServer3D::get_singleton()->connect("_debug_changed", callable_mp(this, &CollisionChunk3D::_update_debug_shapes));
 }

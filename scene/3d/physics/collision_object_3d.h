@@ -54,6 +54,9 @@ private:
 	real_t collision_priority = 1.0;
 
 	bool area = false;
+	// These two fill a gap and cost no memory. Behind `ray_pickable` only one of them has room with 32 bit.
+	bool has_chunk_link = false;
+	bool chunk_rest = false; // Only with a hook.
 
 	RID rid;
 	uint32_t callback_lock = 0;
@@ -88,10 +91,6 @@ private:
 	int debug_shapes_count = 0;
 	Transform3D debug_shape_old_transform;
 
-	Callable chunk_hook; // Set while a chunk replaces the shapes of this object.
-	bool chunk_rest = false; // Only with a hook.
-	Transform3D chunk_transform; // The last global transform the hook knows about.
-
 	void _update_pickable();
 
 	bool _are_collision_shapes_visible();
@@ -105,6 +104,17 @@ private:
 	void _apply_enabled();
 
 protected:
+	// What a static body keeps while a chunk has it.
+	struct ChunkLink {
+		Callable hook; // Never empty.
+		Transform3D transform; // The last global transform the hook knows about.
+	};
+
+	// `nullptr` without a chunk. Any call of the hook can free the link, so nobody keeps the pointer over `notify_chunk()`.
+	ChunkLink *_get_chunk_link() const;
+	ChunkLink *_make_chunk_link();
+	void _free_chunk_link();
+
 	CollisionObject3D(RID p_rid, bool p_area);
 
 	_FORCE_INLINE_ void lock_callback() { callback_lock++; }
