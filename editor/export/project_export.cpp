@@ -847,6 +847,7 @@ void ProjectExportDialog::_duplicate_preset() {
 	for (const KeyValue<StringName, Variant> &E : current->get_values()) {
 		preset->set(E.key, E.value);
 	}
+	preset->copy_unknown_secrets(current);
 
 	EditorExport::get_singleton()->add_export_preset(preset);
 	_update_presets();

@@ -4646,6 +4646,9 @@ void EditorNode::_update_addon_config() {
 	for (const KeyValue<String, EditorPlugin *> &E : addon_name_to_plugin) {
 		enabled_addons.push_back(E.key);
 	}
+	for (const String &addon : sleeping_addons) {
+		enabled_addons.push_back(addon);
+	}
 
 	if (enabled_addons.is_empty()) {
 		ProjectSettings::get_singleton()->set("editor_plugins/enabled", Variant());
@@ -4662,6 +4665,11 @@ void EditorNode::set_addon_plugin_enabled(const String &p_addon, bool p_enabled,
 
 	if (!addon_path.begins_with("res://")) {
 		addon_path = "res://addons/" + addon_path + "/plugin.cfg";
+	}
+
+	if (!p_enabled && sleeping_addons.erase(addon_path)) {
+		_update_addon_config();
+		return;
 	}
 
 	ERR_FAIL_COND(p_enabled && addon_name_to_plugin.has(addon_path));
@@ -4715,6 +4723,13 @@ void EditorNode::set_addon_plugin_enabled(const String &p_addon, bool p_enabled,
 			return;
 		}
 
+		if (!scr->is_language_running()) {
+			// It starts with the editor as soon as C# runs, so it stays switched on.
+			sleeping_addons.insert(addon_path);
+			_update_addon_config();
+			return;
+		}
+
 		// Errors in the script cause the base_type to be an empty StringName.
 		if (scr->get_instance_base_type() == StringName()) {
 			if (_initializing_plugins) {
@@ -4756,10 +4771,11 @@ void EditorNode::set_addon_plugin_enabled(const String &p_addon, bool p_enabled,
 
 bool EditorNode::is_addon_plugin_enabled(const String &p_addon) const {
 	if (p_addon.begins_with("res://")) {
-		return addon_name_to_plugin.has(p_addon);
+		return addon_name_to_plugin.has(p_addon) || sleeping_addons.has(p_addon);
 	}
 
-	return addon_name_to_plugin.has("res://addons/" + p_addon + "/plugin.cfg");
+	const String addon_path = "res://addons/" + p_addon + "/plugin.cfg";
+	return addon_name_to_plugin.has(addon_path) || sleeping_addons.has(addon_path);
 }
 
 void EditorNode::_remove_edited_scene(bool p_change_tab) {

@@ -118,6 +118,9 @@ public:
 	static void set_timestamp_on_save(bool p_timestamp) { timestamp_on_save = p_timestamp; }
 	static bool get_timestamp_on_save() { return timestamp_on_save; }
 
+	// Truely (#3294): the class name in the head of a resource file. While C# does not run, only the loaded file knows it.
+	static void remember_script_class(const Ref<Resource> &p_resource, const String &p_script_class);
+	static String get_script_class(const Ref<Resource> &p_resource);
 	static ResourceUID::ID get_resource_id_for_path(const String &p_path, bool p_generate = false);
 
 	static void set_save_callback(ResourceSavedCallback p_callback);

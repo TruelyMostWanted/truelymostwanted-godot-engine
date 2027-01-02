@@ -224,6 +224,30 @@ Node *SceneState::instantiate(GenEditState p_edit_state) const {
 	return _instantiate(p_edit_state, nullptr);
 }
 
+// The script keeps the names, so a copy of the node knows them too. It is not saved.
+#define META_SLEEPING_NODE_PROPERTIES "_sleeping_node_properties"
+
+bool SceneState::is_sleeping_node_property(const Node *p_node, const StringName &p_property) {
+	const Ref<Script> script = p_node->get_script();
+	return script.is_valid() && !script->is_language_running() && Dictionary(script->get_meta(META_SLEEPING_NODE_PROPERTIES, Dictionary())).has(p_property);
+}
+
+#ifdef TOOLS_ENABLED
+// Only the class of the script knows the type of the property. Without it the nodes of an array could not be set.
+static bool _remember_sleeping_node_property(const Node *p_node, const StringName &p_property) {
+	const Ref<Script> script = p_node->get_script();
+	if (script.is_null() || script->is_language_running() || ClassDB::has_property(p_node->get_class_name(), p_property)) {
+		return false;
+	}
+	if (!SceneState::is_sleeping_node_property(p_node, p_property)) {
+		Dictionary names = Dictionary(script->get_meta(META_SLEEPING_NODE_PROPERTIES, Dictionary())).duplicate();
+		names[p_property] = true;
+		script->set_meta(META_SLEEPING_NODE_PROPERTIES, names);
+	}
+	return true;
+}
+#endif // TOOLS_ENABLED
+
 Node *SceneState::_instantiate(GenEditState p_edit_state, LocalVector<DeferredNodePathProperties> *r_parent_deferred_node_paths) const {
 	// Truely (#489): the loop state lives in a `SceneInstantiation`, so that `LoadRequest` can build the nodes in slices.
 	const int count = nodes.size();
@@ -474,6 +498,13 @@ Node *SceneState::_instantiate_nodes(SceneInstantiation &r_instantiation, int p_
 
 						uint32_t name_idx = nprops[j].name & (FLAG_PATH_PROPERTY_IS_NODE - 1);
 						ERR_FAIL_UNSIGNED_INDEX_V(name_idx, (uint32_t)sname_count, nullptr);
+
+#ifdef TOOLS_ENABLED
+						if (Engine::get_singleton()->is_editor_hint() && _remember_sleeping_node_property(node, snames[name_idx])) {
+							node->set(snames[name_idx], props[nprops[j].value].duplicate(), &valid);
+							continue;
+						}
+#endif
 
 						DeferredNodePathProperties dnp;
 						dnp.value = props[nprops[j].value];
@@ -996,7 +1027,9 @@ Error SceneState::_parse_node(Node *p_owner, Node *p_node, int p_parent_idx, Has
 		Variant value = p_node->get(name);
 		bool use_deferred_node_path_bit = false;
 
-		if (E.type == Variant::OBJECT && E.hint == PROPERTY_HINT_NODE_TYPE) {
+		if (is_sleeping_node_property(p_node, name)) {
+			use_deferred_node_path_bit = true;
+		} else if (E.type == Variant::OBJECT && E.hint == PROPERTY_HINT_NODE_TYPE) {
 			if (value.get_type() == Variant::OBJECT) {
 				if (Node *n = Object::cast_to<Node>(value)) {
 					value = p_node->get_path_to(n);

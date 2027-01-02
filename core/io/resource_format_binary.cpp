@@ -849,6 +849,9 @@ Error ResourceLoaderBinary::load() {
 			f.unref();
 			resource = res;
 			resource->set_as_translation_remapped(translation_remapped);
+#ifdef TOOLS_ENABLED
+			ResourceSaver::remember_script_class(resource, script_class);
+#endif
 			error = OK;
 			return OK;
 		}
@@ -2206,12 +2209,9 @@ Error ResourceFormatSaverBinaryInstance::save_to_file(const Ref<FileAccess> &p_f
 		format_flags |= FORMAT_FLAG_REAL_T_IS_DOUBLE;
 #endif
 		if (!p_resource->is_class("PackedScene")) {
-			Ref<Script> s = p_resource->get_script();
-			if (s.is_valid()) {
-				script_class = s->get_global_name();
-				if (!script_class.is_empty()) {
-					format_flags |= ResourceFormatSaverBinaryInstance::FORMAT_FLAG_HAS_SCRIPT_CLASS;
-				}
+			script_class = ResourceSaver::get_script_class(p_resource);
+			if (!script_class.is_empty()) {
+				format_flags |= ResourceFormatSaverBinaryInstance::FORMAT_FLAG_HAS_SCRIPT_CLASS;
 			}
 		}
 

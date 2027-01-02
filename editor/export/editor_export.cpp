@@ -112,6 +112,9 @@ void EditorExport::_save() {
 				credentials->set_value(option_section, E.key, E.value);
 			} else if (prop && prop->usage & PROPERTY_USAGE_STORAGE) {
 				config->set_value(option_section, E.key, E.value);
+			} else if (!prop) {
+				// Truely (#3294): nobody knows the option, for example because C# does not run. It is written back as it was.
+				(preset->unknown_secrets.has(E.key) ? credentials : config)->set_value(option_section, E.key, E.value);
 			}
 		}
 	}
@@ -429,11 +432,10 @@ void EditorExport::load_config() {
 			options = credentials->get_section_keys(option_section);
 
 			for (const String &E : options) {
-				// Drop values for secret properties that no longer exist, or during the next save they would end up in the regular config file.
-				if (preset->get_properties().has(E)) {
-					Variant value = credentials->get_value(option_section, E);
-					preset->set(E, value);
+				if (!preset->get_properties().has(E)) {
+					preset->unknown_secrets.insert(E);
 				}
+				preset->set(E, credentials->get_value(option_section, E));
 			}
 		}
 
@@ -485,6 +487,11 @@ void EditorExport::update_export_presets() {
 			List<EditorExportPlatform::ExportOption> options(platform_options[preset->get_platform()->get_name()]);
 
 			// Clear the preset properties prior to reloading, keep the values to preserve options from plugins that may be currently disabled.
+			for (const KeyValue<StringName, PropertyInfo> &E : preset->properties) {
+				if (E.value.usage & PROPERTY_USAGE_SECRET) {
+					preset->unknown_secrets.insert(E.key);
+				}
+			}
 			preset->properties.clear();
 			preset->update_visibility.clear();
 

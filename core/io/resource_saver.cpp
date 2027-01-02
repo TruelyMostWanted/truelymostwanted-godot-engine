@@ -282,6 +282,24 @@ void ResourceSaver::remove_custom_savers() {
 	}
 }
 
+// Kept at the script, so a new resource of the same class gets its name too. A C# script does not save it.
+#define META_SLEEPING_CLASS_NAME "_sleeping_class_name"
+
+void ResourceSaver::remember_script_class(const Ref<Resource> &p_resource, const String &p_script_class) {
+	const Ref<Script> script = p_resource->get_script();
+	if (script.is_valid() && !script->is_language_running() && !p_script_class.is_empty()) {
+		script->set_meta(META_SLEEPING_CLASS_NAME, p_script_class);
+	}
+}
+
+String ResourceSaver::get_script_class(const Ref<Resource> &p_resource) {
+	const Ref<Script> script = p_resource->get_script();
+	if (script.is_null()) {
+		return String();
+	}
+	return script->is_language_running() ? String(script->get_global_name()) : String(script->get_meta(META_SLEEPING_CLASS_NAME, String()));
+}
+
 ResourceUID::ID ResourceSaver::get_resource_id_for_path(const String &p_path, bool p_generate) {
 	if (save_get_id_for_path) {
 		return save_get_id_for_path(p_path, p_generate);

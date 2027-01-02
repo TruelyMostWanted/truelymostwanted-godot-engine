@@ -181,6 +181,9 @@ public:
 
 	Ref<SceneState> get_base_scene_state() const;
 
+	// Truely (#3294): a property of a C# script holds nodes, and C# does not run. Its paths are kept as they were saved.
+	static bool is_sleeping_node_property(const Node *p_node, const StringName &p_property);
+
 	void update_instance_resource(String p_path, Ref<PackedScene> p_packed_scene);
 
 	//unbuild API

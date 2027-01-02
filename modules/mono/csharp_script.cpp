@@ -2986,11 +2986,11 @@ bool CSharpScript::inherits_script(const Ref<Script> &p_script) const {
 		return false;
 	}
 
-	if (!valid || !cs->valid) {
-		return false;
+	if (!GDMonoCache::godot_api_cache_updated) {
+		return true; // Nobody knows. A no would throw the saved objects out of their typed arrays.
 	}
 
-	if (!GDMonoCache::godot_api_cache_updated) {
+	if (!valid || !cs->valid) {
 		return false;
 	}
 
