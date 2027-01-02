@@ -126,8 +126,8 @@ void TextLocalizationServer::_data_published(const Data *p_data, const Data *p_p
 	if (!translation_server) {
 		return;
 	}
-	// One adapter per channel domain (`interface` = the main domain; `audio` has none), only while the channel has
-	// keys: no cost for projects without catalogs.
+	// One adapter per channel domain (`interface` = the main domain; `audio` has none), from the first key of the
+	// channel on: no cost for projects without catalogs.
 	for (const StringName &channel : p_data->keys->channels) {
 		if (channel != SNAME("audio") && !adapters.has(channel)) {
 			Ref<TextLocalizationTranslation> adapter;
@@ -137,15 +137,14 @@ void TextLocalizationServer::_data_published(const Data *p_data, const Data *p_p
 		}
 	}
 	for (const KeyValue<StringName, Ref<Translation>> &E : adapters) {
-		E.value->set_locale(translation_server->get_locale_for(E.key));
+		// A thread may be in tr(): its adapter changes only with the language, and stays in the domain without keys too.
+		const String locale = translation_server->get_locale_for(E.key);
+		if (E.value->get_locale() != locale) {
+			E.value->set_locale(locale);
+		}
 		const Ref<TranslationDomain> domain = translation_server->get_or_add_domain(E.key == SNAME("interface") ? StringName() : E.key);
-		const bool needed = p_data->keys->channels.has(E.key);
-		if (needed != domain->has_translation(E.value)) {
-			if (needed) {
-				domain->add_translation(E.value);
-			} else {
-				domain->remove_translation(E.value);
-			}
+		if (!domain->has_translation(E.value)) {
+			domain->add_translation(E.value);
 		}
 	}
 }
