@@ -155,6 +155,11 @@ jobs:
             [[ "$actual" == *"Truely$TRUELY-$TRUELY_STAGE (Godot "*") [${SHA:0:9}]"* ]] || { echo "::error::Not this build: $actual"; exit 1; }
           fi
 
+      # A commit from before #3234 has no web template for C#, the run may be of one.
+      - name: Web template for C#
+        run: |
+          if [ ! -f truely/csharp-web/csharp_web.py ]; then echo "NO_DOTNET_WEB=1" >> "$GITHUB_ENV"; fi
+
       - name: Package
         run: |
           DIST="$PWD/misc/dist" bash "$TOOLS/package-release.sh" "$ARTIFACTS" release "$NAME" "$CONFIG"

@@ -142,6 +142,9 @@ namespace GodotTools.Export.Web
             string enginePackages = Path.Combine(GodotSharpDirs.DataEditorToolsDir, "nupkgs");
             string text = WebBuildSettings.ReadResource("NuGet.config.template")
                 .Replace("\"engine-packages\"", $"\"{System.Security.SecurityElement.Escape(enginePackages)}\"");
+            // .NET takes its version from the first global.json above the folder it starts in. In this folder it finds
+            // an empty one, never that of a game.
+            WriteSetting("global.json", "{}\n");
             return WriteSetting("NuGet.config", text);
         }
 
@@ -214,7 +217,7 @@ namespace GodotTools.Export.Web
             int exitCode = BuildManager.RunWithPanel(_configuration, (loggerArgument, lineReceived) =>
             {
                 arguments.Add(loggerArgument);
-                (int result, output) = WebProcess.Run(dotnet.Program, arguments, ProjectFolder, dotnet.GetEnvironment(),
+                (int result, output) = WebProcess.Run(dotnet.Program, arguments, SettingsFolder, dotnet.GetEnvironment(),
                     progress, lineReceived);
                 return result;
             });

@@ -16,6 +16,7 @@ Prints the link, one line per red job as soon as it is red, and one last line. A
 wait for the last line before you fix. The builds of the green jobs are downloaded after a red run or a timeout too.
 GitHub cancels a job that gets no runner for 15 minutes. In a development run such a macOS or iOS job is NOT TESTED,
 not red: the next run tries it again. Every other run stays strict.
+The web template for C# games also lies there as a .tpz file, for "Install from File..." in the editor of the same run.
 Every run gets its own folder in --out, named like the run; older ones are deleted (--keep) once this run has a build.
 Needs `gh`, logged in. Exit code: 0 green, 1 red, 2 not started, timeout or download failed.
 """
@@ -29,6 +30,7 @@ import shutil
 import subprocess
 import sys
 import time
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +42,8 @@ DEV_RUN = re.compile(r"Truely\d+\.\d+\.\d+-Dev")
 SCARCE = re.compile(r"\b(macOS|iOS)\b")
 ISSUE = re.compile(r"\(#(\d+)\)")
 FEATURE_BRANCH = re.compile(r"^Merge pull request #\d+ from [^/]+/0*(\d+)-")
+WEB_DOTNET = "web-nothreads-dotnet-template"
+WEB_DOTNET_PACK = "web_export-templates_dotnet.tpz"  # The window in the editor names this ending.
 BUILDS = [
     "windows-editor-mono",
     "windows-template-mono",
@@ -48,7 +52,7 @@ BUILDS = [
     "macos-editor-mono",
     "web-template",
     "web-nothreads-template",
-    "web-nothreads-dotnet-template",
+    WEB_DOTNET,
 ]
 
 
@@ -216,6 +220,25 @@ def read_marker(folder: Path) -> int:
         return 0
 
 
+def templates_version(version_py: str) -> str:
+    """The folder in which the .NET editor of a development run looks for its templates, e.g. 4.8.stable.mono."""
+    values = dict(re.findall(r'^(\w+) = "?([^"\n]*)"?$', version_py, re.MULTILINE))
+    patch = "" if values["patch"] == "0" else f".{values['patch']}"
+    return f"{values['major']}.{values['minor']}{patch}.{values['status']}.mono"
+
+
+def pack_web_dotnet(build: Path, pack: Path, version: str) -> None:
+    """Makes a .tpz file like those of a release, with only the web template for C# games."""
+    found = list(build.rglob("*.mono.zip"))
+    if len(found) != 1:
+        raise PipelineError(f"{len(found)} files *.mono.zip in {build}, expected one.")
+    part = pack.with_name(f"{pack.name}.part")
+    with zipfile.ZipFile(part, "w") as archive:
+        archive.writestr("templates/version.txt", version)
+        archive.write(found[0], "templates/web_nothreads_dotnet_release.zip")
+    part.replace(pack)
+
+
 def download(
     repo: str, run_id: int, name: str, commit: str, out: Path, builds: list[str], keep: int, not_tested: list[str]
 ) -> bool:
@@ -259,6 +282,15 @@ def download(
             except (PipelineError, OSError) as error:
                 print(f"MISSING {target.name}: {error}")
                 complete = False
+    pack = folder / (prefix + WEB_DOTNET_PACK)
+    if loaded and WEB_DOTNET in builds and (folder / (prefix + WEB_DOTNET)).is_dir() and not pack.exists():
+        try:
+            source = f"repos/{repo}/contents/version.py?ref={commit}"
+            version_py = run_tool("gh", "api", "-H", "Accept: application/vnd.github.raw", source)
+            pack_web_dotnet(folder / (prefix + WEB_DOTNET), pack, templates_version(version_py))
+        except (PipelineError, OSError) as error:
+            print(f"MISSING {pack.name}: {error}")
+            complete = False
     if not loaded:
         print("builds: none, the older ones stay")
         return complete

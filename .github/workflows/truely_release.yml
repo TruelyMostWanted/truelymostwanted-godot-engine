@@ -542,6 +542,7 @@ jobs:
   web-dotnet:
     # The web parts of the engine for C# games (#3234). The editor links each game with the Emscripten of .NET 12, so
     # they are built with the same one. The release parts serve a debug export too.
+    # A commit from before #3234 (`ref`) has no script for it: the job stays green and builds nothing.
     name: 🌐 Web template_release (.NET)
     needs: setup
     if: needs.setup.outputs.release == 'true'
@@ -561,9 +562,11 @@ jobs:
         uses: ./.github/actions/godot-deps
 
       - name: Download .NET 12 with its Emscripten
+        if: hashFiles('truely/csharp-web/csharp_web.py') != ''
         run: python truely/csharp-web/csharp_web.py --work "$RUNNER_TEMP/csharp-web" setup
 
       - name: Compilation
+        if: hashFiles('truely/csharp-web/csharp_web.py') != ''
         run: |
           rm -rf editor
           python truely/csharp-web/csharp_web.py --work "$RUNNER_TEMP/csharp-web" template --jobs "$(nproc)"
@@ -573,6 +576,7 @@ jobs:
         run: tail -n 100 "$RUNNER_TEMP"/csharp-web/logs/*.log
 
       - name: Upload artifact
+        if: hashFiles('truely/csharp-web/csharp_web.py') != ''
         uses: ./.github/actions/upload-artifact
         with:
           name: release-web-dotnet
@@ -823,6 +827,11 @@ jobs:
             echo "expected Truely$TRUELY-$TRUELY_STAGE and ${SHA:0:9}, got $actual"
             [[ "$actual" == *"Truely$TRUELY-$TRUELY_STAGE (Godot "*") [${SHA:0:9}]"* ]]
           fi
+
+      # A commit from before #3234 has no web template for C#, `ref` may name one.
+      - name: Web template for C#
+        run: |
+          if [ ! -f truely/csharp-web/csharp_web.py ]; then echo "NO_DOTNET_WEB=1" >> "$GITHUB_ENV"; fi
 
       - name: Package
         run: |

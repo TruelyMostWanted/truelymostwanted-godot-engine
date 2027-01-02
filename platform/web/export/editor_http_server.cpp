@@ -88,12 +88,20 @@ void EditorHTTPServer::_send_response() {
 	const int query_index = req[1].find_char('?');
 	const String path = (query_index == -1) ? req[1] : req[1].substr(0, query_index);
 
-	const String req_file = path.get_file().uri_file_decode();
-	const String req_ext = path.get_extension();
+	// Decode first: `..%2F` would lead out of the folder afterwards.
+	const String req_file = path.uri_file_decode().get_file();
+	const String req_ext = req_file.get_extension();
 	const String cache_path = folder.is_empty() ? EditorPaths::get_singleton()->get_temp_dir().path_join("web") : folder;
 	const String filepath = cache_path.path_join(req_file);
 
-	if (!mimes.has(req_ext) || !FileAccess::exists(filepath)) {
+#ifdef WINDOWS_ENABLED
+	// A drive letter or a second stream of a file, no name can hold it.
+	const bool is_name = !req_file.contains_char(':');
+#else
+	const bool is_name = true;
+#endif
+
+	if (!is_name || !mimes.has(req_ext) || !FileAccess::exists(filepath)) {
 		String s = "HTTP/1.1 404 Not Found\r\n";
 		s += "Connection: Close\r\n";
 		s += "\r\n";
