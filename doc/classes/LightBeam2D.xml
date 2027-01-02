@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="LightBeam2D" inherits="Node2D" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../class.xsd">
+	<brief_description>
+		A visible beam of light in 2D, alone or as child of a lamp.
+	</brief_description>
+	<description>
+		Shows light in the air: sun through a window, a lamp post in the fog, a flashlight. The beam runs along +X, to the right, so [method Node2D.look_at] turns it to its target. It is only a picture that adds its light to what is behind it. It lights nothing and casts no shadow.
+		[b]Alone:[/b] A decoration with its own [member color], [member length] and [member angle]. Walls do not stop it.
+		[b]Below a lamp:[/b] As a direct child of a [PointLight2D], the beam takes color, energy, shape and painted pattern from the lamp and follows every change at once. If the lamp has shadows, the beam ends at a [LightOccluder2D], as the light does.
+		[codeblocks]
+		[gdscript]
+		# Sun falls straight down through a window.
+		var beam := LightBeam2D.new()
+		beam.position = Vector2(300, 60)
+		beam.rotation_degrees = 90.0
+		beam.start_width = 120.0
+		beam.length = 480.0
+		beam.dust_amount = 0.4
+		add_child(beam)
+		[/gdscript]
+		[csharp]
+		// Sun falls straight down through a window.
+		var beam = new LightBeam2D();
+		beam.Position = new Vector2(x: 300.0f, y: 60.0f);
+		beam.RotationDegrees = 90.0f;
+		beam.StartWidth = 120.0f;
+		beam.Length = 480.0f;
+		beam.DustAmount = 0.4f;
+		AddChild(node: beam);
+		[/csharp]
+		[/codeblocks]
+		There is no beam, and no error, if [member density] or [member length] is [code]0[/code], or if the lamp is hidden, not [member Light2D.enabled], has a [member Light2D.energy] of [code]0[/code], subtracts light ([constant Light2D.BLEND_MODE_SUB]), or is [member Light2D.editor_only] and the game runs.
+		[b]Note:[/b] Below a lamp, the beam always sits at the lamp. Its own position, rotation, scale and [member CanvasItem.light_mask] change nothing. With [member CanvasItem.top_level] enabled, it stands alone.
+		[b]Note:[/b] If more than 15 lamps reach a beam below a lamp, its own lamp can be left out, and the beam is missing. If another lamp stands at the same place, the beam shows the light of both.
+		[b]Note:[/b] In a viewport with a transparent background, the beam is only seen over what is drawn in that viewport.
+		[b]Note:[/b] To use a look of your own, set [member CanvasItem.material]. Its shader gets the values of the beam, inside their limits, if it declares them as [code]instance uniform[/code] with the same name: [member density], [member length], [member angle], [member start_width], [member length_falloff], [member radial_falloff], [member dust_amount] and [member dust_scale] as [code skip-lint]float[/code], [member color] as [code]vec4[/code] and [member dust_velocity] as [code]vec2[/code]. It reads [member texture] as [code]TEXTURE[/code].
+	</description>
+	<tutorials>
+		<link title="Light beams in 2D">https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Light-Beams-2D</link>
+	</tutorials>
+	<members>
+		<member name="angle" type="float" setter="set_angle" getter="get_angle" default="0.0">
+			Half of the opening in degrees, from the middle line to the side: [code]0[/code] is a straight beam, [code]25[/code] a cone that opens to 50 degrees. Only used if the beam stands alone.
+			A value outside the range from [code]0[/code] to [code]75[/code] is limited while drawing.
+		</member>
+		<member name="color" type="Color" setter="set_color" getter="get_color" default="Color(1, 1, 1, 1)">
+			The color of the beam. A lower alpha makes it weaker. Only used if the beam stands alone.
+		</member>
+		<member name="density" type="float" setter="set_density" getter="get_density" default="0.3">
+			How much fog is in the beam: [code]0[/code] is no beam, [code]1[/code] is dense. Higher values are allowed.
+			A negative value is drawn as [code]0[/code].
+		</member>
+		<member name="dust_amount" type="float" setter="set_dust_amount" getter="get_dust_amount" default="0.0">
+			How much dust drifts in the beam, from [code]0[/code] (none) to [code]1[/code] (dense).
+			A value outside this range is limited while drawing.
+		</member>
+		<member name="dust_scale" type="float" setter="set_dust_scale" getter="get_dust_scale" default="64.0">
+			The size of the dust clouds in pixels.
+			A value below [code]1[/code] is drawn as [code]1[/code].
+		</member>
+		<member name="dust_velocity" type="Vector2" setter="set_dust_velocity" getter="get_dust_velocity" default="Vector2(0, -4)">
+			How the dust drifts, in pixels per second and in the directions of the scene, not of the beam. By default, it rises slowly. The clouds jump when this value changes while the game runs.
+		</member>
+		<member name="length" type="float" setter="set_length" getter="get_length" default="300.0">
+			The length of the beam in pixels, measured along its middle. [code]0[/code] is no beam. Only used if the beam stands alone.
+			A negative value is drawn as [code]0[/code].
+		</member>
+		<member name="length_falloff" type="float" setter="set_length_falloff" getter="get_length_falloff" default="1.0">
+			How fast the beam gets weaker from its start to its end, from [code]0[/code] to [code]8[/code]. A higher value is faster. Only used if the beam stands alone.
+			A value outside this range is limited while drawing.
+		</member>
+		<member name="radial_falloff" type="float" setter="set_radial_falloff" getter="get_radial_falloff" default="0.5">
+			How soft the sides of the beam are: [code]0[/code] is a hard edge, [code]1[/code] the softest. Only used if the beam stands alone.
+			A value outside this range is limited while drawing.
+		</member>
+		<member name="start_width" type="float" setter="set_start_width" getter="get_start_width" default="20.0">
+			The whole width of the beam in pixels where it starts. With an [member angle], the beam gets wider from there. Only used if the beam stands alone.
+			A negative value is drawn as [code]0[/code].
+		</member>
+		<member name="texture" type="Texture2D" setter="set_texture" getter="get_texture">
+			A picture for the beam, such as painted streaks of light. Its left edge lies at the start of the beam, its right edge at the end, and it is as wide as the beam. White is full light, black and transparent are none. If [code]null[/code], the beam is even. Only used if the beam stands alone.
+		</member>
+	</members>
+</class>

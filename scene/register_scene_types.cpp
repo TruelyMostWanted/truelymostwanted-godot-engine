@@ -323,6 +323,7 @@
 #include "scene/2d/cpu_particles_2d.h"
 #include "scene/2d/gpu_particles_2d.h"
 #include "scene/2d/light_2d.h"
+#include "scene/2d/light_beam_2d.h"
 #include "scene/2d/light_occluder_2d.h"
 #include "scene/2d/line_2d.h"
 #include "scene/2d/marker_2d.h"
@@ -1173,6 +1174,7 @@ void register_scene_types() {
 	GDREGISTER_CLASS(Bone2D);
 	GDREGISTER_ABSTRACT_CLASS(Light2D);
 	GDREGISTER_CLASS(PointLight2D);
+	GDREGISTER_CLASS(LightBeam2D);
 	GDREGISTER_CLASS(DirectionalLight2D);
 	GDREGISTER_CLASS(LightOccluder2D);
 	GDREGISTER_CLASS(OccluderPolygon2D);
@@ -1905,6 +1907,7 @@ void unregister_scene_types() {
 	GraphEdit::finish_shaders();
 #ifndef _2D_DISABLED
 	Mask2D::finish_shaders();
+	LightBeam2D::finish_shaders();
 #endif // _2D_DISABLED
 	SceneStringNames::free();
 

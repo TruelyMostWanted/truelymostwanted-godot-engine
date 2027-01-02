@@ -391,6 +391,9 @@ Terms of **truely-godot-engine** (this fork of [godotengine/godot](https://githu
 
 **Large-file notice** (`LargeFileNotice`, #919): what the Script tab shows instead of the text when a data file is above its size limit: the size, the limit with a link to its Editor Setting, "Show in Tables dock" (CSV, JSON) and "Open as text anyway". `ScriptEditor::open_large_file()` shows it before the file is read. Files: `editor/data/large_file_notice.*`, `editor/script/script_editor_plugin.*`. Tests: `tests/editor/data/test_large_file_notice.cpp`.
 
+**Light beam in 2D** (`LightBeam2D`, #3323): the visible light in the air along +X, with fog and dust; alone with its own shape, color and picture, or as child of a `PointLight2D`, from which it takes everything and with whose shadows it ends at walls. Files: `scene/2d/light_beam_2d.*`, `scene/2d/light_2d.*` (the lamp tells its beams), `doc/classes/LightBeam2D.xml`, `tests/scene/test_light_beam_2d.cpp`. Wiki: [Light-Beams-2D](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Light-Beams-2D), [Class-LightBeam2D](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-LightBeam2D).
+  Details: below a lamp, the beam is a rectangle over the whole light, and its shader draws in `light()`. The renderer calls it for every lamp in reach, so it picks its own by comparing positions.
+
 **LineChart** (#937): chart that draws each series as a straight, curved or stepped line or shows a `Curve`, with markers, and with `filled` the area down to 0. Files: `scene/gui/line_chart.*`. Wiki: [Charts](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Charts), [Class-LineChart](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-LineChart).
 
 **LineChartEdit** (#937): `LineChart` in which the player adds, moves and deletes the points of one series with mouse, finger, keys or gamepad; tells the game with `edit_started`, `points_edited`, `edit_ended` and `point_selected`. Files: `scene/gui/line_chart_edit.*`. Wiki: [Charts](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Charts), [Class-LineChartEdit](https://github.com/TruelyMostWanted/truelymostwanted-godot-engine/wiki/Class-LineChartEdit).
@@ -965,6 +968,7 @@ One table per feature area; the first column is the term to search for.
 | Paint tool | `PaintBrush`, `PaintLayer`, `PaintPicture`, `PaintStep`, `DrawableTexture2D` | `scene/resources/paint_brush.*`, `scene/resources/paint_layer.*`, `scene/resources/paint_picture.*`, `scene/resources/paint_step.*`, `scene/resources/drawable_texture_2d.*` | `tests/scene/test_paint_brush.cpp`, `tests/scene/test_paint_layer.cpp`, `tests/scene/test_paint_picture.cpp`, `tests/scene/test_paint_step.cpp`, `tests/scene/test_drawable_texture_2d.cpp` |
 | Bit flags | `BitmaskEdit` | `scene/gui/bitmask_edit.*` | `tests/scene/test_bitmask_edit.cpp` |
 | Texture paths | `TexturePath2D`, `TexturePath3D` | `scene/2d/texture_path_2d.*`, `scene/3d/texture_path_3d.*` | `tests/scene/test_texture_path_2d.cpp`, `tests/scene/test_texture_path_3d.cpp` |
+| Light beams in 2D (#3323) | `LightBeam2D` | `scene/2d/light_beam_2d.*`, `scene/2d/light_2d.*` | `tests/scene/test_light_beam_2d.cpp` |
 | Free paths in 2D | `PathGraph2D`, `WaypointGraph2D` | `scene/2d/path_graph_2d.*`, `scene/resources/2d/waypoint_graph_2d.*` | `tests/scene/test_path_graph_2d.cpp`, `tests/scene/test_waypoint_graph_2d.cpp` |
 
 ### Flow graphs

@@ -717,6 +717,9 @@ void CanvasItem::_get_property_list(List<PropertyInfo> *p_list) const {
 	RS::get_singleton()->canvas_item_get_instance_shader_parameter_list(get_canvas_item(), &pinfo);
 
 	for (PropertyInfo &pi : pinfo) {
+		if (_is_instance_shader_parameter_hidden(pi.name)) {
+			continue;
+		}
 		bool has_def_value = false;
 		Variant def_value = RS::get_singleton()->canvas_item_get_instance_shader_parameter_default_value(get_canvas_item(), pi.name);
 		if (def_value.get_type() != Variant::NIL) {
