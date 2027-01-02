@@ -7981,6 +7981,10 @@ void EditorNode::open_export_template_manager() {
 	export_template_manager->popup_manager();
 }
 
+void EditorNode::install_export_templates_from_file(const String &p_file) {
+	export_template_manager->install_from_file(p_file);
+}
+
 void EditorNode::add_resource_conversion_plugin(const Ref<EditorResourceConversionPlugin> &p_plugin) {
 	resource_conversion_plugins.push_back(p_plugin);
 }

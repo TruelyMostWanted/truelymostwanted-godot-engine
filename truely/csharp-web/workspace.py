@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 from collections.abc import Sequence
 from pathlib import Path
@@ -15,10 +17,17 @@ KIT = Path(__file__).resolve().parent
 ENGINE = KIT.parents[1]
 
 EDITOR = ENGINE / "bin/godot.windows.editor.x86_64.mono.console.exe"
-WEB_PARTS = ENGINE / "bin/godot.web.template_release.wasm32.nothreads.mono"
+WEB_TEMPLATE = ENGINE / "bin/godot.web.template_release.wasm32.nothreads.mono.zip"
+
+# The editor exports a game in the same way. What both have to know stands in its folder, once.
+SHARED = ENGINE / "modules/mono/editor/GodotTools/GodotTools/Export/Web"
+WEB_BUILD = json.loads((SHARED / "web_build.json").read_text(encoding="utf-8"))
+
+WINDOWS = sys.platform == "win32"
+PROGRAM = ".exe" if WINDOWS else ""
 
 # .NET 12 is an alpha version. Another one brings another Emscripten, so both are tried together.
-DOTNET_VERSION = "12.0.100-alpha.1.26631.108"
+DOTNET_VERSION = WEB_BUILD["dotnet_version"]
 
 
 class StepError(Exception):
@@ -36,6 +45,7 @@ class Workspace:
         self.packages = folder / "nuget-packages"
         self.engine_packages = folder / "engine-packages"
         self.nuget_config = folder / "NuGet.config"
+        self.web_parts = folder / "web-parts"
         self.cache = folder / f"emscripten-cache-{build}"
         self.unfinished = folder / "unfinished"
 
@@ -87,21 +97,27 @@ class Workspace:
         tools = self.find(packs, "Microsoft.NET.Runtime.Emscripten.*.Sdk.*/*/tools")
         emscripten = tools / "emscripten"
         path = [self.dotnet, emscripten, tools / "bin"]
-        return {
+        variables = {
             **self.environment(),
             "DOTNET_ROOT": str(self.dotnet),
             "DOTNET_MULTILEVEL_LOOKUP": "0",
             "DOTNET_EMSCRIPTEN_LLVM_ROOT": str(tools / "bin"),
             "DOTNET_EMSCRIPTEN_BINARYEN_ROOT": str(tools),
             "DOTNET_EMSCRIPTEN_NODE_JS": str(
-                self.find(packs, "Microsoft.NET.Runtime.Emscripten.*.Node.*/*/tools/bin/node.exe")
+                self.find(packs, f"Microsoft.NET.Runtime.Emscripten.*.Node.*/*/tools/bin/node{PROGRAM}")
             ),
-            "EMSDK_PYTHON": str(self.find(packs, "Microsoft.NET.Runtime.Emscripten.*.Python.*/*/tools/python.exe")),
             "EM_CONFIG": str(emscripten / ".emscripten"),
             "EM_CACHE": str(self.cache),
             "FROZEN_CACHE": "",
             "PATH": os.pathsep.join([*map(str, path), os.environ["PATH"]]),
         }
+        # For Linux .NET brings no Python, Emscripten takes the one of the computer.
+        if sys.platform != "linux":
+            python = "python.exe" if WINDOWS else "bin/python3"
+            variables["EMSDK_PYTHON"] = str(
+                self.find(packs, f"Microsoft.NET.Runtime.Emscripten.*.Python.*/*/tools/{python}")
+            )
+        return variables
 
     def run(self, title: str, command: Sequence[object], cwd: Path, env: dict[str, str]) -> str:
         """Runs one program, says how long it took and returns what it wrote. A failed one ends everything."""

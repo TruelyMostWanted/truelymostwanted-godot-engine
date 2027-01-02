@@ -50,19 +50,26 @@ class EditorExportPlatformWeb : public EditorExportPlatform {
 
 	Ref<ImageTexture> logo;
 	Ref<ImageTexture> run_icon;
-	Ref<ImageTexture> stop_icon;
-	Ref<ImageTexture> restart_icon;
+	Ref<Texture2D> stop_icon; // The icons of the editor are no `ImageTexture`.
+	Ref<Texture2D> restart_icon;
 	RemoteDebugState remote_debug_state = REMOTE_DEBUG_STATE_UNAVAILABLE;
 
 	Ref<EditorHTTPServer> server;
+	bool running_in_browser = false;
+	Vector<ExportedFile> exported_files; // See `_export_finished_page()`.
+	String exported_page;
+	bool serving_exported_page = false;
 
-	String _get_template_name(bool p_extension, bool p_thread_support, bool p_debug) const {
+	String _get_template_name(bool p_extension, bool p_thread_support, bool p_debug, bool p_dotnet = false) const {
 		String name = "web";
 		if (p_extension) {
 			name += "_dlink";
 		}
 		if (!p_thread_support) {
 			name += "_nothreads";
+		}
+		if (p_dotnet) {
+			name += "_dotnet";
 		}
 		if (p_debug) {
 			name += "_debug.zip";
@@ -100,6 +107,14 @@ class EditorExportPlatformWeb : public EditorExportPlatform {
 		return splash;
 	}
 
+	String _get_custom_template(const Ref<EditorExportPreset> &p_preset, bool p_debug) const;
+	bool _has_valid_dotnet_configuration(const Ref<EditorExportPreset> &p_preset, String &r_error, bool &r_missing_templates) const;
+	// `p_program_dir` holds the program of a C# game. Empty: the program is a part of the template.
+	bool _is_dotnet_template_missing(const Ref<EditorExportPreset> &p_preset) const;
+	Error _export_page(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, BitField<EditorExportPlatform::DebugFlags> p_flags, const String &p_template_path, const String &p_program_dir);
+	Error _export_dotnet_page(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, BitField<EditorExportPlatform::DebugFlags> p_flags, bool p_zip);
+	Error _export_finished_page(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, BitField<EditorExportPlatform::DebugFlags> p_flags, const String &p_template_path, const String &p_program_dir, bool p_zip);
+
 	Error _extract_template(const String &p_template, const String &p_dir, const String &p_name, bool pwa);
 	void _replace_strings(const HashMap<String, String> &p_replaces, Vector<uint8_t> &r_template);
 	void _fix_html(Vector<uint8_t> &p_html, const Ref<EditorExportPreset> &p_preset, const String &p_name, bool p_debug, BitField<EditorExportPlatform::DebugFlags> p_flags, const Vector<SharedObject> p_shared_objects, const Dictionary &p_file_sizes);
@@ -108,7 +123,7 @@ class EditorExportPlatformWeb : public EditorExportPlatform {
 	Error _write_or_error(const uint8_t *p_content, int p_len, String p_path);
 
 	Error _export_project(const Ref<EditorExportPreset> &p_preset, int p_debug_flags);
-	Error _launch_browser(const String &p_bind_host, uint16_t p_bind_port, bool p_use_tls);
+	Error _launch_browser(const String &p_bind_host, uint16_t p_bind_port, bool p_use_tls, const String &p_page = "tmp_js_export.html");
 	Error _start_server(const String &p_bind_host, uint16_t p_bind_port, bool p_use_tls);
 	Error _stop_server();
 
@@ -117,6 +132,7 @@ public:
 
 	virtual void get_export_options(List<ExportOption> *r_options) const override;
 	virtual bool get_export_option_visibility(const EditorExportPreset *p_preset, const String &p_option) const override;
+	virtual String get_export_option_warning(const EditorExportPreset *p_preset, const StringName &p_name) const override;
 
 	virtual String get_name() const override;
 	virtual String get_os_name() const override;
@@ -126,6 +142,13 @@ public:
 	virtual bool has_valid_project_configuration(const Ref<EditorExportPreset> &p_preset, String &r_error) const override;
 	virtual List<String> get_binary_extensions(const Ref<EditorExportPreset> &p_preset) const override;
 	virtual Error export_project(const Ref<EditorExportPreset> &p_preset, bool p_debug, const String &p_path, BitField<EditorExportPlatform::DebugFlags> p_flags = 0, bool p_notify = true) override;
+
+	virtual Vector<MissingTool> get_missing_tools(const Ref<EditorExportPreset> &p_preset) const override;
+	virtual void install_missing_tool(const StringName &p_id, const Callable &p_finished) override;
+	virtual Vector<ExportedFile> get_exported_files() const override { return exported_files; }
+	virtual String get_exported_hint() const override;
+	virtual bool can_run_exported_files() const override { return !exported_page.is_empty(); }
+	virtual void run_exported_files() override;
 
 	virtual bool poll_export() override;
 	virtual int get_options_count() const override;

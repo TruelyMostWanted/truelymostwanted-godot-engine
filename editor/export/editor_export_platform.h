@@ -358,6 +358,29 @@ public:
 	virtual Error run(const Ref<EditorExportPreset> &p_preset, int p_device, BitField<EditorExportPlatform::DebugFlags> p_debug_flags) { return OK; }
 	virtual Ref<Texture2D> get_run_icon() const { return get_logo(); }
 
+	// Truely (#3234): does this project use C#? The files decide, so an editor without C# knows it too.
+	static bool is_csharp_project();
+
+	// Truely (#3234): what is missing on this computer, and the editor can install it after a question.
+	struct MissingTool {
+		StringName id;
+		String message;
+		String action; // The text of the link.
+	};
+	virtual Vector<MissingTool> get_missing_tools(const Ref<EditorExportPreset> &p_preset) const { return Vector<MissingTool>(); }
+	virtual void install_missing_tool(const StringName &p_id, const Callable &p_finished) {}
+
+	// Truely (#3234): what the last export made, for the window at its end. Empty: the window only shows messages.
+	struct ExportedFile {
+		String label;
+		String path;
+		uint64_t size = 0;
+	};
+	virtual Vector<ExportedFile> get_exported_files() const { return Vector<ExportedFile>(); }
+	virtual String get_exported_hint() const { return String(); }
+	virtual bool can_run_exported_files() const { return false; }
+	virtual void run_exported_files() {}
+
 	virtual bool can_export(const Ref<EditorExportPreset> &p_preset, String &r_error, bool &r_missing_templates, bool p_debug = false) const;
 	virtual bool has_valid_export_configuration(const Ref<EditorExportPreset> &p_preset, String &r_error, bool &r_missing_templates, bool p_debug = false) const = 0;
 	virtual bool has_valid_project_configuration(const Ref<EditorExportPreset> &p_preset, String &r_error) const = 0;

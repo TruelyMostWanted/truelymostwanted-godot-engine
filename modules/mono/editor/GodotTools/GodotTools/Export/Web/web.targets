@@ -1,6 +1,6 @@
 <Project>
-  <!-- What a game needs to be compiled for the web. game_builder.py hands this file to .NET,
-       so the project file of the game stays as it is. -->
+  <!-- What a game needs to be compiled for the web. The editor and truely/csharp-web hand
+       this file to .NET, so the project file of the game stays as it is. -->
   <PropertyGroup>
     <TargetFramework>net12.0</TargetFramework>
     <PublishAot>true</PublishAot>

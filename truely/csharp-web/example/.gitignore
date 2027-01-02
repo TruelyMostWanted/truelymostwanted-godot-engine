@@ -1,3 +1,6 @@
 # Godot makes them again at each import.
 /.godot/
 *.import
+
+# The root .gitignore leaves out solution files. This one is a part of the example.
+!Game.sln

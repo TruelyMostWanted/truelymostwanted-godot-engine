@@ -38,6 +38,7 @@
 #include "editor/editor_node.h"
 #include "editor/editor_string_names.h"
 #include "editor/export/editor_export.h"
+#include "editor/export/export_missing_tools.h"
 #include "editor/file_system/editor_file_system.h"
 #include "editor/gui/editor_file_dialog.h"
 #include "editor/import/resource_importer_texture_settings.h"
@@ -297,6 +298,7 @@ void ProjectExportDialog::_edit_preset(int p_index) {
 		export_error->hide();
 		export_warning->hide();
 		export_templates_error->hide();
+		missing_tools->hide();
 		export_texture_format_error->hide();
 		return;
 	}
@@ -364,6 +366,9 @@ void ProjectExportDialog::_edit_preset(int p_index) {
 	}
 
 	_fill_resource_tree();
+
+	// By its name: a `callable_mp()` arrives empty in C#, which installs .NET (#3299).
+	missing_tools->show_for(current, Callable(this, "_update_current_preset"));
 
 	bool needs_templates;
 	String error;
@@ -1517,6 +1522,29 @@ void ProjectExportDialog::_export_project() {
 	export_project->popup_file_dialog();
 }
 
+void ProjectExportDialog::_show_result_dialog(const Ref<EditorExportPlatform> &p_platform) {
+	const bool has_files = p_platform.is_valid() && !p_platform->get_exported_files().is_empty();
+	show_exported_button->set_visible(has_files);
+	run_exported_button->set_visible(has_files && p_platform->can_run_exported_files());
+	result_dialog->popup_centered_ratio(0.5);
+	if (run_exported_button->is_visible()) {
+		run_exported_button->grab_focus();
+	}
+}
+
+void ProjectExportDialog::_result_dialog_action(const String &p_action) {
+	const Ref<EditorExportPreset> current = get_current_preset();
+	ERR_FAIL_COND(current.is_null());
+	const Ref<EditorExportPlatform> platform = current->get_platform();
+	if (p_action == "run") {
+		platform->run_exported_files();
+		return;
+	}
+	const Vector<EditorExportPlatform::ExportedFile> files = platform->get_exported_files();
+	ERR_FAIL_COND(files.is_empty());
+	OS::get_singleton()->shell_show_in_file_manager(files[0].path, true);
+}
+
 void ProjectExportDialog::_export_project_to_path(const String &p_path) {
 	// Save this name for use in future exports (but drop the file extension)
 	default_filename = p_path.get_file().get_basename();
@@ -1541,7 +1569,7 @@ void ProjectExportDialog::_export_project_to_path(const String &p_path) {
 	result_dialog_log->clear();
 	if (err != ERR_SKIP) {
 		if (platform->fill_log_messages(result_dialog_log, err)) {
-			result_dialog->popup_centered_ratio(0.5);
+			_show_result_dialog(platform);
 		}
 	}
 
@@ -1596,7 +1624,7 @@ void ProjectExportDialog::_export_all(bool p_debug) {
 	}
 
 	if (show_dialog) {
-		result_dialog->popup_centered_ratio(0.5);
+		_show_result_dialog(Ref<EditorExportPlatform>());
 	}
 
 	exporting = false;
@@ -1606,6 +1634,7 @@ void ProjectExportDialog::_bind_methods() {
 	ClassDB::bind_method("set_export_path", &ProjectExportDialog::set_export_path);
 	ClassDB::bind_method("get_export_path", &ProjectExportDialog::get_export_path);
 	ClassDB::bind_method("get_current_preset", &ProjectExportDialog::get_current_preset);
+	ClassDB::bind_method("_update_current_preset", &ProjectExportDialog::_update_current_preset);
 
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "export_path"), "set_export_path", "get_export_path");
 }
@@ -2096,6 +2125,9 @@ ProjectExportDialog::ProjectExportDialog() {
 	export_warning->hide();
 	export_warning->set_text_overrun_behavior(TextServer::OVERRUN_TRIM_WORD_ELLIPSIS);
 
+	missing_tools = memnew(ExportMissingTools);
+	main_vb->add_child(missing_tools);
+
 	export_templates_error = memnew(HBoxContainer);
 	main_vb->add_child(export_templates_error);
 	export_templates_error->hide();
@@ -2111,6 +2143,15 @@ ProjectExportDialog::ProjectExportDialog() {
 	result_dialog_log->set_custom_minimum_size(Size2(300, 80) * EDSCALE);
 	result_dialog->add_child(result_dialog_log);
 
+	run_exported_button = result_dialog->add_button(TTRC("Run in Browser"), true, "run");
+#if defined(WINDOWS_ENABLED)
+	show_exported_button = result_dialog->add_button(TTRC("Show in File Explorer"), true, "show");
+#elif defined(MACOS_ENABLED)
+	show_exported_button = result_dialog->add_button(TTRC("Show in Finder"), true, "show");
+#else
+	show_exported_button = result_dialog->add_button(TTRC("Show in File Manager"), true, "show");
+#endif
+	result_dialog->connect("custom_action", callable_mp(this, &ProjectExportDialog::_result_dialog_action));
 	main_vb->add_child(result_dialog);
 	result_dialog->hide();
 
