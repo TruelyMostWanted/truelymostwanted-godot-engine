@@ -520,6 +520,33 @@ TEST_CASE("[StatisticsServer] A save replaces the old file and leaves no tempora
 	clear_server();
 }
 
+TEST_CASE("[StatisticsServer] Loads the temporary file when the file is missing") {
+	StatisticsServer *server = StatisticsServer::get_singleton();
+	clear_server();
+	const String path = TestUtils::get_temp_path("statistics_restored.cfg");
+	register_statistic(server, make_statistic("kills"));
+	server->set_save_path(path);
+	server->add_value("kills", 12);
+	REQUIRE(server->save() == OK);
+	// What a failed move on Windows can leave: only the temporary file.
+	REQUIRE(DirAccess::rename_absolute(path, path + ".tmp") == OK);
+	CHECK(server->load() == OK);
+	CHECK(int64_t(server->get_value("kills")) == 12);
+	CHECK(FileAccess::exists(path));
+	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+	DirAccess::remove_absolute(path);
+
+	// Cut off inside a line: the number would be wrong.
+	{
+		Ref<FileAccess> file = FileAccess::open(path + ".tmp", FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("[statistics]\n\nkills=1");
+	}
+	CHECK(server->load() == ERR_FILE_NOT_FOUND);
+	DirAccess::remove_absolute(path + ".tmp");
+	clear_server();
+}
+
 TEST_CASE("[Statistics] Converts to and from JSON") {
 	Ref<Statistics> source;
 	source.instantiate();

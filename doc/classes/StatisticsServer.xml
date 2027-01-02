@@ -125,7 +125,7 @@
 		<method name="load">
 			<return type="int" enum="Error" />
 			<description>
-				Loads the values from [member save_path]. The file replaces every value: statistics that are not in it go back to their [member Statistic.default_value]. Values of ids that no loaded resource defines are kept and apply when a resource defines them (see [method add_statistics]). A missing file returns [constant ERR_FILE_NOT_FOUND] without printing an error. Emits [signal loaded], also for a missing file.
+				Loads the values from [member save_path]. The file replaces every value: statistics that are not in it go back to their [member Statistic.default_value]. Values of ids that no loaded resource defines are kept and apply when a resource defines them (see [method add_statistics]). If the file is missing but a failed save left its copy with the suffix [code].tmp[/code], the copy is moved back and loaded. Otherwise a missing file returns [constant ERR_FILE_NOT_FOUND] without printing an error. Emits [signal loaded], also for a missing file.
 			</description>
 		</method>
 		<method name="load_statistics">

@@ -479,6 +479,33 @@ TEST_CASE("[AchievementsServer] A save replaces the old file and leaves no tempo
 	clear_servers();
 }
 
+TEST_CASE("[AchievementsServer] Loads the temporary file when the file is missing") {
+	AchievementsServer *server = AchievementsServer::get_singleton();
+	clear_servers();
+	const String path = TestUtils::get_temp_path("achievements_restored.cfg");
+	REQUIRE(server->add_achievements(make_achievements()) == OK);
+	server->set_save_path(path);
+	server->unlock("killer");
+	REQUIRE(server->save() == OK);
+	// What a failed move on Windows can leave: only the temporary file.
+	REQUIRE(DirAccess::rename_absolute(path, path + ".tmp") == OK);
+	CHECK(server->load() == OK);
+	CHECK(server->is_unlocked("killer"));
+	CHECK(FileAccess::exists(path));
+	CHECK_FALSE(FileAccess::exists(path + ".tmp"));
+	DirAccess::remove_absolute(path);
+
+	// Cut off inside a line: the number would be wrong.
+	{
+		Ref<FileAccess> file = FileAccess::open(path + ".tmp", FileAccess::WRITE);
+		REQUIRE(file.is_valid());
+		file->store_string("[achievements]\n\nkiller=1");
+	}
+	CHECK(server->load() == ERR_FILE_NOT_FOUND);
+	DirAccess::remove_absolute(path + ".tmp");
+	clear_servers();
+}
+
 TEST_CASE("[AchievementsServer] start() and the auto saves need analytics/achievements/enabled") {
 	AchievementsServer *server = AchievementsServer::get_singleton();
 	StatisticsServer *statistics = StatisticsServer::get_singleton();

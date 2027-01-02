@@ -120,7 +120,7 @@
 		<method name="load">
 			<return type="int" enum="Error" />
 			<description>
-				Reads the unlock state from [member save_path] and replaces the current one. Returns [constant ERR_FILE_NOT_FOUND] without an error message if the file does not exist.
+				Reads the unlock state from [member save_path] and replaces the current one. If the file is missing but a failed save left its copy with the suffix [code].tmp[/code], the copy is moved back and loaded. Otherwise a missing file returns [constant ERR_FILE_NOT_FOUND] without an error message.
 			</description>
 		</method>
 		<method name="load_achievements">
