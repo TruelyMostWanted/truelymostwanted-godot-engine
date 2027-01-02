@@ -40,7 +40,7 @@ class PopupMenu;
 // The entries Serialize As, Deserialize From... and Save In SQLite Database (#868, `array-menu.png`, `resource-menu.png`): right-click
 // a property in the Inspector, a resource file in the FileSystem dock, a node in the Scene dock, and the resource menu of the
 // Inspector dock (InspectorDock builds that one with the same helpers). The formats come from DataSerializeBackend, in the order
-// JSON, YAML, TOML, RON, XML, INI, CSV, Binary Layout; a module that is switched off does not show.
+// JSON, YAML, TOML, TOON, RON, XML, INI, CSV, Binary Layout; a module that is switched off does not show.
 class DataSerializeMenuPlugin : public EditorContextMenuPlugin {
 	GDCLASS(DataSerializeMenuPlugin, EditorContextMenuPlugin);
 

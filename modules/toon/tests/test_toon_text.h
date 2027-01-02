@@ -183,7 +183,7 @@ TEST_CASE("[TOONText] A broken text gives an error with its line, never a crash"
 	result = parse_text("items[1000000000]{id}:\n  1\n  2\n  3");
 	CHECK(result.message == "The header says 1000000000 rows, but 3 follow.");
 	result = parse_text("\n```toon\nitems[1]: 1\n```");
-	CHECK(result.message == "The text starts with a code fence. Load only the lines between the two fences.");
+	CHECK(result.message == "The line is a code fence. Load only the lines between the two fences.");
 	CHECK(result.line == 2);
 	CHECK(parse_text("a: 1e400").line == 1);
 
@@ -196,6 +196,30 @@ TEST_CASE("[TOONText] A broken text gives an error with its line, never a crash"
 	CHECK(result.message == "More than 32 levels of fields in one table header.");
 	CHECK(result.line == 2);
 	CHECK(parse_text("[1]" + String("{a").repeat(100000) + ":\n  1").error == ERR_PARSE_ERROR);
+}
+
+TEST_CASE("[TOONText] A code fence has the same message wherever it stands") {
+	const String fence_message = "The line is a code fence. Load only the lines between the two fences.";
+	const String answer = "```toon\nitems[1]{id}:\n  sword\n```";
+	TOONText::ParseResult result = parse_text(answer);
+	CHECK(result.message == fence_message);
+	CHECK(result.line == 1);
+	// A sentence with a colon is a valid name, so the fence is the first line that is no TOON.
+	result = parse_text("Here is your new list:\n\n" + answer);
+	CHECK(result.message == fence_message);
+	CHECK(result.line == 3);
+	// Without a colon the sentence itself is the mistake.
+	result = parse_text("Here is your new list\n\n" + answer);
+	CHECK(result.message == "The line has no colon. A name and a colon stand in front of each value.");
+	CHECK(result.line == 1);
+	// Only the second fence was copied: behind a named list, and behind one without a name.
+	for (const String &list : { String("items[1]{id}:\n  sword\n```"), String("[1]{id}:\n  sword\n```") }) {
+		result = parse_text(list);
+		CHECK(result.message == fence_message);
+		CHECK(result.line == 3);
+	}
+	// With a colon it is a name, as the standard says.
+	CHECK(parse_text("a: 1\n```b: 2").error == OK);
 }
 
 TEST_CASE("[TOONText] A wrong number of rows that is allowed, and the lines for errors and edits") {
