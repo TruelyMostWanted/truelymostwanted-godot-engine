@@ -27,7 +27,7 @@
 			The texture filter of [Decal] textures, pushed to [method RenderingServer.decals_set_filter]. Global, not per viewport. Forward+ and Mobile only: the Compatibility renderer has no decals (stored, not pushed).
 		</member>
 		<member name="light_projector_filter" type="int" setter="set_light_projector_filter" getter="get_light_projector_filter" enum="RenderingServer.LightProjectorFilter" default="3">
-			The texture filter of light projectors (the [member Light3D.light_projector] textures), pushed to [method RenderingServer.light_projectors_set_filter]. Global, not per viewport. Forward+ and Mobile only: the Compatibility renderer ignores it (stored, not pushed).
+			The texture filter of light projectors (the [member Light3D.light_projector] textures), pushed to [method RenderingServer.light_projectors_set_filter]. Global, not per viewport. Forward+ and Mobile only: the Compatibility renderer uses the project setting [member ProjectSettings.rendering/textures/light_projectors/filter] instead, so a change here does nothing there (stored, not pushed).
 		</member>
 		<member name="sdf_oversize" type="int" setter="set_sdf_oversize" getter="get_sdf_oversize" enum="Viewport.SDFOversize" default="1">
 			How far the 2D signed distance field reaches beyond the viewport, pushed to [member Viewport.sdf_oversize]. Larger values keep SDF effects (GPUParticles2D collision, [code]texture_sdf()[/code] in shaders) correct at the screen edges and cost more GPU time. Works in every renderer.

@@ -3845,6 +3845,14 @@ void RasterizerSceneGLES3::_render_list_template(RenderListParameters *p_params,
 					}
 				}
 				if (pass_uses_projector) {
+					// The textures of the material start at unit 0. With 16 units, more than four of them reach the one of the atlas.
+					int material_texture_count = 0;
+					for (const ShaderCompiler::GeneratedCode::Texture &texture : shader->texture_uniforms) {
+						material_texture_count += MAX(texture.array_size, 1);
+					}
+					pass_uses_projector = material_texture_count <= config->max_texture_image_units - 12;
+				}
+				if (pass_uses_projector) {
 					spec_constants |= SceneShaderGLES3::USE_LIGHT_PROJECTOR;
 				}
 
