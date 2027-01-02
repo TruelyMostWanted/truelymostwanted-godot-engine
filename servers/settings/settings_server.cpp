@@ -41,6 +41,7 @@
 #include "core/io/resource_tree_mapper.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
+#include "core/object/script_instance.h"
 #include "core/os/main_loop.h"
 #include "core/os/os.h"
 #include "core/string/char_utils.h"
@@ -67,19 +68,51 @@ static constexpr const char *META_SETTINGS_VERSION = "settings_version";
 /////////////////////////////////////////////////////////////////////////////
 // Helpers.
 
+// Whether a property is a stored value of a settings resource.
+static bool _is_value(const PropertyInfo &p_info) {
+	if (!(p_info.usage & PROPERTY_USAGE_STORAGE) || (p_info.usage & PROPERTY_USAGE_RESOURCE_NOT_PERSISTENT)) {
+		return false;
+	}
+	return p_info.name != "script" && !p_info.name.begins_with("resource_") && !p_info.name.begins_with("metadata/") && !p_info.name.begins_with("__");
+}
+
+static bool _find_info(const List<PropertyInfo> &p_list, const StringName &p_name, PropertyInfo &r_info) {
+	for (const PropertyInfo &info : p_list) {
+		if (info.name == p_name) {
+			r_info = info;
+			return true;
+		}
+	}
+	return false;
+}
+
+// The property `p_name` of `p_object` as Object::get_property_list() gives it, without listing the others where possible.
+// Nothing is kept: _validate_property() may give another answer each time.
+static bool _get_value_info(const Object *p_object, const StringName &p_name, PropertyInfo &r_info) {
+	if (ClassDB::get_property_info(p_object->get_class_name(), p_name, &r_info, false, p_object) && r_info.name == p_name) {
+		return true;
+	}
+	List<PropertyInfo> list;
+	if (p_object->get_script_instance() != nullptr) {
+		p_object->get_script_instance()->get_property_list(&list);
+		if (_find_info(list, p_name, r_info)) {
+			return true;
+		}
+		list.clear();
+	}
+	p_object->get_property_list(&list);
+	return _find_info(list, p_name, r_info);
+}
+
 void SettingsServer::get_value_infos(const Object *p_object, LocalVector<PropertyInfo> &r_infos) {
 	r_infos.clear();
 	ERR_FAIL_NULL(p_object);
 	List<PropertyInfo> list;
 	p_object->get_property_list(&list);
 	for (const PropertyInfo &info : list) {
-		if (!(info.usage & PROPERTY_USAGE_STORAGE) || (info.usage & PROPERTY_USAGE_RESOURCE_NOT_PERSISTENT)) {
-			continue;
+		if (_is_value(info)) {
+			r_infos.push_back(info);
 		}
-		if (info.name == "script" || info.name.begins_with("resource_") || info.name.begins_with("metadata/") || info.name.begins_with("__")) {
-			continue;
-		}
-		r_infos.push_back(info);
 	}
 }
 
@@ -184,12 +217,13 @@ void SettingsServer::get_float_step(const PropertyInfo &p_info, double &r_step, 
 	if (p_info.hint != PROPERTY_HINT_RANGE) {
 		return;
 	}
-	const Vector<String> parts = p_info.hint_string.split(",");
-	if (parts.size() < 3 || !parts[2].is_valid_float() || NumberText::to_float(parts[2]) < FLOAT_STEP) {
+	const String step = p_info.hint_string.get_slicec(',', 2);
+	if (!step.is_valid_float() || NumberText::to_float(step) < FLOAT_STEP) {
 		return;
 	}
-	r_step = NumberText::to_float(parts[2]);
-	r_offset = parts[0].is_valid_float() ? NumberText::to_float(parts[0]) : 0.0;
+	r_step = NumberText::to_float(step);
+	const String offset = p_info.hint_string.get_slicec(',', 0);
+	r_offset = offset.is_valid_float() ? NumberText::to_float(offset) : 0.0;
 }
 
 Variant SettingsServer::snap_property_value(const Object *p_object, const StringName &p_name, const Variant &p_value) {
@@ -198,15 +232,9 @@ Variant SettingsServer::snap_property_value(const Object *p_object, const String
 	}
 	double step = FLOAT_STEP;
 	double offset = 0.0;
-	if (p_object != nullptr) {
-		List<PropertyInfo> list;
-		p_object->get_property_list(&list);
-		for (const PropertyInfo &info : list) {
-			if (info.name == p_name) {
-				get_float_step(info, step, offset);
-				break;
-			}
-		}
+	PropertyInfo info;
+	if (p_object != nullptr && _get_value_info(p_object, p_name, info)) {
+		get_float_step(info, step, offset);
 	}
 	return snap_float(p_value, step, offset);
 }
@@ -544,6 +572,11 @@ bool SettingsServer::_object_has_value(const Ref<Resource> &p_settings, const St
 	if (p_settings.is_null()) {
 		return false;
 	}
+	PropertyInfo found;
+	if (_get_value_info(p_settings.ptr(), p_name, found) && _is_value(found)) {
+		return true;
+	}
+	// A script may list a name twice, first as a plain variable and then as a stored value.
 	LocalVector<PropertyInfo> infos;
 	get_value_infos(p_settings.ptr(), infos);
 	for (const PropertyInfo &info : infos) {
@@ -596,12 +629,8 @@ Variant SettingsServer::_validate(const StringName &p_name, const Variant &p_val
 Variant SettingsServer::validate_property_value(const Object *p_object, const StringName &p_name, const Variant &p_value) const {
 	ERR_FAIL_NULL_V(p_object, p_value);
 	Variant value = p_value;
-	List<PropertyInfo> list;
-	p_object->get_property_list(&list);
-	for (const PropertyInfo &info : list) {
-		if (info.name != p_name) {
-			continue;
-		}
+	PropertyInfo info;
+	if (_get_value_info(p_object, p_name, info)) {
 		if (info.hint == PROPERTY_HINT_RANGE && (value.get_type() == Variant::INT || value.get_type() == Variant::FLOAT)) {
 			const Vector<String> parts = info.hint_string.split(",");
 			if (parts.size() >= 2 && parts[0].is_valid_float() && parts[1].is_valid_float()) {
@@ -660,7 +689,6 @@ Variant SettingsServer::validate_property_value(const Object *p_object, const St
 				return p_object->get(p_name);
 			}
 		}
-		break;
 	}
 	return value;
 }

@@ -70,6 +70,12 @@ class TestDomainSettings : public Settings {
 	int quality = 1;
 
 protected:
+	void _validate_property(PropertyInfo &p_property) const {
+		if (coarse && p_property.name == "volume") {
+			p_property.hint_string = "0,1,0.1";
+		}
+	}
+
 	static void _bind_methods() {
 		ClassDB::bind_method(D_METHOD("set_volume", "value"), &TestDomainSettings::set_volume);
 		ClassDB::bind_method(D_METHOD("get_volume"), &TestDomainSettings::get_volume);
@@ -80,6 +86,8 @@ protected:
 	}
 
 public:
+	bool coarse = false; // Changes the step of the volume without an announcement.
+
 	void set_volume(double p_value) { volume = p_value; }
 	double get_volume() const { return volume; }
 	void set_quality(int p_value) { quality = p_value; }
@@ -311,6 +319,20 @@ TEST_CASE("[SettingsServer] Defaults come from the engine state, values are vali
 	server->set_value("missing", 1);
 	ERR_PRINT_ON;
 	CHECK(int(server->get_value("quality")) == 2);
+	memdelete(server);
+}
+
+TEST_CASE("[SettingsServer] A step changed in _validate_property() counts from the next read on") {
+	TestSetup setup;
+	TestDomainServer *server = memnew(TestDomainServer);
+	server->set_value("volume", 0.23);
+	CHECK(double(server->get_value("volume")) == 0.23);
+	const Ref<TestDomainSettings> settings = server->get_settings();
+	REQUIRE(settings.is_valid());
+	settings->coarse = true;
+	CHECK(double(server->get_value("volume")) == 0.2);
+	settings->coarse = false;
+	CHECK(double(server->get_value("volume")) == 0.23);
 	memdelete(server);
 }
 
