@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="RONDeserializer" inherits="Object" api_type="core" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../../doc/class.xsd">
+	<brief_description>
+		Reads RON, the data format of Rust programs, into plain values, lists and objects.
+	</brief_description>
+	<description>
+		Use [RONDeserializer] to load a file of a Rust program. All methods are static. The file never names a type of your game: you pass it, or a target that has one. Without a type you get plain data.
+		A value that only RON has becomes a small [Dictionary] with a mark that begins with [code]$[/code]: [code]Fire(5)[/code] is [code]{"$tuple": "Fire", "values": [5]}[/code]. [RONSerializer] writes it back the same way.
+		A typed variable of your class takes a value only when a save can write it back for Rust. [code]None[/code] or [code]Fire(5)[/code] for an [int], or a map [code]{"hp": 12}[/code] for an object, are errors that name the variable. A variable without a type takes everything. [code]Some(5)[/code] is taken like [code]5[/code].
+		An object keeps the name of its struct in the metadata [code]ron_name[/code], [code]""[/code] for none, and the fields your class does not have in the metadata [code]ron_fields[/code]. [RONSerializer] writes both back.
+		The [code]try_[/code] calls return a [DataResult] and print nothing. The others print the error with its line, and one warning when a key of a map stands twice: the last one counts.
+		A mistake in the text, a field that stands twice, an extremely deep nesting and an empty text are [constant ERR_PARSE_ERROR] with line and column. A value that does not fit is [constant ERR_INVALID_DATA] with the line and the name of the variable, in a list with the index: [code][1].price[/code]. After every error the target is as it was.
+		[codeblocks]
+		[gdscript]
+		var enemies = []
+		var result := RONDeserializer.try_deserialize_from_file_into("user://enemies.ron", enemies)
+		if result.is_ok():
+			print(enemies.size())
+		else:
+			print("Line %d: %s" % [result.get_error_line(), result.get_error_message()])
+		[/gdscript]
+		[csharp]
+		var enemies = new Godot.Collections.Array();
+		DataResult result = RonDeserializer.TryDeserializeFromFileInto(path: "user://enemies.ron", target: enemies);
+		if (result.IsOk())
+		{
+			GD.Print(enemies.Count);
+		}
+		else
+		{
+			GD.Print($"Line {result.GetErrorLine()}: {result.GetErrorMessage()}");
+		}
+		[/csharp]
+		[/codeblocks]
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="deserialize" qualifiers="static">
+			<return type="Variant" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="type" type="Variant" default="null" />
+			<param index="2" name="options" type="RONOptions" default="null" />
+			<description>
+				Returns the value of [param text]. [param type] is a script, the name of a class or a [enum Variant.Type]; [code]null[/code] gives plain data, or the types of [member RONOptions.layout] when it is set. On an error: prints it and returns [code]null[/code]. The value [code]None[/code] is [code]null[/code] too, [method try_deserialize] tells them apart.
+			</description>
+		</method>
+		<method name="deserialize_from_file" qualifiers="static">
+			<return type="Variant" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="type" type="Variant" default="null" />
+			<param index="2" name="options" type="RONOptions" default="null" />
+			<description>
+				Like [method deserialize] for a file. A missing file is [constant ERR_FILE_NOT_FOUND], one above 256 MiB [constant ERR_OUT_OF_MEMORY].
+			</description>
+		</method>
+		<method name="deserialize_from_file_into" qualifiers="static">
+			<return type="int" enum="Error" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="RONOptions" default="null" />
+			<description>
+				Like [method deserialize_into] for a file.
+			</description>
+		</method>
+		<method name="deserialize_into" qualifiers="static">
+			<return type="int" enum="Error" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="RONOptions" default="null" />
+			<description>
+				Fills [param target] with the value of [param text] and returns [constant OK]. The target is an object, an [Array] or a [Dictionary]. A list takes only a list such as [code][1, 2][/code]. On an error: prints it and returns it.
+			</description>
+		</method>
+		<method name="request_deserialize_from_file_into" qualifiers="static">
+			<return type="LoadRequest" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="RONOptions" default="null" />
+			<description>
+				Like [method deserialize_from_file_into], but in the background. Returns the running [LoadRequest]. [param target] is filled in the last step; after an error or a cancel it is as it was, and [method LoadRequest.get_result] holds the error. Without threads, as on the Web, reading a large file can stop the picture for a moment.
+			</description>
+		</method>
+		<method name="try_deserialize" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="type" type="Variant" default="null" />
+			<param index="2" name="options" type="RONOptions" default="null" />
+			<description>
+				Like [method deserialize], with the value, or the error and its place, and the warnings in the [DataResult].
+			</description>
+		</method>
+		<method name="try_deserialize_from_file" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="type" type="Variant" default="null" />
+			<param index="2" name="options" type="RONOptions" default="null" />
+			<description>
+				Like [method try_deserialize] for a file.
+			</description>
+		</method>
+		<method name="try_deserialize_from_file_into" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="path" type="String" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="RONOptions" default="null" />
+			<description>
+				Like [method deserialize_from_file_into], with the error and the warnings in the [DataResult].
+			</description>
+		</method>
+		<method name="try_deserialize_into" qualifiers="static">
+			<return type="DataResult" />
+			<param index="0" name="text" type="String" />
+			<param index="1" name="target" type="Variant" />
+			<param index="2" name="options" type="RONOptions" default="null" />
+			<description>
+				Like [method deserialize_into], with the error and the warnings in the [DataResult].
+			</description>
+		</method>
+	</methods>
+</class>
