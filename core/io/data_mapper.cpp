@@ -1342,6 +1342,9 @@ Variant DataMapper::_to_plain(const Variant &p_value, const PropertyInfo *p_info
 		case Variant::TIME_SPAN:
 			return TimeSpan(p_value).to_text();
 		case Variant::DATE_TIME:
+			if (p_context.settings.keep_dates) {
+				return p_value;
+			}
 			return DateTime(p_value).to_text(DateTime::UTC); // The same text on every device.
 		case Variant::ARRAY: {
 			const Array source = p_value;
@@ -1373,7 +1376,11 @@ Variant DataMapper::_to_plain(const Variant &p_value, const PropertyInfo *p_info
 				const String key_path = vformat("%s[%s]", p_path, String(key));
 				Variant plain_key = key;
 				if (key.get_type() != Variant::STRING && key.get_type() != Variant::INT) {
+					const Settings settings = p_context.settings;
+					p_context.settings.keep_bytes = false; // A key is text in every format.
+					p_context.settings.keep_dates = false;
 					plain_key = _to_plain(key, nullptr, p_context, key_path, p_selection);
+					p_context.settings = settings;
 					if (plain_key.get_type() != Variant::STRING && plain_key.get_type() != Variant::INT) {
 						plain_key = String(key);
 					}
@@ -1403,6 +1410,9 @@ Variant DataMapper::_to_plain(const Variant &p_value, const PropertyInfo *p_info
 			return p_value;
 		}
 		const PackedByteArray bytes = p_value;
+		if (p_context.settings.keep_bytes) {
+			return bytes; // Not `p_value`: the array of the game may change while another thread writes this one.
+		}
 		return CryptoCore::b64_encode_str(bytes.ptr(), bytes.size());
 	}
 	if (_dm_is_packed_type(type)) {
@@ -2212,9 +2222,11 @@ bool DataMapper::_resolve_type(const Variant &p_type, TypeSpec &r_spec, Context 
 	return false;
 }
 
-Ref<DataResult> DataMapper::_run_to_values(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool *r_needs_copy) const {
+Ref<DataResult> DataMapper::_run_to_values(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool *r_needs_copy, bool p_keep_bytes, bool p_keep_dates) const {
 	Context context;
 	_init_context(context, p_options);
+	context.settings.keep_bytes = p_keep_bytes;
+	context.settings.keep_dates = p_keep_dates;
 	if (context.settings.holder == nullptr && p_value.get_type() == Variant::OBJECT) {
 		context.settings.holder = p_value;
 	}
@@ -2322,8 +2334,8 @@ Ref<DataResult> DataMapper::try_to_values(const Variant &p_value, const Ref<Data
 	return _run_to_values(p_value, p_options);
 }
 
-Ref<DataResult> DataMapper::to_values_for_save(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool &r_needs_copy) const {
-	return _run_to_values(p_value, p_options, &r_needs_copy);
+Ref<DataResult> DataMapper::to_values_for_save(const Variant &p_value, const Ref<DataMapperOptions> &p_options, bool &r_needs_copy, bool p_keep_bytes, bool p_keep_dates) const {
+	return _run_to_values(p_value, p_options, &r_needs_copy, p_keep_bytes, p_keep_dates);
 }
 
 Variant DataMapper::from_values(const Variant &p_values, const Variant &p_type, const Ref<DataMapperOptions> &p_options) const {
