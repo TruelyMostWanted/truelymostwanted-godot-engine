@@ -369,6 +369,16 @@ struct TOONTextParser {
 		return fail_line(p_message, line.number, p_at - line.begin + 1);
 	}
 
+	// Models like to put their answer between two lines of three backticks.
+	bool is_code_fence() const {
+		return line.end - line.start >= 3 && src[line.start] == '`' && src[line.start + 1] == '`' && src[line.start + 2] == '`';
+	}
+
+	// For a line that is no TOON at its place.
+	bool fail_line_or_fence(const String &p_message) {
+		return fail(is_code_fence() ? "The line is a code fence. Load only the lines between the two fences." : p_message, line.start);
+	}
+
 	bool fail_too_deep() {
 		return fail("The line is indented too far, it belongs to nothing above it.", line.start);
 	}
@@ -550,8 +560,8 @@ bool TOONTextParser::parse_root() {
 		return true;
 	}
 	result->value_line = line.number;
-	if (line.end - line.start >= 3 && src[line.start] == '`' && src[line.start + 1] == '`' && src[line.start + 2] == '`') {
-		return fail("The text starts with a code fence. Load only the lines between the two fences.", line.start);
+	if (is_code_fence()) {
+		return fail_line_or_fence(String());
 	}
 	if (line.depth > 0) {
 		return fail_too_deep();
@@ -587,7 +597,7 @@ bool TOONTextParser::parse_root() {
 		// Several lines are no value: then the first one has no colon.
 		return !line.valid || fail_line("The line has no colon. A name and a colon stand in front of each value.", first.number, 1);
 	}
-	return !line.valid || fail("Nothing may follow a list without a name. Give the list a name, or remove the line.", line.start);
+	return !line.valid || fail_line_or_fence("Nothing may follow a list without a name. Give the list a name, or remove the line.");
 }
 
 // The `name: value` lines of one depth. The caller has checked that there is one, or it stays empty.
@@ -614,7 +624,7 @@ bool TOONTextParser::parse_object(int p_depth, int p_level, Dictionary &r_object
 bool TOONTextParser::parse_field(int p_depth, int p_level, Dictionary &r_object, bool p_top, String &r_key) {
 	const int colon = TOONText::find_unquoted(src, line.start, line.end, ':', ':');
 	if (colon >= line.end) {
-		return fail("The line has no colon. A name and a colon stand in front of each value.", line.start);
+		return fail_line_or_fence("The line has no colon. A name and a colon stand in front of each value.");
 	}
 	const auto get_lines = [&]() -> PackedInt32Array * {
 		const bool is_records = p_top && (options.record_name.is_empty() ? r_object.is_empty() : r_key == options.record_name);
