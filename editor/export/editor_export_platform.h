@@ -382,6 +382,8 @@ public:
 	virtual void run_exported_files() {}
 
 	virtual bool can_export(const Ref<EditorExportPreset> &p_preset, String &r_error, bool &r_missing_templates, bool p_debug = false) const;
+	// Truely (#3235): what the plugins say about a preset, one text for each. `can_export()` holds the same texts.
+	Vector<String> get_plugin_configuration_warnings(const Ref<EditorExportPreset> &p_preset) const;
 	virtual bool has_valid_export_configuration(const Ref<EditorExportPreset> &p_preset, String &r_error, bool &r_missing_templates, bool p_debug = false) const = 0;
 	virtual bool has_valid_project_configuration(const Ref<EditorExportPreset> &p_preset, String &r_error) const = 0;
 

@@ -84,11 +84,13 @@ private:
 
 	HashMap<StringName, PropertyInfo> properties;
 	HashMap<StringName, Variant> values;
+	HashMap<StringName, Variant> default_values; // Truely (#3235): for the arrow of the Inspector and for "Not Default".
 	HashMap<StringName, Variant> value_overrides;
 	HashMap<StringName, bool> update_visibility;
 
 	String name;
 	bool options_search_active = false;
+	bool only_not_default_options = false;
 
 	String custom_features;
 
@@ -109,6 +111,8 @@ protected:
 	bool _set(const StringName &p_name, const Variant &p_value);
 	bool _get(const StringName &p_name, Variant &r_ret) const;
 	void _get_property_list(List<PropertyInfo> *p_list) const;
+	bool _property_can_revert(const StringName &p_name) const;
+	bool _property_get_revert(const StringName &p_name, Variant &r_property) const;
 
 	String _get_property_warning(const StringName &p_name) const;
 
@@ -151,6 +155,12 @@ public:
 
 	bool are_advanced_options_enabled() const;
 	void set_options_search_active(bool p_active);
+
+	// Truely (#3235): the property list holds only options that differ from their default.
+	void set_only_not_default_options(bool p_only);
+	bool is_option_default(const StringName &p_name) const;
+	// Advanced options too, but no hidden ones.
+	Vector<StringName> get_not_default_options();
 
 	void set_dedicated_server(bool p_enable);
 	bool is_dedicated_server() const;
